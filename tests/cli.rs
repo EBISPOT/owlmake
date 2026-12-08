@@ -10694,56 +10694,61 @@ fn template_brings_ancestors_as_robot_does() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// Write a parquet of string columns and an `embedding` column, a vector a row.
+/// `large`: the strings in polars' layout (LargeUtf8), which OLS's embedder
+/// writes; duckdb and OLS's published files use Utf8. om reads both.
+fn embedding_parquet(
+    path: &std::path::Path,
+    strings: &[(&str, Vec<&str>)],
+    vectors: &[Vec<f32>],
+    large: bool,
+) {
+    use arrow_array::builder::{Float32Builder, ListBuilder};
+    use arrow_array::{ArrayRef, LargeStringArray, RecordBatch, StringArray};
+    use arrow_schema::{DataType, Field, Schema};
+    use std::sync::Arc;
+
+    let text_type = if large { DataType::LargeUtf8 } else { DataType::Utf8 };
+    let mut fields: Vec<Field> =
+        strings.iter().map(|(name, _)| Field::new(*name, text_type.clone(), true)).collect();
+    fields.push(Field::new(
+        "embedding",
+        DataType::List(Arc::new(Field::new("item", DataType::Float32, true))),
+        true,
+    ));
+    let mut columns: Vec<ArrayRef> = strings
+        .iter()
+        .map(|(_, values)| -> ArrayRef {
+            if large {
+                Arc::new(LargeStringArray::from(values.clone()))
+            } else {
+                Arc::new(StringArray::from(values.clone()))
+            }
+        })
+        .collect();
+    let mut emb = ListBuilder::new(Float32Builder::new());
+    for v in vectors {
+        emb.values().append_slice(v);
+        emb.append(true);
+    }
+    columns.push(Arc::new(emb.finish()));
+    let schema = Arc::new(Schema::new(fields));
+    let batch = RecordBatch::try_new(schema.clone(), columns).unwrap();
+    let file = std::fs::File::create(path).unwrap();
+    let mut w = parquet::arrow::ArrowWriter::try_new(file, schema, None).unwrap();
+    w.write(&batch).unwrap();
+    w.close().unwrap();
+}
+
 /// `map --query-embeddings` takes the query vectors from a parquet instead of
 /// an API, `--pca-model` projects them the way OLS does, and the two must then
 /// agree in width with the term vectors. The terms are written in OLS's reduced
 /// space (2-d), the queries full width (3-d).
 #[test]
 fn map_searches_precomputed_query_vectors_through_a_pca_model() {
-    use arrow_array::builder::{Float32Builder, ListBuilder};
-    use arrow_array::{ArrayRef, RecordBatch, StringArray};
-    use arrow_schema::{DataType, Field, Schema};
-    use std::sync::Arc;
-
-    // `large`: polars' string layout (LargeUtf8), which OLS's embedder writes;
-    // duckdb and OLS's published files use Utf8. om must read both.
-    fn parquet(path: &std::path::Path, strings: &[(&str, Vec<&str>)], vectors: &[Vec<f32>], large: bool) {
-        use arrow_array::LargeStringArray;
-        let text_type = if large { DataType::LargeUtf8 } else { DataType::Utf8 };
-        let mut fields: Vec<Field> =
-            strings.iter().map(|(name, _)| Field::new(*name, text_type.clone(), true)).collect();
-        fields.push(Field::new(
-            "embedding",
-            DataType::List(Arc::new(Field::new("item", DataType::Float32, true))),
-            true,
-        ));
-        let mut columns: Vec<ArrayRef> = strings
-            .iter()
-            .map(|(_, values)| -> ArrayRef {
-                if large {
-                    Arc::new(LargeStringArray::from(values.clone()))
-                } else {
-                    Arc::new(StringArray::from(values.clone()))
-                }
-            })
-            .collect();
-        let mut emb = ListBuilder::new(Float32Builder::new());
-        for v in vectors {
-            emb.values().append_slice(v);
-            emb.append(true);
-        }
-        columns.push(Arc::new(emb.finish()));
-        let schema = Arc::new(Schema::new(fields));
-        let batch = RecordBatch::try_new(schema.clone(), columns).unwrap();
-        let file = std::fs::File::create(path).unwrap();
-        let mut w = parquet::arrow::ArrowWriter::try_new(file, schema, None).unwrap();
-        w.write(&batch).unwrap();
-        w.close().unwrap();
-    }
-
     // Two terms, reduced to 2-d: A along the first axis, B along the second.
     let terms = tmp("map-terms.parquet");
-    parquet(
+    embedding_parquet(
         &terms,
         &[
             ("pk", vec!["1", "2"]),
@@ -10760,7 +10765,7 @@ fn map_searches_precomputed_query_vectors_through_a_pca_model() {
     );
     // The queries, full width (3-d): the PCA drops the middle dimension.
     let queries_pq = tmp("map-queries.parquet");
-    parquet(
+    embedding_parquet(
         &queries_pq,
         &[("text_to_embed", vec!["an alpha thing", "beta-ish"])],
         &[vec![2.0, 5.0, 0.1], vec![0.0, 5.0, 3.0]],
@@ -10819,6 +10824,133 @@ fn map_searches_precomputed_query_vectors_through_a_pca_model() {
         .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("need an --embeddings parquet"));
+}
+
+/// `map` gives each query its own answer, the queries in the order asked, and
+/// the same bytes on one thread as on several: with more queries than it
+/// compares in one pass over the vectors, and with a term's two vectors (its
+/// label's, its synonym's) far apart in the table.
+#[test]
+fn map_answers_each_query_alike_on_one_thread_and_on_several() {
+    let at = |degrees: f32| vec![degrees.to_radians().cos(), degrees.to_radians().sin()];
+    // 40 terms round a circle, 9 degrees apart; each one's synonym is on the far
+    // side, between two other terms' labels. Labels first, then the synonyms.
+    let terms = 40;
+    let label_at = |k: usize| k as f32 * 9.0;
+    let synonym_at = |k: usize| k as f32 * 9.0 + 184.5;
+    let pks: Vec<String> = (0..terms).chain(0..terms).map(|k| format!("o+class+{k}")).collect();
+    let iris: Vec<String> = (0..terms).chain(0..terms).map(|k| format!("http://x.org/T{k}")).collect();
+    let labels: Vec<String> = (0..terms).chain(0..terms).map(|k| format!("term {k}")).collect();
+    let texts: Vec<String> = (0..terms)
+        .map(|k| format!("term {k}"))
+        .chain((0..terms).map(|k| format!("synonym of {k}")))
+        .collect();
+    let kinds: Vec<&str> = (0..terms).map(|_| "LABEL").chain((0..terms).map(|_| "SYNONYM")).collect();
+    let vectors: Vec<Vec<f32>> =
+        (0..terms).map(|k| at(label_at(k))).chain((0..terms).map(|k| at(synonym_at(k)))).collect();
+    fn column(values: &[String]) -> Vec<&str> {
+        values.iter().map(|s| s.as_str()).collect()
+    }
+    let table = tmp("map-threads-terms.parquet");
+    embedding_parquet(
+        &table,
+        &[
+            ("pk", column(&pks)),
+            ("ontology_id", vec!["o"; 2 * terms]),
+            ("entity_type", vec!["class"; 2 * terms]),
+            ("iri", column(&iris)),
+            ("label", column(&labels)),
+            ("hash", column(&texts)),
+            ("text_to_embed", column(&texts)),
+            ("string_type", kinds),
+        ],
+        &vectors,
+        false,
+    );
+
+    // 45 queries, 8 degrees apart and off every vector: each has one nearest.
+    let asked: Vec<String> = (0..45).map(|i| format!("query {i}")).collect();
+    let query_at = |i: usize| i as f32 * 8.0 + 2.0;
+    let queries_pq = tmp("map-threads-queries.parquet");
+    embedding_parquet(
+        &queries_pq,
+        &[("text_to_embed", column(&asked))],
+        &(0..asked.len()).map(|i| at(query_at(i))).collect::<Vec<_>>(),
+        true,
+    );
+    let queries = tmp("map-threads-queries.txt");
+    std::fs::write(&queries, asked.join("\n") + "\n").unwrap();
+
+    // The nearest vector to a query, by the angle between them.
+    let apart = |a: f32, b: f32| {
+        let d = (a - b).rem_euclid(360.0);
+        d.min(360.0 - d)
+    };
+    let nearest = |i: usize| -> (usize, bool) {
+        let mut found: Vec<(f32, usize, bool)> = (0..terms)
+            .flat_map(|k| {
+                [
+                    (apart(query_at(i), label_at(k)), k, false),
+                    (apart(query_at(i), synonym_at(k)), k, true),
+                ]
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(found[1].0 - found[0].0 > 0.4, "query {i} has two nearest");
+        (found[0].1, found[0].2)
+    };
+
+    let run = |threads: &str, extra: &[&str]| {
+        let out = bin()
+            .env("RAYON_NUM_THREADS", threads)
+            .args(["map", "--queries"]).arg(&queries)
+            .arg("--embeddings").arg(&table)
+            .arg("--query-embeddings").arg(&queries_pq)
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&format!("on {threads} threads")),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+
+    // A shortlist of three.
+    let one = run("1", &["--format", "json", "--top-n", "3"]);
+    assert_eq!(one, run("4", &["--format", "json", "--top-n", "3"]));
+    let json: serde_json::Value = serde_json::from_str(&one).unwrap();
+    let answers = json.as_array().unwrap();
+    assert_eq!(answers.len(), asked.len());
+    let mut by_synonym = 0;
+    for (i, answer) in answers.iter().enumerate() {
+        assert_eq!(answer["query"], asked[i].as_str());
+        let candidates = answer["candidates"].as_array().unwrap();
+        assert_eq!(candidates.len(), 3, "{answer}");
+        let (term, synonym) = nearest(i);
+        assert_eq!(candidates[0]["iri"], format!("http://x.org/T{term}").as_str(), "query {i}");
+        let matched = if synonym { format!("synonym of {term}") } else { format!("term {term}") };
+        assert_eq!(candidates[0]["matched"], matched.as_str(), "query {i}");
+        by_synonym += synonym as usize;
+        let iris: std::collections::HashSet<&str> =
+            candidates.iter().map(|c| c["iri"].as_str().unwrap()).collect();
+        assert_eq!(iris.len(), 3, "an IRI twice: {answer}");
+    }
+    assert!(by_synonym > 10 && by_synonym < 35, "{by_synonym} answered by a synonym");
+
+    // The single best of the ontology, as a table: a line a query, in the order
+    // asked.
+    let one = run("1", &["--target-ontology", "o"]);
+    assert_eq!(one, run("3", &["--target-ontology", "o"]));
+    let lines: Vec<&str> = one.lines().collect();
+    assert_eq!(lines.len(), asked.len(), "{one}");
+    for (i, line) in lines.iter().enumerate() {
+        let cells: Vec<&str> = line.split('\t').collect();
+        assert_eq!(cells[0], asked[i]);
+        assert_eq!(cells[2], format!("http://x.org/T{}", nearest(i).0));
+    }
 }
 
 /// An unprefixed qualifier key or custom tag that names a `[Typedef]` whose
