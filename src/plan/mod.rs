@@ -133,7 +133,8 @@ pub struct ImportPlan {
     /// The `mirror-<id>` / `mirror/<id>.owl` steps for a custom mirror — a project
     /// script owlmake cannot synthesize from the product's flags.
     pub mirror_steps: Vec<Step>,
-    /// The FILES those steps read that another rule makes.
+    /// The FILES the mirror's rule is made from: those another rule makes, and
+    /// those the repository holds.
     ///
     /// A mirror recipe usually fetches its own input, and that fetch is one of
     /// `mirror_steps`. Two of MONDO's do not: `mirror-hgnc` merges
@@ -143,6 +144,11 @@ pub struct ImportPlan {
     /// name every path the build reads: without it the executor reaches a pipeline
     /// with nothing to feed it, and a plan-only repo has nothing else left to
     /// re-read the prerequisite from.
+    ///
+    /// They are also what dates the mirror. One the run keeps by default is made
+    /// again when a file here is newer than it: EFO's `mirror/mondo.owl` is made
+    /// from `mondo_mirror_version.txt`, the address of the release it fetches,
+    /// so a build after that file is edited fetches the release it now names.
     pub mirror_inputs: Vec<String>,
 }
 
@@ -310,6 +316,68 @@ pub fn bind_clock(text: &str, at: &jiff::Zoned) -> anyhow::Result<String> {
     }
     out.push_str(rest);
     Ok(out)
+}
+
+/// How a string in a plan refers to what a repository file holds when the
+/// build runs: `{file:PATH}`, PATH as a recipe names the file, from the
+/// directory the build runs in.
+///
+/// The file is repository content a curator edits — EFO pins the MONDO release
+/// its import is cut from as one address in `mondo_mirror_version.txt`, and
+/// fetches `` `cat mondo_mirror_version.txt` `` — so its CONTENTS are data the
+/// run reads, and the plan names the file instead of holding a copy of what it
+/// said on the day the plan was written. A run binds the reference
+/// ([`bind_files`]), so moving the pin changes what the next build fetches
+/// without the plan changing.
+///
+/// The release version is the one thing a file holds that the plan refers to
+/// otherwise: it is a run input a caller may name, so references to
+/// [`Plan::version_file`] are written [`VERSION_REF`].
+pub fn file_ref(path: &str) -> String {
+    format!("{FILE_REF_OPEN}{path}}}")
+}
+
+/// How a `{file:PATH}` reference opens.
+const FILE_REF_OPEN: &str = "{file:";
+
+/// The files `text` refers to the contents of, in the order it names them.
+pub fn file_refs(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find(FILE_REF_OPEN) {
+        let after = &rest[open + FILE_REF_OPEN.len()..];
+        let Some((path, tail)) = after.split_once('}') else { break };
+        out.push(path);
+        rest = tail;
+    }
+    out
+}
+
+/// `text` with every reference to a file's contents replaced by what `read`
+/// gives for its path. A file `read` cannot give is an error: the plan says
+/// the build reads it.
+pub fn bind_files(
+    text: &str,
+    read: &mut dyn FnMut(&str) -> anyhow::Result<String>,
+) -> anyhow::Result<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find(FILE_REF_OPEN) {
+        let after = &rest[open + FILE_REF_OPEN.len()..];
+        let Some((path, tail)) = after.split_once('}') else { break };
+        out.push_str(&rest[..open]);
+        out.push_str(&read(path)?);
+        rest = tail;
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+/// What a file holds, as a recipe's `` `cat FILE` `` gives it to the command
+/// line it is written in: without the white space around it, its lines joined
+/// by single spaces.
+pub fn file_contents(text: &str) -> String {
+    text.trim().replace('\n', " ")
 }
 
 /// Whether a switch's value reads as ON. The spellings a build configuration and

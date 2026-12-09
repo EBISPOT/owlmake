@@ -388,8 +388,11 @@ pub struct ImportSpec {
     /// taken as written.
     #[serde(default, skip_serializing_if = "is_false")]
     pub extends: bool,
-    /// Files the mirror steps read that another rule makes (MONDO's
-    /// `mirror/hgnc_gene.nt`, `mirror/ncbi_gene.nt`).
+    /// The files the mirror's rule is made from: those another rule makes
+    /// (MONDO's `mirror/hgnc_gene.nt`, `mirror/ncbi_gene.nt`), built before the
+    /// mirror steps run, and those the repository holds (EFO's
+    /// `mondo_mirror_version.txt`). A mirror kept by default is made again when
+    /// one of them is newer than it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirror_inputs: Vec<String>,
 }
@@ -1599,6 +1602,19 @@ impl OwlmakeSpec {
     /// information is no longer there. The parameter is a `&Path` so that cannot
     /// happen.
     pub fn into_plan(self, dir: &Path) -> Plan {
+        let mut plan = self.into_stated_plan(dir);
+        // The import modules a consumer of the edit file reads through its
+        // closure are its prerequisites; settled here, where every resolution
+        // of a plan ends.
+        crate::odk::planner::closure_module_needs(dir, &mut plan);
+        plan
+    }
+
+    /// [`into_plan`](Self::into_plan) with every target needing what this spec
+    /// says it needs and no more: what the edit file's import closure adds is a
+    /// fact about the checkout, for the resolution of a plan that is about to
+    /// run.
+    fn into_stated_plan(self, dir: &Path) -> Plan {
         let merged_cached =
             self.use_base_merging && dir.join("imports/merged_import.owl").exists();
         let imports: Vec<ImportPlan> = self
@@ -1655,7 +1671,7 @@ impl OwlmakeSpec {
         }
 
         let emulate_odk_version = self.emulate_odk_version.as_deref().and_then(parse_version);
-        let mut plan = Plan {
+        Plan {
             default_targets: self.default_targets.unwrap_or_default(),
             phony: self.phony,
             transient_targets: self.transient_targets,
@@ -1690,12 +1706,7 @@ impl OwlmakeSpec {
             component_gaps: self.component_gaps,
             prerequisites,
             artefacts,
-        };
-        // The import modules a consumer of the edit file reads through its
-        // closure are its prerequisites; settled here, where every resolution
-        // of a plan ends.
-        crate::odk::planner::closure_module_needs(dir, &mut plan);
-        plan
+        }
     }
 
     /// Lay this file's statements over `plan`, the standard build resolved for
@@ -1835,10 +1846,113 @@ pub fn bind_version(
     substitute(&mut value, crate::plan::VERSION_REF, &version);
     substitute(&mut value, crate::plan::VERSION_TODAY, &today);
     bind_clocks(&mut value, &at)?;
+    // …and a file holds what it holds when the build runs: every reference to
+    // one is replaced by its contents, read once.
+    bind_files(&mut value, dir, &mut Default::default())?;
     let mut bound: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while binding its release version")?;
     bound.version = version;
     Ok(bound.into_plan(dir))
+}
+
+/// Replace every reference to a file's contents ([`crate::plan::file_ref`]) in
+/// every string of a value tree with what the file holds, its path taken from
+/// `dir`, the directory the build runs in. `held` keeps what each file was
+/// read as, so a file named twice is read once and says one thing.
+///
+/// A file that cannot be read is an error naming it: the plan says the build
+/// reads it, and a step given the reference in place of the contents would
+/// fetch, stamp or run something nobody wrote.
+fn bind_files(
+    value: &mut serde_json::Value,
+    dir: &Path,
+    held: &mut std::collections::BTreeMap<String, String>,
+) -> Result<()> {
+    match value {
+        serde_json::Value::String(s) => {
+            if !crate::plan::file_refs(s).is_empty() {
+                *s = crate::plan::bind_files(s, &mut |path| {
+                    if let Some(text) = held.get(path) {
+                        return Ok(text.clone());
+                    }
+                    let file = dir.join(path);
+                    let text = std::fs::read_to_string(&file).with_context(|| {
+                        format!(
+                            "this build reads what {} holds (the plan refers to it as `{}`), \
+                             and it cannot be read",
+                            file.display(),
+                            crate::plan::file_ref(path)
+                        )
+                    })?;
+                    let text = crate::plan::file_contents(&text);
+                    held.insert(path.to_string(), text.clone());
+                    Ok(text)
+                })?;
+            }
+        }
+        serde_json::Value::Array(a) => a.iter_mut().try_for_each(|v| bind_files(v, dir, held))?,
+        serde_json::Value::Object(o) => o.iter_mut().try_for_each(|(_, v)| bind_files(v, dir, held))?,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The file whose contents `plan` stamps as its release version: the one an
+/// annotate step's version IRI, or its `owl:versionInfo` annotation, refers to
+/// the contents of. EFO writes `-V $(BASE)/releases/v`cat version.txt`/efo.owl`
+/// and `-a owl:versionInfo `cat version.txt``, and names no `VERSION`.
+///
+/// `None` when the plan stamps no file's contents, and when it stamps those of
+/// more than one: neither is then THE version, and each stays a reference to
+/// its own file.
+pub(crate) fn stamped_version_file(plan: &Plan) -> Option<String> {
+    fn stamped(value: &serde_json::Value, files: &mut std::collections::BTreeSet<String>) {
+        const VERSION_INFO: [&str; 2] = ["owl:versionInfo", "http://www.w3.org/2002/07/owl#versionInfo"];
+        match value {
+            serde_json::Value::Object(o) => {
+                let text = |key: &str| o.get(key).and_then(|v| v.as_str());
+                let version_info = text("property").is_some_and(|p| VERSION_INFO.contains(&p));
+                for stamp in [text("version_iri"), text("value").filter(|_| version_info)].into_iter().flatten() {
+                    files.extend(crate::plan::file_refs(stamp).into_iter().map(str::to_string));
+                }
+                o.values().for_each(|v| stamped(v, files));
+            }
+            serde_json::Value::Array(a) => a.iter().for_each(|v| stamped(v, files)),
+            _ => {}
+        }
+    }
+    let value = serde_json::to_value(OwlmakeSpec::from_plan(plan)).ok()?;
+    let mut files = std::collections::BTreeSet::new();
+    stamped(&value, &mut files);
+    let mut files = files.into_iter();
+    match (files.next(), files.next()) {
+        (Some(file), None) => Some(file),
+        _ => None,
+    }
+}
+
+/// `plan` with every reference to what `file` holds written as a reference to
+/// the release version ([`crate::plan::VERSION_REF`]), or `None` where it
+/// refers to the file nowhere. The plan's own default version is left as it
+/// is: it is what the references are to.
+///
+/// Over the serialized plan, as [`bind_version`] binds, so that a reference is
+/// rewritten wherever a string holds one.
+pub(crate) fn refer_to_version(plan: &Plan, file: &str, dir: &Path) -> Result<Option<Plan>> {
+    let reference = crate::plan::file_ref(file);
+    let spec = OwlmakeSpec::from_plan(plan);
+    let version = spec.version.clone();
+    let mut value = serde_json::to_value(&spec)
+        .context("internal: a plan did not serialize while its version file was settled")?;
+    let before = value.clone();
+    substitute(&mut value, &reference, crate::plan::VERSION_REF);
+    if value == before {
+        return Ok(None);
+    }
+    let mut referred: OwlmakeSpec = serde_json::from_value(value)
+        .context("internal: a plan did not read back while its version file was settled")?;
+    referred.version = version;
+    Ok(Some(referred.into_stated_plan(dir)))
 }
 
 /// Select, for each target, the recipe this run's switches call for.
@@ -3488,6 +3602,100 @@ mod tests {
         }
     }
 
+    /// A plan that stamps one file's contents as its version, and fetches from
+    /// the address another holds: the shape EFO's release and its MONDO mirror
+    /// have between them.
+    fn plan_reading_two_files() -> Plan {
+        use crate::build::recipe::FileOp;
+        use crate::plan::step::{AnnotateSpec, Op};
+        let target = |target: &str, steps: Vec<Step>| ArtefactPlan {
+            target: target.to_string(),
+            input: None,
+            needs: vec![],
+            order_only: vec![],
+            steps,
+            gaps: vec![],
+            missing_rule: false,
+            side_effect_only: false,
+            stdout_file: None,
+            intermediate: false,
+            branches: vec![],
+        };
+        let mut plan = Plan::default();
+        plan.id = "x".to_string();
+        plan.version = "{today}".to_string();
+        plan.artefacts = vec![target(
+            "x.owl",
+            vec![Step::Op(Op::Annotate(AnnotateSpec {
+                version_iri: Some("http://example.org/x/releases/v{file:version.txt}/x.owl".to_string()),
+                annotations: vec![("owl:versionInfo".to_string(), "{file:version.txt}".to_string())],
+                ..Default::default()
+            }))],
+        )];
+        plan.prerequisites = vec![target(
+            "mirror/up.owl",
+            vec![Step::File(FileOp::Fetch { url: "{file:pin.txt}".to_string(), dst: "mirror/up.owl".to_string() })],
+        )];
+        plan
+    }
+
+    /// The file a plan stamps as its version is its version file, and every
+    /// reference to what it holds becomes a reference to the version; a file it
+    /// reads for anything else stays a reference to that file.
+    #[test]
+    fn the_file_stamped_as_the_version_is_referred_to_as_the_version() {
+        let plan = plan_reading_two_files();
+        assert_eq!(stamped_version_file(&plan).as_deref(), Some("version.txt"));
+        let referred = refer_to_version(&plan, "version.txt", Path::new(".")).unwrap().expect("it refers to the file");
+        let text = serde_yaml::to_string(&OwlmakeSpec::from_plan(&referred)).unwrap();
+        assert!(text.contains("version_iri: http://example.org/x/releases/v{version}/x.owl"), "{text}");
+        assert!(text.contains("value: '{version}'"), "{text}");
+        assert!(text.contains("url: '{file:pin.txt}'"), "{text}");
+        assert!(!text.contains("{file:version.txt}"), "{text}");
+        assert_eq!(referred.version, "{today}", "the default version is what the references are to");
+        // Nothing refers to the file any more, and nothing is stamped from one.
+        assert!(refer_to_version(&referred, "version.txt", Path::new(".")).unwrap().is_none());
+        assert_eq!(stamped_version_file(&referred), None);
+
+        // Two files stamped: neither is THE version.
+        let mut two = plan_reading_two_files();
+        two.prerequisites[0].steps.push(Step::Op(crate::plan::step::Op::Annotate(crate::plan::step::AnnotateSpec {
+            version_iri: Some("http://example.org/up/{file:pin.txt}".to_string()),
+            ..Default::default()
+        })));
+        assert_eq!(stamped_version_file(&two), None);
+    }
+
+    /// A run binds each reference to a file with what the file holds then, as a
+    /// command substitution gives it; a file that is not there fails the run,
+    /// by name.
+    #[test]
+    fn a_reference_to_a_file_is_bound_to_what_it_holds_when_the_build_runs() {
+        let dir = std::env::temp_dir().join(format!("owlmake_bind_files_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("version.txt"), "3.96.0\n").unwrap();
+        std::fs::write(dir.join("pin.txt"), "http://example.org/releases/2026-11-03/up.owl\n\n").unwrap();
+        let plan = plan_reading_two_files();
+        let text = |plan: &Plan| serde_yaml::to_string(&OwlmakeSpec::from_plan(plan)).unwrap();
+
+        let bound = text(&bind_version(&plan, "9", None, None, &dir).unwrap());
+        assert!(bound.contains("url: http://example.org/releases/2026-11-03/up.owl\n"), "{bound}");
+        assert!(bound.contains("version_iri: http://example.org/x/releases/v3.96.0/x.owl"), "{bound}");
+        assert!(!bound.contains("{file:"), "{bound}");
+
+        // The file edited, the same plan fetches the address it holds now.
+        std::fs::write(dir.join("pin.txt"), "http://example.org/releases/2026-12-01/up.owl\n").unwrap();
+        let bound = text(&bind_version(&plan, "9", None, None, &dir).unwrap());
+        assert!(bound.contains("url: http://example.org/releases/2026-12-01/up.owl\n"), "{bound}");
+
+        std::fs::remove_file(dir.join("pin.txt")).unwrap();
+        let Err(e) = bind_version(&plan, "9", None, None, &dir) else { panic!("a missing file bound") };
+        let message = format!("{e:#}");
+        assert!(message.contains("pin.txt") && message.contains("cannot be read"), "{message}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// `may_fail` is a field of the step, beside its `op` — not a wrapper around
     /// it — and it survives a round trip through the plan file.
     #[test]
@@ -4050,7 +4258,18 @@ mod format_floor_tests {
         // build ignores them: it would write a template without its ancestors
         // and an untrimmed module, and refuse a MIREOT whose lower terms it
         // cannot see, so the floor moves to 0.4.18.
-        const PLAN_SCHEMA_DIGEST: &str = "e50ce51b10b44a0b";
+        //
+        // An import's `mirror_inputs` are the files its mirror's rule is made
+        // from, those the repository holds among them, and a mirror kept by
+        // default is made again when one of them is newer than it. Only the
+        // field's description changed here; with it a string anywhere in a plan
+        // may refer to what a repository file holds, `{file:PATH}`, which a
+        // run binds. A 0.4.24 build reads neither: it keeps a mirror its file
+        // has outdated, and gives a step the reference where the plan says the
+        // file's contents. That is the silent case, so the floor moves with
+        // the version that first reads them, once the crate carries that
+        // version: a floor above the running version refuses every plan.
+        const PLAN_SCHEMA_DIGEST: &str = "c148b6e48cf9afca";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

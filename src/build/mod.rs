@@ -2100,13 +2100,30 @@ fn ensure_import_module(
     }
     let Some(mut held) = claim(repo, name) else { return Ok(false) };
     let present = repo.dir.join(name).exists() || repo.root.join(&imp.output).exists();
-    if present && !repo.refresh_imports {
+    // A module the run keeps only because that is the group's default is still
+    // the product of its own rule where the build has a rule for its mirror
+    // too: it is rebuilt when what it is made from is newer than it, as any
+    // file target is. EFO fetches one mirror by rule, MONDO's, and the module
+    // cut from it follows the mirror; its thirteen other modules are committed
+    // files whose mirrors no rule fetches, and they stand. A module the caller
+    // pinned stands whatever its age.
+    let follows_its_rule =
+        !repo.refresh_imports && !repo.imports_pinned && !imp.mirror_steps.is_empty();
+    if present && !repo.refresh_imports && !(follows_its_rule && import_module_is_stale(repo, imp, name)) {
         return Ok(false);
+    }
+    if present && !repo.refresh_imports {
+        status!("make: `{name}` is kept by default (IMP) but older than what it is made from — rebuilding it");
     }
     // A module on disk is rebuilt when an input of its pipeline — its mirror,
     // a seed — is newer than it, as any target is; only `-B` and `--rebuild
     // imports` rebuild one that is current.
-    if present && !repo.always_make && !repo.rebuild_imports && !import_module_is_stale(repo, imp, name) {
+    if present
+        && repo.refresh_imports
+        && !repo.always_make
+        && !repo.rebuild_imports
+        && !import_module_is_stale(repo, imp, name)
+    {
         return Ok(false);
     }
     if !present && repo.imports_pinned {
@@ -4018,7 +4035,17 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     // Claimed for the whole of the build below: a second builder of the same
     // mirror waits here and then finds it on disk.
     let held = claim(repo, &once);
-    if dest.exists() && (!refresh || held.is_none()) {
+    // A mirror the run keeps only because that is the group's default is still
+    // the product of its own rule: made again when a file the rule is made from
+    // is newer than it. EFO's `mirror/mondo.owl` is fetched from the address
+    // `mondo_mirror_version.txt` holds, so moving that pin leaves the mirror on
+    // disk out of date. A mirror the caller pinned stands whatever its age.
+    let outdated = if refresh || repo.mirrors_pinned || held.is_none() || !dest.exists() {
+        None
+    } else {
+        mirror_input_newer_than(repo, imp, &dest)
+    };
+    if dest.exists() && (!refresh || held.is_none()) && outdated.is_none() {
         if !refresh && !crate::progress::stage_active() {
             status!("mirror: {} pinned (MIR=false), reusing {}", imp.id, dest.display());
         }
@@ -4044,7 +4071,13 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
         // build against, so the fetch is the only way any consumer proceeds.
         // The explicit `MIR=false` above still refuses — that pin was stated
         // about this run (P5) — and the fetch announces itself.
-        status!("make: mirror `{}` is kept by default but absent — fetching it this once", imp.id);
+        match &outdated {
+            Some(input) => status!(
+                "make: mirror `{}` is kept by default but older than {input} — making it again",
+                imp.id
+            ),
+            None => status!("make: mirror `{}` is kept by default but absent — fetching it this once", imp.id),
+        }
     }
     let Some(mut held) = held else {
         if dest.exists() {
@@ -4062,6 +4095,19 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
                 imp.id,
                 dest.display()
             );
+        }
+        // A mirror the run keeps by default is dated against the files it is
+        // made from, so one just made from them is no older than they are. A
+        // fetch dates the file it writes as the server dates the document,
+        // which can be long before the file naming its address was written:
+        // left so, the mirror would be made again by every build, and a module
+        // newer than that date would not follow it.
+        if !refresh && mirror_input_newer_than(repo, imp, &dest).is_some() {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&dest)
+                .and_then(|f| f.set_modified(std::time::SystemTime::now()))
+                .with_context(|| format!("dating {}", dest.display()))?;
         }
         return Ok(dest);
     }
@@ -4085,6 +4131,32 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     Ok(dest)
 }
 
+/// A mirror input as a path from the ontology directory, which is where target
+/// names and files both live. `mirror_inputs` may be spelled from the
+/// repository root: `src/sparql/x` is `../sparql/x` from here.
+fn mirror_input_path(input: &str) -> String {
+    match input.strip_prefix("src/ontology/") {
+        Some(r) => r.to_string(),
+        None => match input.strip_prefix("src/") {
+            Some(r) => format!("../{r}"),
+            None => input.to_string(),
+        },
+    }
+}
+
+/// The first of the files a mirror's rule is made from that is newer than the
+/// mirror at `dest`, for a mirror the plan records a rule for. A mirror with no
+/// steps of its own is made by no rule of the build, so nothing dates it.
+fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) -> Option<String> {
+    if imp.mirror_steps.is_empty() {
+        return None;
+    }
+    let made = std::fs::metadata(dest).and_then(|m| m.modified()).ok()?;
+    imp.mirror_inputs.iter().map(|i| mirror_input_path(i)).find(|rel| {
+        std::fs::metadata(repo.dir.join(rel)).and_then(|m| m.modified()).is_ok_and(|t| t > made)
+    })
+}
+
 /// Run an import's recorded `mirror_steps` — the repo's own mirror recipe — to
 /// produce `mirror/<id>.owl`.
 ///
@@ -4105,16 +4177,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     // `mirror-hgnc` reads `mirror/hgnc_gene.nt` and `mirror-ncbigene` reads
     // `mirror/ncbi_gene.nt`, each a `curl … | gzip -d` in a rule of its own.
     for input in &imp.mirror_inputs {
-        // `mirror_inputs` is stored repo-root-relative (the plan rebases paths);
-        // target names are relative to the ontology dir, which is where both the
-        // rule lookup and the file live. `src/sparql/x` is `../sparql/x` from here.
-        let rel: String = match input.strip_prefix("src/ontology/") {
-            Some(r) => r.to_string(),
-            None => match input.strip_prefix("src/") {
-                Some(r) => format!("../{r}"),
-                None => input.clone(),
-            },
-        };
+        let rel = mirror_input_path(input);
         if !repo.dir.join(&rel).exists() {
             ensure_built(repo, &rel, 8)
                 .with_context(|| format!("import `{}`: building mirror input {rel}", imp.id))?;

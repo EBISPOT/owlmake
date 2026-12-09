@@ -109,6 +109,36 @@ fn builtin_rules_resolve_to_what_odk_generates() {
     assert!(failed.is_empty(), "fixtures whose plans differ: {failed:?}");
 }
 
+/// A standard build fetches its mirrors again on every build that reaches
+/// them, and rebuilds the modules cut from them: each `mirror/<id>.owl` is made
+/// from `mirror-<id>`, which names no file and so is never up to date. The plan
+/// says so as the default of its `mirrors` and `imports` groups, whether it is
+/// read from the generated Makefile or from the built-in rules.
+#[test]
+fn a_standard_build_rebuilds_its_mirrors_and_imports_by_default() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/imports-kinds");
+    let root = repository_for(&fixture, "refresh-default");
+    for (rules, repo) in [
+        ("the generated Makefile", OdkRepo::load(&root)),
+        ("the built-in rules", OdkRepo::load_with_builtin_rules(&root)),
+    ] {
+        let plan = repo.expect("loading").plan(&[]).expect("planning");
+        for name in ["mirrors", "imports"] {
+            let group = plan
+                .refresh_groups
+                .iter()
+                .find(|g| g.name == name)
+                .unwrap_or_else(|| panic!("{rules}: no `{name}` group"));
+            assert_eq!(
+                group.default,
+                owlmake::plan::Freshness::Rebuild,
+                "{rules}: the `{name}` group's default"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 use owlmake::odk::builtin::differences;
 
 /// **The acceptance test for `owlmake.yaml`.** Write the file a repository

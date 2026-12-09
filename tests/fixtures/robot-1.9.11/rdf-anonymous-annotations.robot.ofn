@@ -1,0 +1,51 @@
+Prefix(:=<http://example.org/stubs#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/stubs>
+
+Declaration(Class(ex:STUB_0000001))
+Declaration(Class(ex:STUB_0000002))
+Declaration(AnnotationProperty(ex:obsoleted_in_version))
+Declaration(AnnotationProperty(ex:reason_for_obsolescence))
+Declaration(AnnotationProperty(ex:replaced_by))
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:STUB_0000001 (kept)
+
+AnnotationAssertion(rdfs:label ex:STUB_0000001 "kept")
+
+# Class: ex:STUB_0000002 (obsolete second)
+
+AnnotationAssertion(ex:replaced_by ex:STUB_0000002 "http://example.org/OTHER_2")
+AnnotationAssertion(rdfs:label ex:STUB_0000002 "obsolete second")
+AnnotationAssertion(owl:deprecated ex:STUB_0000002 "true"^^xsd:boolean)
+
+
+AnnotationAssertion(ex:obsoleted_in_version _:genid2147483654 "3.77.0")
+AnnotationAssertion(ex:reason_for_obsolescence _:genid2147483654 "Replaced. Please use: OTHER:1000967")
+AnnotationAssertion(ex:replaced_by _:genid2147483654 "http://example.org/OTHER_1000967")
+AnnotationAssertion(owl:deprecated _:genid2147483654 "true"^^xsd:boolean)
+AnnotationAssertion(ex:obsoleted_in_version _:genid2147483655 "3.77.0")
+AnnotationAssertion(ex:reason_for_obsolescence _:genid2147483655 "Replaced. Please use: OTHER:VT0001547")
+AnnotationAssertion(ex:replaced_by _:genid2147483655 "http://example.org/OTHER_VT0001547")
+AnnotationAssertion(owl:deprecated _:genid2147483655 "true"^^xsd:boolean)
+AnnotationAssertion(ex:obsoleted_in_version _:genid2147483656 "3.77.0")
+AnnotationAssertion(ex:reason_for_obsolescence _:genid2147483656 "Replaced. Please use: OTHER:1000967")
+AnnotationAssertion(ex:replaced_by _:genid2147483656 "http://example.org/OTHER_1000967")
+AnnotationAssertion(owl:deprecated _:genid2147483656 "true"^^xsd:boolean)
+AnnotationAssertion(rdfs:label _:genid2147483657 "a labelled stub")
+AnnotationAssertion(owl:deprecated _:genid2147483657 "true"^^xsd:boolean)
+AnnotationAssertion(owl:deprecated _:genid2147483658 "true"^^xsd:boolean)
+AnnotationAssertion(ex:obsoleted_in_version _:genid2147483659 "3.78.0")
+AnnotationAssertion(owl:versionInfo _:genid2147483659 "a version")
+)

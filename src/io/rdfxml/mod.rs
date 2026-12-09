@@ -35,9 +35,29 @@ pub(crate) struct Read {
     /// entities of its internal subset, then its namespace declarations (the
     /// default namespace's name is empty).
     pub prefixes: Vec<(String, String)>,
+    /// What the document states of its anonymous individuals under OWL's own
+    /// annotation properties ([`OWL_ANNOTATION_PROPERTIES`]), each statement
+    /// once, in the order the parse made them, with whether the document types
+    /// its literal `xsd:string`. They are not among `statements`: each is an
+    /// annotation of its individual and nothing else, and is translated as
+    /// one where the model is made ([`crate::io::model_from_statements`]).
+    pub individual_annotations: Vec<(Triple, bool)>,
 }
 
-#[derive(PartialEq, Eq, Hash)]
+/// The annotation properties OWL defines in its own namespace. A statement
+/// under one of them about an anonymous individual annotates the individual,
+/// as a statement under any other annotation property does: the obsoletion
+/// stub `_:x owl:deprecated true` beside `_:x obo:IAO_0100001 …` is one
+/// individual with two annotations.
+const OWL_ANNOTATION_PROPERTIES: [&str; 5] = [
+    "http://www.w3.org/2002/07/owl#deprecated",
+    "http://www.w3.org/2002/07/owl#versionInfo",
+    "http://www.w3.org/2002/07/owl#priorVersion",
+    "http://www.w3.org/2002/07/owl#backwardCompatibleWith",
+    "http://www.w3.org/2002/07/owl#incompatibleWith",
+];
+
+#[derive(Clone, PartialEq, Eq, Hash)]
 enum Object {
     Node(Term),
     Literal { value: String, lang: Option<String>, datatype: Option<Term> },
@@ -81,12 +101,28 @@ impl Statements {
     /// The document read: its statements, each once where the document first
     /// makes it, each anonymous individual labelled with the name it takes.
     pub(crate) fn finish(mut self) -> Read {
+        let names = self.order.end();
         // The reader holds a document's statements as a set: a statement made
         // twice is one statement.
         let mut seen = std::collections::HashSet::with_capacity(self.statements.len());
         let mut kept = vec![false; self.statements.len()];
+        // An anonymous individual's statements under OWL's own annotation
+        // properties are set aside, with whether each literal is typed
+        // `xsd:string`.
+        let mut individual_annotations: Vec<((Term, Term, Object), bool)> = Vec::new();
         for (i, statement) in self.statements.iter().enumerate() {
-            kept[i] = seen.insert(statement);
+            if !seen.insert(statement) {
+                continue;
+            }
+            let (s, p, _) = statement;
+            if !names.individuals.is_empty()
+                && OWL_ANNOTATION_PROPERTIES.contains(&self.order.name(*p))
+                && names.individuals.contains_key(self.order.name(*s))
+            {
+                individual_annotations.push((statement.clone(), self.typed_strings.contains(&i)));
+            } else {
+                kept[i] = true;
+            }
         }
         drop(seen);
         let mut position = 0;
@@ -104,7 +140,6 @@ impl Statements {
         let mut keep = kept.into_iter();
         self.statements.retain(|_| keep.next().unwrap_or(true));
         self.typed_strings = typed_strings;
-        let names = self.order.end();
         let order = &self.order;
         let label = |t: Term| -> String {
             let name = order.name(t);
@@ -121,23 +156,22 @@ impl Statements {
                 NamedNode::new_unchecked(name).into()
             }
         };
-        let statements = self
-            .statements
-            .iter()
-            .map(|(s, p, o)| {
-                let object: oxigraph::model::Term = match o {
-                    Object::Node(o) => node(*o).into(),
-                    Object::Literal { value, lang, datatype } => match (datatype, lang) {
-                        (Some(d), _) => {
-                            Literal::new_typed_literal(value.clone(), NamedNode::new_unchecked(order.name(*d))).into()
-                        }
-                        (None, Some(l)) => Literal::new_language_tagged_literal_unchecked(value.clone(), l.clone()).into(),
-                        (None, None) => Literal::new_simple_literal(value.clone()).into(),
-                    },
-                };
-                Triple::new(node(*s), NamedNode::new_unchecked(order.name(*p)), object)
-            })
-            .collect();
+        let triple = |(s, p, o): &(Term, Term, Object)| -> Triple {
+            let object: oxigraph::model::Term = match o {
+                Object::Node(o) => node(*o).into(),
+                Object::Literal { value, lang, datatype } => match (datatype, lang) {
+                    (Some(d), _) => {
+                        Literal::new_typed_literal(value.clone(), NamedNode::new_unchecked(order.name(*d))).into()
+                    }
+                    (None, Some(l)) => Literal::new_language_tagged_literal_unchecked(value.clone(), l.clone()).into(),
+                    (None, None) => Literal::new_simple_literal(value.clone()).into(),
+                },
+            };
+            Triple::new(node(*s), NamedNode::new_unchecked(order.name(*p)), object)
+        };
+        let statements = self.statements.iter().map(triple).collect();
+        let individual_annotations =
+            individual_annotations.iter().map(|(statement, typed)| (triple(statement), *typed)).collect();
         let unlabel = |nodes: &[String]| -> Vec<String> {
             nodes.iter().map(|n| n.strip_prefix("_:").unwrap_or(n).to_string()).collect()
         };
@@ -161,7 +195,7 @@ impl Statements {
             typed_strings: self.typed_strings,
             header_copies,
         };
-        Read { statements, order, next: names.next, prefixes: self.prefixes }
+        Read { statements, order, next: names.next, prefixes: self.prefixes, individual_annotations }
     }
 }
 

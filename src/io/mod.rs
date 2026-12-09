@@ -1344,6 +1344,14 @@ pub(crate) fn model_from_statements(read: rdfxml::Read, syntax: &str) -> Result<
     // Move components out of the parser's Rc set rather than deep-cloning
     // every one (the naive From<ConcreteRDFOntology>).
     let mut ont: Onto = rdfo.into_set_ontology_fast();
+    // What the document states of an anonymous individual under OWL's own
+    // annotation properties annotates it. Those statements are translated
+    // here, each on its own: the translation above reads a blank node holding
+    // one as structure, and leaves everything the node states unread.
+    for (statement, typed_string) in &read.individual_annotations {
+        use horned_owl::model::MutableOntology;
+        ont.insert(individual_annotation(&b, statement, *typed_string));
+    }
     set_anon_counter(read.next);
     version_iri_statement(&mut ont);
     let mut model = Model::from_parts(ont, crate::model::default_prefixes());
@@ -1353,6 +1361,50 @@ pub(crate) fn model_from_statements(read: rdfxml::Read, syntax: &str) -> Result<
     // OBO source and falling back to structural equality.
     model.rdf_blank_node_identity = true;
     Ok(model)
+}
+
+/// The annotation assertion a statement about an anonymous individual makes:
+/// the individual named by its node's label, the property the statement's
+/// predicate, the value its object. `typed_string` says the document types the
+/// literal `xsd:string`, which the statement itself cannot.
+fn individual_annotation(
+    b: &horned_owl::model::Build<horned_owl::model::RcStr>,
+    statement: &oxigraph::model::Triple,
+    typed_string: bool,
+) -> horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr> {
+    use horned_owl::model::{Annotation, AnnotationAssertion, AnnotationValue, Literal};
+    use oxigraph::model::{NamedOrBlankNode, Term};
+    const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+    let NamedOrBlankNode::BlankNode(node) = &statement.subject else {
+        unreachable!("an anonymous individual is a blank node");
+    };
+    let subject = b.anon(node.as_str());
+    let av: AnnotationValue<horned_owl::model::RcStr> = match &statement.object {
+        Term::NamedNode(iri) => b.iri(iri.as_str()).into(),
+        Term::BlankNode(node) => b.anon(node.as_str()).into(),
+        Term::Literal(l) => match l.language() {
+            Some(lang) => Literal::Language { literal: l.value().to_string(), lang: lang.to_string() },
+            None if l.datatype().as_str() == XSD_STRING && !typed_string => {
+                Literal::Simple { literal: l.value().to_string() }
+            }
+            None => Literal::Datatype {
+                literal: l.value().to_string(),
+                datatype_iri: b.iri(l.datatype().as_str()),
+            },
+        }
+        .into(),
+        #[allow(unreachable_patterns)]
+        _ => unreachable!("an RDF document's statement has a node or a literal for its object"),
+    };
+    AnnotationAssertion {
+        subject: subject.into(),
+        ann: Annotation {
+            ap: b.annotation_property(statement.predicate.as_str()),
+            av,
+            ann: Default::default(),
+        },
+    }
+    .into()
 }
 
 fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {

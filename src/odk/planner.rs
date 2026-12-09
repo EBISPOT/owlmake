@@ -425,11 +425,6 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         v
     };
 
-    // Recorded while the recipes above were expanded: a backtick that reads the
-    // version out of a file names it here. Path fields are `repo.dir`-relative,
-    // as `edit_file` and `catalog_file` are, so it is carried as written.
-    let version_file = make.version_file.borrow().clone();
-
     let mut plan = Plan {
         // What the repo itself states. A repo running the image's own tool names
         // its ODK release and nothing else; one shipping its own names the tool.
@@ -500,17 +495,11 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         id,
         // The DEFAULT release version. Every other string that needs it holds
         // `{version}`, a reference to this field, so the run can supply a
-        // different date without the plan being regenerated.
-        //
-        // A configuration that reads the version out of a file gets that file's
-        // CURRENT contents as the default and the file itself as `version_file`,
-        // which the run re-reads. Read here rather than at expansion time because
-        // the recipes that mention the file have all been expanded by now.
-        version: version_file
-            .as_deref()
-            .and_then(|f| read_version_file(&repo.dir, f))
-            .unwrap_or_else(|| make.version_default.clone()),
-        version_file: version_file.clone(),
+        // different date without the plan being regenerated. A configuration
+        // that reads its version out of a file is settled below, once the plan
+        // can say which file that is.
+        version: make.version_default.clone(),
+        version_file: None,
         ontology_iri: format!("{ontbase}.owl"),
         reasoner,
         use_base_merging,
@@ -526,6 +515,25 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         prerequisites,
         artefacts,
     };
+    // The file the release version is read out of, where the configuration reads
+    // it from one: the file its `VERSION` is, or — for a configuration that
+    // names no `VERSION` — the file whose contents the build stamps as its
+    // version. That file's CURRENT contents are the default version and the
+    // file itself is `version_file`, which a run re-reads; and every reference
+    // to what it holds is a reference to the version, so a run that names a
+    // version of its own stamps that one throughout. Path fields are
+    // `repo.dir`-relative, as `edit_file` and `catalog_file` are, so the file
+    // is carried as the configuration names it.
+    let version_file = make.version_file.clone().or_else(|| crate::spec::stamped_version_file(&plan));
+    if let Some(file) = version_file {
+        if let Some(referred) = crate::spec::refer_to_version(&plan, &file, &repo.dir)? {
+            plan = referred;
+        }
+        if let Some(version) = read_version_file(&repo.dir, &file) {
+            plan.version = version;
+        }
+        plan.version_file = Some(file);
+    }
     drop_inert_targets(&mut plan);
     drop_unspelled_robot_launcher(&mut plan);
     Ok(plan)
@@ -1622,12 +1630,26 @@ fn refresh_groups(
     // made does not fire) and the committed `imports/local-*.owl` stands. Pinning
     // the mirror alone is not enough: without this the local files were rebuilt
     // from a mirror that is not there.
+    //
+    // What stands is a FILE. A target that reads a mirror and leaves no file of
+    // its own name is not a product of the mirror, and there is nothing of it
+    // to keep: EFO's `check_mondo_obsoletes` runs a script over
+    // `mirror/mondo.owl` and a term list, and under `IMP=false` it runs all
+    // the same, on the mirror that is there.
+    let leaves_a_file = |a: &ArtefactPlan| {
+        let t = Path::new(&a.target);
+        let bare = t.parent().is_none_or(|p| p.as_os_str().is_empty()) && t.extension().is_none();
+        !bare
+            && !make.phony.contains(&a.target)
+            && !a.side_effect_only
+            && !crate::plan::steps_write_nothing(&a.target, &a.steps)
+    };
     for a in prerequisites {
         let from_mirror = a
             .needs
             .iter()
             .any(|n| Path::new(n).parent().is_some_and(|p| p == Path::new(&mirrordir)));
-        if from_mirror && !import_targets.contains(&a.target) {
+        if from_mirror && leaves_a_file(a) && !import_targets.contains(&a.target) {
             import_targets.push(a.target.clone());
         }
     }
@@ -1641,21 +1663,51 @@ fn refresh_groups(
     // Whether an ORDINARY build re-fetches the mirrors — a different question
     // from whether owlmake CAN, which is what membership above answers.
     //
-    // ODK writes a `$(MIRRORDIR)/%.owl:` rule whose recipe downloads, and the
-    // release depends on it, so `make all` re-fetches and `Rebuild` is what the
-    // reference does. EFO has no mirror rule at all: its mirrors come from a
-    // `get_mirrors.sh` that no target invokes, so `make all` builds from the
-    // committed cache and the default is `Keep`.
+    // It does where a mirror's rule runs on every build that reaches it: the
+    // mirror is itself a name and no file (`mirror-ma`), or is made from one —
+    // the standard `$(MIRRORDIR)/%.owl: mirror-%`, whose `mirror-<id>` downloads.
+    // The release depends on it, so `make all` re-fetches and `Rebuild` is what
+    // the build does.
+    //
+    // A mirror with no rule is never fetched by a build: EFO's come from a
+    // `get_mirrors.sh` that no target invokes, so `make all` builds from what is
+    // on disk. And a mirror whose rule is made from FILES is an ordinary file
+    // target, fetched when it is absent or older than one of them — EFO's
+    // `mirror/mondo.owl: mondo_mirror_version.txt`, the one MONDO release its
+    // import is cut from. Neither is fetched again by a build that finds it in
+    // place, so for both the default is `Keep`; the files a rule is made from
+    // are recorded with the mirror (`ImportPlan::mirror_inputs`), and a mirror
+    // kept by default is still made again when one of them is newer than it.
     //
     // Recording the wrong one silently changes what a release CONTAINS, because
     // the mirrors are its upstream input — a `Rebuild` default on EFO rebuilt
     // every import module against whatever upstream had published that morning,
-    // where the reference build used the cache on disk.
+    // where the build its rules describe used the mirrors on disk.
+    //
+    // A name is no file when the configuration declares it phony, or when it is
+    // a bare word with a rule of its own (`mirror-ro`, a `FORCE`).
+    let names_no_file = |name: &str| {
+        let n = Path::new(name);
+        make.phony.contains(name)
+            || (n.parent().is_none_or(|p| p.as_os_str().is_empty())
+                && n.extension().is_none()
+                && make.rule_for(name).is_some())
+    };
     let build_fetches_mirrors = mirrors.iter().any(|m| {
         // Group targets are mirrordir-relative as built above; rules are keyed as
         // the Makefile names them. Look under both spellings.
         let makefile_name = m.strip_prefix("src/ontology/").unwrap_or(m);
-        make.rule_for(m).is_some() || make.rule_for(makefile_name).is_some()
+        let Some((name, (rule, stem))) = [m.as_str(), makefile_name]
+            .into_iter()
+            .find_map(|n| make.rule_for(n).map(|r| (n, r)))
+        else {
+            return false;
+        };
+        names_no_file(name)
+            || rule.prereqs.iter().any(|p| match &stem {
+                Some(s) => names_no_file(p.replace('%', s).trim()),
+                None => names_no_file(p.trim()),
+            })
     });
     let mirrors_default =
         if build_fetches_mirrors { Freshness::Rebuild } else { Freshness::Keep };
@@ -2996,23 +3048,26 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
     None
 }
 
-/// The files a mirror rule reads that some OTHER rule makes — see
-/// `ImportPlan::mirror_inputs`.
+/// The files a mirror's rule is made from — see `ImportPlan::mirror_inputs`:
+/// those some OTHER rule makes, and those the repository holds.
 ///
 /// The phony `mirror-<id>` prerequisite of `mirror/<id>.owl` is the recipe
-/// itself, not an input, so only prerequisites that look like paths are kept.
+/// itself, not an input, so of the prerequisites a rule makes only those that
+/// look like paths are kept.
 fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
         let Some((rule, _)) = repo.make.rule_for(&target) else { continue };
         for p in &rule.prereqs {
             let p = p.trim();
-            if p.is_empty() || p.starts_with("mirror-") || !p.contains('/') {
+            if p.is_empty() || p.starts_with("mirror-") {
                 continue;
             }
-            // Only what another rule actually makes; an order-only `| $(TMPDIR)`
-            // directory is not an input.
-            if repo.make.rule_for(p).is_some() && !out.iter().any(|q| q == p) {
+            // What another rule actually makes, or a file of the repository; an
+            // order-only `| $(TMPDIR)` directory is not an input.
+            let made = p.contains('/') && repo.make.rule_for(p).is_some();
+            let held = repo.make.rule_for(p).is_none() && repo.dir.join(p).is_file();
+            if (made || held) && !out.iter().any(|q| q == p) {
                 out.push(p.to_string());
             }
         }

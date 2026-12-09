@@ -4562,6 +4562,33 @@ fn anonymous_individuals_read_again_are_ordered_as_robot_orders_them() {
     );
 }
 
+/// An anonymous individual that is only annotated keeps every annotation it
+/// carries, those under OWL's own annotation properties with the rest. The
+/// document holds three obsoletion stubs of the shape EFO's edit file has
+/// fourteen of — a bare `<rdf:Description>` with a replacement, a version, a
+/// reason and `owl:deprecated`, two of them alike — and one with
+/// `owl:deprecated` beside a label, one with `owl:deprecated` alone and one
+/// with `owl:versionInfo`. Each is an individual of its own, and reading the
+/// document again orders them afresh, as ROBOT 1.9.7 does on the OWL API
+/// 4.5.29: `rdf-anonymous-annotations.owl` is ROBOT's own output, its
+/// conversion is `rdf-anonymous-annotations.robot.owl`, and that converts back
+/// to the first.
+#[test]
+fn an_anonymous_individuals_annotations_under_owls_own_properties_are_kept() {
+    assert_eq!(
+        convert_fixture("rdf-anonymous-annotations.owl", "rdf-anonymous-annotations.ofn", &[]),
+        fixture_text("rdf-anonymous-annotations.robot.ofn")
+    );
+    assert_eq!(
+        convert_fixture("rdf-anonymous-annotations.owl", "rdf-anonymous-annotations-1.owl", &[]),
+        fixture_text("rdf-anonymous-annotations.robot.owl")
+    );
+    assert_eq!(
+        convert_fixture("rdf-anonymous-annotations.robot.owl", "rdf-anonymous-annotations-2.owl", &[]),
+        fixture_text("rdf-anonymous-annotations.owl")
+    );
+}
+
 /// An annotated general axiom that reaches an anonymous individual is the
 /// block of the node that reifies it, among the roots of its graph by that
 /// node's id: after the axioms about the individual its graph takes in. When

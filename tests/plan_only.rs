@@ -1177,3 +1177,258 @@ fn list_files_names_only_targets_whose_rule_writes_them() {
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(std::fs::read_to_string(&stamped).unwrap(), "kept", "a present stamped file is left alone");
 }
+
+/// A repository whose one fetched mirror is pinned by a file, as EFO pins the
+/// MONDO release its import is cut from: `mirror/up.owl` is made from
+/// `up_version.txt`, which holds one address, by `curl -sfL `cat $<` -o $@`.
+/// Its release reads its version out of a second file, `version.txt`. One
+/// import module is committed and its mirror is fetched by no rule; the other is
+/// cut from the pinned mirror and is not committed. `check_up` reads the mirror
+/// and writes nothing.
+fn pinned_mirror_fixture(root: &Path, address: &str) {
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("pin-edit.ofn"),
+        "Prefix(:=<http://example.org/pin/>)\n\
+         Ontology(<http://example.org/pin.owl>\n\
+         Import(<http://example.org/pin/imports/up_import.owl>)\n\
+         Import(<http://example.org/pin/imports/kept_import.owl>)\n\
+         Declaration(Class(<http://example.org/pin/PIN_0000001>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("catalog-v001.xml"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n\
+         <catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+         <uri name=\"http://example.org/pin/imports/up_import.owl\" uri=\"imports/up_import.owl\"/>\n\
+         <uri name=\"http://example.org/pin/imports/kept_import.owl\" uri=\"imports/kept_import.owl\"/>\n\
+         </catalog>\n",
+    );
+    write(&ont.join("imports/up_terms.txt"), "http://example.org/up/UP_0000001\n");
+    write(&ont.join("imports/kept_terms.txt"), "http://example.org/kept/KEPT_0000001\n");
+    write(
+        &ont.join("imports/kept_import.owl"),
+        "Prefix(:=<http://example.org/kept/>)\n\
+         Ontology(<http://example.org/pin/imports/kept_import.owl>\n\
+         Declaration(Class(<http://example.org/kept/KEPT_0000001>))\n\
+         )\n",
+    );
+    write(&ont.join("version.txt"), "1.2.3\n");
+    write(&ont.join("up_version.txt"), &format!("{address}\n"));
+    write(
+        &ont.join("Makefile"),
+        "ONT = pin\n\
+         SRC = pin-edit.ofn\n\
+         ROBOT = robot\n\
+         BASE = http://example.org/pin\n\
+         IMPORTS = up kept\n\
+         \n\
+         all: gh\n\
+         qc: check_up\n\
+         gh: qc pin.owl\n\
+         \n\
+         mirror/up.owl: up_version.txt\n\
+         \tmkdir -p mirror\n\
+         \tcurl -sfL `cat $<` -o $@\n\
+         \n\
+         imports/%_import.owl: mirror/%.owl imports/%_terms.txt\n\
+         \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -O $(BASE)/$@ -o $@\n\
+         \n\
+         pin.owl: $(SRC) imports/up_import.owl\n\
+         \t$(ROBOT) merge -i $(SRC) annotate -a owl:versionInfo `cat version.txt` -V $(BASE)/releases/v`cat version.txt`/pin.owl -o $@\n\
+         \n\
+         check_up: mirror/up.owl\n\
+         \tgrep -c UP_0000001 $<\n",
+    );
+}
+
+/// Serve `GET /<name>` on a local port, each a small ontology whose one class
+/// is labelled with the name it was asked for by, dated years ago as a release
+/// long published is, and record every path asked for. The port, and the
+/// record.
+fn serve_mirrors() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = asked.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            let _ = reader.read_line(&mut request);
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
+                    break;
+                }
+            }
+            let path = request.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let body = format!(
+                "<?xml version=\"1.0\"?>\n\
+                 <rdf:RDF xmlns:owl=\"http://www.w3.org/2002/07/owl#\"\n\
+                 \x20    xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"\n\
+                 \x20    xmlns:rdfs=\"http://www.w3.org/2000/01/rdf-schema#\">\n\
+                 \x20   <owl:Ontology rdf:about=\"http://example.org/up.owl\"/>\n\
+                 \x20   <owl:Class rdf:about=\"http://example.org/up/UP_0000001\">\n\
+                 \x20       <rdfs:label>fetched from {path}</rdfs:label>\n\
+                 \x20   </owl:Class>\n\
+                 </rdf:RDF>\n"
+            );
+            record.lock().unwrap().push(path);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/rdf+xml\r\nLast-Modified: Thu, 01 Jan 2015 00:00:00 GMT\r\n\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (port, asked)
+}
+
+/// Date a file `seconds` before now, so that what the test writes next is newer.
+fn age(path: &Path, seconds: u64) {
+    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(seconds);
+    let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    file.set_times(std::fs::FileTimes::new().set_modified(then)).unwrap();
+}
+
+/// **The acceptance test applied to what a repository file holds.**
+///
+/// A recipe that reads a file reads what the file holds on the day it runs. So
+/// the plan names the file and refers to its contents, and a run binds the
+/// reference: the mirror is fetched from the address `up_version.txt` holds,
+/// and the release is stamped with the version `version.txt` holds — two files,
+/// each its own. Editing either changes the next build without the plan
+/// changing, with the build configuration gone.
+///
+/// And the build does what its rules say, with no switch given: the one mirror
+/// a rule fetches is fetched when it is absent or older than the file it is
+/// made from, and not otherwise; the module cut from it follows it; the
+/// committed module, whose mirror no rule fetches, stands; and a check that
+/// only reads the mirror runs whether or not the imports are kept.
+#[test]
+fn a_plan_only_repo_reads_what_its_files_hold_when_it_runs() {
+    let root = scratch("pinned");
+    let (port, asked) = serve_mirrors();
+    pinned_mirror_fixture(&root, &format!("http://127.0.0.1:{port}/first.owl"));
+    let ont = root.join("src/ontology");
+    let asked_for = || asked.lock().unwrap().clone();
+    let run = |args: &[&str]| -> std::process::Output {
+        bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap()
+    };
+    let ok = |args: &[&str]| -> String {
+        let out = run(args);
+        let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "`om make {}` failed:\n{log}", args.join(" "));
+        log
+    };
+
+    // ---- the plan refers to the files, and holds nothing they said --------
+    ok(&["--plan-only"]);
+    let plan_text = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(
+        plan_text.contains("url: '{file:up_version.txt}'"),
+        "the mirror is fetched from what its file holds, by reference:\n{plan_text}"
+    );
+    assert!(
+        !plan_text.contains("first.owl"),
+        "the address the file held when the plan was written is in the plan:\n{plan_text}"
+    );
+    assert!(
+        plan_text.contains("version_file: src/ontology/version.txt") && plan_text.contains("version: 1.2.3"),
+        "the file the release is stamped from is the version file, and no other:\n{plan_text}"
+    );
+    assert!(
+        plan_text.contains("version_iri: http://example.org/pin/releases/v{version}/pin.owl")
+            && !plan_text.contains("{file:version.txt}"),
+        "what the version file holds is the release version, referred to as one:\n{plan_text}"
+    );
+    assert!(
+        plan_text.contains("mirror_inputs:\n  - src/ontology/up_version.txt"),
+        "the file the mirror's rule is made from dates the mirror:\n{plan_text}"
+    );
+    let check = plan_text.split("- target: ").find(|t| t.starts_with("check_up\n")).expect("check_up is a target");
+    assert!(!check.contains("when:"), "a check that reads a mirror is not one of the imports:\n{check}");
+    // Editing either file does not make the plan another plan.
+    write(&ont.join("up_version.txt"), &format!("http://127.0.0.1:{port}/edited.owl\n"));
+    write(&ont.join("version.txt"), "9.9.9\n");
+    list_targets(&ont);
+    assert_eq!(std::fs::read_to_string(root.join("owlmake.yaml")).unwrap(), plan_text);
+    write(&ont.join("up_version.txt"), &format!("http://127.0.0.1:{port}/first.owl\n"));
+    write(&ont.join("version.txt"), "1.2.3\n");
+
+    // ---- move the build file OUT OF THE TREE ------------------------------
+    let stash = scratch("pinned_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(ont.join("Makefile"), stash.join("Makefile")).unwrap();
+    for file in ["up_version.txt", "version.txt", "pin-edit.ofn", "imports/up_terms.txt", "imports/kept_import.owl"] {
+        age(&ont.join(file), 600);
+    }
+    let kept = std::fs::metadata(ont.join("imports/kept_import.owl")).unwrap().modified().unwrap();
+
+    // ---- the mirror, from the address its file holds -----------------------
+    ok(&["mirror/up.owl"]);
+    assert_eq!(asked_for(), ["/first.owl"]);
+    assert!(std::fs::read_to_string(ont.join("mirror/up.owl")).unwrap().contains("fetched from /first.owl"));
+    // In place and no older than its file: not fetched again.
+    ok(&["mirror/up.owl"]);
+    assert_eq!(asked_for(), ["/first.owl"]);
+
+    // ---- the checks and the release, with no switch given ------------------
+    ok(&["gh"]);
+    assert_eq!(asked_for(), ["/first.owl"], "a build with its mirror in place fetches nothing");
+    let released = std::fs::read_to_string(ont.join("pin.owl")).unwrap();
+    assert!(released.contains("fetched from /first.owl"), "the module cut from the mirror is in the release:\n{released}");
+    assert!(
+        released.contains("http://example.org/pin/releases/v1.2.3/pin.owl") && released.contains(">1.2.3<"),
+        "the release is stamped with what version.txt holds:\n{released}"
+    );
+    assert_eq!(
+        std::fs::metadata(ont.join("imports/kept_import.owl")).unwrap().modified().unwrap(),
+        kept,
+        "a committed module whose mirror no rule fetches was rebuilt"
+    );
+    assert!(!ont.join("mirror/kept.owl").exists());
+    // The check reads the mirror; keeping the imports does not keep it from running.
+    let log = ok(&["--keep", "imports", "check_up"]);
+    assert!(log.contains("running target `check_up`"), "{log}");
+
+    // ---- both files edited: the next build is another build ----------------
+    for (file, seconds) in [("mirror/up.owl", 300), ("imports/up_import.owl", 200), ("pin.owl", 100)] {
+        age(&ont.join(file), seconds);
+    }
+    write(&ont.join("up_version.txt"), &format!("http://127.0.0.1:{port}/second.owl\n"));
+    write(&ont.join("version.txt"), "1.2.4\n");
+    ok(&["gh"]);
+    assert_eq!(asked_for(), ["/first.owl", "/second.owl"], "the mirror follows the file it is made from");
+    let released = std::fs::read_to_string(ont.join("pin.owl")).unwrap();
+    assert!(
+        released.contains("fetched from /second.owl") && !released.contains("fetched from /first.owl"),
+        "the module follows its mirror, and the release the module:\n{released}"
+    );
+    assert!(released.contains("http://example.org/pin/releases/v1.2.4/pin.owl"), "{released}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("owlmake.yaml")).unwrap(),
+        plan_text,
+        "editing what a file holds rewrote the plan"
+    );
+    // A mirror the caller keeps stands, whatever its file says now.
+    age(&ont.join("mirror/up.owl"), 300);
+    ok(&["--keep", "mirrors", "mirror/up.owl"]);
+    assert_eq!(asked_for(), ["/first.owl", "/second.owl"]);
+
+    // ---- a file the plan reads, gone ---------------------------------------
+    std::fs::remove_file(ont.join("up_version.txt")).unwrap();
+    let out = run(&["check_up"]);
+    let err = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(
+        !out.status.success() && err.contains("up_version.txt") && err.contains("cannot be read"),
+        "a file the plan reads that is not there fails the build, by name:\n{err}"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}

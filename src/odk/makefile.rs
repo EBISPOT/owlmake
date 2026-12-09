@@ -84,17 +84,19 @@ pub struct MakeModel {
     ///
     /// [`VERSION_TODAY`]: crate::plan::VERSION_TODAY
     pub version_default: String,
-    /// The file a backtick substitution reads the release version out of,
-    /// relative to [`base_dir`](Self::base_dir). EFO stamps
-    /// `` v`cat version.txt` `` into every release version IRI.
+    /// The file the configuration's `VERSION` is read out of, relative to
+    /// [`base_dir`](Self::base_dir), when it is one file's contents and nothing
+    /// else — `VERSION = $(shell cat version.txt)`. Set by
+    /// [`MakeModel::bind_release_version`]. It reaches the plan as
+    /// [`Plan::version_file`], so a run reads the version the file holds NOW
+    /// rather than the one it held when the plan was written.
     ///
-    /// Recorded during expansion, because that is the only place the command is
-    /// seen, and behind a `RefCell` because expansion runs behind `&self`. It
-    /// reaches the plan as [`Plan::version_file`], so a run reads the version the
-    /// file holds NOW rather than the one it held when the plan was written.
+    /// A configuration that names no `VERSION` and stamps a file's contents into
+    /// its version IRIs itself leaves this empty: which file that is can only
+    /// be told from the steps, so the planner tells it.
     ///
     /// [`Plan::version_file`]: crate::plan::Plan::version_file
-    pub version_file: std::cell::RefCell<Option<String>>,
+    pub version_file: Option<String>,
     /// Explicit rules keyed by (already-expanded) target name; last wins.
     pub rules: HashMap<String, Rule>,
     /// Pattern rules in declaration order; last matching wins.
@@ -207,8 +209,9 @@ impl MakeModel {
     /// field rather than as a date frozen into every string built from it.
     ///
     /// A configuration whose version calls `date` itself resolves to a reference
-    /// to the clock ([`clock_ref`]); one that runs any other command, to what
-    /// the command prints.
+    /// to the clock ([`clock_ref`]); one that reads it out of a file names the
+    /// file ([`version_file`](Self::version_file)); one that runs any other
+    /// command resolves to what the command prints.
     ///
     /// [`VERSION_REF`]: crate::plan::VERSION_REF
     /// [`clock_ref`]: crate::plan::clock_ref
@@ -222,6 +225,11 @@ impl MakeModel {
         self.vars.insert("TODAY".to_string(), PROBE.to_string());
         self.command_line_vars.insert("TODAY".to_string());
         let configured = self.expand("$(VERSION)").trim().to_string();
+        if let [file] = crate::plan::file_refs(&configured)[..] {
+            if configured == crate::plan::file_ref(file) {
+                self.version_file = Some(file.to_string());
+            }
+        }
         self.version_default = if configured.is_empty() {
             // A configuration that names no version releases under today's date.
             crate::plan::VERSION_TODAY.to_string()
@@ -850,7 +858,13 @@ impl MakeModel {
     }
 
     pub fn expand_with(&self, s: &str, autos: &Autos) -> String {
-        eval_backticks(&self.expand_inner(s, autos, 0), self.base_dir.as_deref(), &self.version_file)
+        eval_backticks(&self.expand_inner(s, autos, 0), self.base_dir.as_deref(), &|file| self.makes(file))
+    }
+
+    /// Whether a rule of this configuration makes `file`: a build product, as
+    /// against a file the repository holds.
+    fn makes(&self, file: &str) -> bool {
+        self.rule_for(file).is_some()
     }
 
     fn expand_inner(&self, s: &str, autos: &Autos, depth: usize) -> String {
@@ -934,6 +948,45 @@ impl MakeModel {
                     .join(" ");
             }
             return String::new();
+        }
+        // `call NAME,ARG…`: NAME's value expanded with `$(1)`, `$(2)`, … bound to
+        // the arguments and `$(0)` to NAME. The value must NOT be pre-expanded,
+        // for the same reason as `foreach`'s body: it refers to parameters that
+        // exist only inside the call. The arguments are expanded first, where the
+        // call is written, so a `$@` or an enclosing call's `$(1)` among them
+        // means what it means there.
+        //
+        // EFO writes its release this way: one `define reason_release` holding
+        // the `merge … reason -r $(1) … $(3) annotate … -o $(2)` command line, and
+        // the ELK and the HermiT builds each a `$(call reason_release,…)` of it.
+        if name == "call" {
+            let a = split_top_commas(args);
+            let var = self.expand_inner(a[0], autos, depth + 1).trim().to_string();
+            // A built-in function called by name runs as that function, on the
+            // arguments as written (it expands its own).
+            if var != "call" && is_make_function(&var) {
+                return self.eval_function(&var, &a[1..].join(","), autos, depth + 1);
+            }
+            let Some(raw) = self.vars.get(&var) else {
+                return String::new();
+            };
+            let mut sub = autos.without_parameters();
+            sub.set("0", &var);
+            for (n, arg) in a[1..].iter().enumerate() {
+                sub.set(&(n + 1).to_string(), &self.expand_inner(arg, autos, depth + 1));
+            }
+            let value = self.expand_inner(raw, &sub, depth + 1);
+            // A value of several lines is several command lines where a recipe
+            // calls it, each its own shell. Nothing here splits a recipe line
+            // after expansion, so the lines would be read as ONE command: refuse,
+            // the way an unknown function is refused, rather than plan that.
+            if value.lines().filter(|l| !l.trim().is_empty()).count() > 1 {
+                self.unknown_functions
+                    .borrow_mut()
+                    .insert(format!("call (of `{var}`, whose value is several lines)"));
+                return String::new();
+            }
+            return value;
         }
         // All other functions: expand their arguments first.
         let eargs = self.expand_inner(args, autos, depth + 1);
@@ -1057,7 +1110,7 @@ impl MakeModel {
             "words" => eargs.split_whitespace().count().to_string(),
             "firstword" => eargs.split_whitespace().next().unwrap_or("").to_string(),
             "lastword" => eargs.split_whitespace().next_back().unwrap_or("").to_string(),
-            "shell" => run_shell(eargs.trim(), self.base_dir.as_deref(), &self.version_file),
+            "shell" => run_shell(eargs.trim(), self.base_dir.as_deref(), &|file| self.makes(file)),
             _ => String::new(),
         }
     }
@@ -1076,6 +1129,18 @@ impl Autos {
     fn get(&self, k: &str) -> Option<&str> {
         self.map.get(k).map(|s| s.as_str())
     }
+    /// These variables without the parameters of a `$(call …)`: inside a call,
+    /// `$(3)` is empty when two arguments were given, whatever a call around it
+    /// was given.
+    fn without_parameters(&self) -> Autos {
+        let map = self
+            .map
+            .iter()
+            .filter(|(k, _)| !k.bytes().all(|b| b.is_ascii_digit()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        Autos { map }
+    }
 }
 
 /// Names recognised as Makefile functions (vs. variable references).
@@ -1085,6 +1150,7 @@ fn is_make_function(name: &str) -> bool {
         "patsubst" | "subst" | "foreach" | "addprefix" | "addsuffix" | "wildcard" | "shell"
             | "dir" | "notdir" | "basename" | "strip" | "filter" | "filter-out"
             | "word" | "wordlist" | "words" | "firstword" | "lastword" | "sort" | "eval"
+            | "call"
     )
 }
 
@@ -1459,11 +1525,7 @@ fn glob_simple(pat: &str, base_dir: Option<&Path>) -> Vec<String> {
 /// literal backtick. Evaluating here keeps the in-memory and shell-replay paths
 /// consistent (idempotent for the shell-replay path, which would just re-run an
 /// already-substituted line).
-fn eval_backticks(
-    s: &str,
-    base_dir: Option<&Path>,
-    version_file: &std::cell::RefCell<Option<String>>,
-) -> String {
+fn eval_backticks(s: &str, base_dir: Option<&Path>, made: &dyn Fn(&str) -> bool) -> String {
     if !s.contains('`') {
         return s.to_string();
     }
@@ -1474,7 +1536,7 @@ fn eval_backticks(
         let after = &rest[open + 1..];
         match after.find('`') {
             Some(close) => {
-                out.push_str(&run_shell(&after[..close], base_dir, version_file));
+                out.push_str(&run_shell(&after[..close], base_dir, made));
                 rest = &after[close + 1..];
             }
             None => {
@@ -1489,11 +1551,9 @@ fn eval_backticks(
     out
 }
 
-fn run_shell(
-    cmd: &str,
-    base_dir: Option<&Path>,
-    version_file: &std::cell::RefCell<Option<String>>,
-) -> String {
+/// What a command substitution resolves to while the configuration is read.
+/// `made` says whether a rule of the configuration makes a file.
+fn run_shell(cmd: &str, base_dir: Option<&Path>, made: &dyn Fn(&str) -> bool) -> String {
     // A command that reads the clock is a run input, not a value to freeze: it
     // resolves to a reference to the clock ([`clock_ref`]), which the run binds
     // to the time it builds at, printed in the command's format — the shell's
@@ -1506,16 +1566,30 @@ fn run_shell(
     if let Some(format) = date_format(cmd) {
         return crate::plan::clock_ref(&format);
     }
-    // A command that reads the release version out of a file is a run input for
-    // the same reason: the file is repo content a curator edits for each release,
-    // so its CONTENTS are data the run reads, not a value to freeze. EFO stamps
+    // A command that reads a file is data the run reads, for the same reason: the
+    // file is repository content a curator edits, so it resolves to a reference
+    // to what the file holds ([`file_ref`]), which the run binds. EFO stamps
     // `` v`cat version.txt` `` into four version IRIs and two `owl:versionInfo`
-    // annotations; running the command here wrote 3.92.0 into all six, and the
-    // file was named by nothing, so bumping it to 3.93.0 neither changed the
-    // artefacts nor made them out of date.
-    if let Some(file) = version_file_command(cmd) {
-        *version_file.borrow_mut() = Some(file.to_string());
-        return crate::plan::VERSION_REF.to_string();
+    // annotations, and fetches the MONDO release its import is cut from with
+    // `` curl -sfL `cat mondo_mirror_version.txt` ``: a build after either file
+    // is edited stamps the new version and fetches the new release, from the
+    // same plan.
+    //
+    // Which file a reference names is all this says. That one of them holds
+    // the release version is told from what the build does with it, by the
+    // planner.
+    //
+    // A file a rule MAKES holds nothing until the build has made it, so reading
+    // it stays with the shell that runs the line: the upload of a release
+    // asset reads the release's id out of `tmp/gh_release_id.txt`, which the
+    // rule before it writes.
+    //
+    // [`file_ref`]: crate::plan::file_ref
+    if let Some(file) = read_file_command(cmd) {
+        if made(file) {
+            return format!("`cat {file}`");
+        }
+        return crate::plan::file_ref(file);
     }
     // A `$(shell …)` expansion may itself call `jq`/`sssom`; substitute the
     // bundled tools named directly in it by explicit binary path, and put the
@@ -1539,19 +1613,20 @@ fn run_shell(
         .unwrap_or_default()
 }
 
-/// The file `cmd` reads the release version out of, if reading that file is all
-/// it does — `cat version.txt`, and the `tr`/`echo` dressings that mean the same.
+/// The file `cmd` reads, if reading that one file is all it does: `cat FILE`.
 ///
 /// Only a bare read qualifies. A substitution that computes something from a file
 /// is not a reference to the file's contents, and freezing its result is right.
-fn version_file_command(cmd: &str) -> Option<&str> {
+/// Nor is one whose path holds a brace, because a reference to a file ends at
+/// the first one.
+fn read_file_command(cmd: &str) -> Option<&str> {
     let mut words = cmd.split_whitespace();
     if words.next() != Some("cat") {
         return None;
     }
-    let path = words.next()?;
-    // `cat a b` concatenates two files; that is not a version reference.
-    words.next().is_none().then_some(path.trim_matches(['\'', '"']))
+    let path = words.next()?.trim_matches(['\'', '"']);
+    // `cat a b` concatenates two files; that is not a reference to either.
+    (words.next().is_none() && !path.is_empty() && !path.contains(['{', '}'])).then_some(path)
 }
 
 /// The format `cmd` prints the time in, if printing it is all `cmd` does:
@@ -1780,26 +1855,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A backtick that reads the version out of a FILE resolves to a reference to
-    /// that file, not to the version it happens to hold at plan time. EFO's
-    /// `` v`cat version.txt` `` reached six release strings; freezing it there
-    /// meant a curator could bump `version.txt` to 3.93.0 and get 3.92.0
-    /// artefacts, with nothing naming the file to make them out of date.
+    /// A substitution that reads a FILE resolves to a reference to what the file
+    /// holds, not to what it happens to hold at plan time, and each file is
+    /// its own reference. EFO reads two: `` v`cat version.txt` `` in six release
+    /// strings, and the address of the MONDO release its import is cut from,
+    /// `` curl -sfL `cat $<` `` over `mondo_mirror_version.txt`. A curator edits
+    /// either and the next build stamps the new version, or fetches the new
+    /// release; and the address is not the version.
     #[test]
-    fn a_version_read_from_a_file_is_a_reference_not_a_value() {
+    fn a_file_read_is_a_reference_to_that_file_not_a_value() {
         let dir = std::env::temp_dir().join(format!("owlmake_vf_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("version.txt"), "3.92.0\n").unwrap();
+        std::fs::write(dir.join("mondo_mirror_version.txt"), "http://example.org/mondo-base.owl\n").unwrap();
+        let main = dir.join("Makefile");
+        std::fs::write(
+            &main,
+            "mirror/mondo.owl: mondo_mirror_version.txt\n\
+             \tcurl -sfL `cat $<` -o $@\n\
+             tmp/id.txt:\n\
+             \techo 7 > $@\n",
+        )
+        .unwrap();
 
-        let mut m = MakeModel::default();
+        let mut m = MakeModel::parse_file(&main).unwrap();
         m.base_dir = Some(dir.clone());
         assert_eq!(
             m.expand("http://www.ebi.ac.uk/efo/releases/v`cat version.txt`/efo.owl"),
-            format!("http://www.ebi.ac.uk/efo/releases/v{}/efo.owl", crate::plan::VERSION_REF)
+            "http://www.ebi.ac.uk/efo/releases/v{file:version.txt}/efo.owl"
         );
-        // …and the file is named, so the plan can carry it and the run re-read it.
-        assert_eq!(m.version_file.borrow().as_deref(), Some("version.txt"));
+        let mut autos = Autos::default();
+        autos.set("<", "mondo_mirror_version.txt");
+        autos.set("@", "mirror/mondo.owl");
+        assert_eq!(
+            m.expand_with("curl -sfL `cat $<` -o $@", &autos),
+            "curl -sfL {file:mondo_mirror_version.txt} -o mirror/mondo.owl"
+        );
+        assert_eq!(m.expand("$(shell cat 'version.txt')"), "{file:version.txt}");
+        // A file a rule makes holds nothing until the build has made it: the
+        // shell that runs the line reads it.
+        assert_eq!(m.expand("releases/$(shell cat tmp/id.txt)/assets"), "releases/`cat tmp/id.txt`/assets");
+        assert_eq!(m.expand("releases/`cat tmp/id.txt`/assets"), "releases/`cat tmp/id.txt`/assets");
+        // Neither read says which file holds the release version.
+        assert_eq!(m.version_file, None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A configuration whose `VERSION` is what one file holds names that file
+    /// as the one the release version is read from, and `$(VERSION)` is a
+    /// reference to the version as it is for any configuration.
+    #[test]
+    fn a_version_variable_read_from_a_file_names_the_version_file() {
+        let dir = std::env::temp_dir().join(format!("owlmake_vv_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("version.txt"), "3.92.0\n").unwrap();
+        let main = dir.join("Makefile");
+        std::fs::write(&main, "VERSION = $(shell cat version.txt)\nNOTES = notes-$(VERSION).txt\n").unwrap();
+
+        let mut m = MakeModel::parse_file(&main).unwrap();
+        m.base_dir = Some(dir.clone());
+        m.bind_release_version();
+        assert_eq!(m.version_file.as_deref(), Some("version.txt"));
+        assert_eq!(m.expand("$(NOTES)"), format!("notes-{}.txt", crate::plan::VERSION_REF));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1877,16 +1997,17 @@ mod tests {
         assert_eq!(date_format("date +{%Y}"), None);
     }
 
-    /// Only a BARE read is a version reference. `cat a b` concatenates two files
-    /// and `wc -l < f` computes from one; neither is "the version lives here", so
-    /// both keep running at plan time.
+    /// Only a BARE read is a reference to a file. `cat a b` concatenates two
+    /// files and `wc -l < f` computes from one; neither is "what this file
+    /// holds", so both keep running at plan time.
     #[test]
     fn a_computed_substitution_is_still_a_value() {
-        assert_eq!(version_file_command("cat version.txt"), Some("version.txt"));
-        assert_eq!(version_file_command("cat 'version.txt'"), Some("version.txt"));
-        assert_eq!(version_file_command("cat a.txt b.txt"), None);
-        assert_eq!(version_file_command("wc -l < version.txt"), None);
-        assert_eq!(version_file_command("date +%Y-%m-%d"), None);
+        assert_eq!(read_file_command("cat version.txt"), Some("version.txt"));
+        assert_eq!(read_file_command("cat 'version.txt'"), Some("version.txt"));
+        assert_eq!(read_file_command("cat a.txt b.txt"), None);
+        assert_eq!(read_file_command("wc -l < version.txt"), None);
+        assert_eq!(read_file_command("date +%Y-%m-%d"), None);
+        assert_eq!(read_file_command("cat ${F}"), None);
     }
 
     /// `$(wildcard …)` resolves against the Makefile's directory too. CL's DOSDP
@@ -2040,6 +2161,63 @@ mod oba_shape_tests {
             vec!["a.json", "a.obo", "a.owl", "b.json", "b.obo", "b.owl"],
         );
         assert!(m.unknown_functions.borrow().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `$(call NAME,…)` is NAME's value with `$(1)`, `$(2)`, … bound to the
+    /// arguments. EFO's release is written this way: one `define` for the
+    /// reasoning command line, called for the ELK and for the HermiT build.
+    #[test]
+    fn call_expands_a_define_with_its_arguments() {
+        let dir = std::env::temp_dir().join(format!("om_mk_call_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let main = dir.join("Makefile");
+        std::fs::write(
+            &main,
+            "SRC = efo-edit.owl\n\
+             define reason_release\n\
+             robot merge -i $(SRC) \\\n\
+             \treason -r $(1) \\\n\
+             \t$(3) \\\n\
+             \tannotate -o $(2)\n\
+             endef\n\
+             pair = $(1)-$(2)\n\
+             nested = $(call pair,$(1),x)[$(2)]\n\
+             define two_lines\n\
+             echo $(1)\n\
+             echo again\n\
+             endef\n"
+        )
+        .unwrap();
+        let m = MakeModel::parse_file(&main).unwrap();
+        let mut autos = Autos::default();
+        autos.set("@", "build/efo.owl");
+        // the arguments are expanded where the call is written: `$@` is the target
+        assert_eq!(
+            m.expand_with("$(call reason_release,ELK,$@,unmerge -i pruned.owl)", &autos)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
+            "robot merge -i efo-edit.owl reason -r ELK unmerge -i pruned.owl annotate -o build/efo.owl",
+        );
+        // an argument that is not given is empty, and so is an empty one
+        assert_eq!(
+            m.expand_with("$(call reason_release,hermit,$@,)", &autos)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
+            "robot merge -i efo-edit.owl reason -r hermit annotate -o build/efo.owl",
+        );
+        // a call inside a call has its own parameters: the inner `$(2)` is `x`,
+        // and the outer one is still `b` after it
+        assert_eq!(m.expand("$(call nested,a,b)"), "a-x[b]");
+        assert_eq!(m.expand("$(call pair,a)"), "a-");
+        // a built-in function can be called by name
+        assert_eq!(m.expand("$(call addprefix,p/,a b)"), "p/a p/b");
+        assert!(m.unknown_functions.borrow().is_empty(), "{:?}", m.unknown_functions.borrow());
+        // a value of several lines would be several commands: refused, not joined
+        assert_eq!(m.expand("$(call two_lines,a)"), "");
+        assert!(m.unknown_functions.borrow().iter().any(|f| f.contains("two_lines")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
