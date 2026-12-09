@@ -252,7 +252,9 @@ pub fn import_state(dir: &Path, imp: &ImportPlan, merged_cached: bool) -> (bool,
              the release would be missing it",
             imp.source
         ));
-    } else if imp.source == "<custom mirror script>" && !cached {
+    } else if imp.source == "<custom mirror script>" && imp.mirror_steps.is_empty() && !cached {
+        // A custom mirror whose recipe the plan records is made by running those
+        // steps; only one with none recorded has nothing to make it from.
         gaps.push(format!(
             "custom mirror for `{}` requires a project script owlmake can't run \
              (provide a cached mirror/import)",
@@ -282,6 +284,37 @@ mod tests {
         let (cached, gaps) = import_state(Path::new("."), &imp, false);
         assert!(!cached, "an empty output must not resolve to the directory");
         assert_eq!(gaps.len(), 1);
+    }
+
+    /// A module cut from a custom mirror is no gap when the plan records the
+    /// mirror's recipe, whatever is on disk: the build fetches the mirror and
+    /// cuts the module. EFO's MONDO module is made so, from a mirror its rule
+    /// fetches by `curl`, and the module is not committed. With no recipe
+    /// recorded there is nothing to make the mirror from.
+    #[test]
+    fn a_custom_mirror_with_its_recipe_is_no_gap() {
+        use crate::build::recipe::FileOp;
+        let mut imp = ImportPlan {
+            id: "mondo".into(),
+            source: "<custom mirror script>".into(),
+            output: "imports/mondo_import.owl".into(),
+            steps: vec![],
+            cached: false,
+            gaps: vec![],
+            product: None,
+            mirror_steps: vec![Step::File(FileOp::Fetch {
+                url: "{file:mondo_mirror_version.txt}".into(),
+                dst: "mirror/mondo.owl".into(),
+            })],
+            mirror_inputs: vec!["src/ontology/mondo_mirror_version.txt".into()],
+        };
+        let (cached, gaps) = import_state(Path::new("/nonexistent"), &imp, false);
+        assert!(!cached);
+        assert!(gaps.is_empty(), "{gaps:?}");
+        imp.mirror_steps.clear();
+        let (_, gaps) = import_state(Path::new("/nonexistent"), &imp, false);
+        assert_eq!(gaps.len(), 1, "{gaps:?}");
+        assert!(gaps[0].contains("requires a project script owlmake can't run"));
     }
 
     /// A remove's or filter's include and exclude term files are read like its
