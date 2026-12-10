@@ -446,3 +446,83 @@ fn sparql_reaches_the_engine_through_one_module() {
         offenders.join("\n")
     );
 }
+
+/// **Writing a plan runs nothing, but for one door.** A plan stands in for the
+/// build configuration: a build from it runs each command when the build
+/// needs it, so ingest runs none — except where the plan's own shape depends
+/// on the answer (a target's name, a prerequisite list, a conditional, a path
+/// a step names). `src/odk/gate.rs` is that door. It holds the only process
+/// ingest starts, and running one takes a `gate::Structural`, which only the
+/// gate's own constructors make, one for each thing a plan's shape is made of.
+///
+/// The type carries the reason; what it cannot carry is that there is no
+/// second door, so that is checked here: no other file under `src/odk` starts
+/// a process, by `std::process` or through the executor's own runners.
+#[test]
+fn ingest_starts_a_process_through_one_gate() {
+    let src = src_root();
+    let mut files = vec![src.join("odk.rs")];
+    rust_files(&src.join("odk"), &mut files);
+    // How a process gets started: the standard library's, and the functions
+    // the executor runs a step's command line with.
+    const STARTERS: [&str; 9] = [
+        "process::Command",
+        "Command::new",
+        "capture_command(",
+        "run_step_command(",
+        "run_line(",
+        "run_owlmake_args(",
+        "run_tool(",
+        "run_shell(",
+        "libc::system",
+    ];
+    let gate = src.join("odk/gate.rs");
+    let mut offenders = Vec::new();
+    let mut in_gate = 0;
+    for file in &files {
+        let text = std::fs::read_to_string(file).unwrap();
+        for (n, line) in text.lines().enumerate() {
+            let code = line.trim_start();
+            if code.starts_with("//") {
+                continue;
+            }
+            if STARTERS.iter().any(|s| code.contains(s)) {
+                if *file == gate {
+                    in_gate += 1;
+                } else {
+                    offenders.push(format!("{}:{}: {}", file.strip_prefix(&src).unwrap().display(), n + 1, code));
+                }
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "ingest starts a process outside `src/odk/gate.rs`. A command the build configuration names is \
+         run by the build, from the plan; one the plan's shape depends on is answered through \
+         `gate::output` or `gate::succeeds`, with the `gate::Structural` that says what it decides:\n  {}",
+        offenders.join("\n  ")
+    );
+    assert_eq!(in_gate, 1, "`src/odk/gate.rs` starts a process in exactly one place");
+
+    // Every way into the gate asks for the reason, and only the gate makes one.
+    let gate_text = std::fs::read_to_string(&gate).unwrap();
+    let entries: Vec<&str> = gate_text
+        .lines()
+        .filter(|l| l.starts_with("pub(crate) fn ") || l.starts_with("fn "))
+        .collect();
+    assert!(entries.len() >= 2, "the gate's own functions were not found");
+    for entry in entries {
+        assert!(
+            entry.contains("why: &Structural"),
+            "a function of the gate runs a command without being told what it decides: {entry}"
+        );
+    }
+    for file in files.iter().filter(|f| **f != gate) {
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(
+            !text.contains("Structural {"),
+            "{} makes a `gate::Structural` of its own; the gate's constructors are the reasons there are",
+            file.display()
+        );
+    }
+}
