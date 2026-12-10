@@ -125,6 +125,10 @@ pub struct OdkRepo {
     /// when this invocation started building: run once, and the same for every
     /// target and every phase of the run.
     pub captured: std::sync::Mutex<Option<std::sync::Arc<Vec<(String, String)>>>>,
+    /// Whether this invocation has compared the plan's listings
+    /// ([`crate::plan::Plan::listings`]) with the directory: done once, when
+    /// it starts building, before any step runs.
+    pub listings_compared: std::sync::Mutex<bool>,
     /// Targets whose build FAILED in this invocation.
     ///
     /// Distinct from "not built yet", and the distinction cannot be recovered
@@ -323,6 +327,7 @@ impl OdkRepo {
         Ok(OdkRepo {
             built: Default::default(),
             captured: Default::default(),
+            listings_compared: Default::default(),
             claims: Default::default(),
             failed: Default::default(),
             dir,
@@ -397,6 +402,7 @@ impl OdkRepo {
                 return Ok(OdkRepo {
                     built: Default::default(),
                     captured: Default::default(),
+            listings_compared: Default::default(),
             claims: Default::default(),
                     failed: Default::default(),
                     dir,
@@ -434,6 +440,7 @@ impl OdkRepo {
                 return Ok(OdkRepo {
                     built: Default::default(),
                     captured: Default::default(),
+            listings_compared: Default::default(),
             claims: Default::default(),
                     failed: Default::default(),
                     dir,
@@ -495,6 +502,7 @@ impl OdkRepo {
         Ok(OdkRepo {
             built: Default::default(),
             captured: Default::default(),
+            listings_compared: Default::default(),
             claims: Default::default(),
             failed: Default::default(),
             dir,
@@ -592,6 +600,7 @@ impl OdkRepo {
         Ok(OdkRepo {
             built: Default::default(),
             captured: Default::default(),
+            listings_compared: Default::default(),
             claims: Default::default(),
             failed: Default::default(),
             dir,

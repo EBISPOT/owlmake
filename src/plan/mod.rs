@@ -949,6 +949,19 @@ fn op_label(s: &Step) -> Option<&'static str> {
     }
 }
 
+impl Plan {
+    /// The targets that need one of the files `listing` states, where the
+    /// plan says so in their prerequisites.
+    pub fn needing(&self, listing: &Listing) -> Vec<&str> {
+        self.artefacts
+            .iter()
+            .chain(self.prerequisites.iter())
+            .filter(|a| a.needs.iter().chain(a.order_only.iter()).any(|n| listing.names.contains(n)))
+            .map(|a| a.target.as_str())
+            .collect()
+    }
+}
+
 impl fmt::Display for Plan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "╔═ owlmake ODK release plan ═══════════════════════════════════════")?;
@@ -1065,14 +1078,7 @@ impl fmt::Display for Plan {
             writeln!(f, "║   ! needs on PATH: {}", needs.join(", "))?;
         }
         for listing in &self.listings {
-            // What needs one of the files, where the plan says so.
-            let needed_by: Vec<&str> = self
-                .artefacts
-                .iter()
-                .chain(self.prerequisites.iter())
-                .filter(|a| a.needs.iter().chain(a.order_only.iter()).any(|n| listing.names.contains(n)))
-                .map(|a| a.target.as_str())
-                .collect();
+            let needed_by = self.needing(listing);
             let feeds = match needed_by.as_slice() {
                 [] => String::new(),
                 [first, rest @ ..] if rest.len() > 2 => {

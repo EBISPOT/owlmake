@@ -121,34 +121,19 @@ pub struct Repo<'a> {
 }
 
 impl<'a> Repo<'a> {
-    /// The executor's view of an ingested repo: its directories, plus the plan
-    /// generated from it. This constructor is the single seam between the two.
-    fn of(repo: &'a OdkRepo, plan: &'a Plan) -> Repo<'a> {
-        Repo {
-            dir: repo.dir.clone(),
-            root: repo.root.clone(),
-            plan,
-            run_env: Vec::new(),
-            always_make: false,
-            refresh_mirrors: true,
-            refresh_imports: true,
-            rebuild_imports: false,
-            mirrors_pinned: false,
-            imports_pinned: false,
-            regenerate_patterns: true,
-            kept_groups: Vec::new(),
-            built: &repo.built,
-            failed: &repo.failed,
-            captured: &repo.captured,
-            claims: &repo.claims,
-            jobs: 1,
-            assume_new: Vec::new(),
-            output_dir: repo.root.clone(),
-        }
+    /// The executor's view of a repository for a run that is about to build
+    /// from `plan`: [`Repo::of_with`], once the plan's listings have been
+    /// compared with the directory ([`begin`]). Every entry point that builds
+    /// starts here, so no step runs before that comparison.
+    fn starting(repo: &'a OdkRepo, plan: &'a Plan, opts: &ExecOpts) -> Result<Repo<'a>> {
+        begin(repo, plan)?;
+        Ok(Repo::of_with(repo, plan, opts))
     }
 
-    /// As [`Repo::of`], carrying this run's command-line variable assignments
-    /// and `-B`.
+    /// The executor's view of an ingested repo: its directories, plus the plan
+    /// generated from it, carrying this run's command-line variable
+    /// assignments and `-B`. This constructor is the single seam between the
+    /// two, and [`Repo::starting`] its one caller.
     fn of_with(repo: &'a OdkRepo, plan: &'a Plan, opts: &ExecOpts) -> Repo<'a> {
         Repo {
             dir: repo.dir.clone(),
@@ -702,7 +687,7 @@ pub fn execute(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     // leave `-B` inert and make `MIR=false` unable to pin the mirrors — a
     // `MIR=false` build would then re-download every mirror and overwrite the
     // pinned copies with the result.
-    let repo = Repo::of_with(repo, plan, opts);
+    let repo = Repo::starting(repo, plan, opts)?;
     plan_captures(&repo)?;
     execute_plan(&repo, plan, opts)
 }
@@ -724,21 +709,21 @@ pub fn refresh_imports(
     // mirrors as refreshed by definition here. Without this the `IMP=false`
     // pinning below would skip the very target that was asked for, and the run
     // would report success having rebuilt nothing.
-    let mut r = Repo::of_with(repo, plan, opts);
+    let mut r = Repo::starting(repo, plan, opts)?;
     r.refresh_imports = !opts.imports_pinned;
     refresh_imports_planned(&r, plan, exclude_large)
 }
 
 /// Regenerate the DOSDP pattern products.
 pub fn regenerate_patterns(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result<bool> {
-    regenerate_patterns_planned(&Repo::of_with(repo, plan, opts), plan)
+    regenerate_patterns_planned(&Repo::starting(repo, plan, opts)?, plan)
 }
 
 /// Rebuild every individual import module from its recorded pipeline.
 pub fn build_all_imports(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     // As `refresh_imports`: naming `all_imports` is asking for the modules —
     // unless the same command line pinned them, which outranks the request.
-    let mut r = Repo::of_with(repo, plan, opts);
+    let mut r = Repo::starting(repo, plan, opts)?;
     r.refresh_imports = !opts.imports_pinned;
     build_all_imports_planned(&r, plan)
 }
@@ -750,7 +735,7 @@ pub fn build_all_imports(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result
 /// own `source` and `mirror_steps` — so without this the only way to ask for one
 /// is to ask for everything that reads it.
 pub fn refresh_one_mirror(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpts) -> Result<()> {
-    let r = Repo::of_with(repo, plan, opts);
+    let r = Repo::starting(repo, plan, opts)?;
     let Some(imp) = plan.imports.iter().find(|i| i.id == id) else {
         bail!("no import `{id}` in the plan");
     };
@@ -762,7 +747,7 @@ pub fn refresh_one_mirror(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpts
 /// same file; the product's steps are the plan's statement of how the module is
 /// built, so they are what runs (see `refresh_imports_planned`).
 pub fn build_import_module(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpts) -> Result<()> {
-    let r = Repo::of_with(repo, plan, opts);
+    let r = Repo::starting(repo, plan, opts)?;
     let Some(imp) = plan.imports.iter().find(|i| i.id == id) else {
         bail!("no import `{id}` in the plan");
     };
@@ -790,7 +775,7 @@ pub fn run_target_recipe(
     target: &str,
     opts: &ExecOpts,
 ) -> Result<()> {
-    let repo = Repo::of_with(repo, plan, opts);
+    let repo = Repo::starting(repo, plan, opts)?;
     plan_captures(&repo)?;
     run_target_recipe_planned(&repo, target)
 }
@@ -3321,6 +3306,64 @@ fn run_shell_step(repo: &Repo, step: &Step) -> Result<()> {
         }
         other => bail!("internal: {} is not an out-of-pipeline step", other.label()),
     }
+}
+
+/// What an invocation does before it builds anything from `plan`: compare the
+/// plan's listings with the directory ([`listings_hold`]), once for the
+/// invocation however many targets and phases it goes on to build.
+pub fn begin(repo: &OdkRepo, plan: &Plan) -> Result<()> {
+    let mut compared = repo.listings_compared.lock().unwrap_or_else(|e| e.into_inner());
+    if !*compared {
+        listings_hold(plan, &repo.dir, &repo.root)?;
+        *compared = true;
+    }
+    Ok(())
+}
+
+/// Fail unless each pattern the plan took file names from still names the
+/// files the plan states for it.
+///
+/// A plan written from a pattern states the files the pattern named then: in
+/// prerequisites, in the paths of steps, in which rules exist. A build names
+/// no file the plan does not, so a file that has since appeared under the
+/// pattern would be left out, and one that has gone would be asked for; the
+/// build says which pattern and which file instead, and where the plan file
+/// states them.
+fn listings_hold(plan: &Plan, dir: &Path, root: &Path) -> Result<()> {
+    let file = [crate::spec::PLAN_FILE, crate::spec::PLAN_FILE_JSON]
+        .into_iter()
+        .find(|name| root.join(name).is_file());
+    let mut changed: Vec<String> = Vec::new();
+    for listing in &plan.listings {
+        let (new, gone) = listing.changes(Some(dir));
+        if new.is_empty() && gone.is_empty() {
+            continue;
+        }
+        let mut what: Vec<String> = new.iter().map(|n| format!("`{n}` is new")).collect();
+        what.extend(gone.iter().map(|n| format!("`{n}` is gone")));
+        let needing = plan.needing(listing);
+        let written_from = match needing.as_slice() {
+            [] => String::new(),
+            targets => format!("; written from them: `{}`", targets.join("`, `")),
+        };
+        let stated = match file {
+            Some(file) => format!(
+                "`{file}` states them under `listings`, pattern `{}`{written_from}",
+                crate::spec::as_the_plan_file_writes(&listing.pattern, dir, root)
+            ),
+            None => format!("the plan states them{written_from}"),
+        };
+        changed.push(format!("the files of {}: {}. {stated}", listing.shown(), what.join(", ")));
+    }
+    if changed.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "the plan was written from files that are no longer the ones there are.\n  {}\n\
+         A build takes no file the plan does not name and does not go without one it names: say in the \
+         plan what is to be built from the files there are now.",
+        changed.join("\n  ")
+    )
 }
 
 /// What the plan's own captures printed for this run, each by its name: run
