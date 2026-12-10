@@ -863,6 +863,14 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // caller lists its goals in is part of what it asked for.
     let mut artefact_err: Option<anyhow::Error> = None;
     let mut defaulted_built = false;
+    // A default goal that names every artefact is the release. One that names
+    // part of it is built, and left unpublished, as those targets are when named.
+    let whole_release = defaulted
+        && full_plan
+            .artefacts
+            .iter()
+            .filter(|a| !a.missing_rule)
+            .all(|a| kinds.iter().any(|(t, _)| *t == a.target));
     let mut i = 0usize;
     while i < kinds.len() {
         let (t, kind) = &kinds[i];
@@ -888,12 +896,12 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             i += run.len();
             run
         };
-        // A defaulted build hands `build_plan` the FULL plan; a named subset gets
-        // a subset plan. Partial replay of a full artefact set rewrites artefacts
-        // the full plan produces, at the wrong sizes.
-        let publish = publish && !publish_after;
+        // A build of the whole release hands `build_plan` the FULL plan; a subset
+        // gets a subset plan. Partial replay of a full artefact set rewrites
+        // artefacts the full plan produces, at the wrong sizes.
+        let publish = publish && !publish_after && (whole_release || !defaulted);
         let batch_opts = ExecOpts { goals: batch.clone(), ..run_opts.clone() };
-        let r = if defaulted {
+        let r = if whole_release {
             build_plan(&repo, &full_plan, &batch_opts, publish)
         } else {
             let plan = spec::bind_switches(
