@@ -45,8 +45,8 @@ quick-xml = "=0.37.5"
 # so this removes the C++ toolchain dependency and keeps the static binary lean.
 oxigraph = { version = "=0.5.8", default-features = false }
 # The SPARQL parser oxigraph evaluates from (the vendored copy below). A query is
-# parsed here and its algebra handed to oxigraph, so that each `REPLACE` in it is
-# first routed to owlmake's own evaluation (src/sparql/replace.rs). `sep-0006` is
+# parsed here and its algebra handed to oxigraph, so that each `REGEX` and `REPLACE` in it is
+# first routed to owlmake's own evaluation (src/sparql/patterns.rs). `sep-0006` is
 # a feature oxigraph builds it with: it adds the LATERAL join, which the routing
 # walks like every other pattern.
 spargebra = { version = "=0.4.6", features = ["sep-0006"] }

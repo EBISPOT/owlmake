@@ -397,9 +397,9 @@ fn the_python_bindings_are_generated_from_this_cli() {
 
 /// **SPARQL reaches the engine through one module.** owlmake does not hand a
 /// query's text to oxigraph as it is: `crate::sparql` prepares the text (the
-/// regex classes, the regex pre-flight, the aggregate coercions) and evaluates
-/// `REPLACE` itself (`src/sparql/replace.rs`), routing each call in the parsed
-/// query to its own function before the engine sees it. Code that evaluated
+/// aggregate coercions) and evaluates `REGEX` and `REPLACE` itself
+/// (`src/sparql/patterns.rs`), routing each call in the parsed query to its
+/// own function before the engine sees it. Code that evaluated
 /// SPARQL through oxigraph directly would read the same query differently, and
 /// nothing would fail: a replacement such as `"$1level$2"` would quietly come
 /// out as the engine reads it.
@@ -442,7 +442,7 @@ fn sparql_reaches_the_engine_through_one_module() {
     assert!(
         offenders.is_empty(),
         "SPARQL is evaluated through `crate::sparql` (`PreparedQuery::parse`, `update`, `Queryable`), \
-         which prepares its text and evaluates `REPLACE`:\n{}",
+         which prepares its text and evaluates `REGEX` and `REPLACE`:\n{}",
         offenders.join("\n")
     );
 }

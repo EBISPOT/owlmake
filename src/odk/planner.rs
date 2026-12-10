@@ -387,18 +387,6 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     drop(unknown);
 
-    // Nor can a plan carry what the configuration computes from a file the
-    // build makes, where the computing is not a step's to do.
-    let uncarried = make.uncarried_reads();
-    if !uncarried.is_empty() {
-        anyhow::bail!(
-            "the build configuration computes on what a file the build makes will hold, \
-             before the build has made it: {} — a plan can leave such a command to the \
-             recipe line that uses what it prints, and to nothing else",
-            uncarried.join("; ")
-        );
-    }
-
     // `$(eval)` is the one function whose whole effect is a SIDE effect, so the
     // empty expansion above cannot speak for it. In a recipe it is resolved at
     // ingest (`parse_eval_assignment`), which is where ODK uses it — `$(eval
@@ -552,32 +540,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     drop_inert_targets(&mut plan);
     drop_unspelled_robot_launcher(&mut plan);
-    // A command only a step can run is run by the shell of a recipe line. One
-    // that reached anything else the plan says — a target's name, a
-    // prerequisite, a variable — has no step to run it.
-    let stated = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(&plan))?;
-    let mut unrun = std::collections::BTreeSet::new();
-    unrun_substitutions(&stated, &mut unrun);
-    if !unrun.is_empty() {
-        let commands: Vec<String> = unrun.iter().map(|c| format!("`$(shell {c})`")).collect();
-        anyhow::bail!(
-            "the build configuration uses, outside a recipe line, what a command prints from a \
-             file the build makes: {} — the value does not exist until the build has made the file",
-            commands.join(", ")
-        );
-    }
     Ok(plan)
-}
-
-/// The commands of the substitutions only a step can run that the strings of
-/// `value` hold.
-fn unrun_substitutions(value: &serde_json::Value, found: &mut std::collections::BTreeSet<String>) {
-    match value {
-        serde_json::Value::String(s) => found.extend(super::makefile::step_substitutions(s)),
-        serde_json::Value::Array(a) => a.iter().for_each(|v| unrun_substitutions(v, found)),
-        serde_json::Value::Object(o) => o.values().for_each(|v| unrun_substitutions(v, found)),
-        _ => {}
-    }
 }
 
 /// An artefact that opens the edit file as an ontology reads its import
