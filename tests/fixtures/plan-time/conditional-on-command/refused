@@ -1,0 +1,2 @@
+`uname` is no listing owlmake reads itself
+the conditional on `$(shell uname)` tests it
