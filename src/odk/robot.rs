@@ -98,8 +98,20 @@ fn is_make_flag(tok: &str) -> bool {
 /// — `git`, `wget`, a project's own script — must exist in the environment, and
 /// the plan says which.
 pub(crate) fn shell_step(command: String) -> Step {
+    if let Some(refused) = unread_fetch(&command) {
+        return refused;
+    }
     let requires = unvouched_tools(&command);
     Step::Shell { command, requires }
+}
+
+/// The refusal of a command line in which a `curl` or `wget` has options
+/// owlmake does not read. owlmake answers those two command words itself when
+/// the line runs, so what it would not read then is refused here, by name.
+fn unread_fetch(line: &str) -> Option<Step> {
+    let commands: Vec<Vec<String>> = split_commands(line).iter().map(|c| tokenize(c)).collect();
+    let (tool, options) = crate::build::fetch::unread_in_shell_line(&commands)?;
+    Some(Step::UnsupportedOptions { command: tool.name().to_string(), options })
 }
 
 /// The bundled tools, shimmed onto owlmake's own subcommands at execution.
@@ -116,6 +128,8 @@ pub(crate) const BUNDLED: &[&str] = &[
     "make",
     "robot", "jq", "arq", "sssom", "sssom-cli", "kgx", "dosdp-tools", "dosdp",
     "owltools", "sed", "grep", "comm", "gzip", "gunzip", "zcat",
+    // A recipe's fetches, in every shape it gives them.
+    "curl", "wget",
     // Helper command words a recipe can spell inline. Nothing else on the machine
     // provides them, so owlmake serves each one from its own implementation.
     "dicer-cli", "check-rdfxml", "odk-info", "sha256sum", "fastobo-validator",
@@ -360,6 +374,10 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
         // The right-hand side of `||` runs only on failure, whatever it parses as,
         // so it is recorded verbatim rather than decomposed.
         if after_or {
+            if let Some(refused) = unread_fetch(sub) {
+                steps.push(refused);
+                continue;
+            }
             let requires = unvouched_tools(sub);
             steps.push(Step::Fallback { command: sub.to_string(), requires });
             continue;
@@ -3174,7 +3192,41 @@ mod requires_tests {
     #[test]
     fn every_command_of_a_pipeline_is_seen() {
         assert_eq!(requires("git show HEAD:x.owl | robot convert -o y.owl"), vec!["git"]);
-        assert_eq!(requires("wget -O a b && gzip -d a; curl x"), vec!["wget", "curl"]);
+        assert_eq!(requires("rsync a b && gzip -d a; docker ps"), vec!["rsync", "docker"]);
         assert_eq!(requires("FOO=1 ./run.sh | sort"), vec!["./run.sh"]);
+    }
+
+    /// A `curl` or `wget` in a command line is one owlmake answers, so the
+    /// line asks the machine for neither — and where it has an option owlmake
+    /// does not read, the line is refused by that option, wherever in the line
+    /// the command stands.
+    #[test]
+    fn a_fetch_in_a_command_line_is_read_or_refused_by_name() {
+        for line in [
+            "wget -O - \"http://x/fbbt.sssom.tsv\" | sssom-cli --prefix-map-from-input --output fbbt.sssom.tsv",
+            "curl -L https://x/hgnc_gene.nt.gz | gzip -d > mirror/hgnc_gene.nt.tmp",
+            "wget https://x/mim2gene_medgen",
+            "curl -X POST --data-binary @blazegraph/dataloader.txt --header 'Content-Type:text/plain' http://localhost:8889/bigdata/dataloader",
+            "curl -s https://api.github.com/repos/${GITHUB_REPO}/releases/tags/${TAGNAME} > tmp/release_get.txt",
+        ] {
+            assert!(requires(line).is_empty(), "{line}: {:?}", requires(line));
+        }
+        let refused = |line: &str| match parse_command(line, "robot").as_slice() {
+            [Step::UnsupportedOptions { command, options }] => (command.clone(), options.clone()),
+            other => panic!("{line}: {other:?}"),
+        };
+        assert_eq!(refused("wget -r -np http://x/dir/"), ("wget".to_string(), vec!["-r".to_string(), "-np".to_string()]));
+        assert_eq!(
+            refused("curl -T x.owl http://x/upload | tee log.txt"),
+            ("curl".to_string(), vec!["-T".to_string(), "x.owl".to_string()])
+        );
+        assert_eq!(
+            refused("wget ftp://ftp.example.org/pub/x.obo -O x.obo"),
+            ("wget".to_string(), vec!["ftp://ftp.example.org/pub/x.obo".to_string()])
+        );
+        // In the body of a conditional, the refusal is the body's step.
+        let steps = parse_command("if [ -s list.txt ]; then wget -N -i list.txt -P tmp; fi", "robot");
+        let gaps: Vec<String> = steps.iter().flat_map(Step::unrunnable_gaps).collect();
+        assert_eq!(gaps, ["unsupported option `wget -N`"], "{steps:?}");
     }
 }

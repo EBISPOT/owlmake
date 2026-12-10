@@ -538,7 +538,19 @@ pub(crate) fn http_fetch_dated(
     headers: &[(&str, &str)],
     form: Option<&[u8]>,
 ) -> Result<(Vec<u8>, Option<String>)> {
-    let method = if form.is_some() { "POST" } else { "GET" };
+    http_send_dated(if form.is_some() { "POST" } else { "GET" }, url, coding, headers, form)
+}
+
+/// [`http_fetch_dated`] as a `method` request. A body goes as
+/// `application/x-www-form-urlencoded` unless `headers` give its type.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn http_send_dated(
+    method: &str,
+    url: &str,
+    coding: Coding,
+    headers: &[(&str, &str)],
+    form: Option<&[u8]>,
+) -> Result<(Vec<u8>, Option<String>)> {
     let mut last: Option<anyhow::Error> = None;
     for attempt in 0..5u32 {
         if attempt > 0 {
@@ -564,7 +576,7 @@ pub(crate) fn http_fetch_dated(
             None => request.call(),
         };
         match answer {
-            Ok(resp) if form.is_some() && !(200..300).contains(&resp.status()) => {
+            Ok(resp) if method != "GET" && !(200..300).contains(&resp.status()) => {
                 return Err(anyhow::anyhow!("HTTP {method} {url}: status code {}", resp.status()));
             }
             Ok(resp) => {
@@ -628,6 +640,18 @@ pub(crate) fn http_get_body_any_status(url: &str) -> Result<Vec<u8>> {
 /// wasm has no network — see [`http_get`].
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn http_get_dated(url: &str, _coding: Coding) -> Result<(Vec<u8>, Option<String>)> {
+    anyhow::bail!("fetching <{url}> over the network is not supported in the wasm build")
+}
+
+/// wasm has no network — see [`http_get`].
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn http_send_dated(
+    _method: &str,
+    url: &str,
+    _coding: Coding,
+    _headers: &[(&str, &str)],
+    _form: Option<&[u8]>,
+) -> Result<(Vec<u8>, Option<String>)> {
     anyhow::bail!("fetching <{url}> over the network is not supported in the wasm build")
 }
 

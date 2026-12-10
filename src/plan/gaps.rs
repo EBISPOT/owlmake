@@ -308,6 +308,7 @@ mod tests {
                 coding: crate::io::Coding::AsSent,
                 headers: Vec::new(),
                 form: Vec::new(),
+                server_time: false,
             })],
             mirror_inputs: vec!["src/ontology/mondo_mirror_version.txt".into()],
         };
