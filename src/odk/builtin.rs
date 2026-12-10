@@ -1084,13 +1084,15 @@ pub fn differences(
 /// generated file says nothing the configuration does not, which is what lets a
 /// repository commit its options in place of the file.
 ///
-/// Three things a generated file holds have no counterpart in rules built as
+/// Four things a generated file holds have no counterpart in rules built as
 /// data, and are set aside: its launcher is spelled `robot …` where the rules
 /// spell `om …` (the executor runs owlmake for either); it writes the configured
 /// Java heap size in front of every `owltools` command
 /// (`OWLTOOLS_MEMORY=20G owltools …`), a setting nothing reads (`owltools_memory`
-/// is tool-only); and it wraps recipes in emptiness tests, which the rules decide
-/// as they are built, so only switches gate them.
+/// is tool-only); it wraps recipes in emptiness tests, which the rules decide
+/// as they are built, so only switches gate them; and a rule that can only say
+/// it has to be written sends its reader to the repository's own build file,
+/// where the rules send them to the key of `owlmake.yaml` that states it.
 pub fn differences_from_generated(
     generated: &crate::plan::Plan,
     builtin: &crate::plan::Plan,
@@ -1112,8 +1114,28 @@ pub fn differences_from_generated(
             _ => {}
         }
     }
-    let (mut theirs, ours) = (comparable(generated), comparable(builtin));
+    fn where_to_state(v: &mut serde_json::Value) {
+        static PLACE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let place = PLACE.get_or_init(|| {
+            regex::Regex::new(&format!(
+                r"(needs to be (overwritten|define) in \S+\.Makefile|has to be stated under \w+: in {})!",
+                regex::escape(crate::spec::PLAN_FILE)
+            ))
+            .unwrap()
+        });
+        match v {
+            serde_json::Value::String(s) if place.is_match(s) => {
+                *s = place.replace_all(s, "is the repository's to state!").into_owned();
+            }
+            serde_json::Value::Object(m) => m.values_mut().for_each(where_to_state),
+            serde_json::Value::Array(items) => items.iter_mut().for_each(where_to_state),
+            _ => {}
+        }
+    }
+    let (mut theirs, mut ours) = (comparable(generated), comparable(builtin));
     theirs.values_mut().for_each(set_aside);
+    theirs.values_mut().for_each(where_to_state);
+    ours.values_mut().for_each(where_to_state);
     if let (Some(serde_json::Value::Object(flags)), Some(serde_json::Value::Object(switches))) =
         (theirs.get_mut("field gating_flags"), ours.get("field gating_flags"))
     {
@@ -1958,10 +1980,10 @@ fn module_recipe(g: &ImportGroup, uribase: &str, kind: &str, terms: &str, own: O
 
 /// A rule that can only say it has to be written: the configuration declares
 /// this the repository's own to build.
-fn must_be_overridden(what: &str, id: &str) -> Vec<String> {
+fn must_be_overridden(what: &str, key: &str) -> Vec<String> {
     vec![
         format!("@echo \"ERROR: You have configured {what};\""),
-        format!("@echo \"       This rule needs to be overwritten in {id}.Makefile!\""),
+        format!("@echo \"       This rule has to be stated under {key}: in {}!\"", crate::spec::PLAN_FILE),
         "@false".to_string(),
     ]
 }
@@ -2008,7 +2030,7 @@ fn imports(b: &mut Build, c: &Config) {
                     g.slme_individuals, g.module_type_slme
                 )]
             } else {
-                must_be_overridden("the merged import as a custom module", id)
+                must_be_overridden("the merged import as a custom module", "imports")
             };
             b.rule(
                 "$(IMPORTDIR)/merged_import.owl",
@@ -2026,7 +2048,7 @@ fn imports(b: &mut Build, c: &Config) {
                 ),
                 "custom" => (
                     "$(MIRRORDIR)/%.owl",
-                    must_be_overridden("the default module type to be custom", id),
+                    must_be_overridden("the default module type to be custom", "imports"),
                 ),
                 kind => (
                     "$(MIRRORDIR)/%.owl $(IMPORTDIR)/%_terms.txt $(IMPORTSEED)",
@@ -2050,7 +2072,7 @@ fn imports(b: &mut Build, c: &Config) {
                     "mirror" => (mirror, module_recipe(g, uribase, "mirror", "", Some(p))),
                     "custom" => (
                         if p.mirror_type.as_deref() == Some("no_mirror") { String::new() } else { mirror },
-                        must_be_overridden(&format!("{} as a custom module", p.id), id),
+                        must_be_overridden(&format!("{} as a custom module", p.id), "imports"),
                     ),
                     kind => (
                         format!("{mirror} {terms} $(IMPORTSEED)"),
@@ -2319,8 +2341,8 @@ fn mirrors(b: &mut Build, c: &Config) {
                         "",
                         &[&format!(
                             "echo \"ERROR: You have configured your default mirror type to be custom; \
-                             this behavior needs to be overwritten in {}.Makefile!\" && false",
-                            c.id
+                             this behavior has to be stated under imports: in {}!\" && false",
+                            crate::spec::PLAN_FILE
                         )],
                         guards,
                     );
@@ -2801,7 +2823,7 @@ fn mappings(b: &mut Build, c: &Config) {
                 }
             }
             "custom" => {
-                let recipe = must_be_overridden(&format!("{id} as a custom mapping set"), &c.id);
+                let recipe = must_be_overridden(&format!("{id} as a custom mapping set"), "targets");
                 let lines: Vec<&str> = recipe.iter().map(String::as_str).collect();
                 b.rule(&set, "", "", &lines, &[]);
             }
@@ -3126,7 +3148,8 @@ fn artefacts(b: &mut Build, c: &Config) {
             "",
             &[&format!(
                 "echo \"ERROR: You have configured a custom release artefact ($@); \
-                 this release artefact needs to be define in {id}.Makefile!\" && false"
+                 this release artefact has to be stated under targets: in {}!\" && false",
+                crate::spec::PLAN_FILE
             )],
             &[],
         );

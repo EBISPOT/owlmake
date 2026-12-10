@@ -668,6 +668,14 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
                     continue;
                 }
                 publish = true;
+                // A release of no artefact builds nothing: refuse it with what
+                // the plan lacks instead of succeeding at nothing.
+                if !full_plan.artefacts.iter().any(|a| !a.missing_rule) {
+                    let gaps = full_plan.blocking_gaps();
+                    if !gaps.is_empty() {
+                        bail!("`{t}` has nothing to release:\n  {}", gaps.join("\n  "));
+                    }
+                }
                 for a in full_plan.artefacts.iter().filter(|a| !a.missing_rule) {
                     if !spliced.contains(&a.target) {
                         spliced.push(a.target.clone());
