@@ -21,7 +21,10 @@
 #                `$(wildcard PATTERN)` or `$(shell ls PATTERN)`: the same build
 #   plan-holds   text the plan file must hold, one a line
 #   build-says   text a build from the plan alone must say on stderr, one a line
-#   no-build     the tree cannot be built here (it fetches); only its plan is held to the tests
+#   no-build     the tree is not built to the end here (it fetches, or its build stops);
+#                only its plan is held to the tests
+#   build-stops  text a build of the tree must say on stderr when it stops, one a line:
+#                a step writes a file under a pattern the plan records
 #   refused      text the refusal of the tree's plan must name; nothing is built
 #   plan-args    what the plan is written under, one a line: `NAME=value` on the command
 #                line, `env NAME=value` in the environment; the plan must be the one

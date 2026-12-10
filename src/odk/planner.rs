@@ -549,7 +549,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // Planning the targets expanded their recipes, and may have met more that
     // no plan can state.
     refuse_uncarried(make)?;
-    plan.listings = recorded_listings(repo, make)?;
+    plan.listings = recorded_listings(repo, make, &plan)?;
     // A reference to what a file holds is read when a run starts. A file a
     // step of the build writes holds something else by the time the step that
     // refers to it runs, so such a reference would hand that step what the
@@ -964,7 +964,7 @@ fn inert_target(target: &str) -> bool {
 /// The listings the plan states: the patterns whose names came to stand in
 /// it. One that reads outside the repository is refused, by name: the plan
 /// would state the files of the machine it was written on.
-fn recorded_listings(repo: &OdkRepo, make: &MakeModel) -> Result<Vec<crate::plan::Listing>> {
+fn recorded_listings(repo: &OdkRepo, make: &MakeModel, plan: &Plan) -> Result<Vec<crate::plan::Listing>> {
     let listings = make.listings(&inert_target);
     // The root is the directory as the filesystem names it, so the build
     // directory is taken the same way before a pattern is followed from it.
@@ -982,7 +982,38 @@ fn recorded_listings(repo: &OdkRepo, make: &MakeModel) -> Result<Vec<crate::plan
             outside.join(", ")
         );
     }
+    // A target the build makes that a pattern would name once it is there,
+    // and does not name now: the plan was written before the target was
+    // built, and written after it would state another file.
+    let targets = plan
+        .artefacts
+        .iter()
+        .chain(plan.prerequisites.iter())
+        .map(|a| a.target.as_str())
+        .chain(plan.imports.iter().map(|i| i.output.as_str()))
+        .chain(plan.native_targets.iter().map(String::as_str));
+    let mut unbuilt: Vec<String> = Vec::new();
+    for target in targets {
+        for l in listings.iter().filter(|l| l.would_name(target) && !l.names.iter().any(|n| same_path(n, target))) {
+            unbuilt.push(format!("{} would name `{target}`, a target that is not built yet", l.shown()));
+        }
+    }
+    unbuilt.sort();
+    unbuilt.dedup();
+    if !unbuilt.is_empty() {
+        anyhow::bail!(
+            "the build configuration takes file names from a pattern over files its own build makes: {}. \
+             A plan states the files a pattern names, and this one would state another file once that \
+             target is built",
+            unbuilt.join("; ")
+        );
+    }
     Ok(listings)
+}
+
+/// Whether two paths from the build directory are one, with or without a `./`.
+fn same_path(a: &str, b: &str) -> bool {
+    a.strip_prefix("./").unwrap_or(a) == b.strip_prefix("./").unwrap_or(b)
 }
 
 fn drop_inert_targets(plan: &mut Plan) {
