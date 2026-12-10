@@ -1,2 +1,0 @@
-parts/a.txt parts/b.txt parts/c.txt
-[parts/a.txt parts/b.txt parts/c.txt]

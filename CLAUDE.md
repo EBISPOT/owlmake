@@ -103,6 +103,22 @@ A date is a run input. The plan may carry a default version, but the version mus
 be read at run time from one field — never pre-expanded into every version IRI,
 which fixes one release forever.
 
+A variable the build configuration reads and leaves to its caller is a run input
+too: one it never assigns, or assigns only as a default (`NAME ?= VALUE`). Make
+takes its value from the command line or the environment, so the plan declares it
+(`parameters`), each step that reads it refers to it (`{param:NAME}`), and the
+value is taken when the build runs — command line, else environment, else the
+default. Ingest is never handed a caller's assignment or environment, so
+`--regenerate WHO=bob` and `--regenerate` write the same bytes. Where the plan's
+*shape* depends on such a variable — a target's name, a prerequisite, a
+conditional, a path — the plan is written under the default and says so
+(`fixed`), and a run that gives another value is refused by name. `NAME=value`
+for a name the plan declares nothing under is refused too, the same with the
+build configuration in the tree and without it: an assignment that is accepted
+and ignored is a silent skip. `tests/plan_time.rs` holds every fixture to this
+against GNU Make: planned under one caller's values, built from the plan alone
+under another's.
+
 **P4 — Determinism.** Same plan plus same run inputs ⇒ same bytes. Anything else
 that changes output is a bug.
 

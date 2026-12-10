@@ -1608,7 +1608,9 @@ fn a_build_with_no_ontology_id_plans_and_runs_without_one() {
 /// Makefile that never reads it, on the command line or in the Makefile's own
 /// assignment, it changes nothing the plan does: the plan is the same file
 /// byte for byte, and a bare build makes the default goal alone, as make does.
-/// A Makefile that reads it still names its products after it.
+/// On the command line it is a name the plan declares nothing under, so the
+/// run that gave it is refused once its plan is written. A Makefile that reads
+/// it still names its products after it.
 #[test]
 fn an_ont_the_makefile_never_reads_changes_nothing() {
     let root = scratch("unread_ont");
@@ -1632,7 +1634,12 @@ fn an_ont_the_makefile_never_reads_changes_nothing() {
         write(&root.join("Makefile"), makefile);
         let _ = std::fs::remove_file(root.join("owlmake.yaml"));
         let out = om(&[&["--plan-only", "--regenerate"], args].concat());
-        assert!(out.status.success(), "{args:?} did not plan:\n{}", err(&out));
+        assert_eq!(
+            out.status.success(),
+            args.is_empty(),
+            "{args:?}: a plan declares nothing under `ONT`, so only a run that assigns it is refused:\n{}",
+            err(&out)
+        );
         std::fs::read_to_string(root.join("owlmake.yaml")).unwrap()
     };
 
@@ -1645,6 +1652,12 @@ fn an_ont_the_makefile_never_reads_changes_nothing() {
 
     // A bare build makes the default goal, `prep.owl`, and nothing else.
     let out = om(&["ONT=slim"]);
+    assert!(
+        !out.status.success() && err(&out).contains("`ONT=slim` names nothing this build takes"),
+        "an assignment the plan declares nothing under was taken:\n{}",
+        err(&out)
+    );
+    let out = om(&[]);
     assert!(
         out.status.success() && root.join("prep.owl").is_file() && !root.join("slim.owl").exists(),
         "a bare build did not make the default goal alone:\n{}",

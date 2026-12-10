@@ -1,1 +1,0 @@
-`ifneq ($(wildcard flag.txt),)` tests it, and did not hold when the plan was written
