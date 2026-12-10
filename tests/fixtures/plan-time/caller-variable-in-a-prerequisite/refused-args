@@ -1,0 +1,2 @@
+EXTRA=extra.txt :: EXTRA
+env EXTRA=extra.txt :: EXTRA

@@ -3,9 +3,13 @@
 //! the plan runs none of them, except where the plan's own shape depends on
 //! the answer, which it then says.
 //!
+//! Nor does a plan hold anything of whoever asked for it: what a run assigns on
+//! its command line, or has in its environment, reaches the build that run
+//! does and no plan.
+//!
 //! Every directory under `tests/fixtures/plan-time` is a small repository, and
 //! every test here runs over all of them: a fixture added there is held to all
-//! four without a line written here. `scripts/gen_plan_time_fixture.sh`
+//! of them without a line written here. `scripts/gen_plan_time_fixture.sh`
 //! describes a fixture's files and records, from GNU Make, what its build
 //! writes; that record is what owlmake is compared with.
 
@@ -93,7 +97,47 @@ fn written(before: &BTreeMap<String, Vec<u8>>, after: &BTreeMap<String, Vec<u8>>
 }
 
 fn om(dir: &Path, args: &[&str]) -> (bool, String, String) {
-    let out = bin().args(args).current_dir(dir).env("RUST_BACKTRACE", "0").output().expect("running om");
+    om_under(dir, args, &Assigned::default())
+}
+
+/// What a run is given besides its targets: assignments on its command line,
+/// and variables in its environment.
+#[derive(Default, Clone)]
+struct Assigned {
+    args: Vec<String>,
+    env: Vec<(String, String)>,
+}
+
+impl Assigned {
+    /// One line of a fixture's file: `NAME=value`, or `env NAME=value`.
+    fn add(&mut self, line: &str) {
+        match line.strip_prefix("env ") {
+            Some(rest) => {
+                let (name, value) = rest.split_once('=').expect("env NAME=value");
+                self.env.push((name.to_string(), value.to_string()));
+            }
+            None => self.args.push(line.to_string()),
+        }
+    }
+
+    /// What the fixture's `file` says a run is given.
+    fn of(fixture: &Path, file: &str) -> Assigned {
+        let mut out = Assigned::default();
+        lines(fixture, file).iter().for_each(|l| out.add(l));
+        out
+    }
+}
+
+/// Run om with `args`, then the assignments of `under`, in its environment.
+fn om_under(dir: &Path, args: &[&str], under: &Assigned) -> (bool, String, String) {
+    let out = bin()
+        .args(args)
+        .args(&under.args)
+        .envs(under.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        .current_dir(dir)
+        .env("RUST_BACKTRACE", "0")
+        .output()
+        .expect("running om");
     (
         out.status.success(),
         String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -344,13 +388,17 @@ fn a_plan_alone_builds_what_make_builds_after_the_world_changed() {
         build.extend(targets(fixture));
         let build: Vec<&str> = build.iter().map(String::as_str).collect();
 
+        // What the plan is written under is one caller's, and what the build
+        // runs under another's: GNU Make was given the second.
+        let (planned_under, built_under) = (Assigned::of(fixture, "plan-args"), Assigned::of(fixture, "build-args"));
+
         // Planned before the change, built from the plan alone after it.
         let dir = repository(fixture, "plan-alone");
-        let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
-        assert!(ok, "{}: {stderr}", name(fixture));
+        let _ = om_under(&dir, &["make", "--regenerate", "--plan-only"], &planned_under);
+        assert!(dir.join("owlmake.yaml").is_file(), "{}: no plan was written", name(fixture));
         std::fs::remove_file(dir.join("Makefile")).unwrap();
         change_the_world(fixture, &dir);
-        let (ok, _, stderr) = om(&dir, &build);
+        let (ok, _, stderr) = om_under(&dir, &build, &built_under);
         assert!(ok, "{} from the plan alone: {stderr}", name(fixture));
         for said in lines(fixture, "build-says") {
             assert!(stderr.contains(&said), "{}: the build does not say `{said}`\n{stderr}", name(fixture));
@@ -370,7 +418,7 @@ fn a_plan_alone_builds_what_make_builds_after_the_world_changed() {
         // Planned and built after the change.
         let dir = repository(fixture, "fresh-plan");
         change_the_world(fixture, &dir);
-        let (ok, _, stderr) = om(&dir, &build);
+        let (ok, _, stderr) = om_under(&dir, &build, &built_under);
         assert!(ok, "{} from a fresh plan: {stderr}", name(fixture));
         let fresh = files(&dir);
         for file in expected.keys() {
@@ -383,4 +431,124 @@ fn a_plan_alone_builds_what_make_builds_after_the_world_changed() {
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// Every variable a fixture's build configuration names, and every one its
+/// files say a run assigns: the names a caller could set.
+fn candidate_variables(fixture: &Path) -> Vec<String> {
+    let reference = regex::Regex::new(r"\$[({]([A-Za-z_][A-Za-z0-9_]*)[)}]|(?m)^\s*ifn?def\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap();
+    let mut names = std::collections::BTreeSet::new();
+    for (file, bytes) in files(&fixture.join("tree")) {
+        if file == "Makefile" || file.ends_with(".Makefile") || file.ends_with(".mk") {
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            for found in reference.captures_iter(&text) {
+                names.extend(found.get(1).or(found.get(2)).map(|m| m.as_str().to_string()));
+            }
+        }
+    }
+    for file in ["plan-args", "build-args"] {
+        let assigned = Assigned::of(fixture, file);
+        names.extend(assigned.args.iter().filter_map(|a| a.split_once('=')).map(|(n, _)| n.to_string()));
+        names.extend(assigned.env.iter().map(|(n, _)| n.clone()));
+    }
+    // What om itself is found and run by.
+    names.remove("PATH");
+    names.into_iter().collect()
+}
+
+/// A plan is written under the repository's configuration and nobody's
+/// assignments: whatever a caller sets, on the command line or in the
+/// environment, the plan file is the one written when nothing is set, byte for
+/// byte, and holds no value a caller gave.
+///
+/// Each fixture's plan is written three ways besides the plain one: under its
+/// `plan-args`, under its `build-args`, and with EVERY variable its
+/// configuration names set — on the command line and in the environment — to
+/// a text nothing else holds. A run that assigns a name the plan does not
+/// declare is refused once the plan is written; the file is what is held to.
+#[test]
+fn a_plan_holds_nothing_a_caller_set() {
+    for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
+        let plan = |test: &str, under: &Assigned| {
+            let dir = repository(fixture, test);
+            let (_, _, stderr) = om_under(&dir, &["make", "--regenerate", "--plan-only"], under);
+            let text = std::fs::read_to_string(dir.join("owlmake.yaml"))
+                .unwrap_or_else(|_| panic!("{} {test}: no plan was written\n{stderr}", name(fixture)));
+            let _ = std::fs::remove_dir_all(&dir);
+            text
+        };
+        let plain = plan("caller-none", &Assigned::default());
+        for file in ["plan-args", "build-args"] {
+            let under = Assigned::of(fixture, file);
+            assert_eq!(
+                plain,
+                plan(&format!("caller-{file}"), &under),
+                "{}: the plan written under its `{file}` is not the plan written under nothing",
+                name(fixture)
+            );
+        }
+        let mut everything = Assigned::default();
+        let sentinel = |name: &str, place: &str| format!("zq{}{place}qz", name.to_lowercase());
+        for variable in candidate_variables(fixture) {
+            everything.args.push(format!("{variable}={}", sentinel(&variable, "arg")));
+            everything.env.push((variable.clone(), sentinel(&variable, "env")));
+        }
+        let tainted = plan("caller-everything", &everything);
+        for (variable, place) in everything.env.iter().flat_map(|(v, _)| [(v, "arg"), (v, "env")]) {
+            assert!(
+                !tainted.contains(&sentinel(variable, place)),
+                "{}: the plan holds the value a caller gave `{variable}` ({place})\n{tainted}",
+                name(fixture)
+            );
+        }
+        assert_eq!(plain, tainted, "{}: the plan changed with what a caller set", name(fixture));
+    }
+}
+
+/// An assignment a plan cannot honour is refused, by the name assigned: one to
+/// a name the plan declares nothing under, and one to a parameter the plan's
+/// shape was decided under. The refusal is the same with the build
+/// configuration in the tree and without it, and nothing is built.
+#[test]
+fn an_assignment_a_plan_cannot_honour_is_refused_by_name() {
+    let mut seen = 0;
+    for fixture in fixtures().iter().filter(|f| f.join("refused-args").is_file()) {
+        for line in lines(fixture, "refused-args") {
+            seen += 1;
+            let (given, named) = line.split_once(" :: ").expect("ARGS :: TEXT");
+            let mut under = Assigned::default();
+            under.add(given);
+            let mut build = vec!["make".to_string()];
+            build.extend(targets(fixture));
+            let build: Vec<&str> = build.iter().map(String::as_str).collect();
+            let refusal = |stderr: &str| stderr.lines().find(|l| l.starts_with("Error: ")).unwrap_or("").to_string();
+
+            let dir = repository(fixture, "refused-args");
+            let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
+            assert!(ok, "{}: {stderr}", name(fixture));
+            let before = files(&dir);
+            let (ok, _, with_configuration) = om_under(&dir, &build, &under);
+            assert!(!ok, "{} `{given}`, configuration in the tree: built\n{with_configuration}", name(fixture));
+            assert!(
+                refusal(&with_configuration).contains(named),
+                "{} `{given}`: the refusal does not name `{named}`\n{with_configuration}",
+                name(fixture)
+            );
+            assert!(written(&before, &files(&dir)).is_empty(), "{} `{given}`: a refused build wrote files", name(fixture));
+
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+            let before = files(&dir);
+            let (ok, _, from_plan) = om_under(&dir, &build, &under);
+            assert!(!ok, "{} `{given}`, from the plan alone: built\n{from_plan}", name(fixture));
+            assert_eq!(
+                refusal(&from_plan),
+                refusal(&with_configuration),
+                "{} `{given}`: refused differently from the plan alone",
+                name(fixture)
+            );
+            assert!(written(&before, &files(&dir)).is_empty(), "{} `{given}`: a refused build wrote files", name(fixture));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+    assert!(seen > 0, "no fixture refuses an assignment");
 }
