@@ -2644,3 +2644,50 @@ fn a_plan_only_repo_remakes_a_mirror_input_from_its_edited_source() {
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
 }
+
+/// A plan that lists no imports has no import module. Asking for the imports to
+/// be rebuilt — by a switch, by a flag, or by naming one of the targets that
+/// refresh them — succeeds and writes nothing under `imports/` or `mirror/`.
+#[test]
+fn a_plan_with_no_imports_writes_no_import_module() {
+    let root = scratch("no_imports");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("tiny-edit.owl"),
+        "Prefix(:=<http://purl.obolibrary.org/obo/>)\n\
+         Ontology(<http://purl.obolibrary.org/obo/tiny.owl>\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/TINY_0000001>))\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/TINY_0000002>))\n\
+         SubClassOf(<http://purl.obolibrary.org/obo/TINY_0000002> <http://purl.obolibrary.org/obo/TINY_0000001>)\n\
+         )\n",
+    );
+    write(&ont.join("owlmake.yaml"), "id: tiny\n");
+
+    let out = bin().args(["make", "--plan-only", "-C"]).arg(&ont).output().unwrap();
+    let printed = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && printed.contains("imports (0)"), "the fixture must plan no imports:\n{printed}");
+
+    for args in [
+        &["tiny.owl", "--imports", "fresh"][..],
+        &["tiny.owl", "IMP=true"],
+        &["tiny.owl", "MIR=true"],
+        &["refresh-imports"],
+        &["no-mirror-refresh-imports"],
+        &["refresh-imports-excluding-large"],
+        &["all_imports"],
+    ] {
+        let out = bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{args:?} failed:\n{}", String::from_utf8_lossy(&out.stderr));
+        for dir in ["imports", "mirror"] {
+            assert!(
+                !ont.join(dir).exists(),
+                "{args:?} wrote under `{dir}/` for a plan with no imports: {:?}\n{}",
+                std::fs::read_dir(ont.join(dir)).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>(),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+    }
+    assert!(ont.join("tiny.owl").is_file(), "the release product was not built");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
