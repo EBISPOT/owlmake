@@ -246,7 +246,9 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 // drop it rather than flag a phantom gap. Only when the user
                 // explicitly named it (`--artefact`) is a missing rule an error.
                 if !only.iter().any(|o| {
-                    target == *o || target == format!("{id}-{o}.owl") || target == format!("{id}.{o}")
+                    target == *o
+                        || (!id.is_empty()
+                            && (target == format!("{id}-{o}.owl") || target == format!("{id}.{o}")))
                 }) {
                     continue;
                 }
@@ -293,7 +295,9 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     if !only.is_empty() {
         let matches = |target: &str| -> bool {
             only.iter().any(|o| {
-                target == o || *target == format!("{id}-{o}.owl") || *target == format!("{id}.{o}")
+                target == o
+                    || (!id.is_empty()
+                        && (*target == format!("{id}-{o}.owl") || *target == format!("{id}.{o}")))
             })
         };
         let mut keep: std::collections::HashSet<String> =
@@ -682,19 +686,25 @@ fn conventional_candidates(
     id: &str,
     candidates: &mut Vec<String>,
 ) {
+    // A build with no ontology id has no products named after one: only a
+    // `custom-<x>` artefact and the lists below name its release.
+    let named = !id.is_empty();
     for art in &repo.yaml.release_artefacts {
         // ODK names a `custom-<x>` artefact as `<x>.owl` (no ontology prefix);
         // ordinary artefacts are `<id>-<x>.owl`.
-        candidates.push(match art.strip_prefix("custom-") {
-            Some(x) => format!("{x}.owl"),
-            None => format!("{id}-{art}.owl"),
-        });
+        match art.strip_prefix("custom-") {
+            Some(x) => candidates.push(format!("{x}.owl")),
+            None if named => candidates.push(format!("{id}-{art}.owl")),
+            None => {}
+        }
     }
-    candidates.push(format!("{id}.owl"));
-    for fmt in &repo.yaml.export_formats {
-        let t = format!("{id}.{fmt}");
-        if !candidates.contains(&t) {
-            candidates.push(t);
+    if named {
+        candidates.push(format!("{id}.owl"));
+        for fmt in &repo.yaml.export_formats {
+            let t = format!("{id}.{fmt}");
+            if !candidates.contains(&t) {
+                candidates.push(t);
+            }
         }
     }
     // …and every release artefact in every export format. ODK releases each
@@ -709,7 +719,8 @@ fn conventional_candidates(
     for art in &repo.yaml.release_artefacts {
         let base = match art.strip_prefix("custom-") {
             Some(x) => x.to_string(),
-            None => format!("{id}-{art}"),
+            None if named => format!("{id}-{art}"),
+            None => continue,
         };
         for fmt in &repo.yaml.export_formats {
             let t = format!("{base}.{fmt}");
@@ -2730,7 +2741,9 @@ fn rewrite_oort(artefacts: &mut Vec<ArtefactPlan>, id: &str, version: &str, ontb
             })));
         }
         if variant == Variant::Simple {
-            steps.push(Step::Op(Op::SimpleSubset { ont_id: id.to_string() }));
+            steps.push(Step::Op(Op::SimpleSubset {
+                ont_id: (!id.is_empty()).then(|| id.to_string()),
+            }));
         }
         steps.push(Step::Op(Op::Annotate(AnnotateSpec {
             ontology_iri: Some(format!("{ontbase}/{}", a.target)),

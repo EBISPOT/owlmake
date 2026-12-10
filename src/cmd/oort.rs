@@ -96,6 +96,21 @@ pub fn simple_subset(mut model: Model, ont_id: &str) -> Model {
     model
 }
 
+/// The OBO ID space the ontology's own IRI names: `xao` for
+/// `http://purl.obolibrary.org/obo/xao.owl`, `pr` for
+/// `http://purl.obolibrary.org/obo/pr/obophenotype/pr_slim.owl`. `None` when the
+/// ontology has no IRI or its IRI is not an OBO PURL.
+pub fn own_id_space(model: &Model) -> Option<String> {
+    let iri = crate::cmd::merge::ontology_iri(model)?;
+    let local = iri.strip_prefix("http://purl.obolibrary.org/obo/")?;
+    let first = local.split('/').next()?;
+    let space = first
+        .strip_suffix(".owl")
+        .or_else(|| first.strip_suffix(".obo"))
+        .unwrap_or(first);
+    (!space.is_empty()).then(|| space.to_string())
+}
+
 /// The named classes a component references (object/annotation properties,
 /// individuals and datatypes are ignored — only class membership decides native).
 fn class_iris(comp: &Component<RcStr>) -> HashSet<String> {
@@ -139,6 +154,26 @@ mod tests {
         assert!(!is_native_class("http://purl.obolibrary.org/obo/IAO_0000115", "wbbt"));
         assert!(!is_native_class("http://purl.obolibrary.org/obo/BFO_0000050", "wbbt"));
         assert!(is_native_class("http://www.w3.org/2002/07/owl#Thing", "wbbt"));
+    }
+
+    #[test]
+    fn own_id_space_is_read_from_the_ontology_iri() {
+        let space = |iri: &str| {
+            let text = format!("Ontology({iri}\nDeclaration(Class(<http://x/C>))\n)\n");
+            let model = crate::io::load_from(
+                std::io::Cursor::new(text.into_bytes()),
+                crate::io::Format::Functional,
+            )
+            .unwrap();
+            own_id_space(&model)
+        };
+        assert_eq!(space("<http://purl.obolibrary.org/obo/xao.owl>").as_deref(), Some("xao"));
+        assert_eq!(
+            space("<http://purl.obolibrary.org/obo/pr/obophenotype/pr_slim.owl>").as_deref(),
+            Some("pr")
+        );
+        assert_eq!(space("<http://example.org/slim.owl>"), None);
+        assert_eq!(space(""), None);
     }
 
     #[test]

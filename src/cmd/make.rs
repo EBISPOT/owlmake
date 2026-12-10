@@ -304,7 +304,12 @@ fn is_pattern_product(plan: &Plan, target: &str) -> bool {
 /// artefact name, or export format).
 fn is_artefact(plan: &Plan, target: &str) -> bool {
     let id = &plan.id;
-    let forms = [target.to_string(), format!("{id}-{target}.owl"), format!("{id}.{target}")];
+    let mut forms = vec![target.to_string()];
+    // A build with no ontology id has no products named after one.
+    if !id.is_empty() {
+        forms.push(format!("{id}-{target}.owl"));
+        forms.push(format!("{id}.{target}"));
+    }
     plan.artefacts.iter().any(|a| forms.iter().any(|f| *f == a.target))
 }
 
@@ -355,7 +360,13 @@ fn classify(plan: &Plan, target: &str) -> Kind {
     // The well-known phony target names are underscore-separated; owlmake accepts
     // the dashed form too, so normalize before matching them.
     match target.replace('-', "_").as_str() {
-        "all" | "prepare_release" | "prepare_release_fast" => Kind::Release,
+        // A build with no ontology id and no release artefacts has a release
+        // only where its own rules define one.
+        "all" | "prepare_release" | "prepare_release_fast"
+            if !plan.id.is_empty() || !plan.artefacts.is_empty() || plan_target(plan, target) =>
+        {
+            Kind::Release
+        }
         "refresh_imports" | "no_mirror_refresh_imports" => Kind::RefreshImports { exclude_large: false },
         "refresh_imports_excluding_large" => Kind::RefreshImports { exclude_large: true },
         "all_imports" => Kind::AllImports,
@@ -1463,7 +1474,11 @@ fn build_plan(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts, publish: bool) -> Re
             gaps.join("\n  ")
         );
     }
-    status!("make: executing release plan for `{}`", plan.id);
+    if plan.id.is_empty() {
+        status!("make: executing the release plan");
+    } else {
+        status!("make: executing release plan for `{}`", plan.id);
+    }
     build::execute(repo, plan, opts)?;
     // Publish to the repo root only for a full release built in the default
     // location; an explicit --output-dir means "put the products here", so honour it.

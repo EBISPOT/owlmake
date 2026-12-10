@@ -1558,20 +1558,6 @@ fn has_import_rules(repo: &Repo) -> bool {
     !agg.needs.is_empty() && agg.needs.iter().all(|p| repo.target(p).is_some())
 }
 
-/// Find the edit ontology (the DOSDP pipeline's `--ontology=EDIT_PREPROCESSED`).
-fn find_edit_ontology(repo: &Repo, plan: &Plan) -> Result<PathBuf> {
-    if let Some(p) = edit_file(repo) {
-        return Ok(p);
-    }
-    for ext in ["obo", "owl", "ofn", "ttl", "omn"] {
-        let p = repo.dir.join(format!("{}-edit.{ext}", plan.id));
-        if p.exists() {
-            return Ok(p);
-        }
-    }
-    bail!("no edit ontology found for `{}` (looked for {}-edit.*)", plan.id, plan.id);
-}
-
 /// `patterns` (`PAT=true`): regenerate `patterns/definitions.owl` from the repo's
 /// DOSDP patterns + their `data/default/*.tsv` tables, using owlmake's own dosdp
 /// engine. Per-pattern `generate` (with the edit ontology supplying labels /
@@ -1623,7 +1609,8 @@ fn regenerate_patterns_planned(repo: &Repo, plan: &Plan) -> Result<bool> {
     // Labels + the permutation annotation index come from the edit ontology AND
     // its import closure (resolved via the catalog) — the fillers' labels live in
     // the imports, so without the closure they cannot be resolved at all.
-    let edit = find_edit_ontology(repo, plan)?;
+    let edit = require_edit_file(repo)
+        .context("the pattern stage reads its fillers' labels from the edit ontology")?;
     let catalog = load_catalog_planned(repo);
     let edit_model = crate::io::load(&edit)?;
     let closure = load_closure(repo, &edit_model, &catalog)?;
@@ -7111,7 +7098,19 @@ fn run_op(
                 },
             )?
         }
-        Op::SimpleSubset { ont_id } => cmd::oort::simple_subset(model, ont_id),
+        Op::SimpleSubset { ont_id } => {
+            let id_space = match ont_id {
+                Some(id) => id.clone(),
+                None => cmd::oort::own_id_space(&model).ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "the simple subset keeps the classes of the ontology's own ID space: \
+                         the plan names no ontology id, and the ontology's IRI is not an \
+                         OBO PURL (`http://purl.obolibrary.org/obo/<idspace>.owl`) to read one from"
+                    )
+                })?,
+            };
+            cmd::oort::simple_subset(model, &id_space)
+        }
         Op::RewriteDef(spec) => {
             // Build label/definition lookup tables from the edit ontology plus its
             // import closure (a SUB placeholder's target, or a differentia filler's

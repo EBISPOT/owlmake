@@ -658,8 +658,10 @@ impl Plan {
         // `$(BUILDDIR)/efo.owl` & co. do, and declare the release set only via
         // the `release:` target's prerequisites — neither the builddir prefix nor
         // the `release:` rule is walked by discovery. Flag the empty release as a
-        // hard gap.
-        if !any_on_path {
+        // hard gap. A build with no ontology id names no release products, so
+        // what it builds is its rules and its default goal, and an empty
+        // release is no gap.
+        if !any_on_path && !self.id.is_empty() {
             g.push(format!(
                 "no release artefact discovered: the Makefile defines no rule for `{0}.owl` \
                  or any `{0}-<artefact>.owl` (release products may build under a $(BUILDDIR) \
@@ -849,7 +851,11 @@ fn op_label(s: &Step) -> Option<&'static str> {
 impl fmt::Display for Plan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "╔═ owlmake ODK release plan ═══════════════════════════════════════")?;
-        writeln!(f, "║ ontology       : {}", self.id)?;
+        if self.id.is_empty() {
+            writeln!(f, "║ ontology       : (no id)")?;
+        } else {
+            writeln!(f, "║ ontology       : {}", self.id)?;
+        }
         writeln!(f, "║ ontology IRI   : {}", self.ontology_iri)?;
         writeln!(f, "║ version        : {}", self.version)?;
         writeln!(f, "║ reasoner       : {}", self.reasoner)?;

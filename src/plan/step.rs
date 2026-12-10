@@ -362,8 +362,10 @@ pub enum Op {
     /// annotate`, which is what the plan-level `rewrite_oort` pass emits — so this
     /// subset is the one stage that needs an op of its own.
     SimpleSubset {
-        /// The ontology's OBO ID-space (e.g. `wbbt`).
-        ont_id: String,
+        /// The ontology's OBO ID-space (e.g. `wbbt`). `None` keeps the ID space
+        /// the ontology's own IRI names (`…/obo/<idspace>.owl`), for a build
+        /// that has no ontology id.
+        ont_id: Option<String>,
     },
     /// `--extract-ontology-subset [--fill-gaps] --subset NAME`: the named
     /// `oboInOwl:inSubset` slice, extended to its full graph-ancestor closure when

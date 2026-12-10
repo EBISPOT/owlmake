@@ -1432,3 +1432,92 @@ fn a_plan_only_repo_reads_what_its_files_hold_when_it_runs() {
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
 }
+
+/// A Makefile that sets no `ONT`, in a repository with no ODK configuration,
+/// builds without an ontology id, and so does its plan: the plan records no `id`,
+/// names no product after one, and builds what the Makefile's rules and default
+/// goal build. A target the Makefile does not define is refused as unknown. With
+/// the Makefile gone, the file alone lists, plans and builds the same. The
+/// built-in rules name the ontology's products after its id, so a file that uses
+/// them and names no `id` is refused, naming the file's `id`.
+#[test]
+fn a_build_with_no_ontology_id_plans_and_runs_without_one() {
+    let root = scratch("no_ont");
+    write(
+        &root.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    write(
+        &root.join("Makefile"),
+        "ROBOT = robot\n\
+         \n\
+         slim.owl: source.ofn\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         slim.ofn: slim.owl\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         all: slim.owl slim.ofn\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    let out = om(&["--plan-only"]);
+    assert!(out.status.success(), "a build with no ontology id did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(!plan.lines().any(|l| l.starts_with("id:")), "the plan invents an ontology id:\n{plan}");
+    assert!(plan.contains("use_builtin_rules: false"), "the plan is not the repository's own build:\n{plan}");
+    assert!(!plan.contains("artefact: true"), "the plan names a release product with no id to name it:\n{plan}");
+
+    // A target the Makefile does not define is unknown, with or without an id.
+    let out = om(&["obo"]);
+    assert!(
+        !out.status.success() && err(&out).contains("no rule to make target `obo`"),
+        "`obo` names no rule of this build:\n{}",
+        err(&out)
+    );
+
+    // With the Makefile gone, the file alone lists, plans and builds the same:
+    // the default goal, then `all`.
+    let stash = scratch("no_ont_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+    let out = om(&["--list-targets"]);
+    let listed = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(out.status.success(), "the file alone did not list its targets:\n{}", err(&out));
+    for t in ["all", "slim.owl", "slim.ofn"] {
+        assert!(listed.lines().any(|l| l.trim() == t), "`{t}` is not listed:\n{listed}");
+    }
+    let out = om(&["--plan-only"]);
+    assert!(out.status.success(), "the file alone did not plan:\n{}", err(&out));
+    assert_eq!(std::fs::read_to_string(root.join("owlmake.yaml")).unwrap(), plan, "the file planned differently");
+    let out = om(&[]);
+    assert!(
+        out.status.success() && root.join("slim.owl").is_file() && !root.join("slim.ofn").exists(),
+        "the bare build did not build the default goal alone:\n{}",
+        err(&out)
+    );
+    let out = om(&["all"]);
+    assert!(
+        out.status.success() && root.join("slim.ofn").is_file(),
+        "`all` did not build its prerequisites:\n{}",
+        err(&out)
+    );
+
+    // A file that uses the built-in rules and names no `id` is refused by name.
+    let builtin = scratch("no_ont_builtin");
+    write(&builtin.join("owlmake.yaml"), "export_formats: [owl]\n");
+    let out = bin().args(["make", "--plan-only", "-C"]).arg(&builtin).output().unwrap();
+    assert!(
+        !out.status.success() && err(&out).contains("owlmake.yaml") && err(&out).contains("the file names no `id`"),
+        "a file using the built-in rules without `id` must be refused:\n{}",
+        err(&out)
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+    let _ = std::fs::remove_dir_all(&builtin);
+}

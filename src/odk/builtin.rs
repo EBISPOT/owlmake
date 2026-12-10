@@ -151,6 +151,7 @@ pub const BEHAVIOUR_SET: &str = "1.6.1";
 /// and that these rules do not cover yet is refused by name — see [`UNPORTED`].
 #[derive(Debug, Deserialize)]
 pub struct Config {
+    #[serde(default)]
     pub id: String,
     #[serde(default = "default_uribase")]
     pub uribase: String,
@@ -922,8 +923,12 @@ impl Config {
         Ok(config)
     }
 
-    /// Options that parse but are covered for only some of their values.
+    /// Options that parse but are covered for only some of their values, and the
+    /// `id` the standard build names the ontology's products after.
     fn check(&self) -> Result<()> {
+        if self.id.is_empty() {
+            bail!("the configuration names no `id`, which the standard build names the ontology's products after");
+        }
         for a in self.release_artefacts.iter().chain([&self.primary_release]) {
             if !VARIANTS.contains(&a.as_str()) && !a.starts_with("custom-") {
                 bail!("release artefact `{a}` is not one of {VARIANTS:?} or `custom-<name>`");

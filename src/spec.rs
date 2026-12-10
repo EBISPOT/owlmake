@@ -185,7 +185,10 @@ pub struct OwlmakeSpec {
     /// [`OwlmakeSpec::check_emulation_versions`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emulate_robot_version: Option<String>,
-    /// Ontology short id (e.g. `oba`). The one key every file states.
+    /// Ontology short id (e.g. `oba`). The built-in rules name the ontology's
+    /// products after it, so a file that uses them states it. A build of the
+    /// repository's own states it where its configuration names one: a Makefile
+    /// that sets no `ONT` has none, and its targets are named as it names them.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub id: String,
     /// The release version to stamp, as a default (typically `{today}`, the date
@@ -1307,7 +1310,12 @@ pub enum StepSpec {
     },
     /// The simple/"basic" core-class subset: keep only classes in the ontology's
     /// own OBO ID-space, dropping axioms that reference an external class.
-    SimpleSubset { ont_id: String },
+    /// `ont_id` names the ID space; absent, it is the one the ontology's own IRI
+    /// names (`…/obo/<idspace>.owl`).
+    SimpleSubset {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ont_id: Option<String>,
+    },
     /// `--extract-ontology-subset [--fill-gaps] --subset NAME`: the named
     /// `oboInOwl:inSubset` slice, extended to its full graph-ancestor closure when
     /// `fill_gaps` is set, with whatever the slice leaves dangling pruned.
@@ -3200,11 +3208,13 @@ impl OwlmakeSpec {
     /// Refuse a file that holds a key nothing reads, or that says something its
     /// base cannot honour.
     ///
-    /// With the standard build, the merged import is decided by `import_group`, so
-    /// the fields that would state it a second way are refused. Without it, an
-    /// option of the standard build sets nothing and is refused by name, and the
-    /// identity of the ontology has to be stated because nothing else can derive
-    /// it.
+    /// With the standard build, the products are named after the ontology's `id`,
+    /// so the file states it, and the merged import is decided by `import_group`,
+    /// so the fields that would state it a second way are refused. Without it, an
+    /// option of the standard build sets nothing and is refused by name, the
+    /// release version, ontology IRI and reasoner have to be stated because
+    /// nothing else can derive them, and an `id` is stated only where the build
+    /// has one.
     pub fn check(&self) -> Result<()> {
         for key in self.options.keys() {
             if let Some(reason) = crate::odk::builtin::tool_only_reason(key) {
@@ -3214,10 +3224,10 @@ impl OwlmakeSpec {
                 bail!("unknown key `{key}`: it is neither part of a plan nor an option of the standard build");
             }
         }
-        if self.id.is_empty() {
-            bail!("the file names no `id`");
-        }
         if self.use_builtin_rules {
+            if self.id.is_empty() {
+                bail!("the file names no `id`, which the built-in rules name the ontology's products after");
+            }
             let stated = [
                 ("use_base_merging", self.use_base_merging),
                 ("exclude_iri_patterns", !self.exclude_iri_patterns.is_empty()),
@@ -4289,7 +4299,13 @@ mod format_floor_tests {
         // the field and decodes every gzip-coded answer, which is what the field
         // asks for; the fetches it writes differently are those without the
         // field, and it writes them so whatever the plan says. The floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "3b30a2784bf98632";
+        //
+        // A build of the repository's own whose configuration names no
+        // ontology id records no `id`, and its simple-subset step names no
+        // `ont_id`, keeping the ID space the ontology's own IRI names. A 0.4.26
+        // build refuses a file without `id`, and a `simple-subset` step without
+        // `ont_id` as a missing field, loudly, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "d0a8fb450278e1fa";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -4606,6 +4622,20 @@ mod round_trip_tests {
         };
         let back = StepSpec::from_op(&op).into_step();
         assert_eq!(format!("{back:?}"), format!("{:?}", Step::Op(op)));
+    }
+
+    /// A simple subset names its ID space, or names none and keeps the one the
+    /// ontology's own IRI names; the file says which, and an absent `ont_id`
+    /// stays absent.
+    #[test]
+    fn simple_subset_id_space_survives_a_spec_round_trip() {
+        for ont_id in [Some("wbbt".to_string()), None] {
+            let op = Op::SimpleSubset { ont_id };
+            let text = serde_yaml::to_string(&StepSpec::from_op(&op)).unwrap();
+            assert_eq!(text.contains("ont_id"), matches!(op, Op::SimpleSubset { ont_id: Some(_) }), "{text}");
+            let back = serde_yaml::from_str::<StepSpec>(&text).unwrap().into_step();
+            assert_eq!(format!("{back:?}"), format!("{:?}", Step::Op(op)));
+        }
     }
 
     /// `into_plan` takes a `&Path`, not a repo. If this stops compiling because
