@@ -1170,15 +1170,15 @@ fn run_sub(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(String
     }
     if robot::is_robot(&argv, robot_prefix) {
         let args = robot::robot_subcommand_args(&argv, robot_prefix);
-        return run_tool(exe, &args, dir, &redir, env);
+        return run_tool(exe, &args, sub, dir, &redir, env);
     }
     if is_jq(head) {
         let mut args = vec!["jq".to_string()];
         args.extend_from_slice(&argv[1..]);
-        return run_tool(exe, &args, dir, &redir, env);
+        return run_tool(exe, &args, sub, dir, &redir, env);
     }
     if let Some(sssom_args) = as_sssom(&argv) {
-        return run_tool(exe, &sssom_args, dir, &redir, env);
+        return run_tool(exe, &sssom_args, sub, dir, &redir, env);
     }
     // A lone text processor (perl/grep/sed/echo/…): run it through the shell so
     // its own quoting/globbing/redirection semantics are preserved exactly.
@@ -1197,6 +1197,8 @@ const CHILD_ENV_ALLOWED: &[&str] = &[
 ];
 
 /// Spawn the bundled `exe` with `args`, honouring stdin/stdout redirections.
+/// `shown` is the command as its recipe or step wrote it, which is what a failure
+/// is reported as.
 ///
 /// The child is an owlmake process — a decomposed `robot`/`jq`/`sssom` step — so
 /// it gets a SEALED environment rather than the parent's. `om jq` exposes the
@@ -1209,7 +1211,7 @@ const CHILD_ENV_ALLOWED: &[&str] = &[
 /// It runs under this run's emulation, which its arguments name ahead of the
 /// command (`build::emulation_args`), as every owlmake process a build starts
 /// does.
-fn run_tool(exe: &Path, args: &[String], dir: &Path, redir: &Redirects, env: &[(String, String)]) -> Result<()> {
+fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redirects, env: &[(String, String)]) -> Result<()> {
     // As in `run_shell`: the child writes to the inherited stderr.
     let _quiet = crate::progress::Suspend::new();
     let mut cmd = Command::new(exe);
@@ -1270,7 +1272,7 @@ fn run_tool(exe: &Path, args: &[String], dir: &Path, redir: &Redirects, env: &[(
         .status()
         .with_context(|| format!("spawning {} {}", exe.display(), args.join(" ")))?;
     if !status.success() {
-        bail!("command failed (exit {:?}): {} {}", status.code(), exe.display(), args.join(" "));
+        bail!("command failed ({}): {shown}", exit_report(status));
     }
     Ok(())
 }
@@ -1293,9 +1295,58 @@ fn run_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(Stri
         .status()
         .with_context(|| format!("spawning recipe command: {rewritten}"))?;
     if !status.success() {
-        bail!("recipe command failed (exit {:?}):\n  {sub}", status.code());
+        bail!("recipe command failed ({}):\n  {sub}", exit_report(status));
     }
     Ok(())
+}
+
+/// How a command that failed ended, for a message: `exit 3` when it exited with
+/// a status, and the signal by its name — `Killed`, `Segmentation fault (core
+/// dumped)` — when a signal ended it, which leaves it no exit status to report.
+fn exit_report(status: std::process::ExitStatus) -> String {
+    if let Some(code) = status.code() {
+        return format!("exit {code}");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            let core = if status.core_dumped() { " (core dumped)" } else { "" };
+            return match signal_name(signal) {
+                Some(name) => format!("{name}{core}"),
+                None => format!("signal {signal}{core}"),
+            };
+        }
+    }
+    status.to_string()
+}
+
+/// The name of signal `number`, for the numbers that mean the same signal on
+/// every Unix and, on Linux, for its own numbering of `SIGBUS`, `SIGUSR1` and
+/// `SIGUSR2`. Any other signal is reported by number.
+#[cfg(unix)]
+fn signal_name(number: i32) -> Option<&'static str> {
+    Some(match number {
+        1 => "Hangup",
+        2 => "Interrupt",
+        3 => "Quit",
+        4 => "Illegal instruction",
+        5 => "Trace/breakpoint trap",
+        6 => "Aborted",
+        #[cfg(target_os = "linux")]
+        7 => "Bus error",
+        8 => "Floating point exception",
+        9 => "Killed",
+        #[cfg(target_os = "linux")]
+        10 => "User defined signal 1",
+        11 => "Segmentation fault",
+        #[cfg(target_os = "linux")]
+        12 => "User defined signal 2",
+        13 => "Broken pipe",
+        14 => "Alarm clock",
+        15 => "Terminated",
+        _ => return None,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -1804,7 +1855,7 @@ pub fn run_step_command(cmd: &str, dir: &Path, robot_prefix: &str, env: &[(Strin
 /// redirection), for steps that recorded their tokens rather than a line:
 /// `Jq`, `Sssom`, `OwlmakeCli`.
 pub fn run_owlmake_args(args: &[String], dir: &Path, env: &[(String, String)]) -> Result<()> {
-    run_tool(&owlmake_exe(), args, dir, &Redirects::default(), env)
+    run_tool(&owlmake_exe(), args, &args.join(" "), dir, &Redirects::default(), env)
 }
 
 #[cfg(test)]
