@@ -80,36 +80,135 @@ pub struct ArtefactPlan {
     /// Recorded because the target is otherwise unaccounted for: the steps
     /// themselves name only the intermediates they write.
     pub stdout_file: Option<String>,
-    /// What this target is built by under the OTHER value of a switch.
+    /// What this target is built by where a run does not take the recipe
+    /// above: under the other value of a switch, or under another case of a
+    /// parameter a conditional tests.
     ///
-    /// A conditional is resolved once, at plan time, so `steps` above is the
-    /// recipe of the branch that was taken. Where the branch NOT taken defines
-    /// its own recipe for the same target, it is recorded here and a run that
-    /// flips the switch uses it — the plan describes the build under every value
-    /// of the switch, not the one ingest happened to see.
+    /// A conditional is resolved when the plan is written, so `steps` above is
+    /// the recipe of the branch taken under the configuration's own values and
+    /// each parameter's default. What the branch NOT taken says of the same
+    /// target is recorded here, and a run that flips the switch, or gives the
+    /// parameter a value of another case, uses it: the plan describes the build
+    /// under every value, not the one it was written under.
     ///
-    /// Empty is the ordinary case and means what it says: the other branch
+    /// Empty is the ordinary case. For a switch it means the other branch
     /// defines no rule at all, so under that value the target is not built and
-    /// the file on disk stands. That is the `refresh_groups` pin, and the two
-    /// answers coexist per TARGET — one switch may pin some of its targets and
-    /// supply a different recipe for others, which is exactly what UBERON's `BRI`
-    /// does.
+    /// the file on disk stands — the `refresh_groups` pin — and the two answers
+    /// coexist per TARGET: one switch may pin some of its targets and supply a
+    /// different recipe for others. For a parameter it means the target is the
+    /// same whatever the run gives.
     pub branches: Vec<Branch>,
 }
 
-/// One target's pipeline under a particular value of one switch.
+/// What selects a [`Branch`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BranchOf {
+    /// One value of a rebuild switch (`BRI`, `false`).
+    Switch { flag: String, value: String },
+    /// One case of each parameter the target depends on: every one of them,
+    /// those at the case of their default included, so that exactly one
+    /// branch, or none, answers to a run.
+    Parameters(Vec<(String, Case)>),
+}
+
+/// One of the cases the conditionals of a configuration tell a parameter's
+/// values apart by ([`Parameter::cases`]).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Case {
+    /// The value is exactly this text, which a conditional compares it with.
+    Is(String),
+    /// The value is none of the texts the conditionals compare it with.
+    Other,
+}
+
+impl Case {
+    /// The case `value` falls in, among the texts `cases` a parameter is
+    /// compared with.
+    pub fn of(value: &str, cases: &std::collections::BTreeSet<String>) -> Case {
+        let value = value.trim();
+        if cases.contains(value) {
+            Case::Is(value.to_string())
+        } else {
+            Case::Other
+        }
+    }
+}
+
+/// What a bare build makes under one choice of parameter cases
+/// ([`Plan::default_target_cases`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GoalCase {
+    pub given: Vec<(String, Case)>,
+    pub targets: Vec<String>,
+}
+
+/// One target's pipeline as a run other than the default one builds it.
 #[derive(Clone, Debug)]
 pub struct Branch {
-    /// The switch this pipeline belongs to (`BRI`).
-    pub flag: String,
-    /// The value of that switch which selects it (`false`).
-    pub value: String,
+    /// What a run gives that selects this pipeline.
+    pub of: BranchOf,
     /// `$<` for this branch's own rule.
     pub input: Option<String>,
     /// This branch's own prerequisites — a branch commonly has fewer, which is
     /// the point of it: UBERON's `BRI=false` bridges stamp depends on nothing.
     pub needs: Vec<String>,
+    pub order_only: Vec<String>,
     pub steps: Vec<Step>,
+    /// No rule builds the target under this branch: asked for, it is a file
+    /// of the repository or nothing at all.
+    pub missing_rule: bool,
+    pub side_effect_only: bool,
+    pub stdout_file: Option<String>,
+    pub intermediate: bool,
+}
+
+impl Branch {
+    /// The branch that builds a target as `plan` does, selected by `of`.
+    pub fn of(of: BranchOf, plan: &ArtefactPlan) -> Branch {
+        Branch {
+            of,
+            input: plan.input.clone(),
+            needs: plan.needs.clone(),
+            order_only: plan.order_only.clone(),
+            steps: plan.steps.clone(),
+            missing_rule: plan.missing_rule,
+            side_effect_only: plan.side_effect_only,
+            stdout_file: plan.stdout_file.clone(),
+            intermediate: plan.intermediate,
+        }
+    }
+
+    /// The switch this branch is one value of.
+    pub fn switch(&self) -> Option<(&str, &str)> {
+        match &self.of {
+            BranchOf::Switch { flag, value } => Some((flag, value)),
+            BranchOf::Parameters(_) => None,
+        }
+    }
+
+    /// The parameter cases this branch answers to.
+    pub fn cases(&self) -> Option<&[(String, Case)]> {
+        match &self.of {
+            BranchOf::Parameters(cases) => Some(cases),
+            BranchOf::Switch { .. } => None,
+        }
+    }
+}
+
+impl ArtefactPlan {
+    /// Build this target as `branch` says, in place of what it said itself.
+    /// The branches it carried stay: another binding may select among them.
+    pub fn take(&mut self, branch: Branch) {
+        self.input = branch.input;
+        self.needs = branch.needs;
+        self.order_only = branch.order_only;
+        self.gaps = branch.steps.iter().flat_map(|s| s.gaps()).collect();
+        self.steps = branch.steps;
+        self.missing_rule = branch.missing_rule;
+        self.side_effect_only = branch.side_effect_only;
+        self.stdout_file = branch.stdout_file;
+        self.intermediate = branch.intermediate;
+    }
 }
 
 /// The plan for one import product.
@@ -407,6 +506,14 @@ pub struct Parameter {
     /// text fails the step.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub word: bool,
+    /// The texts the conditionals of the configuration compare the value
+    /// with, where a target is built differently by the answer: `''` for a
+    /// test of whether the parameter is set at all. A run's value is of the
+    /// case of the text it equals, or of the case of every other value, and
+    /// each target that differs says how it is built under each
+    /// ([`ArtefactPlan::branches`]). Empty where no target differs.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub cases: std::collections::BTreeSet<String>,
 }
 
 /// How a step refers to the value a run gives the parameter `name`.
@@ -567,6 +674,13 @@ pub struct Plan {
     /// a build that stopped at the release artefacts would skip the QC that ships
     /// with them.
     pub default_targets: Vec<String>,
+    /// What to build when no target is named, for a run whose parameters are
+    /// of other cases than their defaults': the default goal sits in a
+    /// conditional, or its prerequisites do. Each entry names the case of
+    /// every parameter the answer depends on, as a target's branches do, and
+    /// a run of exactly those cases builds its targets in place of
+    /// `default_targets`.
+    pub default_target_cases: Vec<GoalCase>,
     /// The edit ontology, relative to the ontology directory. The plan names it
     /// or there is none: execution never probes `<id>-edit.{obo,owl,ofn,ttl}` in
     /// extension order, because that is a filename CONVENTION and a convention is

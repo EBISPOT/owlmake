@@ -177,6 +177,35 @@ pub struct MakeModel {
     /// configuration, so a parameter only a branch another switch value
     /// selects reads is one of the build's.
     pub(super) params: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, crate::plan::Parameter>>>,
+    /// The texts the conditionals compare each parameter with, by the
+    /// parameter's name ([`MakeModel::compared`]): the cases its values fall
+    /// in. Shared by every resolution of the one configuration, as the
+    /// parameters are, since a conditional inside a branch only another case
+    /// selects is read only there.
+    pub(super) tests: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>>,
+    /// The case this resolution takes each parameter named here to be of. A
+    /// conditional that tests the parameter answers as that case does; one
+    /// not named answers as its default does. Everywhere else the parameter
+    /// is read as it always is, so a step still refers to the run's value.
+    assumed: std::collections::BTreeMap<String, crate::plan::Case>,
+}
+
+/// What one resolution of a configuration is made under, besides the
+/// configuration itself.
+#[derive(Clone, Copy, Default)]
+pub struct Under<'a> {
+    /// Switches bound to a value, as a command line binds them.
+    pub flags: &'a [(&'a str, &'a str)],
+    /// The case each parameter named is taken to be of where a conditional
+    /// tests it.
+    pub cases: &'a [(String, crate::plan::Case)],
+}
+
+impl<'a> Under<'a> {
+    /// A resolution with `flags` bound and every parameter at its default.
+    pub fn flags(flags: &'a [(&'a str, &'a str)]) -> Under<'a> {
+        Under { flags, cases: &[] }
+    }
 }
 
 impl MakeModel {
@@ -202,7 +231,7 @@ impl MakeModel {
     /// [`parse_file`]: MakeModel::parse_file
     /// [`WORKFLOW_FLAGS`]: MakeModel::WORKFLOW_FLAGS
     pub fn parse_file_with(path: &Path, overrides: &[(String, String)]) -> Result<MakeModel> {
-        Self::parse_impl(path, overrides, &[])
+        Self::parse_impl(path, overrides, Under::default())
     }
 
     /// Parse with some workflow flags bound to values other than `true`.
@@ -212,12 +241,8 @@ impl MakeModel {
     /// the same target — uPheno's `tmp/all_pattern_terms.txt` — is invisible to
     /// that parse, so ingest reads it here and records the consequence in the
     /// plan rather than leaving execution to guess it.
-    pub fn parse_file_with_flags(
-        path: &Path,
-        overrides: &[(String, String)],
-        flags: &[(&str, &str)],
-    ) -> Result<MakeModel> {
-        Self::parse_impl(path, overrides, flags)
+    pub fn parse_file_with_flags(path: &Path, overrides: &[(String, String)], under: Under) -> Result<MakeModel> {
+        Self::parse_impl(path, overrides, under)
     }
 
     /// ODK's workflow-control flags, bound TRUE before the parse, always.
@@ -319,12 +344,10 @@ impl MakeModel {
     /// A model holding no rules yet, with the run's switches and assignments bound
     /// as they must be before any rule is added: a switch the run does not set is
     /// on, and what the run does set outranks every later assignment.
-    pub fn with_flags(
-        dir: &Path,
-        overrides: &[(String, String)],
-        flags: &[(&str, &str)],
-    ) -> MakeModel {
+    pub fn with_flags(dir: &Path, overrides: &[(String, String)], under: Under) -> MakeModel {
+        let flags = under.flags;
         let mut m = MakeModel::default();
+        m.assumed = under.cases.iter().cloned().collect();
         for f in Self::WORKFLOW_FLAGS {
             match flags.iter().find(|(k, _)| *k == f) {
                 // An explicitly requested value has to WIN over the file's own
@@ -382,12 +405,8 @@ impl MakeModel {
         m
     }
 
-    fn parse_impl(
-        path: &Path,
-        overrides: &[(String, String)],
-        flags: &[(&str, &str)],
-    ) -> Result<MakeModel> {
-        let mut m = Self::with_flags(path.parent().unwrap_or(Path::new("")), overrides, flags);
+    fn parse_impl(path: &Path, overrides: &[(String, String)], under: Under) -> Result<MakeModel> {
+        let mut m = Self::with_flags(path.parent().unwrap_or(Path::new("")), overrides, under);
         m.ingest(&std::fs::read_to_string(path)?)?;
         Ok(m)
     }
@@ -432,28 +451,7 @@ impl MakeModel {
             // balanced even inside a currently-inactive region (nested `ifeq`s).
             if let Some(dir) = parse_conditional(trimmed) {
                 if let Directive::If(k) | Directive::ElseIf(k) = &dir {
-                    // The value in force HERE is the one that selected the branch
-                    // whose rules the plan records, so it is captured here and not
-                    // re-read after the parse, when a later assignment may have
-                    // moved it.
-                    let seen: Vec<(String, String)> = Self::cond_var_names(k)
-                        .into_iter()
-                        .map(|n| {
-                            let tested = format!("$({n})");
-                            let v = self
-                                .expand_for(&tested, &|| super::gate::Structural::conditional(&tested))
-                                .trim()
-                                .to_string();
-                            (n, v)
-                        })
-                        .collect();
-                    let is_switch = self.tests_a_boolean(k);
-                    for (name, value) in seen {
-                        if is_switch {
-                            self.switch_vars.insert(name.clone());
-                        }
-                        self.cond_vars.entry(name).or_insert(value);
-                    }
+                    self.consulted(k);
                 }
                 self.apply_conditional(dir, &mut cond);
                 continue;
@@ -575,28 +573,7 @@ impl MakeModel {
                     }
                     if let Some(dir) = parse_conditional(lt) {
                         if let Directive::If(k) | Directive::ElseIf(k) = &dir {
-                            // The value in force HERE is the one that selected the branch
-                            // whose rules the plan records, so it is captured here and not
-                            // re-read after the parse, when a later assignment may have
-                            // moved it.
-                            let seen: Vec<(String, String)> = Self::cond_var_names(k)
-                                .into_iter()
-                                .map(|n| {
-                                    let tested = format!("$({n})");
-                            let v = self
-                                .expand_for(&tested, &|| super::gate::Structural::conditional(&tested))
-                                .trim()
-                                .to_string();
-                                    (n, v)
-                                })
-                                .collect();
-                            let is_switch = self.tests_a_boolean(k);
-                            for (name, value) in seen {
-                                if is_switch {
-                                    self.switch_vars.insert(name.clone());
-                                }
-                                self.cond_vars.entry(name).or_insert(value);
-                            }
+                            self.consulted(k);
                         }
                         self.apply_conditional(dir, &mut cond);
                         i += 1;
@@ -749,15 +726,65 @@ impl MakeModel {
         }
     }
 
+    /// Record what the conditional `k` consults, as the configuration stands
+    /// where the conditional is written: the value in force HERE is the one
+    /// that selects the branch whose rules the plan records, and a later
+    /// assignment may move it.
+    ///
+    /// A parameter is not recorded: the configuration gives it no value, and
+    /// what a conditional makes of the run's is said by the parameter's cases.
+    fn consulted(&mut self, k: &CondKind) {
+        let is_switch = self.tests_a_boolean(k);
+        for name in Self::cond_var_names(k) {
+            let tested = format!("$({name})");
+            if sole_parameter(&self.expand_inner(&tested, &Autos::default(), 0)).is_some() {
+                continue;
+            }
+            let value = self.expand_for(&tested, &|| super::gate::Structural::conditional(&tested)).trim().to_string();
+            if is_switch {
+                self.switch_vars.insert(name.clone());
+            }
+            self.cond_vars.entry(name).or_insert(value);
+        }
+    }
+
     /// Whether a conditional holds.
     fn eval_cond(&self, k: &CondKind) -> bool {
         match k {
-            CondKind::Eq(a, b) => self.tested(a).trim() == self.tested(b).trim(),
-            CondKind::Ne(a, b) => self.tested(a).trim() != self.tested(b).trim(),
+            CondKind::Eq(a, b) => self.compared(a, b),
+            CondKind::Ne(a, b) => !self.compared(a, b),
             // `ifdef` is true iff the variable has a non-empty value: a variable
             // set to the empty string counts as "not defined" for this test.
-            CondKind::Def(v) => !self.tested(&format!("$({v})")).trim().is_empty(),
-            CondKind::Ndef(v) => self.tested(&format!("$({v})")).trim().is_empty(),
+            CondKind::Def(v) => !self.compared(&format!("$({v})"), ""),
+            CondKind::Ndef(v) => self.compared(&format!("$({v})"), ""),
+        }
+    }
+
+    /// Whether the two operands of a conditional are the same text.
+    ///
+    /// Where one is a parameter and nothing else, and the other holds none,
+    /// the answer is the run's to give: the other operand is a text the
+    /// parameter's values are told apart by ([`MakeModel::tested_parameters`]),
+    /// and this resolution answers as the case it takes the parameter to be of
+    /// — the one named for it, else the one of its default. A parameter read
+    /// any other way in a conditional decides the plan's shape under its
+    /// default, as a command does.
+    fn compared(&self, a: &str, b: &str) -> bool {
+        let expanded = |operand: &str| self.expand_inner(operand, &Autos::default(), 0);
+        let (ea, eb) = (expanded(a), expanded(b));
+        let (name, with) = match (sole_parameter(&ea), sole_parameter(&eb)) {
+            (Some(name), None) if !holds_parameter(&eb) => (name, b),
+            (None, Some(name)) if !holds_parameter(&ea) => (name, a),
+            _ => return self.tested(a).trim() == self.tested(b).trim(),
+        };
+        let text = self.tested(with).trim().to_string();
+        let default = self.default_of(&name);
+        self.params.borrow_mut().entry(name.clone()).or_default().default = default.clone();
+        self.tests.borrow_mut().entry(name.clone()).or_default().insert(text.clone());
+        match self.assumed.get(&name) {
+            Some(crate::plan::Case::Is(value)) => *value == text,
+            Some(crate::plan::Case::Other) => false,
+            None => default == text,
         }
     }
 
@@ -773,10 +800,12 @@ impl MakeModel {
     /// ($(SPARQL_VALIDATION_QUERIES),)` is a presence test.
     fn tests_a_boolean(&self, k: &CondKind) -> bool {
         let boolean = |s: &str| {
-            matches!(
-                self.tested(s).trim().to_ascii_lowercase().as_str(),
-                "true" | "false" | "yes" | "no" | "on" | "off" | "1" | "0"
-            )
+            let operand = self.expand_inner(s, &Autos::default(), 0);
+            !holds_command(&operand)
+                && matches!(
+                    operand.trim().to_ascii_lowercase().as_str(),
+                    "true" | "false" | "yes" | "no" | "on" | "off" | "1" | "0"
+                )
         };
         match k {
             CondKind::Eq(a, b) | CondKind::Ne(a, b) => boolean(a) || boolean(b),
@@ -1864,6 +1893,20 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
         out.push(Piece::Text(rest));
     }
     out
+}
+
+/// The parameter `text` is, where it is one read of a parameter and nothing
+/// besides. The directory a build runs in is no parameter a run names.
+fn sole_parameter(text: &str) -> Option<String> {
+    match &pieces(text.trim())[..] {
+        [Piece::Held(h)] if h.kind == HeldKind::Param && h.key != CURDIR => Some(h.key.clone()),
+        _ => None,
+    }
+}
+
+/// Whether `text` holds a read of a parameter, at any depth.
+fn holds_parameter(text: &str) -> bool {
+    text.contains(&format!("{HELD_OPEN}p"))
 }
 
 /// Whether `text` holds a command the build runs.
@@ -3939,6 +3982,66 @@ impl MakeModel {
                 Piece::Held(h) => hold(h.kind, &h.key, &h.command),
             })
             .collect()
+    }
+
+    /// Hold the parameters of `first`, another resolution of the same
+    /// configuration, as this one's own: what either reads from here on is
+    /// declared once. With `read_so_far`, what this one read while its rules
+    /// were read — a parameter a rule's name is made of, a text a conditional
+    /// compares one with — joins what `first` has.
+    pub(super) fn share_parameters(&mut self, first: &MakeModel, read_so_far: bool) {
+        if read_so_far {
+            let mut params = first.params.borrow_mut();
+            for (name, mine) in self.params.borrow().iter() {
+                let parameter = params.entry(name.clone()).or_default();
+                parameter.fixed |= mine.fixed;
+                parameter.word |= mine.word;
+                if parameter.default.is_empty() {
+                    parameter.default = mine.default.clone();
+                }
+            }
+            let mut tests = first.tests.borrow_mut();
+            for (name, texts) in self.tests.borrow().iter() {
+                tests.entry(name.clone()).or_default().extend(texts.iter().cloned());
+            }
+        }
+        self.params = first.params.clone();
+        self.tests = first.tests.clone();
+    }
+
+    /// Whether the parameter `name` is the text `text`, as a conditional of
+    /// the configuration asks it ([`MakeModel::compared`]).
+    pub(super) fn parameter_is(&self, name: &str, text: &str) -> bool {
+        self.compared(&format!("$({name})"), text)
+    }
+
+    /// The texts the conditionals of the configuration, in every resolution
+    /// of it made so far, compare each parameter with: for each parameter a
+    /// conditional tests and nothing fixes, the cases its values fall in.
+    pub fn tested_parameters(&self) -> std::collections::BTreeMap<String, std::collections::BTreeSet<String>> {
+        let params = self.params.borrow();
+        self.tests
+            .borrow()
+            .iter()
+            .filter(|(name, _)| !params.get(*name).is_some_and(|p| p.fixed))
+            .map(|(name, texts)| (name.clone(), texts.clone()))
+            .collect()
+    }
+
+    /// The default of each parameter a conditional tests, read with nothing
+    /// said of it.
+    pub fn default_of(&self, name: &str) -> String {
+        self.parameter_default(name, &|| super::gate::Structural::plan_value(&format!("$({name})")))
+    }
+
+    /// Hold the parameter `name` to its default: part of the plan is decided
+    /// under it in a way no case of it records.
+    pub fn fix_parameter(&self, name: &str) {
+        let default = self.default_of(name);
+        let mut params = self.params.borrow_mut();
+        let parameter = params.entry(name.to_string()).or_default();
+        parameter.default = default;
+        parameter.fixed = true;
     }
 
     /// The parameters of the build this configuration describes.
