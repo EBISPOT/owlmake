@@ -16,7 +16,7 @@ use spargebra::SparqlParser;
 use crate::io::Format;
 use crate::model::Model;
 
-mod replace;
+mod patterns;
 
 /// An in-memory RDF store loaded from an ontology.
 
@@ -1812,22 +1812,23 @@ fn is_name_char(b: u8) -> bool {
 }
 
 /// A query parsed the way owlmake evaluates every query: its text through
-/// [`prepare`], and each `REPLACE` in it evaluated by owlmake ([`replace`]).
+/// [`prepare`], and each `REGEX` and `REPLACE` in it evaluated by owlmake
+/// ([`patterns`]).
 /// [`update`] parses an update the same way. No other path hands a query or an
 /// update to the engine (`tests/architecture.rs`), so no command reads one
 /// differently from another.
 pub(crate) struct PreparedQuery {
     query: PreparedSparqlQuery,
-    replacements: Arc<replace::Replacements>,
+    patterns: Arc<patterns::Patterns>,
 }
 
 impl PreparedQuery {
     pub(crate) fn parse(sparql: &str) -> Result<PreparedQuery> {
         let mut query =
-            SparqlParser::new().parse_query(&prepare(sparql)?).map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
-        replace::route_query(&mut query);
-        let replacements = Arc::new(replace::Replacements::default());
-        Ok(PreparedQuery { query: replacements.register(SparqlEvaluator::new()).for_query(query), replacements })
+            SparqlParser::new().parse_query(&prepare(sparql)).map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
+        patterns::route_query(&mut query).map_err(|why| anyhow!("{why}"))?;
+        let patterns = Arc::new(patterns::Patterns::default());
+        Ok(PreparedQuery { query: patterns.register(SparqlEvaluator::new()).for_query(query), patterns })
     }
 
     /// Evaluate the query against `store` and hand its results to `consume`.
@@ -1838,7 +1839,7 @@ impl PreparedQuery {
             Ok(results) => consume(results),
             Err(e) => Err(anyhow!("SPARQL error: {e}")),
         };
-        self.replacements.finish()?;
+        self.patterns.finish()?;
         consumed
     }
 }
@@ -1847,11 +1848,11 @@ impl PreparedQuery {
 /// query.
 pub(crate) fn update(store: &Store, sparql: &str) -> Result<()> {
     let mut update =
-        SparqlParser::new().parse_update(&prepare(sparql)?).map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
-    replace::route_update(&mut update);
-    let replacements = Arc::new(replace::Replacements::default());
-    let applied = replacements.register(SparqlEvaluator::new()).for_update(update).on_store(store).execute();
-    replacements.finish()?;
+        SparqlParser::new().parse_update(&prepare(sparql)).map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
+    patterns::route_update(&mut update).map_err(|why| anyhow!("{why}"))?;
+    let patterns = Arc::new(patterns::Patterns::default());
+    let applied = patterns.register(SparqlEvaluator::new()).for_update(update).on_store(store).execute();
+    patterns.finish()?;
     applied.map_err(|e| anyhow!("{e}"))
 }
 
@@ -1862,152 +1863,11 @@ pub(crate) fn update(store: &Store, sparql: &str) -> Result<()> {
 /// without [`coerce_group_concat`] the rows still come back but the aggregate is
 /// UNBOUND, so the column is blank in every one; without
 /// [`coerce_having_aliases`] the comparison errors, the group is filtered out,
-/// and the query returns no rows at all. One pre-flight,
-/// [`check_regex_patterns`], converts a regex that does not compile from a
-/// silent empty result into a hard error. Composed here, and reached only
+/// and the query returns no rows at all. Composed here, and reached only
 /// through [`PreparedQuery::parse`] and [`update`], so that no two ways of
 /// running SPARQL can drift apart.
-fn prepare(sparql: &str) -> Result<String> {
-    // The regex rewrite runs FIRST so the pre-flight compiles what will actually
-    // be evaluated.
-    let sparql = javaify_regex_classes(sparql);
-    check_regex_patterns(&sparql)?;
-    Ok(coerce_having_aliases(&coerce_group_concat(&sparql)))
-}
-
-/// Rewrite `\s`, `\d` and `\w` (and their complements) in every REGEX/REPLACE
-/// pattern to the ASCII sets `java.util.regex` gives them.
-///
-/// SPARQL's `REGEX` is XPath 2.0's, whose `\s` is `[ \t\n\x0B\f\r]` — ASCII
-/// only. Rust's `regex` crate is Unicode-aware by default, so its `\s` also
-/// matches NO-BREAK SPACE and the rest of `\p{White_Space}`.
-///
-/// That is not a nicety. The `annotation_whitespace` report rule is
-/// `FILTER REGEX(str(?value), "[\s\r\n]+$")`, MONDO's `profile.txt` promotes it
-/// to ERROR, and MONDO:0019990 carries a synonym ending in U+00A0. Under the
-/// Unicode reading that synonym is a violation and `make test` fails on an
-/// ontology whose whitespace is clean.
-fn javaify_regex_classes(sparql: &str) -> String {
-    let b = sparql.as_bytes();
-    let lower = sparql.to_ascii_lowercase();
-    let mask = code_mask(sparql);
-    // (start, end) of each pattern argument, in source order.
-    let mut spans: Vec<(usize, usize, String)> = Vec::new();
-    for i in 0..b.len() {
-        let is_regex = keyword_at(&lower, &mask, i, "regex");
-        if !is_regex && !keyword_at(&lower, &mask, i, "replace") {
-            continue;
-        }
-        let name_len = if is_regex { 5 } else { 7 };
-        let Some(open) = (i + name_len..b.len()).find(|&k| !b[k].is_ascii_whitespace()) else {
-            continue;
-        };
-        if !mask[open] || b[open] != b'(' {
-            continue;
-        }
-        let Some(close) = matching(b, &mask, open, b')') else { continue };
-        let args = split_args(sparql, &mask, open + 1, close);
-        let Some(arg) = args.get(1) else { continue };
-        let trimmed = arg.trim();
-        let Some(pattern) = sparql_string_value(trimmed) else { continue };
-        let Some(rewritten) = ascii_classes(&pattern) else { continue };
-        let off = trimmed.as_ptr() as usize - sparql.as_ptr() as usize;
-        spans.push((off, off + trimmed.len(), quote_sparql_string(&rewritten)));
-    }
-    if spans.is_empty() {
-        return sparql.to_string();
-    }
-    let mut out = String::with_capacity(sparql.len() + 64);
-    let mut at = 0usize;
-    for (start, end, text) in spans {
-        if start < at {
-            continue; // nested/overlapping — leave it alone
-        }
-        out.push_str(&sparql[at..start]);
-        out.push_str(&text);
-        at = end;
-    }
-    out.push_str(&sparql[at..]);
-    out
-}
-
-/// The pattern with the ASCII shorthand classes substituted, or `None` when it
-/// uses none of them (so the source text is left byte-for-byte alone).
-fn ascii_classes(pattern: &str) -> Option<String> {
-    const SPACE: &str = r" \t\n\x0B\f\r";
-    const DIGIT: &str = "0-9";
-    const WORD: &str = "a-zA-Z_0-9";
-    let mut out = String::with_capacity(pattern.len() + 16);
-    let mut in_class = false;
-    let mut changed = false;
-    let mut cs = pattern.chars().peekable();
-    while let Some(c) = cs.next() {
-        if c == '\\' {
-            let Some(&n) = cs.peek() else {
-                out.push(c);
-                break;
-            };
-            let set = match n {
-                's' => Some((SPACE, false)),
-                'S' => Some((SPACE, true)),
-                'd' => Some((DIGIT, false)),
-                'D' => Some((DIGIT, true)),
-                'w' => Some((WORD, false)),
-                'W' => Some((WORD, true)),
-                _ => None,
-            };
-            match set {
-                Some((body, negated)) => {
-                    cs.next();
-                    changed = true;
-                    // Inside a class a positive set is spliced bare; a NEGATED one
-                    // has to stay a class of its own, which the regex crate reads
-                    // as a nested class.
-                    if in_class && !negated {
-                        out.push_str(body);
-                    } else {
-                        out.push('[');
-                        if negated {
-                            out.push('^');
-                        }
-                        out.push_str(body);
-                        out.push(']');
-                    }
-                }
-                None => {
-                    out.push(c);
-                    out.push(n);
-                    cs.next();
-                }
-            }
-            continue;
-        }
-        if c == '[' && !in_class {
-            in_class = true;
-        } else if c == ']' && in_class {
-            in_class = false;
-        }
-        out.push(c);
-    }
-    changed.then_some(out)
-}
-
-/// Wrap `s` as a SPARQL double-quoted string literal.
-fn quote_sparql_string(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            _ => out.push(c),
-        }
-    }
-    out.push('"');
-    out
+fn prepare(sparql: &str) -> String {
+    coerce_having_aliases(&coerce_group_concat(sparql))
 }
 
 // ---------------------------------------------------------------------------
@@ -2310,166 +2170,6 @@ fn collect_alias_edits(
 }
 
 // ---------------------------------------------------------------------------
-// Regex pre-flight
-// ---------------------------------------------------------------------------
-
-/// Reject a query whose literal `REGEX(`/`REPLACE(` pattern does not compile.
-///
-/// Both functions compile their pattern as [`compile_pattern`] does, with the
-/// `regex` crate, which has no lookahead, no lookbehind and no backreferences.
-/// A pattern that does not compile makes the call an error, and SPARQL's error
-/// semantics turn that into "this row is filtered out" — so the query quietly
-/// returns nothing at all.
-///
-/// MONDO's `src/sparql/reports/subclass-axioms-only-supported-by-ordo.sparql`
-/// carries `FILTER regex(str(?source2), "^(?!Orphanet:)")`, a negative lookahead,
-/// so that report would otherwise "pass" by matching nothing. Failing loudly is
-/// the correct direction: a check that cannot run must not report success.
-pub fn check_regex_patterns(sparql: &str) -> Result<()> {
-    let b = sparql.as_bytes();
-    let lower = sparql.to_ascii_lowercase();
-    let mask = code_mask(sparql);
-    for i in 0..b.len() {
-        // REGEX(text, pattern [, flags]) and REPLACE(arg, pattern, repl [, flags]).
-        let flag_arg = if keyword_at(&lower, &mask, i, "regex") {
-            2
-        } else if keyword_at(&lower, &mask, i, "replace") {
-            3
-        } else {
-            continue;
-        };
-        let name_len = if flag_arg == 2 { 5 } else { 7 };
-        let Some(open) = (i + name_len..b.len()).find(|&k| !b[k].is_ascii_whitespace()) else {
-            continue;
-        };
-        if !mask[open] || b[open] != b'(' {
-            continue;
-        }
-        let Some(close) = matching(b, &mask, open, b')') else { continue };
-        let args = split_args(sparql, &mask, open + 1, close);
-        let Some(pattern) = args.get(1).and_then(|a| sparql_string_value(a.trim())) else {
-            continue; // not a literal — nothing to pre-flight
-        };
-        let flags = args.get(flag_arg).and_then(|a| sparql_string_value(a.trim()));
-        if let Err(why) = compile_pattern(&pattern, flags.as_deref()) {
-            bail!(
-                "unsupported regular expression {pattern:?} in SPARQL {}: {why}. \
-                 Rust's regex engine (which is what evaluates SPARQL here) has no lookahead, \
-                 lookbehind or backreferences. Rewrite the pattern — a negative lookahead like \
-                 \"^(?!X)\" is `FILTER(!STRSTARTS(str(?v), \"X\"))`. Leaving it in place would \
-                 make the check silently match nothing and report success.",
-                if flag_arg == 2 { "REGEX()" } else { "REPLACE()" }
-            );
-        }
-    }
-    Ok(())
-}
-
-/// Split a bracketed argument list into its top-level comma-separated parts.
-fn split_args<'a>(sparql: &'a str, mask: &[bool], start: usize, end: usize) -> Vec<&'a str> {
-    let b = sparql.as_bytes();
-    let mut out = Vec::new();
-    let mut depth = 0i32;
-    let mut from = start;
-    for k in start..end {
-        if !mask[k] {
-            continue;
-        }
-        match b[k] {
-            b'(' | b'[' => depth += 1,
-            b')' | b']' => depth -= 1,
-            b',' if depth == 0 => {
-                out.push(&sparql[from..k]);
-                from = k + 1;
-            }
-            _ => {}
-        }
-    }
-    out.push(&sparql[from..end]);
-    out
-}
-
-/// The value of a SPARQL string literal, or `None` if `s` is not one.
-fn sparql_string_value(s: &str) -> Option<String> {
-    let b = s.as_bytes();
-    let q = *b.first()?;
-    if q != b'"' && q != b'\'' {
-        return None;
-    }
-    let long = b.len() >= 6 && b[1] == q && b[2] == q;
-    let open = if long { 3 } else { 1 };
-    let closing = if long { s.len().checked_sub(3)? } else { s.len().checked_sub(1)? };
-    if closing < open || !s[closing..].bytes().all(|c| c == q) {
-        return None;
-    }
-    let mut out = String::new();
-    let body = s[open..closing].as_bytes();
-    let mut i = 0usize;
-    while i < body.len() {
-        if body[i] == b'\\' && i + 1 < body.len() {
-            let c = body[i + 1];
-            i += 2;
-            out.push(match c {
-                b't' => '\t',
-                b'n' => '\n',
-                b'r' => '\r',
-                b'b' => '\u{8}',
-                b'f' => '\u{c}',
-                other => other as char,
-            });
-            continue;
-        }
-        // Multi-byte characters pass through untouched.
-        let start = i;
-        i += 1;
-        while i < body.len() && (body[i] & 0xC0) == 0x80 {
-            i += 1;
-        }
-        out.push_str(std::str::from_utf8(&body[start..i]).unwrap_or(""));
-    }
-    Some(out)
-}
-
-/// The pattern of a SPARQL `REGEX` or `REPLACE`, compiled under its flags: `i`
-/// ignores case, `m` makes `^` and `$` match at line ends, `s` lets `.` match a
-/// newline, `x` ignores whitespace in the pattern, and `q` reads it as plain
-/// text. `REGEX` is evaluated by the engine, which compiles its pattern exactly
-/// so; `REPLACE` is evaluated by owlmake with this function.
-fn compile_pattern(pattern: &str, flags: Option<&str>) -> std::result::Result<regex::Regex, String> {
-    // The size limit the evaluator itself builds patterns with.
-    const REGEX_SIZE_LIMIT: usize = 1_000_000;
-    let flags = flags.unwrap_or_default();
-    let escaped;
-    let pattern = if flags.contains('q') {
-        escaped = regex::escape(pattern);
-        escaped.as_str()
-    } else {
-        pattern
-    };
-    let mut builder = regex::RegexBuilder::new(pattern);
-    builder.size_limit(REGEX_SIZE_LIMIT);
-    for flag in flags.chars() {
-        match flag {
-            's' => {
-                builder.dot_matches_new_line(true);
-            }
-            'm' => {
-                builder.multi_line(true);
-            }
-            'i' => {
-                builder.case_insensitive(true);
-            }
-            'x' => {
-                builder.ignore_whitespace(true);
-            }
-            'q' => {}
-            other => return Err(format!("unsupported regex flag {other:?}")),
-        }
-    }
-    builder.build().map_err(|e| e.to_string())
-}
-
-// ---------------------------------------------------------------------------
 // Query form
 // ---------------------------------------------------------------------------
 
@@ -2695,7 +2395,6 @@ SELECT ?entity ?property ?value WHERE {
                  GROUP BY ?s HAVING (?n > 1)";
         let out = coerce_having_aliases(q);
         assert!(out.contains("HAVING ((COUNT(?o)) > 1)"), "{out}");
-        assert!(check_regex_patterns(q).is_ok());
         assert_eq!(query_form(q), QueryForm::Select);
     }
 
@@ -2734,42 +2433,6 @@ SELECT ?entity ?property ?value WHERE {
         let sparql = "SELECT ?s (COUNT(?o) AS ?n) WHERE { ?s <http://x/p> ?o } \
                       GROUP BY ?s HAVING (?n > 1)";
         assert_eq!(q.count(sparql).unwrap(), 1);
-    }
-}
-
-#[cfg(test)]
-mod regex_preflight_tests {
-    use super::check_regex_patterns;
-
-    /// The negative lookahead MONDO's `subclass-axioms-only-supported-by-ordo.sparql` carries.
-    #[test]
-    fn rejects_a_lookahead() {
-        let q = "SELECT ?x WHERE { ?x ?p ?source2 FILTER regex(str(?source2), \"^(?!Orphanet:)\") }";
-        let e = check_regex_patterns(q).unwrap_err().to_string();
-        assert!(e.contains("^(?!Orphanet:)"), "{e}");
-        assert!(e.contains("lookahead"), "{e}");
-    }
-
-    #[test]
-    fn accepts_the_patterns_these_repos_actually_use() {
-        for q in [
-            "FILTER (isIRI(?t) && regex(str(?t), \"^http://purl.obolibrary.org/obo/MONDO_\"))",
-            "FILTER regex(?label, \"^obsolete\", \"i\")",
-            "BIND(REPLACE(str(?x), \"[.]owl$\", \"\") AS ?y)",
-            // `q` escapes the pattern wholesale, so even a lookahead is fine.
-            "FILTER regex(?x, \"^(?!a)\", \"q\")",
-            // A non-literal pattern cannot be pre-flighted; it must not error.
-            "FILTER regex(?x, ?pattern)",
-        ] {
-            assert!(check_regex_patterns(q).is_ok(), "{q}");
-        }
-    }
-
-    /// A pattern that only appears inside a comment or a literal is not a pattern.
-    #[test]
-    fn ignores_non_code_occurrences() {
-        assert!(check_regex_patterns("# regex(?x, \"^(?!a)\")\nSELECT * WHERE {}").is_ok());
-        assert!(check_regex_patterns("SELECT ?x WHERE { ?s ?p \"regex(?x, ^(?!a))\" }").is_ok());
     }
 }
 
@@ -2904,32 +2567,5 @@ mod jena_order_tests {
             .collect();
         v.sort_by_key(|(_, k)| *k);
         assert_eq!(v.iter().map(|(n, _)| *n).collect::<Vec<_>>(), vec!["9764", "5219", "9285"]);
-    }
-}
-
-#[cfg(test)]
-mod regex_class_tests {
-    use super::*;
-
-    /// `FILTER REGEX(str(?v), "[\s\r\n]+$")` must select the literal ending in
-    /// an ASCII space and NOT the one ending in U+00A0. Rust's `regex` matches
-    /// both unless `\s` is spelled out as the ASCII set.
-    #[test]
-    fn backslash_s_is_ascii_only() {
-        let pattern = ascii_classes(r"[\s\r\n]+$").expect("rewritten");
-        assert_eq!(pattern, r"[ \t\n\x0B\f\r\r\n]+$");
-        let re = regex::Regex::new(&pattern).unwrap();
-        assert!(re.is_match("trailing "));
-        assert!(!re.is_match("trailing\u{a0}"));
-        // …and the rewrite reaches the query text.
-        let q = r#"SELECT ?s WHERE { FILTER REGEX(str(?v), "[\\s\\r\\n]+$") }"#;
-        assert!(javaify_regex_classes(q).contains(r"\\t\\n\\x0B"), "{}", javaify_regex_classes(q));
-    }
-
-    /// A pattern with none of the shorthand classes is left alone byte for byte.
-    #[test]
-    fn untouched_when_no_shorthand() {
-        let q = r#"SELECT ?s WHERE { FILTER REGEX(?v, "^MONDO:[0-9]+$") }"#;
-        assert_eq!(javaify_regex_classes(q), q);
     }
 }
