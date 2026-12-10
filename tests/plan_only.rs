@@ -1579,6 +1579,63 @@ fn an_ont_the_makefile_never_reads_changes_nothing() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A target's recipe runs at most once in an invocation, however many ways the
+/// run reaches it: as a prerequisite of the default goal and again as the file
+/// the goal's recipe would read, or as a goal named on the command line ahead
+/// of a goal that needs it. That holds for a phony target and for one whose
+/// recipe leaves no file of its name, with the Makefile and from the file alone.
+#[test]
+fn a_target_runs_once_in_an_invocation() {
+    let root = scratch("runs_once");
+    write(
+        &root.join("Makefile"),
+        "stamp.txt: clean\n\
+         \techo built > stamp.txt\n\
+         \n\
+         clean:\n\
+         \techo cleaned >> clean.log\n\
+         .PHONY: clean\n\
+         \n\
+         other.txt: prepare clean\n\
+         \techo other > other.txt\n\
+         \n\
+         prepare:\n\
+         \techo prepared >> prepare.log\n",
+    );
+    let lines = |name: &str| {
+        std::fs::read_to_string(root.join(name)).map(|t| t.lines().count()).unwrap_or(0)
+    };
+    let run = |what: &str, args: &[&str], ran: &[(&str, usize)]| {
+        for name in ["stamp.txt", "other.txt", "clean.log", "prepare.log"] {
+            let _ = std::fs::remove_file(root.join(name));
+        }
+        let out = bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(out.status.success(), "{what}: `om make {}` failed:\n{err}", args.join(" "));
+        for (name, n) in ran {
+            assert_eq!(lines(name), *n, "{what}: `om make {}`, lines of {name}:\n{err}", args.join(" "));
+        }
+    };
+    let all = |what: &str| {
+        run(what, &[], &[("clean.log", 1), ("stamp.txt", 1), ("prepare.log", 0), ("other.txt", 0)]);
+        run(what, &["clean", "stamp.txt"], &[("clean.log", 1), ("stamp.txt", 1)]);
+        run(what, &["other.txt"], &[("clean.log", 1), ("prepare.log", 1), ("other.txt", 1)]);
+        run(
+            what,
+            &["prepare", "clean", "stamp.txt", "other.txt"],
+            &[("clean.log", 1), ("prepare.log", 1), ("stamp.txt", 1), ("other.txt", 1)],
+        );
+    };
+    all("with the Makefile");
+    let stash = scratch("runs_once_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+    all("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
 /// A repository whose one mirror is what a SPARQL endpoint answers, as OBA's
 /// SwissLipids mirror is. The rule for `tmp/q_sub.sparql` writes a CONSTRUCT
 /// query from the import's term list, and the pattern rule for `tmp/q_%.ttl`
