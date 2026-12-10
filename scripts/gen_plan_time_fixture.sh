@@ -16,12 +16,6 @@
 #   build-says   text a build from the plan alone must say on stderr, one a line
 #   no-build     the tree cannot be built here (it fetches); only its plan is held to the tests
 #   refused      text the refusal of the tree's plan must name; nothing is built
-#   plan-args    what the plan is written under, one a line: `NAME=value` on the command
-#                line, `env NAME=value` in the environment; the plan must be the one
-#                written under none
-#   build-args   what the build runs under, in the same form: GNU Make is given the same
-#   refused-args `ARGS :: TEXT` a line: a build given ARGS (in that form) is refused, and
-#                the refusal names TEXT
 #
 # and this script writes, from GNU Make run over copies of it,
 #
@@ -62,24 +56,11 @@ for name in "${names[@]}"; do
   targets="out.txt"
   [ -f "$fixture/targets" ] && targets="$(tr '\n' ' ' < "$fixture/targets")"
 
-  # What the build is run under: assignments on the command line, and in the
-  # environment.
-  args=(); envs=()
-  if [ -f "$fixture/build-args" ]; then
-    while IFS= read -r line; do
-      [ -n "$line" ] || continue
-      case "$line" in
-        "env "*) envs+=("${line#env }") ;;
-        *) args+=("$line") ;;
-      esac
-    done < "$fixture/build-args"
-  fi
-
   cp -R "$fixture/tree" "$work/before"
   [ -d "$fixture/world" ] && cp -R "$fixture/world/." "$work/before/"
   cp -R "$work/before" "$work/after"
   # shellcheck disable=SC2086
-  (cd "$work/after" && env "${envs[@]}" make -s $targets "${args[@]}")
+  (cd "$work/after" && make -s $targets)
   mkdir -p "$work/expect"
   written "$work/before" "$work/after" "$work/expect"
   if [ -d "$fixture/expect" ]; then mv "$fixture/expect" "$work/expect.was"; fi

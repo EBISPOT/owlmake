@@ -1,2 +1,0 @@
-EXTRA=extra.txt
-env EXTRA=extra.txt

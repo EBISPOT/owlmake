@@ -455,7 +455,6 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         transient_targets: transient_targets(make, &imports, &artefacts, &prerequisites),
         captures: make.plan_captures(),
         listings: make.listings(),
-        parameters: make.parameters(),
         // `$(SRC)` when the Makefile sets it, else the ODK `<id>-edit.*`
         // convention applied ONCE, here — not by the executor probing extensions
         // in order at build time.
@@ -1115,36 +1114,16 @@ fn plan_rule(
         // The line as its commands are read: each command it holds for the
         // build to run stands as one word, and is written into the steps as
         // what the plan says of it once the line is read.
+        let (parked, read) = make.park_line(&make.expand_with(line, &autos), target, &|line| {
+            reading_files_when_run(recorded_steps(line, robot_prefix), line)
+        });
+        let expanded = parked.line.clone();
         // A line whose shell runs a command between backticks runs it when the
         // line runs, after the lines before it: the line is that shell's, whole.
         // So is a line none of owlmake's own steps can take with the commands
         // it holds (`Parked::needs_its_shell`).
-        let reading = |parked: &super::makefile::Parked| {
-            let read = reading_files_when_run(recorded_steps(&parked.line, robot_prefix), &parked.line);
-            let shell_line = parked.runs_backticks()
-                || parked.needs_its_shell(&read, is_robot_line(&parked.line, robot_prefix));
-            (read, shell_line)
-        };
-        let mut held = make.expand_with(line, &autos);
-        let mut parked = super::makefile::park(&held);
-        // A parameter that is a whole word of a step owlmake runs itself is
-        // read at its default, and the line read without it: any such word of
-        // an ontology command, whose steps only owlmake runs, and of another
-        // line the words its steps take as they stand.
-        if is_robot_line(&parked.line, robot_prefix) {
-            if let Some(fixed) = make.with_word_parameters_fixed(target, &held, &parked, None) {
-                held = fixed;
-                parked = super::makefile::park(&held);
-            }
-        }
-        let (mut read, mut shell_line) = reading(&parked);
-        if !shell_line {
-            if let Some(fixed) = make.with_word_parameters_fixed(target, &held, &parked, Some(&read)) {
-                parked = super::makefile::park(&fixed);
-                (read, shell_line) = reading(&parked);
-            }
-        }
-        let expanded = parked.line.clone();
+        let shell_line =
+            parked.runs_backticks() || parked.needs_its_shell(&read, is_robot_line(&expanded, robot_prefix));
         if !names_target {
             // `$@` may reach the expanded text through a variable's value, so
             // the expanded line is checked for both spellings of the target. A
@@ -1170,6 +1149,15 @@ fn plan_rule(
             stdout_file = robot::chain_stdout_file(&expanded, robot_prefix);
         }
         let mut line_steps = if shell_line { vec![robot::shell_step(expanded.trim().to_string())] } else { read };
+        line_steps = match make.carry(target, &line_steps, &parked, &mut captures) {
+            Ok(steps) => steps,
+            Err(e) => {
+                make.uncarried.borrow_mut().insert(format!("{e:#}"));
+                Vec::new()
+            }
+        };
+        line_steps.iter_mut().for_each(robot::require_backtick_tools);
+        make.refuse_computed_outside_names(target, &line_steps, &parked);
         // A later line that is ITSELF a robot invocation naming its OWN input opens
         // a new pipeline over that input: a separate process shares nothing with
         // the last but files. Recording the boundary only for a line that happens
@@ -1211,18 +1199,6 @@ fn plan_rule(
                 }
             }
         }
-        // Each command the line holds for the build to run, and each parameter
-        // it leaves to the run, is written as what the plan says of it — in the
-        // input a boundary opens over as in the steps read from the line.
-        line_steps = match make.carry(target, &line_steps, &parked, &mut captures) {
-            Ok(steps) => steps,
-            Err(e) => {
-                make.uncarried.borrow_mut().insert(format!("{e:#}"));
-                Vec::new()
-            }
-        };
-        line_steps.iter_mut().for_each(robot::require_backtick_tools);
-        make.refuse_computed_outside_paths(target, &line_steps, &parked);
         // A `mint` line that names no `--id-ranges` takes the single
         // `*-idranges.owl` beside the edit file, which is how the recipe's ROBOT
         // resolves it. Resolve it HERE so the plan NAMES the file: leaving it
@@ -1272,14 +1248,8 @@ fn plan_rule(
             let Step::OwlmakeCli { args, .. } = s else { continue };
             for a in args {
                 match a.split_once('=') {
-                    // Only a rebuild switch no rule is conditional on asks for
-                    // nothing: any other assignment gives the build it starts a
-                    // value, and that build is the one to answer for it.
                     Some((name, _)) => {
-                        let name = name.trim();
-                        if make.cond_vars.contains_key(name)
-                            || !super::makefile::MakeModel::WORKFLOW_FLAGS.contains(&name)
-                        {
+                        if make.cond_vars.contains_key(name.trim()) {
                             flattenable = false;
                         }
                     }
@@ -2335,8 +2305,9 @@ fn dosdp_merge_steps(
         };
         let mut steps: Vec<Step> = Vec::new();
         for line in &rule.recipe {
-            let line = m.expand_engine_line(line, &Autos::default(), "the pattern products");
-            steps.extend(recorded_steps(&line, &robot_prefix));
+            steps.extend(m.engine_steps(line, &Autos::default(), "the pattern products", &|line| {
+                recorded_steps(line, &robot_prefix)
+            }));
         }
         // The merge the recipe opens with, and the output bookkeeping it closes
         // with, are the caller's business.
@@ -2847,7 +2818,7 @@ fn component_build_gaps(make: &super::makefile::MakeModel, robot_prefix: &str, f
                 autos.set(&name, &value);
                 continue;
             }
-            let expanded = super::makefile::park(&make.at_defaults(&make.expand_with(line, &autos))).line;
+            let expanded = super::makefile::park(&make.expand_with(line, &autos)).line;
             for step in reading_files_when_run(recorded_steps(&expanded, robot_prefix), &expanded) {
                 for g in step.gaps() {
                     if !gaps.contains(&g) {
@@ -3158,7 +3129,6 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         transient_targets: Vec::new(),
         captures: Vec::new(),
         listings: Vec::new(),
-        parameters: Default::default(),
         // No Makefile means no DOSDP or mirror rules to have been superseded, so
         // nothing here is built by an engine rather than by a recorded rule.
         native_targets: Vec::new(),
@@ -3245,11 +3215,7 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
                 autos.set(&name, &value);
                 continue;
             }
-            let expanded = repo.make.expand_with(line, &autos);
-            let expanded = repo
-                .make
-                .settle_parameters(&expanded, &|| super::gate::Structural::engine_recipe(&format!("the mirror of `{id}`")));
-            let expanded = super::makefile::park(&expanded).line;
+            let expanded = super::makefile::park(&repo.make.expand_with(line, &autos)).line;
             let toks: Vec<&str> = expanded.split_whitespace().collect();
             for (i, t) in toks.iter().enumerate() {
                 if (*t == "-I" || *t == "--input-iri") && i + 1 < toks.len() {
@@ -3344,8 +3310,7 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
                 autos.set(&name, &value);
                 continue;
             }
-            let expanded = repo.make.expand_engine_line(line, &autos, &format!("the mirror of `{id}`"));
-            if expanded.trim().is_empty() {
+            if repo.make.expand_with(line, &autos).trim().is_empty() {
                 continue;
             }
             // Parse into OPS, like every other recipe: MONDO's mirror rules are a
@@ -3353,7 +3318,9 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
             // `mv`, inside an `if [ $(MIR) = true ]` guard — all of which owlmake
             // runs natively. Recording them as opaque shell would make a mirror
             // "custom" in practice as well as in name.
-            steps.extend(reading_files_when_run(recorded_steps(&expanded, &robot_prefix), &expanded));
+            steps.extend(repo.make.engine_steps(line, &autos, &format!("the mirror of `{id}`"), &|line| {
+                reading_files_when_run(recorded_steps(line, &robot_prefix), line)
+            }));
         }
     }
     steps
@@ -3800,8 +3767,9 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 autos.set(&name, &value);
                 continue;
             }
-            let held = make.expand_with(line, &autos);
-            let mut parked = super::makefile::park(&held);
+            let (parked, line_steps) = make.park_line(&make.expand_with(line, &autos), &target, &|line| {
+                reading_files_when_run(recorded_steps(line, &robot_prefix), line)
+            });
             if parked.runs_backticks() {
                 make.uncarried.borrow_mut().insert(format!(
                     "the backticks in the recipe of the import module `{}`, whose steps owlmake runs \
@@ -3810,17 +3778,9 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 ));
                 continue;
             }
-            let reading = |parked: &super::makefile::Parked| {
-                reading_files_when_run(recorded_steps(&parked.line, &robot_prefix), &parked.line)
-            };
-            let mut line_steps = reading(&parked);
-            if let Some(fixed) = make.with_word_parameters_fixed(&target, &held, &parked, None) {
-                parked = super::makefile::park(&fixed);
-                line_steps = reading(&parked);
-            }
             match make.carry(&target, &line_steps, &parked, &mut captures) {
                 Ok(line_steps) => {
-                    make.refuse_computed_outside_paths(&target, &line_steps, &parked);
+                    make.refuse_computed_outside_names(&target, &line_steps, &parked);
                     steps.extend(line_steps)
                 }
                 Err(e) => {

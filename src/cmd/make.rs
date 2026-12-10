@@ -393,10 +393,11 @@ fn classify(plan: &Plan, target: &str) -> Kind {
 }
 
 pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
-    // Positional `VAR=value` tokens are variable assignments, not targets:
-    // `om make test IMP=false PAT=false MIR=false` is spelled as the build
-    // configuration's own tool spells it. Each names a switch or a parameter
-    // the plan declares, or is refused.
+    // Positional `VAR=value` tokens are variable assignments, not targets.
+    // Splitting them out here lets `owlmake make` — and the `make` PATH shim in
+    // the Docker image — accept a repo's existing CI invocation verbatim
+    // (`make test IMP=false PAT=false MIR=false`, `make ROBOT_ENV=… cl-base.owl`),
+    // so CL's qc.yml/diff.yml need no changes.
     // `--strict` / `--xml-entities` change what a BUILD produces, so they are
     // plan state, not invocation state — and `execute_plan` sets both from the
     // plan. Accepting them here and then overwriting them would be a silent
@@ -415,14 +416,15 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // visible to every later read in the process (jq's `$ENV` among them) and leak
     // into unrelated work in the same process.
 
-    // No assignment of the run reaches the reading of the build configuration:
-    // the plan describes the repository, whatever this run asks of it. What a
-    // run may set is what the plan declares — its switches and its parameters —
-    // and each is resolved against the plan below.
-    let repo = OdkRepo::load(&args.repo)?;
+    // The assignments are seeded BEFORE the build configuration is parsed: they
+    // override every assignment the configuration makes itself, and its
+    // conditionals are evaluated during the parse. OBA gates its whole import
+    // section on `IMP`, so with `IMP=false` those rules must never exist.
+    let repo = OdkRepo::load_with_vars(&args.repo, &make_vars.all)?;
     let plan_format = spec::PlanFormat::parse(&args.plan_format)?;
     let plan_write = if args.regenerate { PlanWrite::Regenerate } else { PlanWrite::Check };
-    let full_plan = obtain_plan(&repo, plan_format, plan_write, &make_vars)?;
+    let full_plan =
+        obtain_plan(&repo, plan_format, plan_write, make_vars.version.as_deref(), make_vars.today.as_deref(), make_vars.clock.as_deref())?;
     // The plan's recorded `emulate_robot_version` selects the two version-dependent byte
     // behaviours — whether OBO Graphs JSON nests axiom-annotation `meta`, and
     // whether a SPARQL update inherits the document's prefixes — and its
@@ -441,10 +443,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         if full_plan.refresh_groups.iter().any(|g| &g.flag == name) {
             continue;
         }
-        let Some(planned) = full_plan.gating_flags.get(name) else {
-            refuse_undeclared(&full_plan, name, value)?;
-            continue;
-        };
+        let Some(planned) = full_plan.gating_flags.get(name) else { continue };
         if value.trim() == planned {
             continue;
         }
@@ -715,7 +714,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             full_plan
         } else {
             spec::bind_switches(
-                bind_run_inputs(&repo, repo.plan(&artefacts)?, &make_vars)?,
+                bind_run_version(&repo, &repo.plan(&artefacts)?, make_vars.version.as_deref(), make_vars.today.as_deref(), make_vars.clock.as_deref())?,
                 &switches,
             )
         };
@@ -916,7 +915,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             build_plan(&repo, &full_plan, &batch_opts, publish)
         } else {
             let plan = spec::bind_switches(
-                bind_run_inputs(&repo, repo.plan(&batch)?, &make_vars)?,
+                bind_run_version(&repo, &repo.plan(&batch)?, make_vars.version.as_deref(), make_vars.today.as_deref(), make_vars.clock.as_deref())?,
                 &switches,
             );
             build_plan(&repo, &plan, &batch_opts, publish)
@@ -1088,26 +1087,20 @@ enum PlanWrite {
 /// IS the plan: it is read as input and never rewritten. Otherwise the plan is
 /// generated from the repo's build configuration, and written to the plan file
 /// only under [`PlanWrite::Regenerate`].
-///
-/// The plan that comes back is this run's ([`bind_run_inputs`]).
-fn obtain_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite, run: &MakeVars) -> Result<Plan> {
+fn obtain_plan(
+    repo: &OdkRepo,
+    format: spec::PlanFormat,
+    write: PlanWrite,
+    version: Option<&str>,
+    today: Option<&str>,
+    clock: Option<&str>,
+) -> Result<Plan> {
     let plan = if repo.built_from_file() {
         repo.plan(&[])?
     } else {
         regen_plan(repo, format, write)?
     };
-    bind_run_inputs(repo, plan, run)
-}
-
-/// `plan` as this run builds it: each parameter it declares has the value the
-/// run gives it, in every step that refers to it, and the release version and
-/// the clock are the run's. The one way a plan becomes one a build runs, so no
-/// plan reaches a build with a reference nothing gave a value. A parameter's
-/// value comes first, since its default may be the day or the time of the build.
-fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
-    let values = run_parameters(&plan, &run.all)?;
-    let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
-    bind_run_version(repo, &plan, run.version.as_deref(), run.today.as_deref(), run.clock.as_deref())
+    bind_run_version(repo, &plan, version, today, clock)
 }
 
 /// Resolve this run's release version against the plan's default and bind it in.
@@ -1238,9 +1231,6 @@ fn check_plan_file(path: &Path, fresh: &OwlmakeSpec) -> Result<()> {
 
     let mut diffs = Vec::new();
     value_diffs(&old, &new, String::new(), &mut diffs, 25);
-    if diffs.is_empty() {
-        diffs.push("(the two differ, and no field could be named: compare the file with what `om make --plan-only` prints)".to_string());
-    }
     let shown = diffs.len();
     let listing: String =
         diffs.iter().map(|d| format!("  {d}\n")).collect::<Vec<_>>().concat();
@@ -1358,77 +1348,6 @@ fn brief(v: &serde_json::Value) -> String {
     s
 }
 
-/// The names a run may always assign: the release version and the day and
-/// time it stamps, and the rebuild switches of the standard build, which a
-/// plan with no such group takes as asking for what it already does.
-fn is_run_input(name: &str) -> bool {
-    matches!(name, "TODAY" | "VERSION" | "CLOCK") || crate::odk::makefile::MakeModel::WORKFLOW_FLAGS.contains(&name)
-}
-
-/// Refuse `NAME=value` for a name the plan declares nothing under: it is no
-/// switch, no parameter and no input of every run, so no step would be given
-/// the value.
-fn refuse_undeclared(plan: &Plan, name: &str, value: &str) -> Result<()> {
-    if is_run_input(name) || plan.parameters.contains_key(name) {
-        return Ok(());
-    }
-    let list = |names: Vec<&str>| if names.is_empty() { "(none)".to_string() } else { names.join(", ") };
-    let stated = if plan.variables.contains_key(name) {
-        format!(" The plan states `{name}` itself, under `variables`.")
-    } else {
-        String::new()
-    };
-    bail!(
-        "`{name}={value}` names nothing this build takes from a run: the plan declares no parameter \
-         and no switch `{name}`, so no step would be given the value.{stated}\n\
-         Parameters: {}\n\
-         Switches: {}\n\
-         Every build also takes TODAY, VERSION and CLOCK.\n\
-         A value meant for the environment of a script the build runs goes in the environment: \
-         `{name}=… om make …`.",
-        list(plan.parameters.keys().map(String::as_str).collect()),
-        list(plan.refresh_groups.iter().map(|g| g.flag.as_str()).filter(|f| !f.is_empty()).collect()),
-    )
-}
-
-/// The value this run gives each parameter the plan declares: the one named on
-/// the command line, else the one the run's environment holds, else the
-/// parameter's default.
-///
-/// A parameter the plan's shape was decided under describes the build under
-/// its default alone, so a run that gives it another value is refused.
-fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(String, String)>> {
-    let mut values = Vec::with_capacity(plan.parameters.len());
-    for (name, parameter) in &plan.parameters {
-        let named = assigned.iter().rev().find(|(n, _)| n == name).map(|(_, v)| (v.clone(), "the command line"));
-        let (value, from) = named
-            .or_else(|| parameter_in_environment(name).map(|v| (v, "the environment")))
-            .unwrap_or_else(|| (parameter.default.clone(), "the plan"));
-        if let Some(decided) = &parameter.fixed {
-            if value.trim() != parameter.default.trim() {
-                bail!(
-                    "`{name}={value}`, from {from}, asks for a build this plan does not describe: the plan \
-                     was written with `{name}` {}, and {decided}.",
-                    if parameter.default.is_empty() {
-                        "unset".to_string()
-                    } else {
-                        format!("as `{}`", parameter.default)
-                    },
-                );
-            }
-        }
-        values.push((name.clone(), value));
-    }
-    Ok(values)
-}
-
-/// What the environment of this run holds for the parameter `name` the plan
-/// declares. The one place a build reads a variable of its environment by a
-/// name it was given, and the name is always a parameter of the plan.
-fn parameter_in_environment(name: &str) -> Option<String> {
-    std::env::var(name).ok()
-}
-
 /// `VAR=value` assignments pulled out of the positional target list.
 #[derive(Default)]
 struct MakeVars {
@@ -1454,13 +1373,17 @@ struct MakeVars {
     /// falls back to the clock.
     today: Option<String>,
     clock: Option<String>,
-    /// The assignments placed in the environment of every command a step
-    /// spawns, as a command-line assignment is for a recipe: a script the build
-    /// runs, and a build a step starts, read the run's value there.
+    /// Other `VAR=value` assignments, placed in each recipe's spawn environment
+    /// (e.g. `ROBOT_ENV`, `ROBOT_JAVA_ARGS`) for any recipe target that reads them.
     env: Vec<(String, String)>,
-    /// EVERY assignment, verbatim, in the order given. Each is resolved against
-    /// the plan: a switch it declares, a parameter it declares, or a name it
-    /// declares nothing under, which is refused.
+    /// EVERY assignment, verbatim, to be bound in the build configuration's own
+    /// variable table when it is parsed. A command-line assignment overrides the
+    /// configuration's own default, and recipes are full of guards that read it —
+    /// a mirror rule downloads only when both `MIR` and `IMP` are `true`.
+    /// Interpreting `IMP=false` only as owlmake's own imports mode would leave
+    /// `$(IMP)` expanding to the configured default `true`, so
+    /// `om make IMP=false MIR=false` would re-mirror all twenty of OBA's imports
+    /// where nothing at all should happen.
     all: Vec<(String, String)>,
 }
 
@@ -1536,9 +1459,10 @@ fn apply_make_var(vars: &mut MakeVars, name: &str, value: &str) {
         // than the release date. It defaults to the day the build runs; naming
         // it makes such a build reproducible on any later day.
         "CLOCK" => vars.clock = Some(value.trim().to_string()),
-        // Anything else is a parameter the plan declares, or is refused before
-        // anything runs. The steps that refer to it are given the value, and it
-        // is in the environment of the commands they spawn.
+        // Anything else (ROBOT_ENV, ROBOT_JAVA_ARGS, …) is placed in the spawn
+        // environment of the recipe targets that read it. owlmake's own steps read
+        // none of these values themselves; they are carried through untouched so a
+        // repo's existing CI invocation still works.
         _ => vars.env.push((name.to_string(), value.to_string())),
     }
 }
