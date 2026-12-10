@@ -4928,10 +4928,10 @@ fn run_artefact(
     // Whether this rule has an ontology of its own to serialize at the end.
     //
     // A `cp`/`mv` of the target is output bookkeeping the final write stands in
-    // for, so a rule made only of those still needs that write. A SIDE-EFFECT file
-    // op is not: `touch $@` asks for an empty file and `wget … -O $@` writes the
-    // download, and serializing a model over either replaces what the recipe
-    // built with an ontology it never asked for.
+    // for, in a recipe that builds a model. A SIDE-EFFECT file op is not:
+    // `touch $@` asks for an empty file and `wget … -O $@` writes the download,
+    // and serializing a model over either replaces what the recipe built with an
+    // ontology it never asked for.
     //
     // This target's recipe is its own run, so its blank nodes number from the
     // start: the ids an artefact carries are the same whether it is built alone
@@ -4944,6 +4944,10 @@ fn run_artefact(
         Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. } => true,
         _ => false,
     });
+    // A recipe of file operations alone builds no model, so no write stands in
+    // for anything: `cp $< $@` is what makes the target, a byte copy of a file
+    // that is never parsed, whatever its name says it holds.
+    let file_ops_only = a.steps.iter().all(|s| matches!(s, Step::File(_) | Step::Inert(_)));
     // A *source* op (`babelon convert`) reads a non-OWL input — `$<` is a TSV — and
     // builds the model itself, so `!input_is_ontology` must NOT divert it into the
     // branch below. That branch writes the target only when it does not already
@@ -4962,6 +4966,7 @@ fn run_artefact(
         && (!input_is_ontology
             || !target_is_ontology
             || !threads_model
+            || file_ops_only
             || step_writes_target(&a.steps, &a.target))
     {
         // A rule whose whole recipe is file operations never looks at an ontology,
@@ -5164,8 +5169,9 @@ fn run_artefact(
     };
 
     let mut model_on_disk = false;
-    // See `run_steps`: this loop always writes the model at the end, so a `mv`/`cp`
-    // onto the target counts only when a SHELL step staged the file.
+    // See `run_steps`: where this loop writes the model at the end, a `mv`/`cp`
+    // onto the target counts only when a SHELL step staged the file. Where it
+    // writes none, the copy is the only thing that puts the file there.
     let mut staged_by_shell = false;
     // …unless a shell step REDIRECTED into the target, in which case that file is
     // the artefact and the model write below would clobber it. MONDO's `mondo.obo`
@@ -5225,7 +5231,7 @@ fn run_artefact(
                 if op.is_side_effect() {
                     run_file_op(repo, op)?;
                 } else if let Some(dst) =
-                    staged_target(repo, op, Some(&a.target)).filter(|_| staged_by_shell)
+                    staged_target(repo, op, Some(&a.target)).filter(|_| staged_by_shell || !model_written)
                 {
                     // See `staged_target`: a mid-recipe `mv $@.tmp $@` over a file
                     // a shell step really produced is not bookkeeping — the rest of
@@ -5234,8 +5240,10 @@ fn run_artefact(
                     if read_back && crate::io::Format::from_path(Path::new(&dst)).is_ok() {
                         model = crate::io::load(&repo.dir.join(&dst))
                             .with_context(|| format!("re-reading {dst} after a staged move"))?;
-                        model_on_disk = true;
                     }
+                    // The target now holds what the recipe put there, and a
+                    // command that edits it in place edits those bytes.
+                    model_on_disk = true;
                 }
                 continue;
             }
