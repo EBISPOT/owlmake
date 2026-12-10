@@ -2476,6 +2476,13 @@ fn build_imports_fresh(
 ) -> Result<()> {
     use crate::extract::{self, Method};
 
+    // The module is synthesized from the plan's import products. A plan that
+    // lists none has no module: there is nothing to mirror, nothing to extract
+    // from, and no file under `imports/` for any target to read.
+    if plan.imports.is_empty() {
+        return Ok(());
+    }
+
     // The plan's `$(MIRRORDIR)` when the repo sets one; the conventional
     // `mirror/` otherwise.
     let mirror_dir = {
