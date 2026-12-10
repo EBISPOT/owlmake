@@ -7,10 +7,12 @@
 //! the executor ([`crate::build`]) has no route back to whatever produced it.
 
 pub mod gaps;
+pub mod listing;
 pub mod step;
 
 use std::fmt;
 
+pub use listing::Listing;
 pub use step::{Op, Step};
 use step as robot;
 
@@ -466,12 +468,12 @@ pub struct Plan {
     /// newest release tag, a list joined into a pattern — is computed by every
     /// build, and the plan holds the command.
     pub captures: Vec<(String, crate::plan::step::Capture)>,
-    /// The listings read off the repository when this plan was written, each
-    /// with what its answer decided: `ls bridge/*.owl`, "it names the
-    /// prerequisites of …". The names a listing gave are in the plan where
-    /// they were used; this says that they came from the directory, so a
-    /// reader knows which parts of the plan a new file would change.
-    pub listings: Vec<(String, String)>,
+    /// What this plan states because a pattern matched it: each pattern a
+    /// part of the plan took file names from, with the names it gave. The
+    /// names are in the plan where they are used; this says that they came
+    /// from the directory, and which files of the directory they were. One
+    /// entry for a pattern, in the order of the patterns.
+    pub listings: Vec<Listing>,
     /// Gaps in the repo's own rules that *build* declared components (e.g.
     /// uPheno's `python3 upheno_build.py …`): steps owlmake can't reproduce.
     /// Empty when components are shipped pre-built (nothing to build).
@@ -985,8 +987,28 @@ impl fmt::Display for Plan {
         if !needs.is_empty() {
             writeln!(f, "║   ! needs on PATH: {}", needs.join(", "))?;
         }
-        for (command, decides) in &self.listings {
-            writeln!(f, "║   ! read off the repository when the plan was written: `{command}` ({decides})")?;
+        for listing in &self.listings {
+            // What needs one of the files, where the plan says so.
+            let needed_by: Vec<&str> = self
+                .artefacts
+                .iter()
+                .chain(self.prerequisites.iter())
+                .filter(|a| a.needs.iter().chain(a.order_only.iter()).any(|n| listing.names.contains(n)))
+                .map(|a| a.target.as_str())
+                .collect();
+            let feeds = match needed_by.as_slice() {
+                [] => String::new(),
+                [first, rest @ ..] if rest.len() > 2 => {
+                    format!(", needed by `{first}` and {} other target(s)", rest.len())
+                }
+                all => format!(", needed by `{}`", all.join("`, `")),
+            };
+            writeln!(
+                f,
+                "║   ! states the {} file(s) there are of {}{feeds}",
+                listing.names.len(),
+                listing.shown()
+            )?;
         }
         // Prerequisites are reported separately from the release path. One with
         // an unmappable step is not fatal *if* its output is already on disk —

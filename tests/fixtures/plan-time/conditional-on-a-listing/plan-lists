@@ -1,1 +1,1 @@
-$(wildcard flag.txt)
+flag.txt

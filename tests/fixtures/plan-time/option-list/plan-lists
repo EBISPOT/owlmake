@@ -1,1 +1,1 @@
-$(wildcard data/*.tsv)
+data/*.tsv

@@ -142,15 +142,16 @@ pub struct MakeModel {
     /// ([`MakeModel::settle`]): a command is answered once, and one that names
     /// a file a rule read LATER turns out to make is refused
     /// ([`MakeModel::uncarried_reads`]).
-    answered: std::cell::RefCell<std::collections::BTreeMap<String, String>>,
-    /// Each listing answered, with what its answer decided, in the order they
-    /// were asked ([`MakeModel::listings`]).
-    listed: std::cell::RefCell<Vec<(String, String)>>,
-    /// Every listing consulted, in order, each time it is.
-    consulted: std::cell::RefCell<Vec<String>>,
-    /// How many times a function has computed on a listing, or on what
-    /// another function made of one ([`MakeModel::eval_function`]).
-    computes: std::cell::Cell<usize>,
+    /// With it, the patterns it read, as their places in
+    /// [`listed`](Self::listed).
+    answered: std::cell::RefCell<std::collections::BTreeMap<String, (String, Vec<usize>)>>,
+    /// Each pattern read off the repository, with the names it gave and the
+    /// places that took them, in the order they were first read
+    /// ([`MakeModel::listings`]). A pattern is read once.
+    listed: std::cell::RefCell<Vec<Listed>>,
+    /// The listing a function computed on, each time one did, or computed on
+    /// what another function had made of one ([`MakeModel::eval_function`]).
+    computed_on: std::cell::RefCell<Vec<usize>>,
     /// How many of those times the function was given what a reducing
     /// function had made of a listing.
     reduced: std::cell::Cell<usize>,
@@ -597,7 +598,7 @@ impl MakeModel {
                 // `target: normal… | order-only…` — split on the separator
                 // token. `|` is punctuation, never a filename.
                 let all: Vec<String> = self
-                    .expand_for(&rest, &|| super::gate::Structural::prerequisites(&targets_s))
+                    .expand_for(&rest, &|| super::gate::Structural::prerequisites(&targets.join(" ")))
                     .split_whitespace()
                     .map(str::to_string)
                     .collect();
@@ -732,35 +733,8 @@ impl MakeModel {
         }
     }
 
-    /// Evaluate a parsed conditional operand against the current variable table.
-    /// Whether a conditional holds. A listing it tests is recorded with the
-    /// test and which way it went: the rules and assignments the plan was
-    /// written from are the ones of that outcome.
+    /// Whether a conditional holds.
     fn eval_cond(&self, k: &CondKind) -> bool {
-        let before = self.consulted.borrow().len();
-        let holds = self.cond_holds(k);
-        let consulted: Vec<String> = self.consulted.borrow()[before..].to_vec();
-        if !consulted.is_empty() {
-            let test = match k {
-                CondKind::Eq(a, b) => format!("ifeq ({},{})", a.trim(), b.trim()),
-                CondKind::Ne(a, b) => format!("ifneq ({},{})", a.trim(), b.trim()),
-                CondKind::Def(v) => format!("ifdef {v}"),
-                CondKind::Ndef(v) => format!("ifndef {v}"),
-            };
-            let decides =
-                format!("`{test}` tests it, and {} when the plan was written", if holds { "held" } else { "did not hold" });
-            let mut listed = self.listed.borrow_mut();
-            for command in consulted {
-                listed.retain(|(c, d)| !(*c == command && d.starts_with("the conditional on ")));
-                if !listed.iter().any(|(c, d)| *c == command && *d == decides) {
-                    listed.push((command, decides.clone()));
-                }
-            }
-        }
-        holds
-    }
-
-    fn cond_holds(&self, k: &CondKind) -> bool {
         match k {
             CondKind::Eq(a, b) => self.tested(a).trim() == self.tested(b).trim(),
             CondKind::Ne(a, b) => self.tested(a).trim() != self.tested(b).trim(),
@@ -1126,11 +1100,14 @@ impl MakeModel {
     /// repository, and whether a plan may state them depends on where the
     /// result comes to stand.
     fn eval_function(&self, name: &str, args: &str, autos: &Autos, depth: usize) -> String {
-        let (before, reduced_before) = (self.computes.get(), self.reduced.get());
+        let (before, reduced_before) = (self.computed_on.borrow().len(), self.reduced.get());
         let value = self.function_value(name, args, autos, depth);
-        if self.computes.get() == before || name == "shell" {
+        let mut listings: Vec<usize> = self.computed_on.borrow()[before..].to_vec();
+        if listings.is_empty() || name == "shell" {
             return value;
         }
+        listings.sort_unstable();
+        listings.dedup();
         // A function that gives one name for each name it is given keeps the
         // listing a list of names. Any other makes one thing of the whole —
         // a count, a choice of one, a text — and so does a function over
@@ -1141,7 +1118,7 @@ impl MakeModel {
         ];
         let reduces = !ONE_FOR_EACH.contains(&name) || self.reduced.get() != reduced_before;
         let call = format!("$({name} {})", args.trim());
-        hold(HeldKind::Computed, &if reduces { format!("{REDUCED}{call}") } else { call }, &value)
+        hold(HeldKind::Computed, &computed_key(reduces, &listings, &call), &value)
     }
 
     fn function_value(&self, name: &str, args: &str, autos: &Autos, depth: usize) -> String {
@@ -1715,88 +1692,6 @@ pub(crate) fn match_pattern(pat: &str, word: &str) -> Option<String> {
     }
 }
 
-/// Whether `name` is one of the names the pattern `pat` stands for: `*` for
-/// any run of characters, `?` for any one, `[a-z]` for one of a set (`[!…]`
-/// or `[^…]` for one outside it), and any other character for itself.
-fn glob_matches(pat: &[u8], name: &[u8]) -> bool {
-    match pat.split_first() {
-        None => name.is_empty(),
-        Some((b'*', rest)) => (0..=name.len()).any(|skip| glob_matches(rest, &name[skip..])),
-        Some((b'?', rest)) => !name.is_empty() && glob_matches(rest, &name[1..]),
-        Some((b'[', rest)) => {
-            let Some(close) = rest.iter().skip(1).position(|b| *b == b']').map(|p| p + 1) else {
-                return name.first() == Some(&b'[') && glob_matches(rest, &name[1..]);
-            };
-            let Some((c, name_rest)) = name.split_first() else { return false };
-            let (negated, set) = match rest[..close].split_first() {
-                Some((b'!' | b'^', set)) => (true, set),
-                _ => (false, &rest[..close]),
-            };
-            let mut inside = false;
-            let mut i = 0;
-            while i < set.len() {
-                if i + 2 < set.len() && set[i + 1] == b'-' {
-                    inside |= set[i] <= *c && *c <= set[i + 2];
-                    i += 3;
-                } else {
-                    inside |= set[i] == *c;
-                    i += 1;
-                }
-            }
-            inside != negated && glob_matches(&rest[close + 1..], name_rest)
-        }
-        Some((c, rest)) => name.first() == Some(c) && glob_matches(rest, &name[1..]),
-    }
-}
-
-/// The files `pattern` names as a listing prints them: those there are, the
-/// ones a leading `*` would hide left out, and a name in the directory itself
-/// written without one.
-pub(super) fn list_files(pattern: &str, base_dir: Option<&Path>) -> Vec<String> {
-    let last = pattern.rsplit('/').next().unwrap_or(pattern);
-    glob_simple(pattern, base_dir)
-        .into_iter()
-        .map(|f| if pattern.contains('/') { f } else { f.strip_prefix("./").unwrap_or(&f).to_string() })
-        .filter(|f| !(last.starts_with('*') && f.rsplit('/').next().is_some_and(|n| n.starts_with('.'))))
-        .collect()
-}
-
-fn glob_simple(pat: &str, base_dir: Option<&Path>) -> Vec<String> {
-    // Only handle `dir/*.ext` and exact paths; good enough for plan purposes.
-    //
-    // A pattern is relative to the directory the Makefile runs in, not to the
-    // process cwd — `om` is pointed at a repo with `-C` and may be launched from
-    // anywhere, so `$(wildcard ../patterns/data/default/*.tsv)` has to name the
-    // same files either way. Resolving against the cwd instead silently expands
-    // to nothing from a repo root, and a plan generated there would drop every
-    // DOSDP pattern while still claiming to be the build.
-    let at = |p: &str| match base_dir {
-        Some(d) => d.join(p),
-        None => PathBuf::from(p),
-    };
-    if !pat.contains(['*', '?', '[']) {
-        return if at(pat).exists() { vec![pat.to_string()] } else { vec![] };
-    }
-    let (dir, file) = match pat.rfind('/') {
-        Some(i) => (&pat[..i], &pat[i + 1..]),
-        None => (".", pat),
-    };
-    let mut out = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(at(dir)) {
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            // A name that opens with a dot is listed only by a pattern that
-            // opens with one.
-            let hidden = name.starts_with('.') && !file.starts_with('.');
-            if !hidden && glob_matches(file.as_bytes(), name.as_bytes()) {
-                out.push(format!("{dir}/{name}"));
-            }
-        }
-    }
-    out.sort();
-    out
-}
-
 /// How an expansion holds a command the build runs, from the reading of the
 /// configuration to the writing of the step that uses what it prints: the
 /// kind, a key, and the command, between marks no recipe writes. It is written
@@ -1825,8 +1720,9 @@ enum HeldKind {
     Wildcard,
     /// No command: what a function made of a listing read off the repository,
     /// held so that the place it comes to stand in a recipe line can be
-    /// judged ([`MakeModel::refuse_computed_outside_paths`]). Its key is the
-    /// function call and its command the text the function gave.
+    /// judged ([`MakeModel::refuse_computed_outside_names`]). Its key is the
+    /// function call with the listings it came from ([`computed_key`]) and
+    /// its command the text the function gave.
     Computed,
 }
 
@@ -1909,7 +1805,7 @@ pub(super) fn held_commands(text: &str) -> Vec<String> {
         .into_iter()
         .filter_map(|p| match p {
             Piece::Held(h) if h.kind == HeldKind::Named => Some(format!("$({})", h.key)),
-            Piece::Held(h) if h.kind == HeldKind::Computed => Some(h.key.trim_start_matches(REDUCED).to_string()),
+            Piece::Held(h) if h.kind == HeldKind::Computed => Some(computed_call(&h.key).to_string()),
             Piece::Held(h) if h.kind == HeldKind::Wildcard => Some(format!("$(wildcard {})", h.command)),
             Piece::Held(h) => Some(shown(&h.command)),
             Piece::Text(_) => None,
@@ -1925,7 +1821,7 @@ fn shown(command: &str) -> String {
         .map(|p| match p {
             Piece::Text(t) => t.to_string(),
             Piece::Held(h) if h.kind == HeldKind::Named => format!("$({})", h.key),
-            Piece::Held(h) if h.kind == HeldKind::Computed => h.key.trim_start_matches(REDUCED).to_string(),
+            Piece::Held(h) if h.kind == HeldKind::Computed => computed_call(&h.key).to_string(),
             Piece::Held(h) if h.kind == HeldKind::Wildcard => format!("$(wildcard {})", h.command),
             Piece::Held(h) => format!("$({})", shown(&h.command)),
         })
@@ -1942,6 +1838,35 @@ fn wildcard_command(patterns: &str) -> String {
 /// How the key of a [`HeldKind::Computed`] opens when a function made one
 /// thing of the whole listing: a count, a choice of one, a text.
 const REDUCED: char = '!';
+/// What parts the listings of a [`HeldKind::Computed`]'s key from its call.
+const COMPUTED_FROM: char = '\u{5}';
+
+/// The key of a [`HeldKind::Computed`]: whether the function `reduced` the
+/// listing to one thing, the `listings` the result came from (their places in
+/// [`MakeModel::listed`]), and the `call`.
+fn computed_key(reduced: bool, listings: &[usize], call: &str) -> String {
+    let listings: Vec<String> = listings.iter().map(usize::to_string).collect();
+    format!("{}{}{COMPUTED_FROM}{call}", if reduced { REDUCED.to_string() } else { String::new() }, listings.join(","))
+}
+
+/// The function call of a [`HeldKind::Computed`]'s key.
+fn computed_call(key: &str) -> &str {
+    key.split_once(COMPUTED_FROM).map_or(key, |(_, call)| call)
+}
+
+/// The listings a [`HeldKind::Computed`] came from, by its key.
+fn computed_listings(key: &str) -> Vec<usize> {
+    let from = key.split_once(COMPUTED_FROM).map_or("", |(from, _)| from).trim_start_matches(REDUCED);
+    from.split(',').filter_map(|n| n.parse().ok()).collect()
+}
+
+/// A pattern read off the repository while the configuration was read.
+#[derive(Debug, Clone)]
+struct Listed {
+    listing: crate::plan::Listing,
+    /// The places that took its names.
+    sites: std::collections::BTreeSet<super::gate::Site>,
+}
 
 /// A recipe line with each command it holds standing as one plain word, and
 /// those commands: the line a recipe parser reads, which a command's own
@@ -1958,6 +1883,8 @@ pub(super) struct Parked {
 struct Computed {
     /// The function call, as the configuration wrote it.
     call: String,
+    /// The listings the result came from.
+    listings: Vec<usize>,
     /// The words of the result that are no option of a command.
     words: Vec<String>,
     /// Whether the result is the whole operand of a test of emptiness.
@@ -1983,7 +1910,7 @@ enum Quoting {
 impl Parked {
     /// The results of functions over listings that do not stand where a step
     /// is given names, each with why.
-    fn misplaced(&self, steps: &[Step]) -> Vec<(&Computed, String)> {
+    fn misplaced(&self, steps: &[Step]) -> Vec<(usize, String)> {
         if self.computed.is_empty() {
             return Vec::new();
         }
@@ -2035,7 +1962,7 @@ impl Parked {
             Ok(None)
         });
         let mut out = Vec::new();
-        for computed in &self.computed {
+        for (n, computed) in self.computed.iter().enumerate() {
             let words: Vec<&str> = match &computed.probe {
                 Some(probe) => vec![probe.as_str()],
                 None => computed.words.iter().map(String::as_str).collect(),
@@ -2052,7 +1979,7 @@ impl Parked {
                 }),
             };
             if let Some(refusal) = refusal {
-                out.push((computed, refusal));
+                out.push((n, refusal));
             }
         }
         out
@@ -2167,7 +2094,8 @@ fn park_with(expanded: &str, probes: bool) -> Parked {
                     line.push_str(probe);
                 }
                 computed.push(Computed {
-                    call: h.key.trim_start_matches(REDUCED).to_string(),
+                    call: computed_call(&h.key).to_string(),
+                    listings: computed_listings(&h.key),
                     words,
                     tested,
                     option_list,
@@ -2339,22 +2267,19 @@ impl MakeModel {
                 Piece::Held(held) => held,
             };
             if held.kind == HeldKind::Wildcard {
-                out.push_str(&self.listed_wildcard(&held.command, &why()));
-                if why().computes() {
-                    self.computes.set(self.computes.get() + 1);
-                }
+                let (names, listings) = self.listed_wildcard(&held.command, &why());
+                self.took(&listings, &why());
+                out.push_str(&names);
                 continue;
             }
             if held.kind == HeldKind::Computed {
                 // What a function made of a listing is text where the plan's
                 // shape takes it; a function computing on it in turn makes
                 // something of the listing too.
-                if why().computes() {
-                    self.computes.set(self.computes.get() + 1);
-                    if held.key.starts_with(REDUCED) {
-                        self.reduced.set(self.reduced.get() + 1);
-                    }
+                if why().computes() && held.key.starts_with(REDUCED) {
+                    self.reduced.set(self.reduced.get() + 1);
                 }
+                self.took(&computed_listings(&held.key), &why());
                 out.push_str(&self.settle(&held.command, why));
                 continue;
             }
@@ -2379,44 +2304,88 @@ impl MakeModel {
                 continue;
             }
             let answered = self.answered.borrow().get(&command).cloned();
-            let printed = match answered {
-                Some(printed) => printed,
-                None => match super::gate::listing(&command, self.base_dir.as_deref(), &why()) {
-                    Ok(printed) => {
-                        self.answered.borrow_mut().insert(command.clone(), printed.clone());
-                        self.listed.borrow_mut().push((command.clone(), why().decides().to_string()));
-                        printed
+            let (printed, listings) = match answered {
+                Some(answer) => answer,
+                None => match self.list(&command, &why()) {
+                    Ok(answer) => {
+                        self.answered.borrow_mut().insert(command.clone(), answer.clone());
+                        answer
                     }
                     Err(refusal) => {
-                        self.uncarried.borrow_mut().insert(format!("{refusal}, and {}", why().decides()));
+                        self.uncarried.borrow_mut().insert(refusal);
                         continue;
                     }
                 },
             };
-            self.consulted.borrow_mut().push(command.clone());
-            if why().computes() {
-                self.computes.set(self.computes.get() + 1);
-            }
+            self.took(&listings, &why());
             out.push_str(&printed);
         }
         out
     }
 
-    /// The files `$(wildcard PATTERNS)` names, read off the repository and
-    /// recorded as a listing with what the answer decides.
-    fn listed_wildcard(&self, patterns: &str, why: &super::gate::Structural) -> String {
-        let mut names = Vec::new();
-        for pattern in patterns.split_whitespace() {
-            names.extend(glob_simple(pattern, self.base_dir.as_deref()));
-        }
-        let listing = format!("$(wildcard {patterns})");
-        self.consulted.borrow_mut().push(listing.clone());
+    /// The place of `pattern`, read without the names that hold one of
+    /// `excluding`, among the patterns read off the repository: read now,
+    /// for the reason `why`, if it has not been.
+    fn listed(&self, pattern: &str, excluding: &[String], why: &super::gate::Structural) -> usize {
         let mut listed = self.listed.borrow_mut();
-        if !listed.iter().any(|(command, _)| *command == listing) {
-            super::gate::report_listing(&listing, why);
-            listed.push((listing, why.decides().to_string()));
+        if let Some(n) = listed.iter().position(|l| l.listing.pattern == pattern && l.listing.excluding == excluding) {
+            return n;
         }
-        names.join(" ")
+        listed.push(Listed {
+            listing: super::gate::files_of(pattern, excluding, self.base_dir.as_deref(), why),
+            sites: Default::default(),
+        });
+        listed.len() - 1
+    }
+
+    /// The names the pattern at place `n` gave.
+    fn listed_names(&self, n: usize) -> Vec<String> {
+        self.listed.borrow()[n].listing.names.clone()
+    }
+
+    /// The names of `listings` were taken where `why` says: by a function,
+    /// whose result is followed to where it comes to stand, or by a place of
+    /// the configuration, which the listing then feeds.
+    fn took(&self, listings: &[usize], why: &super::gate::Structural) {
+        match why.site() {
+            None => self.computed_on.borrow_mut().extend(listings),
+            Some(site) => self.feeds(listings, site),
+        }
+    }
+
+    /// The names of `listings` came to stand at `site`.
+    fn feeds(&self, listings: &[usize], site: &super::gate::Site) {
+        let mut listed = self.listed.borrow_mut();
+        for n in listings {
+            listed[*n].sites.insert(site.clone());
+        }
+    }
+
+    /// What the listing `command` prints, as the one line a command
+    /// substitution gives, with the patterns it read: the names of all its
+    /// patterns in byte order, each once.
+    fn list(&self, command: &str, why: &super::gate::Structural) -> Result<(String, Vec<usize>), String> {
+        let (patterns, excluding) = super::gate::listing(command, why)?;
+        let listings: Vec<usize> = patterns.iter().map(|p| self.listed(p, &excluding, why)).collect();
+        let mut names: Vec<String> = listings.iter().flat_map(|n| self.listed_names(*n)).collect();
+        // A listing prints the ENTRIES of a directory it is given, under a
+        // heading when it is given more than one thing; that is not answered.
+        let is_dir = |f: &String| self.base_dir.as_deref().map_or_else(|| Path::new(f).is_dir(), |d| d.join(f).is_dir());
+        if let Some(directory) = names.iter().find(|f| is_dir(f)) {
+            let what = format!("`{directory}` is a directory, and a listing of a directory prints what it holds");
+            return Err(super::gate::no_listing(command, &what, why));
+        }
+        names.sort();
+        names.dedup();
+        Ok((names.join(" "), listings))
+    }
+
+    /// The files `$(wildcard PATTERNS)` names, read off the repository, with
+    /// the patterns read: the names of each pattern in turn.
+    fn listed_wildcard(&self, patterns: &str, why: &super::gate::Structural) -> (String, Vec<usize>) {
+        let listings: Vec<usize> = patterns.split_whitespace().map(|p| self.listed(p, &[], why)).collect();
+        let names: Vec<String> = listings.iter().flat_map(|n| self.listed_names(*n)).collect();
+        (names.join(" "), listings)
     }
 
     /// `expanded` with each `$(wildcard …)` it holds listed now and held as
@@ -2430,8 +2399,9 @@ impl MakeModel {
                 Piece::Text(t) => out.push_str(t),
                 Piece::Held(h) if h.kind == HeldKind::Wildcard => {
                     let why = super::gate::Structural::step_path(target, "paths");
-                    let names = self.listed_wildcard(&h.command, &why);
-                    out.push_str(&hold(HeldKind::Computed, &format!("$(wildcard {})", h.command), &names));
+                    let (names, listings) = self.listed_wildcard(&h.command, &why);
+                    let call = format!("$(wildcard {})", h.command);
+                    out.push_str(&hold(HeldKind::Computed, &computed_key(false, &listings, &call), &names));
                 }
                 Piece::Held(h) => out.push_str(&hold(h.kind, &h.key, &h.command)),
             }
@@ -2467,8 +2437,8 @@ impl MakeModel {
             let misplaced: Vec<(String, String)> = probed
                 .misplaced(&read(&probed.line))
                 .into_iter()
-                .filter(|(c, _)| c.probe.is_some())
-                .map(|(c, why)| (c.call.clone(), why))
+                .filter(|(n, _)| probed.computed[*n].probe.is_some())
+                .map(|(n, why)| (probed.computed[n].call.clone(), why))
                 .collect();
             for (call, why) in misplaced {
                 self.uncarried.borrow_mut().insert(format!(
@@ -2543,21 +2513,56 @@ impl MakeModel {
     /// as a word of a message or of any other text a step takes as it
     /// stands. A result that gave no name is judged by a word standing in
     /// its place while the line is read ([`MakeModel::park_line`]).
+    ///
+    /// A result that stands where a step is given names is what the listings
+    /// it came from feed: the rule of `target`.
     pub(super) fn refuse_computed_outside_names(&self, target: &str, steps: &[Step], parked: &Parked) {
-        for (computed, refusal) in parked.misplaced(steps) {
-            self.uncarried.borrow_mut().insert(format!(
-                "what `{}` makes of a listing, in the recipe of `{target}`: {refusal}. A plan states the \
-                 files a listing names where a step is given them, one name for each file; a count of \
-                 them, a test of them or a text made of them is for the build to compute",
-                computed.call
-            ));
+        self.judge_computed(target, &super::gate::Site::Rule(target.trim().to_string()), steps, parked)
+    }
+
+    /// [`MakeModel::refuse_computed_outside_names`], for a recipe line of
+    /// `what`, whose accepted names stand at `site`.
+    fn judge_computed(&self, what: &str, site: &super::gate::Site, steps: &[Step], parked: &Parked) {
+        let misplaced = parked.misplaced(steps);
+        for (n, computed) in parked.computed.iter().enumerate() {
+            match misplaced.iter().find(|(m, _)| *m == n) {
+                Some((_, refusal)) => {
+                    self.uncarried.borrow_mut().insert(format!(
+                        "what `{}` makes of a listing, in the recipe of `{what}`: {refusal}. A plan states the \
+                         files a listing names where a step is given them, one name for each file; a count of \
+                         them, a test of them or a text made of them is for the build to compute",
+                        computed.call
+                    ));
+                }
+                None => self.feeds(&computed.listings, site),
+            }
         }
     }
 
-    /// The listings read off the repository while the configuration was read,
-    /// each with what its answer decided.
-    pub fn listings(&self) -> Vec<(String, String)> {
-        self.listed.borrow().clone()
+    /// The patterns read off the repository whose names came to stand in the
+    /// plan, in the order of the patterns: those a place of the configuration
+    /// took names from, other than the rules `dropped` names, which no plan
+    /// keeps.
+    pub fn listings(&self, dropped: &dyn Fn(&str) -> bool) -> Vec<crate::plan::Listing> {
+        let mut out: Vec<crate::plan::Listing> = self
+            .listed
+            .borrow()
+            .iter()
+            .filter(|l| l.sites.iter().any(|site| !site_is_dropped(site, dropped)))
+            .map(|l| l.listing.clone())
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// The places that took the names of `listing`, when it was read.
+    pub(crate) fn listing_sites(&self, listing: &crate::plan::Listing) -> Vec<super::gate::Site> {
+        self.listed
+            .borrow()
+            .iter()
+            .filter(|l| l.listing.pattern == listing.pattern && l.listing.excluding == listing.excluding)
+            .flat_map(|l| l.sites.iter().cloned())
+            .collect()
     }
 
     /// A capture the plan file states, as the configuration it was written
@@ -2603,7 +2608,7 @@ impl MakeModel {
                     self.uncarried.borrow_mut().insert(format!(
                         "what `{}` makes of a listing, as part of a command the build runs: the names would \
                          be the ones the directory held when the plan was written",
-                        h.key
+                        computed_call(&h.key)
                     ));
                     String::new()
                 }
@@ -2733,15 +2738,18 @@ impl MakeModel {
                         self.uncarried.borrow_mut().insert(format!(
                             "what `{}` makes of a listing, in the recipe of {what}: it is one thing made of \
                              the whole listing, not a name for each file",
-                            h.key.trim_start_matches(REDUCED)
+                            computed_call(&h.key)
                         ));
                     }
+                    self.took(&computed_listings(&h.key), &super::gate::Structural::engine(what));
                     out.push_str(&self.expand_engine_text(&h.command, what))
                 }
                 // An engine is given the files there are.
                 Piece::Held(h) if h.kind == HeldKind::Wildcard => {
-                    let why = super::gate::Structural::plan_value(&format!("$(wildcard {})", h.command));
-                    out.push_str(&self.listed_wildcard(&h.command, &why));
+                    let why = super::gate::Structural::engine(what);
+                    let (names, listings) = self.listed_wildcard(&h.command, &why);
+                    self.took(&listings, &why);
+                    out.push_str(&names);
                 }
                 Piece::Held(h) => {
                     self.uncarried.borrow_mut().insert(format!(
@@ -2767,7 +2775,7 @@ impl MakeModel {
         read: &dyn Fn(&str) -> Vec<Step>,
     ) -> Vec<Step> {
         let (parked, steps) = self.park_line(&self.expand_with(line, autos), what, read);
-        self.refuse_computed_outside_names(what, &steps, &parked);
+        self.judge_computed(what, &super::gate::Site::Engine(what.to_string()), &steps, &parked);
         for (held, _) in &parked.held {
             let command = match held.kind {
                 HeldKind::Named => format!("$({})", held.key),
@@ -2821,6 +2829,17 @@ impl Held {
     }
 }
 
+
+/// Whether `site` is a rule no plan keeps: every target of it is one `dropped`
+/// names.
+fn site_is_dropped(site: &super::gate::Site, dropped: &dyn Fn(&str) -> bool) -> bool {
+    match site {
+        super::gate::Site::Rule(targets) => {
+            targets.split_whitespace().next().is_some() && targets.split_whitespace().all(dropped)
+        }
+        _ => false,
+    }
+}
 
 /// The words of a shell command that may name a file: what stands between its
 /// blanks, operators and quotes, without a leading `./`, and without those
@@ -3379,10 +3398,30 @@ mod tests {
         assert_eq!(captures.commands[0].requires, ["git"]);
 
         // Where the plan states the value, a listing is read off the
-        // repository, and recorded with what it decided.
+        // repository, and recorded by each pattern it read, with the names
+        // the pattern gave.
         assert_eq!(m.expand("$(shell ls in/*.src version.txt | grep -v 'vers.on')"), "in/a.src");
         assert_eq!(m.expand("$(shell ls nothing/*.src)"), "");
-        assert_eq!(m.listings().len(), 2, "{:?}", m.listings());
+        let recorded: Vec<(String, Vec<String>, Vec<String>)> =
+            m.listings(&|_| false).into_iter().map(|l| (l.pattern, l.excluding, l.names)).collect();
+        let texts = |t: &[&str]| t.iter().map(|t| t.to_string()).collect::<Vec<String>>();
+        assert_eq!(
+            recorded,
+            [
+                ("in/*.src".to_string(), texts(&["vers.on"]), texts(&["in/a.src"])),
+                ("nothing/*.src".to_string(), texts(&[]), texts(&[])),
+                ("version.txt".to_string(), texts(&["vers.on"]), texts(&[])),
+            ]
+        );
+        // The other spelling of a pattern is the same listing, and one that
+        // only a function computed on, whose result stands nowhere, is none.
+        assert_eq!(m.expand("$(wildcard nothing/*.src)"), "");
+        m.expand_with("$(notdir $(wildcard in/*.txt))", &Autos::default());
+        assert_eq!(m.listings(&|_| false).len(), 3);
+        // Nor is one whose names only a rule no plan keeps took.
+        m.expand_prerequisites("$(wildcard in/*.jar)", &Autos::default(), "plugins");
+        assert_eq!(m.listings(&|target| target == "plugins").len(), 3);
+        assert_eq!(m.listings(&|_| false).len(), 4);
         assert!(m.uncarried_reads().is_empty(), "{:?}", m.uncarried_reads());
         // Any other command there is refused by name, and still is not run.
         assert_eq!(m.expand("$(shell head -1 version.txt)"), "");

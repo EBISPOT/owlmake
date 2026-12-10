@@ -705,21 +705,44 @@ impl OdkRepo {
         // The base the file names, with nothing else stated, and the build the
         // repository has: the standard build for its options plus the rules it
         // wrote itself, or the whole of what its build file resolves to.
-        let resolve = |spec: &OwlmakeSpec| -> Result<crate::plan::Plan> {
-            OdkRepo::from_file(spec.clone(), self.root.clone(), self.dir.clone())?.plan(&[])
+        let resolve = |spec: &OwlmakeSpec| -> Result<(OdkRepo, crate::plan::Plan)> {
+            let repo = OdkRepo::from_file(spec.clone(), self.root.clone(), self.dir.clone())?;
+            let plan = repo.plan(&[])?;
+            Ok((repo, plan))
         };
         let mine;
         let base;
+        let mut read_by = None;
         let mine = if standard.is_some() {
-            mine = Self::load_builtin(&self.dir, true)?.plan(&[])?;
-            base = resolve(&spec)?;
+            let with_own_rules = Self::load_builtin(&self.dir, true)?;
+            mine = with_own_rules.plan(&[])?;
+            let (standard_alone, plan) = resolve(&spec)?;
+            base = plan;
+            read_by = Some((with_own_rules.make, standard_alone.make));
             &mine
         } else {
             base = crate::plan::Plan::default();
             full
         };
         spec.state_build(mine, &base);
-        let derived = resolve(&spec)?;
+        // A pattern the standard build reads is read again at every build, and
+        // its rules follow the files there are. A target this file states was
+        // written from the names of today: where such a target took names from
+        // a pattern, or a conditional or a value of the repository's own did,
+        // the file states the pattern with those names.
+        if let Some((mine_read, base_read)) = &read_by {
+            let stated: Vec<String> = spec.targets.iter().map(|t| t.target.clone()).collect();
+            spec.state_fed_listings(mine, &|listing| {
+                let theirs = base_read.listing_sites(listing);
+                mine_read.listing_sites(listing).iter().any(|site| match site {
+                    gate::Site::Rule(targets) => targets.split_whitespace().any(|t| {
+                        stated.iter().any(|s| s == t || makefile::match_pattern(t, s).is_some())
+                    }),
+                    other => !theirs.contains(other),
+                })
+            });
+        }
+        let (_, derived) = resolve(&spec)?;
         spec.state_rest(mine, &derived);
         Ok(spec)
     }

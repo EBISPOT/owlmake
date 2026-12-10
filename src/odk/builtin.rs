@@ -1025,13 +1025,6 @@ pub fn comparable(plan: &crate::plan::Plan) -> std::collections::BTreeMap<String
                 }
             }
             _ => {
-                // Which listings were read follows from how the rules are
-                // written — one list computed from another, or each from the
-                // directory — and not from what they build, which the fields
-                // and targets beside it say.
-                if key == "listings" {
-                    continue;
-                }
                 out.insert(format!("field {key}"), value.clone());
             }
         }

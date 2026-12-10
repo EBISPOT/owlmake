@@ -454,7 +454,8 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         },
         transient_targets: transient_targets(make, &imports, &artefacts, &prerequisites),
         captures: make.plan_captures(),
-        listings: make.listings(),
+        // Stated once every recipe has been read ([`recorded_listings`]).
+        listings: Vec::new(),
         // `$(SRC)` when the Makefile sets it, else the ODK `<id>-edit.*`
         // convention applied ONCE, here — not by the executor probing extensions
         // in order at build time.
@@ -547,6 +548,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // Planning the targets expanded their recipes, and may have met more that
     // no plan can state.
     refuse_uncarried(make)?;
+    plan.listings = recorded_listings(repo, make)?;
     // A reference to what a file holds is read when a run starts. A file a
     // step of the build writes holds something else by the time the step that
     // refers to it runs, so such a reference would hand that step what the
@@ -942,20 +944,48 @@ fn native_patterns(
 ///
 /// Named, not inferred: a repository's OWN rule that only prints is that
 /// repository's decision, and stays.
+const SELF_MANAGEMENT: &[&str] = &[
+    "odkversion",
+    "config_check",
+    "check_for_robot_updates",
+    "help",
+    "update_repo",
+    "all_robot_plugins",
+    "custom_robot_plugins",
+    "extra_robot_plugins",
+];
+
+/// Whether `target` is one [`drop_inert_targets`] drops.
+fn inert_target(target: &str) -> bool {
+    SELF_MANAGEMENT.contains(&target) || target.ends_with(".jar")
+}
+
+/// The listings the plan states: the patterns whose names came to stand in
+/// it. One that reads outside the repository is refused, by name: the plan
+/// would state the files of the machine it was written on.
+fn recorded_listings(repo: &OdkRepo, make: &MakeModel) -> Result<Vec<crate::plan::Listing>> {
+    let listings = make.listings(&inert_target);
+    // The root is the directory as the filesystem names it, so the build
+    // directory is taken the same way before a pattern is followed from it.
+    let dir = std::fs::canonicalize(&repo.dir).unwrap_or_else(|_| repo.dir.clone());
+    let root = std::fs::canonicalize(&repo.root).unwrap_or_else(|_| repo.root.clone());
+    let outside: Vec<String> = listings
+        .iter()
+        .filter(|l| !crate::spec::normalize(&dir.join(&l.pattern)).starts_with(&root))
+        .map(|l| l.shown())
+        .collect();
+    if !outside.is_empty() {
+        anyhow::bail!(
+            "the build configuration takes file names from outside the repository: {}. A plan states the \
+             files a pattern names, and these would be the files of the machine it was written on",
+            outside.join(", ")
+        );
+    }
+    Ok(listings)
+}
+
 fn drop_inert_targets(plan: &mut Plan) {
-    const SELF_MANAGEMENT: &[&str] = &[
-        "odkversion",
-        "config_check",
-        "check_for_robot_updates",
-        "help",
-        "update_repo",
-        "all_robot_plugins",
-        "custom_robot_plugins",
-        "extra_robot_plugins",
-    ];
-    let inert = |a: &ArtefactPlan| {
-        SELF_MANAGEMENT.contains(&a.target.as_str()) || a.target.ends_with(".jar")
-    };
+    let inert = |a: &ArtefactPlan| inert_target(&a.target);
     // The names themselves go too, whether or not this plan has the target: a
     // repository's own rule may wait on `all_robot_plugins`, and that wait means
     // nothing here however the standard rules were obtained.
