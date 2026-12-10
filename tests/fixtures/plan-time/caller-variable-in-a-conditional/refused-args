@@ -1,0 +1,3 @@
+WHO=bob :: WHO
+MODE=fast :: MODE
+env WHO=carol :: WHO

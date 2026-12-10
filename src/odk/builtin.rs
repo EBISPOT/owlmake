@@ -1141,6 +1141,16 @@ pub fn differences_from_generated(
     {
         flags.retain(|k, _| switches.contains_key(k));
     }
+    // A name the generated file reads and never assigns, where only the plan's
+    // shape could depend on it, is none of the standard build's vocabulary.
+    let none = serde_json::Map::new();
+    let standard = ours.get("field parameters").and_then(|v| v.as_object()).unwrap_or(&none).clone();
+    if let Some(serde_json::Value::Object(parameters)) = theirs.get_mut("field parameters") {
+        parameters.retain(|k, v| standard.contains_key(k) || v.get("fixed").is_none());
+        if parameters.is_empty() {
+            theirs.remove("field parameters");
+        }
+    }
     differences(&theirs, &ours, ("the generated file", "the built-in rules"))
 }
 
@@ -1160,17 +1170,29 @@ impl Build<'_> {
         }
     }
 
+    /// A variable a run may set, with what it is when the run does not.
+    fn default_var(&mut self, name: &str, value: impl Into<String>) {
+        self.m.assign_default(name, &value.into());
+    }
+
     fn words(&self, s: &str) -> Vec<String> {
         self.m.expand(s).split_whitespace().map(str::to_string).collect()
+    }
+
+    /// The names a rule's line gives: its targets, or what they need. The
+    /// rule reads the variables the line names, so one no assignment gives a
+    /// value is a parameter the names were decided under.
+    fn names(&self, line: &str, why: &dyn Fn() -> super::gate::Structural) -> Vec<String> {
+        self.m.expand_for(line, why).split_whitespace().map(str::to_string).collect()
     }
 
     /// `targets: needs | order_only`, built by `recipe`, existing only while every
     /// switch in `guards` is on.
     fn rule(&mut self, targets: &str, needs: &str, order_only: &str, recipe: &[&str], guards: &[&str]) {
         let rule = Rule {
-            targets: self.words(targets),
-            prereqs: self.words(needs),
-            order_only: self.words(order_only),
+            targets: self.names(targets, &|| super::gate::Structural::target_names(targets)),
+            prereqs: self.names(needs, &|| super::gate::Structural::prerequisites(targets)),
+            order_only: self.names(order_only, &|| super::gate::Structural::prerequisites(targets)),
             recipe: recipe.iter().map(|l| l.to_string()).collect(),
             guards: guards.iter().map(|g| g.to_string()).collect(),
         };
@@ -1344,7 +1366,7 @@ fn variables(b: &mut Build, c: &Config) {
     b.var("RELAX_OPTIONS", c.relax_options.as_str());
     b.var("REDUCE_OPTIONS", c.reduce_options.as_str());
     b.var("TODAY", "$(shell date +%Y-%m-%d)");
-    b.var("OBODATE", "$(shell date +'%d:%m:%Y %H:%M')");
+    b.default_var("OBODATE", "$(shell date +'%d:%m:%Y %H:%M')");
     b.var("VERSION", "$(TODAY)");
     b.var(
         "ANNOTATE_ONTOLOGY_VERSION",

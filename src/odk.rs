@@ -165,10 +165,11 @@ pub struct OdkRepo {
     /// again under another switch value. `None` for a file that says
     /// `use_builtin_rules: false`.
     pub builtin: Option<builtin::Config>,
-    /// The command-line assignments that SURVIVED the conditional filter above,
-    /// kept so the same configuration can be resolved again under another value
-    /// of a switch (see [`OdkRepo::configuration_under`]) and the two models
-    /// differ by the switch alone.
+    /// The variables bound before the rules were built — the ones a plan file
+    /// states, and the edit file it names — kept so the same configuration can
+    /// be resolved again under another value of a switch (see
+    /// [`OdkRepo::configuration_under`]) and the two models differ by the
+    /// switch alone. Nothing a run assigns is among them.
     pub seeded_vars: Vec<(String, String)>,
 }
 
@@ -338,13 +339,10 @@ impl OdkRepo {
 
     /// Locate and load an ODK repo from a path that is either the repo root,
     /// the `src/ontology` directory, or the `-odk.yaml` file itself.
+    ///
+    /// The configuration is read as the repository states it: nothing a run
+    /// assigns reaches the reading, so the plan is the same whoever asks for it.
     pub fn load(path: &Path) -> Result<OdkRepo> {
-        Self::load_with_vars(path, &[])
-    }
-
-    /// [`load`] with command-line variable assignments, seeded before the Makefile
-    /// is parsed so its `ifeq`/`ifneq` conditionals see them.
-    pub fn load_with_vars(path: &Path, overrides: &[(String, String)]) -> Result<OdkRepo> {
         // Precedence:
         //  1. a real ODK config (`Makefile` / `<id>-odk.yaml`) — regenerate the
         //     plan from it (`owlmake.json` is an output);
@@ -454,31 +452,13 @@ impl OdkRepo {
                 dir.display()
             );
         }
-        // An assignment the configuration's CONDITIONALS consult decides which
-        // rules exist, so it cannot come from the invocation: the plan describes
-        // the repository, not one caller's switches, and `om make BRI=false`
-        // would otherwise generate — and `--regenerate` commit — a plan with the
-        // whole bridge section deleted. Such a name is dropped and the
-        // configuration resolved again, because which names are conditional is
-        // only known once it has been read. The list of dropped names strictly
-        // grows, so this settles.
-        let mut seeded: Vec<(String, String)> = overrides.to_vec();
-        let mut make = loop {
-            let make = parse_configuration(&main_mk, &dir, &seeded, &[])?;
-            let before = seeded.len();
-            seeded.retain(|(k, _)| !make.cond_vars.contains_key(k));
-            if seeded.len() == before {
-                break make;
-            }
-        };
+        let mut make = parse_configuration(&main_mk, &dir, &[], &[])?;
         // Without an ODK configuration, `ONT` is the ontology's id only where the
         // configuration reads it. An `ONT` nothing reads changes nothing make
         // does, so it changes nothing the plan does: the build has no id, names
         // no product after one, and a bare build is its default goal.
-        if find_odk_yaml(&dir).is_err() && !configuration_reads_ont(&main_mk, &dir, &seeded, &make) {
+        if find_odk_yaml(&dir).is_err() && !configuration_reads_ont(&main_mk, &dir, &[], &make) {
             make.vars.remove("ONT");
-            make.command_line_vars.remove("ONT");
-            seeded.retain(|(k, _)| k != "ONT");
         }
 
         // The ODK `<id>-odk.yaml` is the preferred config, but many repos (GO,
@@ -523,7 +503,7 @@ impl OdkRepo {
             make,
             edit_file: None,
             seeded: false,
-            seeded_vars: seeded,
+            seeded_vars: Vec::new(),
             spec: None,
             builtin: None,
         })
@@ -824,6 +804,13 @@ impl OdkRepo {
     /// own yields the same targets under either value: the file already carries
     /// both branches, which is the point of writing them down.
     pub fn configuration_under(&self, flag: &str, value: &str) -> Option<makefile::MakeModel> {
+        // A parameter the other branch reads is a parameter of this build.
+        let mut make = self.resolved_under(flag, value)?;
+        make.params = self.make.params.clone();
+        Some(make)
+    }
+
+    fn resolved_under(&self, flag: &str, value: &str) -> Option<makefile::MakeModel> {
         // A repository keeps its own rules in one place or the other: its
         // `owlmake.yaml` once it has one, its `<id>.Makefile` until then.
         if let Some(spec) = &self.spec {

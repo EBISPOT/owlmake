@@ -232,6 +232,94 @@ fn no_new_environment_variables_decide_output() {
     );
 }
 
+/// **Run inputs.** A variable of the environment read by a name that is not
+/// written in the source is read by a name something handed over — and the
+/// only names a build may be handed are the parameters its plan declares. So
+/// there is one such read, in the function that looks a declared parameter up,
+/// and anything else that reads the environment by a computed name is a way
+/// for a value to reach a build, or a plan, without the plan saying so.
+#[test]
+fn the_environment_is_read_by_name_only_for_a_declared_parameter() {
+    let src = src_root();
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let mut reads: Vec<String> = Vec::new();
+    for f in files {
+        let rel = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+        let Ok(text) = std::fs::read_to_string(&f) else { continue };
+        let lines: Vec<&str> = text.lines().collect();
+        for (n, line) in lines.iter().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            for marker in ["env::var(", "env::var_os("] {
+                let Some(at) = code.find(marker) else { continue };
+                if code[at + marker.len()..].starts_with('"') {
+                    continue;
+                }
+                let within = lines[..n].iter().rev().find(|l| l.contains("fn ")).copied().unwrap_or("");
+                reads.push(format!("{rel}:{}: in `{}`", n + 1, within.trim()));
+            }
+        }
+    }
+    // The key of a service a command calls, under the two names it goes by:
+    // a credential of whoever runs the command, which no output holds.
+    reads.retain(|r| !(r.starts_with("cmd/embeddings.rs:") && r.contains("fn resolve_api_key(")));
+    assert_eq!(
+        reads.len(),
+        1,
+        "reads of the environment by a computed name:\n{}",
+        reads.join("\n")
+    );
+    assert!(
+        reads[0].starts_with("cmd/make.rs:") && reads[0].contains("fn parameter_in_environment("),
+        "the one read of the environment by a computed name is not the lookup of a declared parameter: {}",
+        reads[0]
+    );
+}
+
+/// **Run inputs.** A plan becomes the plan a build runs in one place, which
+/// gives every reference of the plan its value for the run: each parameter,
+/// the release version, the clock, the files it reads. A second place that
+/// binds some of them hands a build a plan with the rest still references —
+/// a step that writes `{param:NAME}` where a value belongs.
+#[test]
+fn a_plan_is_bound_to_a_run_in_one_place() {
+    let src = src_root();
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let mut calls: Vec<String> = Vec::new();
+    for f in files {
+        let rel = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+        // Where the bindings are defined, and tested one by one.
+        if rel == "spec.rs" {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&f) else { continue };
+        let lines: Vec<&str> = text.lines().collect();
+        for (n, line) in lines.iter().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            for binding in ["bind_version(", "bind_parameters(", "bind_run_version("] {
+                if code.contains(binding) && !code.contains(&format!("fn {binding}")) {
+                    let within = lines[..n].iter().rev().find(|l| l.contains("fn ")).copied().unwrap_or("");
+                    calls.push(format!("{rel}:{}: {binding}…) in `{}`", n + 1, within.trim()));
+                }
+            }
+        }
+    }
+    let elsewhere: Vec<&String> = calls
+        .iter()
+        .filter(|c| {
+            !(c.starts_with("cmd/make.rs:")
+                && (c.contains("in `fn bind_run_inputs(") || c.contains("in `fn bind_run_version(")))
+        })
+        .collect();
+    assert!(
+        elsewhere.is_empty(),
+        "a plan is bound to a run outside `bind_run_inputs`:\n{}",
+        elsewhere.iter().map(|c| c.as_str()).collect::<Vec<_>>().join("\n")
+    );
+    assert_eq!(calls.len(), 3, "the bindings of a run, each made once:\n{}", calls.join("\n"));
+}
+
 /// **Honesty.** A QC check that cannot run must fail, never pass quietly. QC
 /// targets are ordinary plan targets: their recipes are recorded like any other
 /// and run through the same path, so a check that cannot run is a step that

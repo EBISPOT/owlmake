@@ -1,0 +1,3 @@
+WHO=bob
+MODE=fast
+env MODE=fast
