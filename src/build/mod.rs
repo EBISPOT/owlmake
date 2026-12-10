@@ -7723,6 +7723,12 @@ fn resolve_input(
             .iter()
             .all(|s| matches!(s, Step::Op(Op::Convert { .. })));
         if !pure_convert {
+            // A target's recipe runs at most once in an invocation. One that has
+            // run and left no file of this name (a phony target never does) is
+            // nothing this recipe can read.
+            if memo_has(repo, inp) {
+                bail!("input `{inp}` was built in this run and is no file to read");
+            }
             let catalog = load_catalog(&repo.dir);
             build_prerequisite(repo, planned, &catalog, work, out_dir)
                 .with_context(|| format!("building pipeline input `{inp}`"))?;
