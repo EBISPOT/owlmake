@@ -192,7 +192,7 @@ impl MakeModel {
     /// during the parse decides which rules EXIST. Seeding them from the command
     /// line would make the plan a function of the invocation: `om make test
     /// IMP=false` would generate a plan with the import rules deleted — and
-    /// `regen_plan` WRITES the plan it generates to `owlmake.yaml`, which would
+    /// `--regenerate` WRITES the plan it generates to `owlmake.yaml`, which would
     /// turn one run's switches into committed repo configuration.
     ///
     /// Bound true unconditionally, ingest is a pure function of the repo's
