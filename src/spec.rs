@@ -4958,7 +4958,7 @@ mod format_floor_tests {
         // A plan declares its `parameters`, and a step refers to one as
         // `{param:NAME}`. A file that states the key is refused by a build that
         // does not know it, as any unknown key is, loudly, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "7aea193db867b136";
+        const PLAN_SCHEMA_DIGEST: &str = "293338c6be896d4e";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
