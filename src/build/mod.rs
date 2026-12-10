@@ -3314,7 +3314,7 @@ fn run_shell_step(repo: &Repo, step: &Step) -> Result<()> {
 pub fn begin(repo: &OdkRepo, plan: &Plan) -> Result<()> {
     let mut compared = repo.listings_compared.lock().unwrap_or_else(|e| e.into_inner());
     if !*compared {
-        listings_hold(plan, &repo.dir, &repo.root, None)?;
+        listings_hold(plan, &repo.dir, &repo.root)?;
         *compared = true;
     }
     Ok(())
@@ -3329,10 +3329,7 @@ pub fn begin(repo: &OdkRepo, plan: &Plan) -> Result<()> {
 /// pattern would be left out, and one that has gone would be asked for; the
 /// build says which pattern and which file instead, and where the plan file
 /// states them.
-///
-/// The comparison is made when an invocation starts building ([`begin`]) and
-/// again before the steps of each target (`about_to_run`).
-fn listings_hold(plan: &Plan, dir: &Path, root: &Path, about_to_run: Option<&str>) -> Result<()> {
+fn listings_hold(plan: &Plan, dir: &Path, root: &Path) -> Result<()> {
     let file = [crate::spec::PLAN_FILE, crate::spec::PLAN_FILE_JSON]
         .into_iter()
         .find(|name| root.join(name).is_file());
@@ -3372,17 +3369,8 @@ fn listings_hold(plan: &Plan, dir: &Path, root: &Path, about_to_run: Option<&str
     if changed.is_empty() {
         return Ok(());
     }
-    // The comparison held when the invocation started, so a difference found
-    // before a target runs came about while the build ran.
-    let when = match about_to_run {
-        Some(target) => format!(
-            " They were when this build started: a step that ran since wrote or removed a file the plan \
-             does not say it does, or the directory was changed meanwhile. `{target}` was about to run."
-        ),
-        None => String::new(),
-    };
     bail!(
-        "the plan was written from files that are no longer the ones there are.{when}\n  {}\n\
+        "the plan was written from files that are no longer the ones there are.\n  {}\n\
          A build takes no file the plan does not name and does not go without one it names: say in the \
          plan what is to be built from the files there are now.",
         changed.join("\n  ")
@@ -3434,11 +3422,6 @@ fn is_one_shell_word(text: &str) -> bool {
 /// — fails the target and is named.
 fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Option<Vec<Step>>> {
     use crate::plan::step::{bind_captures, capture_refs, Capture};
-    // The files the plan states because a pattern named them are compared
-    // with the directory again before each target's steps: a target built
-    // before this one may have written a file under a pattern, and this one
-    // would then run from a list that is no longer the directory's.
-    listings_hold(repo.plan, &repo.dir, &repo.root, Some(target))?;
     let own: Vec<&Capture> = steps
         .iter()
         .filter_map(|s| match s {
