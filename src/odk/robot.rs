@@ -275,6 +275,10 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     // internal `;` separators bind the block together — splitting it on `;` would
     // strand an `if` from its `then`/`fi`. Decompose it into a structured
     // [`Step::Branch`] (recursively, for nested `if`s) instead.
+    // A command substitution that reads a file the build makes is the shell's
+    // own from here on, run by the shell of the step it is part of.
+    let run_by_step = super::makefile::step_shell_line(cmd);
+    let cmd = run_by_step.as_deref().unwrap_or(cmd);
     let whole = cmd.trim().trim_start_matches(['@', '+']).trim();
     // A recipe line that is nothing but a shell comment. make passes it to the
     // shell, where it is a no-op — EFO has three, tab-indented section headers
