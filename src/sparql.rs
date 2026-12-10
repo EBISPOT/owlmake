@@ -4,14 +4,19 @@
 //! then queries are evaluated against it. This powers `query`, `verify` and
 //! `report`.
 
+use std::sync::Arc;
+
 use anyhow::{anyhow, bail, Result};
 use oxigraph::io::RdfParser;
 use oxigraph::model::Term;
-use oxigraph::sparql::{QueryResults, SparqlEvaluator};
+use oxigraph::sparql::{PreparedSparqlQuery, QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
+use spargebra::SparqlParser;
 
 use crate::io::Format;
 use crate::model::Model;
+
+mod replace;
 
 /// An in-memory RDF store loaded from an ontology.
 
@@ -836,13 +841,7 @@ impl Queryable {
     /// row with `true`/`false`; SELECT returns the projected bindings; CONSTRUCT
     /// returns the triples as N-Triples.
     pub fn query_table(&self, sparql: &str) -> Result<QueryTable> {
-        let results = SparqlEvaluator::new()
-            .parse_query(&prepare(sparql)?)
-            .map_err(|e| anyhow!("SPARQL parse error: {e}"))?
-            .on_store(&self.store)
-            .execute()
-            .map_err(|e| anyhow!("SPARQL error: {e}"))?;
-        match results {
+        PreparedQuery::parse(sparql)?.evaluate(&self.store, |results| match results {
             QueryResults::Boolean(b) => Ok(QueryTable {
                 columns: vec!["result".to_string()],
                 rows: vec![vec![b.to_string()]],
@@ -893,7 +892,7 @@ impl Queryable {
                     select: false,
                 })
             }
-        }
+        })
     }
 
     /// Number of solution rows a query returns (for `verify`-style checks).
@@ -1259,9 +1258,8 @@ impl Queryable {
         if std::env::var_os("OWLMAKE_EXPLAIN_SPARQL").is_none() {
             return;
         }
-        let Ok(prepared) = prepare(sparql) else { return };
-        let Ok(query) = SparqlEvaluator::new().parse_query(&prepared) else { return };
-        let (results, explanation) = query.on_store(&self.store).explain();
+        let Ok(query) = PreparedQuery::parse(sparql) else { return };
+        let (results, explanation) = query.query.on_store(&self.store).explain();
         // The plan is only finalised once the solutions have been consumed, and a
         // query worth explaining is one too slow to run — so drop them unread and
         // report the plan the optimizer chose.
@@ -1285,13 +1283,8 @@ impl Queryable {
         rdf_fmt: oxigraph::io::RdfFormat,
     ) -> Result<QueryOutput> {
         self.explain_if_asked(sparql);
-        let results = SparqlEvaluator::new()
-            .parse_query(&prepare(sparql)?)
-            .map_err(|e| anyhow!("SPARQL parse error: {e}"))?
-            .on_store(&self.store)
-            .execute()
-            .map_err(|e| anyhow!("SPARQL error: {e}"))?;
-        if let QueryResults::Graph(triples) = results {
+        let graph = PreparedQuery::parse(sparql)?.evaluate(&self.store, |results| {
+            let QueryResults::Graph(triples) = results else { return Ok(None) };
             // A constructed graph takes its prefix map from the QUERY, and the
             // serializer writes that map into the file, so the prefixes survive
             // into whatever reads it back. uPheno's `components/upheno-bridge.owl`
@@ -1308,13 +1301,14 @@ impl Queryable {
                 let t = t.map_err(|e| anyhow!("triple error: {e}"))?;
                 serializer.serialize_triple(&t).map_err(|e| anyhow!("serializing: {e}"))?;
             }
-            return Ok(QueryOutput::Graph(
-                serializer.finish().map_err(|e| anyhow!("finishing: {e}"))?,
-            ));
+            Ok(Some(serializer.finish().map_err(|e| anyhow!("finishing: {e}"))?))
+        })?;
+        match graph {
+            Some(rdf) => Ok(QueryOutput::Graph(rdf)),
+            // Not a graph query — re-run through the table path (cheap: the store
+            // is in memory and the query has already been validated).
+            None => Ok(QueryOutput::Table(self.query_table(sparql)?)),
         }
-        // Not a graph query — re-run through the table path (cheap: the store is
-        // in memory and the query has already been validated).
-        Ok(QueryOutput::Table(self.query_table(sparql)?))
     }
 
     /// Run a SELECT and return the raw solutions: the variable names in
@@ -1324,36 +1318,26 @@ impl Queryable {
         &self,
         sparql: &str,
     ) -> Result<(Vec<String>, Vec<Vec<Option<Term>>>)> {
-        let results = SparqlEvaluator::new()
-            .parse_query(&prepare(sparql)?)
-            .map_err(|e| anyhow!("SPARQL parse error: {e}"))?
-            .on_store(&self.store)
-            .execute()
-            .map_err(|e| anyhow!("SPARQL error: {e}"))?;
-        let QueryResults::Solutions(solutions) = results else {
-            bail!("SELECT query expected (the query does not produce solutions)");
-        };
-        let vars: Vec<String> =
-            solutions.variables().iter().map(|v| v.as_str().to_string()).collect();
-        let mut rows = Vec::new();
-        for sol in solutions {
-            let sol = sol.map_err(|e| anyhow!("solution error: {e}"))?;
-            rows.push((0..vars.len()).map(|i| sol.get(i).cloned()).collect());
-        }
-        Ok((vars, rows))
+        PreparedQuery::parse(sparql)?.evaluate(&self.store, |results| {
+            let QueryResults::Solutions(solutions) = results else {
+                bail!("SELECT query expected (the query does not produce solutions)");
+            };
+            let vars: Vec<String> =
+                solutions.variables().iter().map(|v| v.as_str().to_string()).collect();
+            let mut rows = Vec::new();
+            for sol in solutions {
+                let sol = sol.map_err(|e| anyhow!("solution error: {e}"))?;
+                rows.push((0..vars.len()).map(|i| sol.get(i).cloned()).collect());
+            }
+            Ok((vars, rows))
+        })
     }
 
     /// Run a SPARQL CONSTRUCT query and serialize the resulting graph as RDF in
     /// `fmt` (Turtle by default). Errors if the query is not a CONSTRUCT/DESCRIBE
     /// (i.e. does not yield a graph).
     pub fn construct(&self, sparql: &str, fmt: oxigraph::io::RdfFormat) -> Result<Vec<u8>> {
-        let results = SparqlEvaluator::new()
-            .parse_query(&prepare(sparql)?)
-            .map_err(|e| anyhow!("SPARQL parse error: {e}"))?
-            .on_store(&self.store)
-            .execute()
-            .map_err(|e| anyhow!("SPARQL error: {e}"))?;
-        match results {
+        PreparedQuery::parse(sparql)?.evaluate(&self.store, |results| match results {
             QueryResults::Graph(triples) => {
                 // A constructed graph takes its prefix map from the QUERY, and the
                 // serializer writes that map into the file — so the prefixes
@@ -1376,7 +1360,7 @@ impl Queryable {
                 serializer.finish().map_err(|e| anyhow!("serialize finish: {e}"))
             }
             _ => bail!("CONSTRUCT query expected (the query does not produce a graph)"),
-        }
+        })
     }
 }
 
@@ -1827,7 +1811,51 @@ fn is_name_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-/// Everything a query string goes through before oxigraph parses it.
+/// A query parsed the way owlmake evaluates every query: its text through
+/// [`prepare`], and each `REPLACE` in it evaluated by owlmake ([`replace`]).
+/// [`update`] parses an update the same way. No other path hands a query or an
+/// update to the engine (`tests/architecture.rs`), so no command reads one
+/// differently from another.
+pub(crate) struct PreparedQuery {
+    query: PreparedSparqlQuery,
+    replacements: Arc<replace::Replacements>,
+}
+
+impl PreparedQuery {
+    pub(crate) fn parse(sparql: &str) -> Result<PreparedQuery> {
+        let mut query =
+            SparqlParser::new().parse_query(&prepare(sparql)?).map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
+        replace::route_query(&mut query);
+        let replacements = Arc::new(replace::Replacements::default());
+        Ok(PreparedQuery { query: replacements.register(SparqlEvaluator::new()).for_query(query), replacements })
+    }
+
+    /// Evaluate the query against `store` and hand its results to `consume`.
+    /// A malformed `REPLACE` replacement met on the way is the error, whatever
+    /// `consume` made of the results.
+    pub(crate) fn evaluate<T>(self, store: &Store, consume: impl FnOnce(QueryResults<'_>) -> Result<T>) -> Result<T> {
+        let consumed = match self.query.on_store(store).execute() {
+            Ok(results) => consume(results),
+            Err(e) => Err(anyhow!("SPARQL error: {e}")),
+        };
+        self.replacements.finish()?;
+        consumed
+    }
+}
+
+/// Apply the update `sparql` to `store`, parsed as [`PreparedQuery`] parses a
+/// query.
+pub(crate) fn update(store: &Store, sparql: &str) -> Result<()> {
+    let mut update =
+        SparqlParser::new().parse_update(&prepare(sparql)?).map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
+    replace::route_update(&mut update);
+    let replacements = Arc::new(replace::Replacements::default());
+    let applied = replacements.register(SparqlEvaluator::new()).for_update(update).on_store(store).execute();
+    replacements.finish()?;
+    applied.map_err(|e| anyhow!("{e}"))
+}
+
+/// Everything a query or update's text goes through before it is parsed.
 ///
 /// Two textual rewrites accept query shapes curated repo queries rely on but
 /// oxigraph reads strictly, and each has its own failure mode without them:
@@ -1835,10 +1863,10 @@ fn is_name_char(b: u8) -> bool {
 /// UNBOUND, so the column is blank in every one; without
 /// [`coerce_having_aliases`] the comparison errors, the group is filtered out,
 /// and the query returns no rows at all. One pre-flight,
-/// [`check_regex_patterns`], converts a regex oxigraph cannot compile from a
-/// silent empty result into a hard error. Composed here rather than at each call
-/// site so that `query_table`, `run_query`, `construct` and `check_query` cannot
-/// drift apart.
+/// [`check_regex_patterns`], converts a regex that does not compile from a
+/// silent empty result into a hard error. Composed here, and reached only
+/// through [`PreparedQuery::parse`] and [`update`], so that no two ways of
+/// running SPARQL can drift apart.
 fn prepare(sparql: &str) -> Result<String> {
     // The regex rewrite runs FIRST so the pre-flight compiles what will actually
     // be evaluated.
@@ -2285,14 +2313,13 @@ fn collect_alias_edits(
 // Regex pre-flight
 // ---------------------------------------------------------------------------
 
-/// Reject a query whose literal `REGEX(`/`REPLACE(` pattern Rust's regex engine
-/// cannot compile.
+/// Reject a query whose literal `REGEX(`/`REPLACE(` pattern does not compile.
 ///
-/// oxigraph builds the pattern with the `regex` crate, which has no lookahead,
-/// no lookbehind and no backreferences. On a compile failure spareval's
-/// `compile_pattern` returns `None`, the expression yields an error, and SPARQL's
-/// error semantics turn that into "this row is filtered out" — so the query
-/// quietly returns nothing at all.
+/// Both functions compile their pattern as [`compile_pattern`] does, with the
+/// `regex` crate, which has no lookahead, no lookbehind and no backreferences.
+/// A pattern that does not compile makes the call an error, and SPARQL's error
+/// semantics turn that into "this row is filtered out" — so the query quietly
+/// returns nothing at all.
 ///
 /// MONDO's `src/sparql/reports/subclass-axioms-only-supported-by-ordo.sparql`
 /// carries `FILTER regex(str(?source2), "^(?!Orphanet:)")`, a negative lookahead,
@@ -2324,7 +2351,7 @@ pub fn check_regex_patterns(sparql: &str) -> Result<()> {
             continue; // not a literal — nothing to pre-flight
         };
         let flags = args.get(flag_arg).and_then(|a| sparql_string_value(a.trim()));
-        if let Err(why) = compile_like_spareval(&pattern, flags.as_deref()) {
+        if let Err(why) = compile_pattern(&pattern, flags.as_deref()) {
             bail!(
                 "unsupported regular expression {pattern:?} in SPARQL {}: {why}. \
                  Rust's regex engine (which is what evaluates SPARQL here) has no lookahead, \
@@ -2403,9 +2430,12 @@ fn sparql_string_value(s: &str) -> Option<String> {
     Some(out)
 }
 
-/// Compile `pattern` exactly the way spareval's `compile_pattern` does, so the
-/// pre-flight accepts precisely what the evaluator will accept.
-fn compile_like_spareval(pattern: &str, flags: Option<&str>) -> std::result::Result<(), String> {
+/// The pattern of a SPARQL `REGEX` or `REPLACE`, compiled under its flags: `i`
+/// ignores case, `m` makes `^` and `$` match at line ends, `s` lets `.` match a
+/// newline, `x` ignores whitespace in the pattern, and `q` reads it as plain
+/// text. `REGEX` is evaluated by the engine, which compiles its pattern exactly
+/// so; `REPLACE` is evaluated by owlmake with this function.
+fn compile_pattern(pattern: &str, flags: Option<&str>) -> std::result::Result<regex::Regex, String> {
     // The size limit the evaluator itself builds patterns with.
     const REGEX_SIZE_LIMIT: usize = 1_000_000;
     let flags = flags.unwrap_or_default();
@@ -2436,7 +2466,7 @@ fn compile_like_spareval(pattern: &str, flags: Option<&str>) -> std::result::Res
             other => return Err(format!("unsupported regex flag {other:?}")),
         }
     }
-    builder.build().map(|_| ()).map_err(|e| e.to_string())
+    builder.build().map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -2553,10 +2583,7 @@ fn escape_csv(s: &str) -> String {
 
 /// Validate that the SPARQL string is parseable (so callers can fail fast).
 pub fn check_query(sparql: &str) -> Result<()> {
-    match SparqlEvaluator::new().parse_query(&prepare(sparql)?) {
-        Ok(_) => Ok(()),
-        Err(e) => bail!("SPARQL parse error: {e}"),
-    }
+    PreparedQuery::parse(sparql).map(|_| ())
 }
 
 #[cfg(test)]

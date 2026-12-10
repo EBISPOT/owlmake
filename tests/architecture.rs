@@ -361,3 +361,59 @@ fn the_python_bindings_are_generated_from_this_cli() {
         "crates/owlmake-py is not generated from this CLI: run `python3 crates/owlmake-py/scripts/generate.py`"
     );
 }
+
+/// **SPARQL reaches the engine through one module.** owlmake does not hand a
+/// query's text to oxigraph as it is: `crate::sparql` prepares the text (the
+/// regex classes, the regex pre-flight, the aggregate coercions) and evaluates
+/// `REPLACE` itself (`src/sparql/replace.rs`), routing each call in the parsed
+/// query to its own function before the engine sees it. Code that evaluated
+/// SPARQL through oxigraph directly would read the same query differently, and
+/// nothing would fail: a replacement such as `"$1level$2"` would quietly come
+/// out as the engine reads it.
+///
+/// So outside `src/sparql.rs` and `src/sparql/`, no code names
+/// `SparqlEvaluator`, and no file that uses oxigraph calls a `query` or
+/// `update` method.
+#[test]
+fn sparql_reaches_the_engine_through_one_module() {
+    let src = src_root();
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    // `ubergraph/assemble.rs` evaluates owlmake's OWN queries — constants of
+    // `cmd/ubergraph.rs` written for oxigraph, none calling `REPLACE` — and
+    // never a repository's, so neither the preparation nor the routing is for it.
+    let allowed = ["ubergraph/assemble.rs"];
+    let mut offenders: Vec<String> = Vec::new();
+    for f in files {
+        let rel = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+        if rel == "sparql.rs" || rel.starts_with("sparql/") || allowed.contains(&rel.as_str()) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&f) else { continue };
+        // Code only, with every space taken out, so that a call split over two
+        // lines (`store\n    .update(`) reads as one.
+        let code: String = text
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or(""))
+            .collect::<String>()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        if code.contains("SparqlEvaluator") {
+            offenders.push(format!("{rel}: names SparqlEvaluator"));
+        }
+        if code.contains("oxigraph::") {
+            for call in [".query(", ".query_opt(", ".update(", ".update_opt("] {
+                if code.contains(call) {
+                    offenders.push(format!("{rel}: calls `{call}` and uses oxigraph"));
+                }
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "SPARQL is evaluated through `crate::sparql` (`PreparedQuery::parse`, `update`, `Queryable`), \
+         which prepares its text and evaluates `REPLACE`:\n{}",
+        offenders.join("\n")
+    );
+}

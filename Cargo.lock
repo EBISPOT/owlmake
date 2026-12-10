@@ -2004,6 +2004,7 @@ dependencies = [
  "serde_path_to_error",
  "serde_yaml",
  "sha1",
+ "spargebra",
  "thiserror 1.0.69",
  "tiktoken-rs",
  "ureq 2.12.1",

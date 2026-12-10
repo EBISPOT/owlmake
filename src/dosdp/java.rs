@@ -384,70 +384,11 @@ impl Regex {
         Ok(out)
     }
 
-    /// `replacement` expanded against match `m` of this pattern: `$N` (the
-    /// longest group number this pattern has) and `${name}` stand for what that
-    /// group matched, and `\c` for the character `c`.
+    /// `replacement` expanded against match `m` of this pattern (see
+    /// [`expand_replacement`]).
     pub(crate) fn expand(&self, m: &Match, replacement: &str) -> Result<String, String> {
-        let r: Vec<char> = replacement.chars().collect();
-        let mut out = String::new();
-        let mut i = 0;
-        while i < r.len() {
-            match r[i] {
-                '\\' => {
-                    i += 1;
-                    let c = *r.get(i).ok_or_else(|| format!("the replacement `{replacement}` ends with `\\`"))?;
-                    out.push(c);
-                    i += 1;
-                }
-                '$' => {
-                    i += 1;
-                    let c = *r
-                        .get(i)
-                        .ok_or_else(|| format!("the replacement `{replacement}` ends with `$`"))?;
-                    let group = if c == '{' {
-                        i += 1;
-                        let start = i;
-                        while i < r.len() && r[i].is_ascii_alphanumeric() {
-                            i += 1;
-                        }
-                        let name: String = r[start..i].iter().collect();
-                        if name.is_empty() || r.get(i) != Some(&'}') || name.starts_with(|c: char| c.is_ascii_digit()) {
-                            return Err(format!("the replacement `{replacement}` names no group"));
-                        }
-                        i += 1;
-                        *self
-                            .names
-                            .get(&name)
-                            .ok_or_else(|| format!("the replacement `{replacement}`: no group is named `{name}`"))?
-                    } else {
-                        let mut n = c.to_digit(10).ok_or_else(|| {
-                            format!("the replacement `{replacement}`: `${c}` is not a group reference")
-                        })? as usize;
-                        i += 1;
-                        while let Some(d) = r.get(i).and_then(|c| c.to_digit(10)) {
-                            let longer = n * 10 + d as usize;
-                            if longer > self.groups {
-                                break;
-                            }
-                            n = longer;
-                            i += 1;
-                        }
-                        if n > self.groups {
-                            return Err(format!("the replacement `{replacement}`: there is no group {n}"));
-                        }
-                        n
-                    };
-                    if let Some(g) = m.group(group) {
-                        out.push_str(g);
-                    }
-                }
-                c => {
-                    out.push(c);
-                    i += 1;
-                }
-            }
-        }
-        Ok(out)
+        expand_replacement(replacement, self.groups, |name| self.names.get(name).copied(), |i| m.group(i))
+            .map_err(|e| e.to_string())
     }
 
     /// `text` with its first match replaced by `replacement` (see
@@ -458,6 +399,100 @@ impl Regex {
             None => text.to_string(),
         })
     }
+}
+
+/// Why a replacement does not expand against a match.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ReplacementError {
+    /// The replacement is not one: it ends in `\` or `$`, a `$` comes before
+    /// neither a digit nor `{`, a `${…}` holds no group name, or the name is
+    /// no group's.
+    Malformed(String),
+    /// A `$N` numbers a group past the pattern's last.
+    NoGroup(String),
+}
+
+impl std::fmt::Display for ReplacementError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ReplacementError::Malformed(why) | ReplacementError::NoGroup(why) => f.write_str(why),
+        }
+    }
+}
+
+/// `replacement` expanded for one match of a pattern with `groups` capturing
+/// groups. `\c` is the character `c`. `$` and digits is the group they number: the first digit always, and
+/// each further one while the number is still one of the pattern's groups, so
+/// that `$1level` is group 1 and then the text `level`, and `$12` is group 12
+/// of a pattern with twelve groups and group 1 and a `2` of one with fewer.
+/// `${name}` is the group `named` gives that name, a name being ASCII letters
+/// and digits that does not start with a digit. A group that took no part in
+/// the match, which `group` gives as `None`, stands for nothing.
+pub(crate) fn expand_replacement<'t>(
+    replacement: &str,
+    groups: usize,
+    named: impl Fn(&str) -> Option<usize>,
+    group: impl Fn(usize) -> Option<&'t str>,
+) -> Result<String, ReplacementError> {
+    let malformed = |why: String| ReplacementError::Malformed(format!("the replacement `{replacement}` {why}"));
+    let r: Vec<char> = replacement.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < r.len() {
+        match r[i] {
+            '\\' => {
+                i += 1;
+                let c = *r.get(i).ok_or_else(|| malformed("ends with `\\`".into()))?;
+                out.push(c);
+                i += 1;
+            }
+            '$' => {
+                i += 1;
+                let c = *r.get(i).ok_or_else(|| malformed("ends with `$`".into()))?;
+                let index = if c == '{' {
+                    i += 1;
+                    let start = i;
+                    while i < r.len() && r[i].is_ascii_alphanumeric() {
+                        i += 1;
+                    }
+                    let name: String = r[start..i].iter().collect();
+                    if name.is_empty() || r.get(i) != Some(&'}') || name.starts_with(|c: char| c.is_ascii_digit()) {
+                        return Err(malformed("names no group".into()));
+                    }
+                    i += 1;
+                    named(&name).ok_or_else(|| malformed(format!("names `{name}`, and no group has that name")))?
+                } else {
+                    let mut n = c
+                        .to_digit(10)
+                        .ok_or_else(|| malformed(format!("has `${c}`, which is not a group reference")))?
+                        as usize;
+                    i += 1;
+                    while let Some(d) = r.get(i).and_then(|c| c.to_digit(10)) {
+                        let longer = n * 10 + d as usize;
+                        if longer > groups {
+                            break;
+                        }
+                        n = longer;
+                        i += 1;
+                    }
+                    if n > groups {
+                        return Err(ReplacementError::NoGroup(format!(
+                            "the replacement `{replacement}` refers to group {n}, and the pattern has {groups}"
+                        )));
+                    }
+                    n
+                };
+                if let Some(g) = group(index) {
+                    out.push_str(g);
+                }
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    Ok(out)
 }
 
 #[derive(Clone, Copy, Default)]

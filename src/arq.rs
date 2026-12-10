@@ -118,44 +118,47 @@ fn run(args: &[String]) -> Result<()> {
         w.flush()?;
         return Ok(());
     }
-    match store.query(sparql.as_str()).map_err(|e| anyhow!("query error: {e}"))? {
-        // A CONSTRUCT/DESCRIBE is serialised as Turtle by default. Round-trip the
-        // constructed graph through a scratch store so oxigraph's Turtle writer can
-        // emit it with prefixes, ready for the merge step that reads it back.
-        QueryResults::Graph(triples) => {
-            let tmp = Store::new().map_err(|e| anyhow!("store init: {e}"))?;
-            for t in triples {
-                let t = t.map_err(|e| anyhow!("constructed triple: {e}"))?;
-                tmp.insert(t.as_ref().in_graph(GraphNameRef::DefaultGraph))
-                    .map_err(|e| anyhow!("collecting constructed triple: {e}"))?;
-            }
-            let mut buf = Vec::new();
-            tmp.dump_graph_to_writer(GraphNameRef::DefaultGraph, RdfFormat::Turtle, &mut buf)
-                .map_err(|e| anyhow!("serialising Turtle: {e}"))?;
-            w.write_all(&buf)?;
-        }
-        QueryResults::Boolean(b) => {
-            writeln!(w, "{b}")?;
-        }
-        QueryResults::Solutions(solutions) => {
-            // Tab-separated, the shape recipes consume when they pipe a SELECT.
-            let mut printed_header = false;
-            for s in solutions {
-                let s = s.map_err(|e| anyhow!("solution: {e}"))?;
-                if !printed_header {
-                    let cols: Vec<String> =
-                        s.variables().iter().map(|v| format!("?{}", v.as_str())).collect();
-                    writeln!(w, "{}", cols.join("\t"))?;
-                    printed_header = true;
+    crate::sparql::PreparedQuery::parse(&sparql)?.evaluate(&store, |results| {
+        match results {
+            // A CONSTRUCT/DESCRIBE is serialised as Turtle by default. Round-trip the
+            // constructed graph through a scratch store so oxigraph's Turtle writer can
+            // emit it with prefixes, ready for the merge step that reads it back.
+            QueryResults::Graph(triples) => {
+                let tmp = Store::new().map_err(|e| anyhow!("store init: {e}"))?;
+                for t in triples {
+                    let t = t.map_err(|e| anyhow!("constructed triple: {e}"))?;
+                    tmp.insert(t.as_ref().in_graph(GraphNameRef::DefaultGraph))
+                        .map_err(|e| anyhow!("collecting constructed triple: {e}"))?;
                 }
-                let vals: Vec<String> = s
-                    .iter()
-                    .map(|(_, term)| term.to_string())
-                    .collect();
-                writeln!(w, "{}", vals.join("\t"))?;
+                let mut buf = Vec::new();
+                tmp.dump_graph_to_writer(GraphNameRef::DefaultGraph, RdfFormat::Turtle, &mut buf)
+                    .map_err(|e| anyhow!("serialising Turtle: {e}"))?;
+                w.write_all(&buf)?;
+            }
+            QueryResults::Boolean(b) => {
+                writeln!(w, "{b}")?;
+            }
+            QueryResults::Solutions(solutions) => {
+                // Tab-separated, the shape recipes consume when they pipe a SELECT.
+                let mut printed_header = false;
+                for s in solutions {
+                    let s = s.map_err(|e| anyhow!("solution: {e}"))?;
+                    if !printed_header {
+                        let cols: Vec<String> =
+                            s.variables().iter().map(|v| format!("?{}", v.as_str())).collect();
+                        writeln!(w, "{}", cols.join("\t"))?;
+                        printed_header = true;
+                    }
+                    let vals: Vec<String> = s
+                        .iter()
+                        .map(|(_, term)| term.to_string())
+                        .collect();
+                    writeln!(w, "{}", vals.join("\t"))?;
+                }
             }
         }
-    }
+        Ok(())
+    })?;
     w.flush()?;
     Ok(())
 }
@@ -388,19 +391,19 @@ fn jena_construct(store: &Store, sparql: &str) -> Result<Option<Vec<u8>>> {
     }
     // The same solutions, as a SELECT.
     let select = format!("{}SELECT *{}", &sparql[..kw], &sparql[close + 1..]);
-    let QueryResults::Solutions(solutions) =
-        store.query(select.as_str()).map_err(|e| anyhow!("query error: {e}"))?
-    else {
-        return Ok(None);
-    };
-    let vars: Vec<String> =
-        solutions.variables().iter().map(|v| v.as_str().to_string()).collect();
+    let solved = crate::sparql::PreparedQuery::parse(&select)?.evaluate(store, |results| {
+        let QueryResults::Solutions(solutions) = results else { return Ok(None) };
+        let vars: Vec<String> =
+            solutions.variables().iter().map(|v| v.as_str().to_string()).collect();
+        let mut rows: Vec<Vec<Option<Term>>> = Vec::new();
+        for sol in solutions {
+            let sol = sol.map_err(|e| anyhow!("solution: {e}"))?;
+            rows.push((0..vars.len()).map(|i| sol.get(i).cloned()).collect());
+        }
+        Ok(Some((vars, rows)))
+    })?;
+    let Some((vars, rows)) = solved else { return Ok(None) };
     let Some(dcol) = vars.iter().position(|v| *v == dvar) else { return Ok(None) };
-    let mut rows: Vec<Vec<Option<Term>>> = Vec::new();
-    for sol in solutions {
-        let sol = sol.map_err(|e| anyhow!("solution: {e}"))?;
-        rows.push((0..vars.len()).map(|i| sol.get(i).cloned()).collect());
-    }
     // Group rows under the driving value, groups in the list's order.
     let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
     let mut group_of: std::collections::HashMap<String, usize> = Default::default();

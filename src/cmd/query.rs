@@ -2311,8 +2311,7 @@ pub fn step(
         crate::sparql::type_list_cells(&store)?;
         for upath in &args.update {
             let sparql = std::fs::read_to_string(upath)?;
-            store
-                .update(sparql.as_str())
+            crate::sparql::update(&store, &sparql)
                 .map_err(|e| anyhow!("SPARQL UPDATE error in {}: {e}", upath.display()))?;
         }
         // A STANDALONE `owl:Axiom` reification — one whose asserted triple is
@@ -2333,20 +2332,20 @@ pub fn step(
         // existing assertion, not orphaned; re-asserting it would add a second
         // axiom. RO's eight annotated `owl:propertyChainAxiom` edges are exactly
         // this shape.
-        store
-            .update(
-                "PREFIX owl: <http://www.w3.org/2002/07/owl#>\n\
-                 INSERT { ?s ?p ?t }\n\
-                 WHERE {\n\
-                   ?ax a owl:Axiom ;\n\
-                       owl:annotatedSource ?s ;\n\
-                       owl:annotatedProperty ?p ;\n\
-                       owl:annotatedTarget ?t .\n\
-                   FILTER NOT EXISTS { ?s ?p ?t }\n\
-                   FILTER (!isBlank(?t) || NOT EXISTS { ?s ?p ?any })\n\
-                 }",
-            )
-            .map_err(|e| anyhow!("re-asserting orphan reifications: {e}"))?;
+        crate::sparql::update(
+            &store,
+            "PREFIX owl: <http://www.w3.org/2002/07/owl#>\n\
+             INSERT { ?s ?p ?t }\n\
+             WHERE {\n\
+               ?ax a owl:Axiom ;\n\
+                   owl:annotatedSource ?s ;\n\
+                   owl:annotatedProperty ?p ;\n\
+                   owl:annotatedTarget ?t .\n\
+               FILTER NOT EXISTS { ?s ?p ?t }\n\
+               FILTER (!isBlank(?t) || NOT EXISTS { ?s ?p ?any })\n\
+             }",
+        )
+        .map_err(|e| anyhow!("re-asserting orphan reifications: {e}"))?;
         let mut dumped = Vec::new();
         // RDF/XML is a graph (not dataset) format, so dump the default graph.
         store

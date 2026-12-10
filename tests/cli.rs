@@ -11143,3 +11143,83 @@ fn extract_strings_names_lists_every_scope_and_leaves_the_strings_alone() {
         let _ = std::fs::remove_file(f);
     }
 }
+
+/// `query --update` reads a `REPLACE` replacement as every query does: OBA's
+/// `postprocess-definitions.ru` derives the level form of each amount trait's
+/// label with `"$1level$2"`, which is group 1, the text `level`, then group 2.
+/// A malformed replacement fails the command, which writes nothing. As ROBOT
+/// 1.9.8 (Jena ARQ 3.17.0) updates them.
+#[test]
+fn an_update_reads_a_replacement_group_by_group() {
+    let input = tmp("replace-update.ofn");
+    std::fs::write(
+        &input,
+        r#"Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/u>
+AnnotationAssertion(rdfs:label <http://example.org/A> "amount of X in Y")
+AnnotationAssertion(rdfs:label <http://example.org/B> "X amount")
+)"#,
+    )
+    .unwrap();
+    let update = |name: &str, replacement: &str| {
+        let path = tmp(name);
+        let text = format!(
+            r#"PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX oboInOwl: <http://www.geneontology.org/formats/oboInOwl#>
+INSERT {{ ?c oboInOwl:hasExactSynonym ?s }}
+WHERE {{ ?c rdfs:label ?l BIND(REPLACE(STR(?l), "(^| )amount( |$)", "{replacement}") AS ?s) }}"#
+        );
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    let out = tmp("replace-update.out.ofn");
+    let _ = std::fs::remove_file(&out);
+    let run = bin()
+        .args(["query", "-i"])
+        .arg(&input)
+        .arg("--update")
+        .arg(update("replace-level.ru", "$1level$2"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let written = std::fs::read_to_string(&out).unwrap();
+    for synonym in [r#"<http://example.org/A> "level of X in Y")"#, r#"<http://example.org/B> "X level")"#] {
+        assert!(written.contains(synonym), "{synonym} in:\n{written}");
+    }
+    std::fs::remove_file(&out).unwrap();
+    let run = bin()
+        .args(["query", "-i"])
+        .arg(&input)
+        .arg("--update")
+        .arg(update("replace-malformed.ru", "$1$level"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(!run.status.success(), "a malformed replacement updated: {stderr}");
+    assert!(stderr.contains("replace-malformed.ru") && stderr.contains("`$l`"), "{stderr}");
+    assert!(!out.exists(), "a failed update wrote its output");
+}
+
+/// `arq` reads a `REPLACE` replacement as `query` does.
+#[test]
+fn arq_reads_a_replacement_group_by_group() {
+    let data = tmp("replace-arq.nt");
+    std::fs::write(&data, "<http://example.org/A> <http://www.w3.org/2000/01/rdf-schema#label> \"amount of X in Y\" .\n")
+        .unwrap();
+    let run = bin()
+        .args(["arq", "--data"])
+        .arg(&data)
+        .args([
+            "-e",
+            r#"SELECT ?s WHERE { ?c <http://www.w3.org/2000/01/rdf-schema#label> ?l
+               BIND(REPLACE(?l, "(^| )amount( |$)", "$1level$2") AS ?s) }"#,
+        ])
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "?s\n\"level of X in Y\"\n");
+}
