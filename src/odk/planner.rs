@@ -597,7 +597,8 @@ fn refuse_uncarried(make: &MakeModel) -> Result<()> {
     let uncarried = make.uncarried_reads();
     if !uncarried.is_empty() {
         anyhow::bail!(
-            "the build configuration asks for what a plan cannot state: {}",
+            "the build configuration asks for what owlmake does not answer while writing a plan, or \
+             cannot state in one: {}",
             uncarried.join("; ")
         );
     }
@@ -1118,12 +1119,11 @@ fn plan_rule(
         let expanded = parked.line.clone();
         // A line whose shell runs a command between backticks runs it when the
         // line runs, after the lines before it: the line is that shell's, whole.
-        // So is a line that takes what a command prints outside any quotes,
-        // which its shell reads as however many words it turns out to be —
-        // unless the line is an ontology command, whose steps owlmake runs
-        // itself and which then takes the text as one word or fails.
+        // So is a line none of owlmake's own steps can take with the commands
+        // it holds (`Parked::needs_its_shell`).
+        let read = reading_files_when_run(recorded_steps(&expanded, robot_prefix), &expanded);
         let shell_line =
-            parked.runs_backticks() || (parked.holds_unquoted() && !is_robot_line(&expanded, robot_prefix));
+            parked.runs_backticks() || parked.needs_its_shell(&read, is_robot_line(&expanded, robot_prefix));
         if !names_target {
             // `$@` may reach the expanded text through a variable's value, so
             // the expanded line is checked for both spellings of the target. A
@@ -1148,11 +1148,7 @@ fn plan_rule(
         if stdout_file.is_none() {
             stdout_file = robot::chain_stdout_file(&expanded, robot_prefix);
         }
-        let mut line_steps = if shell_line {
-            vec![robot::shell_step(expanded.trim().to_string())]
-        } else {
-            reading_files_when_run(recorded_steps(&expanded, robot_prefix), &expanded)
-        };
+        let mut line_steps = if shell_line { vec![robot::shell_step(expanded.trim().to_string())] } else { read };
         line_steps = match make.carry(target, &line_steps, &parked, &mut captures) {
             Ok(steps) => steps,
             Err(e) => {
