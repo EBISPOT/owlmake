@@ -1,1 +1,1 @@
-$(wildcard pieces/*.txt)
+pieces/*.txt

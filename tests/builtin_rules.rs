@@ -252,6 +252,27 @@ fn a_standard_file_alone_resolves_to_the_same_plan() {
     assert!(failed.is_empty(), "fixtures whose plan changed: {failed:?}");
 }
 
+/// A pattern the standard rules read is read again each time a file is
+/// resolved, and their targets follow the files there are. A target the file
+/// states was written from the names of one day, so where such a target took
+/// names from a pattern the file states the pattern with those names — also
+/// when the standard rules read the same pattern — and a pattern only the
+/// standard rules took names from is none of the file's.
+#[test]
+fn a_file_states_the_pattern_a_target_of_its_own_took_names_from() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/own-listing");
+    let root = repository_for(&fixture, "fed");
+    let resolved = OdkRepo::load_with_builtin_rules(&root).expect("loading").plan(&[]).expect("planning");
+    let read: Vec<&str> = resolved.listings.iter().map(|l| l.pattern.as_str()).collect();
+    assert_eq!(read, ["../patterns/data/default/*.tsv", "../patterns/dosdp-patterns/*.yaml"]);
+
+    let spec = OdkRepo::spec_for(&root).expect("writing the file");
+    let stated: Vec<(&str, &[String])> = spec.listings.iter().map(|l| (l.pattern.as_str(), l.names.as_slice())).collect();
+    let names = ["../patterns/dosdp-patterns/location.yaml".to_string(), "../patterns/dosdp-patterns/part.yaml".to_string()];
+    assert_eq!(stated, [("../patterns/dosdp-patterns/*.yaml", names.as_slice())]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A two-class repository that has only ever had an `owlmake.yaml` asking for
 /// the standard build, with `targets` as its own; `name` keeps each test's
 /// scratch tree apart.

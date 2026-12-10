@@ -10,7 +10,8 @@
 #                the build: what changed in the meantime
 #   targets      the targets to build, one a line (default: out.txt)
 #   unrelated    a target whose build must run nothing of the other recipes
-#   plan-lists   the listings a plan of the tree reads off the repository, one a line
+#   plan-lists   the listings a plan of the tree records, one a line: the pattern, then
+#                ` without TEXT` for each text it leaves names out by
 #   grown/       files that a listing the plan records would match: the plan changes
 #   plan-holds   text the plan file must hold, one a line
 #   build-says   text a build from the plan alone must say on stderr, one a line
