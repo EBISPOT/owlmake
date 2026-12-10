@@ -146,6 +146,8 @@ pub struct MakeModel {
     /// Each listing answered, with what its answer decided, in the order they
     /// were asked ([`MakeModel::listings`]).
     listed: std::cell::RefCell<Vec<(String, String)>>,
+    /// Every listing consulted, in order, each time it is.
+    consulted: std::cell::RefCell<Vec<String>>,
     /// How many times a function has computed on a listing, or on what
     /// another function made of one ([`MakeModel::eval_function`]).
     computes: std::cell::Cell<usize>,
@@ -731,7 +733,34 @@ impl MakeModel {
     }
 
     /// Evaluate a parsed conditional operand against the current variable table.
+    /// Whether a conditional holds. A listing it tests is recorded with the
+    /// test and which way it went: the rules and assignments the plan was
+    /// written from are the ones of that outcome.
     fn eval_cond(&self, k: &CondKind) -> bool {
+        let before = self.consulted.borrow().len();
+        let holds = self.cond_holds(k);
+        let consulted: Vec<String> = self.consulted.borrow()[before..].to_vec();
+        if !consulted.is_empty() {
+            let test = match k {
+                CondKind::Eq(a, b) => format!("ifeq ({},{})", a.trim(), b.trim()),
+                CondKind::Ne(a, b) => format!("ifneq ({},{})", a.trim(), b.trim()),
+                CondKind::Def(v) => format!("ifdef {v}"),
+                CondKind::Ndef(v) => format!("ifndef {v}"),
+            };
+            let decides =
+                format!("`{test}` tests it, and {} when the plan was written", if holds { "held" } else { "did not hold" });
+            let mut listed = self.listed.borrow_mut();
+            for command in consulted {
+                listed.retain(|(c, d)| !(*c == command && d.starts_with("the conditional on ")));
+                if !listed.iter().any(|(c, d)| *c == command && *d == decides) {
+                    listed.push((command, decides.clone()));
+                }
+            }
+        }
+        holds
+    }
+
+    fn cond_holds(&self, k: &CondKind) -> bool {
         match k {
             CondKind::Eq(a, b) => self.tested(a).trim() == self.tested(b).trim(),
             CondKind::Ne(a, b) => self.tested(a).trim() != self.tested(b).trim(),
@@ -2364,6 +2393,7 @@ impl MakeModel {
                     }
                 },
             };
+            self.consulted.borrow_mut().push(command.clone());
             if why().computes() {
                 self.computes.set(self.computes.get() + 1);
             }
@@ -2380,6 +2410,7 @@ impl MakeModel {
             names.extend(glob_simple(pattern, self.base_dir.as_deref()));
         }
         let listing = format!("$(wildcard {patterns})");
+        self.consulted.borrow_mut().push(listing.clone());
         let mut listed = self.listed.borrow_mut();
         if !listed.iter().any(|(command, _)| *command == listing) {
             super::gate::report_listing(&listing, why);
@@ -2697,7 +2728,16 @@ impl MakeModel {
                 Piece::Text(t) => out.push_str(t),
                 // What a function made of a listing names the files the
                 // engine is given.
-                Piece::Held(h) if h.kind == HeldKind::Computed => out.push_str(&self.expand_engine_text(&h.command, what)),
+                Piece::Held(h) if h.kind == HeldKind::Computed => {
+                    if h.key.starts_with(REDUCED) {
+                        self.uncarried.borrow_mut().insert(format!(
+                            "what `{}` makes of a listing, in the recipe of {what}: it is one thing made of \
+                             the whole listing, not a name for each file",
+                            h.key.trim_start_matches(REDUCED)
+                        ));
+                    }
+                    out.push_str(&self.expand_engine_text(&h.command, what))
+                }
                 // An engine is given the files there are.
                 Piece::Held(h) if h.kind == HeldKind::Wildcard => {
                     let why = super::gate::Structural::plan_value(&format!("$(wildcard {})", h.command));
@@ -2712,6 +2752,33 @@ impl MakeModel {
             }
         }
         out
+    }
+
+    /// The steps `read` makes of a recipe line of something owlmake builds with
+    /// an engine of its own (`what`): a mirror, the pattern products. What a
+    /// function made of a listing is judged as on any recipe line
+    /// ([`MakeModel::refuse_computed_outside_names`]); a command the line holds
+    /// has no step of a target to run it, and is refused by name.
+    pub(super) fn engine_steps(
+        &self,
+        line: &str,
+        autos: &Autos,
+        what: &str,
+        read: &dyn Fn(&str) -> Vec<Step>,
+    ) -> Vec<Step> {
+        let (parked, steps) = self.park_line(&self.expand_with(line, autos), what, read);
+        self.refuse_computed_outside_names(what, &steps, &parked);
+        for (held, _) in &parked.held {
+            let command = match held.kind {
+                HeldKind::Named => format!("$({})", held.key),
+                HeldKind::Wildcard => format!("$(wildcard {})", held.command),
+                _ => shown(&held.command),
+            };
+            self.uncarried
+                .borrow_mut()
+                .insert(format!("`{command}` in the recipe of {what}, which owlmake builds with an engine of its own"));
+        }
+        if parked.held.is_empty() { steps } else { Vec::new() }
     }
 
     /// `text` of an engine's recipe line with the commands it holds refused.
