@@ -117,12 +117,14 @@ assignment once, when the build starts. The plan records the COMMAND — a
 `capture` step of the target, or the plan's `captures` — and never what it
 printed on the day the plan was written.
 
-The one exception is P2's. A command whose answer decides the plan's shape — a
-target's name, a prerequisite list, a conditional, a path a step names — is
-answered at ingest, through `odk::gate`, the only place ingest starts a process;
-it takes a reason of that kind and reports every command it runs with it. A
-command that can be neither carried nor answered, because the shape depends on a
-file the build has yet to make, refuses the plan by name (P5).
+Ingest starts no process at all. Where the plan's SHAPE depends on an answer —
+a target's name, a prerequisite list, a conditional, a path a step names — that
+is P2's case, and `odk::gate` gives the only answers there are, by reading the
+repository itself: a listing (`ls PATTERN…`, with or without `| grep -v TEXT`),
+read as `$(wildcard …)` is and recorded in the plan (`listings`), and the digest
+of the configuration file. Any other command in such a place refuses the plan by
+name (P5); so does one that reads a file the build has yet to make. Do not add a
+third kind of answer for one repository's command: report the line.
 
 The test is the acceptance test with the world moved on: plan a repo, move the
 Makefile out, change what its commands read, build, and get what `make` gives for
@@ -354,12 +356,12 @@ a permanent answer.
   run the same things again. This is the acceptance test; a green suite without
   it proves nothing.
 - `tests/plan_time.rs` — over every repository under
-  `tests/fixtures/plan-time`: writing a plan leaves the tree as it was and runs
-  only the commands it says its shape depends on; the plan is byte-identical
+  `tests/fixtures/plan-time`: writing a plan leaves the tree as it was and reads
+  only the listings it records; the plan is byte-identical
   after the files change; and the plan alone, built after they change, writes
   what GNU Make writes (`scripts/gen_plan_time_fixture.sh` records that).
 - `tests/architecture.rs` — the Makefile/ODK-yaml name may appear only in
-  `src/odk/`; ingest starts a process only in `src/odk/gate.rs`; an environment variable that changes output must be a plan field;
+  `src/odk/`; nothing under `src/odk/` starts a process; an environment variable that changes output must be a plan field;
   there is no second QC implementation.
 - `spec.rs::round_trip_tests` — `Plan → Spec → Plan` is the identity, so a field
   ingest computes and execution reads cannot be forgotten by the serializer.
