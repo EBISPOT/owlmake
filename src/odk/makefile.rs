@@ -1662,11 +1662,16 @@ fn eval_backticks(s: &str, model: &MakeModel) -> String {
             Some(close) => {
                 let cmd = &after[..close];
                 // A substitution the shell runs is the shell's to run as it is
-                // written, when its command reads a file a rule makes.
-                if model.names_made_file(cmd) {
-                    out.push_str(&rest[open..open + close + 2]);
-                } else {
+                // written, when its command reads a file a rule makes. A pair of
+                // backticks one of which follows a backslash is no such
+                // substitution, whatever stands between them.
+                let escaped = rest[..open].ends_with('\\') || cmd.ends_with('\\');
+                if !model.names_made_file(cmd) {
                     out.push_str(&run_shell(cmd, model));
+                } else if escaped {
+                    out.push_str(&run_now(cmd, model));
+                } else {
+                    out.push_str(&rest[open..open + close + 2]);
                 }
                 rest = &after[close + 1..];
             }
@@ -1723,6 +1728,11 @@ fn run_shell(cmd: &str, model: &MakeModel) -> String {
         return crate::plan::file_ref(file);
     }
     model.ran_shell.borrow_mut().insert(cmd.to_string());
+    run_now(cmd, model)
+}
+
+/// What `cmd` prints, run now, as one line.
+fn run_now(cmd: &str, model: &MakeModel) -> String {
     // A `$(shell …)` expansion may itself call `jq`/`sssom`; substitute the
     // bundled tools named directly in it by explicit binary path, and put the
     // shim dir on PATH for any nested script call — exactly as the recipe
@@ -1819,7 +1829,7 @@ pub(super) fn step_shell_line(line: &str) -> Option<String> {
         }
     }
     let mut quotes = quotes.into_iter();
-    Some(substitutions(line, |cmd, out| {
+    let written = substitutions(line, |cmd, out| {
         let one_line = format!("$(printf '%s' \"$({cmd})\" | tr '\\n' ' ')");
         match quotes.next().unwrap_or_default() {
             (true, _) => {
@@ -1834,7 +1844,10 @@ pub(super) fn step_shell_line(line: &str) -> Option<String> {
                 out.push(')');
             }
         }
-    }))
+    });
+    // Half a substitution, which a function cut in two, is no substitution;
+    // the function is refused where it was applied.
+    (!written.contains([RUN_OPEN, RUN_CLOSE])).then_some(written)
 }
 
 /// The words of a shell command that may name a file: what stands between its
@@ -2357,6 +2370,23 @@ mod tests {
         }
         // The shell's own substitution stays as the recipe writes it.
         assert_eq!(m.expand("echo `head -1 tmp/id.txt`"), "echo `head -1 tmp/id.txt`");
+        // Backticks written after a backslash are text, and the line they are
+        // in reads the same whether or not a rule makes the file it names.
+        let fenced = |file: &str| {
+            let line = r#"echo "\`\`\`" >> F; cat version.txt >> F; echo "\`\`\`" >> F"#;
+            m.expand(&line.replace('F', file)).replace(file, "F")
+        };
+        assert_eq!(fenced("tmp/id.txt"), fenced("tmp/other.txt"));
+        // The tools a step needs are told from the line with each substitution
+        // read apart: the quotes in one close none of the line's.
+        let requires = |written: &str| match crate::odk::robot::parse_command(&m.expand(written), "robot").as_slice() {
+            [crate::plan::step::Step::Shell { requires, .. }] => requires.clone(),
+            other => panic!("{written}: {other:?}"),
+        };
+        let none: Vec<String> = Vec::new();
+        assert_eq!(requires("LISTT=\"$(shell paste -sd\" \" tmp/id.txt)\"; sed \"s/X/$$LISTT/g\" a > b"), none);
+        assert_eq!(requires("echo $(shell cat tmp/id.txt | jq '.id') > b"), none);
+        assert_eq!(requires("echo \"$(shell git log -1 --format=%h tmp/id.txt)\" > b"), ["git"]);
         // A file the repository holds, a name that is no file, and a file no
         // rule can make from what is there are read, or printed, now.
         assert_eq!(m.expand("$(shell head -1 version.txt)"), "3.92.0");
