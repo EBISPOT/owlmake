@@ -132,17 +132,6 @@ pub struct MakeModel {
     /// products succeeds having built none. Collected during expansion and
     /// reported by the caller, which is the only place that can fail.
     pub unknown_functions: std::cell::RefCell<std::collections::BTreeSet<String>>,
-    /// What this configuration computes from a command substitution that only
-    /// the step using it can run ([`run_by_step`]): a function applied to what
-    /// the command prints, or a conditional that tests it. Each is the text of
-    /// the reference. Nothing can carry one — the value does not exist until
-    /// the build has made the file the command reads — so each is collected
-    /// during expansion and refused by the caller ([`MakeModel::uncarried_reads`]).
-    pub uncarried: std::cell::RefCell<std::collections::BTreeSet<String>>,
-    /// The command substitutions run while the configuration was read. One
-    /// that names a file a rule read LATER turns out to make took its value
-    /// from a file the build writes; see [`MakeModel::uncarried_reads`].
-    ran_shell: std::cell::RefCell<std::collections::BTreeSet<String>>,
 }
 
 impl MakeModel {
@@ -688,24 +677,13 @@ impl MakeModel {
     /// Evaluate a parsed conditional operand against the current variable table.
     fn eval_cond(&self, k: &CondKind) -> bool {
         match k {
-            CondKind::Eq(a, b) => self.tested(a).trim() == self.tested(b).trim(),
-            CondKind::Ne(a, b) => self.tested(a).trim() != self.tested(b).trim(),
+            CondKind::Eq(a, b) => self.expand(a).trim() == self.expand(b).trim(),
+            CondKind::Ne(a, b) => self.expand(a).trim() != self.expand(b).trim(),
             // `ifdef` is true iff the variable has a non-empty value: a variable
             // set to the empty string counts as "not defined" for this test.
-            CondKind::Def(v) => !self.tested(&format!("$({v})")).trim().is_empty(),
-            CondKind::Ndef(v) => self.tested(&format!("$({v})")).trim().is_empty(),
+            CondKind::Def(v) => !self.expand(&format!("$({v})")).trim().is_empty(),
+            CondKind::Ndef(v) => self.expand(&format!("$({v})")).trim().is_empty(),
         }
-    }
-
-    /// What a conditional's operand expands to. A conditional decides which
-    /// rules exist, so one that tests what a step's own command substitution
-    /// prints ([`run_by_step`]) cannot be decided: it is refused.
-    fn tested(&self, operand: &str) -> String {
-        let value = self.expand(operand);
-        if value.contains(RUN_OPEN) {
-            self.uncarried.borrow_mut().insert(format!("the conditional on `{}`", operand.trim()));
-        }
-        value
     }
 
     /// Whether a conditional tests its variable against a boolean word, which is
@@ -893,7 +871,7 @@ impl MakeModel {
     }
 
     pub fn expand_with(&self, s: &str, autos: &Autos) -> String {
-        eval_backticks(&self.expand_inner(s, autos, 0), self)
+        eval_backticks(&self.expand_inner(s, autos, 0), self.base_dir.as_deref(), &|file| self.makes(file))
     }
 
     /// The file a recipe's `$(eval NAME := VALUE)` reads as one line, when VALUE
@@ -926,60 +904,8 @@ impl MakeModel {
 
     /// Whether a rule of this configuration makes `file`: a build product, as
     /// against a file the repository holds.
-    ///
-    /// An explicit rule makes its target when it has a recipe. A pattern rule
-    /// makes a file its target matches when each prerequisite the match gives
-    /// it is there to build from: a file the repository holds, a name the
-    /// configuration spells out, or a file some rule makes in turn. A `.PHONY`
-    /// name is no file, and a rule whose target is a bare `%` names none.
     fn makes(&self, file: &str) -> bool {
-        self.makes_within(file, 4)
-    }
-
-    fn makes_within(&self, file: &str, chain: usize) -> bool {
-        if self.phony.contains(file) {
-            return false;
-        }
-        if self.rules.get(file).is_some_and(|r| !r.recipe.is_empty()) {
-            return true;
-        }
-        let there = |p: &str| {
-            self.mentioned_explicitly(p)
-                || self.base_dir.as_deref().map_or_else(|| Path::new(p).exists(), |d| d.join(p).exists())
-                || (chain > 0 && self.makes_within(p, chain - 1))
-        };
-        self.pattern_rules.iter().filter(|r| !r.recipe.is_empty()).any(|r| {
-            r.targets.iter().filter(|t| t.as_str() != "%").any(|t| {
-                match_pattern(t, file).is_some_and(|stem| {
-                    r.prereqs.iter().filter(|p| p.contains('%')).all(|p| there(&p.replacen('%', &stem, 1)))
-                })
-            })
-        })
-    }
-
-    /// Whether `cmd` names a file a rule of this configuration makes, as one of
-    /// its words: `head -1 tmp/n.txt`, `wc -l < tmp/n.txt`, `grep -c x ./tmp/n.txt`.
-    /// A word that is a pattern over file names (`tmp/*.txt`) names no one file.
-    fn names_made_file(&self, cmd: &str) -> bool {
-        shell_words(cmd).any(|w| self.makes(w))
-    }
-
-    /// What this configuration asks for that no plan can carry, each named: a
-    /// computation on, or a test of, what a command substitution prints when
-    /// the command reads a file the build makes ([`MakeModel::uncarried`]); and
-    /// a command substitution that ran while the configuration was read and
-    /// names a file a rule makes — a rule read after it, so that the value it
-    /// took is whatever the file held on the day of the reading.
-    pub fn uncarried_reads(&self) -> Vec<String> {
-        let mut out: Vec<String> = self.uncarried.borrow().iter().cloned().collect();
-        out.extend(
-            self.ran_shell
-                .borrow()
-                .iter()
-                .filter(|cmd| self.names_made_file(cmd))
-                .map(|cmd| format!("`$(shell {cmd})`, run before the rule that makes the file was read")),
-        );
-        out
+        self.rule_for(file).is_some()
     }
 
     fn expand_inner(&self, s: &str, autos: &Autos, depth: usize) -> String {
@@ -1051,9 +977,6 @@ impl MakeModel {
             if a.len() == 3 {
                 let var = self.expand_inner(a[0], autos, depth + 1).trim().to_string();
                 let list = self.expand_inner(a[1], autos, depth + 1);
-                if list.contains(RUN_OPEN) {
-                    self.uncarried.borrow_mut().insert(format!("`$(foreach {args})`"));
-                }
                 let body = a[2];
                 return list
                     .split_whitespace()
@@ -1108,12 +1031,6 @@ impl MakeModel {
         }
         // All other functions: expand their arguments first.
         let eargs = self.expand_inner(args, autos, depth + 1);
-        // A function computes on text, and what a step's own command
-        // substitution prints ([`run_by_step`]) is not text yet. `shell` takes
-        // one as part of its command, and `eval` computes nothing.
-        if eargs.contains(RUN_OPEN) && !matches!(name, "shell" | "eval") {
-            self.uncarried.borrow_mut().insert(format!("`$({name} {args})`"));
-        }
         let a = split_top_commas(&eargs);
         match name {
             // `sort` also REMOVES DUPLICATES, so `$(sort owl obo json owl)` names
@@ -1234,7 +1151,7 @@ impl MakeModel {
             "words" => eargs.split_whitespace().count().to_string(),
             "firstword" => eargs.split_whitespace().next().unwrap_or("").to_string(),
             "lastword" => eargs.split_whitespace().next_back().unwrap_or("").to_string(),
-            "shell" => run_shell(eargs.trim(), self),
+            "shell" => run_shell(eargs.trim(), self.base_dir.as_deref(), &|file| self.makes(file)),
             _ => String::new(),
         }
     }
@@ -1649,7 +1566,7 @@ fn glob_simple(pat: &str, base_dir: Option<&Path>) -> Vec<String> {
 /// literal backtick. Evaluating here keeps the in-memory and shell-replay paths
 /// consistent (idempotent for the shell-replay path, which would just re-run an
 /// already-substituted line).
-fn eval_backticks(s: &str, model: &MakeModel) -> String {
+fn eval_backticks(s: &str, base_dir: Option<&Path>, made: &dyn Fn(&str) -> bool) -> String {
     if !s.contains('`') {
         return s.to_string();
     }
@@ -1660,19 +1577,7 @@ fn eval_backticks(s: &str, model: &MakeModel) -> String {
         let after = &rest[open + 1..];
         match after.find('`') {
             Some(close) => {
-                let cmd = &after[..close];
-                // A substitution the shell runs is the shell's to run as it is
-                // written, when its command reads a file a rule makes. A pair of
-                // backticks one of which follows a backslash is no such
-                // substitution, whatever stands between them.
-                let escaped = rest[..open].ends_with('\\') || cmd.ends_with('\\');
-                if !model.names_made_file(cmd) {
-                    out.push_str(&run_shell(cmd, model));
-                } else if escaped {
-                    out.push_str(&run_now(cmd, model));
-                } else {
-                    out.push_str(&rest[open..open + close + 2]);
-                }
+                out.push_str(&run_shell(&after[..close], base_dir, made));
                 rest = &after[close + 1..];
             }
             None => {
@@ -1688,7 +1593,8 @@ fn eval_backticks(s: &str, model: &MakeModel) -> String {
 }
 
 /// What a command substitution resolves to while the configuration is read.
-fn run_shell(cmd: &str, model: &MakeModel) -> String {
+/// `made` says whether a rule of the configuration makes a file.
+fn run_shell(cmd: &str, base_dir: Option<&Path>, made: &dyn Fn(&str) -> bool) -> String {
     // A command that reads the clock is a run input, not a value to freeze: it
     // resolves to a reference to the clock ([`clock_ref`]), which the run binds
     // to the time it builds at, printed in the command's format — the shell's
@@ -1701,38 +1607,31 @@ fn run_shell(cmd: &str, model: &MakeModel) -> String {
     if let Some(format) = date_format(cmd) {
         return crate::plan::clock_ref(&format);
     }
-    // A command that names a file a rule MAKES prints nothing worth keeping
-    // until the build has made the file, so it is run by the step that uses
-    // what it prints, when that step runs ([`run_by_step`]): the upload of a
-    // release asset reads the release's id out of `tmp/gh_release_id.txt`,
-    // which the rule before it writes. So is a command that takes such a
-    // command's output as part of its own.
-    if cmd.contains(RUN_OPEN) || model.names_made_file(cmd) {
-        return run_by_step(cmd);
-    }
-    // A command that reads a file the repository holds is data the run reads,
-    // for the same reason: the file is content a curator edits, so it resolves
-    // to a reference to what the file holds ([`file_ref`]), which the run
-    // binds. EFO stamps `` v`cat version.txt` `` into four version IRIs and two
-    // `owl:versionInfo` annotations, and fetches the MONDO release its import
-    // is cut from with `` curl -sfL `cat mondo_mirror_version.txt` ``: a build
-    // after either file is edited stamps the new version and fetches the new
-    // release, from the same plan.
+    // A command that reads a file is data the run reads, for the same reason: the
+    // file is repository content a curator edits, so it resolves to a reference
+    // to what the file holds ([`file_ref`]), which the run binds. EFO stamps
+    // `` v`cat version.txt` `` into four version IRIs and two `owl:versionInfo`
+    // annotations, and fetches the MONDO release its import is cut from with
+    // `` curl -sfL `cat mondo_mirror_version.txt` ``: a build after either file
+    // is edited stamps the new version and fetches the new release, from the
+    // same plan.
     //
     // Which file a reference names is all this says. That one of them holds
     // the release version is told from what the build does with it, by the
     // planner.
     //
+    // A file a rule MAKES holds nothing until the build has made it, so reading
+    // it stays with the shell that runs the line: the upload of a release
+    // asset reads the release's id out of `tmp/gh_release_id.txt`, which the
+    // rule before it writes.
+    //
     // [`file_ref`]: crate::plan::file_ref
     if let Some(file) = read_file_command(cmd) {
+        if made(file) {
+            return format!("`cat {file}`");
+        }
         return crate::plan::file_ref(file);
     }
-    model.ran_shell.borrow_mut().insert(cmd.to_string());
-    run_now(cmd, model)
-}
-
-/// What `cmd` prints, run now, as one line.
-fn run_now(cmd: &str, model: &MakeModel) -> String {
     // A `$(shell …)` expansion may itself call `jq`/`sssom`; substitute the
     // bundled tools named directly in it by explicit binary path, and put the
     // shim dir on PATH for any nested script call — exactly as the recipe
@@ -1745,7 +1644,7 @@ fn run_now(cmd: &str, model: &MakeModel) -> String {
     // (`cat version.txt`, `ls imports/*.owl`) are written against that
     // directory, so they must resolve against it and not against the process
     // cwd `om` was launched from.
-    if let Some(dir) = model.base_dir.as_deref() {
+    if let Some(dir) = base_dir {
         sh.current_dir(dir);
     }
     crate::build::recipe::prepend_tool_path(&mut sh, &exe);
@@ -1753,110 +1652,6 @@ fn run_now(cmd: &str, model: &MakeModel) -> String {
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().replace('\n', " "))
         .unwrap_or_default()
-}
-
-/// How an expansion holds a command substitution that only the step using it
-/// can run: the command, between two marks no recipe writes. It lasts from the
-/// expansion of a recipe line to the reading of that line as a step
-/// ([`step_shell_line`]), and is written into no plan.
-fn run_by_step(cmd: &str) -> String {
-    // A substitution inside the command is part of the command, run with it.
-    let cmd = substitutions(cmd, |inner, out| {
-        out.push_str("$(");
-        out.push_str(inner);
-        out.push(')');
-    });
-    format!("{RUN_OPEN}{cmd}{RUN_CLOSE}")
-}
-
-const RUN_OPEN: char = '\u{2}';
-const RUN_CLOSE: char = '\u{3}';
-
-/// `text` with each command substitution a step runs ([`run_by_step`]) written
-/// by `write`, which is given the command.
-fn substitutions(text: &str, mut write: impl FnMut(&str, &mut String)) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(open) = rest.find(RUN_OPEN) {
-        let after = &rest[open + RUN_OPEN.len_utf8()..];
-        let Some(close) = after.find(RUN_CLOSE) else { break };
-        out.push_str(&rest[..open]);
-        write(&after[..close], &mut out);
-        rest = &after[close + RUN_CLOSE.len_utf8()..];
-    }
-    out.push_str(rest);
-    out
-}
-
-/// The commands of the substitutions a step would have to run
-/// ([`run_by_step`]) that `text` holds.
-pub(super) fn step_substitutions(text: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    substitutions(text, |cmd, _| found.push(cmd.to_string()));
-    found
-}
-
-/// The recipe line `line` as the shell that runs its step is given it, when
-/// the line holds a command substitution only that shell can run
-/// ([`run_by_step`]); `None` when it holds none.
-///
-/// Each becomes the shell's own `$(…)`, which puts into the line what the
-/// command prints, without the newlines it ends with. Where the line quotes
-/// the substitution the shell would keep the other newlines, and they are made
-/// the spaces a line holds in their place; inside single quotes, where the
-/// shell substitutes nothing, the quotes are closed around it.
-pub(super) fn step_shell_line(line: &str) -> Option<String> {
-    if !line.contains(RUN_OPEN) {
-        return None;
-    }
-    // Which quotes each substitution stands in, in the order they are met.
-    let mut quotes = Vec::new();
-    let (mut single, mut double, mut escaped, mut inside) = (false, false, false, false);
-    for c in line.chars() {
-        match c {
-            RUN_CLOSE => inside = false,
-            _ if inside => {}
-            RUN_OPEN => {
-                inside = true;
-                escaped = false;
-                quotes.push((single, double));
-            }
-            _ if escaped => escaped = false,
-            '\\' if !single => escaped = true,
-            '\'' if !double => single = !single,
-            '"' if !single => double = !double,
-            _ => {}
-        }
-    }
-    let mut quotes = quotes.into_iter();
-    let written = substitutions(line, |cmd, out| {
-        let one_line = format!("$(printf '%s' \"$({cmd})\" | tr '\\n' ' ')");
-        match quotes.next().unwrap_or_default() {
-            (true, _) => {
-                out.push_str("'\"");
-                out.push_str(&one_line);
-                out.push_str("\"'");
-            }
-            (_, true) => out.push_str(&one_line),
-            _ => {
-                out.push_str("$(");
-                out.push_str(cmd);
-                out.push(')');
-            }
-        }
-    });
-    // Half a substitution, which a function cut in two, is no substitution;
-    // the function is refused where it was applied.
-    (!written.contains([RUN_OPEN, RUN_CLOSE])).then_some(written)
-}
-
-/// The words of a shell command that may name a file: what stands between its
-/// blanks, operators and quotes, without a leading `./`, and without those
-/// that are patterns over file names.
-fn shell_words(cmd: &str) -> impl Iterator<Item = &str> {
-    cmd.split(|c: char| c.is_whitespace() || "<>|;&()'\"`=".contains(c))
-        .map(|w| w.strip_prefix("./").unwrap_or(w))
-        .filter(|w| !w.is_empty() && !w.contains(['*', '?', '[']))
 }
 
 /// The file `cmd` puts on one line, when that is all it does to it besides the
@@ -1890,7 +1685,7 @@ fn one_line_read_command(cmd: &str) -> Option<String> {
 /// The file `cmd` reads, if reading that one file is all it does: `cat FILE`.
 ///
 /// Only a bare read qualifies. A substitution that computes something from a file
-/// is not a reference to the file's contents.
+/// is not a reference to the file's contents, and freezing its result is right.
 /// Nor is one whose path holds a brace, because a reference to a file ends at
 /// the first one.
 fn read_file_command(cmd: &str) -> Option<&str> {
@@ -2178,10 +1973,7 @@ mod tests {
         assert_eq!(m.expand("$(shell cat 'version.txt')"), "{file:version.txt}");
         // A file a rule makes holds nothing until the build has made it: the
         // shell that runs the line reads it.
-        assert_eq!(
-            step_shell_line(&m.expand("releases/$(shell cat tmp/id.txt)/assets")).as_deref(),
-            Some("releases/$(cat tmp/id.txt)/assets")
-        );
+        assert_eq!(m.expand("releases/$(shell cat tmp/id.txt)/assets"), "releases/`cat tmp/id.txt`/assets");
         assert_eq!(m.expand("releases/`cat tmp/id.txt`/assets"), "releases/`cat tmp/id.txt`/assets");
         // Neither read says which file holds the release version.
         assert_eq!(m.version_file, None);
@@ -2321,96 +2113,6 @@ mod tests {
         assert_eq!(date_format("dates +%Y"), None);
         assert_eq!(date_format("date"), None);
         assert_eq!(date_format("date +{%Y}"), None);
-    }
-
-    /// A command substitution that names a file a rule makes is run by the
-    /// step that uses what it prints, whatever the command: the line it stands
-    /// in is given to that step's shell with the substitution as the shell's
-    /// own. One over a file the repository holds, or naming no file, runs
-    /// while the configuration is read.
-    #[test]
-    fn a_command_over_a_file_a_rule_makes_is_run_by_the_step() {
-        let dir = std::env::temp_dir().join(format!("owlmake_made_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("in")).unwrap();
-        std::fs::write(dir.join("version.txt"), "3.92.0\nrc1\n").unwrap();
-        std::fs::write(dir.join("in/a.src"), "a\n").unwrap();
-        let main = dir.join("Makefile");
-        std::fs::write(
-            &main,
-            "tmp/id.txt:\n\techo 7 > $@\n\
-             out/%.txt: in/%.src\n\tcp $< $@\n\
-             .PHONY: test\n\
-             test:\n\techo checked\n\
-             all: tmp/id.txt\n",
-        )
-        .unwrap();
-        let mut m = MakeModel::parse_file(&main).unwrap();
-        m.base_dir = Some(dir.clone());
-        let line = |text: &str| step_shell_line(&m.expand(text));
-
-        for (written, run) in [
-            ("echo $(shell head -1 tmp/id.txt) > $@", "echo $(head -1 tmp/id.txt) > "),
-            ("echo $(shell wc -l < ./tmp/id.txt)", "echo $(wc -l < ./tmp/id.txt)"),
-            ("echo $(shell cat tmp/id.txt | jq '.id')", "echo $(cat tmp/id.txt | jq '.id')"),
-            ("echo $(shell grep -c 7 out/a.txt)", "echo $(grep -c 7 out/a.txt)"),
-            // Quoted, what the command prints is one line of the line it is in.
-            (
-                "echo \"id $(shell head -1 tmp/id.txt)\"",
-                "echo \"id $(printf '%s' \"$(head -1 tmp/id.txt)\" | tr '\\n' ' ')\"",
-            ),
-            (
-                "curl -d '{\"id\": $(shell cat tmp/id.txt)}'",
-                "curl -d '{\"id\": '\"$(printf '%s' \"$(cat tmp/id.txt)\" | tr '\\n' ' ')\"'}'",
-            ),
-            // A substitution in the command is run with the command.
-            ("echo $(shell echo $(shell cat tmp/id.txt))", "echo $(echo $(cat tmp/id.txt))"),
-        ] {
-            assert_eq!(line(written).as_deref(), Some(run), "{written}");
-        }
-        // The shell's own substitution stays as the recipe writes it.
-        assert_eq!(m.expand("echo `head -1 tmp/id.txt`"), "echo `head -1 tmp/id.txt`");
-        // Backticks written after a backslash are text, and the line they are
-        // in reads the same whether or not a rule makes the file it names.
-        let fenced = |file: &str| {
-            let line = r#"echo "\`\`\`" >> F; cat version.txt >> F; echo "\`\`\`" >> F"#;
-            m.expand(&line.replace('F', file)).replace(file, "F")
-        };
-        assert_eq!(fenced("tmp/id.txt"), fenced("tmp/other.txt"));
-        // The tools a step needs are told from the line with each substitution
-        // read apart: the quotes in one close none of the line's.
-        let requires = |written: &str| match crate::odk::robot::parse_command(&m.expand(written), "robot").as_slice() {
-            [crate::plan::step::Step::Shell { requires, .. }] => requires.clone(),
-            other => panic!("{written}: {other:?}"),
-        };
-        let none: Vec<String> = Vec::new();
-        assert_eq!(requires("LISTT=\"$(shell paste -sd\" \" tmp/id.txt)\"; sed \"s/X/$$LISTT/g\" a > b"), none);
-        assert_eq!(requires("echo $(shell cat tmp/id.txt | jq '.id') > b"), none);
-        assert_eq!(requires("echo \"$(shell git log -1 --format=%h tmp/id.txt)\" > b"), ["git"]);
-        // A file the repository holds, a name that is no file, and a file no
-        // rule can make from what is there are read, or printed, now.
-        assert_eq!(m.expand("$(shell head -1 version.txt)"), "3.92.0");
-        assert_eq!(m.expand("$(shell echo test all)"), "test all");
-        assert_eq!(m.expand("$(shell echo out/b.txt)"), "out/b.txt");
-        assert_eq!(line("echo $(shell head -1 version.txt)"), None);
-        assert!(m.uncarried_reads().is_empty(), "{:?}", m.uncarried_reads());
-
-        // A function cannot compute on what the step has yet to print, nor a
-        // conditional test it: each is named.
-        m.expand("$(word 1,$(shell cat tmp/id.txt))");
-        m.eval_cond(&CondKind::Eq("$(shell cat tmp/id.txt)".into(), "7".into()));
-        let refused = m.uncarried_reads();
-        assert!(refused.iter().any(|r| r.contains("$(word 1,$(shell cat tmp/id.txt))")), "{refused:?}");
-        assert!(refused.iter().any(|r| r.contains("conditional") && r.contains("cat tmp/id.txt")), "{refused:?}");
-
-        // A command that ran before the rule making its file was read took
-        // whatever the file held then: it is named too.
-        std::fs::write(&main, "EARLY := $(shell cat tmp/late.txt 2>/dev/null)\ntmp/late.txt:\n\techo 1 > $@\n").unwrap();
-        let early = MakeModel::parse_file(&main).unwrap();
-        let refused = early.uncarried_reads();
-        assert!(refused.iter().any(|r| r.contains("$(shell cat tmp/late.txt 2>/dev/null)")), "{refused:?}");
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Only a BARE read is a reference to a file. `cat a b` concatenates two

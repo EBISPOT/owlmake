@@ -175,82 +175,6 @@ fn unvouched_tools(line: &str) -> Vec<String> {
     out
 }
 
-/// Set what the shell steps in `step` require from their command lines read
-/// with every `$(…)` taken apart ([`unvouched_tools_nested`]).
-fn require_substituted_tools(step: &mut Step) {
-    match step {
-        Step::Shell { command, requires } | Step::Fallback { command, requires } => {
-            *requires = unvouched_tools_nested(command);
-        }
-        Step::MayFail(inner) => require_substituted_tools(inner),
-        Step::Branch { then_steps, else_steps, .. } => {
-            then_steps.iter_mut().chain(else_steps).for_each(require_substituted_tools);
-        }
-        _ => {}
-    }
-}
-
-/// [`unvouched_tools`] of a line whose command substitutions hold quotes of
-/// their own: the line with each `$(…)` standing as one word, then each
-/// substitution's command, read the same way. `paste -sd" " f` inside
-/// `X="$(…)"` is the command `paste`, and its `" "` closes no quote of the
-/// line's.
-fn unvouched_tools_nested(line: &str) -> Vec<String> {
-    let mut outer = String::with_capacity(line.len());
-    let mut inner: Vec<&str> = Vec::new();
-    let bytes = line.as_bytes();
-    let (mut i, mut single, mut double) = (0, false, false);
-    while i < bytes.len() {
-        // Arithmetic, `$((…))`, runs nothing.
-        let opens = !single && bytes[i] == b'$' && bytes.get(i + 1) == Some(&b'(') && bytes.get(i + 2) != Some(&b'(');
-        if !opens {
-            // A quote or a backslash is one byte, so the slice ends on a boundary.
-            let next = line[i..].char_indices().nth(1).map_or(line.len(), |(n, _)| i + n);
-            match bytes[i] {
-                b'\\' if !single => {
-                    let after = line[next..].char_indices().nth(1).map_or(line.len(), |(n, _)| next + n);
-                    outer.push_str(&line[i..after.max(next)]);
-                    i = after.max(next);
-                    continue;
-                }
-                b'\'' if !double => single = !single,
-                b'"' if !single => double = !double,
-                _ => {}
-            }
-            outer.push_str(&line[i..next]);
-            i = next;
-            continue;
-        }
-        // The substitution closes at its own `)`, quotes inside it being its own.
-        let (mut depth, mut quote, mut j) = (1usize, None::<u8>, i + 2);
-        while j < bytes.len() && depth > 0 {
-            match (quote, bytes[j]) {
-                (Some(q), b) if b == q => quote = None,
-                (Some(_), _) => {}
-                (None, b'\\') => j += 1,
-                (None, b'\'' | b'"') => quote = Some(bytes[j]),
-                (None, b'(') => depth += 1,
-                (None, b')') => depth -= 1,
-                _ => {}
-            }
-            j += 1;
-        }
-        let j = j.min(bytes.len());
-        inner.push(&line[i + 2..if depth == 0 { j - 1 } else { j }]);
-        outer.push_str("$_");
-        i = j;
-    }
-    let mut out = unvouched_tools(&outer);
-    for command in inner {
-        for tool in unvouched_tools_nested(command) {
-            if !out.contains(&tool) {
-                out.push(tool);
-            }
-        }
-    }
-    out
-}
-
 /// The simple commands of a line, split at every unquoted `|`, `;`, `&` or
 /// newline. Quoted text is one word whatever it contains: a regex argument
 /// `"(is_a|intersection_of):"` is an argument, not two commands, and splitting
@@ -365,15 +289,6 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     // internal `;` separators bind the block together — splitting it on `;` would
     // strand an `if` from its `then`/`fi`. Decompose it into a structured
     // [`Step::Branch`] (recursively, for nested `if`s) instead.
-    // A command substitution that reads a file the build makes is the shell's
-    // own from here on, run by the shell of the step it is part of. Its words
-    // are quoted on their own account, so the tools such a line needs are
-    // told with each substitution read apart from the text around it.
-    if let Some(line) = super::makefile::step_shell_line(cmd) {
-        let mut steps = parse_command(&line, robot_prefix);
-        steps.iter_mut().for_each(require_substituted_tools);
-        return steps;
-    }
     let whole = cmd.trim().trim_start_matches(['@', '+']).trim();
     // A recipe line that is nothing but a shell comment. make passes it to the
     // shell, where it is a no-op — EFO has three, tab-indented section headers
