@@ -101,12 +101,12 @@ fn om(dir: &Path, args: &[&str]) -> (bool, String, String) {
     )
 }
 
-/// The commands a run says it ran while writing the plan.
-fn ran_while_planning(stderr: &str) -> Vec<String> {
+/// The listings a run says it read off the repository while writing the plan.
+fn listed_while_planning(stderr: &str) -> Vec<String> {
     let mut out: Vec<String> = stderr
         .lines()
         .filter_map(|l| {
-            let (_, rest) = l.split_once("make: ran `")?;
+            let (_, rest) = l.split_once("make: listed `")?;
             let (command, _) = rest.rsplit_once("` while writing the plan")?;
             Some(command.to_string())
         })
@@ -125,22 +125,16 @@ fn is_refused(fixture: &Path) -> bool {
     fixture.join("refused").is_file()
 }
 
-/// The files a command the plan is expected to run may write: a fixture's
-/// plan-time commands leave only markers named `ran-for-…`.
-fn is_plan_time_marker(file: &str) -> bool {
-    file.starts_with("ran-for-")
-}
-
-/// Showing a plan, listing its targets and writing its file run no command of
-/// any recipe, of any assignment that only a recipe reads, or between any
-/// backticks: the tree is as it was, apart from the plan file where one was
-/// asked for. A command the plan's shape depends on is run, and the run names
-/// it — those, and no others. Building an unrelated target writes exactly what
-/// GNU Make writes for it.
+/// Showing a plan, listing its targets and writing its file run no command at
+/// all: the tree is as it was, apart from the plan file where one was asked
+/// for. Where the plan's shape depends on a listing, owlmake reads the
+/// directory itself, says so, and the plan file records it — the listings the
+/// fixture's `plan-lists` names, and no others. Building an unrelated target
+/// writes exactly what GNU Make writes for it.
 #[test]
 fn writing_a_plan_runs_only_what_its_shape_depends_on() {
     for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
-        let mut expected = lines(fixture, "plan-runs");
+        let mut expected = lines(fixture, "plan-lists");
         expected.sort();
         let first = targets(fixture).remove(0);
         for (label, args) in [
@@ -156,7 +150,7 @@ fn writing_a_plan_runs_only_what_its_shape_depends_on() {
             assert!(ok, "{} {label}: {stderr}", name(fixture));
             let changed: Vec<String> = written(&before, &files(&dir))
                 .into_keys()
-                .filter(|f| !(label == "regenerate" && f == "owlmake.yaml") && !is_plan_time_marker(f))
+                .filter(|f| !(label == "regenerate" && f == "owlmake.yaml"))
                 .collect();
             assert!(
                 changed.is_empty(),
@@ -164,11 +158,19 @@ fn writing_a_plan_runs_only_what_its_shape_depends_on() {
                 name(fixture)
             );
             assert_eq!(
-                ran_while_planning(&stderr),
+                listed_while_planning(&stderr),
                 expected,
-                "{} {label}: the commands run while planning, against the fixture's `plan-runs`\n{stderr}",
+                "{} {label}: the listings read while planning, against the fixture's `plan-lists`\n{stderr}",
                 name(fixture)
             );
+            assert!(!stderr.contains("make: ran `"), "{} {label}: a command was run\n{stderr}", name(fixture));
+            if label == "regenerate" {
+                let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).expect("the plan file");
+                assert_eq!(plan.contains("listings:"), !expected.is_empty(), "{}: {plan}", name(fixture));
+                for listing in &expected {
+                    assert!(plan.contains(listing.as_str()), "{}: the plan does not record `{listing}`\n{plan}", name(fixture));
+                }
+            }
             let _ = std::fs::remove_dir_all(&dir);
         }
         if let Some(unrelated) = lines(fixture, "unrelated").first() {
@@ -260,8 +262,8 @@ fn a_plan_alone_builds_what_make_builds_after_the_world_changed() {
         let (ok, _, stderr) = om(&dir, &build);
         assert!(ok, "{} from the plan alone: {stderr}", name(fixture));
         assert!(
-            ran_while_planning(&stderr).is_empty(),
-            "{}: a build from the plan alone ran a command to write a plan\n{stderr}",
+            listed_while_planning(&stderr).is_empty(),
+            "{}: a build from the plan alone read the repository to write a plan\n{stderr}",
             name(fixture)
         );
         let built = files(&dir);
@@ -282,7 +284,7 @@ fn a_plan_alone_builds_what_make_builds_after_the_world_changed() {
         let (ok, _, stderr) = om(&dir, &build);
         assert!(ok, "{} from a fresh plan: {stderr}", name(fixture));
         let fresh = files(&dir);
-        for file in expected.keys().filter(|f| !is_plan_time_marker(f)) {
+        for file in expected.keys() {
             assert_eq!(
                 fresh.get(file),
                 built.get(file),

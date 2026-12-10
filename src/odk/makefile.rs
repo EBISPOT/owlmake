@@ -118,7 +118,7 @@ pub struct MakeModel {
     pub pattern_rules: Vec<Rule>,
     /// Directory the Makefile lives in (`src/ontology`). Its relative paths are
     /// written against this directory, so a `$(wildcard …)` lists from here and
-    /// a command the plan's shape depends on is answered from here, wherever
+    /// a listing the plan's shape depends on is read from here, wherever
     /// `om` happened to be invoked. `None` falls back to the process cwd
     /// (edit-only / spec repos that have no Makefile recipes).
     pub base_dir: Option<PathBuf>,
@@ -143,6 +143,9 @@ pub struct MakeModel {
     /// a file a rule read LATER turns out to make is refused
     /// ([`MakeModel::uncarried_reads`]).
     answered: std::cell::RefCell<std::collections::BTreeMap<String, String>>,
+    /// Each listing answered, with what its answer decided, in the order they
+    /// were asked ([`MakeModel::listings`]).
+    listed: std::cell::RefCell<Vec<(String, String)>>,
     /// The next number that tells one held command from another.
     held_ids: std::cell::Cell<usize>,
     /// The commands immediate assignments made, each under its name, in the
@@ -1646,6 +1649,18 @@ pub(crate) fn match_pattern(pat: &str, word: &str) -> Option<String> {
     }
 }
 
+/// The files `pattern` names as a listing prints them: those there are, the
+/// ones a leading `*` would hide left out, and a name in the directory itself
+/// written without one.
+pub(super) fn list_files(pattern: &str, base_dir: Option<&Path>) -> Vec<String> {
+    let last = pattern.rsplit('/').next().unwrap_or(pattern);
+    glob_simple(pattern, base_dir)
+        .into_iter()
+        .map(|f| if pattern.contains('/') { f } else { f.strip_prefix("./").unwrap_or(&f).to_string() })
+        .filter(|f| !(last.starts_with('*') && f.rsplit('/').next().is_some_and(|n| n.starts_with('.'))))
+        .collect()
+}
+
 fn glob_simple(pat: &str, base_dir: Option<&Path>) -> Vec<String> {
     // Only handle `dir/*.ext` and exact paths; good enough for plan purposes.
     //
@@ -1963,9 +1978,11 @@ impl MakeModel {
     /// `text` with every command it holds answered now, because the plan's
     /// shape depends on the answer in the way `why` says.
     ///
-    /// The one way a command of the configuration runs while a plan is
-    /// written. A command that names a file the build makes has no answer
-    /// yet, so it is refused, by name, and stands as nothing.
+    /// The one way a command of the configuration is answered while a plan is
+    /// written, and no process is started for it: a listing is read off the
+    /// repository ([`super::gate::listing`]), and any other command is
+    /// refused, by name, and stands as nothing. So is one that names a file
+    /// the build makes, which has no answer yet.
     fn settle(&self, text: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
         if !holds_command(text) {
             return text.to_string();
@@ -2002,11 +2019,17 @@ impl MakeModel {
             let answered = self.answered.borrow().get(&command).cloned();
             let printed = match answered {
                 Some(printed) => printed,
-                None => {
-                    let printed = super::gate::output(&command, self.base_dir.as_deref(), &why());
-                    self.answered.borrow_mut().insert(command.clone(), printed.clone());
-                    printed
-                }
+                None => match super::gate::listing(&command, self.base_dir.as_deref(), &why()) {
+                    Ok(printed) => {
+                        self.answered.borrow_mut().insert(command.clone(), printed.clone());
+                        self.listed.borrow_mut().push((command.clone(), why().decides().to_string()));
+                        printed
+                    }
+                    Err(refusal) => {
+                        self.uncarried.borrow_mut().insert(format!("{refusal}, and {}", why().decides()));
+                        continue;
+                    }
+                },
             };
             out.push_str(&printed);
         }
@@ -2053,6 +2076,12 @@ impl MakeModel {
             }
         }
         out
+    }
+
+    /// The listings read off the repository while the configuration was read,
+    /// each with what its answer decided.
+    pub fn listings(&self) -> Vec<(String, String)> {
+        self.listed.borrow().clone()
     }
 
     /// A capture the plan file states, as the configuration it was written
@@ -2510,12 +2539,12 @@ mod tests {
         );
     }
 
-    /// A command answered while the configuration is read runs from the
+    /// A listing answered while the configuration is read is read from the
     /// configuration's own directory, not from wherever the process was
     /// started: its relative paths are written against that directory. And
     /// backticks outside a recipe line are text, since no shell reads them.
     #[test]
-    fn a_command_is_answered_from_the_base_dir() {
+    fn a_listing_is_answered_from_the_base_dir() {
         let dir = std::env::temp_dir().join(format!("owlmake_mk_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -2524,10 +2553,7 @@ mod tests {
 
         let mut m = MakeModel::default();
         m.base_dir = Some(dir.clone());
-        assert_eq!(
-            m.expand("http://www.ebi.ac.uk/efo/releases/v$(shell cat version.txt suffix.txt)/efo.owl"),
-            "http://www.ebi.ac.uk/efo/releases/v3.90.0 rc1/efo.owl"
-        );
+        assert_eq!(m.expand("$(shell ls *.txt)"), "suffix.txt version.txt");
         assert_eq!(m.expand("v`cat version.txt suffix.txt`"), "v`cat version.txt suffix.txt`");
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -2807,12 +2833,19 @@ mod tests {
             .unwrap();
         assert_eq!(captures.commands[0].requires, ["git"]);
 
-        // Where the plan states the value, the command is answered now.
-        assert_eq!(m.expand("$(shell head -1 version.txt)"), "3.92.0");
-        assert_eq!(m.expand("$(shell echo test all)"), "test all");
-        assert_eq!(m.expand("$(V)"), "v");
-        assert!(dir.join("ran-assignment").exists());
+        // Where the plan states the value, a listing is read off the
+        // repository, and recorded with what it decided.
+        assert_eq!(m.expand("$(shell ls in/*.src version.txt | grep -v 'vers.on')"), "in/a.src");
+        assert_eq!(m.expand("$(shell ls nothing/*.src)"), "");
+        assert_eq!(m.listings().len(), 2, "{:?}", m.listings());
         assert!(m.uncarried_reads().is_empty(), "{:?}", m.uncarried_reads());
+        // Any other command there is refused by name, and still is not run.
+        assert_eq!(m.expand("$(shell head -1 version.txt)"), "");
+        assert_eq!(m.expand("$(V)"), "");
+        let refused = m.uncarried_reads();
+        assert!(refused.iter().any(|r| r.contains("`head -1 version.txt` is no listing")), "{refused:?}");
+        assert!(refused.iter().any(|r| r.contains("`touch ran-assignment; echo v` is no listing")), "{refused:?}");
+        assert!(!dir.join("ran-assignment").exists());
 
         // A function cannot compute on, nor a conditional test, what a file
         // the build has yet to make will hold: each is named.
@@ -2826,12 +2859,12 @@ mod tests {
         // whatever the file held then: it is named too.
         std::fs::write(
             &main,
-            "EARLY := $(shell cat tmp/late.txt 2>/dev/null)\nall: $(EARLY)\ntmp/late.txt:\n\techo 1 > $@\n",
+            "EARLY := $(shell ls tmp/late.txt)\nall: $(EARLY)\ntmp/late.txt:\n\techo 1 > $@\n",
         )
         .unwrap();
         let early = MakeModel::parse_file(&main).unwrap();
         let refused = early.uncarried_reads();
-        assert!(refused.iter().any(|r| r.contains("$(shell cat tmp/late.txt 2>/dev/null)")), "{refused:?}");
+        assert!(refused.iter().any(|r| r.contains("$(shell ls tmp/late.txt)")), "{refused:?}");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
