@@ -1726,6 +1726,139 @@ fn a_release_built_at_the_root_keeps_its_product() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// A default goal that is one of the release's products is built as that
+/// product: the first rule makes the input of the file named after `ONT`, so a
+/// bare build makes that input and stops. `all`, which names the product
+/// itself, still builds it. The same from the file alone.
+#[test]
+fn a_default_goal_inside_the_release_builds_that_goal_alone() {
+    let root = scratch("goal_in_release");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("Makefile"),
+        "ONT = slim\n\
+         ROBOT = robot\n\
+         \n\
+         prep.owl: source.ofn\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         $(ONT).owl: prep.owl\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         all: $(ONT).owl\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let built = |name: &str| ont.join(name).exists() || root.join(name).exists();
+    let clear = || {
+        for dir in [&ont, &root] {
+            for name in ["prep.owl", "slim.owl"] {
+                let _ = std::fs::remove_file(dir.join(name));
+            }
+        }
+    };
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(
+        plan.contains("default_targets:\n- src/ontology/prep.owl\n"),
+        "the plan does not record the default goal:\n{plan}"
+    );
+
+    let bare = |what: &str| {
+        clear();
+        let out = om(&[]);
+        assert!(
+            out.status.success() && built("prep.owl") && !built("slim.owl"),
+            "{what}: a bare build did not make the default goal alone:\n{}",
+            err(&out)
+        );
+    };
+    bare("with the Makefile");
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    bare("from the file alone");
+
+    let out = om(&["all"]);
+    assert!(out.status.success() && built("slim.owl"), "`all` did not build the product:\n{}", err(&out));
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A default goal that reaches every release product through a grouping
+/// target (`all: qc all_things`, `all_things: <the product>`) is the release:
+/// the plan lists the release ahead of the goal's other members, and a bare
+/// build runs the release plan, publishes it and runs the check. The same from
+/// the file alone.
+#[test]
+fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
+    let root = scratch("goal_reaches_release");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("Makefile"),
+        "ONT = slim\n\
+         ROBOT = robot\n\
+         \n\
+         all: qc all_things\n\
+         \n\
+         all_things: $(ONT).owl\n\
+         \n\
+         qc:\n\
+         \techo checked >> qc.log\n\
+         .PHONY: all all_things qc\n\
+         \n\
+         prep.owl: source.ofn\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         $(ONT).owl: prep.owl\n\
+         \t$(ROBOT) convert -i $< -o $@\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(
+        plan.contains(
+            "default_targets:\n- src/ontology/slim.owl\n- src/ontology/prep.owl\n- qc\n- all_things\n"
+        ),
+        "the plan does not list the release ahead of the goal's other members:\n{plan}"
+    );
+
+    let bare = |what: &str| {
+        for path in [ont.join("slim.owl"), ont.join("prep.owl"), root.join("slim.owl"), ont.join("qc.log")] {
+            let _ = std::fs::remove_file(path);
+        }
+        let out = om(&[]);
+        let log = err(&out);
+        assert!(out.status.success(), "{what}: the bare build failed:\n{log}");
+        assert!(log.contains("executing release plan"), "{what}: the release plan did not run:\n{log}");
+        assert!(root.join("slim.owl").is_file(), "{what}: the release was not published:\n{log}");
+        let checked = std::fs::read_to_string(ont.join("qc.log")).unwrap_or_default();
+        assert_eq!(checked.lines().count(), 1, "{what}: the check did not run once:\n{log}");
+    };
+    bare("with the Makefile");
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    bare("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A target's recipe runs at most once in an invocation, however many ways the
 /// run reaches it: as a prerequisite of the default goal and again as the file
 /// the goal's recipe would read, or as a goal named on the command line ahead
