@@ -5791,6 +5791,23 @@ fn build_prerequisite(
     run_artefact(repo, p, catalog, work, output_dir, &out)
 }
 
+/// Whether two paths name the same directory entry, however each is spelled:
+/// `./x` and `x`, a relative and an absolute path, a path through a symlinked
+/// directory. Replacing one by a link to the other starts by unlinking it, which
+/// for a single entry removes the only name the file has.
+///
+/// Two hard links to one file are two entries and answer `false`: either can be
+/// unlinked and made again from the other.
+pub(crate) fn is_same_entry(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
 /// Leave a release artefact in `src/ontology` as well as in the output dir.
 ///
 /// A release conventionally builds each artefact in `src/ontology` and copies it
@@ -5806,7 +5823,7 @@ fn build_prerequisite(
 /// build failure, the artefact itself is written either way.
 fn mirror_into_ontology_dir(repo: &Repo, target: &str, out: &Path) {
     let here = repo.dir.join(target);
-    if here == *out || !out.is_file() {
+    if !out.is_file() || is_same_entry(&here, out) {
         return;
     }
     if let Some(parent) = here.parent() {

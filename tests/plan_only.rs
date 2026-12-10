@@ -1579,6 +1579,69 @@ fn an_ont_the_makefile_never_reads_changes_nothing() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A release built at the repository root is already where it is published:
+/// the product is left as it is and the build succeeds, however the directory
+/// is spelled (the current directory, a symlink to it), with the Makefile and
+/// from the plan alone.
+#[test]
+fn a_release_built_at_the_root_keeps_its_product() {
+    let root = scratch("root_release");
+    write(
+        &root.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    write(
+        &root.join("Makefile"),
+        "ONT = slim\n\
+         ROBOT = robot\n\
+         \n\
+         all: $(ONT).owl\n\
+         \n\
+         prep.owl: source.ofn\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         $(ONT).owl: prep.owl\n\
+         \t$(ROBOT) convert -i $< -o $@\n",
+    );
+    let link = scratch("root_release_link");
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&root, &link).unwrap();
+
+    let here = || bin().arg("make").current_dir(&root).output().unwrap();
+    let linked = || bin().args(["make", "-C"]).arg(&link).output().unwrap();
+    let dotted = || bin().args(["make", "-C"]).arg(root.join(".")).output().unwrap();
+    let check = |how: &str, out: std::process::Output| {
+        let log = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(out.status.success(), "{how}: the build failed:\n{log}");
+        assert!(log.contains("Building slim.owl"), "{how}: the release was not built:\n{log}");
+        let product = std::fs::read_to_string(root.join("slim.owl"))
+            .unwrap_or_else(|e| panic!("{how}: slim.owl is gone after the build ({e}):\n{log}"));
+        assert!(product.contains("SLIM_0000001"), "{how}: slim.owl lost its content:\n{product}");
+    };
+    let rebuild = |how: &str, run: &dyn Fn() -> std::process::Output| {
+        std::fs::remove_file(root.join("slim.owl")).unwrap();
+        check(how, run());
+    };
+
+    check("in the root, with the Makefile", here());
+    rebuild("through a symlink, with the Makefile", &linked);
+    rebuild("as `<root>/.`, with the Makefile", &dotted);
+
+    let stash = scratch("root_release_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+    rebuild("in the root, from the plan", &here);
+    rebuild("through a symlink, from the plan", &linked);
+    rebuild("as `<root>/.`, from the plan", &dotted);
+
+    let _ = std::fs::remove_file(&link);
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
 /// A repository whose one mirror is what a SPARQL endpoint answers, as OBA's
 /// SwissLipids mirror is. The rule for `tmp/q_sub.sparql` writes a CONSTRUCT
 /// query from the import's term list, and the pattern rule for `tmp/q_%.ttl`
