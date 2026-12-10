@@ -643,34 +643,39 @@ impl Plan {
             {
                 any_on_path = true;
                 if a.missing_rule {
-                    g.push(format!("{}: no rule found in Makefile/override", a.target));
+                    g.push(format!("{}: {}", a.target, no_rule_gap()));
                 }
                 for gap in &a.gaps {
                     g.push(format!("{}: {gap}", a.target));
                 }
             }
         }
-        // A release that builds *nothing* is not "covered". When artefact
-        // discovery resolves no on-path target, the loop above contributes no
-        // gaps and the plan would otherwise report "✓ every step maps" over an
-        // empty artefact set — a vacuous tick. This happens for repos whose own
-        // rules build the release products under a build directory, as EFO's
-        // `$(BUILDDIR)/efo.owl` & co. do, and declare the release set only via
-        // the `release:` target's prerequisites — neither the builddir prefix nor
-        // the `release:` rule is walked by discovery. Flag the empty release as a
-        // hard gap. A build with no ontology id names no release products, so
-        // what it builds is its rules and its default goal, and an empty
-        // release is no gap.
+        // A release that builds *nothing* is not "covered". With no release
+        // artefact the loop above contributes no gaps, and the plan would report
+        // "✓ every step maps" over an empty artefact set — a vacuous tick. A
+        // build with no ontology id names no release products, so what it builds
+        // is its rules and its default goal, and an empty release is no gap.
         if !any_on_path && !self.id.is_empty() {
             g.push(format!(
-                "no release artefact discovered: the Makefile defines no rule for `{0}.owl` \
-                 or any `{0}-<artefact>.owl` (release products may build under a $(BUILDDIR) \
-                 subdir, or be declared only via the `release:` target's prerequisites)",
-                self.id
+                "no release artefact: the build of `{0}` marks no target as one, so a release \
+                 would build nothing. In {1} a release artefact is an entry under `targets:` \
+                 that says `artefact: true` (`- target: {0}.owl`, its `needs` and `steps`, \
+                 then `artefact: true`)",
+                self.id,
+                crate::spec::PLAN_FILE
             ));
         }
         g
     }
+}
+
+/// What is wrong with a target the build names and has no rule for, and where
+/// a rule is stated.
+fn no_rule_gap() -> String {
+    format!(
+        "the build has no rule for it; in {} a rule is the target's entry under `targets:`, with its `steps`",
+        crate::spec::PLAN_FILE
+    )
 }
 
 impl ImportPlan {
@@ -923,7 +928,7 @@ impl fmt::Display for Plan {
             writeln!(f, "║ [{mark}] {}{}", a.target,
                 a.input.as_ref().map(|i| format!("   ⟵ {i}")).unwrap_or_default())?;
             if a.missing_rule {
-                writeln!(f, "║       (no rule found in Makefile/override)")?;
+                writeln!(f, "║       ({})", no_rule_gap())?;
                 continue;
             }
             for s in &a.steps {

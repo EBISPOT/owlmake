@@ -1166,6 +1166,7 @@ Declaration(Class(<http://purl.obolibrary.org/obo/GEN_1>))\\n)\\n')\n",
     std::fs::write(
         ont.join("Makefile"),
         "VERSION = 2026-01-01\nONTBASE = http://example.org/foo\nROBOT = robot\nSRC = foo-edit.ofn\n\n\
+         all: foo-full.owl\n\n\
          gen.ofn:\n\tpython3 gen.py\n\n\
          foo-full.owl: gen.ofn\n\t$(ROBOT) convert --input $< -o $@\n",
     )
@@ -2585,6 +2586,70 @@ fn an_order_by_orders_the_rows() {
         assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("selection-options.classes.robot.csv"), "{input}");
     }
     let _ = std::fs::remove_file(&out);
+}
+
+/// Whether a query sorts, and what it groups on, is read from the query and not
+/// from its text: a quote character in a comment or inside a string literal does
+/// not hide the `ORDER BY` after it, and the words of a clause in a comment or a
+/// literal are not a clause. The sorted rows are ROBOT 1.9.10's.
+#[test]
+fn an_order_by_is_found_past_a_quote_and_not_in_a_comment_or_literal() {
+    let inp = tmp("order-scan.ttl");
+    let mut g = String::from(
+        "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         @prefix ex: <http://example.org/> .\nex:o a owl:Ontology .\n",
+    );
+    for i in (1..=30).rev() {
+        g.push_str(&format!("ex:C{i:02} a owl:Class ; rdfs:label \"class {i:02}\" .\n"));
+    }
+    std::fs::write(&inp, g).unwrap();
+    let q = tmp("order-scan.rq");
+    let out = tmp("order-scan.tsv");
+    let subjects = |query: &str| -> Vec<String> {
+        std::fs::write(&q, query).unwrap();
+        let run = bin().args(["query", "-i"]).arg(&inp).arg("--query").arg(&q).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{query}\n{}", String::from_utf8_lossy(&run.stderr));
+        let tsv = std::fs::read_to_string(&out).unwrap();
+        tsv.lines().skip(1).map(|l| l.split('\t').next().unwrap().to_string()).collect()
+    };
+    const PREFIX: &str = "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n";
+    const SELECT: &str = "SELECT ?c (MIN(STR(?l)) AS ?label) WHERE { ?c rdfs:label ?l";
+
+    let sorted: Vec<String> = (1..=30).map(|i| format!("<http://example.org/C{i:02}>")).collect();
+    for (what, query) in [
+        ("an apostrophe in a comment", format!("# each class's label\n{PREFIX}{SELECT} }} GROUP BY ?c ORDER BY ?c\n")),
+        ("a double quote in a comment", format!("# one \" quote\n{PREFIX}{SELECT} }} GROUP BY ?c ORDER BY ?c\n")),
+        (
+            "an apostrophe in a literal",
+            format!("{PREFIX}{SELECT} FILTER(?l != \"Crohn's disease\") }} GROUP BY ?c ORDER BY ?c\n"),
+        ),
+        (
+            "a long string holding quotes",
+            format!("{PREFIX}{SELECT} FILTER(?l != \"\"\"a \" and a '\"\"\") }} GROUP BY ?c ORDER BY ?c\n"),
+        ),
+    ] {
+        assert_eq!(subjects(&query), sorted, "{what}");
+    }
+
+    // The same grouping with no ORDER BY: the groups' own order, which is not the
+    // sorted one.
+    let grouped = subjects(&format!("{PREFIX}{SELECT} }} GROUP BY ?c\n"));
+    assert_ne!(grouped, sorted);
+    for (what, query) in [
+        ("ORDER BY in a comment", format!("{PREFIX}{SELECT} }} GROUP BY ?c\n# ORDER BY ?c\n")),
+        ("ORDER BY in a literal", format!("{PREFIX}{SELECT} FILTER(?l != \"order by ?c\") }} GROUP BY ?c\n")),
+        (
+            "WHERE and GROUP BY in a comment",
+            format!("# where do group by ?l labels live\n{PREFIX}{SELECT} }} GROUP BY ?c\n"),
+        ),
+        ("GROUP BY in a literal", format!("{PREFIX}{SELECT} FILTER(?l != \"group by ?l\") }} GROUP BY ?c\n")),
+    ] {
+        assert_eq!(subjects(&query), grouped, "{what}");
+    }
+    for f in [&inp, &q, &out] {
+        let _ = std::fs::remove_file(f);
+    }
 }
 
 /// A `SELECT` with no `ORDER BY` still has an order: the one the graph answers the
@@ -6083,6 +6148,137 @@ fn a_file_iri_input_is_read_from_its_file() {
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(String::from_utf8_lossy(&run.stdout), fixture_text("diff-unnamed-left.robot.txt"));
+}
+
+/// Serve one RDF/XML ontology under names and codings a server may give it. The
+/// first path segment picks the answer: `file` is the gzip file with no
+/// `Content-Encoding`, `coded` the gzip file with `Content-Encoding: gzip`,
+/// `twice` the gzip file gzipped again with `Content-Encoding: gzip`, and
+/// `plain` the document. `to-file-gz`, `to-plain.gz`, `to-coded-gz.owl` and
+/// `to-coded-owl.gz` move to `/file/a.owl.gz`, `/plain/a.owl`,
+/// `/coded/a.owl.gz` and `/coded/a.owl`. The port and the document.
+fn serve_gzip_files() -> (u16, &'static str) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    const DOCUMENT: &str = "<?xml version=\"1.0\"?>\n\
+<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmlns:owl=\"http://www.w3.org/2002/07/owl#\">\n\
+\x20   <owl:Ontology rdf:about=\"http://example.org/a\"/>\n\
+\x20   <owl:Class rdf:about=\"http://example.org/A\"/>\n\
+</rdf:RDF>\n";
+    let gzip = |bytes: &[u8]| {
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(bytes).unwrap();
+        enc.finish().unwrap()
+    };
+    let gz = gzip(DOCUMENT.as_bytes());
+    let gz_twice = gzip(&gz);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            let _ = reader.read_line(&mut request);
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
+                    break;
+                }
+            }
+            let path = request.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let moved = match path.as_str() {
+                "/to-file-gz" => Some("/file/a.owl.gz"),
+                "/to-plain.gz" => Some("/plain/a.owl"),
+                "/to-coded-gz.owl" => Some("/coded/a.owl.gz"),
+                "/to-coded-owl.gz" => Some("/coded/a.owl"),
+                _ => None,
+            };
+            if let Some(location) = moved {
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                continue;
+            }
+            let (body, coding): (&[u8], &str) = match path.split('/').nth(1).unwrap_or("") {
+                "file" => (&gz, ""),
+                "coded" => (&gz, "Content-Encoding: gzip\r\n"),
+                "twice" => (&gz_twice, "Content-Encoding: gzip\r\n"),
+                _ => (DOCUMENT.as_bytes(), ""),
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/rdf+xml\r\n{coding}\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(body);
+        }
+    });
+    (port, DOCUMENT)
+}
+
+/// An IRI ending `.gz` names a gzip file: its answer is gunzipped once,
+/// whether or not it carries `Content-Encoding: gzip`, and an answer that is
+/// not gzip is an error. Any other IRI is a document whose coding is undone,
+/// and gunzipped as well when the address that answered ends `.gz` in any
+/// case. Gzip bytes under any other name are not gunzipped. Every command
+/// that reads an IRI reads it so. As ROBOT 1.9.10 converts each from
+/// `--input-iri`.
+#[test]
+fn an_iri_naming_a_gzip_file_is_gunzipped() {
+    let (port, document) = serve_gzip_files();
+    let source = tmp("gzip-iri-source.owl");
+    std::fs::write(&source, document).unwrap();
+    let expected = tmp("gzip-iri-expected.ofn");
+    assert!(bin().args(["convert", "-i"]).arg(&source).arg("-o").arg(&expected).status().unwrap().success());
+    let expected_text = std::fs::read_to_string(&expected).unwrap();
+    let out = tmp("gzip-iri.ofn");
+    let convert = |name: &str| {
+        let _ = std::fs::remove_file(&out);
+        let iri = format!("http://127.0.0.1:{port}/{name}");
+        let run = bin().args(["convert", "-I", &iri, "-o"]).arg(&out).output().unwrap();
+        (run.status.success(), String::from_utf8_lossy(&run.stderr).into_owned())
+    };
+    for name in [
+        "file/a.owl.gz",
+        "coded/a.owl.gz",
+        "file/a.gz",
+        "coded/a.owl",
+        "plain/a.owl",
+        "file/a.owl.GZ",
+        "twice/a.owl.GZ",
+        "to-file-gz",
+        "to-coded-owl.gz",
+        "file/a.owl?as=a.owl.gz",
+    ] {
+        let (loaded, stderr) = convert(name);
+        assert!(loaded, "{name}: {stderr}");
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected_text, "{name}");
+    }
+    for name in [
+        "plain/a.owl.gz",
+        "twice/a.owl.gz",
+        "file/a.owl",
+        "file/a",
+        "coded/a.owl.GZ",
+        "file/a.owl.gz?x=1",
+        "to-plain.gz",
+        "to-coded-gz.owl",
+    ] {
+        let (loaded, _) = convert(name);
+        assert!(!loaded && !out.exists(), "{name} loaded");
+    }
+    let iri = format!("http://127.0.0.1:{port}/file/a.owl.gz");
+    let run = bin().args(["merge", "-I", &iri, "-o"]).arg(&out).output().unwrap();
+    assert!(run.status.success(), "merge: {}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), expected_text, "merge");
+    let run = bin().args(["diff", "--left-iri", &iri, "--right"]).arg(&source).output().unwrap();
+    assert!(run.status.success(), "diff: {}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "Ontologies are identical\n");
+    for path in [&source, &expected, &out] {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 /// A same-individuals pair is written with the member whose frame it stands in
@@ -11219,6 +11415,127 @@ WHERE {{ ?c rdfs:label ?l BIND(REPLACE(STR(?l), "(^| )amount( |$)", "{replacemen
     assert!(!out.exists(), "a failed update wrote its output");
 }
 
+/// `query`, `query --update` and `arq` read a `REGEX` or `REPLACE` pattern
+/// alike: a lookahead is evaluated, and the flag `x` fails the command, which
+/// writes nothing. As ROBOT 1.9.8 (Jena ARQ 3.17.0) runs them.
+#[test]
+fn every_way_of_running_sparql_reads_a_lookahead_and_refuses_the_flag_x() {
+    const RDFS: &str = "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>";
+    let input = tmp("regex-lookahead.ofn");
+    std::fs::write(
+        &input,
+        r#"Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/u>
+AnnotationAssertion(rdfs:label <http://example.org/A> "amount of X in Y")
+AnnotationAssertion(rdfs:label <http://example.org/B> "X amount")
+)"#,
+    )
+    .unwrap();
+    let data = tmp("regex-lookahead.nt");
+    std::fs::write(
+        &data,
+        "<http://example.org/A> <http://www.w3.org/2000/01/rdf-schema#label> \"amount of X in Y\" .\n\
+         <http://example.org/B> <http://www.w3.org/2000/01/rdf-schema#label> \"X amount\" .\n",
+    )
+    .unwrap();
+    let file = |name: &str, text: String| {
+        let path = tmp(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    let select = |filter: &str, replaced: &str| {
+        format!("{RDFS}\nSELECT ?c ?r WHERE {{ ?c rdfs:label ?l FILTER({filter}) BIND({replaced} AS ?r) }}")
+    };
+    let lookahead = select(r#"REGEX(?l, "^(?!a)")"#, r#"REPLACE(?l, "(?=m)", "-")"#);
+    let rows = "<http://example.org/B>\t\"X a-mount\"\n";
+
+    // query
+    let out = tmp("regex-lookahead.tsv");
+    let run = bin()
+        .args(["query", "-i"])
+        .arg(&input)
+        .arg("--query")
+        .arg(file("regex-lookahead.rq", lookahead.clone()))
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), format!("?c\t?r\n{rows}"));
+    for (name, filter, replaced) in [
+        ("regex-x.rq", r#"REGEX(?l, "a m o", "x")"#, "?l"),
+        ("replace-x.rq", "true", r#"REPLACE(?l, "a m o", "-", "x")"#),
+    ] {
+        std::fs::remove_file(&out).unwrap_or_default();
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(&input)
+            .arg("--query")
+            .arg(file(name, select(filter, replaced)))
+            .arg(&out)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success(), "{name} ran: {stderr}");
+        assert!(stderr.contains("`x` is not a flag"), "{stderr}");
+        assert!(!out.exists(), "{name} failed and wrote its output");
+    }
+
+    // query --update
+    let update = |filter: &str, replaced: &str| {
+        format!(
+            "{RDFS}\nDELETE {{ ?c rdfs:label ?l }} INSERT {{ ?c rdfs:label ?r }}\n\
+             WHERE {{ ?c rdfs:label ?l FILTER({filter}) BIND({replaced} AS ?r) }}"
+        )
+    };
+    let out = tmp("regex-lookahead.out.ofn");
+    let run = bin()
+        .args(["query", "-i"])
+        .arg(&input)
+        .arg("--update")
+        .arg(file("regex-lookahead.ru", update(r#"REGEX(?l, "^(?!a)")"#, r#"REPLACE(?l, "(?=m)", "-")"#)))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let written = std::fs::read_to_string(&out).unwrap();
+    for label in [r#"<http://example.org/A> "amount of X in Y")"#, r#"<http://example.org/B> "X a-mount")"#] {
+        assert!(written.contains(label), "{label} in:\n{written}");
+    }
+    assert!(!written.contains(r#""X amount""#), "{written}");
+    for (name, filter, replaced) in [
+        ("regex-x.ru", r#"REGEX(?l, "a m o", "x")"#, "?l"),
+        ("replace-x.ru", "true", r#"REPLACE(?l, "a m o", "-", "x")"#),
+    ] {
+        std::fs::remove_file(&out).unwrap_or_default();
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(&input)
+            .arg("--update")
+            .arg(file(name, update(filter, replaced)))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success(), "{name} ran: {stderr}");
+        assert!(stderr.contains("`x` is not a flag"), "{stderr}");
+        assert!(!out.exists(), "{name} failed and wrote its output");
+    }
+
+    // arq
+    let run = bin().args(["arq", "--data"]).arg(&data).args(["-e", &lookahead]).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout), format!("?c\t?r\n{rows}"));
+    for (filter, replaced) in [(r#"REGEX(?l, "a m o", "x")"#, "?l"), ("true", r#"REPLACE(?l, "a m o", "-", "x")"#)] {
+        let run = bin().args(["arq", "--data"]).arg(&data).args(["-e", &select(filter, replaced)]).output().unwrap();
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success(), "{filter} {replaced} ran: {stderr}");
+        assert!(stderr.contains("`x` is not a flag"), "{stderr}");
+        assert!(run.stdout.is_empty(), "{}", String::from_utf8_lossy(&run.stdout));
+    }
+}
+
 /// `arq` reads a `REPLACE` replacement as `query` does.
 #[test]
 fn arq_reads_a_replacement_group_by_group() {
@@ -11237,4 +11554,89 @@ fn arq_reads_a_replacement_group_by_group() {
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(String::from_utf8_lossy(&run.stdout), "?s\n\"level of X in Y\"\n");
+}
+
+/// `gzip`, `gunzip` and `zcat` take their options combined in one word, and
+/// `-f` acts: with `-d` and `-c` it copies input that is not gzip, and without
+/// `-c` it replaces an output file that exists. As GNU gzip 1.12 does.
+#[test]
+fn gzip_reads_combined_options_and_acts_on_force() {
+    let dir = tmp("gzip-options");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let plain = b"<?xml version=\"1.0\"?>\n<rdf:RDF/>\n".to_vec();
+    std::fs::write(dir.join("plain.owl"), &plain).unwrap();
+    let run = |args: &[&str]| {
+        let out = bin().current_dir(&dir).args(args).stdin(std::process::Stdio::null()).output().unwrap();
+        (out.status.code().unwrap(), out.stdout, String::from_utf8(out.stderr).unwrap())
+    };
+    let (status, packed, _) = run(&["gzip", "-nc", "plain.owl"]);
+    assert_eq!(status, 0);
+    std::fs::write(dir.join("real.owl.gz"), &packed).unwrap();
+
+    for args in [
+        &["gzip", "-dc", "real.owl.gz"][..],
+        &["gzip", "-d", "-c", "real.owl.gz"],
+        &["gzip", "-cdk", "real.owl.gz"],
+        &["gzip", "--dec", "--stdout", "real.owl.gz"],
+        &["zcat", "real.owl.gz"],
+        &["zcat", "real.owl"],
+        &["gunzip", "-c", "real.owl.gz"],
+        &["zcat", "-f", "plain.owl"],
+        &["gzip", "-dcf", "plain.owl"],
+        &["gzip", "-d", "-c", "-f", "plain.owl"],
+    ] {
+        let (status, out, err) = run(args);
+        assert_eq!((status, &out, err.as_str()), (0, &plain, ""), "{args:?}");
+    }
+    // Members and plain bytes, one after another.
+    let (status, out, _) = run(&["zcat", "-f", "real.owl.gz", "plain.owl"]);
+    assert_eq!((status, out), (0, [&plain[..], &plain[..]].concat()));
+
+    // Without `-f`, input that is not gzip is an error, and the operands
+    // after it are still read.
+    let (status, out, err) = run(&["zcat", "plain.owl", "real.owl.gz"]);
+    assert_eq!((status, &out), (1, &plain), "{err}");
+    assert!(err.contains("gzip: plain.owl: not in gzip format"), "{err}");
+    // `-f` does not make a name without a compressed suffix expandable in place.
+    let (status, _, err) = run(&["gunzip", "-f", "plain.owl"]);
+    assert_eq!((status, err.as_str()), (2, "gzip: plain.owl: unknown suffix -- ignored\n"));
+
+    // An output that exists is left alone without `-f` and replaced with it.
+    std::fs::write(dir.join("both.txt"), "new\n").unwrap();
+    std::fs::write(dir.join("both.txt.gz"), "old").unwrap();
+    let (status, _, err) = run(&["gzip", "-n", "both.txt"]);
+    assert_eq!((status, err.as_str()), (2, "gzip: both.txt.gz already exists;\tnot overwritten\n"));
+    assert_eq!(std::fs::read(dir.join("both.txt.gz")).unwrap(), b"old");
+    assert!(dir.join("both.txt").exists());
+    let (status, _, err) = run(&["gzip", "-fn", "both.txt"]);
+    assert_eq!((status, err.as_str()), (0, ""));
+    assert!(!dir.join("both.txt").exists());
+    let (status, out, _) = run(&["gunzip", "-kc", "both.txt.gz"]);
+    assert_eq!((status, out), (0, b"new\n".to_vec()));
+    std::fs::write(dir.join("both.txt"), "in the way\n").unwrap();
+    let (status, _, _) = run(&["gunzip", "both.txt.gz"]);
+    assert_eq!(status, 2);
+    assert_eq!(std::fs::read(dir.join("both.txt")).unwrap(), b"in the way\n");
+    let (status, _, _) = run(&["gunzip", "-f", "both.txt.gz"]);
+    assert_eq!(status, 0);
+    assert_eq!(std::fs::read(dir.join("both.txt")).unwrap(), b"new\n");
+    assert!(!dir.join("both.txt.gz").exists());
+
+    // A missing operand is an error that does not stop the next one.
+    let (status, out, err) = run(&["gzip", "-nc", "missing.txt", "plain.owl"]);
+    assert_eq!((status, &out, err.as_str()), (1, &packed, "gzip: missing.txt: No such file or directory\n"));
+
+    // The level is the caller's: the header records the fastest and the best.
+    let (_, fast, _) = run(&["gzip", "-1nc", "plain.owl"]);
+    let (_, best, _) = run(&["gzip", "-nc9", "plain.owl"]);
+    assert_eq!((fast[8], packed[8], best[8]), (4, 0, 2));
+
+    // An option that does not exist, or is not implemented, fails by name.
+    let (status, out, err) = run(&["gzip", "-dcx", "real.owl.gz"]);
+    assert_eq!((status, out.len()), (1, 0));
+    assert!(err.starts_with("gzip: invalid option -- 'x'\n"), "{err}");
+    let (status, _, err) = run(&["gzip", "-l", "real.owl.gz"]);
+    assert_eq!((status, err.as_str()), (1, "gzip: option -l, --list is not implemented\n"));
+    let _ = std::fs::remove_dir_all(&dir);
 }

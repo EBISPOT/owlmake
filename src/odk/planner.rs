@@ -387,6 +387,18 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     drop(unknown);
 
+    // Nor can a plan carry what the configuration computes from a file the
+    // build makes, where the computing is not a step's to do.
+    let uncarried = make.uncarried_reads();
+    if !uncarried.is_empty() {
+        anyhow::bail!(
+            "the build configuration computes on what a file the build makes will hold, \
+             before the build has made it: {} — a plan can leave such a command to the \
+             recipe line that uses what it prints, and to nothing else",
+            uncarried.join("; ")
+        );
+    }
+
     // `$(eval)` is the one function whose whole effect is a SIDE effect, so the
     // empty expansion above cannot speak for it. In a recipe it is resolved at
     // ingest (`parse_eval_assignment`), which is where ODK uses it — `$(eval
@@ -540,7 +552,32 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     drop_inert_targets(&mut plan);
     drop_unspelled_robot_launcher(&mut plan);
+    // A command only a step can run is run by the shell of a recipe line. One
+    // that reached anything else the plan says — a target's name, a
+    // prerequisite, a variable — has no step to run it.
+    let stated = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(&plan))?;
+    let mut unrun = std::collections::BTreeSet::new();
+    unrun_substitutions(&stated, &mut unrun);
+    if !unrun.is_empty() {
+        let commands: Vec<String> = unrun.iter().map(|c| format!("`$(shell {c})`")).collect();
+        anyhow::bail!(
+            "the build configuration uses, outside a recipe line, what a command prints from a \
+             file the build makes: {} — the value does not exist until the build has made the file",
+            commands.join(", ")
+        );
+    }
     Ok(plan)
+}
+
+/// The commands of the substitutions only a step can run that the strings of
+/// `value` hold.
+fn unrun_substitutions(value: &serde_json::Value, found: &mut std::collections::BTreeSet<String>) {
+    match value {
+        serde_json::Value::String(s) => found.extend(super::makefile::step_substitutions(s)),
+        serde_json::Value::Array(a) => a.iter().for_each(|v| unrun_substitutions(v, found)),
+        serde_json::Value::Object(o) => o.values().for_each(|v| unrun_substitutions(v, found)),
+        _ => {}
+    }
 }
 
 /// An artefact that opens the edit file as an ontology reads its import
@@ -1234,7 +1271,15 @@ fn plan_rule(
 ///     advertises a default build it cannot perform is the "nothing in a plan
 ///     should be inert" failure.
 ///
-/// Falls back to the release artefacts when the repo declares no goal.
+/// The release artefacts and what they need are built by the release pipeline
+/// only where the goal is the release: it names it (`release`, `all`,
+/// `all_assets`), or its prerequisites reach every release artefact, directly or
+/// through grouping targets (`all: test all_artefacts`). A goal that reaches
+/// part of the release — a first rule that makes one artefact, or `all: <id>.owl`
+/// beside other products — is built as that part and no more.
+///
+/// Falls back to the release artefacts when the repo declares no goal, or a goal
+/// with no recipe that names nothing the plan runs on its own.
 fn default_targets(
     repo: &OdkRepo,
     make: &super::makefile::MakeModel,
@@ -1297,6 +1342,43 @@ fn default_targets(
     // in the plan uses (`ArtefactPlan::needs`). A one-token difference would drop
     // members silently.
     let members = expanded_prereqs(repo, rule, None, &goal);
+    // Whether the goal is the release. Only then does the release pipeline run,
+    // so only then are the targets it covers left to it.
+    let reaches_release = {
+        let needs_of = |t: &str| -> Vec<String> {
+            match artefacts.iter().chain(prerequisites.iter()).find(|a| a.target == t && !a.missing_rule) {
+                Some(a) => a.needs.clone(),
+                None => make
+                    .rule_for(t)
+                    .map(|(r, stem)| expanded_prereqs(repo, r, stem.as_deref(), t))
+                    .unwrap_or_default(),
+            }
+        };
+        // The other targets of a rule that its recipe names: the recipe that
+        // makes one of them writes those as well.
+        let made_with = |t: &str| -> Vec<String> {
+            let Some(r) = make.rules.get(t) else { return Vec::new() };
+            let named: HashSet<String> = r
+                .recipe
+                .iter()
+                .flat_map(|l| make.expand(l).split_whitespace().map(str::to_string).collect::<Vec<_>>())
+                .collect();
+            r.targets.iter().filter(|o| o.as_str() != t && named.contains(o.as_str())).cloned().collect()
+        };
+        let mut reached: HashSet<String> = HashSet::from([goal.clone()]);
+        let mut queue: Vec<String> = members.clone();
+        while let Some(t) = queue.pop() {
+            if reached.insert(t.clone()) {
+                queue.extend(needs_of(&t));
+                queue.extend(made_with(&t));
+            }
+        }
+        artefacts.iter().filter(|a| !a.missing_rule).all(|a| reached.contains(&a.target))
+    };
+    let names_release = reaches_release
+        || members
+            .iter()
+            .any(|m| matches!(m.replace('-', "_").as_str(), "all_assets" | "release" | "all"));
 
     let mut out: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -1362,10 +1444,14 @@ fn default_targets(
             }
             continue;
         }
-        if covered.contains(m.as_str()) {
+        if names_release && covered.contains(m.as_str()) {
             continue;
         }
         if !nameable.contains(m.as_str()) {
+            // A source file an artefact reads has no rule and needs none.
+            if covered.contains(m.as_str()) {
+                continue;
+            }
             status!("make: default goal `{goal}` names `{m}`, which the plan cannot build — skipped");
             continue;
         }
@@ -1373,24 +1459,28 @@ fn default_targets(
             out.push(m);
         }
     }
-    // A goal that named only covered work still means "build the release".
-    let mut out = if pushed_release {
-        out
-    } else {
+    // A goal that is the release and spells none of its names still builds it,
+    // ahead of whatever else it names.
+    if names_release && !pushed_release {
         let mut with_release = release.clone();
         with_release.extend(out.into_iter().filter(|t| !release.contains(t)));
-        with_release
-    };
-    // …and the GOAL'S OWN recipe runs last, after the work it names. The alias
+        out = with_release;
+    }
+    // The GOAL'S OWN recipe runs last, after the work it names. The alias
     // walk above stops at the first rule that has a recipe, so on a Makefile whose
     // `all: release` has a single prerequisite it lands ON `release` — the members
     // are then the four artefacts and `release`'s own `cp $^ $(RELEASEDIR)` is
     // named nowhere. Such a build would produce every artefact and publish none of
     // them. (EFO's `all` lists five prerequisites and carries no recipe, so it does
     // not reach this; a stock `all: release` does.)
-    if prerequisites.iter().any(|p| p.target == goal && !p.steps.is_empty())
-        && !out.contains(&goal)
-    {
+    let goal_runs = artefacts
+        .iter()
+        .chain(prerequisites.iter())
+        .any(|p| p.target == goal && !p.steps.is_empty());
+    if out.is_empty() && !goal_runs {
+        return release;
+    }
+    if goal_runs && !out.contains(&goal) {
         out.push(goal);
     }
     out
