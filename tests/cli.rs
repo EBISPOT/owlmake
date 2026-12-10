@@ -6070,6 +6070,137 @@ fn a_file_iri_input_is_read_from_its_file() {
     assert_eq!(String::from_utf8_lossy(&run.stdout), fixture_text("diff-unnamed-left.robot.txt"));
 }
 
+/// Serve one RDF/XML ontology under names and codings a server may give it. The
+/// first path segment picks the answer: `file` is the gzip file with no
+/// `Content-Encoding`, `coded` the gzip file with `Content-Encoding: gzip`,
+/// `twice` the gzip file gzipped again with `Content-Encoding: gzip`, and
+/// `plain` the document. `to-file-gz`, `to-plain.gz`, `to-coded-gz.owl` and
+/// `to-coded-owl.gz` move to `/file/a.owl.gz`, `/plain/a.owl`,
+/// `/coded/a.owl.gz` and `/coded/a.owl`. The port and the document.
+fn serve_gzip_files() -> (u16, &'static str) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    const DOCUMENT: &str = "<?xml version=\"1.0\"?>\n\
+<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmlns:owl=\"http://www.w3.org/2002/07/owl#\">\n\
+\x20   <owl:Ontology rdf:about=\"http://example.org/a\"/>\n\
+\x20   <owl:Class rdf:about=\"http://example.org/A\"/>\n\
+</rdf:RDF>\n";
+    let gzip = |bytes: &[u8]| {
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(bytes).unwrap();
+        enc.finish().unwrap()
+    };
+    let gz = gzip(DOCUMENT.as_bytes());
+    let gz_twice = gzip(&gz);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            let _ = reader.read_line(&mut request);
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
+                    break;
+                }
+            }
+            let path = request.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let moved = match path.as_str() {
+                "/to-file-gz" => Some("/file/a.owl.gz"),
+                "/to-plain.gz" => Some("/plain/a.owl"),
+                "/to-coded-gz.owl" => Some("/coded/a.owl.gz"),
+                "/to-coded-owl.gz" => Some("/coded/a.owl"),
+                _ => None,
+            };
+            if let Some(location) = moved {
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                continue;
+            }
+            let (body, coding): (&[u8], &str) = match path.split('/').nth(1).unwrap_or("") {
+                "file" => (&gz, ""),
+                "coded" => (&gz, "Content-Encoding: gzip\r\n"),
+                "twice" => (&gz_twice, "Content-Encoding: gzip\r\n"),
+                _ => (DOCUMENT.as_bytes(), ""),
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/rdf+xml\r\n{coding}\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(body);
+        }
+    });
+    (port, DOCUMENT)
+}
+
+/// An IRI ending `.gz` names a gzip file: its answer is gunzipped once,
+/// whether or not it carries `Content-Encoding: gzip`, and an answer that is
+/// not gzip is an error. Any other IRI is a document whose coding is undone,
+/// and gunzipped as well when the address that answered ends `.gz` in any
+/// case. Gzip bytes under any other name are not gunzipped. Every command
+/// that reads an IRI reads it so. As ROBOT 1.9.10 converts each from
+/// `--input-iri`.
+#[test]
+fn an_iri_naming_a_gzip_file_is_gunzipped() {
+    let (port, document) = serve_gzip_files();
+    let source = tmp("gzip-iri-source.owl");
+    std::fs::write(&source, document).unwrap();
+    let expected = tmp("gzip-iri-expected.ofn");
+    assert!(bin().args(["convert", "-i"]).arg(&source).arg("-o").arg(&expected).status().unwrap().success());
+    let expected_text = std::fs::read_to_string(&expected).unwrap();
+    let out = tmp("gzip-iri.ofn");
+    let convert = |name: &str| {
+        let _ = std::fs::remove_file(&out);
+        let iri = format!("http://127.0.0.1:{port}/{name}");
+        let run = bin().args(["convert", "-I", &iri, "-o"]).arg(&out).output().unwrap();
+        (run.status.success(), String::from_utf8_lossy(&run.stderr).into_owned())
+    };
+    for name in [
+        "file/a.owl.gz",
+        "coded/a.owl.gz",
+        "file/a.gz",
+        "coded/a.owl",
+        "plain/a.owl",
+        "file/a.owl.GZ",
+        "twice/a.owl.GZ",
+        "to-file-gz",
+        "to-coded-owl.gz",
+        "file/a.owl?as=a.owl.gz",
+    ] {
+        let (loaded, stderr) = convert(name);
+        assert!(loaded, "{name}: {stderr}");
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected_text, "{name}");
+    }
+    for name in [
+        "plain/a.owl.gz",
+        "twice/a.owl.gz",
+        "file/a.owl",
+        "file/a",
+        "coded/a.owl.GZ",
+        "file/a.owl.gz?x=1",
+        "to-plain.gz",
+        "to-coded-gz.owl",
+    ] {
+        let (loaded, _) = convert(name);
+        assert!(!loaded && !out.exists(), "{name} loaded");
+    }
+    let iri = format!("http://127.0.0.1:{port}/file/a.owl.gz");
+    let run = bin().args(["merge", "-I", &iri, "-o"]).arg(&out).output().unwrap();
+    assert!(run.status.success(), "merge: {}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), expected_text, "merge");
+    let run = bin().args(["diff", "--left-iri", &iri, "--right"]).arg(&source).output().unwrap();
+    assert!(run.status.success(), "diff: {}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "Ontologies are identical\n");
+    for path in [&source, &expected, &out] {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 /// A same-individuals pair is written with the member whose frame it stands in
 /// first; a pair of anonymous individuals stands in none and is written turned
 /// round. A different-individuals pair is written in order. As ROBOT 1.9.11

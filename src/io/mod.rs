@@ -375,18 +375,48 @@ pub(crate) fn file_iri_path(iri: &str) -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(crate::build::percent_decode(path)))
 }
 
+/// Whether `name` — a path or an IRI — ends in `.gz`, in any case.
+fn ends_in_gz(name: &str) -> bool {
+    name.len() >= 3 && name.as_bytes()[name.len() - 3..].eq_ignore_ascii_case(b".gz")
+}
+
 /// Load an ontology directly from an IRI (`--input-iri`), optionally forcing the
 /// parser format. A `file:` IRI is read from the file it names; any other
 /// document is fetched over HTTP(S).
+///
+/// An IRI ending `.gz` names a gzip file. It is fetched as sent — a
+/// `Content-Encoding` on the answer is not undone, since a server that sends
+/// the gzip file with `Content-Encoding: gzip` and one that sends it with none
+/// send the same bytes — and gunzipped. Any other IRI is fetched as a document,
+/// its content coding undone; when the address that answered, after redirects,
+/// ends `.gz` (in any case), what the coding wrapped is a gzip file and is
+/// gunzipped too. Only the name decides: an answer that is not gzip under a
+/// `.gz` name is an error, and gzip bytes under any other name are not
+/// gunzipped.
 pub fn load_iri(iri: &str, format: Option<&str>) -> Result<Model> {
     if let Some(path) = file_iri_path(iri) {
         return load_with(&path, format).with_context(|| format!("loading {iri}"));
     }
-    let bytes = http_get(iri, Coding::Decoded).with_context(|| format!("fetching {iri}"))?;
+    let asks_for_gzip_file = iri.ends_with(".gz");
+    let coding = if asks_for_gzip_file { Coding::AsSent } else { Coding::Decoded };
+    let answer = http_fetch(iri, coding, &[], None).with_context(|| format!("fetching {iri}"))?;
+    let gzip_file = asks_for_gzip_file || ends_in_gz(&answer.url);
+    let bytes = if gzip_file {
+        use std::io::Read as _;
+        let mut out = Vec::with_capacity(answer.body.len() * 8);
+        flate2::read::MultiGzDecoder::new(&answer.body[..])
+            .read_to_end(&mut out)
+            .with_context(|| format!("gunzipping {iri}"))?;
+        out
+    } else {
+        answer.body
+    };
+    // The format is named by the extension inside a `.gz`, as a file's is.
+    let named = if ends_in_gz(iri) { &iri[..iri.len() - 3] } else { iri };
     let fmt = match format {
         Some(name) => Format::from_name(name)?,
         None => Format::from_name(
-            Path::new(iri)
+            Path::new(named)
                 .extension()
                 .map(|e| e.to_string_lossy().to_string())
                 .as_deref()
@@ -538,6 +568,23 @@ pub(crate) fn http_fetch_dated(
     headers: &[(&str, &str)],
     form: Option<&[u8]>,
 ) -> Result<(Vec<u8>, Option<String>)> {
+    http_fetch(url, coding, headers, form).map(|a| (a.body, a.last_modified))
+}
+
+/// The answer to a fetch.
+pub(crate) struct Answer {
+    /// The body, with its gzip coding undone where the fetch's [`Coding`] says so.
+    pub(crate) body: Vec<u8>,
+    /// The `Last-Modified` header, verbatim.
+    pub(crate) last_modified: Option<String>,
+    /// The address that answered: the one asked for, or the one its redirects
+    /// led to.
+    pub(crate) url: String,
+}
+
+/// [`http_fetch_dated`], returning the whole [`Answer`].
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn http_fetch(url: &str, coding: Coding, headers: &[(&str, &str)], form: Option<&[u8]>) -> Result<Answer> {
     let method = if form.is_some() { "POST" } else { "GET" };
     let mut last: Option<anyhow::Error> = None;
     for attempt in 0..5u32 {
@@ -569,7 +616,8 @@ pub(crate) fn http_fetch_dated(
             }
             Ok(resp) => {
                 let last_modified = resp.header("Last-Modified").map(str::to_string);
-                return Ok((read_body(resp, coding, method, url)?, last_modified));
+                let answered = resp.get_url().to_string();
+                return Ok(Answer { body: read_body(resp, coding, method, url)?, last_modified, url: answered });
             }
             Err(ureq::Error::Status(code, _)) if !(500..600).contains(&code) => {
                 return Err(anyhow::anyhow!("HTTP {method} {url}: status code {code}"));
@@ -628,6 +676,12 @@ pub(crate) fn http_get_body_any_status(url: &str) -> Result<Vec<u8>> {
 /// wasm has no network — see [`http_get`].
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn http_get_dated(url: &str, _coding: Coding) -> Result<(Vec<u8>, Option<String>)> {
+    anyhow::bail!("fetching <{url}> over the network is not supported in the wasm build")
+}
+
+/// wasm has no network — see [`http_get`].
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn http_fetch(url: &str, _coding: Coding, _headers: &[(&str, &str)], _form: Option<&[u8]>) -> Result<Answer> {
     anyhow::bail!("fetching <{url}> over the network is not supported in the wasm build")
 }
 
