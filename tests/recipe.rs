@@ -300,6 +300,11 @@ fn a_process_the_build_starts_writes_as_the_plan_emulates() {
 /// written at `root` beside `source.ofn` and built there with `om make <goals>`;
 /// whether the build succeeded, and what it reported.
 fn make_own_plan(root: &Path, targets: &str, goals: &[&str]) -> (bool, String) {
+    make_own_plan_stating(root, "", targets, goals)
+}
+
+/// As [`make_own_plan`], the plan stating `fields` besides its targets.
+fn make_own_plan_stating(root: &Path, fields: &str, targets: &str, goals: &[&str]) -> (bool, String) {
     std::fs::write(
         root.join("owlmake.yaml"),
         format!(
@@ -308,7 +313,7 @@ fn make_own_plan(root: &Path, targets: &str, goals: &[&str]) -> (bool, String) {
              reasoner: elk\n\
              ontology_iri: http://example.org/ex.owl\n\
              use_builtin_rules: false\n\
-             targets:\n{targets}"
+             {fields}targets:\n{targets}"
         ),
     )
     .unwrap();
@@ -1245,18 +1250,23 @@ fn a_planned_query_reads_its_input_with_its_imports_closure() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A `VAR=value` given to `om make` is in the environment of every command a
-/// plan's step spawns: the shell a shell step runs, and the owlmake command a
-/// step runs in its place.
+/// A parameter the plan declares, given to `om make` as `NAME=value`, is in
+/// the environment of every command a plan's step spawns: the shell a shell
+/// step runs, and the owlmake command a step runs in its place. A name the
+/// plan declares nothing under is refused, and nothing runs.
 #[test]
-fn a_command_line_variable_reaches_every_command_a_step_spawns() {
+fn a_parameter_on_the_command_line_reaches_every_command_a_step_spawns() {
     let root = workdir("run-env");
     let targets = "  - target: shell.txt\n    steps:\n\
          \x20     - op: shell\n        command: \"echo robot_env=$ROBOT_ENV > shell.txt\"\n\
          \x20 - target: jq.txt\n    steps:\n\
          \x20     - op: shell\n        command: \"jq -n -r '$ENV.ROBOT_ENV' > jq.txt\"\n";
-    let (ok, err) =
-        make_own_plan(&root, targets, &["shell.txt", "jq.txt", "ROBOT_ENV=ROBOT_JAVA_ARGS=-Xmx6G"]);
+    let goals = ["shell.txt", "jq.txt", "ROBOT_ENV=ROBOT_JAVA_ARGS=-Xmx6G"];
+    let (ok, err) = make_own_plan(&root, targets, &goals);
+    assert!(!ok && err.contains("`ROBOT_ENV=ROBOT_JAVA_ARGS=-Xmx6G` names nothing this build takes"), "{err}");
+    assert!(!root.join("shell.txt").exists() && !root.join("jq.txt").exists(), "a refused run built");
+
+    let (ok, err) = make_own_plan_stating(&root, "parameters:\n  ROBOT_ENV: {}\n", targets, &goals);
     assert!(ok, "the build failed:\n{err}");
     let read = |f: &str| std::fs::read_to_string(root.join(f)).unwrap().trim().to_string();
     assert_eq!(read("shell.txt"), "robot_env=ROBOT_JAVA_ARGS=-Xmx6G");

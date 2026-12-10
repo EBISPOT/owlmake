@@ -162,6 +162,15 @@ pub struct MakeModel {
     read_as_assignment: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// The captures the plan file states ([`MakeModel::add_capture`]).
     stated_captures: Vec<(String, crate::plan::step::Capture)>,
+    /// The variables whose only assignment gives them a value unless they
+    /// already have one (`NAME ?= VALUE`): each is a parameter of the build,
+    /// and VALUE what it is when a run names none.
+    defaulted: std::collections::HashSet<String>,
+    /// The parameters the configuration read, by name, with where each landed
+    /// ([`MakeModel::parameters`]). Shared by every resolution of the one
+    /// configuration, so a parameter only a branch another switch value
+    /// selects reads is one of the build's.
+    pub(super) params: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, crate::plan::Parameter>>>,
 }
 
 impl MakeModel {
@@ -271,7 +280,11 @@ impl MakeModel {
         // The version is stated by the plan and may be named by each run; a
         // command is no way to state it, since the plan would hold whatever
         // it printed on the day the plan was written.
-        let mut configured = self.expand_with("$(VERSION)", &Autos::default()).trim().to_string();
+        let configured = self.expand_with("$(VERSION)", &Autos::default());
+        let mut configured = self
+            .settle_parameters(&configured, &|| super::gate::Structural::plan_value("$(VERSION)"))
+            .trim()
+            .to_string();
         if holds_command(&configured) {
             self.uncarried.borrow_mut().insert(format!(
                 "the release version, which {} computes: a plan states its version as a literal, as the \
@@ -337,6 +350,9 @@ impl MakeModel {
         // `make`, the same rewrite it applies to the other tool words a recipe
         // can name (see `robot::parse_command`).
         m.vars.insert("MAKE".to_string(), "make".to_string());
+        // The shell a recipe line is handed to, unless the configuration names
+        // another: never the one of whoever runs the build.
+        m.vars.insert("SHELL".to_string(), "/bin/sh".to_string());
         // A Makefile's relative paths are relative to its own directory, and the
         // parse itself resolves some: `ifeq` conditionals, and the `$(wildcard …)`
         // in a rule's prerequisite list. Bind the base directory BEFORE reading
@@ -872,6 +888,13 @@ impl MakeModel {
         if self.command_line_vars.contains(name) {
             return;
         }
+        if op == "?=" {
+            if !self.vars.contains_key(name) && !Self::is_run_input(name) {
+                self.defaulted.insert(name.to_string());
+            }
+        } else {
+            self.defaulted.remove(name);
+        }
         match op {
             "?=" => {
                 self.vars.entry(name.to_string()).or_insert_with(|| val.to_string());
@@ -926,8 +949,44 @@ impl MakeModel {
 
     /// What `s` expands to where the plan states the value: a product's name,
     /// a directory, a setting. A command the value holds is answered now.
+    ///
+    /// The question is the planner's own — whether the configuration names an
+    /// edit file, a catalog, a list of products — so a variable `s` itself
+    /// names that the configuration never assigns answers with nothing, and
+    /// is no parameter the configuration reads.
     pub fn expand(&self, s: &str) -> String {
-        self.expand_for(s, &|| super::gate::Structural::plan_value(s))
+        let asked = self.without_unassigned(s);
+        self.expand_for(&asked, &|| super::gate::Structural::plan_value(s))
+    }
+
+    /// `s` without the references it makes itself to variables the
+    /// configuration never assigns.
+    fn without_unassigned(&self, s: &str) -> String {
+        let mut out = String::with_capacity(s.len());
+        let mut i = 0;
+        while let Some(at) = s[i..].find('$').map(|p| i + p) {
+            out.push_str(&s[i..at]);
+            match s[at + 1..].chars().next() {
+                Some('(' | '{') => {
+                    let (inner, end) = read_balanced(s, at + 1);
+                    if !(crate::plan::is_parameter_name(&inner) && !self.vars.contains_key(&inner)) {
+                        out.push_str(&s[at..end]);
+                    }
+                    i = end;
+                }
+                Some(c) => {
+                    out.push('$');
+                    out.push(c);
+                    i = at + 1 + c.len_utf8();
+                }
+                None => {
+                    out.push('$');
+                    i = at + 1;
+                }
+            }
+        }
+        out.push_str(&s[i..]);
+        out
     }
 
     /// As [`expand`](Self::expand), where the value decides the part of the
@@ -1084,8 +1143,16 @@ impl MakeModel {
             return v.to_string();
         }
         match self.vars.get(&name) {
-            Some(raw) => self.expand_inner(raw, autos, depth + 1),
-            None => String::new(),
+            Some(raw) => {
+                let value = self.expand_inner(raw, autos, depth + 1);
+                // A default that is itself left to the run, or computed by a
+                // command, is no value a plan can state as one.
+                if self.defaulted.contains(&name) && !holds_command(&value) {
+                    return hold(HeldKind::Param, &name, "");
+                }
+                value
+            }
+            None => self.unassigned(&name),
         }
     }
 
@@ -1726,6 +1793,9 @@ enum HeldKind {
     /// One an immediate assignment made, which runs once for the whole build
     /// and is referred to by name ([`MakeModel::plan_captures`]).
     Named,
+    /// No command: the value a run gives the parameter the key names
+    /// ([`MakeModel::unassigned`]).
+    Param,
 }
 
 /// A command an expansion holds.
@@ -1744,6 +1814,7 @@ fn hold(kind: HeldKind, key: &str, command: &str) -> String {
         HeldKind::Expanded => 'x',
         HeldKind::Backticks => 'b',
         HeldKind::Named => 'n',
+        HeldKind::Param => 'p',
     };
     format!("{HELD_OPEN}{kind}{key}{HELD_SEP}{command}{HELD_CLOSE}")
 }
@@ -1777,6 +1848,7 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
             Some('x') => HeldKind::Expanded,
             Some('b') => HeldKind::Backticks,
             Some('n') => HeldKind::Named,
+            Some('p') => HeldKind::Param,
             _ => break,
         };
         let Some((key, command)) = body[1..].split_once(HELD_SEP) else { break };
@@ -1802,7 +1874,7 @@ pub(super) fn held_commands(text: &str) -> Vec<String> {
     pieces(text)
         .into_iter()
         .filter_map(|p| match p {
-            Piece::Held(h) if h.kind == HeldKind::Named => Some(format!("$({})", h.key)),
+            Piece::Held(h) if matches!(h.kind, HeldKind::Named | HeldKind::Param) => Some(format!("$({})", h.key)),
             Piece::Held(h) => Some(shown(&h.command)),
             Piece::Text(_) => None,
         })
@@ -1816,7 +1888,7 @@ fn shown(command: &str) -> String {
         .into_iter()
         .map(|p| match p {
             Piece::Text(t) => t.to_string(),
-            Piece::Held(h) if h.kind == HeldKind::Named => format!("$({})", h.key),
+            Piece::Held(h) if matches!(h.kind, HeldKind::Named | HeldKind::Param) => format!("$({})", h.key),
             Piece::Held(h) => format!("$({})", shown(&h.command)),
         })
         .collect()
@@ -1828,6 +1900,9 @@ fn shown(command: &str) -> String {
 pub(super) struct Parked {
     pub line: String,
     held: Vec<(Held, Quoting)>,
+    /// Whether each stands as a whole unquoted word of the line: blanks, or
+    /// the ends of the line, on both sides of it.
+    alone: Vec<bool>,
 }
 
 /// The quotes of the line a held command stands in.
@@ -1907,7 +1982,19 @@ pub(super) fn park(expanded: &str) -> Parked {
             }
         }
     }
-    Parked { line, held }
+    let alone = held
+        .iter()
+        .enumerate()
+        .map(|(n, (_, quoting))| {
+            let word = parked_word(n);
+            *quoting == Quoting::Bare
+                && line.match_indices(&word).all(|(at, _)| {
+                    line[..at].chars().next_back().is_none_or(char::is_whitespace)
+                        && line[at + word.len()..].chars().next().is_none_or(char::is_whitespace)
+                })
+        })
+        .collect();
+    Parked { line, held, alone }
 }
 
 /// What a target's steps capture, gathered while its recipe lines are carried.
@@ -2035,6 +2122,10 @@ impl MakeModel {
                 }
                 Piece::Held(held) => held,
             };
+            if held.kind == HeldKind::Param {
+                out.push_str(&self.fixed_parameter(&held.key, &why()));
+                continue;
+            }
             let command = match held.kind {
                 HeldKind::Named => self.named_command(&held.key),
                 _ => held.command.clone(),
@@ -2210,6 +2301,9 @@ impl MakeModel {
     /// The reference a step writes for the held command `h`, which joins the
     /// target's captures the first time it is met.
     fn capture(&self, h: &Held, quoting: Quoting, captures: &mut Captures) -> String {
+        if h.kind == HeldKind::Param {
+            return self.carried_parameter(&h.key, quoting);
+        }
         if h.kind == HeldKind::Named {
             if quoting == Quoting::Bare {
                 self.bare_named.borrow_mut().insert(h.key.clone());
@@ -2287,6 +2381,11 @@ impl MakeModel {
                         shown(&held.command)
                     ),
                     (StepText::Data, _) => out.push_str(&self.capture(held, *quoting, captures)),
+                    // The tools a command line needs are read off the line, and
+                    // follow it.
+                    (StepText::Other, HeldKind::Param) if field == "requires" => {
+                        out.push_str(&self.capture(held, Quoting::Quoted, captures))
+                    }
                     (StepText::Other, _) => {
                         let why = || super::gate::Structural::step_path(target, field);
                         out.push_str(&self.settle(&hold(held.kind_settled(), &held.key, &held.command), &why));
@@ -2311,6 +2410,7 @@ impl MakeModel {
     /// it: it is refused, by name, and stands as nothing.
     pub(super) fn expand_engine_line(&self, line: &str, autos: &Autos, what: &str) -> String {
         let expanded = self.expand_with(line, autos);
+        let expanded = self.settle_parameters(&expanded, &|| super::gate::Structural::engine_recipe(what));
         if !holds_command(&expanded) {
             return expanded;
         }
@@ -2335,7 +2435,7 @@ impl MakeModel {
         let expanded = self.expand_with(value, autos);
         for piece in pieces(&expanded) {
             if let Piece::Held(h) = piece {
-                if h.kind != HeldKind::Named {
+                if !matches!(h.kind, HeldKind::Named | HeldKind::Param) {
                     self.read_as_assignment.borrow_mut().insert(h.key);
                 }
             }
@@ -3202,5 +3302,188 @@ mod oba_shape_tests {
         assert_eq!(m.expand("$(ARGS)"), "-i a.owl -i b.owl");
         assert_eq!(m.expand("$(SUF)"), "a.owl b.owl");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// The variables make defines itself that a plan has no value for: what was
+/// asked of this run of make, the files it read, the commands of its own
+/// rules for compiling programs. One the configuration assigns is the
+/// configuration's own variable; `MAKE` and `SHELL` are bound, and `CURDIR`
+/// is the directory the build runs in.
+const MAKES_OWN: [&str; 43] = [
+    "MAKECMDGOALS", "MAKEFILE_LIST", "MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKELEVEL", "MAKEOVERRIDES",
+    "MAKEFILES", "MAKE_VERSION", "MAKE_HOST", "MAKE_COMMAND", "MAKE_RESTARTS", "MAKE_TERMOUT",
+    "MAKE_TERMERR", "VPATH", "SUFFIXES", "OUTPUT_OPTION", "AR", "ARFLAGS", "AS", "CC", "CXX", "CPP", "FC",
+    "F77", "PC", "CO", "GET", "LEX", "YACC", "LINT", "M2C", "MAKEINFO", "TEX", "TEXI2DVI", "WEAVE",
+    "CWEAVE", "TANGLE", "CTANGLE", "RM", "LD", "OBJC", "COFLAGS",
+];
+
+/// The variable make sets to the directory it runs in.
+const CURDIR: &str = "CURDIR";
+
+/// The parameters of a build: the variables its configuration reads and
+/// leaves to whoever runs it.
+///
+/// A variable no assignment of the configuration gives a value is one, and
+/// so is one whose only assignment is a default (`NAME ?= VALUE`). Its value
+/// belongs to each run, so a reading of the configuration holds a read of it
+/// as it holds a command, and where the held read lands decides what the plan
+/// says. In a command line a shell reads, and in text a step takes as it
+/// stands, the step refers to the parameter and is given the run's value. In
+/// anything the plan's shape is made of — a target's name, a prerequisite, a
+/// conditional, a list a function walks, a path a step names — the plan is
+/// written under the default and says so, and a run that gives another value
+/// is refused.
+impl MakeModel {
+    /// What a reference to `name` expands to when no assignment of the
+    /// configuration gives it a value.
+    fn unassigned(&self, name: &str) -> String {
+        if MAKES_OWN.contains(&name) {
+            self.uncarried.borrow_mut().insert(format!(
+                "`$({name})`, a variable make sets itself and the configuration does not: a plan has no \
+                 value for it"
+            ));
+            return String::new();
+        }
+        // A name no command line can assign is no parameter, and the run's
+        // own inputs are bound where the configuration is resolved.
+        if !crate::plan::is_parameter_name(name) || Self::is_run_input(name) {
+            return String::new();
+        }
+        hold(HeldKind::Param, name, "")
+    }
+
+    /// Give `name` the value `value` unless it has one, as `NAME ?= VALUE`
+    /// does: a parameter of the build, with its default.
+    pub(super) fn assign_default(&mut self, name: &str, value: &str) {
+        self.apply_assignment(name, "?=", value);
+    }
+
+    /// What the parameter `name` is when a run names no value.
+    fn parameter_default(&self, name: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
+        match self.vars.get(name) {
+            Some(raw) => self.settle(&self.expand_inner(raw, &Autos::default(), 0), why).trim().to_string(),
+            None => String::new(),
+        }
+    }
+
+    /// The default of the parameter `name`, where the plan's shape depends
+    /// on its value in the way `why` says: the plan is written under the
+    /// default and records that it was.
+    fn fixed_parameter(&self, name: &str, why: &super::gate::Structural) -> String {
+        if name == CURDIR {
+            self.uncarried.borrow_mut().insert(format!(
+                "`$(CURDIR)` where {}: the directory a build runs in is known only to the run",
+                why.decides()
+            ));
+            return String::new();
+        }
+        let decides = why.decides().to_string();
+        let default = self.parameter_default(name, &|| super::gate::Structural::plan_value(&format!("$({name})")));
+        let mut params = self.params.borrow_mut();
+        let parameter = params.entry(name.to_string()).or_default();
+        parameter.default = default.clone();
+        parameter.fixed.get_or_insert(decides);
+        default
+    }
+
+    /// The reference a step writes for the parameter `name`.
+    fn carried_parameter(&self, name: &str, quoting: Quoting) -> String {
+        if name == CURDIR {
+            return crate::plan::BUILD_DIR_REF.to_string();
+        }
+        let default = self.parameter_default(name, &|| super::gate::Structural::plan_value(&format!("$({name})")));
+        let mut params = self.params.borrow_mut();
+        let parameter = params.entry(name.to_string()).or_default();
+        parameter.default = default;
+        parameter.word |= quoting == Quoting::Bare;
+        crate::plan::param_ref(name)
+    }
+
+    /// `text` with each parameter it holds at its default, for the reason
+    /// `why` gives; a command it holds stays held.
+    pub(super) fn settle_parameters(&self, text: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
+        if !holds_command(text) {
+            return text.to_string();
+        }
+        pieces(text)
+            .into_iter()
+            .map(|p| match p {
+                Piece::Text(t) => t.to_string(),
+                Piece::Held(h) if h.kind == HeldKind::Param => self.fixed_parameter(&h.key, &why()),
+                Piece::Held(h) => hold(h.kind, &h.key, &h.command),
+            })
+            .collect()
+    }
+
+    /// `text` with each parameter it holds at its default and nothing said
+    /// of it: for a reading that decides nothing a plan states.
+    pub(super) fn at_defaults(&self, text: &str) -> String {
+        if !holds_command(text) {
+            return text.to_string();
+        }
+        pieces(text)
+            .into_iter()
+            .map(|p| match p {
+                Piece::Text(t) => t.to_string(),
+                Piece::Held(h) if h.kind == HeldKind::Param => self.parameter_default(&h.key, &|| {
+                    super::gate::Structural::plan_value(&format!("$({})", h.key))
+                }),
+                Piece::Held(h) => hold(h.kind, &h.key, &h.command),
+            })
+            .collect()
+    }
+
+    /// The parameters of the build this configuration describes.
+    pub fn parameters(&self) -> std::collections::BTreeMap<String, crate::plan::Parameter> {
+        self.params.borrow().clone()
+    }
+
+    /// The line `parked` was read from with each parameter that is a whole
+    /// word of a step owlmake runs itself at its default, when it holds one:
+    /// every such word of the line, or, given the `steps` read from the line,
+    /// the ones that stand in text a step takes as it stands.
+    ///
+    /// Such a step is made of the words of its line. A parameter inside a
+    /// word leaves the word a word whatever its value; one that is a word by
+    /// itself decides whether the word is there at all, and so which words
+    /// the step has.
+    pub(super) fn with_word_parameters_fixed(
+        &self,
+        target: &str,
+        parked: &Parked,
+        steps: Option<&[Step]>,
+    ) -> Option<String> {
+        let word = |n: usize| {
+            let (held, _) = &parked.held[n];
+            held.kind == HeldKind::Param && held.key != CURDIR && parked.alone[n]
+        };
+        let mut fixed = vec![false; parked.held.len()];
+        match steps {
+            None => (0..fixed.len()).for_each(|n| fixed[n] = word(n)),
+            Some(steps) => {
+                let _ = crate::spec::rewrite_step_strings(steps, &mut |position, _, text| {
+                    if position == crate::spec::StepText::Data {
+                        for n in 0..parked.held.len() {
+                            fixed[n] |= word(n) && text.contains(&parked_word(n));
+                        }
+                    }
+                    Ok(None)
+                });
+            }
+        }
+        if !fixed.contains(&true) {
+            return None;
+        }
+        let mut line = parked.line.clone();
+        for (n, (held, _)) in parked.held.iter().enumerate() {
+            let value = if fixed[n] {
+                self.fixed_parameter(&held.key, &super::gate::Structural::step_words(target))
+            } else {
+                hold(held.kind, &held.key, &held.command)
+            };
+            line = line.replace(&parked_word(n), &value);
+        }
+        Some(line)
     }
 }

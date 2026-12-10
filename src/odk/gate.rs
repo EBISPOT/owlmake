@@ -73,6 +73,18 @@ impl Structural {
         Structural { decides: format!("it names a path in the `{field}` of a step of `{target}`"), computes: false }
     }
 
+    /// The value is a whole word of the command line a step of `target` is
+    /// read from, so it decides which words the step has.
+    pub(crate) fn step_words(target: &str) -> Structural {
+        Structural { decides: format!("it is a word of a step of `{target}`"), computes: false }
+    }
+
+    /// The value stands in the recipe of `what`, which is built by an engine
+    /// of owlmake's own and not by steps a plan states.
+    pub(crate) fn engine_recipe(what: &str) -> Structural {
+        Structural { decides: format!("it stands in the recipe of {what}"), computes: false }
+    }
+
     /// The exit status says whether the build configuration is the one its
     /// generated rules were written for.
     pub(crate) fn configuration_check() -> Structural {

@@ -285,6 +285,14 @@ pub struct OwlmakeSpec {
     /// with what its answer decided. Joined to the standard build's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub listings: Vec<PlanListing>,
+    /// The parameters of the build: what a run may set as `NAME=value`, on its
+    /// command line or in its environment, each with what it is when the run
+    /// does not (`default`). A step that reads one says `{param:NAME}`. One
+    /// that says `fixed` decided part of the plan's shape under its default — a
+    /// target's name, a prerequisite, a path — and a run that gives it another
+    /// value is refused. Joined to the standard build's.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub parameters: std::collections::BTreeMap<String, crate::plan::Parameter>,
     /// Paths owlmake's own engines produce without a recorded rule — the DOSDP
     /// pattern products and the per-import mirrors. A prerequisite naming one of
     /// these is satisfied by the build even though no target produces it. Joined
@@ -1599,6 +1607,7 @@ impl OwlmakeSpec {
             transient_targets: plan.transient_targets.clone(),
             captures: plan.captures.iter().map(PlanCapture::from_plan).collect(),
             listings: plan.listings.iter().map(PlanListing::from_plan).collect(),
+            parameters: plan.parameters.clone(),
             native_targets: plan.native_targets.clone(),
             edit_file: plan.edit_file.clone(),
             catalog_file: plan.catalog_file.clone(),
@@ -1729,6 +1738,7 @@ impl OwlmakeSpec {
             transient_targets: self.transient_targets,
             captures: self.captures.into_iter().map(|c| (c.name, c.capture)).collect(),
             listings: self.listings.into_iter().map(|l| (l.command, l.decides)).collect(),
+            parameters: self.parameters,
             native_targets: self.native_targets,
             edit_file: self.edit_file,
             catalog_file: self.catalog_file,
@@ -1822,6 +1832,9 @@ impl OwlmakeSpec {
             if !plan.captures.iter().any(|(name, _)| *name == c.name) {
                 plan.captures.push((c.name.clone(), c.capture.clone()));
             }
+        }
+        for (name, parameter) in &self.parameters {
+            plan.parameters.insert(name.clone(), parameter.clone());
         }
         join(&mut plan.native_targets, &self.native_targets);
         for gap in &self.component_gaps {
@@ -1917,6 +1930,114 @@ pub fn bind_version(
         .context("internal: a plan did not read back while binding its release version")?;
     bound.version = version;
     Ok(bound.into_plan(dir))
+}
+
+/// `plan` with every reference to a parameter replaced by the value this run
+/// gives it (`values`, one for each parameter the plan declares), and every
+/// reference to the directory the build runs in by `dir`.
+///
+/// A command line a shell reads takes the value as part of the line, to read
+/// as it reads the rest — as the line would have been written with the value
+/// in it. Any other text of a step takes it as plain text of the word it
+/// stands in, so a value a shell would have read otherwise there is refused,
+/// by the parameter's name. A parameter in a name the plan states — a path, a
+/// target — is refused wherever a plan says it: the plan names those.
+pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path) -> Result<Plan> {
+    use crate::plan::{bind_params, param_refs, BUILD_DIR_REF};
+    let parameters = bound.parameters.clone();
+    let build_dir = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf()).to_string_lossy().into_owned();
+    let value = |name: &str| -> Result<String> {
+        values.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone()).with_context(|| {
+            format!(
+                "a step refers to `{}`, and the plan declares no parameter `{name}`",
+                crate::plan::param_ref(name)
+            )
+        })
+    };
+    let line = |text: &str| -> Result<String> { Ok(bind_params(text, &value)?.replace(BUILD_DIR_REF, &build_dir)) };
+    let steps = |target: &str, steps: &[Step]| -> Result<Vec<Step>> {
+        // The commands a capture step runs are command lines of a shell.
+        let steps: Vec<Step> = steps
+            .iter()
+            .map(|s| match s {
+                Step::Capture { commands } => Ok(Step::Capture {
+                    commands: commands
+                        .iter()
+                        .map(|c| Ok(crate::plan::step::Capture { command: line(&c.command)?, ..c.clone() }))
+                        .collect::<Result<_>>()?,
+                }),
+                other => Ok(other.clone()),
+            })
+            .collect::<Result<_>>()?;
+        rewrite_step_strings(&steps, &mut |position, field, text| {
+            let names = param_refs(text);
+            if names.is_empty() && !text.contains(BUILD_DIR_REF) {
+                return Ok(None);
+            }
+            // The tools a command line needs are read off the line, and follow it.
+            if position == StepText::ShellLine || field == "requires" {
+                return line(text).map(Some);
+            }
+            for name in names {
+                let given = value(name)?;
+                if position == StepText::Other {
+                    bail!(
+                        "target `{target}`: the `{field}` of a step refers to the parameter `{name}`, and a \
+                         plan states that name itself: it cannot be left to a run"
+                    );
+                }
+                let word = parameters.get(name).is_some_and(|p| p.word);
+                let read_as_more = |c: char| {
+                    "\"$`\\".contains(c) || (word && (c.is_whitespace() || "';&|<>(){}*?[]#~!".contains(c)))
+                };
+                if given.contains(read_as_more) {
+                    bail!(
+                        "target `{target}`: `{name}={given}` holds what a shell would read as more than the \
+                         plain text of {}, and a step takes it as that in its `{field}`",
+                        if word { "one word" } else { "a quoted word" }
+                    );
+                }
+            }
+            line(text).map(Some)
+        })
+    };
+    for a in bound.artefacts.iter_mut().chain(bound.prerequisites.iter_mut()) {
+        a.steps = steps(&a.target, &a.steps)?;
+        for branch in a.branches.iter_mut() {
+            branch.steps = steps(&a.target, &branch.steps)?;
+        }
+    }
+    for i in bound.imports.iter_mut() {
+        i.steps = steps(&i.output, &i.steps)?;
+    }
+    for (_, capture) in bound.captures.iter_mut() {
+        capture.command = line(&capture.command)?;
+    }
+    // A reference anywhere else has nothing to give it a value.
+    let rest = serde_json::to_value(OwlmakeSpec::from_plan(&bound))
+        .context("internal: a plan did not serialize while binding its parameters")?;
+    let mut unbound = std::collections::BTreeSet::new();
+    fn refs(v: &serde_json::Value, found: &mut std::collections::BTreeSet<String>) {
+        match v {
+            serde_json::Value::String(s) => {
+                found.extend(crate::plan::param_refs(s).into_iter().map(str::to_string));
+                if s.contains(crate::plan::BUILD_DIR_REF) {
+                    found.insert("CURDIR".to_string());
+                }
+            }
+            serde_json::Value::Array(a) => a.iter().for_each(|v| refs(v, found)),
+            serde_json::Value::Object(o) => o.values().for_each(|v| refs(v, found)),
+            _ => {}
+        }
+    }
+    refs(&rest, &mut unbound);
+    if !unbound.is_empty() {
+        bail!(
+            "the plan refers to the parameter(s) {} outside the steps of a target, where no run gives a value",
+            unbound.into_iter().collect::<Vec<_>>().join(", ")
+        );
+    }
+    Ok(bound)
 }
 
 /// Replace every reference to a file's contents ([`crate::plan::file_ref`]) in
@@ -2252,6 +2373,11 @@ const STATED_FIELDS: [&str; 95] = [
     "upper_terms",
 ];
 
+/// Whether `text` is the address of something fetched, as against a path.
+fn is_address(text: &str) -> bool {
+    text.starts_with("http://") || text.starts_with("https://")
+}
+
 /// `steps` with every string rewritten by `write`, which is told where the
 /// string stands and the field that holds it. Over the steps as a plan states
 /// them, so a field added to a step later is walked without being listed here.
@@ -2284,6 +2410,8 @@ pub(crate) fn rewrite_step_strings(
                         // The steps of a branch are steps in their own right.
                         "then" | "else" => StepText::Other,
                         _ if text == StepText::ShellLine => StepText::ShellLine,
+                        // An input that is an address names no file of the build.
+                        "input" if v.as_str().is_some_and(is_address) => StepText::Data,
                         key if DATA_FIELDS.contains(&key) => StepText::Data,
                         _ if text == StepText::Data => StepText::Data,
                         _ => StepText::Other,
@@ -3708,6 +3836,12 @@ impl OwlmakeSpec {
             .filter(|c| !base.captures.contains(c))
             .map(PlanCapture::from_plan)
             .collect();
+        self.parameters = mine
+            .parameters
+            .iter()
+            .filter(|(k, v)| base.parameters.get(*k) != Some(*v))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         self.transient_targets = mine
             .transient_targets
             .iter()
@@ -4265,6 +4399,7 @@ imports:
             transient_targets: vec![],
             captures: vec![],
             listings: vec![],
+            parameters: Default::default(),
             native_targets: vec![],
             edit_file: Some("tiny-edit.owl".into()),
             catalog_file: Some("catalog-v001.xml".into()),
@@ -4738,7 +4873,11 @@ mod format_floor_tests {
         // for gzip and decodes every gzip-coded answer: a `decoded` fetch comes
         // out as the plan says, and the others differ whenever the server codes
         // its answer. That is the silent case, so the floor moves to 0.4.27.
-        const PLAN_SCHEMA_DIGEST: &str = "37fd2330ce6d58f4";
+        //
+        // A plan declares its `parameters`, and a step refers to one as
+        // `{param:NAME}`. A file that states the key is refused by a build that
+        // does not know it, as any unknown key is, loudly, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "cd655c48862cca7a";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -4825,6 +4964,7 @@ mod round_trip_tests {
             transient_targets: vec![],
             captures: vec![],
             listings: vec![],
+            parameters: Default::default(),
             native_targets: vec![],
             edit_file: Some("tiny-edit.ofn".into()),
             catalog_file: Some("catalog-v001.xml".into()),
@@ -5109,6 +5249,7 @@ mod round_trip_tests {
             transient_targets: vec![],
             captures: vec![],
             listings: vec![],
+            parameters: Default::default(),
             native_targets: vec![],
             edit_file: None,
             catalog_file: None,
@@ -5121,5 +5262,69 @@ mod round_trip_tests {
             gating_flags: Default::default(),
         });
         let _: Plan = spec.into_plan(std::path::Path::new("/nonexistent"));
+    }
+}
+
+#[cfg(test)]
+mod parameter_tests {
+    use super::*;
+
+    fn plan(steps: &str) -> Plan {
+        let text = format!(
+            "min_owlmake_version: 0.4.27\nuse_builtin_rules: false\nversion: '{{today}}'\n\
+             ontology_iri: http://example.org/t.owl\nreasoner: ELK\n\
+             parameters:\n  WHO: {{}}\n  TAG:\n    word: true\n\
+             targets:\n- target: out.txt\n  steps:\n{steps}"
+        );
+        let spec: OwlmakeSpec = serde_yaml::from_str(&text).expect("the plan reads");
+        spec.into_plan(Path::new("."))
+    }
+
+    fn given(who: &str, tag: &str) -> Vec<(String, String)> {
+        vec![("WHO".to_string(), who.to_string()), ("TAG".to_string(), tag.to_string())]
+    }
+
+    fn bound(steps: &str, who: &str, tag: &str) -> Result<String> {
+        let plan = bind_parameters(plan(steps), &given(who, tag), Path::new("/build/dir"))?;
+        Ok(serde_yaml::to_string(&OwlmakeSpec::from_plan(&plan)).unwrap())
+    }
+
+    const STEPS: &str = "  - op: print\n    message: who={param:WHO} tag={param:TAG}\n    dst: out.txt\n  \
+                         - op: shell\n    command: echo {param:WHO} {param:TAG} in {curdir}\n";
+
+    /// A shell's command line takes a value as part of the line, and text a
+    /// step takes as it stands takes it as plain text.
+    #[test]
+    fn a_step_is_given_the_value_of_each_parameter_it_refers_to() {
+        let text = bound(STEPS, "bob smith", "v1").unwrap();
+        assert!(text.contains("message: who=bob smith tag=v1"), "{text}");
+        assert!(text.contains("command: echo bob smith v1 in /build/dir"), "{text}");
+        assert!(!text.contains("{param:") && !text.contains("{curdir}"), "{text}");
+    }
+
+    /// A value a shell would have read as more than text is the shell's to
+    /// read: in a command line it stands as given, and in text a step takes as
+    /// it stands it is refused, by the parameter's name.
+    #[test]
+    fn a_value_a_shell_would_read_otherwise_is_refused_where_no_shell_reads_it() {
+        let shell_only = "  - op: shell\n    command: echo {param:WHO}\n";
+        assert!(bound(shell_only, "a\"b $(date)", "v1").unwrap().contains("echo a\"b $(date)"));
+        let refused = bound(STEPS, "a\"b", "v1").unwrap_err().to_string();
+        assert!(refused.contains("WHO=a\"b") && refused.contains("message"), "{refused}");
+        // One taken inside an unquoted word is one word, or the step is not
+        // the step the line was.
+        let refused = bound(STEPS, "bob", "two words").unwrap_err().to_string();
+        assert!(refused.contains("TAG=two words") && refused.contains("one word"), "{refused}");
+    }
+
+    /// A plan names its paths, and refers only to parameters it declares.
+    #[test]
+    fn a_parameter_in_a_path_or_one_the_plan_does_not_declare_is_refused() {
+        let in_path = "  - op: print\n    message: x\n    dst: '{param:WHO}.txt'\n";
+        let refused = bound(in_path, "bob", "v1").unwrap_err().to_string();
+        assert!(refused.contains("`dst`") && refused.contains("WHO"), "{refused}");
+        let undeclared = "  - op: shell\n    command: echo {param:OTHER}\n";
+        let refused = format!("{:#}", bound(undeclared, "bob", "v1").unwrap_err());
+        assert!(refused.contains("declares no parameter `OTHER`"), "{refused}");
     }
 }
