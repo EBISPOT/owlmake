@@ -164,8 +164,8 @@ pub enum Command {
     /// Build the Ubergraph data product (merged + redundant/non-redundant relation
     /// graphs + IC) as named-graph N-Quads.
     Ubergraph(cmd::ubergraph::Args),
-    /// Build an ontology's release artefacts: resolve the repo's plan (a committed
-    /// `owlmake.yaml`, or one regenerated from its build configuration), then run
+    /// Build an ontology's release artefacts: resolve the repo's plan (its
+    /// `owlmake.yaml`, or one generated from its build configuration), then run
     /// the requested targets. Defaults to the current directory.
     Make(cmd::make::Args),
     /// Build what the release needs — its checks, reports and artefacts, and
@@ -357,6 +357,9 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
             a.extend_from_slice(&argv[1..]);
             return crate::util::gzip_main(&a);
         }
+        // A recipe's `curl` and `wget` lines, fetched by owlmake's own client.
+        Some("curl") => return crate::build::fetch::main(crate::build::fetch::Tool::Curl, &argv[1..]),
+        Some("wget") => return crate::build::fetch::main(crate::build::fetch::Tool::Wget, &argv[1..]),
         _ => {}
     }
     // Helper commands a build recipe invokes by bare name. Answering to these

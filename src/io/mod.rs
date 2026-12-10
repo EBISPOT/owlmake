@@ -399,7 +399,7 @@ pub fn load_iri(iri: &str, format: Option<&str>) -> Result<Model> {
     }
     let asks_for_gzip_file = iri.ends_with(".gz");
     let coding = if asks_for_gzip_file { Coding::AsSent } else { Coding::Decoded };
-    let answer = http_fetch(iri, coding, &[], None).with_context(|| format!("fetching {iri}"))?;
+    let answer = http_send("GET", iri, coding, &[], None).with_context(|| format!("fetching {iri}"))?;
     let gzip_file = asks_for_gzip_file || ends_in_gz(&answer.url);
     let bytes = if gzip_file {
         use std::io::Read as _;
@@ -568,7 +568,20 @@ pub(crate) fn http_fetch_dated(
     headers: &[(&str, &str)],
     form: Option<&[u8]>,
 ) -> Result<(Vec<u8>, Option<String>)> {
-    http_fetch(url, coding, headers, form).map(|a| (a.body, a.last_modified))
+    http_send_dated(if form.is_some() { "POST" } else { "GET" }, url, coding, headers, form)
+}
+
+/// [`http_fetch_dated`] as a `method` request. A body goes as
+/// `application/x-www-form-urlencoded` unless `headers` give its type.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn http_send_dated(
+    method: &str,
+    url: &str,
+    coding: Coding,
+    headers: &[(&str, &str)],
+    form: Option<&[u8]>,
+) -> Result<(Vec<u8>, Option<String>)> {
+    http_send(method, url, coding, headers, form).map(|a| (a.body, a.last_modified))
 }
 
 /// The answer to a fetch.
@@ -582,10 +595,15 @@ pub(crate) struct Answer {
     pub(crate) url: String,
 }
 
-/// [`http_fetch_dated`], returning the whole [`Answer`].
+/// [`http_send_dated`], returning the whole [`Answer`].
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn http_fetch(url: &str, coding: Coding, headers: &[(&str, &str)], form: Option<&[u8]>) -> Result<Answer> {
-    let method = if form.is_some() { "POST" } else { "GET" };
+pub(crate) fn http_send(
+    method: &str,
+    url: &str,
+    coding: Coding,
+    headers: &[(&str, &str)],
+    form: Option<&[u8]>,
+) -> Result<Answer> {
     let mut last: Option<anyhow::Error> = None;
     for attempt in 0..5u32 {
         if attempt > 0 {
@@ -611,7 +629,7 @@ pub(crate) fn http_fetch(url: &str, coding: Coding, headers: &[(&str, &str)], fo
             None => request.call(),
         };
         match answer {
-            Ok(resp) if form.is_some() && !(200..300).contains(&resp.status()) => {
+            Ok(resp) if method != "GET" && !(200..300).contains(&resp.status()) => {
                 return Err(anyhow::anyhow!("HTTP {method} {url}: status code {}", resp.status()));
             }
             Ok(resp) => {
@@ -681,7 +699,25 @@ pub(crate) fn http_get_dated(url: &str, _coding: Coding) -> Result<(Vec<u8>, Opt
 
 /// wasm has no network — see [`http_get`].
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn http_fetch(url: &str, _coding: Coding, _headers: &[(&str, &str)], _form: Option<&[u8]>) -> Result<Answer> {
+pub(crate) fn http_send(
+    _method: &str,
+    url: &str,
+    _coding: Coding,
+    _headers: &[(&str, &str)],
+    _form: Option<&[u8]>,
+) -> Result<Answer> {
+    anyhow::bail!("fetching <{url}> over the network is not supported in the wasm build")
+}
+
+/// wasm has no network — see [`http_get`].
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn http_send_dated(
+    _method: &str,
+    url: &str,
+    _coding: Coding,
+    _headers: &[(&str, &str)],
+    _form: Option<&[u8]>,
+) -> Result<(Vec<u8>, Option<String>)> {
     anyhow::bail!("fetching <{url}> over the network is not supported in the wasm build")
 }
 

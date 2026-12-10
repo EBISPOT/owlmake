@@ -1780,6 +1780,7 @@ fn assert_ann_typed(
 
 /// Emit an OBO `property_value:` tag as an annotation assertion. Forms:
 ///   `property_value: REL "literal" DATATYPE`  → datatyped literal
+///   `property_value: REL literal DATATYPE`    → datatyped literal (unquoted)
 ///   `property_value: REL "literal"`           → plain literal
 ///   `property_value: REL TARGET_ID`           → IRI value
 /// Parse an OBO `property_value` body into its `Annotation` plus any trailing
@@ -1820,8 +1821,18 @@ fn property_value_annotation(
             })
         }
     } else {
-        let target = rest.split_whitespace().next().unwrap_or(rest);
-        AnnotationValue::IRI(b.iri(expand_curie(target)))
+        let mut tokens = rest.split_whitespace();
+        let target = tokens.next().unwrap_or(rest);
+        match tokens.next() {
+            // `REL value DATATYPE` with the value unquoted is a literal of that
+            // datatype (`dc:date 2026-07-22T15:36:48Z xsd:dateTime`). Only a
+            // bare value, alone or before `{…}` qualifiers, is an IRI.
+            Some(dt) if !dt.starts_with('{') => AnnotationValue::Literal(Literal::Datatype {
+                literal: unescape_obo(target),
+                datatype_iri: b.iri(expand_datatype(dt)),
+            }),
+            _ => AnnotationValue::IRI(b.iri(expand_curie(target))),
+        }
     };
     Some((Annotation { ann: Default::default(), ap: b.annotation_property(prop.as_str()), av }, anns))
 }

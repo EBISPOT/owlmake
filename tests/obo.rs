@@ -901,3 +901,59 @@ fn individual_axioms(m: &owlmake::model::Model) -> std::collections::BTreeSet<St
         })
         .collect()
 }
+
+/// `property_value: REL value DATATYPE` with the value unquoted is a literal of
+/// that datatype (LBO's `dc:date`s are written this way); only a bare unquoted
+/// value, alone or before `{…}` qualifiers, is an IRI.
+#[test]
+fn obo_reader_reads_unquoted_typed_property_value_as_literal() {
+    use horned_owl::model::{AnnotationSubject, AnnotationValue, Literal};
+    let m = load_obo(
+        "format-version: 1.2
+ontology: lbo
+
+[Term]
+id: LBO:0001144
+name: Ghurrah
+property_value: http://purl.org/dc/terms/date 2026-07-22T15:36:48Z xsd:dateTime
+property_value: http://purl.org/dc/terms/contributor http://orcid.org/0000-0002-2346-5201
+property_value: IAO:0000233 https://example.org/issue/1 {comment=\"why\"}
+",
+    );
+    let value = |prop: &str| -> String {
+        let found: Vec<String> = m
+            .ont
+            .iter()
+            .filter_map(|ac| match &ac.component {
+                Component::AnnotationAssertion(aa)
+                    if matches!(&aa.subject, AnnotationSubject::IRI(s)
+                        if s.as_ref() == "http://purl.obolibrary.org/obo/LBO_0001144")
+                        && aa.ann.ap.0.as_ref() == prop =>
+                {
+                    Some(match &aa.ann.av {
+                        AnnotationValue::Literal(Literal::Datatype { literal, datatype_iri }) => {
+                            format!("\"{literal}\"^^<{}>", datatype_iri.as_ref())
+                        }
+                        AnnotationValue::IRI(i) => format!("<{}>", i.as_ref()),
+                        other => format!("{other:?}"),
+                    })
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(found.len(), 1, "{prop}: {found:?}");
+        found[0].clone()
+    };
+    assert_eq!(
+        value("http://purl.org/dc/terms/date"),
+        "\"2026-07-22T15:36:48Z\"^^<http://www.w3.org/2001/XMLSchema#dateTime>"
+    );
+    assert_eq!(
+        value("http://purl.org/dc/terms/contributor"),
+        "<http://orcid.org/0000-0002-2346-5201>"
+    );
+    assert_eq!(
+        value("http://purl.obolibrary.org/obo/IAO_0000233"),
+        "<https://example.org/issue/1>"
+    );
+}

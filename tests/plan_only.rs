@@ -168,7 +168,7 @@ fn a_repo_can_delete_its_makefile_and_still_build() {
     let ont = root.join("src/ontology");
 
     // ---- A: with the build files present -------------------------------
-    let plan_out = bin().args(["make", "--plan-only", "-C"]).arg(&ont).output().unwrap();
+    let plan_out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
     assert!(
         plan_out.status.success(),
         "planning failed:\n{}",
@@ -266,11 +266,11 @@ fn command_line_switches_do_not_change_the_generated_plan() {
     fixture(&root);
     let ont = root.join("src/ontology");
 
-    assert!(bin().args(["make", "--plan-only", "-C"]).arg(&ont).output().unwrap().status.success());
+    assert!(bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap().status.success());
     let plain = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
 
     assert!(bin()
-        .args(["make", "--plan-only", "IMP=false", "PAT=false", "MIR=false", "-C"])
+        .args(["make", "--plan-only", "--regenerate", "IMP=false", "PAT=false", "MIR=false", "-C"])
         .arg(&ont)
         .output()
         .unwrap()
@@ -289,7 +289,7 @@ fn command_line_switches_do_not_change_the_generated_plan() {
     // here exactly as `IMP` gates one in a generated build configuration, and it
     // is the plan that says which value it was resolved under.
     assert!(bin()
-        .args(["make", "--plan-only", "BRI=true", "-C"])
+        .args(["make", "--plan-only", "--regenerate", "BRI=true", "-C"])
         .arg(&ont)
         .output()
         .unwrap()
@@ -309,6 +309,88 @@ fn command_line_switches_do_not_change_the_generated_plan() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A repository built from its Makefile gets a plan file only when it asks for
+/// one. A run that prints the plan or builds from it leaves nothing behind, so
+/// the next run after an edit to the Makefile has no earlier run's output to be
+/// compared with. The file `--regenerate` writes is one the repository decided
+/// to keep: it is checked from then on, rewritten by `--regenerate` alone, and
+/// is the whole build once the Makefile is gone.
+#[test]
+fn a_plan_file_exists_only_where_one_was_asked_for() {
+    let root = scratch("asked_for");
+    fixture(&root);
+    let ont = root.join("src/ontology");
+    let plan_file = root.join("owlmake.yaml");
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let no_plan_file = || !plan_file.exists() && !root.join("owlmake.json").exists();
+    let add_rule = |name: &str| {
+        let makefile = ont.join("Makefile");
+        let text = std::fs::read_to_string(&makefile).unwrap();
+        write(&makefile, &format!("{text}\n{name}:\n\techo {name} > $@\n"));
+    };
+
+    for args in [&["--plan-only"][..], &["--list-targets"], &["tiny.owl"]] {
+        let out = om(args);
+        assert!(out.status.success(), "{args:?} failed:\n{}", err(&out));
+        assert!(no_plan_file(), "`om make {args:?}` wrote a plan file nobody asked for");
+    }
+
+    // The Makefile is the build here, so a run after it changes is a run of the
+    // changed build.
+    add_rule("first.txt");
+    let out = om(&["--plan-only"]);
+    assert!(out.status.success(), "the run after a Makefile edit failed:\n{}", err(&out));
+    let out = om(&["first.txt"]);
+    assert!(
+        out.status.success() && ont.join("first.txt").is_file(),
+        "the rule added to the Makefile did not build:\n{}",
+        err(&out)
+    );
+    assert!(no_plan_file(), "a plan file was written without being asked for");
+
+    // Asked for, the file is written, and an ordinary run leaves it as it is.
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "`--regenerate` failed:\n{}", err(&out));
+    let kept = std::fs::read_to_string(&plan_file).expect("`--regenerate` wrote no owlmake.yaml");
+    assert!(kept.contains("first.txt"), "the plan file lacks the Makefile's rule:\n{kept}");
+    let out = om(&["--plan-only"]);
+    assert!(out.status.success(), "a plan file in step failed the build:\n{}", err(&out));
+    assert_eq!(std::fs::read_to_string(&plan_file).unwrap(), kept, "an ordinary run rewrote the plan file");
+
+    // A kept file the Makefile has moved away from fails the build, and is
+    // described as what it is.
+    add_rule("second.txt");
+    let out = om(&["--plan-only"]);
+    let said = err(&out);
+    assert!(!out.status.success(), "a plan file behind the Makefile must fail the build");
+    assert!(
+        said.contains("targets: 9 entries in the plan file, 10 from the build config")
+            && said.contains("--regenerate"),
+        "the error must name what moved and how to rewrite the file:\n{said}"
+    );
+    assert!(!said.contains("committed"), "nothing says the plan file was committed:\n{said}");
+    assert_eq!(std::fs::read_to_string(&plan_file).unwrap(), kept, "a failing check rewrote the plan file");
+
+    // Rewritten, it is the whole build once the Makefile is out of the tree.
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "`--regenerate` did not rewrite the plan file:\n{}", err(&out));
+    let stash = scratch("asked_for_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    for f in ["Makefile", "tiny.Makefile"] {
+        std::fs::rename(ont.join(f), stash.join(f)).unwrap();
+    }
+    let out = om(&["second.txt"]);
+    assert!(
+        out.status.success() && ont.join("second.txt").is_file(),
+        "the plan file alone did not build the rule it records:\n{}",
+        err(&out)
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
 /// **The acceptance test applied to run inputs.**
 ///
 /// The release date is a per-run choice, so the same plan has to release under
@@ -320,7 +402,7 @@ fn a_plan_only_repo_takes_its_release_date_from_the_run() {
     fixture(&root);
     let ont = root.join("src/ontology");
 
-    assert!(bin().args(["make", "--plan-only", "-C"]).arg(&ont).output().unwrap().status.success());
+    assert!(bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap().status.success());
     let plan_text = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(
         plan_text.contains("version: '{today}'"),
@@ -381,7 +463,7 @@ fn a_plan_only_repo_can_keep_a_switched_group() {
     fixture(&root);
     let ont = root.join("src/ontology");
 
-    assert!(bin().args(["make", "--plan-only", "-C"]).arg(&ont).output().unwrap().status.success());
+    assert!(bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap().status.success());
     let plan_text = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(
         plan_text.contains("when:\n  - bridges") && plan_text.contains("BRI: 'true'"),
@@ -476,7 +558,7 @@ fn a_plan_only_repo_runs_the_other_branch_of_a_conditional() {
     fixture(&root);
     let ont = root.join("src/ontology");
 
-    assert!(bin().args(["make", "--plan-only", "-C"]).arg(&ont).output().unwrap().status.success());
+    assert!(bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap().status.success());
     let plan_text = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(
         plan_text.contains("branches:") && plan_text.contains("group: bridges"),
@@ -548,7 +630,7 @@ fn a_switch_the_plan_cannot_vary_is_refused() {
     fixture(&root);
     let ont = root.join("src/ontology");
 
-    assert!(bin().args(["make", "--plan-only", "-C"]).arg(&ont).output().unwrap().status.success());
+    assert!(bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap().status.success());
     let stash = scratch("switches_stash");
     std::fs::create_dir_all(&stash).unwrap();
     std::fs::rename(ont.join("Makefile"), stash.join("Makefile")).unwrap();
@@ -597,7 +679,7 @@ fn a_deleted_source_fails_the_build_that_has_only_the_plan() {
     fixture(&root);
     let ont = root.join("src/ontology");
 
-    let plan_out = bin().args(["make", "--plan-only", "-C"]).arg(&ont).output().unwrap();
+    let plan_out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
     assert!(
         plan_out.status.success(),
         "planning failed:\n{}",
@@ -723,7 +805,7 @@ fn an_edited_import_pipeline_is_what_a_rebuild_runs() {
         ),
     );
 
-    let plan_out = bin().args(["make", "--plan-only", "-C"]).arg(&ont).output().unwrap();
+    let plan_out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
     assert!(plan_out.status.success(), "planning failed:\n{}", String::from_utf8_lossy(&plan_out.stderr));
     let plan_file = root.join("owlmake.yaml");
     let plan_text = std::fs::read_to_string(&plan_file).unwrap();
@@ -1147,7 +1229,7 @@ fn list_files_names_only_targets_whose_rule_writes_them() {
              \ttest -f $@ || touch $@\n"
         ),
     );
-    let planned = bin().args(["make", "--plan-only", "-C"]).arg(&ont).output().unwrap();
+    let planned = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
     assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
 
     let targets = list_targets(&ont);
@@ -1327,7 +1409,7 @@ fn a_plan_only_repo_reads_what_its_files_hold_when_it_runs() {
     };
 
     // ---- the plan refers to the files, and holds nothing they said --------
-    ok(&["--plan-only"]);
+    ok(&["--plan-only", "--regenerate"]);
     let plan_text = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(
         plan_text.contains("url: '{file:up_version.txt}'"),
@@ -1465,7 +1547,7 @@ fn a_build_with_no_ontology_id_plans_and_runs_without_one() {
     let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
     let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
 
-    let out = om(&["--plan-only"]);
+    let out = om(&["--plan-only", "--regenerate"]);
     assert!(out.status.success(), "a build with no ontology id did not plan:\n{}", err(&out));
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(!plan.lines().any(|l| l.starts_with("id:")), "the plan invents an ontology id:\n{plan}");
@@ -1549,7 +1631,7 @@ fn an_ont_the_makefile_never_reads_changes_nothing() {
     let plan_with = |makefile: &str, args: &[&str]| {
         write(&root.join("Makefile"), makefile);
         let _ = std::fs::remove_file(root.join("owlmake.yaml"));
-        let out = om(&[&["--plan-only"], args].concat());
+        let out = om(&[&["--plan-only", "--regenerate"], args].concat());
         assert!(out.status.success(), "{args:?} did not plan:\n{}", err(&out));
         std::fs::read_to_string(root.join("owlmake.yaml")).unwrap()
     };
@@ -1577,6 +1659,242 @@ fn an_ont_the_makefile_never_reads_changes_nothing() {
     assert!(product.contains("artefact: true"), "the product named after `ONT` is not released:\n{plan}");
 
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A release built at the repository root is already where it is published:
+/// the product is left as it is and the build succeeds, however the directory
+/// is spelled (the current directory, a symlink to it), with the Makefile and
+/// from the plan alone.
+#[test]
+fn a_release_built_at_the_root_keeps_its_product() {
+    let root = scratch("root_release");
+    write(
+        &root.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    write(
+        &root.join("Makefile"),
+        "ONT = slim\n\
+         ROBOT = robot\n\
+         \n\
+         all: $(ONT).owl\n\
+         \n\
+         prep.owl: source.ofn\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         $(ONT).owl: prep.owl\n\
+         \t$(ROBOT) convert -i $< -o $@\n",
+    );
+    let link = scratch("root_release_link");
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&root, &link).unwrap();
+
+    let here = || bin().arg("make").current_dir(&root).output().unwrap();
+    let linked = || bin().args(["make", "-C"]).arg(&link).output().unwrap();
+    let dotted = || bin().args(["make", "-C"]).arg(root.join(".")).output().unwrap();
+    let check = |how: &str, out: std::process::Output| {
+        let log = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(out.status.success(), "{how}: the build failed:\n{log}");
+        assert!(log.contains("Building slim.owl"), "{how}: the release was not built:\n{log}");
+        let product = std::fs::read_to_string(root.join("slim.owl"))
+            .unwrap_or_else(|e| panic!("{how}: slim.owl is gone after the build ({e}):\n{log}"));
+        assert!(product.contains("SLIM_0000001"), "{how}: slim.owl lost its content:\n{product}");
+    };
+    let rebuild = |how: &str, run: &dyn Fn() -> std::process::Output| {
+        std::fs::remove_file(root.join("slim.owl")).unwrap();
+        check(how, run());
+    };
+
+    check("in the root, with the Makefile", here());
+    rebuild("through a symlink, with the Makefile", &linked);
+    rebuild("as `<root>/.`, with the Makefile", &dotted);
+
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+    assert!(out.status.success(), "the plan file was not written:\n{}", String::from_utf8_lossy(&out.stderr));
+    let stash = scratch("root_release_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+    rebuild("in the root, from the plan", &here);
+    rebuild("through a symlink, from the plan", &linked);
+    rebuild("as `<root>/.`, from the plan", &dotted);
+
+    let _ = std::fs::remove_file(&link);
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
+/// A target's recipe runs at most once in an invocation, however many ways the
+/// run reaches it: as a prerequisite of the default goal and again as the file
+/// the goal's recipe would read, or as a goal named on the command line ahead
+/// of a goal that needs it. That holds for a phony target and for one whose
+/// recipe leaves no file of its name, with the Makefile and from the file alone.
+#[test]
+fn a_target_runs_once_in_an_invocation() {
+    let root = scratch("runs_once");
+    write(
+        &root.join("Makefile"),
+        "stamp.txt: clean\n\
+         \techo built > stamp.txt\n\
+         \n\
+         clean:\n\
+         \techo cleaned >> clean.log\n\
+         .PHONY: clean\n\
+         \n\
+         other.txt: prepare clean\n\
+         \techo other > other.txt\n\
+         \n\
+         prepare:\n\
+         \techo prepared >> prepare.log\n",
+    );
+    let lines = |name: &str| {
+        std::fs::read_to_string(root.join(name)).map(|t| t.lines().count()).unwrap_or(0)
+    };
+    let run = |what: &str, args: &[&str], ran: &[(&str, usize)]| {
+        for name in ["stamp.txt", "other.txt", "clean.log", "prepare.log"] {
+            let _ = std::fs::remove_file(root.join(name));
+        }
+        let out = bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(out.status.success(), "{what}: `om make {}` failed:\n{err}", args.join(" "));
+        for (name, n) in ran {
+            assert_eq!(lines(name), *n, "{what}: `om make {}`, lines of {name}:\n{err}", args.join(" "));
+        }
+    };
+    let all = |what: &str| {
+        run(what, &[], &[("clean.log", 1), ("stamp.txt", 1), ("prepare.log", 0), ("other.txt", 0)]);
+        run(what, &["clean", "stamp.txt"], &[("clean.log", 1), ("stamp.txt", 1)]);
+        run(what, &["other.txt"], &[("clean.log", 1), ("prepare.log", 1), ("other.txt", 1)]);
+        run(
+            what,
+            &["prepare", "clean", "stamp.txt", "other.txt"],
+            &[("clean.log", 1), ("prepare.log", 1), ("stamp.txt", 1), ("other.txt", 1)],
+        );
+    };
+    all("with the Makefile");
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+    assert!(out.status.success(), "the plan file was not written:\n{}", String::from_utf8_lossy(&out.stderr));
+    let stash = scratch("runs_once_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+    all("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
+/// What a build with no Makefile is told, it can act on in `owlmake.yaml`. A
+/// plan that names an ontology and marks no target a release artefact says so
+/// in the file's own terms: `artefact: true`, under `targets:`. It sends the
+/// reader to no Makefile, recipe variable or `release:` rule, and doing what it
+/// says covers the release. The standard build's rule for a product the
+/// repository has to build itself names the key of the file that states it.
+#[test]
+fn a_plan_only_repo_is_told_what_to_change_in_its_own_file() {
+    let root = scratch("own_file_messages");
+    write(
+        &root.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    // `ONT` is read, so the plan has an id; no product is named after it.
+    write(
+        &root.join("Makefile"),
+        "ONT = pr\n\
+         ROBOT = robot\n\
+         \n\
+         $(ONT)_slim.owl: source.ofn\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         all: $(ONT)_slim.owl\n",
+    );
+    let om = |dir: &Path, args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(dir).output().unwrap();
+    let said = |out: &std::process::Output| {
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    };
+    // What only a repository that still has its build files could look at.
+    let elsewhere = ["Makefile", "$(", "`release:`", "override"];
+
+    let out = om(&root, &["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the repository did not plan:\n{}", said(&out));
+    let file = root.join("owlmake.yaml");
+    let plan = std::fs::read_to_string(&file).unwrap();
+    assert!(plan.lines().any(|l| l == "id: pr"), "{plan}");
+    assert!(!plan.contains("artefact: true"), "the fixture marks a release artefact:\n{plan}");
+
+    let stash = scratch("own_file_messages_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    let out = om(&root, &["--plan-only"]);
+    let text = said(&out);
+    let gap = text.lines().find(|l| l.contains("no release artefact")).unwrap_or_else(|| {
+        panic!("a plan with an id and no release artefact reported no gap:\n{text}")
+    });
+    for part in ["owlmake.yaml", "`targets:`", "`artefact: true`", "pr.owl"] {
+        assert!(gap.contains(part), "the gap does not say `{part}`:\n{gap}");
+    }
+    for part in elsewhere {
+        assert!(!gap.contains(part), "the gap sends a plan-only repository to `{part}`:\n{gap}");
+    }
+    // The release is refused for the same reason, in the same words.
+    let out = om(&root, &["prepare_release"]);
+    let text = said(&out);
+    assert!(
+        !out.status.success() && text.contains("no release artefact") && text.contains("`artefact: true`"),
+        "a release that builds nothing was not refused by naming the fix:\n{text}"
+    );
+    for part in elsewhere {
+        let line = text.lines().find(|l| l.contains("no release artefact")).unwrap_or_default();
+        assert!(!line.contains(part), "the refusal sends a plan-only repository to `{part}`:\n{line}");
+    }
+
+    // Doing what the gap says covers the release, and the release builds.
+    let marked = plan.replacen("- target: pr_slim.owl\n", "- target: pr_slim.owl\n  artefact: true\n", 1);
+    assert_ne!(marked, plan, "the plan states no `pr_slim.owl` target:\n{plan}");
+    write(&file, &marked);
+    let out = om(&root, &["--plan-only"]);
+    let text = said(&out);
+    assert!(
+        out.status.success() && !text.contains("no release artefact") && text.contains("[✓] pr_slim.owl"),
+        "marking the target `artefact: true` did not cover the release:\n{text}"
+    );
+    let out = om(&root, &["prepare_release"]);
+    assert!(
+        out.status.success() && root.join("pr_slim.owl").is_file(),
+        "the release did not build the marked artefact:\n{}",
+        said(&out)
+    );
+
+    // The standard build cannot build a `custom-` artefact; its rule says where
+    // the repository states how.
+    let standard = scratch("own_file_messages_standard");
+    write(
+        &standard.join("xx-edit.ofn"),
+        "Prefix(:=<http://purl.obolibrary.org/obo/xx.owl#>)\n\
+         Ontology(<http://purl.obolibrary.org/obo/xx.owl>\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/XX_0000001>))\n\
+         )\n",
+    );
+    write(&standard.join("owlmake.yaml"), "id: xx\nrelease_artefacts: [base, custom-special]\nexport_formats: [owl]\n");
+    let out = om(&standard, &["special.owl"]);
+    let text = said(&out);
+    let line = text.lines().find(|l| l.contains("custom release artefact")).unwrap_or_else(|| {
+        panic!("the rule for a custom artefact did not say it has to be written:\n{text}")
+    });
+    assert!(
+        !out.status.success() && line.contains("under targets: in owlmake.yaml"),
+        "the rule does not name where the repository states the artefact:\n{text}"
+    );
+    assert!(!line.contains("Makefile"), "the rule sends a plan-only repository to a Makefile:\n{line}");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+    let _ = std::fs::remove_dir_all(&standard);
 }
 
 /// A repository whose one mirror is what a SPARQL endpoint answers, as OBA's
@@ -1716,7 +2034,7 @@ fn a_plan_only_repo_builds_a_mirror_a_sparql_endpoint_answers() {
     };
 
     // ---- the plan names the query file and holds none of the query ---------
-    ok(&["--plan-only"]);
+    ok(&["--plan-only", "--regenerate"]);
     let plan_text = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     let ttl = plan_text
         .split("- target: ")
@@ -1849,7 +2167,7 @@ fn a_plan_only_repo_builds_a_mirror_its_recipe_makes_from_a_template() {
         assert!(out.status.success(), "`om make {}` failed:\n{log}", args.join(" "));
         log
     };
-    ok(&["--plan-only"]);
+    ok(&["--plan-only", "--regenerate"]);
     let stash = scratch("template_mirror_stash");
     std::fs::create_dir_all(&stash).unwrap();
     std::fs::rename(ont.join("Makefile"), stash.join("Makefile")).unwrap();
@@ -1862,4 +2180,678 @@ fn a_plan_only_repo_builds_a_mirror_its_recipe_makes_from_a_template() {
 
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
+}
+
+/// A configuration beside an edit file, with no Makefile, is what the plan is
+/// made from. One that does not parse, or that names no `id`, stops the plan
+/// naming the file and what is wrong with it, and writes no plan; the stock
+/// options are for a directory that has no configuration at all.
+#[test]
+fn a_configuration_that_cannot_be_read_stops_the_plan() {
+    let root = scratch("unreadable_config");
+    let edit = "Prefix(:=<http://purl.obolibrary.org/obo/>)\n\
+                Ontology(<http://purl.obolibrary.org/obo/x.owl>\n\
+                Declaration(Class(<http://purl.obolibrary.org/obo/X_0000001>))\n\
+                )\n";
+    let plan_with = |name: &str, config: Option<&str>| {
+        let dir = root.join(name);
+        write(&dir.join("x-edit.ofn"), edit);
+        if let Some(config) = config {
+            write(&dir.join("x-odk.yaml"), config);
+        }
+        let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
+        let plan = String::from_utf8_lossy(&out.stdout).to_string();
+        let err = String::from_utf8_lossy(&out.stderr).to_string();
+        (out.status.success(), plan, err, dir.join("owlmake.yaml").exists())
+    };
+
+    // What is read is obeyed: one export format, against the stock three.
+    let (ok, plan, err, _) = plan_with("stated", Some("id: x\nexport_formats: [owl]\n"));
+    assert!(ok, "a readable configuration did not plan:\n{err}");
+    assert!(plan.contains("x.owl") && !plan.contains("x.obo"), "the configuration's formats were not used:\n{plan}");
+    let (ok, plan, err, _) = plan_with("none", None);
+    assert!(ok, "an edit file alone did not plan:\n{err}");
+    assert!(plan.contains("x.obo") && plan.contains("x.json"), "the stock build lost a format:\n{plan}");
+
+    for (name, config, says) in [
+        ("unparsed", "id: x\nexport_formats: [owl\n", "line 3"),
+        ("no_id", "export_formats: [owl]\n", "id"),
+        ("blank_id", "id: ''\nexport_formats: [owl]\n", "id"),
+        ("empty", "", "id"),
+        ("mistyped", "id: x\nexport_formats: owl\n", "export_formats"),
+    ] {
+        let (ok, plan, err, wrote) = plan_with(name, Some(config));
+        assert!(!ok, "{name}: a configuration that cannot be read was planned around:\n{plan}");
+        assert!(err.contains("x-odk.yaml"), "{name}: the error does not name the file:\n{err}");
+        assert!(err.contains(says), "{name}: the error does not say what is wrong ({says}):\n{err}");
+        assert!(plan.is_empty() && !wrote, "{name}: a plan was produced all the same:\n{plan}");
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A recipe that opens by reading a file no rule builds fails when the file is
+/// absent: the target names the missing input and nothing is written. A recipe
+/// that reads no ontology, or makes the file it then reads, still builds.
+#[test]
+fn a_plan_only_repo_fails_a_step_whose_input_is_missing() {
+    let root = scratch("missing_input");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("mi-edit.ofn"),
+        "Prefix(:=<http://example.org/mi/>)\n\
+         Ontology(<http://example.org/mi.owl>\n\
+         Declaration(Class(<http://example.org/mi/MI_0000001>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("rows.tsv"),
+        "ID\tLabel\n\
+         ID\tA rdfs:label\n\
+         http://example.org/mi/MI_0000002\ttwo\n",
+    );
+    write(&ont.join("classes.sparql"), "SELECT ?s WHERE { ?s a <http://www.w3.org/2002/07/owl#Class> }\n");
+    let makefile = [
+        "ONT = mi",
+        "SRC = mi-edit.ofn",
+        "ROBOT = robot",
+        "",
+        "all: mi.owl",
+        "",
+        "mi.owl: $(SRC)",
+        "\t$(ROBOT) convert -i $< -o $@",
+        "",
+        "converted.owl:",
+        "\t$(ROBOT) convert -i missing.owl -o $@",
+        "",
+        "annotated.owl:",
+        "\t$(ROBOT) annotate -i missing.owl --ontology-iri http://example.org/mi/annotated.owl -o $@",
+        "",
+        "classes.tsv:",
+        "\t$(ROBOT) query -i missing.owl --query classes.sparql $@",
+        "",
+        "report.tsv:",
+        "\t$(ROBOT) report -i missing.owl -o $@",
+        "",
+        "merged-before.owl:",
+        "\t$(ROBOT) template --merge-before -i missing.owl --template rows.tsv -o $@",
+        "",
+        "unnamed.owl:",
+        "\t$(ROBOT) convert -i missing -o $@",
+        "",
+        "rows.owl:",
+        "\t$(ROBOT) template --template rows.tsv -o $@",
+        "",
+        "rows-over-missing.owl:",
+        "\t$(ROBOT) template -i missing.owl --template rows.tsv -o $@",
+        "",
+        "staged.owl: mi.owl",
+        "\tcp mi.owl staged-copy.owl",
+        "\t$(ROBOT) convert -i staged-copy.owl -o $@",
+        "",
+    ]
+    .join("\n");
+    write(&ont.join("Makefile"), &makefile);
+
+    let run = |args: &[&str]| -> (bool, String) {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        (out.status.success(), log)
+    };
+    let (planned, log) = run(&["--plan-only", "--regenerate"]);
+    assert!(planned, "planning failed:\n{log}");
+    let stash = scratch("missing_input_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(ont.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    for (target, input) in [
+        ("converted.owl", "missing.owl"),
+        ("annotated.owl", "missing.owl"),
+        ("classes.tsv", "missing.owl"),
+        ("report.tsv", "missing.owl"),
+        ("merged-before.owl", "missing.owl"),
+        ("unnamed.owl", "missing"),
+    ] {
+        let (ok, log) = run(&[target]);
+        assert!(!ok, "`{target}` was built from an input that does not exist:\n{log}");
+        assert!(
+            log.contains(&format!("input `{input}` of `{target}` does not exist")),
+            "`{target}` does not name its missing input:\n{log}"
+        );
+        assert!(!ont.join(target).exists(), "`{target}` was written by a step that had nothing to read");
+    }
+
+    for target in ["rows.owl", "rows-over-missing.owl", "staged.owl"] {
+        let (ok, log) = run(&[target]);
+        assert!(ok, "`{target}` needs no file that is missing, and failed:\n{log}");
+        assert!(ont.join(target).is_file(), "`{target}` was not written:\n{log}");
+    }
+    let rows = std::fs::read_to_string(ont.join("rows.owl")).unwrap();
+    assert!(rows.contains("MI_0000002"), "the template's row is not in rows.owl:\n{rows}");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
+/// **The acceptance test applied to a recipe's `curl` and `wget` lines.**
+///
+/// owlmake fetches every one itself, so the plan asks the machine for neither
+/// tool: a line that is one URL to one file is a fetch step, and any other
+/// shape — a stage of a pipeline, a file named after its URL, more than one
+/// URL, a list of them, a request with a method and a body — runs as the
+/// command it is, which owlmake answers. A line with an option owlmake does
+/// not read is refused by that option when the plan is made.
+///
+/// And a fetched file is dated as the line's tool dates it: by the server for
+/// wget and `curl -R`, when it is written for curl. What is made from it is
+/// remade, or left, accordingly — with the build configuration gone.
+#[test]
+fn a_plan_only_repo_fetches_as_its_curl_and_wget_lines_do() {
+    let root = scratch("fetch_lines");
+    let (port, sent) = serve_endpoint();
+    let u = format!("http://127.0.0.1:{port}");
+    write(
+        &root.join("Makefile"),
+        &[
+            "all: from-curl.txt from-curl-r.txt from-wget.txt piped.txt named.txt posted.txt both.txt listed".to_string(),
+            "m-curl.ttl:".into(),
+            format!("\tcurl -sSL {u}/m.ttl -o $@"),
+            "m-curl-r.ttl:".into(),
+            format!("\tcurl -sSL -R {u}/m.ttl -o $@"),
+            "m-wget.ttl:".into(),
+            format!("\twget -q {u}/m.ttl -O $@"),
+            "from-curl.txt: m-curl.ttl".into(),
+            "\tcp $< $@".into(),
+            "from-curl-r.txt: m-curl-r.ttl".into(),
+            "\tcp $< $@".into(),
+            "from-wget.txt: m-wget.ttl".into(),
+            "\tcp $< $@".into(),
+            "piped.txt:".into(),
+            format!("\twget -q -O - \"{u}/piped.ttl\" | \\"),
+            "\t\ttr a-z A-Z > $@".into(),
+            "named.txt:".into(),
+            format!("\twget -q {u}/dir/named.ttl && cp named.ttl $@"),
+            "posted.txt: body.txt".into(),
+            format!("\tcurl -s -X POST --data-binary @body.txt   --header 'Content-Type:text/plain'   {u}/load > $@"),
+            "both.txt:".into(),
+            format!("\twget -q {u}/a.ttl {u}/b.ttl -O $@"),
+            "listed:".into(),
+            "\tif [ -s list.txt ]; then wget -q -i list.txt --backups=1 -P got; fi".into(),
+            "mirrored:".into(),
+            format!("\twget -q -r -np {u}/dir/"),
+            "".into(),
+        ]
+        .join("\n"),
+    );
+    write(&root.join("body.txt"), "one\ntwo\r\nthree\n");
+    write(&root.join("list.txt"), &format!("{u}/p1.yaml\n\n{u}/p2.yaml\n"));
+    write(&root.join("got/p1.yaml"), "kept\n");
+    for made in ["from-curl.txt", "from-curl-r.txt", "from-wget.txt"] {
+        write(&root.join(made), "old\n");
+        age(&root.join(made), 60);
+    }
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let log = |out: &std::process::Output| {
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    };
+
+    // ---- the plan asks for neither tool, and names what it does not read ---
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "{}", log(&out));
+    assert!(
+        log(&out).contains("unsupported option `wget -r`") && log(&out).contains("unsupported option `wget -np`"),
+        "the options owlmake does not read are not named when the plan is made:\n{}",
+        log(&out)
+    );
+    assert!(!log(&out).contains("needs on PATH"), "{}", log(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(!plan.contains("requires:"), "the plan asks the machine for a tool:\n{plan}");
+    let target = |name: &str| -> &str {
+        plan.split("- target: ")
+            .find(|t| t.starts_with(&format!("{name}\n")))
+            .unwrap_or_else(|| panic!("`{name}` is not a target of the plan:\n{plan}"))
+    };
+    assert!(target("m-curl.ttl").contains("op: fetch") && !target("m-curl.ttl").contains("server_time"), "{plan}");
+    assert!(target("m-curl-r.ttl").contains("server_time: true"), "{plan}");
+    assert!(target("m-wget.ttl").contains("server_time: true"), "{plan}");
+    assert!(target("mirrored").contains("op: unsupported-options"), "{plan}");
+
+    // ---- move the build file OUT OF THE TREE ------------------------------
+    let stash = scratch("fetch_lines_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    let before = std::time::SystemTime::now() - std::time::Duration::from_secs(5);
+    let out = om(&["all"]);
+    assert!(out.status.success(), "{}", log(&out));
+    let text = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let dated = |name: &str| std::fs::metadata(root.join(name)).unwrap().modified().unwrap();
+
+    // Dated as the tool dates it, and what is made from it remade or left.
+    assert!(dated("m-curl.ttl") >= before, "curl's file is dated as the server dates it");
+    assert!(dated("m-curl-r.ttl") < before, "`curl -R`'s file is dated when it was written");
+    assert!(dated("m-wget.ttl") < before, "wget's file is dated when it was written");
+    assert_eq!(text("from-curl.txt"), ENDPOINT_ANSWER, "what is made from curl's file was left out of date");
+    assert_eq!(text("from-curl-r.txt"), "old\n");
+    assert_eq!(text("from-wget.txt"), "old\n");
+
+    // Every shape, fetched by owlmake.
+    assert_eq!(text("piped.txt"), ENDPOINT_ANSWER.to_uppercase());
+    assert_eq!(text("named.txt"), ENDPOINT_ANSWER);
+    assert!(dated("named.ttl") < before, "a file wget names itself is dated by the server");
+    assert_eq!(text("posted.txt"), ENDPOINT_ANSWER);
+    assert_eq!(text("both.txt"), ENDPOINT_ANSWER.repeat(2));
+    assert_eq!(text("got/p1.yaml"), ENDPOINT_ANSWER);
+    assert_eq!(text("got/p1.yaml.1"), "kept\n", "the file already there is not kept as `--backups=1` keeps it");
+    assert_eq!(text("got/p2.yaml"), ENDPOINT_ANSWER);
+    let requests = sent.lock().unwrap().clone();
+    let mut lines: Vec<&str> = requests.iter().map(|(line, _, _)| line.as_str()).collect();
+    lines.sort_unstable();
+    assert_eq!(
+        lines,
+        [
+            "GET /a.ttl HTTP/1.1",
+            "GET /b.ttl HTTP/1.1",
+            "GET /dir/named.ttl HTTP/1.1",
+            "GET /m.ttl HTTP/1.1",
+            "GET /m.ttl HTTP/1.1",
+            "GET /m.ttl HTTP/1.1",
+            "GET /p1.yaml HTTP/1.1",
+            "GET /p2.yaml HTTP/1.1",
+            "GET /piped.ttl HTTP/1.1",
+            "POST /load HTTP/1.1",
+        ]
+    );
+    for (line, headers, body) in &requests {
+        let header = |name: &str| -> Vec<&str> {
+            headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str()).collect()
+        };
+        let agent = header("user-agent").join(" ").to_ascii_lowercase();
+        assert!(!agent.contains("curl") && !agent.contains("wget"), "`{line}` was sent by the machine's own tool: {agent}");
+        if line.starts_with("POST") {
+            // What curl 8.5.0 sends for the line (odkfull v1.6.1).
+            assert_eq!(header("content-type"), ["text/plain"], "{headers:?}");
+            assert_eq!(String::from_utf8_lossy(body), "one\ntwo\r\nthree\n");
+        }
+    }
+
+    // A line owlmake cannot fetch fails by the option it does not read.
+    let out = om(&["mirrored"]);
+    assert!(!out.status.success(), "a `wget -r` owlmake does not run was reported as built:\n{}", log(&out));
+    assert!(log(&out).contains("wget") && log(&out).contains("-r"), "{}", log(&out));
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
+/// A recipe that copies or moves a file onto its target makes the target those
+/// bytes, whatever the file's name says it holds: the file is not parsed and
+/// nothing is written in its place. The same holds for every ontology
+/// extension, for a copy that closes a longer recipe, for a copy another
+/// command follows or edits in place, and for the plan alone.
+#[test]
+fn a_plan_only_repo_copies_an_ontology_file_onto_its_target() {
+    let root = scratch("copy_onto_target");
+    let ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+               # a comment no ontology writer would keep\n\
+               <http://example.org/x.owl> a owl:Ontology .\n";
+    let owl = "<?xml version=\"1.0\"?>\n\
+               <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" \
+               xmlns:owl=\"http://www.w3.org/2002/07/owl#\">\n\
+               <!-- kept -->\n\
+               <owl:Ontology rdf:about=\"http://example.org/x.owl\"/>\n\
+               </rdf:RDF>\n";
+    // Named as ontologies and holding none.
+    let not_an_ontology = "{\"a prefix map\": \"not a graph document\"}\n";
+    write(&root.join("x.ttl"), ttl);
+    write(&root.join("x.owl"), owl);
+    for name in ["x.ofn", "x.obo", "x.json", "x.owl.gz", "y.obo"] {
+        write(&root.join(name), not_an_ontology);
+    }
+    std::fs::create_dir_all(root.join("stage")).unwrap();
+    std::fs::create_dir_all(root.join("tmp")).unwrap();
+    write(
+        &root.join("Makefile"),
+        "tmp/x.ttl: x.ttl\n\
+         \tcp $< $@\n\
+         tmp/x.owl: x.owl\n\
+         \tcp x.owl $@\n\
+         tmp/x.ofn: x.ofn\n\
+         \tmkdir -p tmp && cp x.ofn $@\n\
+         tmp/x.obo: x.obo\n\
+         \tcp $< $@\n\
+         tmp/x.json: x.json\n\
+         \tcp $< $@\n\
+         tmp/x.owl.gz: x.owl.gz\n\
+         \tcp $< $@\n\
+         tmp/last.owl: x.owl\n\
+         \tmkdir -p tmp\n\
+         \tcp x.ttl stage/last.ttl\n\
+         \tcp $< $@\n\
+         tmp/staged.ttl: x.ttl\n\
+         \tcp x.ttl stage/s.ttl\n\
+         \tmv stage/s.ttl $@\n\
+         tmp/moved.obo: y.obo\n\
+         \tmv $< $@\n\
+         tmp/edited.owl: x.owl\n\
+         \tcp $< $@\n\
+         \tsed -i 's/kept/changed/' $@\n\
+         tmp/logged.owl: x.owl\n\
+         \tcp $< $@\n\
+         \twc -l x.ttl > stage/log.txt\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let copies: [(&str, &str); 9] = [
+        ("tmp/x.ttl", ttl),
+        ("tmp/x.owl", owl),
+        ("tmp/x.ofn", not_an_ontology),
+        ("tmp/x.obo", not_an_ontology),
+        ("tmp/x.json", not_an_ontology),
+        ("tmp/x.owl.gz", not_an_ontology),
+        ("tmp/last.owl", owl),
+        ("tmp/staged.ttl", ttl),
+        ("tmp/logged.owl", owl),
+    ];
+    let build_copies = |when: &str| {
+        for (target, bytes) in copies {
+            let out = om(&[target]);
+            assert!(out.status.success(), "{when}: `{target}` was not built:\n{}", err(&out));
+            assert_eq!(
+                std::fs::read_to_string(root.join(target)).unwrap(),
+                bytes,
+                "{when}: `{target}` is not a byte copy of its source"
+            );
+        }
+        assert!(!root.join("stage/s.ttl").exists(), "{when}: the move left its source behind");
+        let out = om(&["tmp/edited.owl"]);
+        assert!(out.status.success(), "{when}: `tmp/edited.owl` was not built:\n{}", err(&out));
+        assert_eq!(
+            std::fs::read_to_string(root.join("tmp/edited.owl")).unwrap(),
+            owl.replace("kept", "changed"),
+            "{when}: `tmp/edited.owl` is not the copy as the recipe edited it"
+        );
+    };
+
+    build_copies("with the Makefile");
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the plan file was not written:\n{}", err(&out));
+    let stash = scratch("copy_onto_target_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+    std::fs::remove_dir_all(root.join("tmp")).unwrap();
+    std::fs::create_dir_all(root.join("tmp")).unwrap();
+    build_copies("from the plan alone");
+
+    // A move onto the target takes the prerequisite with it.
+    let out = om(&["tmp/moved.obo"]);
+    assert!(out.status.success(), "`tmp/moved.obo` was not built:\n{}", err(&out));
+    assert_eq!(std::fs::read_to_string(root.join("tmp/moved.obo")).unwrap(), not_an_ontology);
+    assert!(!root.join("y.obo").exists(), "the move left its source behind");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
+/// **The acceptance test applied to what a mirror is made from.**
+///
+/// A file a mirror's rule reads, and a rule of its own makes, is a prerequisite
+/// like any other: it is brought up to date before the mirror is dated against
+/// it or built from it. Here the mirror merges the endpoint's answer to a query
+/// file a rule writes from the import's term list, so a term added to the list
+/// reaches the mirror through both rules, by every way a mirror is built, with
+/// the build configuration gone.
+#[test]
+fn a_plan_only_repo_remakes_what_its_mirror_is_made_from() {
+    let root = scratch("mirror_inputs");
+    let (port, sent) = serve_endpoint();
+    endpoint_mirror_fixture(&root, &format!("http://127.0.0.1:{port}/sparql/"));
+    let ont = root.join("src/ontology");
+    let ok = |args: &[&str]| -> String {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "`om make {}` failed:\n{log}", args.join(" "));
+        log
+    };
+    ok(&["--plan-only", "--regenerate"]);
+    let stash = scratch("mirror_inputs_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(ont.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    ok(&["mirror/lip.owl"]);
+    assert_eq!(sent.lock().unwrap().len(), 1);
+
+    // Add a term to the list, everything built so far being older than it.
+    let add_term = |term: &str| {
+        for built in ["tmp/q_sub.sparql", "tmp/q_sub.ttl", "mirror/lip.owl"] {
+            age(&ont.join(built), 60);
+        }
+        let terms = ont.join("imports/lip_terms.txt");
+        let listed = std::fs::read_to_string(&terms).unwrap();
+        write(&terms, &format!("{listed}{term}\n"));
+    };
+    // The query file is written again from the list and the endpoint is asked
+    // again with it.
+    let remade = |how: &str, term: &str, asked: usize| {
+        let requests = sent.lock().unwrap().clone();
+        assert_eq!(requests.len(), asked, "`om make {how}` did not ask the endpoint again: {requests:?}");
+        let query = std::fs::read_to_string(ont.join("tmp/q_sub.sparql")).unwrap();
+        assert!(query.contains(term), "`om make {how}` left the query file as it was:\n{query}");
+        let body = String::from_utf8_lossy(&requests[asked - 1].2).replace("%3A", ":");
+        assert!(body.contains(term), "`om make {how}` sent the query the file held before: {body}");
+    };
+
+    add_term("LIP:3");
+    ok(&["--rebuild", "mirrors", "mirror/lip.owl"]);
+    remade("--rebuild mirrors mirror/lip.owl", "LIP:3", 2);
+
+    add_term("LIP:4");
+    ok(&["mirror/lip.owl"]);
+    remade("mirror/lip.owl", "LIP:4", 3);
+
+    add_term("LIP:5");
+    ok(&["--imports", "fresh", "mirror/lip.owl"]);
+    remade("--imports fresh mirror/lip.owl", "LIP:5", 4);
+
+    // Nothing changed: nothing is asked for again.
+    ok(&["mirror/lip.owl"]);
+    assert_eq!(sent.lock().unwrap().len(), 4);
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
+/// A mirror made from a file another rule makes from a source, in a build file
+/// at the repository root: editing the source remakes the file and then the
+/// mirror, whether the mirrors are rebuilt or the mirror is only asked for.
+#[test]
+fn a_plan_only_repo_remakes_a_mirror_input_from_its_edited_source() {
+    let root = scratch("mirror_input_source");
+    let source = |label: &str| {
+        write(
+            &root.join("x.ttl"),
+            &format!(
+                "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                 @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 <http://example.org/x.owl> a owl:Ontology .\n\
+                 <http://example.org/A> a owl:Class ; rdfs:label \"{label}\" .\n"
+            ),
+        );
+    };
+    source("first");
+    write(&root.join("imports/x_terms.txt"), "http://example.org/A\n");
+    write(
+        &root.join("Makefile"),
+        "ROBOT = robot\n\
+         IMPORTS = x\n\
+         ONT = x\n\
+         \n\
+         tmp/x.ttl: x.ttl\n\
+         \tmkdir -p tmp && cat x.ttl > $@\n\
+         \n\
+         mirror/x.owl: tmp/x.ttl\n\
+         \t$(ROBOT) merge -i $< convert --output $@\n\
+         \n\
+         imports/%_import.owl: mirror/%.owl imports/%_terms.txt\n\
+         \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -o $@\n",
+    );
+    let ok = |args: &[&str]| -> String {
+        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "`om make {}` failed:\n{log}", args.join(" "));
+        log
+    };
+    ok(&["--plan-only", "--regenerate"]);
+    let stash = scratch("mirror_input_source_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    ok(&["--imports", "fresh", "mirror/x.owl"]);
+    let holds = |name: &str, label: &str, how: &str| {
+        let text = std::fs::read_to_string(root.join(name)).unwrap();
+        assert!(text.contains(label), "after `om make {how}`, {name} does not say \"{label}\":\n{text}");
+    };
+    holds("mirror/x.owl", "first", "--imports fresh mirror/x.owl");
+
+    for (label, args) in [
+        ("second", &["--rebuild", "mirrors", "mirror/x.owl"][..]),
+        ("third", &["mirror/x.owl"][..]),
+        ("fourth", &["--imports", "fresh", "imports/x_import.owl"][..]),
+    ] {
+        age(&root.join("tmp/x.ttl"), 60);
+        age(&root.join("mirror/x.owl"), 60);
+        source(label);
+        ok(args);
+        let how = args.join(" ");
+        holds("tmp/x.ttl", label, &how);
+        holds("mirror/x.owl", label, &how);
+    }
+    holds("imports/x_import.owl", "fourth", "--imports fresh imports/x_import.owl");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
+/// A plan that lists no imports has no import module. Asking for the imports to
+/// be rebuilt — by a switch, by a flag, or by naming one of the targets that
+/// refresh them — succeeds and writes nothing under `imports/` or `mirror/`.
+#[test]
+fn a_plan_with_no_imports_writes_no_import_module() {
+    let root = scratch("no_imports");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("tiny-edit.owl"),
+        "Prefix(:=<http://purl.obolibrary.org/obo/>)\n\
+         Ontology(<http://purl.obolibrary.org/obo/tiny.owl>\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/TINY_0000001>))\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/TINY_0000002>))\n\
+         SubClassOf(<http://purl.obolibrary.org/obo/TINY_0000002> <http://purl.obolibrary.org/obo/TINY_0000001>)\n\
+         )\n",
+    );
+    write(&ont.join("owlmake.yaml"), "id: tiny\n");
+
+    let out = bin().args(["make", "--plan-only", "-C"]).arg(&ont).output().unwrap();
+    let printed = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && printed.contains("imports (0)"), "the fixture must plan no imports:\n{printed}");
+
+    for args in [
+        &["tiny.owl", "--imports", "fresh"][..],
+        &["tiny.owl", "IMP=true"],
+        &["tiny.owl", "MIR=true"],
+        &["refresh-imports"],
+        &["no-mirror-refresh-imports"],
+        &["refresh-imports-excluding-large"],
+        &["all_imports"],
+    ] {
+        let out = bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{args:?} failed:\n{}", String::from_utf8_lossy(&out.stderr));
+        for dir in ["imports", "mirror"] {
+            assert!(
+                !ont.join(dir).exists(),
+                "{args:?} wrote under `{dir}/` for a plan with no imports: {:?}\n{}",
+                std::fs::read_dir(ont.join(dir)).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>(),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+    }
+    assert!(ont.join("tiny.owl").is_file(), "the release product was not built");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A recipe's `$(shell …)` over a file another rule makes is run when its step
+/// runs, after that rule, whatever the command: the plan names the file and
+/// holds nothing of what it held on the day the plan was written. So the plan
+/// alone, the Makefile out of the tree, writes what the file holds now — on
+/// one line where the recipe quotes it, as the line is given to the shell.
+#[test]
+fn a_plan_only_repo_reads_a_file_its_build_makes_when_the_step_runs() {
+    let root = scratch("made_read");
+    write(&root.join("x.txt"), "first\nmore\n");
+    write(
+        &root.join("Makefile"),
+        "tmp/n.txt: x.txt\n\
+         \tmkdir -p tmp && cat x.txt > $@\n\
+         \n\
+         out.txt: tmp/n.txt\n\
+         \techo \"$(shell head -1 tmp/n.txt)\" > $@\n\
+         \n\
+         count.txt: tmp/n.txt\n\
+         \techo $(shell wc -l < tmp/n.txt) lines > $@\n\
+         \n\
+         quoted.txt: tmp/n.txt\n\
+         \techo \"$(shell cat tmp/n.txt)\" '<$(shell cat tmp/n.txt)>' > $@\n\
+         \n\
+         all: out.txt count.txt quoted.txt\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let held = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_default();
+
+    let out = om(&["--regenerate", "all"]);
+    assert!(out.status.success(), "the build did not run:\n{}", err(&out));
+    assert_eq!(held("out.txt"), "first\n", "the step did not read the file its prerequisite made");
+    assert_eq!(held("count.txt"), "2 lines\n");
+    assert_eq!(held("quoted.txt"), "first more <first more>\n");
+    let plan = held("owlmake.yaml");
+    assert!(plan.contains("head -1 tmp/n.txt"), "the plan does not name the file the step reads:\n{plan}");
+    assert!(!plan.contains("first"), "the plan holds what the file held when it was written:\n{plan}");
+
+    // The Makefile gone and the source edited, the same plan writes what the
+    // file holds now, and is the same file.
+    let stash = scratch("made_read_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+    write(&root.join("x.txt"), "second\n");
+    let out = om(&["all"]);
+    assert!(out.status.success(), "the plan alone did not build:\n{}", err(&out));
+    assert_eq!(held("out.txt"), "second\n", "the plan alone wrote what the file held before");
+    assert_eq!(held("count.txt"), "1 lines\n");
+    assert_eq!(held("quoted.txt"), "second <second>\n");
+    assert_eq!(held("owlmake.yaml"), plan, "the plan changed with what the file holds");
+
+    // What a recipe line cannot be given is refused when the plan is made, by
+    // name: a function computing on what the command will print.
+    let refused = scratch("made_read_refused");
+    write(&refused.join("x.txt"), "first\n");
+    write(
+        &refused.join("Makefile"),
+        "tmp/n.txt: x.txt\n\
+         \tmkdir -p tmp && cat x.txt > $@\n\
+         \n\
+         out.txt: tmp/n.txt\n\
+         \techo $(word 1,$(shell cat tmp/n.txt)) > $@\n",
+    );
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&refused).output().unwrap();
+    assert!(
+        !out.status.success() && err(&out).contains("$(word 1,$(shell cat tmp/n.txt))"),
+        "a computation on a file the build makes must be refused by name:\n{}",
+        err(&out)
+    );
+    assert!(!refused.join("owlmake.yaml").exists(), "a refused configuration wrote a plan");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+    let _ = std::fs::remove_dir_all(&refused);
 }

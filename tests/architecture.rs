@@ -63,6 +63,39 @@ fn only_ingest_names_the_makefile_or_the_odk_yaml() {
     );
 }
 
+/// **A message is read by a repository that has only its `owlmake.yaml`.** What
+/// holds the plan, executes it and drives a build reports in the plan's own
+/// terms: a gap, a coverage line or an error that sends its reader to a Makefile
+/// cannot be acted on where there is none. Ingest may say what it found in one;
+/// nothing downstream of it may.
+#[test]
+fn nothing_downstream_of_ingest_sends_its_reader_to_a_makefile() {
+    let src = src_root();
+    let mut files = Vec::new();
+    rust_files(&src.join("plan"), &mut files);
+    rust_files(&src.join("build"), &mut files);
+    files.push(src.join("cmd/make.rs"));
+
+    let mut offenders: Vec<String> = Vec::new();
+    for f in files {
+        let rel = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+        let text = std::fs::read_to_string(&f).unwrap_or_else(|e| panic!("reading {rel}: {e}"));
+        for (n, line) in text.lines().enumerate() {
+            // Comments may say where a rule came from; only code can print it.
+            let code = line.split("//").next().unwrap_or("");
+            if code.contains("Makefile") {
+                offenders.push(format!("{rel}:{}: {}", n + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "a message of the plan, the executor or `om make` names a Makefile. A build that has only \
+         its owlmake.yaml reads it too: say what the plan lacks and which key of the file states it.\n{}",
+        offenders.join("\n")
+    );
+}
+
 /// **Determinism.** Same plan plus same run inputs must give the same bytes.
 /// An environment variable that changes what a build PRODUCES is therefore a
 /// plan field, not an ambient input. Diagnostics — progress, colour, timing,
@@ -364,9 +397,9 @@ fn the_python_bindings_are_generated_from_this_cli() {
 
 /// **SPARQL reaches the engine through one module.** owlmake does not hand a
 /// query's text to oxigraph as it is: `crate::sparql` prepares the text (the
-/// regex classes, the regex pre-flight, the aggregate coercions) and evaluates
-/// `REPLACE` itself (`src/sparql/replace.rs`), routing each call in the parsed
-/// query to its own function before the engine sees it. Code that evaluated
+/// aggregate coercions) and evaluates `REGEX` and `REPLACE` itself
+/// (`src/sparql/patterns.rs`), routing each call in the parsed query to its
+/// own function before the engine sees it. Code that evaluated
 /// SPARQL through oxigraph directly would read the same query differently, and
 /// nothing would fail: a replacement such as `"$1level$2"` would quietly come
 /// out as the engine reads it.
@@ -379,14 +412,10 @@ fn sparql_reaches_the_engine_through_one_module() {
     let src = src_root();
     let mut files = Vec::new();
     rust_files(&src, &mut files);
-    // `ubergraph/assemble.rs` evaluates owlmake's OWN queries — constants of
-    // `cmd/ubergraph.rs` written for oxigraph, none calling `REPLACE` — and
-    // never a repository's, so neither the preparation nor the routing is for it.
-    let allowed = ["ubergraph/assemble.rs"];
     let mut offenders: Vec<String> = Vec::new();
     for f in files {
         let rel = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
-        if rel == "sparql.rs" || rel.starts_with("sparql/") || allowed.contains(&rel.as_str()) {
+        if rel == "sparql.rs" || rel.starts_with("sparql/") {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(&f) else { continue };
@@ -413,7 +442,7 @@ fn sparql_reaches_the_engine_through_one_module() {
     assert!(
         offenders.is_empty(),
         "SPARQL is evaluated through `crate::sparql` (`PreparedQuery::parse`, `update`, `Queryable`), \
-         which prepares its text and evaluates `REPLACE`:\n{}",
+         which prepares its text and evaluates `REGEX` and `REPLACE`:\n{}",
         offenders.join("\n")
     );
 }

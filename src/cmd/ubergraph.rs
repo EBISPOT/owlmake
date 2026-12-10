@@ -759,6 +759,43 @@ bl:Cell skos:exactMatch <https://w3id.org/biolink/vocab/CL:0000000> .
         let nt = "<http://ex/a> <http://ex/p> <http://ex/b> .\n";
         assert_eq!(invert_ntriples(nt), "<http://ex/b> <http://ex/p> <http://ex/a> .\n");
     }
+
+    #[test]
+    fn kgx_nodes_carry_their_categories() {
+        // `T` is a subclass of a term the biolink class `AnatomicalEntity` maps
+        // to, which is itself under `NamedThing`: two categories for `T`.
+        let graphs = graph::Names::from_prefix("http://ex/graph");
+        let ds = Dataset::new().unwrap();
+        ds.load_ntriples(
+            r#"<http://ex/T> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2002/07/owl#Class> .
+<http://ex/T> <http://www.w3.org/2000/01/rdf-schema#label> "tiny structure" .
+<http://ex/T> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://ex/Anatomy> .
+"#,
+            &graphs.ontology,
+        )
+        .unwrap();
+        ds.load_ntriples(
+            r#"<https://w3id.org/biolink/vocab/AnatomicalEntity> <http://www.w3.org/2004/02/skos/core#exactMatch> <http://ex/Anatomy> .
+<https://w3id.org/biolink/vocab/AnatomicalEntity> <https://w3id.org/linkml/is_a> <https://w3id.org/biolink/vocab/NamedThing> .
+"#,
+            graph::BIOLINK,
+        )
+        .unwrap();
+        let dir = std::env::temp_dir().join(format!("om-kgx-nodes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        write_kgx(&ds, &dir, &graphs).unwrap();
+        let nodes = std::fs::read_to_string(dir.join("nodes.tsv")).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        let row: Vec<&str> = nodes.lines().nth(1).expect("one node row").split('\t').collect();
+        assert_eq!(&row[..2], ["http://ex/T", "tiny structure"], "got: {nodes}");
+        let mut categories: Vec<&str> = row[2].split('|').collect();
+        categories.sort_unstable();
+        assert_eq!(
+            categories,
+            ["https://w3id.org/biolink/vocab/AnatomicalEntity", "https://w3id.org/biolink/vocab/NamedThing"],
+            "got: {nodes}"
+        );
+    }
 }
 
 /// Resolve the user's `--ontologies` list: one IRI/URL or local path per line

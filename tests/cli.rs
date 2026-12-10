@@ -886,7 +886,7 @@ fn odk_edit_only_default_release() {
 
 /// Bare `owlmake` (no subcommand) run from inside a repo defaults to the `make`
 /// builder on the current directory, auto-detecting the repo root up the tree
-/// (so `owlmake --plan-only` from `src/ontology` writes `owlmake.yaml` at the
+/// (so `owlmake --regenerate` from `src/ontology` writes `owlmake.yaml` at the
 /// root), and accepts positional target names.
 #[test]
 fn bare_owlmake_defaults_to_make() {
@@ -920,6 +920,7 @@ fn bare_owlmake_defaults_to_make() {
     let out = bin()
         .current_dir(&ont)
         .arg("--plan-only")
+        .arg("--regenerate")
         .output()
         .unwrap();
     assert!(
@@ -972,9 +973,10 @@ fn bare_owlmake_defaults_to_make() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// `owlmake make` generates the plan from the repo's build config on first run —
-/// YAML by default, JSON under `--plan-format json` — and thereafter CHECKS the
-/// committed plan against that config instead of rewriting it.
+/// `owlmake make --regenerate` writes the plan generated from the repo's build
+/// config — YAML by default, JSON under `--plan-format json` — and nothing else
+/// writes it: an ordinary run writes no plan file, and CHECKS one the repository
+/// holds against that config instead of rewriting it.
 ///
 /// A plan and the config it was generated from can only disagree because the
 /// plan is stale, and a stale plan is invisible while the config is still there
@@ -983,7 +985,7 @@ fn bare_owlmake_defaults_to_make() {
 /// the plan in review would never be the plan that ran. So a disagreement fails
 /// the build and `--regenerate` is the one way to write over it.
 #[test]
-fn odk_checks_the_committed_plan_against_the_build_config() {
+fn odk_checks_the_plan_file_against_the_build_config() {
     let root = tmp("odk_json_repo");
     let _ = std::fs::remove_dir_all(&root);
     let ont = root.join("src/ontology");
@@ -1012,9 +1014,20 @@ fn odk_checks_the_committed_plan_against_the_build_config() {
     let plan = root.join("owlmake.yaml");
     let json = root.join("owlmake.json");
 
-    // First run: generates owlmake.yaml at the repo root — and nothing else. The
-    // schema is the same for every plan, so it is not littered per repo.
+    // A run that was not asked to write the plan writes nothing into the
+    // repository, printing the plan or building from it.
     let out = bin().arg("make").arg("-C").arg(&root).arg("--plan-only").output().unwrap();
+    assert!(out.status.success(), "odk plan-only failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("foo-full.owl"), "the plan was not printed");
+    let out = bin().arg("make").arg("-C").arg(&root).arg("foo-full.owl").output().unwrap();
+    assert!(out.status.success(), "odk build failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(!plan.exists() && !json.exists(), "a run nobody asked to write the plan wrote one");
+
+    // `--regenerate` writes owlmake.yaml at the repo root — and nothing else. The
+    // schema is the same for every plan, so it is not littered per repo.
+    let out = bin()
+        .arg("make").arg("-C").arg(&root).arg("--plan-only").arg("--regenerate")
+        .output().unwrap();
     assert!(out.status.success(), "odk plan-only failed: {}", String::from_utf8_lossy(&out.stderr));
     assert!(plan.exists(), "owlmake.yaml was not generated");
     assert!(!json.exists(), "JSON should not be written unless asked for");
@@ -1024,7 +1037,8 @@ fn odk_checks_the_committed_plan_against_the_build_config() {
 
     // `--plan-format json` writes the JSON spelling instead.
     let out = bin()
-        .arg("make").arg("-C").arg(&root).arg("--plan-only").arg("--plan-format").arg("json")
+        .arg("make").arg("-C").arg(&root).arg("--plan-only").arg("--regenerate")
+        .arg("--plan-format").arg("json")
         .output().unwrap();
     assert!(out.status.success(), "json plan failed: {}", String::from_utf8_lossy(&out.stderr));
     let jtext = std::fs::read_to_string(&json).unwrap();
@@ -1042,7 +1056,7 @@ fn odk_checks_the_committed_plan_against_the_build_config() {
         "schema output looks wrong:\n{schema_text}"
     );
 
-    // Second run: the committed plan already says what the build config says, so
+    // An ordinary run: the plan file already says what the build config says, so
     // it is CHECKED and left exactly as it is. Rewriting it on every run would
     // mean the plan a reviewer reads is never the plan that ran.
     let before = std::fs::read(&plan).unwrap();
@@ -1053,9 +1067,9 @@ fn odk_checks_the_committed_plan_against_the_build_config() {
         "an in-step plan must not be rewritten: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert_eq!(before, std::fs::read(&plan).unwrap(), "the committed plan was rewritten");
+    assert_eq!(before, std::fs::read(&plan).unwrap(), "the plan file was rewritten");
 
-    // A committed plan that describes a DIFFERENT build than the build config is
+    // A plan file that describes a DIFFERENT build than the build config is
     // a hard error naming what moved. It is stale, and it is the whole build the
     // moment the Makefile is deleted — so it cannot be quietly overwritten or
     // quietly ignored.
@@ -1074,22 +1088,23 @@ fn odk_checks_the_committed_plan_against_the_build_config() {
         err.contains("reasoner") && err.contains("--regenerate"),
         "the error must name the field that moved and how to fix it:\n{err}"
     );
+    assert!(!err.contains("committed"), "nothing says this file was committed:\n{err}");
     assert_eq!(
         doctored,
         std::fs::read_to_string(&plan).unwrap(),
         "a failing check must not rewrite the plan"
     );
 
-    // A corrupt committed plan is fatal for the same reason: it cannot be read,
+    // A corrupt plan file is fatal for the same reason: it cannot be read,
     // so it cannot be shown to agree with the build config.
     std::fs::write(&plan, "{ totally not a valid plan }").unwrap();
     let out = bin().arg("make").arg("-C").arg(&root).arg("--plan-only").output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success(), "a corrupt committed plan must be fatal:\n{err}");
+    assert!(!out.status.success(), "a corrupt plan file must be fatal:\n{err}");
     assert!(err.contains("--regenerate"), "the error must say how to repair it:\n{err}");
 
-    // `--regenerate` is that repair, and the only thing that writes over a
-    // committed plan.
+    // `--regenerate` is that repair, and the only thing that writes a plan
+    // file.
     let out = bin()
         .arg("make").arg("-C").arg(&root).arg("--plan-only").arg("--regenerate")
         .output().unwrap();
@@ -2446,7 +2461,7 @@ fn a_recipe_that_names_its_own_input_does_not_also_read_the_first_prerequisite()
 
     let out = bin()
         .current_dir(&ont)
-        .args(["make", "components/merged.ofn"])
+        .args(["make", "--regenerate", "components/merged.ofn"])
         .output()
         .unwrap();
     assert!(
@@ -2570,6 +2585,70 @@ fn an_order_by_orders_the_rows() {
         assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("selection-options.classes.robot.csv"), "{input}");
     }
     let _ = std::fs::remove_file(&out);
+}
+
+/// Whether a query sorts, and what it groups on, is read from the query and not
+/// from its text: a quote character in a comment or inside a string literal does
+/// not hide the `ORDER BY` after it, and the words of a clause in a comment or a
+/// literal are not a clause. The sorted rows are ROBOT 1.9.10's.
+#[test]
+fn an_order_by_is_found_past_a_quote_and_not_in_a_comment_or_literal() {
+    let inp = tmp("order-scan.ttl");
+    let mut g = String::from(
+        "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         @prefix ex: <http://example.org/> .\nex:o a owl:Ontology .\n",
+    );
+    for i in (1..=30).rev() {
+        g.push_str(&format!("ex:C{i:02} a owl:Class ; rdfs:label \"class {i:02}\" .\n"));
+    }
+    std::fs::write(&inp, g).unwrap();
+    let q = tmp("order-scan.rq");
+    let out = tmp("order-scan.tsv");
+    let subjects = |query: &str| -> Vec<String> {
+        std::fs::write(&q, query).unwrap();
+        let run = bin().args(["query", "-i"]).arg(&inp).arg("--query").arg(&q).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{query}\n{}", String::from_utf8_lossy(&run.stderr));
+        let tsv = std::fs::read_to_string(&out).unwrap();
+        tsv.lines().skip(1).map(|l| l.split('\t').next().unwrap().to_string()).collect()
+    };
+    const PREFIX: &str = "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n";
+    const SELECT: &str = "SELECT ?c (MIN(STR(?l)) AS ?label) WHERE { ?c rdfs:label ?l";
+
+    let sorted: Vec<String> = (1..=30).map(|i| format!("<http://example.org/C{i:02}>")).collect();
+    for (what, query) in [
+        ("an apostrophe in a comment", format!("# each class's label\n{PREFIX}{SELECT} }} GROUP BY ?c ORDER BY ?c\n")),
+        ("a double quote in a comment", format!("# one \" quote\n{PREFIX}{SELECT} }} GROUP BY ?c ORDER BY ?c\n")),
+        (
+            "an apostrophe in a literal",
+            format!("{PREFIX}{SELECT} FILTER(?l != \"Crohn's disease\") }} GROUP BY ?c ORDER BY ?c\n"),
+        ),
+        (
+            "a long string holding quotes",
+            format!("{PREFIX}{SELECT} FILTER(?l != \"\"\"a \" and a '\"\"\") }} GROUP BY ?c ORDER BY ?c\n"),
+        ),
+    ] {
+        assert_eq!(subjects(&query), sorted, "{what}");
+    }
+
+    // The same grouping with no ORDER BY: the groups' own order, which is not the
+    // sorted one.
+    let grouped = subjects(&format!("{PREFIX}{SELECT} }} GROUP BY ?c\n"));
+    assert_ne!(grouped, sorted);
+    for (what, query) in [
+        ("ORDER BY in a comment", format!("{PREFIX}{SELECT} }} GROUP BY ?c\n# ORDER BY ?c\n")),
+        ("ORDER BY in a literal", format!("{PREFIX}{SELECT} FILTER(?l != \"order by ?c\") }} GROUP BY ?c\n")),
+        (
+            "WHERE and GROUP BY in a comment",
+            format!("# where do group by ?l labels live\n{PREFIX}{SELECT} }} GROUP BY ?c\n"),
+        ),
+        ("GROUP BY in a literal", format!("{PREFIX}{SELECT} FILTER(?l != \"group by ?l\") }} GROUP BY ?c\n")),
+    ] {
+        assert_eq!(subjects(&query), grouped, "{what}");
+    }
+    for f in [&inp, &q, &out] {
+        let _ = std::fs::remove_file(f);
+    }
 }
 
 /// A `SELECT` with no `ORDER BY` still has an order: the one the graph answers the
@@ -11335,6 +11414,127 @@ WHERE {{ ?c rdfs:label ?l BIND(REPLACE(STR(?l), "(^| )amount( |$)", "{replacemen
     assert!(!out.exists(), "a failed update wrote its output");
 }
 
+/// `query`, `query --update` and `arq` read a `REGEX` or `REPLACE` pattern
+/// alike: a lookahead is evaluated, and the flag `x` fails the command, which
+/// writes nothing. As ROBOT 1.9.8 (Jena ARQ 3.17.0) runs them.
+#[test]
+fn every_way_of_running_sparql_reads_a_lookahead_and_refuses_the_flag_x() {
+    const RDFS: &str = "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>";
+    let input = tmp("regex-lookahead.ofn");
+    std::fs::write(
+        &input,
+        r#"Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/u>
+AnnotationAssertion(rdfs:label <http://example.org/A> "amount of X in Y")
+AnnotationAssertion(rdfs:label <http://example.org/B> "X amount")
+)"#,
+    )
+    .unwrap();
+    let data = tmp("regex-lookahead.nt");
+    std::fs::write(
+        &data,
+        "<http://example.org/A> <http://www.w3.org/2000/01/rdf-schema#label> \"amount of X in Y\" .\n\
+         <http://example.org/B> <http://www.w3.org/2000/01/rdf-schema#label> \"X amount\" .\n",
+    )
+    .unwrap();
+    let file = |name: &str, text: String| {
+        let path = tmp(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    let select = |filter: &str, replaced: &str| {
+        format!("{RDFS}\nSELECT ?c ?r WHERE {{ ?c rdfs:label ?l FILTER({filter}) BIND({replaced} AS ?r) }}")
+    };
+    let lookahead = select(r#"REGEX(?l, "^(?!a)")"#, r#"REPLACE(?l, "(?=m)", "-")"#);
+    let rows = "<http://example.org/B>\t\"X a-mount\"\n";
+
+    // query
+    let out = tmp("regex-lookahead.tsv");
+    let run = bin()
+        .args(["query", "-i"])
+        .arg(&input)
+        .arg("--query")
+        .arg(file("regex-lookahead.rq", lookahead.clone()))
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), format!("?c\t?r\n{rows}"));
+    for (name, filter, replaced) in [
+        ("regex-x.rq", r#"REGEX(?l, "a m o", "x")"#, "?l"),
+        ("replace-x.rq", "true", r#"REPLACE(?l, "a m o", "-", "x")"#),
+    ] {
+        std::fs::remove_file(&out).unwrap_or_default();
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(&input)
+            .arg("--query")
+            .arg(file(name, select(filter, replaced)))
+            .arg(&out)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success(), "{name} ran: {stderr}");
+        assert!(stderr.contains("`x` is not a flag"), "{stderr}");
+        assert!(!out.exists(), "{name} failed and wrote its output");
+    }
+
+    // query --update
+    let update = |filter: &str, replaced: &str| {
+        format!(
+            "{RDFS}\nDELETE {{ ?c rdfs:label ?l }} INSERT {{ ?c rdfs:label ?r }}\n\
+             WHERE {{ ?c rdfs:label ?l FILTER({filter}) BIND({replaced} AS ?r) }}"
+        )
+    };
+    let out = tmp("regex-lookahead.out.ofn");
+    let run = bin()
+        .args(["query", "-i"])
+        .arg(&input)
+        .arg("--update")
+        .arg(file("regex-lookahead.ru", update(r#"REGEX(?l, "^(?!a)")"#, r#"REPLACE(?l, "(?=m)", "-")"#)))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let written = std::fs::read_to_string(&out).unwrap();
+    for label in [r#"<http://example.org/A> "amount of X in Y")"#, r#"<http://example.org/B> "X a-mount")"#] {
+        assert!(written.contains(label), "{label} in:\n{written}");
+    }
+    assert!(!written.contains(r#""X amount""#), "{written}");
+    for (name, filter, replaced) in [
+        ("regex-x.ru", r#"REGEX(?l, "a m o", "x")"#, "?l"),
+        ("replace-x.ru", "true", r#"REPLACE(?l, "a m o", "-", "x")"#),
+    ] {
+        std::fs::remove_file(&out).unwrap_or_default();
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(&input)
+            .arg("--update")
+            .arg(file(name, update(filter, replaced)))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success(), "{name} ran: {stderr}");
+        assert!(stderr.contains("`x` is not a flag"), "{stderr}");
+        assert!(!out.exists(), "{name} failed and wrote its output");
+    }
+
+    // arq
+    let run = bin().args(["arq", "--data"]).arg(&data).args(["-e", &lookahead]).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout), format!("?c\t?r\n{rows}"));
+    for (filter, replaced) in [(r#"REGEX(?l, "a m o", "x")"#, "?l"), ("true", r#"REPLACE(?l, "a m o", "-", "x")"#)] {
+        let run = bin().args(["arq", "--data"]).arg(&data).args(["-e", &select(filter, replaced)]).output().unwrap();
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success(), "{filter} {replaced} ran: {stderr}");
+        assert!(stderr.contains("`x` is not a flag"), "{stderr}");
+        assert!(run.stdout.is_empty(), "{}", String::from_utf8_lossy(&run.stdout));
+    }
+}
+
 /// `arq` reads a `REPLACE` replacement as `query` does.
 #[test]
 fn arq_reads_a_replacement_group_by_group() {
@@ -11353,4 +11553,89 @@ fn arq_reads_a_replacement_group_by_group() {
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(String::from_utf8_lossy(&run.stdout), "?s\n\"level of X in Y\"\n");
+}
+
+/// `gzip`, `gunzip` and `zcat` take their options combined in one word, and
+/// `-f` acts: with `-d` and `-c` it copies input that is not gzip, and without
+/// `-c` it replaces an output file that exists. As GNU gzip 1.12 does.
+#[test]
+fn gzip_reads_combined_options_and_acts_on_force() {
+    let dir = tmp("gzip-options");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let plain = b"<?xml version=\"1.0\"?>\n<rdf:RDF/>\n".to_vec();
+    std::fs::write(dir.join("plain.owl"), &plain).unwrap();
+    let run = |args: &[&str]| {
+        let out = bin().current_dir(&dir).args(args).stdin(std::process::Stdio::null()).output().unwrap();
+        (out.status.code().unwrap(), out.stdout, String::from_utf8(out.stderr).unwrap())
+    };
+    let (status, packed, _) = run(&["gzip", "-nc", "plain.owl"]);
+    assert_eq!(status, 0);
+    std::fs::write(dir.join("real.owl.gz"), &packed).unwrap();
+
+    for args in [
+        &["gzip", "-dc", "real.owl.gz"][..],
+        &["gzip", "-d", "-c", "real.owl.gz"],
+        &["gzip", "-cdk", "real.owl.gz"],
+        &["gzip", "--dec", "--stdout", "real.owl.gz"],
+        &["zcat", "real.owl.gz"],
+        &["zcat", "real.owl"],
+        &["gunzip", "-c", "real.owl.gz"],
+        &["zcat", "-f", "plain.owl"],
+        &["gzip", "-dcf", "plain.owl"],
+        &["gzip", "-d", "-c", "-f", "plain.owl"],
+    ] {
+        let (status, out, err) = run(args);
+        assert_eq!((status, &out, err.as_str()), (0, &plain, ""), "{args:?}");
+    }
+    // Members and plain bytes, one after another.
+    let (status, out, _) = run(&["zcat", "-f", "real.owl.gz", "plain.owl"]);
+    assert_eq!((status, out), (0, [&plain[..], &plain[..]].concat()));
+
+    // Without `-f`, input that is not gzip is an error, and the operands
+    // after it are still read.
+    let (status, out, err) = run(&["zcat", "plain.owl", "real.owl.gz"]);
+    assert_eq!((status, &out), (1, &plain), "{err}");
+    assert!(err.contains("gzip: plain.owl: not in gzip format"), "{err}");
+    // `-f` does not make a name without a compressed suffix expandable in place.
+    let (status, _, err) = run(&["gunzip", "-f", "plain.owl"]);
+    assert_eq!((status, err.as_str()), (2, "gzip: plain.owl: unknown suffix -- ignored\n"));
+
+    // An output that exists is left alone without `-f` and replaced with it.
+    std::fs::write(dir.join("both.txt"), "new\n").unwrap();
+    std::fs::write(dir.join("both.txt.gz"), "old").unwrap();
+    let (status, _, err) = run(&["gzip", "-n", "both.txt"]);
+    assert_eq!((status, err.as_str()), (2, "gzip: both.txt.gz already exists;\tnot overwritten\n"));
+    assert_eq!(std::fs::read(dir.join("both.txt.gz")).unwrap(), b"old");
+    assert!(dir.join("both.txt").exists());
+    let (status, _, err) = run(&["gzip", "-fn", "both.txt"]);
+    assert_eq!((status, err.as_str()), (0, ""));
+    assert!(!dir.join("both.txt").exists());
+    let (status, out, _) = run(&["gunzip", "-kc", "both.txt.gz"]);
+    assert_eq!((status, out), (0, b"new\n".to_vec()));
+    std::fs::write(dir.join("both.txt"), "in the way\n").unwrap();
+    let (status, _, _) = run(&["gunzip", "both.txt.gz"]);
+    assert_eq!(status, 2);
+    assert_eq!(std::fs::read(dir.join("both.txt")).unwrap(), b"in the way\n");
+    let (status, _, _) = run(&["gunzip", "-f", "both.txt.gz"]);
+    assert_eq!(status, 0);
+    assert_eq!(std::fs::read(dir.join("both.txt")).unwrap(), b"new\n");
+    assert!(!dir.join("both.txt.gz").exists());
+
+    // A missing operand is an error that does not stop the next one.
+    let (status, out, err) = run(&["gzip", "-nc", "missing.txt", "plain.owl"]);
+    assert_eq!((status, &out, err.as_str()), (1, &packed, "gzip: missing.txt: No such file or directory\n"));
+
+    // The level is the caller's: the header records the fastest and the best.
+    let (_, fast, _) = run(&["gzip", "-1nc", "plain.owl"]);
+    let (_, best, _) = run(&["gzip", "-nc9", "plain.owl"]);
+    assert_eq!((fast[8], packed[8], best[8]), (4, 0, 2));
+
+    // An option that does not exist, or is not implemented, fails by name.
+    let (status, out, err) = run(&["gzip", "-dcx", "real.owl.gz"]);
+    assert_eq!((status, out.len()), (1, 0));
+    assert!(err.starts_with("gzip: invalid option -- 'x'\n"), "{err}");
+    let (status, _, err) = run(&["gzip", "-l", "real.owl.gz"]);
+    assert_eq!((status, err.as_str()), (1, "gzip: option -l, --list is not implemented\n"));
+    let _ = std::fs::remove_dir_all(&dir);
 }
