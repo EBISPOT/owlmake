@@ -2,7 +2,7 @@
 //!
 //! This is the ONLY path to a build. The plan is the instruction set; where it
 //! came from — resolved by [`crate::odk`] from an existing repository layout, or
-//! committed as `owlmake.yaml` — is not visible from here and must not be. Each
+//! read from `owlmake.yaml` — is not visible from here and must not be. Each
 //! artefact is built by threading temporary functional-syntax files through its
 //! mapped steps, so every step runs the same command implementation the CLI does.
 

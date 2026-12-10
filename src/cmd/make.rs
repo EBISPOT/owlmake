@@ -1105,7 +1105,7 @@ fn obtain_plan(
 
 /// Resolve this run's release version against the plan's default and bind it in.
 ///
-/// A plan is written with the version as a reference, so it is committed once and
+/// A plan is written with the version as a reference, so it is written once and
 /// released on any date; a plan that is about to RUN needs the date itself. This
 /// is the one place the two meet, and it runs after the plan is written — the
 /// file on disk keeps the reference.

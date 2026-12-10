@@ -29,7 +29,7 @@ pub const PLAN_FILE: &str = "owlmake.yaml";
 /// on load; committing both is fine as long as they describe the same build.
 pub const PLAN_FILE_JSON: &str = "owlmake.json";
 
-/// Serialization format of the committed plan.
+/// Serialization format of the plan file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlanFormat {
     Yaml,
@@ -61,7 +61,7 @@ impl PlanFormat {
     }
 }
 
-/// The committed plan in `dir`, whichever spelling it uses.
+/// The plan file in `dir`, whichever spelling it uses.
 ///
 /// A repo may commit both; that is only meaningful if they describe the SAME
 /// build, so when both are present they are compared and a mismatch is an error
@@ -1649,7 +1649,7 @@ impl OwlmakeSpec {
     /// files are already on disk — a fact about this filesystem right now, not a
     /// build instruction. Nothing else about the repository is consulted: taking
     /// an `&OdkRepo` and re-deriving gaps through `MakeModel::rule_for` would make
-    /// loading a committed plan read build information from outside the plan, and
+    /// loading a plan file read build information from outside the plan, and
     /// would report gaps for term files a repo's own rules build once that
     /// information is no longer there. The parameter is a `&Path` so that cannot
     /// happen.
@@ -1681,7 +1681,7 @@ impl OwlmakeSpec {
         // answers differently tomorrow.
         //
         // Both kinds are derived, over the same target set the planner uses, so a
-        // committed plan and the repo it came from reach the same verdict. A
+        // plan file and the repo it came from reach the same verdict. A
         // missing input is otherwise reported only while the repo still has the
         // files ingest read — that is, everywhere except the plan-only build the
         // check exists for, where a declared source deleted after planning would
@@ -3304,7 +3304,7 @@ fn validate(value: &serde_json::Value) -> Result<()> {
 /// reconsidered.
 pub const PLAN_FORMAT_MIN_VERSION: &str = "0.4.27";
 
-/// Load and validate a committed plan (`owlmake.yaml` or `owlmake.json`).
+/// Load and validate a plan file (`owlmake.yaml` or `owlmake.json`).
 pub fn load(path: &Path) -> Result<OwlmakeSpec> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading {}", path.display()))?;
@@ -4897,7 +4897,7 @@ mod round_trip_tests {
 
     /// `into_plan` takes a `&Path`, not a repo. If this stops compiling because
     /// the parameter has widened to `&OdkRepo`, that is the failure it guards:
-    /// loading a committed plan must not be able to consult anything but the plan.
+    /// loading a plan file must not be able to consult anything but the plan.
     #[test]
     fn loading_a_plan_needs_only_a_directory() {
         let spec = OwlmakeSpec::from_plan(&Plan {
