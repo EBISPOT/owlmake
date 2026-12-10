@@ -117,14 +117,15 @@ assignment once, when the build starts. The plan records the COMMAND — a
 `capture` step of the target, or the plan's `captures` — and never what it
 printed on the day the plan was written.
 
-Ingest starts no process at all. Where the plan's SHAPE depends on an answer —
-a target's name, a prerequisite list, a conditional, a path a step names — that
-is P2's case, and `odk::gate` gives the only answers there are, by reading the
-repository itself: a listing (`ls PATTERN…`, with or without `| grep -v TEXT`),
-read as `$(wildcard …)` is and recorded in the plan (`listings`), and the digest
-of the configuration file. Any other command in such a place refuses the plan by
-name (P5); so does one that reads a file the build has yet to make. Do not add a
-third kind of answer for one repository's command: report the line.
+There is no exception: ingest starts no process. Where the plan's SHAPE needs
+to know which files there are — a prerequisite list, the input paths of a step —
+a path listing (`ls PATTERN…`, with or without `| grep -v TEXT`) is read from the
+tree by owlmake itself, as `$(wildcard …)` is, and recorded in the plan
+(`listings`); the configuration file's digest is computed the same way. Any
+other command where a target's name, a prerequisite, a conditional or a step's
+path would depend on it refuses the plan by name (P5), as does a function that
+computes on a listing and puts the result into recipe text. Do not add another
+kind of answer for one repository's command: report the line.
 
 The test is the acceptance test with the world moved on: plan a repo, move the
 Makefile out, change what its commands read, build, and get what `make` gives for
