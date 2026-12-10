@@ -466,6 +466,12 @@ pub struct Plan {
     /// newest release tag, a list joined into a pattern — is computed by every
     /// build, and the plan holds the command.
     pub captures: Vec<(String, crate::plan::step::Capture)>,
+    /// The listings read off the repository when this plan was written, each
+    /// with what its answer decided: `ls bridge/*.owl`, "it names the
+    /// prerequisites of …". The names a listing gave are in the plan where
+    /// they were used; this says that they came from the directory, so a
+    /// reader knows which parts of the plan a new file would change.
+    pub listings: Vec<(String, String)>,
     /// Gaps in the repo's own rules that *build* declared components (e.g.
     /// uPheno's `python3 upheno_build.py …`): steps owlmake can't reproduce.
     /// Empty when components are shipped pre-built (nothing to build).
@@ -978,6 +984,9 @@ impl fmt::Display for Plan {
         needs.dedup();
         if !needs.is_empty() {
             writeln!(f, "║   ! needs on PATH: {}", needs.join(", "))?;
+        }
+        for (command, decides) in &self.listings {
+            writeln!(f, "║   ! read off the repository when the plan was written: `{command}` ({decides})")?;
         }
         // Prerequisites are reported separately from the release path. One with
         // an unmappable step is not fatal *if* its output is already on disk —

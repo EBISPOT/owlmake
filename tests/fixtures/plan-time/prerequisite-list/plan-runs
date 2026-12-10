@@ -1,1 +1,0 @@
-touch ran-for-prerequisites.txt; ls pieces/*.txt

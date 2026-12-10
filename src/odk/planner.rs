@@ -454,6 +454,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         },
         transient_targets: transient_targets(make, &imports, &artefacts, &prerequisites),
         captures: make.plan_captures(),
+        listings: make.listings(),
         // `$(SRC)` when the Makefile sets it, else the ODK `<id>-edit.*`
         // convention applied ONCE, here — not by the executor probing extensions
         // in order at build time.
@@ -1434,7 +1435,7 @@ fn default_targets(
             let named: HashSet<String> = r
                 .recipe
                 .iter()
-                .flat_map(|l| make.expand(l).split_whitespace().map(str::to_string).collect::<Vec<_>>())
+                .flat_map(|l| make.expand_with(l, &Autos::default()).split_whitespace().map(str::to_string).collect::<Vec<_>>())
                 .collect();
             r.targets.iter().filter(|o| o.as_str() != t && named.contains(o.as_str())).cloned().collect()
         };
@@ -3129,6 +3130,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // pattern, so none is a stage file the build throws away.
         transient_targets: Vec::new(),
         captures: Vec::new(),
+        listings: Vec::new(),
         // No Makefile means no DOSDP or mirror rules to have been superseded, so
         // nothing here is built by an engine rather than by a recorded rule.
         native_targets: Vec::new(),
@@ -3580,12 +3582,19 @@ fn resolve_build_config_branches(steps: &mut Vec<Step>, repo: &OdkRepo) {
                     continue;
                 }
                 let why = super::gate::Structural::configuration_check();
-                match super::gate::succeeds(raw.as_str(), Some(&repo.dir), &why) {
+                match super::gate::configuration_matches(raw.as_str(), &repo.dir, &why) {
                     Some(true) => out.extend(then_steps),
                     Some(false) => out.extend(else_steps),
-                    // The shell itself would not run. Leave the branch alone
-                    // rather than record an answer nothing produced.
-                    None => out.push(Step::Branch { condition, then_steps, else_steps }),
+                    // A test of the configuration file that is no comparison
+                    // of its digest has no answer owlmake reads off the file,
+                    // and the file will not be there for a build to ask.
+                    None => {
+                        repo.make.uncarried.borrow_mut().insert(format!(
+                            "the test `{raw}` of the build configuration, which is not the comparison of \
+                             its SHA-256 with a recorded one"
+                        ));
+                        out.push(Step::Branch { condition, then_steps, else_steps });
+                    }
                 }
             }
             s => out.push(s),

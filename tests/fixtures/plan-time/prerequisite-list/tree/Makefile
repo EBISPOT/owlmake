@@ -1,4 +1,4 @@
-PIECES = $(shell touch ran-for-prerequisites.txt; ls pieces/*.txt)
+PIECES = $(shell ls pieces/*.txt | grep -v skip.txt)
 
 out.txt: $(PIECES)
 	cat $^ > $@
