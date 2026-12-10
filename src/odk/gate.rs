@@ -25,47 +25,58 @@ use std::path::Path;
 /// shape its answer decides.
 pub(crate) struct Structural {
     decides: String,
+    /// The answer is computed on before it lands anywhere, so where the
+    /// result lands is checked once it has ([`Structural::computes`]).
+    computes: bool,
 }
 
 impl Structural {
     /// The command's output is part of the names of a rule's targets.
     pub(crate) fn target_names(rule: &str) -> Structural {
-        Structural { decides: format!("it names the targets of the rule `{}`", rule.trim()) }
+        Structural { decides: format!("it names the targets of the rule `{}`", rule.trim()), computes: false }
     }
 
     /// The command's output is part of a rule's prerequisites.
     pub(crate) fn prerequisites(rule: &str) -> Structural {
-        Structural { decides: format!("it names the prerequisites of `{}`", rule.trim()) }
+        Structural { decides: format!("it names the prerequisites of `{}`", rule.trim()), computes: false }
     }
 
     /// A conditional tests the command's output, so it decides which rules
     /// and assignments exist.
     pub(crate) fn conditional(operand: &str) -> Structural {
-        Structural { decides: format!("the conditional on `{}` tests it", operand.trim()) }
+        Structural { decides: format!("the conditional on `{}` tests it", operand.trim()), computes: false }
     }
 
     /// A function takes the output apart, and what it makes of it is part of
     /// the plan: a list walked word by word, a pattern applied to each name.
     pub(crate) fn function(call: &str) -> Structural {
-        Structural { decides: format!("`$({})` computes on it", call.trim()) }
+        Structural { decides: format!("`$({})` computes names the plan states out of it", call.trim()), computes: true }
+    }
+
+    /// Whether a function computes on the answer. Such an answer is part of
+    /// the plan's shape only where what the function made of it lands in a
+    /// target's name, a prerequisite, a conditional or a path a step names;
+    /// the caller refuses it anywhere else.
+    pub(crate) fn computes(&self) -> bool {
+        self.computes
     }
 
     /// The plan states the value of `expression` outside any recipe: a
     /// product's name, a directory, a setting.
     pub(crate) fn plan_value(expression: &str) -> Structural {
-        Structural { decides: format!("the plan states what `{}` is", expression.trim()) }
+        Structural { decides: format!("the plan states what `{}` is", expression.trim()), computes: false }
     }
 
     /// The output is, or is part of, a path a step of `target` names in its
     /// `field`.
     pub(crate) fn step_path(target: &str, field: &str) -> Structural {
-        Structural { decides: format!("it names a path in the `{field}` of a step of `{target}`") }
+        Structural { decides: format!("it names a path in the `{field}` of a step of `{target}`"), computes: false }
     }
 
     /// The exit status says whether the build configuration is the one its
     /// generated rules were written for.
     pub(crate) fn configuration_check() -> Structural {
-        Structural { decides: "it checks the build configuration against the rules generated from it".to_string() }
+        Structural { decides: "it checks the build configuration against the rules generated from it".to_string(), computes: false }
     }
 
     /// What the answer decides, for a message.

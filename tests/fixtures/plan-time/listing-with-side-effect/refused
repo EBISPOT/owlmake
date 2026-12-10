@@ -1,0 +1,2 @@
+`touch ran-at-plan.txt; ls pieces/*.owl` is no listing owlmake reads itself
+it names the prerequisites of `all.txt`

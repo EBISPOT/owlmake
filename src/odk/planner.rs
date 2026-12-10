@@ -597,8 +597,7 @@ fn refuse_uncarried(make: &MakeModel) -> Result<()> {
     let uncarried = make.uncarried_reads();
     if !uncarried.is_empty() {
         anyhow::bail!(
-            "the build configuration asks for what a plan cannot state, because the build has to run \
-             first: {}",
+            "the build configuration asks for what a plan cannot state: {}",
             uncarried.join("; ")
         );
     }
@@ -1114,6 +1113,7 @@ fn plan_rule(
         // The line as its commands are read: each command it holds for the
         // build to run stands as one word, and is written into the steps as
         // what the plan says of it once the line is read.
+        make.begin_line();
         let parked = super::makefile::park(&make.expand_with(line, &autos));
         let expanded = parked.line.clone();
         // A line whose shell runs a command between backticks runs it when the
@@ -1161,6 +1161,7 @@ fn plan_rule(
             }
         };
         line_steps.iter_mut().for_each(robot::require_backtick_tools);
+        make.refuse_listings_computed_into_text(target, &line_steps);
         // A later line that is ITSELF a robot invocation naming its OWN input opens
         // a new pipeline over that input: a separate process shares nothing with
         // the last but files. Recording the boundary only for a line that happens
@@ -3768,6 +3769,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 autos.set(&name, &value);
                 continue;
             }
+            make.begin_line();
             let parked = super::makefile::park(&make.expand_with(line, &autos));
             if parked.runs_backticks() {
                 make.uncarried.borrow_mut().insert(format!(
@@ -3780,7 +3782,10 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
             let expanded = parked.line.clone();
             let line_steps = reading_files_when_run(recorded_steps(&expanded, &robot_prefix), &expanded);
             match make.carry(&target, &line_steps, &parked, &mut captures) {
-                Ok(line_steps) => steps.extend(line_steps),
+                Ok(line_steps) => {
+                    make.refuse_listings_computed_into_text(&target, &line_steps);
+                    steps.extend(line_steps)
+                }
                 Err(e) => {
                     make.uncarried.borrow_mut().insert(format!("{e:#}"));
                 }

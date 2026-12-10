@@ -1,0 +1,2 @@
+`head -1 data.txt` is no listing owlmake reads itself
+$(subst a,A,$(shell head -1 data.txt))
