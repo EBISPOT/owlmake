@@ -983,29 +983,6 @@ fn rewrite_cell(
     table.rows[r][col] = new_plain;
 }
 
-/// Does the query carry its own `ORDER BY`? Then the engine's order is the
-/// query's business and the `--tdb` load order must not override it.
-fn has_order_by(sparql: &str) -> bool {
-    let mut in_str = false;
-    let lower = sparql.to_ascii_lowercase();
-    let b = lower.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        match b[i] {
-            b'"' | b'\'' => in_str = !in_str,
-            b'o' if !in_str && lower[i..].starts_with("order") => {
-                let rest = lower[i + 5..].trim_start();
-                if rest.starts_with("by") {
-                    return true;
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    false
-}
-
 /// Order of first appearance of every absolute IRI in `path`, which is the order
 /// `--tdb true` puts an unordered solution table into. One pass over the raw
 /// bytes — no parse, so the order is the document's own text order; a file it
@@ -1207,17 +1184,24 @@ fn finish_table(
     sparql: &str,
     tdb_order: Option<&std::collections::HashMap<String, usize>>,
 ) {
+    // The clauses that settle the order are read from the parsed query; what
+    // reads the text for its patterns below reads it without its comments.
+    let modifiers = crate::sparql::solution_modifiers(sparql);
+    let sparql = &crate::sparql::without_comments(sparql);
     // A GROUP BY decides the row order on its own: the groups are accumulated in a
     // hash table keyed by the group binding, and the result is read back out of it
     // in slot order. That happens above the graph, so it stands whether or not the
     // rows came from `--tdb`.
-    let grouped = !has_order_by(sparql) && apply_jena_group_order(table, q, sparql);
+    let grouped = modifiers.order_by.is_none()
+        && apply_jena_group_order(table, q, sparql, &modifiers.group_by);
     // An `ORDER BY` sorts by its conditions and then, for solutions those leave
     // equal, by the whole binding — see `apply_order_by_tiebreak`.
-    apply_order_by_tiebreak(table, sparql);
+    if let Some(order) = &modifiers.order_by {
+        apply_order_by_tiebreak(table, order);
+    }
     match tdb_order {
         Some(o) => {
-            if !has_order_by(sparql) && !grouped {
+            if !modifiers.sorts_anywhere && !grouped {
                 apply_tdb_order(table, o);
             }
         }
@@ -1227,7 +1211,7 @@ fn finish_table(
             let cols = concat_columns(sparql, &table.columns);
             if !cols.is_empty() {
                 apply_jena_concat_order(table, q, &cols);
-            } else if !grouped && !has_order_by(sparql) {
+            } else if !grouped && !modifiers.sorts_anywhere {
                 // A plain SELECT has no order of its own: the rows come out in the
                 // order the graph answers the pattern in.
                 if !apply_jena_union_scan_order(table, q, sparql)
@@ -1709,94 +1693,6 @@ fn renumber_blank_nodes(table: &mut QueryTable) {
     }
 }
 
-/// The variables a `GROUP BY` groups on, in the order it names them: a bare
-/// `?v`, or the `?v` a parenthesised `(<expr> AS ?v)` binds. Empty when the query
-/// has no `GROUP BY` — an aggregate without one is a single implicit group and
-/// has no order to reproduce.
-fn group_by_vars(sparql: &str) -> Vec<String> {
-    let lower = sparql.to_ascii_lowercase();
-    let bytes = sparql.as_bytes();
-    // The clause runs from `GROUP BY` to the next clause keyword or the end of the
-    // group it sits in.
-    let mut i = 0usize;
-    let start = loop {
-        let Some(rel) = lower[i..].find("group") else { return Vec::new() };
-        let at = i + rel;
-        let after = lower[at + 5..].trim_start();
-        let prev_ok = at == 0 || !bytes[at - 1].is_ascii_alphanumeric();
-        if prev_ok && after.starts_with("by") {
-            let by = lower[at + 5..].find("by").unwrap() + at + 5;
-            break by + 2;
-        }
-        i = at + 5;
-    };
-    let rest = &sparql[start..];
-    let rest_lower = &lower[start..];
-    let mut end = rest.len();
-    for kw in ["having", "order", "limit", "offset", "values"] {
-        let mut from = 0usize;
-        while let Some(rel) = rest_lower[from..].find(kw) {
-            let at = from + rel;
-            let boundary = at == 0
-                || !rest.as_bytes()[at - 1].is_ascii_alphanumeric() && rest.as_bytes()[at - 1] != b'_';
-            if boundary {
-                end = end.min(at);
-                break;
-            }
-            from = at + kw.len();
-        }
-    }
-    // A closing brace ends the clause too (a grouped sub-select).
-    if let Some(p) = rest.find('}') {
-        end = end.min(p);
-    }
-    let clause = &rest[..end];
-
-    let mut out: Vec<String> = Vec::new();
-    let cb = clause.as_bytes();
-    let mut j = 0usize;
-    let mut depth = 0usize;
-    // Inside a parenthesised item only the variable after `AS` counts; outside one
-    // every `?v` does.
-    let clause_lower = clause.to_ascii_lowercase();
-    while j < cb.len() {
-        match cb[j] {
-            b'(' => {
-                depth += 1;
-                j += 1;
-            }
-            b')' => {
-                depth = depth.saturating_sub(1);
-                j += 1;
-            }
-            b'?' | b'$' => {
-                let mut k = j + 1;
-                while k < cb.len() && (cb[k].is_ascii_alphanumeric() || cb[k] == b'_') {
-                    k += 1;
-                }
-                let name = &clause[j + 1..k];
-                if depth == 0 {
-                    out.push(name.to_string());
-                } else {
-                    // Only the binding target — the one preceded by `AS`.
-                    let before = clause_lower[..j].trim_end();
-                    let is_as = before.ends_with("as")
-                        && before[..before.len() - 2]
-                            .chars()
-                            .next_back()
-                            .is_none_or(|c| c.is_whitespace() || c == '(');
-                    if is_as {
-                        out.push(name.to_string());
-                    }
-                }
-                j = k;
-            }
-            _ => j += 1,
-        }
-    }
-    out
-}
-
 /// The `?v <p> <o>` pattern a BGP is driven by: the first triple pattern whose
 /// predicate and object are both concrete. It is the outer loop of the scan, so
 /// the order its subjects come back in is the order the whole solution sequence
@@ -1911,14 +1807,13 @@ fn group_scan_ranks(
 /// when a grouping variable is not projected — the key cannot be rebuilt from the
 /// table then — or when a key value is neither an IRI nor a string, whose hash is
 /// its lexical form's.
-fn apply_jena_group_order(table: &mut QueryTable, q: &Queryable, sparql: &str) -> bool {
+fn apply_jena_group_order(table: &mut QueryTable, q: &Queryable, sparql: &str, vars: &[String]) -> bool {
     use crate::sparql::jena_order as jo;
-    let vars = group_by_vars(sparql);
     if vars.is_empty() || table.rows.len() < 2 || table.tsv_rows.len() != table.rows.len() {
         return false;
     }
     let mut cols: Vec<(String, usize)> = Vec::new();
-    for v in &vars {
+    for v in vars {
         let Some(ci) = table.columns.iter().position(|c| c == v) else { return false };
         cols.push((v.clone(), ci));
     }
@@ -1964,7 +1859,7 @@ fn apply_jena_group_order(table: &mut QueryTable, q: &Queryable, sparql: &str) -
         let mut seen = std::collections::HashSet::new();
         slots.iter().any(|s| !seen.insert(*s))
     };
-    let ranks = if shared { group_scan_ranks(q, sparql, &vars) } else { None };
+    let ranks = if shared { group_scan_ranks(q, sparql, vars) } else { None };
     let rank_of = |i: usize| -> i32 {
         let Some(r) = ranks.as_ref() else { return i32::MAX };
         let key: Vec<String> =
@@ -1976,61 +1871,6 @@ fn apply_jena_group_order(table: &mut QueryTable, q: &Queryable, sparql: &str) -
     table.rows = idx.iter().map(|&i| table.rows[i].clone()).collect();
     table.tsv_rows = idx.iter().map(|&i| table.tsv_rows[i].clone()).collect();
     true
-}
-
-/// The `ORDER BY` conditions, when every one of them is a bare variable
-/// (optionally wrapped in `ASC(…)`/`DESC(…)`). `None` when the query has no
-/// `ORDER BY`, or when any condition is an expression: the tie-break below reads
-/// the sort keys out of the projected columns, and an expression has no column.
-fn order_by_conditions(sparql: &str) -> Option<Vec<String>> {
-    let lower = sparql.to_ascii_lowercase();
-    let bytes = sparql.as_bytes();
-    let mut i = 0usize;
-    let start = loop {
-        let rel = lower[i..].find("order")?;
-        let at = i + rel;
-        let prev_ok = at == 0 || !bytes[at - 1].is_ascii_alphanumeric();
-        let after = lower[at + 5..].trim_start();
-        if prev_ok && after.starts_with("by") {
-            let by = lower[at + 5..].find("by").unwrap() + at + 5;
-            break by + 2;
-        }
-        i = at + 5;
-    };
-    let rest = &sparql[start..];
-    let rest_lower = &lower[start..];
-    let mut end = rest.len();
-    for kw in ["limit", "offset", "values"] {
-        if let Some(rel) = rest_lower.find(kw) {
-            end = end.min(rel);
-        }
-    }
-    if let Some(p) = rest.find('}') {
-        end = end.min(p);
-    }
-    let clause = rest[..end].trim();
-    let mut out: Vec<String> = Vec::new();
-    let mut t = clause;
-    while !t.is_empty() {
-        t = t.trim_start();
-        if t.is_empty() {
-            break;
-        }
-        let tl = t.to_ascii_lowercase();
-        let rest_after = if tl.starts_with("asc(") || tl.starts_with("desc(") {
-            let open = t.find('(')?;
-            let close = t.find(')')?;
-            let inner = t[open + 1..close].trim();
-            out.push(bare_var(inner)?);
-            &t[close + 1..]
-        } else {
-            let stop = t.find(char::is_whitespace).unwrap_or(t.len());
-            out.push(bare_var(&t[..stop])?);
-            &t[stop..]
-        };
-        t = rest_after;
-    }
-    (!out.is_empty()).then_some(out)
 }
 
 /// `?v` / `$v` as the variable name, `None` for anything else.
@@ -2155,15 +1995,20 @@ fn compare_rdf_terms(a: &str, b: &str) -> std::cmp::Ordering {
 /// solutions arrived in. EFO's `reports/obsoletes.tsv` orders by `?cls` alone and
 /// has up to three rows per class; without the tie-break their order is whatever
 /// the graph handed back.
-fn apply_order_by_tiebreak(table: &mut QueryTable, sparql: &str) {
-    let Some(conds) = order_by_conditions(sparql) else { return };
+///
+/// `order` is the query's own `ORDER BY`. The sort keys are read out of the
+/// projected columns, so nothing is done when a condition is an expression or a
+/// variable the query does not project.
+fn apply_order_by_tiebreak(table: &mut QueryTable, order: &[crate::sparql::SortKey]) {
     let n = table.rows.len();
     if n < 2 || table.tsv_rows.len() != n {
         return;
     }
-    let mut key_cols: Vec<usize> = Vec::with_capacity(conds.len());
-    for v in &conds {
-        let Some(i) = table.columns.iter().position(|c| c == v) else { return };
+    let mut key_cols: Vec<usize> = Vec::with_capacity(order.len());
+    for key in order {
+        let Some(i) = key.variable.as_ref().and_then(|v| table.columns.iter().position(|c| c == v)) else {
+            return;
+        };
         key_cols.push(i);
     }
     // The comparison runs over every variable, in NAME order.
@@ -2715,10 +2560,8 @@ fn construct_jena_ttl(q: &Queryable, sparql: &str) -> Option<Vec<u8>> {
     // the first pattern fixes only its predicate. A driving bunch whose every
     // triple is unplaceable (each has a blank node at an end) pins no order at
     // all, and the arrival order stands in as the deterministic choice.
-    let sorted = sparql
-        .rfind('}')
-        .map(|at| sparql[at..].to_ascii_uppercase().contains("ORDER BY"))
-        .unwrap_or(false);
+    let sorted = crate::sparql::solution_modifiers(sparql).order_by.is_some();
+    let sparql = &crate::sparql::without_comments(sparql);
     let patterns = main_patterns(sparql);
     // The variable the groups form on: the template's first VARIABLE subject.
     // A pattern that binds some OTHER variable — a reification join's axiom

@@ -2572,6 +2572,70 @@ fn an_order_by_orders_the_rows() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// Whether a query sorts, and what it groups on, is read from the query and not
+/// from its text: a quote character in a comment or inside a string literal does
+/// not hide the `ORDER BY` after it, and the words of a clause in a comment or a
+/// literal are not a clause. The sorted rows are ROBOT 1.9.10's.
+#[test]
+fn an_order_by_is_found_past_a_quote_and_not_in_a_comment_or_literal() {
+    let inp = tmp("order-scan.ttl");
+    let mut g = String::from(
+        "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         @prefix ex: <http://example.org/> .\nex:o a owl:Ontology .\n",
+    );
+    for i in (1..=30).rev() {
+        g.push_str(&format!("ex:C{i:02} a owl:Class ; rdfs:label \"class {i:02}\" .\n"));
+    }
+    std::fs::write(&inp, g).unwrap();
+    let q = tmp("order-scan.rq");
+    let out = tmp("order-scan.tsv");
+    let subjects = |query: &str| -> Vec<String> {
+        std::fs::write(&q, query).unwrap();
+        let run = bin().args(["query", "-i"]).arg(&inp).arg("--query").arg(&q).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{query}\n{}", String::from_utf8_lossy(&run.stderr));
+        let tsv = std::fs::read_to_string(&out).unwrap();
+        tsv.lines().skip(1).map(|l| l.split('\t').next().unwrap().to_string()).collect()
+    };
+    const PREFIX: &str = "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n";
+    const SELECT: &str = "SELECT ?c (MIN(STR(?l)) AS ?label) WHERE { ?c rdfs:label ?l";
+
+    let sorted: Vec<String> = (1..=30).map(|i| format!("<http://example.org/C{i:02}>")).collect();
+    for (what, query) in [
+        ("an apostrophe in a comment", format!("# each class's label\n{PREFIX}{SELECT} }} GROUP BY ?c ORDER BY ?c\n")),
+        ("a double quote in a comment", format!("# one \" quote\n{PREFIX}{SELECT} }} GROUP BY ?c ORDER BY ?c\n")),
+        (
+            "an apostrophe in a literal",
+            format!("{PREFIX}{SELECT} FILTER(?l != \"Crohn's disease\") }} GROUP BY ?c ORDER BY ?c\n"),
+        ),
+        (
+            "a long string holding quotes",
+            format!("{PREFIX}{SELECT} FILTER(?l != \"\"\"a \" and a '\"\"\") }} GROUP BY ?c ORDER BY ?c\n"),
+        ),
+    ] {
+        assert_eq!(subjects(&query), sorted, "{what}");
+    }
+
+    // The same grouping with no ORDER BY: the groups' own order, which is not the
+    // sorted one.
+    let grouped = subjects(&format!("{PREFIX}{SELECT} }} GROUP BY ?c\n"));
+    assert_ne!(grouped, sorted);
+    for (what, query) in [
+        ("ORDER BY in a comment", format!("{PREFIX}{SELECT} }} GROUP BY ?c\n# ORDER BY ?c\n")),
+        ("ORDER BY in a literal", format!("{PREFIX}{SELECT} FILTER(?l != \"order by ?c\") }} GROUP BY ?c\n")),
+        (
+            "WHERE and GROUP BY in a comment",
+            format!("# where do group by ?l labels live\n{PREFIX}{SELECT} }} GROUP BY ?c\n"),
+        ),
+        ("GROUP BY in a literal", format!("{PREFIX}{SELECT} FILTER(?l != \"group by ?l\") }} GROUP BY ?c\n")),
+    ] {
+        assert_eq!(subjects(&query), grouped, "{what}");
+    }
+    for f in [&inp, &q, &out] {
+        let _ = std::fs::remove_file(f);
+    }
+}
+
 /// A `SELECT` with no `ORDER BY` still has an order: the one the graph answers the
 /// pattern in. An arbitrary-length path drives it — the rows walk out from the
 /// path's object — and a `FILTER (?p IN (…))` is answered one alternative at a
