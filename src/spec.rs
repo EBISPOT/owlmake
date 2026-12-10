@@ -2148,6 +2148,110 @@ const DATA_FIELDS: [&str; 9] = [
     "prefix",
 ];
 
+/// The step fields that hold a name the plan states: a path, a term, a format,
+/// a reasoner. No build computes one.
+///
+/// `command` is listed for the steps that name a command without being a
+/// shell's line; a `shell` or `fallback` step's command, and a branch's
+/// condition, are [`StepText::ShellLine`] wherever they stand.
+const STATED_FIELDS: [&str; 95] = [
+    "add_annotation",
+    "add_annotation_iri",
+    "add_prefix",
+    "add_prefixes",
+    "allow_punning",
+    "annotation_files",
+    "annotation_properties",
+    "annotation_properties_file",
+    "axiom_annotations",
+    "axiom_generators",
+    "axioms",
+    "base_iris",
+    "batch_file",
+    "branch_from_term_files",
+    "branch_from_terms",
+    "clean_obo",
+    "command",
+    "condition",
+    "datatype",
+    "definition_prefix",
+    "dst",
+    "equivalent_classes_allowed",
+    "exclude_tautologies",
+    "exclude_term_files",
+    "exclude_terms",
+    "expand_term_files",
+    "expand_terms",
+    "fields",
+    "file",
+    "filename",
+    "filter_prefix",
+    "format",
+    "headers",
+    "id_range_name",
+    "id_ranges",
+    "include_term_files",
+    "include_terms",
+    "included",
+    "individuals",
+    "input",
+    "inputs",
+    "intermediates",
+    "items",
+    "label_prefix",
+    "lang",
+    "language_code",
+    "lower_term_files",
+    "lower_terms",
+    "mappings",
+    "method",
+    "name",
+    "new",
+    "no_expand_term_files",
+    "no_expand_terms",
+    "oak_adapter",
+    "old",
+    "ont_id",
+    "options",
+    "outdir",
+    "output",
+    "output_not_translated",
+    "output_source_changed",
+    "paths",
+    "precious",
+    "precious_files",
+    "prefix_mappings",
+    "prefixes",
+    "preserve_structure",
+    "properties",
+    "property",
+    "queries",
+    "query",
+    "reasoner",
+    "relations",
+    "requires",
+    "root_files",
+    "roots",
+    "second_input",
+    "selects",
+    "set_prefix",
+    "signature",
+    "src",
+    "subset",
+    "suffix",
+    "taxon",
+    "temp_id_prefix",
+    "templates",
+    "term_files",
+    "term_list",
+    "terms",
+    "threshold",
+    "trim",
+    "updates",
+    "upper_term_files",
+    "upper_terms",
+];
+
 /// `steps` with every string rewritten by `write`, which is told where the
 /// string stands and the field that holds it. Over the steps as a plan states
 /// them, so a field added to a step later is walked without being listed here.
@@ -4298,6 +4402,88 @@ imports:
     }
 }
 
+
+#[cfg(test)]
+mod step_text_tests {
+    use super::*;
+
+    /// The names of the fields of a step that hold text, read off the schema
+    /// of a step as a plan states it: every property that is a string, or a
+    /// list or map of strings, at any depth.
+    fn text_fields() -> std::collections::BTreeSet<String> {
+        fn holds_text(schema: &serde_json::Value, root: &serde_json::Value, depth: usize) -> bool {
+            if depth > 6 {
+                return false;
+            }
+            let Some(o) = schema.as_object() else { return false };
+            if let Some(r) = o.get("$ref").and_then(|r| r.as_str()) {
+                let name = r.rsplit('/').next().unwrap_or("");
+                let target = root.pointer(&format!("/$defs/{name}")).or_else(|| root.pointer(&format!("/definitions/{name}")));
+                // A reference to a structure is walked for its own properties.
+                return target.is_some_and(|t| t.get("properties").is_none() && t.get("oneOf").is_none() && holds_text(t, root, depth + 1));
+            }
+            let is = |t: &str| match o.get("type") {
+                Some(serde_json::Value::String(s)) => s == t,
+                Some(serde_json::Value::Array(a)) => a.iter().any(|v| v == t),
+                _ => false,
+            };
+            if is("string") && o.get("enum").is_none() {
+                return true;
+            }
+            ["items", "additionalProperties"].iter().any(|k| o.get(*k).is_some_and(|i| holds_text(i, root, depth + 1)))
+                || ["anyOf", "oneOf"].iter().any(|k| {
+                    o.get(*k).and_then(|a| a.as_array()).is_some_and(|a| a.iter().any(|i| holds_text(i, root, depth + 1)))
+                })
+        }
+        fn walk(schema: &serde_json::Value, root: &serde_json::Value, out: &mut std::collections::BTreeSet<String>) {
+            match schema {
+                serde_json::Value::Object(o) => {
+                    if let Some(props) = o.get("properties").and_then(|p| p.as_object()) {
+                        for (name, prop) in props {
+                            if name != "op" && holds_text(prop, root, 0) {
+                                out.insert(name.clone());
+                            }
+                        }
+                    }
+                    o.values().for_each(|v| walk(v, root, out));
+                }
+                serde_json::Value::Array(a) => a.iter().for_each(|v| walk(v, root, out)),
+                _ => {}
+            }
+        }
+        let schema = serde_json::to_value(schemars::schema_for!(StepEntry)).unwrap();
+        let mut out = std::collections::BTreeSet::new();
+        walk(&schema, &schema, &mut out);
+        out
+    }
+
+    /// Every field of a step that holds text is classified, in one of the two
+    /// tables beside [`StepText`]: text the step takes as it stands
+    /// ([`DATA_FIELDS`]), into which a build may write what a command printed,
+    /// or a name the plan states ([`STATED_FIELDS`]), which no build computes.
+    /// A field in neither is a decision nobody took: it fails here, so that a
+    /// field added to a step is classified when it is added.
+    #[test]
+    fn every_text_field_of_a_step_is_data_or_stated() {
+        let fields = text_fields();
+        assert!(fields.len() > 40, "the schema of a step was not read: {fields:?}");
+        let unclassified: Vec<&String> = fields
+            .iter()
+            .filter(|f| !DATA_FIELDS.contains(&f.as_str()) && !STATED_FIELDS.contains(&f.as_str()))
+            .collect();
+        assert!(
+            unclassified.is_empty(),
+            "step fields that hold text and are in neither DATA_FIELDS nor STATED_FIELDS (src/spec.rs): \
+             {unclassified:?}. Text a step takes as it stands and that names no file is data; a path, \
+             or any name the plan states, is stated."
+        );
+        let both: Vec<&&str> = DATA_FIELDS.iter().filter(|f| STATED_FIELDS.contains(f)).collect();
+        assert!(both.is_empty(), "fields classified twice: {both:?}");
+        let gone: Vec<&&str> =
+            DATA_FIELDS.iter().chain(STATED_FIELDS.iter()).filter(|f| !fields.contains(**f)).collect();
+        assert!(gone.is_empty(), "classified fields no step has: {gone:?}");
+    }
+}
 
 #[cfg(test)]
 mod format_floor_tests {

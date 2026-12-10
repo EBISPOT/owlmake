@@ -240,6 +240,35 @@ fn a_plan_does_not_change_when_only_data_does() {
     }
 }
 
+/// A listing is the one thing a plan reads off the repository, and the plan
+/// says which it read (`listings:`). So a file added where a recorded listing
+/// looks is a change to what the build does, and it shows as a change of the
+/// plan: a fixture's `grown/` adds such a file, and the plan written over it
+/// differs from the plan written before. A fixture whose plan records no
+/// listing has nothing a new file could change this way.
+#[test]
+fn a_plan_changes_when_a_listing_it_records_would() {
+    let mut seen = 0;
+    for fixture in fixtures().iter().filter(|f| f.join("grown").is_dir()) {
+        seen += 1;
+        let plan = |test: &str, grown: bool| {
+            let dir = repository(fixture, test);
+            if grown {
+                copy_tree(&fixture.join("grown"), &dir);
+            }
+            let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
+            assert!(ok, "{} {test}: {stderr}", name(fixture));
+            let text = std::fs::read_to_string(dir.join("owlmake.yaml")).expect("the plan file");
+            let _ = std::fs::remove_dir_all(&dir);
+            text
+        };
+        let (before, after) = (plan("listing-before", false), plan("listing-after", true));
+        assert!(before.contains("listings:"), "{}: the plan records no listing\n{before}", name(fixture));
+        assert_ne!(before, after, "{}: a file its listing matches was added and the plan is the same", name(fixture));
+    }
+    assert!(seen > 0, "no fixture grows");
+}
+
 /// The acceptance test with the world moved on: write the plan, take the
 /// Makefile out of the tree, change what the build reads, build — and get the
 /// files GNU Make writes for the changed tree, which are also what a build

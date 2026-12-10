@@ -146,6 +146,9 @@ pub struct MakeModel {
     /// Each listing answered, with what its answer decided, in the order they
     /// were asked ([`MakeModel::listings`]).
     listed: std::cell::RefCell<Vec<(String, String)>>,
+    /// The listings a function computed on since the last recipe line was
+    /// begun, each with the names it gave ([`MakeModel::begin_line`]).
+    computed_on: std::cell::RefCell<Vec<(String, Vec<String>)>>,
     /// The next number that tells one held command from another.
     held_ids: std::cell::Cell<usize>,
     /// The commands immediate assignments made, each under its name, in the
@@ -2023,6 +2026,10 @@ impl MakeModel {
                     Ok(printed) => {
                         self.answered.borrow_mut().insert(command.clone(), printed.clone());
                         self.listed.borrow_mut().push((command.clone(), why().decides().to_string()));
+                        if why().computes() {
+                            let names = printed.split_whitespace().map(str::to_string).collect();
+                            self.computed_on.borrow_mut().push((command.clone(), names));
+                        }
                         printed
                     }
                     Err(refusal) => {
@@ -2076,6 +2083,42 @@ impl MakeModel {
             }
         }
         out
+    }
+
+    /// Begin the expansion of a recipe line: no function has computed on a
+    /// listing for it yet.
+    pub(super) fn begin_line(&self) {
+        self.computed_on.borrow_mut().clear();
+    }
+
+    /// Refuse the recipe line just read into `steps` when a function computed
+    /// on a listing for it and a name the listing gave stands anywhere but in
+    /// a path a step names: in a command line a shell reads, or in text a
+    /// step takes as it stands. There the listing is data the build reads,
+    /// and a plan holding the names would hold what the directory held when
+    /// the plan was written.
+    pub(super) fn refuse_listings_computed_into_text(&self, target: &str, steps: &[Step]) {
+        let computed = self.computed_on.borrow().clone();
+        if computed.is_empty() {
+            return;
+        }
+        let _ = crate::spec::rewrite_step_strings(steps, &mut |position, field, text| {
+            if position == crate::spec::StepText::Other {
+                return Ok(None);
+            }
+            let words: Vec<&str> =
+                text.split(|c: char| c.is_whitespace() || "\"'`;|&<>()=".contains(c)).collect();
+            for (command, names) in &computed {
+                if names.iter().any(|n| words.contains(&n.as_str())) {
+                    self.uncarried.borrow_mut().insert(format!(
+                        "what a function makes of the listing `{command}`, in the `{field}` of a step of \
+                         `{target}` that names no path with it: the names would be the ones the directory \
+                         held when the plan was written"
+                    ));
+                }
+            }
+            Ok(None)
+        });
     }
 
     /// The listings read off the repository while the configuration was read,
