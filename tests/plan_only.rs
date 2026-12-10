@@ -1579,6 +1579,69 @@ fn an_ont_the_makefile_never_reads_changes_nothing() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A release built at the repository root is already where it is published:
+/// the product is left as it is and the build succeeds, however the directory
+/// is spelled (the current directory, a symlink to it), with the Makefile and
+/// from the plan alone.
+#[test]
+fn a_release_built_at_the_root_keeps_its_product() {
+    let root = scratch("root_release");
+    write(
+        &root.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    write(
+        &root.join("Makefile"),
+        "ONT = slim\n\
+         ROBOT = robot\n\
+         \n\
+         all: $(ONT).owl\n\
+         \n\
+         prep.owl: source.ofn\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         $(ONT).owl: prep.owl\n\
+         \t$(ROBOT) convert -i $< -o $@\n",
+    );
+    let link = scratch("root_release_link");
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&root, &link).unwrap();
+
+    let here = || bin().arg("make").current_dir(&root).output().unwrap();
+    let linked = || bin().args(["make", "-C"]).arg(&link).output().unwrap();
+    let dotted = || bin().args(["make", "-C"]).arg(root.join(".")).output().unwrap();
+    let check = |how: &str, out: std::process::Output| {
+        let log = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(out.status.success(), "{how}: the build failed:\n{log}");
+        assert!(log.contains("Building slim.owl"), "{how}: the release was not built:\n{log}");
+        let product = std::fs::read_to_string(root.join("slim.owl"))
+            .unwrap_or_else(|e| panic!("{how}: slim.owl is gone after the build ({e}):\n{log}"));
+        assert!(product.contains("SLIM_0000001"), "{how}: slim.owl lost its content:\n{product}");
+    };
+    let rebuild = |how: &str, run: &dyn Fn() -> std::process::Output| {
+        std::fs::remove_file(root.join("slim.owl")).unwrap();
+        check(how, run());
+    };
+
+    check("in the root, with the Makefile", here());
+    rebuild("through a symlink, with the Makefile", &linked);
+    rebuild("as `<root>/.`, with the Makefile", &dotted);
+
+    let stash = scratch("root_release_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+    rebuild("in the root, from the plan", &here);
+    rebuild("through a symlink, from the plan", &linked);
+    rebuild("as `<root>/.`, from the plan", &dotted);
+
+    let _ = std::fs::remove_file(&link);
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
 /// A target's recipe runs at most once in an invocation, however many ways the
 /// run reaches it: as a prerequisite of the default goal and again as the file
 /// the goal's recipe would read, or as a goal named on the command line ahead
@@ -2580,4 +2643,127 @@ fn a_plan_only_repo_remakes_a_mirror_input_from_its_edited_source() {
 
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
+}
+
+/// A plan that lists no imports has no import module. Asking for the imports to
+/// be rebuilt — by a switch, by a flag, or by naming one of the targets that
+/// refresh them — succeeds and writes nothing under `imports/` or `mirror/`.
+#[test]
+fn a_plan_with_no_imports_writes_no_import_module() {
+    let root = scratch("no_imports");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("tiny-edit.owl"),
+        "Prefix(:=<http://purl.obolibrary.org/obo/>)\n\
+         Ontology(<http://purl.obolibrary.org/obo/tiny.owl>\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/TINY_0000001>))\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/TINY_0000002>))\n\
+         SubClassOf(<http://purl.obolibrary.org/obo/TINY_0000002> <http://purl.obolibrary.org/obo/TINY_0000001>)\n\
+         )\n",
+    );
+    write(&ont.join("owlmake.yaml"), "id: tiny\n");
+
+    let out = bin().args(["make", "--plan-only", "-C"]).arg(&ont).output().unwrap();
+    let printed = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && printed.contains("imports (0)"), "the fixture must plan no imports:\n{printed}");
+
+    for args in [
+        &["tiny.owl", "--imports", "fresh"][..],
+        &["tiny.owl", "IMP=true"],
+        &["tiny.owl", "MIR=true"],
+        &["refresh-imports"],
+        &["no-mirror-refresh-imports"],
+        &["refresh-imports-excluding-large"],
+        &["all_imports"],
+    ] {
+        let out = bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{args:?} failed:\n{}", String::from_utf8_lossy(&out.stderr));
+        for dir in ["imports", "mirror"] {
+            assert!(
+                !ont.join(dir).exists(),
+                "{args:?} wrote under `{dir}/` for a plan with no imports: {:?}\n{}",
+                std::fs::read_dir(ont.join(dir)).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>(),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+    }
+    assert!(ont.join("tiny.owl").is_file(), "the release product was not built");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A recipe's `$(shell …)` over a file another rule makes is run when its step
+/// runs, after that rule, whatever the command: the plan names the file and
+/// holds nothing of what it held on the day the plan was written. So the plan
+/// alone, the Makefile out of the tree, writes what the file holds now — on
+/// one line where the recipe quotes it, as the line is given to the shell.
+#[test]
+fn a_plan_only_repo_reads_a_file_its_build_makes_when_the_step_runs() {
+    let root = scratch("made_read");
+    write(&root.join("x.txt"), "first\nmore\n");
+    write(
+        &root.join("Makefile"),
+        "tmp/n.txt: x.txt\n\
+         \tmkdir -p tmp && cat x.txt > $@\n\
+         \n\
+         out.txt: tmp/n.txt\n\
+         \techo \"$(shell head -1 tmp/n.txt)\" > $@\n\
+         \n\
+         count.txt: tmp/n.txt\n\
+         \techo $(shell wc -l < tmp/n.txt) lines > $@\n\
+         \n\
+         quoted.txt: tmp/n.txt\n\
+         \techo \"$(shell cat tmp/n.txt)\" '<$(shell cat tmp/n.txt)>' > $@\n\
+         \n\
+         all: out.txt count.txt quoted.txt\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let held = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_default();
+
+    let out = om(&["all"]);
+    assert!(out.status.success(), "the build did not run:\n{}", err(&out));
+    assert_eq!(held("out.txt"), "first\n", "the step did not read the file its prerequisite made");
+    assert_eq!(held("count.txt"), "2 lines\n");
+    assert_eq!(held("quoted.txt"), "first more <first more>\n");
+    let plan = held("owlmake.yaml");
+    assert!(plan.contains("head -1 tmp/n.txt"), "the plan does not name the file the step reads:\n{plan}");
+    assert!(!plan.contains("first"), "the plan holds what the file held when it was written:\n{plan}");
+
+    // The Makefile gone and the source edited, the same plan writes what the
+    // file holds now, and is the same file.
+    let stash = scratch("made_read_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+    write(&root.join("x.txt"), "second\n");
+    let out = om(&["all"]);
+    assert!(out.status.success(), "the plan alone did not build:\n{}", err(&out));
+    assert_eq!(held("out.txt"), "second\n", "the plan alone wrote what the file held before");
+    assert_eq!(held("count.txt"), "1 lines\n");
+    assert_eq!(held("quoted.txt"), "second <second>\n");
+    assert_eq!(held("owlmake.yaml"), plan, "the plan changed with what the file holds");
+
+    // What a recipe line cannot be given is refused when the plan is made, by
+    // name: a function computing on what the command will print.
+    let refused = scratch("made_read_refused");
+    write(&refused.join("x.txt"), "first\n");
+    write(
+        &refused.join("Makefile"),
+        "tmp/n.txt: x.txt\n\
+         \tmkdir -p tmp && cat x.txt > $@\n\
+         \n\
+         out.txt: tmp/n.txt\n\
+         \techo $(word 1,$(shell cat tmp/n.txt)) > $@\n",
+    );
+    let out = bin().args(["make", "--plan-only", "-C"]).arg(&refused).output().unwrap();
+    assert!(
+        !out.status.success() && err(&out).contains("$(word 1,$(shell cat tmp/n.txt))"),
+        "a computation on a file the build makes must be refused by name:\n{}",
+        err(&out)
+    );
+    assert!(!refused.join("owlmake.yaml").exists(), "a refused configuration wrote a plan");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+    let _ = std::fs::remove_dir_all(&refused);
 }

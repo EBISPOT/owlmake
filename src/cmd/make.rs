@@ -1519,6 +1519,10 @@ fn publish_release(repo: &OdkRepo, plan: &Plan, output_dir: &Path) -> Result<()>
             continue;
         }
         let dst = repo.root.join(&a.target);
+        // Built at the root, a product already stands at its published path.
+        if build::is_same_entry(&src, &dst) {
+            continue;
+        }
         // The build-directory copy STAYS: later recipes name a release artefact by
         // its plain name and resolve it against the build directory — a check that
         // reads `mondo.owl` after the release step must find the file the same run
