@@ -258,7 +258,7 @@ fn a_repo_can_delete_its_makefile_and_still_build() {
 /// on the invocation: a caller can pass `IMP=false PAT=false MIR=false` for one
 /// run, and those variables gate whole rule sets — so seeding them into the
 /// parse would decide which rules exist, and the plan, being written to
-/// `owlmake.yaml`, would carry one run's switches as committed repository
+/// `owlmake.yaml`, would carry one run's switches as repository
 /// configuration.
 #[test]
 fn command_line_switches_do_not_change_the_generated_plan() {
@@ -717,7 +717,7 @@ fn a_deleted_source_fails_the_build_that_has_only_the_plan() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
-/// The committed plan records an import module twice: once as the import
+/// The plan file records an import module twice: once as the import
 /// product's own pipeline (`imports: - id: x … steps:`), which is what
 /// `--plan-only` shows and what a curator edits, and once as the replayed
 /// Makefile rule for the same file (`targets: - target: …/x_import.owl`). The two
@@ -818,7 +818,7 @@ fn an_edited_import_pipeline_is_what_a_rebuild_runs() {
         "the plan also replays the Makefile rule for the module — the shadowing this test is about:\n{plan_text}"
     );
 
-    // EFO's situation: the build configuration is gone and the committed plan is
+    // EFO's situation: the build configuration is gone and the plan file is
     // the only statement of the build. (With the Makefile present, om rightly
     // refuses a plan that disagrees with it.)
     let stash = scratch("importfix_stash");
@@ -962,7 +962,7 @@ fn a_cached_custom_module_is_kept_whole_by_the_merged_import() {
          <catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
          </catalog>\n",
     );
-    // A committed plan, EFO's shape: a build of the repository's own, base
+    // A plan file, EFO's shape: a build of the repository's own, base
     // merging into one merged module, one plain product and one custom product
     // with a cached module.
     write(
@@ -1608,7 +1608,9 @@ fn a_build_with_no_ontology_id_plans_and_runs_without_one() {
 /// Makefile that never reads it, on the command line or in the Makefile's own
 /// assignment, it changes nothing the plan does: the plan is the same file
 /// byte for byte, and a bare build makes the default goal alone, as make does.
-/// A Makefile that reads it still names its products after it.
+/// On the command line it is a name the plan declares nothing under, so the
+/// run that gave it is refused once its plan is written. A Makefile that reads
+/// it still names its products after it.
 #[test]
 fn an_ont_the_makefile_never_reads_changes_nothing() {
     let root = scratch("unread_ont");
@@ -1632,7 +1634,12 @@ fn an_ont_the_makefile_never_reads_changes_nothing() {
         write(&root.join("Makefile"), makefile);
         let _ = std::fs::remove_file(root.join("owlmake.yaml"));
         let out = om(&[&["--plan-only", "--regenerate"], args].concat());
-        assert!(out.status.success(), "{args:?} did not plan:\n{}", err(&out));
+        assert_eq!(
+            out.status.success(),
+            args.is_empty(),
+            "{args:?}: a plan declares nothing under `ONT`, so only a run that assigns it is refused:\n{}",
+            err(&out)
+        );
         std::fs::read_to_string(root.join("owlmake.yaml")).unwrap()
     };
 
@@ -1645,6 +1652,12 @@ fn an_ont_the_makefile_never_reads_changes_nothing() {
 
     // A bare build makes the default goal, `prep.owl`, and nothing else.
     let out = om(&["ONT=slim"]);
+    assert!(
+        !out.status.success() && err(&out).contains("`ONT=slim` names nothing this build takes"),
+        "an assignment the plan declares nothing under was taken:\n{}",
+        err(&out)
+    );
+    let out = om(&[]);
     assert!(
         out.status.success() && root.join("prep.owl").is_file() && !root.join("slim.owl").exists(),
         "a bare build did not make the default goal alone:\n{}",

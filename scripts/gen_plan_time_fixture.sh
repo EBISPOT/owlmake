@@ -21,11 +21,14 @@
 #                `$(wildcard PATTERN)` or `$(shell ls PATTERN)`: the same build
 #   plan-holds   text the plan file must hold, one a line
 #   build-says   text a build from the plan alone must say on stderr, one a line
-#   no-build     the tree is not built to the end here (it fetches, or its build stops);
-#                only its plan is held to the tests
-#   build-stops  text a build of the tree must say on stderr when it stops, one a line:
-#                a step writes a file under a pattern the plan records
+#   no-build     the tree cannot be built here (it fetches); only its plan is held to the tests
 #   refused      text the refusal of the tree's plan must name; nothing is built
+#   plan-args    what the plan is written under, one a line: `NAME=value` on the command
+#                line, `env NAME=value` in the environment; the plan must be the one
+#                written under none
+#   build-args   what the build runs under, in the same form: GNU Make is given the same
+#   refused-args `ARGS :: TEXT` a line: a build given ARGS (in that form) is refused, and
+#                the refusal names TEXT
 #
 # and this script writes, from GNU Make run over copies of it,
 #
@@ -68,11 +71,24 @@ for name in "${names[@]}"; do
   targets="out.txt"
   [ -f "$fixture/targets" ] && targets="$(tr '\n' ' ' < "$fixture/targets")"
 
+  # What the build is run under: assignments on the command line, and in the
+  # environment.
+  args=(); envs=()
+  if [ -f "$fixture/build-args" ]; then
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      case "$line" in
+        "env "*) envs+=("${line#env }") ;;
+        *) args+=("$line") ;;
+      esac
+    done < "$fixture/build-args"
+  fi
+
   cp -R "$fixture/tree" "$work/before"
   [ -d "$fixture/world" ] && cp -R "$fixture/world/." "$work/before/"
   cp -R "$work/before" "$work/after"
   # shellcheck disable=SC2086
-  (cd "$work/after" && make -s $targets)
+  (cd "$work/after" && env "${envs[@]}" make -s $targets "${args[@]}")
   mkdir -p "$work/expect"
   written "$work/before" "$work/after" "$work/expect"
   if [ -d "$fixture/expect" ]; then mv "$fixture/expect" "$work/expect.was"; fi
@@ -84,7 +100,7 @@ for name in "${names[@]}"; do
     cp -R "$work/before" "$work/$spelled-after"
     cp "$fixture/$spelled/Makefile" "$work/$spelled-after/Makefile"
     # shellcheck disable=SC2086
-    (cd "$work/$spelled-after" && make -s $targets 2>/dev/null)
+    (cd "$work/$spelled-after" && env "${envs[@]}" make -s $targets "${args[@]}" 2>/dev/null)
     (cd "$fixture/expect" && find . -type f | sort) | while read -r f; do
       cmp -s "$fixture/expect/$f" "$work/$spelled-after/$f" || {
         echo "$name: GNU Make builds $f differently from $spelled/Makefile" >&2; exit 1; }

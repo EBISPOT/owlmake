@@ -157,7 +157,7 @@ pub struct OdkRepo {
     /// non-ODK repo) rather than a real `<id>-edit.*`: the plan is the canonical
     /// stock release scaffolded for this ontology.
     pub seeded: bool,
-    /// The committed `owlmake.yaml`, when the repository is built from one. Its
+    /// The repository's `owlmake.yaml`, when it is built from one. Its
     /// targets, imports and switches are threaded into the rules
     /// ([`OwnRules::Stated`]) and the rest of it laid over the plan
     /// ([`OwlmakeSpec::overlay`]); the file is read and never rewritten.
@@ -169,10 +169,11 @@ pub struct OdkRepo {
     /// again under another switch value. `None` for a file that says
     /// `use_builtin_rules: false`.
     pub builtin: Option<builtin::Config>,
-    /// The command-line assignments that SURVIVED the conditional filter above,
-    /// kept so the same configuration can be resolved again under another value
-    /// of a switch (see [`OdkRepo::configuration_under`]) and the two models
-    /// differ by the switch alone.
+    /// The variables bound before the rules were built — the ones a plan file
+    /// states, and the edit file it names — kept so the same configuration can
+    /// be resolved again under another value of a switch (see
+    /// [`OdkRepo::configuration_under`]) and the two models differ by the
+    /// switch alone. Nothing a run assigns is among them.
     pub seeded_vars: Vec<(String, String)>,
 }
 
@@ -343,17 +344,14 @@ impl OdkRepo {
 
     /// Locate and load an ODK repo from a path that is either the repo root,
     /// the `src/ontology` directory, or the `-odk.yaml` file itself.
+    ///
+    /// The configuration is read as the repository states it: nothing a run
+    /// assigns reaches the reading, so the plan is the same whoever asks for it.
     pub fn load(path: &Path) -> Result<OdkRepo> {
-        Self::load_with_vars(path, &[])
-    }
-
-    /// [`load`] with command-line variable assignments, seeded before the Makefile
-    /// is parsed so its `ifeq`/`ifneq` conditionals see them.
-    pub fn load_with_vars(path: &Path, overrides: &[(String, String)]) -> Result<OdkRepo> {
         // Precedence:
         //  1. a real ODK config (`Makefile` / `<id>-odk.yaml`) — regenerate the
         //     plan from it (`owlmake.json` is an output);
-        //  2. else a committed `owlmake.json` — the owlmake-native repo, built
+        //  2. else the repo's `owlmake.json` — the owlmake-native repo, built
         //     straight from that spec as the source of truth;
         //  3. else a bare edit/seed ontology — synthesize the stock release.
         // So `owlmake.json` beats the edit/seed fallback (a `seed`ed repo keeps
@@ -461,31 +459,13 @@ impl OdkRepo {
                 dir.display()
             );
         }
-        // An assignment the configuration's CONDITIONALS consult decides which
-        // rules exist, so it cannot come from the invocation: the plan describes
-        // the repository, not one caller's switches, and `om make BRI=false`
-        // would otherwise generate — and `--regenerate` commit — a plan with the
-        // whole bridge section deleted. Such a name is dropped and the
-        // configuration resolved again, because which names are conditional is
-        // only known once it has been read. The list of dropped names strictly
-        // grows, so this settles.
-        let mut seeded: Vec<(String, String)> = overrides.to_vec();
-        let mut make = loop {
-            let make = parse_configuration(&main_mk, &dir, &seeded, &[])?;
-            let before = seeded.len();
-            seeded.retain(|(k, _)| !make.cond_vars.contains_key(k));
-            if seeded.len() == before {
-                break make;
-            }
-        };
+        let mut make = parse_configuration(&main_mk, &dir, &[], &[])?;
         // Without an ODK configuration, `ONT` is the ontology's id only where the
         // configuration reads it. An `ONT` nothing reads changes nothing make
         // does, so it changes nothing the plan does: the build has no id, names
         // no product after one, and a bare build is its default goal.
-        if find_odk_yaml(&dir).is_err() && !configuration_reads_ont(&main_mk, &dir, &seeded, &make) {
+        if find_odk_yaml(&dir).is_err() && !configuration_reads_ont(&main_mk, &dir, &[], &make) {
             make.vars.remove("ONT");
-            make.command_line_vars.remove("ONT");
-            seeded.retain(|(k, _)| k != "ONT");
         }
 
         // The ODK `<id>-odk.yaml` is the preferred config, but many repos (GO,
@@ -531,7 +511,7 @@ impl OdkRepo {
             make,
             edit_file: None,
             seeded: false,
-            seeded_vars: seeded,
+            seeded_vars: Vec::new(),
             spec: None,
             builtin: None,
         })
@@ -653,7 +633,7 @@ impl OdkRepo {
             if nested.is_dir() { nested } else { root.clone() }
         };
         status!(
-            "make: building from committed {} (no ODK layout found)",
+            "make: building from the plan file {} (no ODK layout found)",
             spec_path.display()
         );
         Self::from_file(parsed, root, dir)
@@ -815,7 +795,7 @@ impl OdkRepo {
         Some(options)
     }
 
-    /// Whether this repository is built from its committed `owlmake.yaml` rather
+    /// Whether this repository is built from its `owlmake.yaml` rather
     /// than from a build configuration that is still in the tree. Such a file is
     /// read and never rewritten.
     pub fn built_from_file(&self) -> bool {
@@ -833,6 +813,13 @@ impl OdkRepo {
     /// own yields the same targets under either value: the file already carries
     /// both branches, which is the point of writing them down.
     pub fn configuration_under(&self, flag: &str, value: &str) -> Option<makefile::MakeModel> {
+        // A parameter the other branch reads is a parameter of this build.
+        let mut make = self.resolved_under(flag, value)?;
+        make.params = self.make.params.clone();
+        Some(make)
+    }
+
+    fn resolved_under(&self, flag: &str, value: &str) -> Option<makefile::MakeModel> {
         // A repository keeps its own rules in one place or the other: its
         // `owlmake.yaml` once it has one, its `<id>.Makefile` until then.
         if let Some(spec) = &self.spec {
@@ -910,7 +897,7 @@ pub fn seed_spec(id: &str, edit: Option<&str>, _dir: &Path) -> Result<OwlmakeSpe
     Ok(spec)
 }
 
-/// Find a committed `owlmake.json` for `path`: the file itself if named so, else
+/// Find the `owlmake.json` for `path`: the file itself if named so, else
 /// `owlmake.json` in the directory or any ancestor (so it resolves from a
 /// subdirectory): the walk climbs ancestors and stops at the first one holding a
 /// plan file, which need not be the repo root.
@@ -1160,7 +1147,7 @@ fn repo_root(dir: &Path) -> PathBuf {
 /// Makefile/config, an edit ontology, or a seedable `<id>.owl`/`.obo`. Used so a bare
 /// `om` outside such a directory can show help instead of erroring.
 pub fn has_buildable_setup(path: &Path) -> bool {
-    // A committed plan is buildable on its own — a plan-only repo has no ODK
+    // A plan file is buildable on its own — a plan-only repo has no ODK
     // layout and may have no discoverable edit file either.
     resolve_ontology_dir(path).is_ok() || matches!(find_owlmake_json(path), Ok(Some(_)))
 }

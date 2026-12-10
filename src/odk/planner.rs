@@ -96,7 +96,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 // records any, and otherwise looks the mirror up as a planned
                 // target — both of which come from the plan, never from the
                 // Makefile. Testing `make.rule_for` here would wrongly report a gap
-                // for a repo built from a committed `owlmake.yaml` with no Makefile
+                // for a repo built from its `owlmake.yaml` with no Makefile
                 // at all, which is a supported mode.
                 let mirror_file = repo.dir.join(format!("mirror/{}.owl", p.id));
                 let has_recipe = !mirror_steps(repo, &p.id).is_empty();
@@ -446,7 +446,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         default_targets: default_targets(repo, make, &artefacts, &prerequisites),
         phony: {
             // Sorted: a HashSet's iteration order is not stable, and this is
-            // serialized into a committed plan — an unsorted list would make
+            // serialized into the plan file — an unsorted list would make
             // `owlmake.yaml` differ between two runs over the same repo.
             let mut v: Vec<String> = make.phony.iter().cloned().collect();
             v.sort();
@@ -456,6 +456,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         captures: make.plan_captures(),
         // Stated once every recipe has been read ([`recorded_listings`]).
         listings: Vec::new(),
+        parameters: make.parameters(),
         // `$(SRC)` when the Makefile sets it, else the ODK `<id>-edit.*`
         // convention applied ONCE, here — not by the executor probing extensions
         // in order at build time.
@@ -548,7 +549,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // Planning the targets expanded their recipes, and may have met more that
     // no plan can state.
     refuse_uncarried(make)?;
-    plan.listings = recorded_listings(repo, make, &plan)?;
+    plan.listings = recorded_listings(repo, make)?;
     // A reference to what a file holds is read when a run starts. A file a
     // step of the build writes holds something else by the time the step that
     // refers to it runs, so such a reference would hand that step what the
@@ -963,7 +964,7 @@ fn inert_target(target: &str) -> bool {
 /// The listings the plan states: the patterns whose names came to stand in
 /// it. One that reads outside the repository is refused, by name: the plan
 /// would state the files of the machine it was written on.
-fn recorded_listings(repo: &OdkRepo, make: &MakeModel, plan: &Plan) -> Result<Vec<crate::plan::Listing>> {
+fn recorded_listings(repo: &OdkRepo, make: &MakeModel) -> Result<Vec<crate::plan::Listing>> {
     let listings = make.listings(&inert_target);
     // The root is the directory as the filesystem names it, so the build
     // directory is taken the same way before a pattern is followed from it.
@@ -981,38 +982,7 @@ fn recorded_listings(repo: &OdkRepo, make: &MakeModel, plan: &Plan) -> Result<Ve
             outside.join(", ")
         );
     }
-    // A target the build makes that a pattern would name once it is there,
-    // and does not name now: the plan was written before the target was
-    // built, and written after it would state another file.
-    let targets = plan
-        .artefacts
-        .iter()
-        .chain(plan.prerequisites.iter())
-        .map(|a| a.target.as_str())
-        .chain(plan.imports.iter().map(|i| i.output.as_str()))
-        .chain(plan.native_targets.iter().map(String::as_str));
-    let mut unbuilt: Vec<String> = Vec::new();
-    for target in targets {
-        for l in listings.iter().filter(|l| l.would_name(target) && !l.names.iter().any(|n| same_path(n, target))) {
-            unbuilt.push(format!("{} would name `{target}`, a target that is not built yet", l.shown()));
-        }
-    }
-    unbuilt.sort();
-    unbuilt.dedup();
-    if !unbuilt.is_empty() {
-        anyhow::bail!(
-            "the build configuration takes file names from a pattern over files its own build makes: {}. \
-             A plan states the files a pattern names, and this one would state another file once that \
-             target is built",
-            unbuilt.join("; ")
-        );
-    }
     Ok(listings)
-}
-
-/// Whether two paths from the build directory are one, with or without a `./`.
-fn same_path(a: &str, b: &str) -> bool {
-    a.strip_prefix("./").unwrap_or(a) == b.strip_prefix("./").unwrap_or(b)
 }
 
 fn drop_inert_targets(plan: &mut Plan) {
@@ -1175,9 +1145,13 @@ fn plan_rule(
         // The line as its commands are read: each command it holds for the
         // build to run stands as one word, and is written into the steps as
         // what the plan says of it once the line is read.
-        let (parked, read) = make.recipe_line(line, &autos, target, &|line| {
-            reading_files_when_run(recorded_steps(line, robot_prefix), line)
-        });
+        let (parked, read) = make.recipe_line(
+            line,
+            &autos,
+            target,
+            &|line| reading_files_when_run(recorded_steps(line, robot_prefix), line),
+            &|line| is_robot_line(line, robot_prefix),
+        );
         let expanded = parked.line.clone();
         // A line whose shell runs a command between backticks runs it when the
         // line runs, after the lines before it: the line is that shell's, whole.
@@ -1210,14 +1184,6 @@ fn plan_rule(
             stdout_file = robot::chain_stdout_file(&expanded, robot_prefix);
         }
         let mut line_steps = if shell_line { vec![robot::shell_step(expanded.trim().to_string())] } else { read };
-        line_steps = match make.carry(target, &line_steps, &parked, &mut captures) {
-            Ok(steps) => steps,
-            Err(e) => {
-                make.uncarried.borrow_mut().insert(format!("{e:#}"));
-                Vec::new()
-            }
-        };
-        line_steps.iter_mut().for_each(robot::require_backtick_tools);
         // A later line that is ITSELF a robot invocation naming its OWN input opens
         // a new pipeline over that input: a separate process shares nothing with
         // the last but files. Recording the boundary only for a line that happens
@@ -1259,6 +1225,17 @@ fn plan_rule(
                 }
             }
         }
+        // Each command the line holds for the build to run, and each parameter
+        // it leaves to the run, is written as what the plan says of it — in the
+        // input a boundary opens over as in the steps read from the line.
+        line_steps = match make.carry(target, &line_steps, &parked, &mut captures) {
+            Ok(steps) => steps,
+            Err(e) => {
+                make.uncarried.borrow_mut().insert(format!("{e:#}"));
+                Vec::new()
+            }
+        };
+        line_steps.iter_mut().for_each(robot::require_backtick_tools);
         // A `mint` line that names no `--id-ranges` takes the single
         // `*-idranges.owl` beside the edit file, which is how the recipe's ROBOT
         // resolves it. Resolve it HERE so the plan NAMES the file: leaving it
@@ -1308,8 +1285,14 @@ fn plan_rule(
             let Step::OwlmakeCli { args, .. } = s else { continue };
             for a in args {
                 match a.split_once('=') {
+                    // Only a rebuild switch no rule is conditional on asks for
+                    // nothing: any other assignment gives the build it starts a
+                    // value, and that build is the one to answer for it.
                     Some((name, _)) => {
-                        if make.cond_vars.contains_key(name.trim()) {
+                        let name = name.trim();
+                        if make.cond_vars.contains_key(name)
+                            || !super::makefile::MakeModel::WORKFLOW_FLAGS.contains(&name)
+                        {
                             flattenable = false;
                         }
                     }
@@ -2550,7 +2533,7 @@ fn reads_merged_mirror(make: &super::makefile::MakeModel, target: &str) -> bool 
 /// `./mirror` and `mirror` name the same directory, and the plan has to settle on
 /// one: writing a path rebases it to the plan file's directory and reading rebases
 /// it back, so an un-normalised `MIRRORDIR` gives a repo two names for one target —
-/// one from the build configuration, one from the committed plan. A target has a
+/// one from the build configuration, one from the plan file. A target has a
 /// single name whichever the build reads.
 fn mirror_dir(make: &super::makefile::MakeModel) -> String {
     let d = make.expand("$(MIRRORDIR)");
@@ -3190,6 +3173,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         transient_targets: Vec::new(),
         captures: Vec::new(),
         listings: Vec::new(),
+        parameters: Default::default(),
         // No Makefile means no DOSDP or mirror rules to have been superseded, so
         // nothing here is built by an engine rather than by a recorded rule.
         native_targets: Vec::new(),
@@ -3276,7 +3260,8 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
                 autos.set(&name, &value);
                 continue;
             }
-            let expanded = repo.make.line_words(line, &autos, &target);
+            let expanded =
+                repo.make.fixed_line_words(line, &autos, &target, &format!("the mirror of `{id}`"));
             let toks: Vec<&str> = expanded.split_whitespace().collect();
             for (i, t) in toks.iter().enumerate() {
                 if (*t == "-I" || *t == "--input-iri") && i + 1 < toks.len() {
@@ -3828,9 +3813,13 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 autos.set(&name, &value);
                 continue;
             }
-            let (parked, line_steps) = make.recipe_line(line, &autos, &target, &|line| {
-                reading_files_when_run(recorded_steps(line, &robot_prefix), line)
-            });
+            let (parked, line_steps) = make.recipe_line(
+                line,
+                &autos,
+                &target,
+                &|line| reading_files_when_run(recorded_steps(line, &robot_prefix), line),
+                &|_| true,
+            );
             if parked.runs_backticks() {
                 make.uncarried.borrow_mut().insert(format!(
                     "the backticks in the recipe of the import module `{}`, whose steps owlmake runs \

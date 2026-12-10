@@ -2,7 +2,7 @@
 //!
 //! This is the ONLY path to a build. The plan is the instruction set; where it
 //! came from — resolved by [`crate::odk`] from an existing repository layout, or
-//! committed as `owlmake.yaml` — is not visible from here and must not be. Each
+//! read from `owlmake.yaml` — is not visible from here and must not be. Each
 //! artefact is built by threading temporary functional-syntax files through its
 //! mapped steps, so every step runs the same command implementation the CLI does.
 
@@ -3314,7 +3314,7 @@ fn run_shell_step(repo: &Repo, step: &Step) -> Result<()> {
 pub fn begin(repo: &OdkRepo, plan: &Plan) -> Result<()> {
     let mut compared = repo.listings_compared.lock().unwrap_or_else(|e| e.into_inner());
     if !*compared {
-        listings_hold(plan, &repo.dir, &repo.root, None)?;
+        listings_hold(plan, &repo.dir, &repo.root)?;
         *compared = true;
     }
     Ok(())
@@ -3329,60 +3329,37 @@ pub fn begin(repo: &OdkRepo, plan: &Plan) -> Result<()> {
 /// pattern would be left out, and one that has gone would be asked for; the
 /// build says which pattern and which file instead, and where the plan file
 /// states them.
-///
-/// The comparison is made when an invocation starts building ([`begin`]) and
-/// again before the steps of each target (`about_to_run`).
-fn listings_hold(plan: &Plan, dir: &Path, root: &Path, about_to_run: Option<&str>) -> Result<()> {
+fn listings_hold(plan: &Plan, dir: &Path, root: &Path) -> Result<()> {
     let file = [crate::spec::PLAN_FILE, crate::spec::PLAN_FILE_JSON]
         .into_iter()
         .find(|name| root.join(name).is_file());
-    // Every path of the message is written as the plan file writes it, which
-    // is where its reader will look for it.
-    // Both directories as the filesystem names them: one may have been
-    // given from where the build was started and the other found from it.
-    let (from, to) = (
-        std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()),
-        std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()),
-    );
-    let written = |path: &str| crate::spec::as_the_plan_file_writes(path, &from, &to);
     let mut changed: Vec<String> = Vec::new();
     for listing in &plan.listings {
         let (new, gone) = listing.changes(Some(dir));
         if new.is_empty() && gone.is_empty() {
             continue;
         }
-        let mut what: Vec<String> = new.iter().map(|n| format!("`{}` is new", written(n))).collect();
-        what.extend(gone.iter().map(|n| format!("`{}` is gone", written(n))));
-        let needing: Vec<String> = plan
-            .needing(listing)
-            .into_iter()
-            .map(|target| crate::spec::target_as_the_plan_file_writes(target, &from, &to))
-            .collect();
+        let mut what: Vec<String> = new.iter().map(|n| format!("`{n}` is new")).collect();
+        what.extend(gone.iter().map(|n| format!("`{n}` is gone")));
+        let needing = plan.needing(listing);
         let written_from = match needing.as_slice() {
             [] => String::new(),
-            targets => format!("; `needs` written from them: `{}`", targets.join("`, `")),
+            targets => format!("; written from them: `{}`", targets.join("`, `")),
         };
         let stated = match file {
-            Some(file) => format!("`{file}` states them under `listings`{written_from}"),
+            Some(file) => format!(
+                "`{file}` states them under `listings`, pattern `{}`{written_from}",
+                crate::spec::as_the_plan_file_writes(&listing.pattern, dir, root)
+            ),
             None => format!("the plan states them{written_from}"),
         };
-        let pattern = crate::plan::Listing { pattern: written(&listing.pattern), ..listing.clone() };
-        changed.push(format!("the files of {}: {}. {stated}", pattern.shown(), what.join(", ")));
+        changed.push(format!("the files of {}: {}. {stated}", listing.shown(), what.join(", ")));
     }
     if changed.is_empty() {
         return Ok(());
     }
-    // The comparison held when the invocation started, so a difference found
-    // before a target runs came about while the build ran.
-    let when = match about_to_run {
-        Some(target) => format!(
-            " They were when this build started: a step that ran since wrote or removed a file the plan \
-             does not say it does, or the directory was changed meanwhile. `{target}` was about to run."
-        ),
-        None => String::new(),
-    };
     bail!(
-        "the plan was written from files that are no longer the ones there are.{when}\n  {}\n\
+        "the plan was written from files that are no longer the ones there are.\n  {}\n\
          A build takes no file the plan does not name and does not go without one it names: say in the \
          plan what is to be built from the files there are now.",
         changed.join("\n  ")
@@ -3434,11 +3411,6 @@ fn is_one_shell_word(text: &str) -> bool {
 /// — fails the target and is named.
 fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Option<Vec<Step>>> {
     use crate::plan::step::{bind_captures, capture_refs, Capture};
-    // The files the plan states because a pattern named them are compared
-    // with the directory again before each target's steps: a target built
-    // before this one may have written a file under a pattern, and this one
-    // would then run from a list that is no longer the directory's.
-    listings_hold(repo.plan, &repo.dir, &repo.root, Some(target))?;
     let own: Vec<&Capture> = steps
         .iter()
         .filter_map(|s| match s {

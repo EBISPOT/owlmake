@@ -43,23 +43,6 @@ impl Listing {
         (new, gone)
     }
 
-    /// Whether a file at `path` would be one of this listing's names: the
-    /// pattern stands for it and it holds none of the excluded texts.
-    pub fn would_name(&self, path: &str) -> bool {
-        let plain = |p: &str| p.strip_prefix("./").unwrap_or(p).to_string();
-        let (path, pattern) = (plain(path), plain(&self.pattern));
-        let split = |p: &str| match p.rfind('/') {
-            Some(i) => (p[..=i].to_string(), p[i + 1..].to_string()),
-            None => (String::new(), p.to_string()),
-        };
-        let ((within, last), (dir, name)) = (split(&pattern), split(&path));
-        let hidden = name.starts_with('.') && !last.starts_with('.');
-        within == dir
-            && !hidden
-            && glob_matches(last.as_bytes(), name.as_bytes())
-            && !self.excluding.iter().any(|text| holds(&path, text))
-    }
-
     /// The listing as a message names it.
     pub fn shown(&self) -> String {
         match self.excluding.as_slice() {
@@ -165,23 +148,6 @@ mod tests {
         assert_eq!(read("top.txt", &[]), ["top.txt"]);
         assert_eq!(read("none.txt", &[]), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn a_listing_says_whether_it_would_name_a_file_that_is_not_there() {
-        let listing = Listing {
-            pattern: "bridge/to-*.owl".to_string(),
-            excluding: vec!["emap.owl".to_string()],
-            names: vec![],
-        };
-        assert!(listing.would_name("bridge/to-mba.owl"));
-        assert!(listing.would_name("./bridge/to-mba.owl"));
-        assert!(!listing.would_name("bridge/to-emap.owl"));
-        assert!(!listing.would_name("bridge/sub/to-mba.owl"));
-        assert!(!listing.would_name("other/to-mba.owl"));
-        assert!(!listing.would_name("bridge/from-mba.owl"));
-        let one = Listing { pattern: "flag.txt".to_string(), excluding: vec![], names: vec![] };
-        assert!(one.would_name("flag.txt") && !one.would_name("flag.txt.bak"));
     }
 
     #[test]

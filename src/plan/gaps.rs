@@ -4,7 +4,7 @@
 //! it — so it is derived rather than serialized: a refusal recorded in a file is
 //! one a hand edit can delete. Deriving it, though, has to be possible from the
 //! plan ALONE: "is there a rule for this path" is answered by the plan's own
-//! target set, so loading a committed plan never has to look outside it.
+//! target set, so loading a plan file never has to look outside it.
 //!
 //! These functions take a directory and plan data, and nothing else. Both the
 //! planner and the loader call them, so the two paths cannot drift.
