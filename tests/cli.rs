@@ -1151,7 +1151,6 @@ Declaration(Class(<http://purl.obolibrary.org/obo/GEN_1>))\\n)\\n')\n",
     std::fs::write(
         ont.join("Makefile"),
         "VERSION = 2026-01-01\nONTBASE = http://example.org/foo\nROBOT = robot\nSRC = foo-edit.ofn\n\n\
-         all: foo-full.owl\n\n\
          gen.ofn:\n\tpython3 gen.py\n\n\
          foo-full.owl: gen.ofn\n\t$(ROBOT) convert --input $< -o $@\n",
     )
