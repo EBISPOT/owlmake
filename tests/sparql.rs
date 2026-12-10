@@ -165,3 +165,190 @@ fn a_malformed_replacement_fails_the_query_and_a_filter_drops_its_row() {
     .unwrap();
     assert_eq!(unread.tsv_rows, [["<http://example.org/D>", r#""a""#]]);
 }
+
+/// Classes labelled with the texts the `REGEX` cases below match: one over two
+/// lines, one with an accented capital, and one ending in a NO-BREAK SPACE.
+fn texts() -> Model {
+    let ofn = "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/texts>
+AnnotationAssertion(rdfs:label <http://example.org/A> \"amount of X in Y\")
+AnnotationAssertion(rdfs:label <http://example.org/B> \"X amount\")
+AnnotationAssertion(rdfs:label <http://example.org/C> \"abcdefghijklm\")
+AnnotationAssertion(rdfs:label <http://example.org/D> \"a\")
+AnnotationAssertion(rdfs:label <http://example.org/E> \"b\")
+AnnotationAssertion(rdfs:label <http://example.org/F> \"Amount\nsecond line\")
+AnnotationAssertion(rdfs:label <http://example.org/G> \"a.c\")
+AnnotationAssertion(rdfs:label <http://example.org/H> \"École\")
+AnnotationAssertion(rdfs:label <http://example.org/I> \"trailing\u{a0}\")
+AnnotationAssertion(rdfs:label <http://example.org/J> \"abab\")
+AnnotationAssertion(rdfs:label <http://example.org/L> \"tab here \")
+)";
+    owlmake::io::load_from(std::io::Cursor::new(ofn), owlmake::io::Format::Functional).unwrap()
+}
+
+/// The classes, by the last letter of their IRIs, whose label `?l` passes
+/// `FILTER(<expr>)`, after `given` (a `VALUES` block, say).
+fn passing(q: &Queryable, given: &str, expr: &str) -> String {
+    let table = q
+        .query_table(&format!(
+            "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+             SELECT ?c WHERE {{ {given} ?c rdfs:label ?l . FILTER({expr}) }} ORDER BY ?c"
+        ))
+        .unwrap_or_else(|e| panic!("{expr}: {e}"));
+    table.tsv_rows.iter().map(|row| row[0].trim_end_matches('>').chars().last().unwrap()).collect()
+}
+
+/// `REGEX` and `REPLACE` read a pattern with lookahead, lookbehind,
+/// back-references, possessive quantifiers and inline flags, wherever in a
+/// query the call stands. `\s` and `\w` are ASCII, so a NO-BREAK SPACE is
+/// neither. Each result is what ROBOT 1.9.8 (Jena ARQ 3.17.0) gives.
+#[test]
+fn regex_and_replace_read_lookaround_and_back_references() {
+    let q = Queryable::from_model(&texts()).unwrap();
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "^(?!a)")"#), "BEFHIL");
+    assert_eq!(passing(&q, "", r#"!REGEX(?l, "^(?!a)")"#), "ACDGJ");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "(?<=X )amount")"#), "B");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "(?<!X )amount")"#), "A");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "^(ab)\\1$")"#), "J");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "(?<n>a)\\k<n>") || REGEX(?l, "^(a)(?:b)\\1b$")"#), "J");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "^a++$")"#), "D");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "(?i)^AMOUNT")"#), "AF");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "(?x)a m o")"#), "AB");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "\\s$")"#), "L");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "\\w\\W$")"#), "IL");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, CONCAT("^", "(?!a)"))"#), "BEFHIL");
+    assert_eq!(passing(&q, r#"VALUES ?p { "(?<=X )am" }"#, "REGEX(?l, ?p)"), "B");
+    assert_eq!(bound(&q, "C", r#"REPLACE(STR(?l), "(?=c)", "-")"#), r#""ab-cdefghijklm""#);
+    assert_eq!(bound(&q, "J", r#"REPLACE(?l, "(a)(b)\\1", "[$2]")"#), r#""[b]b""#);
+    assert_eq!(bound(&q, "J", r#"REPLACE(?l, "(?<=a)", "-")"#), r#""a-bab""#);
+    assert_eq!(bound(&q, "J", r#"REPLACE(?l, "(?<w>a)(?=b)", "${w}${w}")"#), r#""aabaab""#);
+    let ordered = q
+        .query_table(
+            r#"PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+               SELECT ?c (REGEX(?l, "^(?!a)") AS ?m) WHERE { ?c rdfs:label ?l . FILTER(REGEX(STR(?c), "(?<=/)[ABE]$")) }
+               ORDER BY REGEX(?l, "(?=a)") ?c"#,
+        )
+        .unwrap();
+    assert_eq!(
+        ordered.tsv_rows,
+        [["<http://example.org/E>", "true"], ["<http://example.org/A>", "false"], ["<http://example.org/B>", "true"]]
+    );
+}
+
+/// The flags are `i`, `m`, `s` and `q`, in any order and number: `i` folds
+/// case as Unicode does where an inline `(?i)` folds ASCII letters alone, and
+/// `q` makes the pattern plain text. Each result is what ROBOT 1.9.8 (Jena ARQ
+/// 3.17.0) gives.
+#[test]
+fn regex_and_replace_take_the_flags_i_m_s_and_q() {
+    let q = Queryable::from_model(&texts()).unwrap();
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "^A", "i")"#), "ACDFGJ");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "^a", "ii")"#), "ACDFGJ");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "^a", "")"#), "ACDGJ");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "^école", "i")"#), "H");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "(?i)^é")"#), "");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "^second")"#), "");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "^second", "m")"#), "F");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "Amount.second")"#), "");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "Amount.second", "s")"#), "F");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "AMOUNT.SECOND LINE$", "ism")"#), "F");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "a.c", "q")"#), "G");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "A.C", "qi")"#), "G");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "é", "iq")"#), "H");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "^(?!a)", "q")"#), "");
+    assert_eq!(passing(&q, "", r#"REGEX("a\\E.c", "a\\E.c", "q") && REGEX(?l, "^.$")"#), "DE");
+    assert_eq!(bound(&q, "B", r#"REPLACE(?l, "A", "-", "i")"#), r#""X -mount""#);
+    assert_eq!(bound(&q, "H", r#"REPLACE(?l, "é", "-", "i")"#), r#""-cole""#);
+    assert_eq!(bound(&q, "H", r#"REPLACE(?l, "(?i)é", "-")"#), r#""École""#);
+    assert_eq!(bound(&q, "F", r#"REPLACE(?l, "t.s", "-", "s")"#), r#""Amoun-econd line""#);
+    assert_eq!(bound(&q, "F", r#"REPLACE(?l, "$", "!", "m")"#), r#""Amount!\nsecond line""#);
+    assert_eq!(bound(&q, "G", r#"REPLACE(?l, ".", "-", "q")"#), r#""a-c""#);
+    assert_eq!(bound(&q, "D", r#"REPLACE(?l, "a", "$0$0", "q")"#), r#""aa""#);
+    assert_eq!(bound(&q, "B", r#"REPLACE(?l, "A", "-", "i"@en)"#), r#""X -mount""#);
+}
+
+/// A pattern that is not one, or a flag that is not one (`x` among them),
+/// fails the query when the query itself gives it, as a literal or computed
+/// from literals, even with no row to evaluate it for. `REGEX` takes a
+/// language-tagged flags argument the same way. As ROBOT 1.9.8 (Jena ARQ
+/// 3.17.0) fails them.
+#[test]
+fn a_pattern_or_flag_the_query_gives_and_is_refused_fails_the_query() {
+    let q = Queryable::from_model(&texts()).unwrap();
+    let failure = |body: &str| {
+        let query = format!("PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?c WHERE {{ {body} }}");
+        match q.query_table(&query) {
+            Ok(table) => panic!("{body} evaluated to {} rows", table.tsv_rows.len()),
+            Err(e) => e.to_string(),
+        }
+    };
+    for (body, names) in [
+        (r#"?c rdfs:label ?l FILTER(REGEX(?l, "a m o", "x"))"#, "`x`"),
+        (r#"?c rdfs:label ?l BIND(REPLACE(?l, "a m o", "-", "x") AS ?r)"#, "`x`"),
+        (r#"?c rdfs:label ?l FILTER(REGEX(?l, "a m o", "x") || true)"#, "`x`"),
+        (r#"?c rdfs:label ?l OPTIONAL { ?c rdfs:comment ?p FILTER(REGEX(?l, "a", "x")) }"#, "`x`"),
+        (r#"?c rdfs:label ?l FILTER(REGEX(?l, "^a", "z"))"#, "`z`"),
+        (r#"?c rdfs:label ?l FILTER(REGEX(?l, "^a", "I"))"#, "`I`"),
+        (r#"?c rdfs:label ?l BIND(REPLACE(?l, "a", "-", "z") AS ?r)"#, "`z`"),
+        (r#"?c rdfs:label ?l FILTER(REGEX(?l, "^A", "i"@en))"#, "\"i\"@en"),
+        (r#"?c rdfs:label ?l FILTER(REGEX(?l, "^a", 5))"#, "5"),
+        (r#"?c rdfs:label ?l FILTER(REGEX(?l, "("))"#, "`(`"),
+        (r#"?c rdfs:label ?l BIND(REPLACE(?l, "(", "-") AS ?r)"#, "`(`"),
+        (r#"?c rdfs:label ?l FILTER(REGEX(?l, "a{2,1}"))"#, "`a{2,1}`"),
+        (r#"?c rdfs:comment ?l FILTER(REGEX(?l, "("))"#, "`(`"),
+        (r#"?c rdfs:comment ?l FILTER(REGEX(?l, "a", "x"))"#, "`x`"),
+        (r#"?c rdfs:comment ?l BIND(REPLACE(?l, "a", "-", "x") AS ?r)"#, "`x`"),
+        (r#"?c rdfs:comment ?l FILTER(REGEX(?l, "a", CONCAT("x", "")))"#, "`x`"),
+        (r#"?c rdfs:comment ?l FILTER(REGEX(?l, CONCAT("(", "")))"#, "`(`"),
+        (r#"?c rdfs:label ?l FILTER(REGEX(?l, "a", UCASE("i")))"#, "`I`"),
+    ] {
+        let why = failure(body);
+        assert!(why.contains(names) && (why.contains("REGEX") || why.contains("REPLACE")), "{body}: {why}");
+    }
+}
+
+/// A pattern or flags that come from the data and are refused are the error of
+/// that row alone: a `FILTER` drops it and a `BIND` leaves its variable
+/// unbound. `REGEX` given a pattern or flags that are no plain string fails
+/// the query outside a `FILTER`, where `REPLACE` takes a language-tagged one.
+/// As ROBOT 1.9.8 (Jena ARQ 3.17.0) evaluates them.
+#[test]
+fn a_pattern_or_flag_from_the_data_and_refused_is_that_rows_error() {
+    let q = Queryable::from_model(&texts()).unwrap();
+    let flags = r#"VALUES ?f { "i" "x" "iz" "i"@en 5 }"#;
+    let patterns = r#"VALUES ?p { "^a$" "(" "^A$"@en 5 }"#;
+    assert_eq!(passing(&q, flags, r#"REGEX(?l, "^A$", ?f)"#), "D");
+    assert_eq!(passing(&q, patterns, "REGEX(?l, ?p)"), "D");
+    assert_eq!(passing(&q, flags, r#"REPLACE(?l, "^A$", "-", ?f) = "-""#), "DD");
+    assert_eq!(passing(&q, patterns, r#"REPLACE(?l, ?p, "-") = "-""#), "D");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "^a"@en)"#), "");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, ?unbound)"#), "");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "(", ?unbound)"#), "");
+    assert_eq!(passing(&q, "", r#"REGEX(?l, "a", IF(true, "x", "i"))"#), "");
+    let select = |given: &str, expr: &str| {
+        q.query_table(&format!(
+            "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+             SELECT ?r WHERE {{ {given} <{NS}D> rdfs:label ?l . BIND({expr} AS ?r) }}"
+        ))
+    };
+    for (given, expr) in [
+        (r#"VALUES ?f { "x" }"#, r#"REGEX(?l, "a", ?f)"#),
+        (r#"VALUES ?f { "x" }"#, r#"REPLACE(?l, "a", "-", ?f)"#),
+        (r#"VALUES ?p { "(" }"#, "REGEX(?l, ?p)"),
+        (r#"VALUES ?p { "(" }"#, r#"REPLACE(?l, ?p, "-")"#),
+        (r#"VALUES ?p { 5 }"#, r#"REPLACE(?l, ?p, "-")"#),
+        ("", r#"REGEX(STRLEN(?l), "1")"#),
+    ] {
+        assert_eq!(select(given, expr).unwrap().tsv_rows, [[""]], "{expr}");
+    }
+    for (given, expr, names) in [
+        (r#"VALUES ?f { "i"@en }"#, r#"REGEX(?l, "a", ?f)"#, "\"i\"@en"),
+        (r#"VALUES ?p { "a"@en }"#, "REGEX(?l, ?p)", "\"a\"@en"),
+        (r#"VALUES ?p { 5 }"#, "REGEX(?l, ?p)", "5"),
+        ("", r#"REGEX(?l, "^a"@en)"#, "\"^a\"@en"),
+    ] {
+        let Err(failed) = select(given, expr) else { panic!("{expr} evaluated") };
+        let failed = failed.to_string();
+        assert!(failed.contains("REGEX") && failed.contains(names), "{expr}: {failed}");
+    }
+}

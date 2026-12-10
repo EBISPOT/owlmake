@@ -322,9 +322,37 @@ impl Match<'_> {
     }
 }
 
+/// What a pattern is compiled under besides what it says itself.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Modifiers {
+    /// Letters match in either case, in Unicode's case and not only ASCII's.
+    pub(crate) ignore_case: bool,
+    /// `^` and `$` also match at the line terminators inside the text.
+    pub(crate) multiline: bool,
+    /// `.` matches a line terminator.
+    pub(crate) dotall: bool,
+    /// The pattern is the text it matches, no character of it a construct.
+    pub(crate) literal: bool,
+}
+
 impl Regex {
     pub(crate) fn new(pattern: &str) -> Result<Regex, String> {
-        let mut t = Translator::new(pattern);
+        Regex::with_modifiers(pattern, Modifiers::default())
+    }
+
+    /// `pattern` compiled under `modifiers`.
+    pub(crate) fn with_modifiers(pattern: &str, modifiers: Modifiers) -> Result<Regex, String> {
+        let mut t = if modifiers.literal {
+            // `\E` ends a quotation, so one in the text is written outside it.
+            Translator::new(&format!(r"\Q{}\E", pattern.replace(r"\E", r"\E\\E\Q")))
+        } else {
+            Translator::new(pattern)
+        };
+        t.pattern = pattern.to_string();
+        t.flags.case_insensitive = modifiers.ignore_case;
+        t.flags.unicode_case = modifiers.ignore_case;
+        t.flags.multiline = modifiers.multiline;
+        t.flags.dotall = modifiers.dotall;
         t.translate()?;
         let mut builder = fancy_regex::RegexBuilder::new(&t.out);
         builder.backtrack_limit(10_000_000);
@@ -348,6 +376,17 @@ impl Regex {
     /// The number of capturing groups.
     pub(crate) fn group_count(&self) -> usize {
         self.groups
+    }
+
+    /// The number of the group named `name`.
+    pub(crate) fn group_named(&self, name: &str) -> Option<usize> {
+        self.names.get(name).copied()
+    }
+
+    /// Whether `text` holds a match.
+    pub(crate) fn is_match(&self, text: &str) -> Result<bool, String> {
+        LAST_END.set(0);
+        self.inner.is_match(text).map_err(|e| format!("matching `{text}`: {e}"))
     }
 
     /// The first match in `text`.
@@ -2421,6 +2460,14 @@ mod tests {
         assert!(Regex::new("(?i)é").unwrap().find("É").unwrap().is_none());
         assert!(Regex::new("(?iu)é").unwrap().find("É").unwrap().is_some());
         assert!(Regex::new("(?i)[a-c]").unwrap().find("B").unwrap().is_some());
+        // Modifiers apply to the whole pattern, and a literal one has no constructs.
+        let modifiers = |m: Modifiers, p: &str, text: &str| Regex::with_modifiers(p, m).unwrap().is_match(text).unwrap();
+        assert!(modifiers(Modifiers { ignore_case: true, ..Default::default() }, "^é", "École"));
+        assert!(modifiers(Modifiers { multiline: true, ..Default::default() }, "^b$", "a\nb\nc"));
+        assert!(modifiers(Modifiers { dotall: true, ..Default::default() }, "a.b", "a\nb"));
+        let literal = Modifiers { literal: true, ..Default::default() };
+        assert!(modifiers(literal, r"a.\E(", r"a.\E(") && !modifiers(literal, "a.c", "abc"));
+        assert!(modifiers(Modifiers { ignore_case: true, ..literal }, "É.", "é."));
     }
 
     #[test]

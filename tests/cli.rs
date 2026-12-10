@@ -11268,6 +11268,127 @@ WHERE {{ ?c rdfs:label ?l BIND(REPLACE(STR(?l), "(^| )amount( |$)", "{replacemen
     assert!(!out.exists(), "a failed update wrote its output");
 }
 
+/// `query`, `query --update` and `arq` read a `REGEX` or `REPLACE` pattern
+/// alike: a lookahead is evaluated, and the flag `x` fails the command, which
+/// writes nothing. As ROBOT 1.9.8 (Jena ARQ 3.17.0) runs them.
+#[test]
+fn every_way_of_running_sparql_reads_a_lookahead_and_refuses_the_flag_x() {
+    const RDFS: &str = "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>";
+    let input = tmp("regex-lookahead.ofn");
+    std::fs::write(
+        &input,
+        r#"Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/u>
+AnnotationAssertion(rdfs:label <http://example.org/A> "amount of X in Y")
+AnnotationAssertion(rdfs:label <http://example.org/B> "X amount")
+)"#,
+    )
+    .unwrap();
+    let data = tmp("regex-lookahead.nt");
+    std::fs::write(
+        &data,
+        "<http://example.org/A> <http://www.w3.org/2000/01/rdf-schema#label> \"amount of X in Y\" .\n\
+         <http://example.org/B> <http://www.w3.org/2000/01/rdf-schema#label> \"X amount\" .\n",
+    )
+    .unwrap();
+    let file = |name: &str, text: String| {
+        let path = tmp(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    let select = |filter: &str, replaced: &str| {
+        format!("{RDFS}\nSELECT ?c ?r WHERE {{ ?c rdfs:label ?l FILTER({filter}) BIND({replaced} AS ?r) }}")
+    };
+    let lookahead = select(r#"REGEX(?l, "^(?!a)")"#, r#"REPLACE(?l, "(?=m)", "-")"#);
+    let rows = "<http://example.org/B>\t\"X a-mount\"\n";
+
+    // query
+    let out = tmp("regex-lookahead.tsv");
+    let run = bin()
+        .args(["query", "-i"])
+        .arg(&input)
+        .arg("--query")
+        .arg(file("regex-lookahead.rq", lookahead.clone()))
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), format!("?c\t?r\n{rows}"));
+    for (name, filter, replaced) in [
+        ("regex-x.rq", r#"REGEX(?l, "a m o", "x")"#, "?l"),
+        ("replace-x.rq", "true", r#"REPLACE(?l, "a m o", "-", "x")"#),
+    ] {
+        std::fs::remove_file(&out).unwrap_or_default();
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(&input)
+            .arg("--query")
+            .arg(file(name, select(filter, replaced)))
+            .arg(&out)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success(), "{name} ran: {stderr}");
+        assert!(stderr.contains("`x` is not a flag"), "{stderr}");
+        assert!(!out.exists(), "{name} failed and wrote its output");
+    }
+
+    // query --update
+    let update = |filter: &str, replaced: &str| {
+        format!(
+            "{RDFS}\nDELETE {{ ?c rdfs:label ?l }} INSERT {{ ?c rdfs:label ?r }}\n\
+             WHERE {{ ?c rdfs:label ?l FILTER({filter}) BIND({replaced} AS ?r) }}"
+        )
+    };
+    let out = tmp("regex-lookahead.out.ofn");
+    let run = bin()
+        .args(["query", "-i"])
+        .arg(&input)
+        .arg("--update")
+        .arg(file("regex-lookahead.ru", update(r#"REGEX(?l, "^(?!a)")"#, r#"REPLACE(?l, "(?=m)", "-")"#)))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let written = std::fs::read_to_string(&out).unwrap();
+    for label in [r#"<http://example.org/A> "amount of X in Y")"#, r#"<http://example.org/B> "X a-mount")"#] {
+        assert!(written.contains(label), "{label} in:\n{written}");
+    }
+    assert!(!written.contains(r#""X amount""#), "{written}");
+    for (name, filter, replaced) in [
+        ("regex-x.ru", r#"REGEX(?l, "a m o", "x")"#, "?l"),
+        ("replace-x.ru", "true", r#"REPLACE(?l, "a m o", "-", "x")"#),
+    ] {
+        std::fs::remove_file(&out).unwrap_or_default();
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(&input)
+            .arg("--update")
+            .arg(file(name, update(filter, replaced)))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success(), "{name} ran: {stderr}");
+        assert!(stderr.contains("`x` is not a flag"), "{stderr}");
+        assert!(!out.exists(), "{name} failed and wrote its output");
+    }
+
+    // arq
+    let run = bin().args(["arq", "--data"]).arg(&data).args(["-e", &lookahead]).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout), format!("?c\t?r\n{rows}"));
+    for (filter, replaced) in [(r#"REGEX(?l, "a m o", "x")"#, "?l"), ("true", r#"REPLACE(?l, "a m o", "-", "x")"#)] {
+        let run = bin().args(["arq", "--data"]).arg(&data).args(["-e", &select(filter, replaced)]).output().unwrap();
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success(), "{filter} {replaced} ran: {stderr}");
+        assert!(stderr.contains("`x` is not a flag"), "{stderr}");
+        assert!(run.stdout.is_empty(), "{}", String::from_utf8_lossy(&run.stdout));
+    }
+}
+
 /// `arq` reads a `REPLACE` replacement as `query` does.
 #[test]
 fn arq_reads_a_replacement_group_by_group() {
