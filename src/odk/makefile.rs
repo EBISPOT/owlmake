@@ -3548,22 +3548,6 @@ impl MakeModel {
             .collect()
     }
 
-    /// The variables this configuration gives a value itself, by name: the
-    /// ones a command line could assign, without the parameters, the inputs
-    /// of every run and the two owlmake binds for every configuration.
-    pub fn assigned(&self) -> Vec<String> {
-        let mut names: Vec<String> = self
-            .vars
-            .keys()
-            .filter(|n| crate::plan::is_parameter_name(n))
-            .filter(|n| !self.defaulted.contains(*n) && !Self::is_run_input(n))
-            .filter(|n| !matches!(n.as_str(), "MAKE" | "SHELL" | "CLOCK"))
-            .cloned()
-            .collect();
-        names.sort();
-        names
-    }
-
     /// The parameters of the build this configuration describes.
     pub fn parameters(&self) -> std::collections::BTreeMap<String, crate::plan::Parameter> {
         self.params.borrow().clone()

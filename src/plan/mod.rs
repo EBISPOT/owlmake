@@ -543,10 +543,6 @@ pub struct Plan {
     /// A `NAME=value` for a name that is neither one of these nor a switch
     /// of the plan is refused.
     pub parameters: std::collections::BTreeMap<String, Parameter>,
-    /// The variables the build configuration gives a value itself. The plan
-    /// was written with each at that value, in every step that reads it, so a
-    /// run that assigns one is refused: it is no parameter of the build.
-    pub assigned: Vec<String>,
     /// The listings read off the repository when this plan was written, each
     /// with what its answer decided: `ls bridge/*.owl`, "it names the
     /// prerequisites of …". The names a listing gave are in the plan where
