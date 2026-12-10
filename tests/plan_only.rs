@@ -1782,3 +1782,84 @@ fn a_plan_only_repo_builds_a_mirror_a_sparql_endpoint_answers() {
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
 }
+
+/// A repository whose mirror its own rule makes from a template, reading no
+/// ontology, as OBA's `mirror/lipidmaps.owl` is made from
+/// `src/templates/lipidmaps.tsv`.
+fn template_mirror_fixture(root: &Path) {
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("tm-edit.ofn"),
+        "Prefix(:=<http://example.org/tm/>)\n\
+         Ontology(<http://example.org/tm.owl>\n\
+         Import(<http://example.org/tm/imports/lm_import.owl>)\n\
+         Declaration(Class(<http://example.org/tm/TM_0000001>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("catalog-v001.xml"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n\
+         <catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+         <uri name=\"http://example.org/tm/imports/lm_import.owl\" uri=\"imports/lm_import.owl\"/>\n\
+         </catalog>\n",
+    );
+    write(&ont.join("imports/lm_terms.txt"), "http://example.org/lm/LM_2\n");
+    write(
+        &root.join("src/templates/lm.tsv"),
+        "ID\tLabel\tParent\n\
+         ID\tA rdfs:label\tSC %\n\
+         LM:1\tlipid one\t\n\
+         LM:2\tlipid two\tLM:1\n",
+    );
+    let makefile = [
+        "ONT = tm",
+        "SRC = tm-edit.ofn",
+        "ROBOT = robot",
+        "TEMPLATEDIR = ../templates",
+        "BASE = http://example.org/tm",
+        "IMPORTS = lm",
+        "",
+        "all: tm.owl",
+        "",
+        "mirror/lm.owl: $(TEMPLATEDIR)/lm.tsv",
+        "\t$(ROBOT) template --prefix \"LM: http://example.org/lm/LM_\" $(patsubst %, --template %, $^) \\",
+        "\t\tannotate --ontology-iri $(BASE)/$@ convert -f ofn --output $@.tmp.owl && mv $@.tmp.owl $@",
+        "",
+        "imports/%_import.owl: mirror/%.owl imports/%_terms.txt",
+        "\t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -O $(BASE)/$@ -o $@",
+        "",
+        "tm.owl: $(SRC) imports/lm_import.owl",
+        "\t$(ROBOT) merge -i $(SRC) -o $@",
+        "",
+    ]
+    .join("\n");
+    write(&ont.join("Makefile"), &makefile);
+}
+
+/// A mirror whose recipe opens with a template reads no ontology: a plan-only
+/// repository builds it from the template's rows alone.
+#[test]
+fn a_plan_only_repo_builds_a_mirror_its_recipe_makes_from_a_template() {
+    let root = scratch("template_mirror");
+    template_mirror_fixture(&root);
+    let ont = root.join("src/ontology");
+    let ok = |args: &[&str]| -> String {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "`om make {}` failed:\n{log}", args.join(" "));
+        log
+    };
+    ok(&["--plan-only"]);
+    let stash = scratch("template_mirror_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(ont.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    ok(&["mirror/lm.owl"]);
+    let mirror = std::fs::read_to_string(ont.join("mirror/lm.owl")).unwrap();
+    for expected in ["Ontology(<http://example.org/tm/mirror/lm.owl>", "SubClassOf(", "\"lipid two\""] {
+        assert!(mirror.contains(expected), "the mirror is not the template's rows ({expected}):\n{mirror}");
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}

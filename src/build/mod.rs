@@ -4153,7 +4153,8 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
 /// tmp/<id>-download.owl`), so the input cannot be resolved before running them.
 /// Run those first, take the last file they wrote as the pipeline's input — and
 /// where there is none, the recipe read the IRI directly (`convert -I <url>`),
-/// which the plan records as the import's `source`.
+/// which the plan records as the import's `source`. A recipe that opens with a
+/// template has no input: the pipeline starts from an empty ontology.
 fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) -> Result<()> {
     use crate::build::recipe::FileOp;
 
@@ -4196,14 +4197,20 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     }
     let staged = staged_mirror(repo, &imp.id);
 
+    // A recipe whose first model step is a template that merges into nothing
+    // reads no ontology: the template's rows are the mirror. OBA's
+    // `mirror/lipidmaps.owl` is `template --template ../templates/lipidmaps.tsv`,
+    // annotated and converted.
+    let opening = rest.iter().find(|s| !matches!(s, Step::Op(Op::Prefixes { .. })));
+    let reads_no_ontology = matches!(opening, Some(Step::Op(Op::Template { merge: false, .. })));
     let src = match fetched {
-        Some(p) => p,
-        None => {
+        _ if reads_no_ontology => None,
+        Some(p) => Some(p),
+        None => Some({
             // A recipe that fetches nothing may still NAME its input:
             // `mirror-hgnc` opens `merge -i mirror/hgnc_gene.nt`, built just
             // above from `mirror_inputs`. Read it, and let `pipeline_input` stop
             // the `merge` re-reading the same file.
-            let opening = rest.iter().find(|s| !matches!(s, Step::Op(Op::Prefixes { .. })));
             if let Some(Step::Op(crate::plan::step::Op::Merge { inputs, .. })) = opening {
                 let Some(first) = inputs.first() else {
                     bail!("import `{}`: its mirror recipe merges nothing", imp.id)
@@ -4232,16 +4239,19 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
                 std::fs::write(&p, &bytes)?;
                 p
             }
-        }
+        }),
     };
-    let model = crate::io::load(&src)?;
+    let model = match &src {
+        Some(p) => crate::io::load(p)?,
+        None => crate::model::Model::new(),
+    };
     let rel = dest.strip_prefix(&repo.dir).unwrap_or(dest).to_string_lossy().to_string();
     // The steps stage the mirror at `tmp/mirror-<id>.owl` by their own outputs,
     // and `install_staged_mirror` puts it in place; the model is written there
     // only for a pipeline that names no output of its own.
     // The model is saved below only where the steps produced no mirror, and a step
     // that touched one leaves the file there; nothing else reads it.
-    let mut model = run_steps(repo, rest, model, &catalog, &work, Some(&rel), false, false, Some(&src))
+    let mut model = run_steps(repo, rest, model, &catalog, &work, Some(&rel), false, false, src.as_deref())
         .with_context(|| format!("building mirror for import `{}`", imp.id))?;
     if !staged.exists() && !dest.exists() {
         if let Some(parent) = staged.parent() {
