@@ -2153,7 +2153,8 @@ fn run_target_recipe_inner(
     let a = repo.target(target).ok_or_else(|| {
         anyhow::anyhow!(
             "no rule to make target `{target}`: the plan defines no such target. \
-             Regenerate the plan if the target is new — execution never consults a Makefile"
+             A target the build makes is an entry under `targets:` in {}",
+            crate::spec::PLAN_FILE
         )
     })?;
     // A switch the run turned off — `MIR=false`, `IMP=false`, `BRI=false` —

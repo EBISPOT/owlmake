@@ -1579,6 +1579,118 @@ fn an_ont_the_makefile_never_reads_changes_nothing() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// What a build with no Makefile is told, it can act on in `owlmake.yaml`. A
+/// plan that names an ontology and marks no target a release artefact says so
+/// in the file's own terms: `artefact: true`, under `targets:`. It sends the
+/// reader to no Makefile, recipe variable or `release:` rule, and doing what it
+/// says covers the release. The standard build's rule for a product the
+/// repository has to build itself names the key of the file that states it.
+#[test]
+fn a_plan_only_repo_is_told_what_to_change_in_its_own_file() {
+    let root = scratch("own_file_messages");
+    write(
+        &root.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    // `ONT` is read, so the plan has an id; no product is named after it.
+    write(
+        &root.join("Makefile"),
+        "ONT = pr\n\
+         ROBOT = robot\n\
+         \n\
+         $(ONT)_slim.owl: source.ofn\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         all: $(ONT)_slim.owl\n",
+    );
+    let om = |dir: &Path, args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(dir).output().unwrap();
+    let said = |out: &std::process::Output| {
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    };
+    // What only a repository that still has its build files could look at.
+    let elsewhere = ["Makefile", "$(", "`release:`", "override"];
+
+    let out = om(&root, &["--plan-only"]);
+    assert!(out.status.success(), "the repository did not plan:\n{}", said(&out));
+    let file = root.join("owlmake.yaml");
+    let plan = std::fs::read_to_string(&file).unwrap();
+    assert!(plan.lines().any(|l| l == "id: pr"), "{plan}");
+    assert!(!plan.contains("artefact: true"), "the fixture marks a release artefact:\n{plan}");
+
+    let stash = scratch("own_file_messages_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    let out = om(&root, &["--plan-only"]);
+    let text = said(&out);
+    let gap = text.lines().find(|l| l.contains("no release artefact")).unwrap_or_else(|| {
+        panic!("a plan with an id and no release artefact reported no gap:\n{text}")
+    });
+    for part in ["owlmake.yaml", "`targets:`", "`artefact: true`", "pr.owl"] {
+        assert!(gap.contains(part), "the gap does not say `{part}`:\n{gap}");
+    }
+    for part in elsewhere {
+        assert!(!gap.contains(part), "the gap sends a plan-only repository to `{part}`:\n{gap}");
+    }
+    // The release is refused for the same reason, in the same words.
+    let out = om(&root, &["prepare_release"]);
+    let text = said(&out);
+    assert!(
+        !out.status.success() && text.contains("no release artefact") && text.contains("`artefact: true`"),
+        "a release that builds nothing was not refused by naming the fix:\n{text}"
+    );
+    for part in elsewhere {
+        let line = text.lines().find(|l| l.contains("no release artefact")).unwrap_or_default();
+        assert!(!line.contains(part), "the refusal sends a plan-only repository to `{part}`:\n{line}");
+    }
+
+    // Doing what the gap says covers the release, and the release builds.
+    let marked = plan.replacen("- target: pr_slim.owl\n", "- target: pr_slim.owl\n  artefact: true\n", 1);
+    assert_ne!(marked, plan, "the plan states no `pr_slim.owl` target:\n{plan}");
+    write(&file, &marked);
+    let out = om(&root, &["--plan-only"]);
+    let text = said(&out);
+    assert!(
+        out.status.success() && !text.contains("no release artefact") && text.contains("[✓] pr_slim.owl"),
+        "marking the target `artefact: true` did not cover the release:\n{text}"
+    );
+    let out = om(&root, &["prepare_release"]);
+    assert!(
+        out.status.success() && root.join("pr_slim.owl").is_file(),
+        "the release did not build the marked artefact:\n{}",
+        said(&out)
+    );
+
+    // The standard build cannot build a `custom-` artefact; its rule says where
+    // the repository states how.
+    let standard = scratch("own_file_messages_standard");
+    write(
+        &standard.join("xx-edit.ofn"),
+        "Prefix(:=<http://purl.obolibrary.org/obo/xx.owl#>)\n\
+         Ontology(<http://purl.obolibrary.org/obo/xx.owl>\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/XX_0000001>))\n\
+         )\n",
+    );
+    write(&standard.join("owlmake.yaml"), "id: xx\nrelease_artefacts: [base, custom-special]\nexport_formats: [owl]\n");
+    let out = om(&standard, &["special.owl"]);
+    let text = said(&out);
+    let line = text.lines().find(|l| l.contains("custom release artefact")).unwrap_or_else(|| {
+        panic!("the rule for a custom artefact did not say it has to be written:\n{text}")
+    });
+    assert!(
+        !out.status.success() && line.contains("under targets: in owlmake.yaml"),
+        "the rule does not name where the repository states the artefact:\n{text}"
+    );
+    assert!(!line.contains("Makefile"), "the rule sends a plan-only repository to a Makefile:\n{line}");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+    let _ = std::fs::remove_dir_all(&standard);
+}
+
 /// A repository whose one mirror is what a SPARQL endpoint answers, as OBA's
 /// SwissLipids mirror is. The rule for `tmp/q_sub.sparql` writes a CONSTRUCT
 /// query from the import's term list, and the pattern rule for `tmp/q_%.ttl`
