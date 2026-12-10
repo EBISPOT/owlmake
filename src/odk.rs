@@ -153,7 +153,7 @@ pub struct OdkRepo {
     /// non-ODK repo) rather than a real `<id>-edit.*`: the plan is the canonical
     /// stock release scaffolded for this ontology.
     pub seeded: bool,
-    /// The committed `owlmake.yaml`, when the repository is built from one. Its
+    /// The repository's `owlmake.yaml`, when it is built from one. Its
     /// targets, imports and switches are threaded into the rules
     /// ([`OwnRules::Stated`]) and the rest of it laid over the plan
     /// ([`OwlmakeSpec::overlay`]); the file is read and never rewritten.
@@ -348,7 +348,7 @@ impl OdkRepo {
         // Precedence:
         //  1. a real ODK config (`Makefile` / `<id>-odk.yaml`) — regenerate the
         //     plan from it (`owlmake.json` is an output);
-        //  2. else a committed `owlmake.json` — the owlmake-native repo, built
+        //  2. else the repo's `owlmake.json` — the owlmake-native repo, built
         //     straight from that spec as the source of truth;
         //  3. else a bare edit/seed ontology — synthesize the stock release.
         // So `owlmake.json` beats the edit/seed fallback (a `seed`ed repo keeps
@@ -644,7 +644,7 @@ impl OdkRepo {
             if nested.is_dir() { nested } else { root.clone() }
         };
         status!(
-            "make: building from committed {} (no ODK layout found)",
+            "make: building from the plan file {} (no ODK layout found)",
             spec_path.display()
         );
         Self::from_file(parsed, root, dir)
@@ -783,7 +783,7 @@ impl OdkRepo {
         Some(options)
     }
 
-    /// Whether this repository is built from its committed `owlmake.yaml` rather
+    /// Whether this repository is built from its `owlmake.yaml` rather
     /// than from a build configuration that is still in the tree. Such a file is
     /// read and never rewritten.
     pub fn built_from_file(&self) -> bool {
@@ -878,7 +878,7 @@ pub fn seed_spec(id: &str, edit: Option<&str>, _dir: &Path) -> Result<OwlmakeSpe
     Ok(spec)
 }
 
-/// Find a committed `owlmake.json` for `path`: the file itself if named so, else
+/// Find the `owlmake.json` for `path`: the file itself if named so, else
 /// `owlmake.json` in the directory or any ancestor (so it resolves from a
 /// subdirectory): the walk climbs ancestors and stops at the first one holding a
 /// plan file, which need not be the repo root.
@@ -1128,7 +1128,7 @@ fn repo_root(dir: &Path) -> PathBuf {
 /// Makefile/config, an edit ontology, or a seedable `<id>.owl`/`.obo`. Used so a bare
 /// `om` outside such a directory can show help instead of erroring.
 pub fn has_buildable_setup(path: &Path) -> bool {
-    // A committed plan is buildable on its own — a plan-only repo has no ODK
+    // A plan file is buildable on its own — a plan-only repo has no ODK
     // layout and may have no discoverable edit file either.
     resolve_ontology_dir(path).is_ok() || matches!(find_owlmake_json(path), Ok(Some(_)))
 }
