@@ -109,6 +109,66 @@ fn builtin_rules_resolve_to_what_odk_generates() {
     assert!(failed.is_empty(), "fixtures whose plans differ: {failed:?}");
 }
 
+/// The plan of a fixture after what its files HOLD has changed is the plan
+/// from before: every file of the repository that is not its build
+/// configuration gets a line added, and the resolved plan is compared. A
+/// difference is something read out of a file while the plan was written and
+/// kept — a list a command printed, a value a recipe pasted in — where the
+/// plan should name the file, or the command, and leave the reading to the
+/// build. Over every fixture there is, so a fixture added later is held to it.
+#[test]
+fn a_fixtures_plan_does_not_change_when_its_files_do() {
+    fn add_a_line(dir: &Path, changed: &mut usize) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                add_a_line(&path, changed);
+                continue;
+            }
+            // The build configuration is what a plan is written FROM.
+            let configuration = name == "Makefile" || name.ends_with(".Makefile") || name.ends_with("-odk.yaml");
+            // A line that is a comment in every text format a recipe reads here.
+            let text = ["txt", "tsv", "csv", "sparql", "ru", "md", "yaml", "yml"]
+                .iter()
+                .any(|ext| name.ends_with(&format!(".{ext}")));
+            if !configuration && text {
+                let mut held = std::fs::read(&path).unwrap();
+                held.extend_from_slice(b"\n# a line added after the plan was written\n");
+                std::fs::write(&path, held).unwrap();
+                *changed += 1;
+            }
+        }
+    }
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1");
+    let mut names: Vec<_> = std::fs::read_dir(&fixtures)
+        .expect("the fixture directory")
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.join("config.yaml").exists())
+        .collect();
+    names.sort();
+    assert!(!names.is_empty(), "no fixtures under {}", fixtures.display());
+    let mut failed = Vec::new();
+    let mut changed = 0;
+    for fixture in &names {
+        let name = fixture.file_name().unwrap().to_string_lossy().to_string();
+        let root = repository_for(fixture, "data");
+        let before = resolved(&OdkRepo::load(&root).expect("loading"));
+        add_a_line(&root, &mut changed);
+        let after = resolved(&OdkRepo::load(&root).expect("loading the changed repository"));
+        let _ = std::fs::remove_dir_all(&root);
+        for key in before.keys().chain(after.keys()) {
+            if before.get(key) != after.get(key) {
+                eprintln!("== fixture {name}: `{key}` was\n{:#?}\nand is\n{:#?}", before.get(key), after.get(key));
+                failed.push(format!("{name}: {key}"));
+            }
+        }
+    }
+    assert!(changed > 0, "no fixture holds a file to change");
+    failed.dedup();
+    assert!(failed.is_empty(), "plans that changed with the contents of a file: {failed:?}");
+}
+
 /// A standard build fetches its mirrors again on every build that reaches
 /// them, and rebuilds the modules cut from them: each `mirror/<id>.owl` is made
 /// from `mirror-<id>`, which names no file and so is never up to date. The plan

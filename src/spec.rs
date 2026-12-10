@@ -275,6 +275,12 @@ pub struct OwlmakeSpec {
     /// the chain that needed it is done. Joined to the standard build's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transient_targets: Vec<String>,
+    /// Commands a build runs once, when it starts: a step that writes
+    /// `{capture:NAME}` gets what the command of that name printed, as one
+    /// line. They run in the order listed, and one may refer to another before
+    /// it. Joined to the standard build's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub captures: Vec<PlanCapture>,
     /// Paths owlmake's own engines produce without a recorded rule — the DOSDP
     /// pattern products and the per-import mirrors. A prerequisite naming one of
     /// these is satisfied by the build even though no target produces it. Joined
@@ -1499,6 +1505,10 @@ pub enum StepSpec {
     /// A command line its commands cannot read, with the message that says
     /// why; the step fails.
     Refused { message: String },
+    /// Commands run when the target is about to be built, before its other
+    /// steps; what the N-th prints stands wherever a later step writes
+    /// `{capture:N}`.
+    Capture { commands: Vec<crate::plan::step::Capture> },
     /// An ontology subcommand owlmake implements on its CLI but not as a pipeline
     /// op; executed by invoking the owlmake binary's matching subcommand with
     /// `args` (the invocation's own option tokens, in argv order).
@@ -1583,6 +1593,7 @@ impl OwlmakeSpec {
             default_targets: Some(plan.default_targets.clone()),
             phony: plan.phony.clone(),
             transient_targets: plan.transient_targets.clone(),
+            captures: plan.captures.iter().map(PlanCapture::from_plan).collect(),
             native_targets: plan.native_targets.clone(),
             edit_file: plan.edit_file.clone(),
             catalog_file: plan.catalog_file.clone(),
@@ -1711,6 +1722,7 @@ impl OwlmakeSpec {
             default_targets: self.default_targets.unwrap_or_default(),
             phony: self.phony,
             transient_targets: self.transient_targets,
+            captures: self.captures.into_iter().map(|c| (c.name, c.capture)).collect(),
             native_targets: self.native_targets,
             edit_file: self.edit_file,
             catalog_file: self.catalog_file,
@@ -1795,6 +1807,11 @@ impl OwlmakeSpec {
         };
         join(&mut plan.phony, &self.phony);
         join(&mut plan.transient_targets, &self.transient_targets);
+        for c in &self.captures {
+            if !plan.captures.iter().any(|(name, _)| *name == c.name) {
+                plan.captures.push((c.name.clone(), c.capture.clone()));
+            }
+        }
         join(&mut plan.native_targets, &self.native_targets);
         for gap in &self.component_gaps {
             if !plan.component_gaps.contains(gap) {
@@ -2063,6 +2080,104 @@ fn substitute(value: &mut serde_json::Value, from: &str, to: &str) {
     }
 }
 
+/// One of a plan's own captures: its name, and the command that is run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PlanCapture {
+    pub name: String,
+    #[serde(flatten)]
+    pub capture: crate::plan::step::Capture,
+}
+
+impl PlanCapture {
+    fn from_plan((name, capture): &(String, crate::plan::step::Capture)) -> PlanCapture {
+        PlanCapture { name: name.clone(), capture: capture.clone() }
+    }
+}
+
+/// Where a string of a step stands, for what may be written into it when the
+/// step is about to run.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum StepText {
+    /// A command line a shell reads: a `shell` or `fallback` step's command, a
+    /// branch's condition. Text put into it is read by that shell as part of
+    /// the line.
+    ShellLine,
+    /// Text a step takes as it stands and that names no file: an IRI, an
+    /// annotation's value, a message, an argument handed to a command.
+    Data,
+    /// Anything else, a path among them.
+    Other,
+}
+
+/// The step fields that hold [`StepText::Data`].
+const DATA_FIELDS: [&str; 9] = [
+    "value",
+    "version_iri",
+    "ontology_iri",
+    "message",
+    "url",
+    "base_iri",
+    "drop_axiom_annotations",
+    "args",
+    "prefix",
+];
+
+/// `steps` with every string rewritten by `write`, which is told where the
+/// string stands and the field that holds it. Over the steps as a plan states
+/// them, so a field added to a step later is walked without being listed here.
+pub(crate) fn rewrite_step_strings(
+    steps: &[Step],
+    write: &mut dyn FnMut(StepText, &str, &str) -> Result<Option<String>>,
+) -> Result<Vec<Step>> {
+    fn walk(
+        value: &mut serde_json::Value,
+        field: &str,
+        text: StepText,
+        write: &mut dyn FnMut(StepText, &str, &str) -> Result<Option<String>>,
+    ) -> Result<()> {
+        match value {
+            serde_json::Value::String(s) => {
+                if let Some(new) = write(text, field, s)? {
+                    *s = new;
+                }
+            }
+            serde_json::Value::Array(a) => a.iter_mut().try_for_each(|v| walk(v, field, text, write))?,
+            serde_json::Value::Object(o) => {
+                let op = o.get("op").and_then(|v| v.as_str()).map(str::to_string);
+                let shell = matches!(op.as_deref(), Some("shell" | "fallback"));
+                for (key, v) in o.iter_mut() {
+                    let inner = match key.as_str() {
+                        // The name of the operation is no text of the step.
+                        "op" => continue,
+                        "if" => StepText::ShellLine,
+                        "command" if shell => StepText::ShellLine,
+                        // The steps of a branch are steps in their own right.
+                        "then" | "else" => StepText::Other,
+                        _ if text == StepText::ShellLine => StepText::ShellLine,
+                        key if DATA_FIELDS.contains(&key) => StepText::Data,
+                        _ if text == StepText::Data => StepText::Data,
+                        _ => StepText::Other,
+                    };
+                    walk(v, key, inner, write)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    steps
+        .iter()
+        .map(|step| {
+            let mut value = serde_json::to_value(StepEntry::from_step(step))
+                .context("internal: a step did not serialize while its text was rewritten")?;
+            walk(&mut value, "", StepText::Other, write)?;
+            let entry: StepEntry = serde_json::from_value(value)
+                .context("internal: a step did not read back after its text was rewritten")?;
+            Ok(entry.into_step())
+        })
+        .collect()
+}
+
 // --- Conversions: Step ↔ StepSpec ---------------------------------------------
 
 impl StepSpec {
@@ -2099,6 +2214,7 @@ impl StepSpec {
                 StepSpec::UnsupportedOptions { command: command.clone(), options: options.clone() }
             }
             Step::Refused { message } => StepSpec::Refused { message: message.clone() },
+            Step::Capture { commands } => StepSpec::Capture { commands: commands.clone() },
             Step::OwlmakeCli { name, args } => {
                 StepSpec::OwlmakeCli { command: name.clone(), args: args.clone() }
             }
@@ -2772,6 +2888,7 @@ impl StepSpec {
             StepSpec::UnsupportedSubcommand { command } => Step::UnsupportedSubcommand(command),
             StepSpec::UnsupportedOptions { command, options } => Step::UnsupportedOptions { command, options },
             StepSpec::Refused { message } => Step::Refused { message },
+            StepSpec::Capture { commands } => Step::Capture { commands },
             StepSpec::OwlmakeCli { command, args } => Step::OwlmakeCli { name: command, args },
 
             StepSpec::Oort { input, outdir, reasoner, simple, relaxed, asserted } => {
@@ -3453,6 +3570,12 @@ impl OwlmakeSpec {
             .filter(|(k, v)| base.gating_flags.get(*k) != Some(*v))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
+        self.captures = mine
+            .captures
+            .iter()
+            .filter(|c| !base.captures.contains(c))
+            .map(PlanCapture::from_plan)
+            .collect();
         self.transient_targets = mine
             .transient_targets
             .iter()
@@ -4008,6 +4131,7 @@ imports:
             default_targets: vec!["build/tiny.owl".into(), "release".into()],
             phony: vec!["release".into()],
             transient_targets: vec![],
+            captures: vec![],
             native_targets: vec![],
             edit_file: Some("tiny-edit.owl".into()),
             catalog_file: Some("catalog-v001.xml".into()),
@@ -4399,7 +4523,7 @@ mod format_floor_tests {
         // for gzip and decodes every gzip-coded answer: a `decoded` fetch comes
         // out as the plan says, and the others differ whenever the server codes
         // its answer. That is the silent case, so the floor moves to 0.4.27.
-        const PLAN_SCHEMA_DIGEST: &str = "fde3cde24dc8e7d7";
+        const PLAN_SCHEMA_DIGEST: &str = "46ac7e4cca73c109";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -4484,6 +4608,7 @@ mod round_trip_tests {
             default_targets: vec!["tiny.owl".into(), "qc".into()],
             phony: vec!["qc".into()],
             transient_targets: vec![],
+            captures: vec![],
             native_targets: vec![],
             edit_file: Some("tiny-edit.ofn".into()),
             catalog_file: Some("catalog-v001.xml".into()),
@@ -4766,6 +4891,7 @@ mod round_trip_tests {
             default_targets: vec![],
             phony: vec![],
             transient_targets: vec![],
+            captures: vec![],
             native_targets: vec![],
             edit_file: None,
             catalog_file: None,

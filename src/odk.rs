@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
+pub(crate) mod gate;
 pub(crate) mod makefile;
 pub(crate) mod planner;
 pub mod builtin;
@@ -120,6 +121,10 @@ pub struct OdkRepo {
     /// afterwards makes it newer, the release rule re-makes `hp.obo`, and the build
     /// ships its own conversion instead of the product `test_obo` wrote.
     pub built: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// What each capture of the plan ([`crate::plan::Plan::captures`]) printed
+    /// when this invocation started building: run once, and the same for every
+    /// target and every phase of the run.
+    pub captured: std::sync::Mutex<Option<std::sync::Arc<Vec<(String, String)>>>>,
     /// Targets whose build FAILED in this invocation.
     ///
     /// Distinct from "not built yet", and the distinction cannot be recovered
@@ -239,6 +244,9 @@ fn configuration(
                 let value = make.expand(&format!("$({name})")).trim().to_string();
                 make.cond_vars.entry(name.clone()).or_insert(value);
             }
+            for c in &spec.captures {
+                make.add_capture(&c.name, &c.capture);
+            }
             if !spec.transient_targets.is_empty() {
                 make.add_rule(makefile::Rule {
                     targets: vec![".INTERMEDIATE".to_string()],
@@ -313,6 +321,7 @@ impl OdkRepo {
         let root = repo_root(&dir);
         Ok(OdkRepo {
             built: Default::default(),
+            captured: Default::default(),
             claims: Default::default(),
             failed: Default::default(),
             dir,
@@ -389,6 +398,7 @@ impl OdkRepo {
                 let root = repo_root(&dir);
                 return Ok(OdkRepo {
                     built: Default::default(),
+                    captured: Default::default(),
             claims: Default::default(),
                     failed: Default::default(),
                     dir,
@@ -425,6 +435,7 @@ impl OdkRepo {
                 let root = repo_root(&dir);
                 return Ok(OdkRepo {
                     built: Default::default(),
+                    captured: Default::default(),
             claims: Default::default(),
                     failed: Default::default(),
                     dir,
@@ -503,6 +514,7 @@ impl OdkRepo {
         let root = repo_root(&dir);
         Ok(OdkRepo {
             built: Default::default(),
+            captured: Default::default(),
             claims: Default::default(),
             failed: Default::default(),
             dir,
@@ -599,6 +611,7 @@ impl OdkRepo {
         }
         Ok(OdkRepo {
             built: Default::default(),
+            captured: Default::default(),
             claims: Default::default(),
             failed: Default::default(),
             dir,

@@ -1,0 +1,295 @@
+//! A plan stands in for the build configuration it was written from, so a
+//! build from the plan runs each command when the build needs it — and writing
+//! the plan runs none of them, except where the plan's own shape depends on
+//! the answer, which it then says.
+//!
+//! Every directory under `tests/fixtures/plan-time` is a small repository, and
+//! every test here runs over all of them: a fixture added there is held to all
+//! four without a line written here. `scripts/gen_plan_time_fixture.sh`
+//! describes a fixture's files and records, from GNU Make, what its build
+//! writes; that record is what owlmake is compared with.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn bin() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_om"))
+}
+
+/// The fixtures, by name.
+fn fixtures() -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plan-time");
+    let mut out: Vec<PathBuf> = std::fs::read_dir(&root)
+        .expect("tests/fixtures/plan-time")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.join("tree").is_dir())
+        .collect();
+    out.sort();
+    assert!(!out.is_empty(), "no fixtures under {}", root.display());
+    out
+}
+
+fn name(fixture: &Path) -> String {
+    fixture.file_name().unwrap().to_string_lossy().into_owned()
+}
+
+/// The lines of a fixture's file `file`, or none when it has no such file.
+fn lines(fixture: &Path, file: &str) -> Vec<String> {
+    std::fs::read_to_string(fixture.join(file))
+        .map(|t| t.lines().map(str::to_string).filter(|l| !l.trim().is_empty()).collect())
+        .unwrap_or_default()
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        let (src, dst) = (entry.path(), to.join(entry.file_name()));
+        if src.is_dir() {
+            copy_tree(&src, &dst);
+        } else {
+            std::fs::copy(&src, &dst).unwrap();
+        }
+    }
+}
+
+/// A fresh copy of the fixture's repository, for `test`.
+fn repository(fixture: &Path, test: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("owlmake_plan_time_{}_{test}_{}", std::process::id(), name(fixture)));
+    let _ = std::fs::remove_dir_all(&dir);
+    copy_tree(&fixture.join("tree"), &dir);
+    dir
+}
+
+/// Lay what changed in the meantime over the repository.
+fn change_the_world(fixture: &Path, dir: &Path) {
+    if fixture.join("world").is_dir() {
+        copy_tree(&fixture.join("world"), dir);
+    }
+}
+
+/// Every file under `dir`, by its path from there.
+fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(root, &path, out);
+            } else {
+                let rel = path.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+                out.insert(rel, std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+/// The files `after` holds that `before` lacks or holds differently.
+fn written(before: &BTreeMap<String, Vec<u8>>, after: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, Vec<u8>> {
+    after.iter().filter(|(k, v)| before.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect()
+}
+
+fn om(dir: &Path, args: &[&str]) -> (bool, String, String) {
+    let out = bin().args(args).current_dir(dir).env("RUST_BACKTRACE", "0").output().expect("running om");
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// The commands a run says it ran while writing the plan.
+fn ran_while_planning(stderr: &str) -> Vec<String> {
+    let mut out: Vec<String> = stderr
+        .lines()
+        .filter_map(|l| {
+            let (_, rest) = l.split_once("make: ran `")?;
+            let (command, _) = rest.rsplit_once("` while writing the plan")?;
+            Some(command.to_string())
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn targets(fixture: &Path) -> Vec<String> {
+    let named = lines(fixture, "targets");
+    if named.is_empty() { vec!["out.txt".to_string()] } else { named }
+}
+
+fn is_refused(fixture: &Path) -> bool {
+    fixture.join("refused").is_file()
+}
+
+/// The files a command the plan is expected to run may write: a fixture's
+/// plan-time commands leave only markers named `ran-for-…`.
+fn is_plan_time_marker(file: &str) -> bool {
+    file.starts_with("ran-for-")
+}
+
+/// Showing a plan, listing its targets and writing its file run no command of
+/// any recipe, of any assignment that only a recipe reads, or between any
+/// backticks: the tree is as it was, apart from the plan file where one was
+/// asked for. A command the plan's shape depends on is run, and the run names
+/// it — those, and no others. Building an unrelated target writes exactly what
+/// GNU Make writes for it.
+#[test]
+fn writing_a_plan_runs_only_what_its_shape_depends_on() {
+    for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
+        let mut expected = lines(fixture, "plan-runs");
+        expected.sort();
+        let first = targets(fixture).remove(0);
+        for (label, args) in [
+            ("plan-only", vec!["make", "--plan-only"]),
+            ("plan-only-target", vec!["make", "--plan-only", first.as_str()]),
+            ("list-targets", vec!["make", "--list-targets"]),
+            ("list-files", vec!["make", "--list-files"]),
+            ("regenerate", vec!["make", "--regenerate", "--plan-only"]),
+        ] {
+            let dir = repository(fixture, label);
+            let before = files(&dir);
+            let (ok, _, stderr) = om(&dir, &args);
+            assert!(ok, "{} {label}: {stderr}", name(fixture));
+            let changed: Vec<String> = written(&before, &files(&dir))
+                .into_keys()
+                .filter(|f| !(label == "regenerate" && f == "owlmake.yaml") && !is_plan_time_marker(f))
+                .collect();
+            assert!(
+                changed.is_empty(),
+                "{} {label}: writing the plan wrote {changed:?}\n{stderr}",
+                name(fixture)
+            );
+            assert_eq!(
+                ran_while_planning(&stderr),
+                expected,
+                "{} {label}: the commands run while planning, against the fixture's `plan-runs`\n{stderr}",
+                name(fixture)
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        if let Some(unrelated) = lines(fixture, "unrelated").first() {
+            let dir = repository(fixture, "unrelated");
+            let before = files(&dir);
+            let (ok, _, stderr) = om(&dir, &["make", unrelated]);
+            assert!(ok, "{} unrelated: {stderr}", name(fixture));
+            let wrote = written(&before, &files(&dir));
+            let make_wrote = files(&fixture.join("expect-unrelated"));
+            assert_eq!(
+                wrote.keys().collect::<Vec<_>>(),
+                make_wrote.keys().collect::<Vec<_>>(),
+                "{}: building `{unrelated}` wrote other files than GNU Make does\n{stderr}",
+                name(fixture)
+            );
+            assert_eq!(wrote, make_wrote, "{}: building `{unrelated}`", name(fixture));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
+/// A configuration whose plan cannot be stated — it computes the plan's shape
+/// from a file the build has yet to make, or reads at the start of a run a
+/// file the run writes — is refused, the refusal names what it cannot state,
+/// and nothing has been run to find that out.
+#[test]
+fn a_plan_that_cannot_be_stated_is_refused_by_name() {
+    let mut seen = 0;
+    for fixture in fixtures().iter().filter(|f| is_refused(f)) {
+        seen += 1;
+        let dir = repository(fixture, "refused");
+        let before = files(&dir);
+        for args in [vec!["make", "--plan-only"], vec!["make", "--list-targets"], vec!["make", "out.txt"]] {
+            let (ok, _, stderr) = om(&dir, &args);
+            assert!(!ok, "{} {args:?}: planned\n{stderr}", name(fixture));
+            for named in lines(fixture, "refused") {
+                assert!(stderr.contains(&named), "{} {args:?}: the refusal does not name `{named}`\n{stderr}", name(fixture));
+            }
+        }
+        assert!(written(&before, &files(&dir)).is_empty(), "{}: a refused plan wrote files", name(fixture));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert!(seen > 0, "no fixture is refused");
+}
+
+/// The plan written after what the build READS has changed — the contents of
+/// its files, the time — is the plan written before, byte for byte. A
+/// difference is a value taken while the plan was written and kept.
+#[test]
+fn a_plan_does_not_change_when_only_data_does() {
+    for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
+        let plan = |test: &str, changed: bool| {
+            let dir = repository(fixture, test);
+            let mut args = vec!["make", "--regenerate", "--plan-only"];
+            if changed {
+                change_the_world(fixture, &dir);
+                args.push("CLOCK=2001-02-03T04:05");
+            }
+            let (ok, _, stderr) = om(&dir, &args);
+            assert!(ok, "{} {test}: {stderr}", name(fixture));
+            let text = std::fs::read_to_string(dir.join("owlmake.yaml")).expect("the plan file");
+            let _ = std::fs::remove_dir_all(&dir);
+            text
+        };
+        let (before, after) = (plan("data-before", false), plan("data-after", true));
+        assert_eq!(before, after, "{}: the plan changed with the data", name(fixture));
+    }
+}
+
+/// The acceptance test with the world moved on: write the plan, take the
+/// Makefile out of the tree, change what the build reads, build — and get the
+/// files GNU Make writes for the changed tree, which are also what a build
+/// from a plan written AFTER the change gives.
+#[test]
+fn a_plan_alone_builds_what_make_builds_after_the_world_changed() {
+    for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
+        let expected = files(&fixture.join("expect"));
+        assert!(!expected.is_empty(), "{}: no recorded build; run scripts/gen_plan_time_fixture.sh", name(fixture));
+        let mut build = vec!["make".to_string()];
+        build.extend(targets(fixture));
+        let build: Vec<&str> = build.iter().map(String::as_str).collect();
+
+        // Planned before the change, built from the plan alone after it.
+        let dir = repository(fixture, "plan-alone");
+        let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
+        assert!(ok, "{}: {stderr}", name(fixture));
+        std::fs::remove_file(dir.join("Makefile")).unwrap();
+        change_the_world(fixture, &dir);
+        let (ok, _, stderr) = om(&dir, &build);
+        assert!(ok, "{} from the plan alone: {stderr}", name(fixture));
+        assert!(
+            ran_while_planning(&stderr).is_empty(),
+            "{}: a build from the plan alone ran a command to write a plan\n{stderr}",
+            name(fixture)
+        );
+        let built = files(&dir);
+        for (file, bytes) in &expected {
+            assert_eq!(
+                built.get(file).map(|b| String::from_utf8_lossy(b).into_owned()),
+                Some(String::from_utf8_lossy(bytes).into_owned()),
+                "{}: `{file}` built from the plan alone, against GNU Make ({})\n{stderr}",
+                name(fixture),
+                lines(fixture, "MAKE_VERSION").join(" ")
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Planned and built after the change.
+        let dir = repository(fixture, "fresh-plan");
+        change_the_world(fixture, &dir);
+        let (ok, _, stderr) = om(&dir, &build);
+        assert!(ok, "{} from a fresh plan: {stderr}", name(fixture));
+        let fresh = files(&dir);
+        for file in expected.keys().filter(|f| !is_plan_time_marker(f)) {
+            assert_eq!(
+                fresh.get(file),
+                built.get(file),
+                "{}: `{file}` differs between the plan written before the change and one written after",
+                name(fixture)
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

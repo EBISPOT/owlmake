@@ -31,6 +31,7 @@ pub fn steps_write_nothing(target: &str, steps: &[Step]) -> bool {
 }
 
 /// The plan for one release artefact (e.g. `oba-full.owl`).
+#[derive(Clone)]
 pub struct ArtefactPlan {
     pub target: String,
     /// First prerequisite (`$<`) — the pipeline input.
@@ -455,6 +456,16 @@ pub struct Plan {
     /// own steps do not look. Output SHAPE is not decided here — the two
     /// version-dependent byte behaviours read `emulate_robot_version`.
     pub variables: std::collections::BTreeMap<String, String>,
+    /// The commands a build runs once, when it starts, each under the name its
+    /// output is referred to by: a step that writes `{capture:NAME}` gets what
+    /// the command named NAME printed at the start of this run, as one line.
+    /// They run in the order listed, from the build directory, and a command
+    /// may refer to one before it.
+    ///
+    /// A value the build configuration computes once for the whole build — the
+    /// newest release tag, a list joined into a pattern — is computed by every
+    /// build, and the plan holds the command.
+    pub captures: Vec<(String, crate::plan::step::Capture)>,
     /// Gaps in the repo's own rules that *build* declared components (e.g.
     /// uPheno's `python3 upheno_build.py …`): steps owlmake can't reproduce.
     /// Empty when components are shipped pre-built (nothing to build).
@@ -951,17 +962,18 @@ impl fmt::Display for Plan {
         // The steps run, so this is not a gap — but they run only where the tool
         // exists, and a build is easier to preflight than to debug: `git` is not
         // in owlmake's own container image, and four of EFO's targets need it.
-        let mut needs: Vec<&str> = self
-            .artefacts
-            .iter()
-            .chain(self.prerequisites.iter())
-            .flat_map(|a| a.steps.iter())
-            .flat_map(|s| match s {
-                Step::Shell { requires, .. } => requires.as_slice(),
-                _ => &[],
-            })
-            .map(String::as_str)
-            .collect();
+        let mut needs: Vec<&str> = Vec::new();
+        for step in self.artefacts.iter().chain(self.prerequisites.iter()).flat_map(|a| a.steps.iter()) {
+            match step {
+                Step::Shell { requires, .. } => needs.extend(requires.iter().map(String::as_str)),
+                // A command whose output a step takes runs where its tool exists, too.
+                Step::Capture { commands } => {
+                    needs.extend(commands.iter().flat_map(|c| c.requires.iter()).map(String::as_str))
+                }
+                _ => {}
+            }
+        }
+        needs.extend(self.captures.iter().flat_map(|(_, c)| c.requires.iter()).map(String::as_str));
         needs.sort_unstable();
         needs.dedup();
         if !needs.is_empty() {

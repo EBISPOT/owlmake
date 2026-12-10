@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+use crate::plan::step::Step;
+
 /// Whether `text` refers to the variable `name` — `$(name)`, `${name}`, or the
 /// substitution reference `$(name:a=b)` — at any depth inside function calls.
 pub fn refers_to(text: &str, name: &str) -> bool {
@@ -114,12 +116,11 @@ pub struct MakeModel {
     pub rules: HashMap<String, Rule>,
     /// Pattern rules in declaration order; last matching wins.
     pub pattern_rules: Vec<Rule>,
-    /// Directory the Makefile lives in (`src/ontology`). Recipes — and therefore
-    /// `$(shell …)`/backtick command substitutions — are evaluated from here,
-    /// because it is the directory their relative paths are written against
-    /// (`cat version.txt` resolves against it, not against wherever `om` happened
-    /// to be invoked). `None` falls back to the process cwd (edit-only / spec
-    /// repos that have no Makefile recipes).
+    /// Directory the Makefile lives in (`src/ontology`). Its relative paths are
+    /// written against this directory, so a `$(wildcard …)` lists from here and
+    /// a command the plan's shape depends on is answered from here, wherever
+    /// `om` happened to be invoked. `None` falls back to the process cwd
+    /// (edit-only / spec repos that have no Makefile recipes).
     pub base_dir: Option<PathBuf>,
     /// `$(name …)` references whose `name` is not a function this parser
     /// implements.
@@ -132,17 +133,29 @@ pub struct MakeModel {
     /// products succeeds having built none. Collected during expansion and
     /// reported by the caller, which is the only place that can fail.
     pub unknown_functions: std::cell::RefCell<std::collections::BTreeSet<String>>,
-    /// What this configuration computes from a command substitution that only
-    /// the step using it can run ([`run_by_step`]): a function applied to what
-    /// the command prints, or a conditional that tests it. Each is the text of
-    /// the reference. Nothing can carry one — the value does not exist until
-    /// the build has made the file the command reads — so each is collected
-    /// during expansion and refused by the caller ([`MakeModel::uncarried_reads`]).
+    /// What this configuration asks for that no plan can state, each named:
+    /// a part of the plan's shape that depends on what a command prints from
+    /// a file the build makes. Collected during expansion and refused by the
+    /// caller ([`MakeModel::uncarried_reads`]).
     pub uncarried: std::cell::RefCell<std::collections::BTreeSet<String>>,
-    /// The command substitutions run while the configuration was read. One
-    /// that names a file a rule read LATER turns out to make took its value
-    /// from a file the build writes; see [`MakeModel::uncarried_reads`].
-    ran_shell: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// What each command answered while the configuration was read printed
+    /// ([`MakeModel::settle`]): a command is answered once, and one that names
+    /// a file a rule read LATER turns out to make is refused
+    /// ([`MakeModel::uncarried_reads`]).
+    answered: std::cell::RefCell<std::collections::BTreeMap<String, String>>,
+    /// The next number that tells one held command from another.
+    held_ids: std::cell::Cell<usize>,
+    /// The commands immediate assignments made, each under its name, in the
+    /// order they were made ([`MakeModel::name_held`]).
+    named: std::cell::RefCell<Vec<(String, String)>>,
+    /// The named commands a step takes where a shell would read one unquoted
+    /// word.
+    bare_named: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// The held commands whose output a recipe's `$(eval …)` reads as the text
+    /// of an assignment, by key.
+    read_as_assignment: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// The captures the plan file states ([`MakeModel::add_capture`]).
+    stated_captures: Vec<(String, crate::plan::step::Capture)>,
 }
 
 impl MakeModel {
@@ -235,7 +248,8 @@ impl MakeModel {
     /// A configuration whose version calls `date` itself resolves to a reference
     /// to the clock ([`clock_ref`]); one that reads it out of a file names the
     /// file ([`version_file`](Self::version_file)); one that runs any other
-    /// command resolves to what the command prints.
+    /// command is refused, since the plan would hold what the command printed
+    /// while the plan was written.
     ///
     /// [`VERSION_REF`]: crate::plan::VERSION_REF
     /// [`clock_ref`]: crate::plan::clock_ref
@@ -248,7 +262,18 @@ impl MakeModel {
         const PROBE: &str = "\u{1}owlmake-today\u{1}";
         self.vars.insert("TODAY".to_string(), PROBE.to_string());
         self.command_line_vars.insert("TODAY".to_string());
-        let configured = self.expand("$(VERSION)").trim().to_string();
+        // The version is stated by the plan and may be named by each run; a
+        // command is no way to state it, since the plan would hold whatever
+        // it printed on the day the plan was written.
+        let mut configured = self.expand_with("$(VERSION)", &Autos::default()).trim().to_string();
+        if holds_command(&configured) {
+            self.uncarried.borrow_mut().insert(format!(
+                "the release version, which {} computes: a plan states its version as a literal, as the \
+                 day of the build or as what one file holds, and a run names another with VERSION=",
+                held_commands(&configured).iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", ")
+            ));
+            configured.clear();
+        }
         if let [file] = crate::plan::file_refs(&configured)[..] {
             if configured == crate::plan::file_ref(file) {
                 self.version_file = Some(file.to_string());
@@ -546,14 +571,17 @@ impl MakeModel {
                 // Expand the target/prereq lists now (they rarely depend on
                 // automatic variables).
                 let targets: Vec<String> = self
-                    .expand(&targets_s)
+                    .expand_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s))
                     .split_whitespace()
                     .map(str::to_string)
                     .collect();
                 // `target: normal… | order-only…` — split on the separator
                 // token. `|` is punctuation, never a filename.
-                let all: Vec<String> =
-                    self.expand(&rest).split_whitespace().map(str::to_string).collect();
+                let all: Vec<String> = self
+                    .expand_for(&rest, &|| super::gate::Structural::prerequisites(&targets_s))
+                    .split_whitespace()
+                    .map(str::to_string)
+                    .collect();
                 let bar = all.iter().position(|t| t == "|");
                 let (prereqs, order_only) = match bar {
                     Some(i) => (all[..i].to_vec(), all[i + 1..].to_vec()),
@@ -698,14 +726,9 @@ impl MakeModel {
     }
 
     /// What a conditional's operand expands to. A conditional decides which
-    /// rules exist, so one that tests what a step's own command substitution
-    /// prints ([`run_by_step`]) cannot be decided: it is refused.
+    /// rules exist, so a command its operand holds is answered now.
     fn tested(&self, operand: &str) -> String {
-        let value = self.expand(operand);
-        if value.contains(RUN_OPEN) {
-            self.uncarried.borrow_mut().insert(format!("the conditional on `{}`", operand.trim()));
-        }
-        value
+        self.expand_for(operand, &|| super::gate::Structural::conditional(operand))
     }
 
     /// Whether a conditional tests its variable against a boolean word, which is
@@ -849,7 +872,7 @@ impl MakeModel {
                 }
             }
             ":=" | "::=" => {
-                let expanded = self.expand(val);
+                let expanded = self.name_held(name, &self.expand_inner(val, &Autos::default(), 0));
                 self.vars.insert(name.to_string(), expanded);
             }
             _ => {
@@ -887,13 +910,23 @@ impl MakeModel {
         None
     }
 
-    /// Expand `$(VAR)`/`${VAR}`, automatic variables, and supported functions.
+    /// What `s` expands to where the plan states the value: a product's name,
+    /// a directory, a setting. A command the value holds is answered now.
     pub fn expand(&self, s: &str) -> String {
-        self.expand_with(s, &Autos::default())
+        self.expand_for(s, &|| super::gate::Structural::plan_value(s))
     }
 
+    /// As [`expand`](Self::expand), where the value decides the part of the
+    /// plan's shape `why` names.
+    pub(super) fn expand_for(&self, s: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
+        self.settle(&self.expand_inner(s, &Autos::default(), 0), why)
+    }
+
+    /// What a recipe line expands to. No command it names runs: each is held
+    /// in the text ([`park`], [`MakeModel::carry`]), the ones its shell would
+    /// run between backticks among them.
     pub fn expand_with(&self, s: &str, autos: &Autos) -> String {
-        eval_backticks(&self.expand_inner(s, autos, 0), self)
+        self.hold_backticks(&self.expand_inner(s, autos, 0))
     }
 
     /// The file a recipe's `$(eval NAME := VALUE)` reads as one line, when VALUE
@@ -964,20 +997,19 @@ impl MakeModel {
         shell_words(cmd).any(|w| self.makes(w))
     }
 
-    /// What this configuration asks for that no plan can carry, each named: a
-    /// computation on, or a test of, what a command substitution prints when
-    /// the command reads a file the build makes ([`MakeModel::uncarried`]); and
-    /// a command substitution that ran while the configuration was read and
-    /// names a file a rule makes — a rule read after it, so that the value it
-    /// took is whatever the file held on the day of the reading.
+    /// What this configuration asks for that no plan can state, each named
+    /// ([`MakeModel::uncarried`]); and each command answered while the
+    /// configuration was read that names a file a rule makes — a rule read
+    /// after it, so that the answer was whatever the file held on the day of
+    /// the reading.
     pub fn uncarried_reads(&self) -> Vec<String> {
         let mut out: Vec<String> = self.uncarried.borrow().iter().cloned().collect();
         out.extend(
-            self.ran_shell
+            self.answered
                 .borrow()
-                .iter()
+                .keys()
                 .filter(|cmd| self.names_made_file(cmd))
-                .map(|cmd| format!("`$(shell {cmd})`, run before the rule that makes the file was read")),
+                .map(|cmd| format!("`$(shell {cmd})`, answered before the rule that makes the file was read")),
         );
         out
     }
@@ -1051,9 +1083,9 @@ impl MakeModel {
             if a.len() == 3 {
                 let var = self.expand_inner(a[0], autos, depth + 1).trim().to_string();
                 let list = self.expand_inner(a[1], autos, depth + 1);
-                if list.contains(RUN_OPEN) {
-                    self.uncarried.borrow_mut().insert(format!("`$(foreach {args})`"));
-                }
+                // The list is walked word by word, so a command it holds is
+                // answered now.
+                let list = self.settle(&list, &|| super::gate::Structural::function(&format!("foreach {args}")));
                 let body = a[2];
                 return list
                     .split_whitespace()
@@ -1108,12 +1140,13 @@ impl MakeModel {
         }
         // All other functions: expand their arguments first.
         let eargs = self.expand_inner(args, autos, depth + 1);
-        // A function computes on text, and what a step's own command
-        // substitution prints ([`run_by_step`]) is not text yet. `shell` takes
-        // one as part of its command, and `eval` computes nothing.
-        if eargs.contains(RUN_OPEN) && !matches!(name, "shell" | "eval") {
-            self.uncarried.borrow_mut().insert(format!("`$({name} {args})`"));
-        }
+        // A function computes on text, so a command its arguments hold is
+        // answered now. `shell` takes one as part of its own command, and
+        // `eval` computes nothing.
+        let eargs = match name {
+            "shell" | "eval" => eargs,
+            _ => self.settle(&eargs, &|| super::gate::Structural::function(&format!("{name} {args}"))),
+        };
         let a = split_top_commas(&eargs);
         match name {
             // `sort` also REMOVES DUPLICATES, so `$(sort owl obo json owl)` names
@@ -1234,7 +1267,7 @@ impl MakeModel {
             "words" => eargs.split_whitespace().count().to_string(),
             "firstword" => eargs.split_whitespace().next().unwrap_or("").to_string(),
             "lastword" => eargs.split_whitespace().next_back().unwrap_or("").to_string(),
-            "shell" => run_shell(eargs.trim(), self),
+            "shell" => self.substitution(HeldKind::Expanded, eargs.trim()),
             _ => String::new(),
         }
     }
@@ -1249,6 +1282,10 @@ pub struct Autos {
 impl Autos {
     pub fn set(&mut self, k: &str, v: &str) {
         self.map.insert(k.to_string(), v.to_string());
+    }
+    /// The target these are bound for, when one is.
+    pub(super) fn target(&self) -> Option<&str> {
+        self.get("@")
     }
     fn get(&self, k: &str) -> Option<&str> {
         self.map.get(k).map(|s| s.as_str())
@@ -1642,213 +1679,574 @@ fn glob_simple(pat: &str, base_dir: Option<&Path>) -> Vec<String> {
     out
 }
 
-/// Evaluate backtick command substitutions (`` `cmd` ``) in an expanded recipe
-/// string. A recipe line decomposed into owlmake's in-memory pipeline never
-/// passes through a shell, so the substitution has to happen during expansion —
-/// otherwise an `annotate -V .../`date +%Y-%m-%d`/…` version IRI would carry a
-/// literal backtick. Evaluating here keeps the in-memory and shell-replay paths
-/// consistent (idempotent for the shell-replay path, which would just re-run an
-/// already-substituted line).
-fn eval_backticks(s: &str, model: &MakeModel) -> String {
-    if !s.contains('`') {
-        return s.to_string();
-    }
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(open) = rest.find('`') {
-        out.push_str(&rest[..open]);
-        let after = &rest[open + 1..];
-        match after.find('`') {
-            Some(close) => {
-                let cmd = &after[..close];
-                // A substitution the shell runs is the shell's to run as it is
-                // written, when its command reads a file a rule makes. A pair of
-                // backticks one of which follows a backslash is no such
-                // substitution, whatever stands between them.
-                let escaped = rest[..open].ends_with('\\') || cmd.ends_with('\\');
-                if !model.names_made_file(cmd) {
-                    out.push_str(&run_shell(cmd, model));
-                } else if escaped {
-                    out.push_str(&run_now(cmd, model));
-                } else {
-                    out.push_str(&rest[open..open + close + 2]);
-                }
-                rest = &after[close + 1..];
-            }
-            None => {
-                // Unbalanced backtick: emit the remainder verbatim.
-                out.push('`');
-                out.push_str(after);
-                return out;
-            }
-        }
-    }
-    out.push_str(rest);
-    out
+/// How an expansion holds a command the build runs, from the reading of the
+/// configuration to the writing of the step that uses what it prints: the
+/// kind, a key, and the command, between marks no recipe writes. It is written
+/// into no plan — [`MakeModel::carry`] writes each as what the plan says, and
+/// [`MakeModel::settle`] answers the ones a plan's shape depends on.
+const HELD_OPEN: char = '\u{2}';
+const HELD_SEP: char = '\u{4}';
+const HELD_CLOSE: char = '\u{3}';
+
+/// What kind of command an expansion holds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum HeldKind {
+    /// One the configuration expands where it is written: it runs when the
+    /// recipe it is part of is about to run, before any line of that recipe.
+    Expanded,
+    /// One the shell of a recipe line runs, between backticks, when the line
+    /// runs.
+    Backticks,
+    /// One an immediate assignment made, which runs once for the whole build
+    /// and is referred to by name ([`MakeModel::plan_captures`]).
+    Named,
 }
 
-/// What a command substitution resolves to while the configuration is read.
-fn run_shell(cmd: &str, model: &MakeModel) -> String {
-    // A command that reads the clock is a run input, not a value to freeze: it
-    // resolves to a reference to the clock ([`clock_ref`]), which the run binds
-    // to the time it builds at, printed in the command's format — the shell's
-    // answer, which a `TODAY=` assignment does not reach. uPheno's
-    // `../patterns/pattern-merged.owl` stamps
-    // `annotate -V $(ONTBASE)/releases/`date +%Y-%m-%d`/…`, and the
-    // `oboInOwl:date` stamp is `date +'%d:%m:%Y %H:%M'`.
-    //
-    // [`clock_ref`]: crate::plan::clock_ref
-    if let Some(format) = date_format(cmd) {
-        return crate::plan::clock_ref(&format);
-    }
-    // A command that names a file a rule MAKES prints nothing worth keeping
-    // until the build has made the file, so it is run by the step that uses
-    // what it prints, when that step runs ([`run_by_step`]): the upload of a
-    // release asset reads the release's id out of `tmp/gh_release_id.txt`,
-    // which the rule before it writes. So is a command that takes such a
-    // command's output as part of its own.
-    if cmd.contains(RUN_OPEN) || model.names_made_file(cmd) {
-        return run_by_step(cmd);
-    }
-    // A command that reads a file the repository holds is data the run reads,
-    // for the same reason: the file is content a curator edits, so it resolves
-    // to a reference to what the file holds ([`file_ref`]), which the run
-    // binds. EFO stamps `` v`cat version.txt` `` into four version IRIs and two
-    // `owl:versionInfo` annotations, and fetches the MONDO release its import
-    // is cut from with `` curl -sfL `cat mondo_mirror_version.txt` ``: a build
-    // after either file is edited stamps the new version and fetches the new
-    // release, from the same plan.
-    //
-    // Which file a reference names is all this says. That one of them holds
-    // the release version is told from what the build does with it, by the
-    // planner.
-    //
-    // [`file_ref`]: crate::plan::file_ref
-    if let Some(file) = read_file_command(cmd) {
-        return crate::plan::file_ref(file);
-    }
-    model.ran_shell.borrow_mut().insert(cmd.to_string());
-    run_now(cmd, model)
+/// A command an expansion holds.
+#[derive(Clone, Debug)]
+struct Held {
+    kind: HeldKind,
+    /// What tells one held command from another: a number for a command met
+    /// in the text, the name for a named one.
+    key: String,
+    /// The command; it may hold others, whose output is part of it.
+    command: String,
 }
 
-/// What `cmd` prints, run now, as one line.
-fn run_now(cmd: &str, model: &MakeModel) -> String {
-    // A `$(shell …)` expansion may itself call `jq`/`sssom`; substitute the
-    // bundled tools named directly in it by explicit binary path, and put the
-    // shim dir on PATH for any nested script call — exactly as the recipe
-    // interpreter does for recipe lines.
-    let exe = crate::build::recipe::owlmake_exe();
-    let rewritten = crate::build::recipe::rewrite_tools(cmd, &exe, "");
-    let mut sh = std::process::Command::new("sh");
-    sh.arg("-c").arg(&rewritten);
-    // Run from the Makefile's directory: relative paths in the substitution
-    // (`cat version.txt`, `ls imports/*.owl`) are written against that
-    // directory, so they must resolve against it and not against the process
-    // cwd `om` was launched from.
-    if let Some(dir) = model.base_dir.as_deref() {
-        sh.current_dir(dir);
-    }
-    crate::build::recipe::prepend_tool_path(&mut sh, &exe);
-    sh.output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().replace('\n', " "))
-        .unwrap_or_default()
+fn hold(kind: HeldKind, key: &str, command: &str) -> String {
+    let kind = match kind {
+        HeldKind::Expanded => 'x',
+        HeldKind::Backticks => 'b',
+        HeldKind::Named => 'n',
+    };
+    format!("{HELD_OPEN}{kind}{key}{HELD_SEP}{command}{HELD_CLOSE}")
 }
 
-/// How an expansion holds a command substitution that only the step using it
-/// can run: the command, between two marks no recipe writes. It lasts from the
-/// expansion of a recipe line to the reading of that line as a step
-/// ([`step_shell_line`]), and is written into no plan.
-fn run_by_step(cmd: &str) -> String {
-    // A substitution inside the command is part of the command, run with it.
-    let cmd = substitutions(cmd, |inner, out| {
-        out.push_str("$(");
-        out.push_str(inner);
-        out.push(')');
-    });
-    format!("{RUN_OPEN}{cmd}{RUN_CLOSE}")
+/// A piece of expanded text: plain text, or a held command.
+enum Piece<'a> {
+    Text(&'a str),
+    Held(Held),
 }
 
-const RUN_OPEN: char = '\u{2}';
-const RUN_CLOSE: char = '\u{3}';
-
-/// `text` with each command substitution a step runs ([`run_by_step`]) written
-/// by `write`, which is given the command.
-fn substitutions(text: &str, mut write: impl FnMut(&str, &mut String)) -> String {
-    let mut out = String::with_capacity(text.len());
+/// `text` as its plain stretches and the commands it holds, outermost only: a
+/// command held inside another is part of that one's command.
+fn pieces(text: &str) -> Vec<Piece<'_>> {
+    let mut out = Vec::new();
     let mut rest = text;
-    while let Some(open) = rest.find(RUN_OPEN) {
-        let after = &rest[open + RUN_OPEN.len_utf8()..];
-        let Some(close) = after.find(RUN_CLOSE) else { break };
-        out.push_str(&rest[..open]);
-        write(&after[..close], &mut out);
-        rest = &after[close + RUN_CLOSE.len_utf8()..];
+    while let Some(open) = rest.find(HELD_OPEN) {
+        let after = &rest[open + HELD_OPEN.len_utf8()..];
+        let mut depth = 1usize;
+        let close = after.char_indices().find_map(|(i, c)| {
+            match c {
+                HELD_OPEN => depth += 1,
+                HELD_CLOSE => depth -= 1,
+                _ => {}
+            }
+            (depth == 0).then_some(i)
+        });
+        // Half a held command, which something cut in two, is text.
+        let Some(close) = close else { break };
+        let body = &after[..close];
+        let kind = match body.chars().next() {
+            Some('x') => HeldKind::Expanded,
+            Some('b') => HeldKind::Backticks,
+            Some('n') => HeldKind::Named,
+            _ => break,
+        };
+        let Some((key, command)) = body[1..].split_once(HELD_SEP) else { break };
+        if open > 0 {
+            out.push(Piece::Text(&rest[..open]));
+        }
+        out.push(Piece::Held(Held { kind, key: key.to_string(), command: command.to_string() }));
+        rest = &after[close + HELD_CLOSE.len_utf8()..];
     }
-    out.push_str(rest);
+    if !rest.is_empty() {
+        out.push(Piece::Text(rest));
+    }
     out
 }
 
-/// The commands of the substitutions a step would have to run
-/// ([`run_by_step`]) that `text` holds.
-pub(super) fn step_substitutions(text: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    substitutions(text, |cmd, _| found.push(cmd.to_string()));
-    found
+/// Whether `text` holds a command the build runs.
+pub(super) fn holds_command(text: &str) -> bool {
+    text.contains([HELD_OPEN, HELD_CLOSE])
 }
 
-/// The recipe line `line` as the shell that runs its step is given it, when
-/// the line holds a command substitution only that shell can run
-/// ([`run_by_step`]); `None` when it holds none.
-///
-/// Each becomes the shell's own `$(…)`, which puts into the line what the
-/// command prints, without the newlines it ends with. Where the line quotes
-/// the substitution the shell would keep the other newlines, and they are made
-/// the spaces a line holds in their place; inside single quotes, where the
-/// shell substitutes nothing, the quotes are closed around it.
-pub(super) fn step_shell_line(line: &str) -> Option<String> {
-    if !line.contains(RUN_OPEN) {
-        return None;
-    }
-    // Which quotes each substitution stands in, in the order they are met.
-    let mut quotes = Vec::new();
-    let (mut single, mut double, mut escaped, mut inside) = (false, false, false, false);
-    for c in line.chars() {
-        match c {
-            RUN_CLOSE => inside = false,
-            _ if inside => {}
-            RUN_OPEN => {
-                inside = true;
-                escaped = false;
-                quotes.push((single, double));
-            }
-            _ if escaped => escaped = false,
-            '\\' if !single => escaped = true,
-            '\'' if !double => single = !single,
-            '"' if !single => double = !double,
-            _ => {}
-        }
-    }
-    let mut quotes = quotes.into_iter();
-    let written = substitutions(line, |cmd, out| {
-        let one_line = format!("$(printf '%s' \"$({cmd})\" | tr '\\n' ' ')");
-        match quotes.next().unwrap_or_default() {
-            (true, _) => {
-                out.push_str("'\"");
-                out.push_str(&one_line);
-                out.push_str("\"'");
-            }
-            (_, true) => out.push_str(&one_line),
-            _ => {
-                out.push_str("$(");
-                out.push_str(cmd);
-                out.push(')');
-            }
-        }
-    });
-    // Half a substitution, which a function cut in two, is no substitution;
-    // the function is refused where it was applied.
-    (!written.contains([RUN_OPEN, RUN_CLOSE])).then_some(written)
+/// The commands `text` holds, as a message names them.
+pub(super) fn held_commands(text: &str) -> Vec<String> {
+    pieces(text)
+        .into_iter()
+        .filter_map(|p| match p {
+            Piece::Held(h) if h.kind == HeldKind::Named => Some(format!("$({})", h.key)),
+            Piece::Held(h) => Some(shown(&h.command)),
+            Piece::Text(_) => None,
+        })
+        .collect()
 }
+
+/// A command as a message shows it, the commands it holds written as the
+/// substitutions they are.
+fn shown(command: &str) -> String {
+    pieces(command)
+        .into_iter()
+        .map(|p| match p {
+            Piece::Text(t) => t.to_string(),
+            Piece::Held(h) if h.kind == HeldKind::Named => format!("$({})", h.key),
+            Piece::Held(h) => format!("$({})", shown(&h.command)),
+        })
+        .collect()
+}
+
+/// A recipe line with each command it holds standing as one plain word, and
+/// those commands: the line a recipe parser reads, which a command's own
+/// blanks, quotes and pipes must not reach.
+pub(super) struct Parked {
+    pub line: String,
+    held: Vec<(Held, Quoting)>,
+}
+
+/// The quotes of the line a held command stands in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Quoting {
+    Bare,
+    Quoted,
+}
+
+impl Parked {
+    /// Whether the line's shell runs a command between backticks.
+    pub(super) fn runs_backticks(&self) -> bool {
+        self.held.iter().any(|(h, _)| h.kind == HeldKind::Backticks)
+    }
+
+    /// Whether the line takes what a command prints outside any quotes.
+    pub(super) fn holds_unquoted(&self) -> bool {
+        self.held.iter().any(|(_, quoting)| *quoting == Quoting::Bare)
+    }
+}
+
+/// The word that stands for the `n`-th command a parked line holds.
+fn parked_word(n: usize) -> String {
+    format!("{HELD_OPEN}{n}{HELD_CLOSE}")
+}
+
+pub(super) fn park(expanded: &str) -> Parked {
+    let mut line = String::with_capacity(expanded.len());
+    let mut held = Vec::new();
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    for piece in pieces(expanded) {
+        match piece {
+            Piece::Text(text) => {
+                for c in text.chars() {
+                    match c {
+                        _ if escaped => escaped = false,
+                        '\\' if !single => escaped = true,
+                        '\'' if !double => single = !single,
+                        '"' if !single => double = !double,
+                        _ => {}
+                    }
+                }
+                line.push_str(text);
+            }
+            Piece::Held(h) => {
+                escaped = false;
+                line.push_str(&parked_word(held.len()));
+                held.push((h, if single || double { Quoting::Quoted } else { Quoting::Bare }));
+            }
+        }
+    }
+    Parked { line, held }
+}
+
+/// What a target's steps capture, gathered while its recipe lines are carried.
+#[derive(Default)]
+pub(super) struct Captures {
+    pub commands: Vec<crate::plan::step::Capture>,
+    /// Which capture each held command became, by its key.
+    numbered: HashMap<String, usize>,
+}
+
+impl MakeModel {
+    /// What `$(shell COMMAND)` expands to: never what the command prints.
+    ///
+    /// A command that asks the time refers to the clock of the run
+    /// ([`clock_ref`]), printed in the command's format: the time a build
+    /// runs at is an input of that run. A command that reads one file the
+    /// repository holds refers to what the file holds ([`file_ref`]): its
+    /// contents are data the run reads. Any other command is held, to be run
+    /// by the build that uses what it prints.
+    ///
+    /// [`clock_ref`]: crate::plan::clock_ref
+    /// [`file_ref`]: crate::plan::file_ref
+    fn substitution(&self, kind: HeldKind, cmd: &str) -> String {
+        if !holds_command(cmd) {
+            if let Some(format) = date_format(cmd) {
+                return crate::plan::clock_ref(&format);
+            }
+            if let Some(file) = read_file_command(cmd) {
+                if !self.makes(file) {
+                    return crate::plan::file_ref(file);
+                }
+            }
+        }
+        let id = self.held_ids.get();
+        self.held_ids.set(id + 1);
+        hold(kind, &id.to_string(), cmd)
+    }
+
+    /// `line` with each command its shell would run between backticks held:
+    /// a backtick opens one unless a backslash precedes it or single quotes
+    /// surround it, and the next backtick no backslash precedes closes it. A
+    /// backtick that opens nothing the line closes is text.
+    fn hold_backticks(&self, line: &str) -> String {
+        if !line.contains('`') {
+            return line.to_string();
+        }
+        let mut out = String::with_capacity(line.len());
+        let (mut single, mut double) = (false, false);
+        let mut depth = 0usize;
+        let mut chars = line.char_indices();
+        while let Some((i, c)) = chars.next() {
+            // A command already held is not read again.
+            match c {
+                HELD_OPEN => depth += 1,
+                HELD_CLOSE => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            if depth > 0 {
+                out.push(c);
+                continue;
+            }
+            match c {
+                '\\' if !single => {
+                    out.push(c);
+                    if let Some((_, next)) = chars.next() {
+                        out.push(next);
+                    }
+                }
+                '\'' if !double => {
+                    single = !single;
+                    out.push(c);
+                }
+                '"' if !single => {
+                    double = !double;
+                    out.push(c);
+                }
+                '`' if !single => {
+                    let after = &line[i + 1..];
+                    let mut escaped = false;
+                    let close = after.char_indices().find_map(|(j, c)| {
+                        if escaped {
+                            escaped = false;
+                            return None;
+                        }
+                        escaped = c == '\\';
+                        (c == '`').then_some(j)
+                    });
+                    match close {
+                        Some(close) => {
+                            out.push_str(&self.substitution(HeldKind::Backticks, &after[..close]));
+                            // Step over the command and the backtick that closes it.
+                            while let Some((j, _)) = chars.next() {
+                                if j == i + 1 + close {
+                                    break;
+                                }
+                            }
+                        }
+                        None => out.push(c),
+                    }
+                }
+                _ => out.push(c),
+            }
+        }
+        out
+    }
+
+    /// `text` with every command it holds answered now, because the plan's
+    /// shape depends on the answer in the way `why` says.
+    ///
+    /// The one way a command of the configuration runs while a plan is
+    /// written. A command that names a file the build makes has no answer
+    /// yet, so it is refused, by name, and stands as nothing.
+    fn settle(&self, text: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
+        if !holds_command(text) {
+            return text.to_string();
+        }
+        let mut out = String::with_capacity(text.len());
+        for piece in pieces(text) {
+            let held = match piece {
+                Piece::Text(t) => {
+                    out.push_str(t);
+                    continue;
+                }
+                Piece::Held(held) => held,
+            };
+            let command = match held.kind {
+                HeldKind::Named => self.named_command(&held.key),
+                _ => held.command.clone(),
+            };
+            // What a command holds is part of it, answered first.
+            let command = self.settle(&command, why);
+            if held.kind == HeldKind::Backticks {
+                // Outside a recipe line no shell reads the backticks.
+                out.push('`');
+                out.push_str(&command);
+                out.push('`');
+                continue;
+            }
+            if self.names_made_file(&command) {
+                self.uncarried.borrow_mut().insert(format!(
+                    "`$(shell {command})`, which reads a file the build makes, where {}",
+                    why().decides()
+                ));
+                continue;
+            }
+            let answered = self.answered.borrow().get(&command).cloned();
+            let printed = match answered {
+                Some(printed) => printed,
+                None => {
+                    let printed = super::gate::output(&command, self.base_dir.as_deref(), &why());
+                    self.answered.borrow_mut().insert(command.clone(), printed.clone());
+                    printed
+                }
+            };
+            out.push_str(&printed);
+        }
+        out
+    }
+
+    /// The command an immediate assignment named `name`, or nothing when the
+    /// configuration made none of that name.
+    fn named_command(&self, name: &str) -> String {
+        self.named.borrow().iter().find(|(n, _)| n == name).map(|(_, c)| c.clone()).unwrap_or_default()
+    }
+
+    /// The value of an immediate assignment to `variable`, each command it
+    /// holds given a name: an immediate assignment is evaluated once, so the
+    /// command runs once, when a build starts, and every use of the variable
+    /// refers to that one output.
+    fn name_held(&self, variable: &str, value: &str) -> String {
+        if !holds_command(value) {
+            return value.to_string();
+        }
+        let mut out = String::with_capacity(value.len());
+        for piece in pieces(value) {
+            match piece {
+                Piece::Text(t) => out.push_str(t),
+                Piece::Held(h) if h.kind == HeldKind::Expanded => {
+                    let command = self.name_held(variable, &h.command);
+                    let mut named = self.named.borrow_mut();
+                    let name = match named.iter().find(|(_, c)| *c == command) {
+                        Some((name, _)) => name.clone(),
+                        None => {
+                            let mut name = variable.to_string();
+                            let mut n = 1;
+                            while named.iter().any(|(taken, _)| *taken == name) {
+                                n += 1;
+                                name = format!("{variable}.{n}");
+                            }
+                            named.push((name.clone(), command));
+                            name
+                        }
+                    };
+                    out.push_str(&hold(HeldKind::Named, &name, ""));
+                }
+                Piece::Held(h) => out.push_str(&hold(h.kind, &h.key, &h.command)),
+            }
+        }
+        out
+    }
+
+    /// A capture the plan file states, as the configuration it was written
+    /// from named it.
+    pub fn add_capture(&mut self, name: &str, capture: &crate::plan::step::Capture) {
+        self.stated_captures.push((name.to_string(), capture.clone()));
+    }
+
+    /// The commands a build of this configuration runs once, when it starts,
+    /// each under its name, in the order the configuration made them.
+    pub fn plan_captures(&self) -> Vec<(String, crate::plan::step::Capture)> {
+        let mut out = self.stated_captures.clone();
+        for (name, command) in self.named.borrow().iter() {
+            if out.iter().any(|(n, _)| n == name) {
+                continue;
+            }
+            let command = self.written(command, &mut Captures::default());
+            let requires = super::robot::unvouched_tools_nested(&command);
+            out.push((
+                name.clone(),
+                crate::plan::step::Capture {
+                    command,
+                    requires,
+                    as_assignment: false,
+                    word: self.bare_named.borrow().contains(name),
+                },
+            ));
+        }
+        out
+    }
+
+    /// `command` as a plan writes it: each command it holds a reference to
+    /// that command's capture.
+    fn written(&self, command: &str, captures: &mut Captures) -> String {
+        pieces(command)
+            .into_iter()
+            .map(|p| match p {
+                Piece::Text(t) => t.to_string(),
+                Piece::Held(h) if h.kind == HeldKind::Backticks => {
+                    format!("`{}`", self.written(&h.command, captures))
+                }
+                Piece::Held(h) => self.capture(&h, Quoting::Quoted, captures),
+            })
+            .collect()
+    }
+
+    /// The reference a step writes for the held command `h`, which joins the
+    /// target's captures the first time it is met.
+    fn capture(&self, h: &Held, quoting: Quoting, captures: &mut Captures) -> String {
+        if h.kind == HeldKind::Named {
+            if quoting == Quoting::Bare {
+                self.bare_named.borrow_mut().insert(h.key.clone());
+            }
+            return crate::plan::step::capture_ref(&h.key);
+        }
+        let n = match captures.numbered.get(&h.key) {
+            Some(n) => *n,
+            None => {
+                let command = self.written(&h.command, captures);
+                let requires = super::robot::unvouched_tools_nested(&command);
+                captures.commands.push(crate::plan::step::Capture {
+                    command,
+                    requires,
+                    as_assignment: self.read_as_assignment.borrow().contains(&h.key),
+                    word: false,
+                });
+                captures.numbered.insert(h.key.clone(), captures.commands.len());
+                captures.commands.len()
+            }
+        };
+        if quoting == Quoting::Bare {
+            captures.commands[n - 1].word = true;
+        }
+        crate::plan::step::capture_ref(&n.to_string())
+    }
+
+    /// The steps read from a parked recipe line of `target`, each command the
+    /// line holds written as what the plan says of it.
+    ///
+    /// In a command line a shell reads, backticks stay the shell's own, run
+    /// when the line runs, and any other command becomes a capture of the
+    /// target. In text a step takes as it stands — an IRI, an annotation, an
+    /// argument — a command becomes a capture too. Anywhere else a step names
+    /// a path, which the plan states: the command is answered now.
+    pub(super) fn carry(
+        &self,
+        target: &str,
+        steps: &[Step],
+        parked: &Parked,
+        captures: &mut Captures,
+    ) -> Result<Vec<Step>> {
+        if parked.held.is_empty() {
+            return Ok(steps.to_vec());
+        }
+        crate::spec::rewrite_step_strings(steps, &mut |position, field, text| {
+            if !holds_command(text) {
+                return Ok(None);
+            }
+            let mut out = String::with_capacity(text.len());
+            let mut rest = text;
+            while let Some(open) = rest.find(HELD_OPEN) {
+                let after = &rest[open + HELD_OPEN.len_utf8()..];
+                let close = after.find(HELD_CLOSE);
+                let parked_at = close.and_then(|c| after[..c].parse::<usize>().ok()).and_then(|n| parked.held.get(n));
+                let (Some(close), Some((held, quoting))) = (close, parked_at) else {
+                    anyhow::bail!(
+                        "target `{target}`: a step was read out of part of a command its recipe line holds"
+                    );
+                };
+                out.push_str(&rest[..open]);
+                rest = &after[close + HELD_CLOSE.len_utf8()..];
+                use crate::spec::StepText;
+                match (position, held.kind) {
+                    (StepText::ShellLine, HeldKind::Backticks) => {
+                        out.push('`');
+                        out.push_str(&self.written(&held.command, captures));
+                        out.push('`');
+                    }
+                    (StepText::ShellLine, _) => out.push_str(&self.capture(held, Quoting::Quoted, captures)),
+                    // A line with backticks is read as its shell's, whole.
+                    (StepText::Data, HeldKind::Backticks) => anyhow::bail!(
+                        "target `{target}`: `{}` stands between backticks in the `{field}` of a step that \
+                         no shell runs",
+                        shown(&held.command)
+                    ),
+                    (StepText::Data, _) => out.push_str(&self.capture(held, *quoting, captures)),
+                    (StepText::Other, _) => {
+                        let why = || super::gate::Structural::step_path(target, field);
+                        out.push_str(&self.settle(&hold(held.kind_settled(), &held.key, &held.command), &why));
+                    }
+                }
+            }
+            out.push_str(rest);
+            Ok(Some(out))
+        })
+    }
+
+    /// What a prerequisite list of `rule` expands to with the automatic
+    /// variables bound, as its second expansion is: it names the targets the
+    /// rule needs, so a command it holds is answered now.
+    pub(super) fn expand_prerequisites(&self, s: &str, autos: &Autos, rule: &str) -> String {
+        self.settle(&self.expand_inner(s, autos, 0), &|| super::gate::Structural::prerequisites(rule))
+    }
+
+    /// A recipe line of something owlmake builds with an engine of its own —
+    /// an import, a mirror, the pattern products — expanded. Such a line
+    /// becomes no step of a target, so a command it holds has nothing to run
+    /// it: it is refused, by name, and stands as nothing.
+    pub(super) fn expand_engine_line(&self, line: &str, autos: &Autos, what: &str) -> String {
+        let expanded = self.expand_with(line, autos);
+        if !holds_command(&expanded) {
+            return expanded;
+        }
+        for command in held_commands(&expanded) {
+            self.uncarried
+                .borrow_mut()
+                .insert(format!("`{command}` in the recipe of {what}, which owlmake builds with an engine of its own"));
+        }
+        pieces(&expanded)
+            .into_iter()
+            .filter_map(|p| match p {
+                Piece::Text(t) => Some(t),
+                Piece::Held(_) => None,
+            })
+            .collect()
+    }
+
+    /// The value a recipe's `$(eval NAME := VALUE)` gives NAME. What a command
+    /// in it prints is read as the text of the assignment before it is the
+    /// value, so its capture says so.
+    pub(super) fn expand_eval_value(&self, value: &str, autos: &Autos) -> String {
+        let expanded = self.expand_with(value, autos);
+        for piece in pieces(&expanded) {
+            if let Piece::Held(h) = piece {
+                if h.kind != HeldKind::Named {
+                    self.read_as_assignment.borrow_mut().insert(h.key);
+                }
+            }
+        }
+        expanded
+    }
+}
+
+impl Held {
+    /// The kind `settle` answers this command as: one between backticks is a
+    /// command like any other once a step names a path with it.
+    fn kind_settled(&self) -> HeldKind {
+        match self.kind {
+            HeldKind::Backticks => HeldKind::Expanded,
+            kind => kind,
+        }
+    }
+}
+
 
 /// The words of a shell command that may name a file: what stands between its
 /// blanks, operators and quotes, without a leading `./`, and without those
@@ -1890,7 +2288,7 @@ fn one_line_read_command(cmd: &str) -> Option<String> {
 /// The file `cmd` reads, if reading that one file is all it does: `cat FILE`.
 ///
 /// Only a bare read qualifies. A substitution that computes something from a file
-/// is not a reference to the file's contents.
+/// is not a reference to the file's contents: it is a command the build runs.
 /// Nor is one whose path holds a brace, because a reference to a file ends at
 /// the first one.
 fn read_file_command(cmd: &str) -> Option<&str> {
@@ -2112,16 +2510,12 @@ mod tests {
         );
     }
 
-    /// A backtick substitution that is EVALUATED must resolve its relative files
-    /// against the Makefile's directory, not the process cwd `om` was launched
-    /// from. Without `base_dir` the `cat` finds no file and the substitution
-    /// collapses to the empty string.
-    ///
-    /// Two files, so this stays an evaluated substitution: a bare one-file read
-    /// is a version reference and resolves without running anything
-    /// (`a_version_read_from_a_file_is_a_reference_not_a_value`).
+    /// A command answered while the configuration is read runs from the
+    /// configuration's own directory, not from wherever the process was
+    /// started: its relative paths are written against that directory. And
+    /// backticks outside a recipe line are text, since no shell reads them.
     #[test]
-    fn backticks_resolve_relative_to_base_dir() {
+    fn a_command_is_answered_from_the_base_dir() {
         let dir = std::env::temp_dir().join(format!("owlmake_mk_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -2131,9 +2525,10 @@ mod tests {
         let mut m = MakeModel::default();
         m.base_dir = Some(dir.clone());
         assert_eq!(
-            m.expand("http://www.ebi.ac.uk/efo/releases/v`cat version.txt suffix.txt`/efo.owl"),
+            m.expand("http://www.ebi.ac.uk/efo/releases/v$(shell cat version.txt suffix.txt)/efo.owl"),
             "http://www.ebi.ac.uk/efo/releases/v3.90.0 rc1/efo.owl"
         );
+        assert_eq!(m.expand("v`cat version.txt suffix.txt`"), "v`cat version.txt suffix.txt`");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2165,7 +2560,7 @@ mod tests {
         let mut m = MakeModel::parse_file(&main).unwrap();
         m.base_dir = Some(dir.clone());
         assert_eq!(
-            m.expand("http://www.ebi.ac.uk/efo/releases/v`cat version.txt`/efo.owl"),
+            m.expand_with("http://www.ebi.ac.uk/efo/releases/v`cat version.txt`/efo.owl", &Autos::default()),
             "http://www.ebi.ac.uk/efo/releases/v{file:version.txt}/efo.owl"
         );
         let mut autos = Autos::default();
@@ -2177,12 +2572,15 @@ mod tests {
         );
         assert_eq!(m.expand("$(shell cat 'version.txt')"), "{file:version.txt}");
         // A file a rule makes holds nothing until the build has made it: the
-        // shell that runs the line reads it.
+        // build runs the command, as any other.
         assert_eq!(
-            step_shell_line(&m.expand("releases/$(shell cat tmp/id.txt)/assets")).as_deref(),
-            Some("releases/$(cat tmp/id.txt)/assets")
+            written(&m, "echo releases/$(shell cat tmp/id.txt)/assets"),
+            ("echo releases/{capture:1}/assets".to_string(), vec!["cat tmp/id.txt".to_string()])
         );
-        assert_eq!(m.expand("releases/`cat tmp/id.txt`/assets"), "releases/`cat tmp/id.txt`/assets");
+        assert_eq!(
+            written(&m, "echo releases/`cat tmp/id.txt`/assets"),
+            ("echo releases/`cat tmp/id.txt`/assets".to_string(), Vec::new())
+        );
         // Neither read says which file holds the release version.
         assert_eq!(m.version_file, None);
 
@@ -2323,13 +2721,27 @@ mod tests {
         assert_eq!(date_format("date +{%Y}"), None);
     }
 
-    /// A command substitution that names a file a rule makes is run by the
-    /// step that uses what it prints, whatever the command: the line it stands
-    /// in is given to that step's shell with the substitution as the shell's
-    /// own. One over a file the repository holds, or naming no file, runs
-    /// while the configuration is read.
+    /// A recipe line as a plan writes it when a shell runs the whole of it,
+    /// and the commands the target captures for it.
+    fn written(m: &MakeModel, text: &str) -> (String, Vec<String>) {
+        let parked = park(&m.expand_with(text, &Autos::default()));
+        let mut captures = Captures::default();
+        let line = Step::Shell { command: parked.line.clone(), requires: Vec::new() };
+        let steps = m.carry("t", &[line], &parked, &mut captures).unwrap();
+        let [Step::Shell { command, .. }] = steps.as_slice() else { panic!("{steps:?}") };
+        (command.clone(), captures.commands.iter().map(|c| c.command.clone()).collect())
+    }
+
+    /// No command a recipe line names runs while the configuration is read,
+    /// whatever it reads: a file a rule makes, a file the repository holds, or
+    /// nothing at all. Each `$(shell …)` becomes a capture of the target, run
+    /// before the recipe's first step, and the line refers to what it prints;
+    /// backticks stay in the line, for the shell that runs it. A command is
+    /// answered while the configuration is read only where the plan's shape
+    /// depends on the answer, and one that reads a file the build makes has no
+    /// answer then: it is refused by name.
     #[test]
-    fn a_command_over_a_file_a_rule_makes_is_run_by_the_step() {
+    fn a_command_of_a_recipe_line_is_carried_and_one_the_plan_depends_on_is_answered() {
         let dir = std::env::temp_dir().join(format!("owlmake_made_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("in")).unwrap();
@@ -2338,7 +2750,9 @@ mod tests {
         let main = dir.join("Makefile");
         std::fs::write(
             &main,
-            "tmp/id.txt:\n\techo 7 > $@\n\
+            "V := $(shell touch ran-assignment; echo v)\n\
+             W := <$(V)>\n\
+             tmp/id.txt:\n\techo 7 > $@\n\
              out/%.txt: in/%.src\n\tcp $< $@\n\
              .PHONY: test\n\
              test:\n\techo checked\n\
@@ -2347,65 +2761,74 @@ mod tests {
         .unwrap();
         let mut m = MakeModel::parse_file(&main).unwrap();
         m.base_dir = Some(dir.clone());
-        let line = |text: &str| step_shell_line(&m.expand(text));
 
-        for (written, run) in [
-            ("echo $(shell head -1 tmp/id.txt) > $@", "echo $(head -1 tmp/id.txt) > "),
-            ("echo $(shell wc -l < ./tmp/id.txt)", "echo $(wc -l < ./tmp/id.txt)"),
-            ("echo $(shell cat tmp/id.txt | jq '.id')", "echo $(cat tmp/id.txt | jq '.id')"),
-            ("echo $(shell grep -c 7 out/a.txt)", "echo $(grep -c 7 out/a.txt)"),
-            // Quoted, what the command prints is one line of the line it is in.
-            (
-                "echo \"id $(shell head -1 tmp/id.txt)\"",
-                "echo \"id $(printf '%s' \"$(head -1 tmp/id.txt)\" | tr '\\n' ' ')\"",
-            ),
-            (
-                "curl -d '{\"id\": $(shell cat tmp/id.txt)}'",
-                "curl -d '{\"id\": '\"$(printf '%s' \"$(cat tmp/id.txt)\" | tr '\\n' ' ')\"'}'",
-            ),
-            // A substitution in the command is run with the command.
-            ("echo $(shell echo $(shell cat tmp/id.txt))", "echo $(echo $(cat tmp/id.txt))"),
-        ] {
-            assert_eq!(line(written).as_deref(), Some(run), "{written}");
-        }
-        // The shell's own substitution stays as the recipe writes it.
-        assert_eq!(m.expand("echo `head -1 tmp/id.txt`"), "echo `head -1 tmp/id.txt`");
-        // Backticks written after a backslash are text, and the line they are
-        // in reads the same whether or not a rule makes the file it names.
-        let fenced = |file: &str| {
-            let line = r#"echo "\`\`\`" >> F; cat version.txt >> F; echo "\`\`\`" >> F"#;
-            m.expand(&line.replace('F', file)).replace(file, "F")
-        };
-        assert_eq!(fenced("tmp/id.txt"), fenced("tmp/other.txt"));
-        // The tools a step needs are told from the line with each substitution
-        // read apart: the quotes in one close none of the line's.
-        let requires = |written: &str| match crate::odk::robot::parse_command(&m.expand(written), "robot").as_slice() {
-            [crate::plan::step::Step::Shell { requires, .. }] => requires.clone(),
-            other => panic!("{written}: {other:?}"),
-        };
         let none: Vec<String> = Vec::new();
-        assert_eq!(requires("LISTT=\"$(shell paste -sd\" \" tmp/id.txt)\"; sed \"s/X/$$LISTT/g\" a > b"), none);
-        assert_eq!(requires("echo $(shell cat tmp/id.txt | jq '.id') > b"), none);
-        assert_eq!(requires("echo \"$(shell git log -1 --format=%h tmp/id.txt)\" > b"), ["git"]);
-        // A file the repository holds, a name that is no file, and a file no
-        // rule can make from what is there are read, or printed, now.
+        for (line, run, captured) in [
+            // Over a file a rule makes, a file the repository holds, and no file.
+            ("echo $(shell head -1 tmp/id.txt) > x", "echo {capture:1} > x", vec!["head -1 tmp/id.txt"]),
+            ("echo $(shell head -1 version.txt)", "echo {capture:1}", vec!["head -1 version.txt"]),
+            ("echo $(shell touch ran-recipe; echo hi)", "echo {capture:1}", vec!["touch ran-recipe; echo hi"]),
+            ("echo \"id $(shell wc -l < ./tmp/id.txt)\"", "echo \"id {capture:1}\"", vec!["wc -l < ./tmp/id.txt"]),
+            // Each `$(shell …)` is its own command, run in the order written.
+            ("echo $(shell echo a) $(shell echo a)", "echo {capture:1} {capture:2}", vec!["echo a", "echo a"]),
+            // A command inside a command is run first, and its output is part
+            // of the command that holds it.
+            (
+                "echo $(shell echo $(shell cat tmp/id.txt))",
+                "echo {capture:2}",
+                vec!["cat tmp/id.txt", "echo {capture:1}"],
+            ),
+            // An immediate assignment's command runs once for the build, and
+            // is referred to by the variable's name wherever its value went.
+            ("echo $(V) $(W)", "echo {capture:V} <{capture:V}>", vec![]),
+            // Backticks are the shell's, and stay in its line.
+            ("echo `touch ran-backticks; head -1 tmp/id.txt`", "echo `touch ran-backticks; head -1 tmp/id.txt`", vec![]),
+            ("echo `echo $(shell echo a)`", "echo `echo {capture:1}`", vec!["echo a"]),
+            // A backtick after a backslash, or inside single quotes, opens nothing.
+            (r#"echo "\`\`\`" >> f; cat version.txt >> f; echo "\`\`\`" >> f"#, r#"echo "\`\`\`" >> f; cat version.txt >> f; echo "\`\`\`" >> f"#, vec![]),
+            ("sed 's/a`touch ran-quoted`b/c/' f", "sed 's/a`touch ran-quoted`b/c/' f", vec![]),
+            ("echo `unclosed", "echo `unclosed", vec![]),
+        ] {
+            assert_eq!(written(&m, line), (run.to_string(), captured.iter().map(|c| c.to_string()).collect()), "{line}");
+        }
+        let plan_captures: Vec<(String, String)> =
+            m.plan_captures().into_iter().map(|(name, c)| (name, c.command)).collect();
+        assert_eq!(plan_captures, [("V".to_string(), "touch ran-assignment; echo v".to_string())]);
+        // Nothing above ran anything.
+        for marker in ["ran-assignment", "ran-recipe", "ran-backticks", "ran-quoted"] {
+            assert!(!dir.join(marker).exists(), "{marker} was written while the configuration was read");
+        }
+        assert!(m.answered.borrow().is_empty(), "{:?}", m.answered.borrow());
+
+        // What a capture's command needs is told with the capture.
+        let mut captures = Captures::default();
+        let parked = park(&m.expand_with("echo \"$(shell git log -1 --format=%h tmp/id.txt)\" > b", &Autos::default()));
+        m.carry("t", &[Step::Shell { command: parked.line.clone(), requires: none.clone() }], &parked, &mut captures)
+            .unwrap();
+        assert_eq!(captures.commands[0].requires, ["git"]);
+
+        // Where the plan states the value, the command is answered now.
         assert_eq!(m.expand("$(shell head -1 version.txt)"), "3.92.0");
         assert_eq!(m.expand("$(shell echo test all)"), "test all");
-        assert_eq!(m.expand("$(shell echo out/b.txt)"), "out/b.txt");
-        assert_eq!(line("echo $(shell head -1 version.txt)"), None);
+        assert_eq!(m.expand("$(V)"), "v");
+        assert!(dir.join("ran-assignment").exists());
         assert!(m.uncarried_reads().is_empty(), "{:?}", m.uncarried_reads());
 
-        // A function cannot compute on what the step has yet to print, nor a
-        // conditional test it: each is named.
+        // A function cannot compute on, nor a conditional test, what a file
+        // the build has yet to make will hold: each is named.
         m.expand("$(word 1,$(shell cat tmp/id.txt))");
-        m.eval_cond(&CondKind::Eq("$(shell cat tmp/id.txt)".into(), "7".into()));
+        m.eval_cond(&CondKind::Eq("$(shell head -1 tmp/id.txt)".into(), "7".into()));
         let refused = m.uncarried_reads();
         assert!(refused.iter().any(|r| r.contains("$(word 1,$(shell cat tmp/id.txt))")), "{refused:?}");
-        assert!(refused.iter().any(|r| r.contains("conditional") && r.contains("cat tmp/id.txt")), "{refused:?}");
+        assert!(refused.iter().any(|r| r.contains("conditional") && r.contains("head -1 tmp/id.txt")), "{refused:?}");
 
-        // A command that ran before the rule making its file was read took
+        // A command answered before the rule making its file was read took
         // whatever the file held then: it is named too.
-        std::fs::write(&main, "EARLY := $(shell cat tmp/late.txt 2>/dev/null)\ntmp/late.txt:\n\techo 1 > $@\n").unwrap();
+        std::fs::write(
+            &main,
+            "EARLY := $(shell cat tmp/late.txt 2>/dev/null)\nall: $(EARLY)\ntmp/late.txt:\n\techo 1 > $@\n",
+        )
+        .unwrap();
         let early = MakeModel::parse_file(&main).unwrap();
         let refused = early.uncarried_reads();
         assert!(refused.iter().any(|r| r.contains("$(shell cat tmp/late.txt 2>/dev/null)")), "{refused:?}");
@@ -2415,7 +2838,7 @@ mod tests {
 
     /// Only a BARE read is a reference to a file. `cat a b` concatenates two
     /// files and `wc -l < f` computes from one; neither is "what this file
-    /// holds", so both keep running at plan time.
+    /// holds", so each is a command the build runs.
     #[test]
     fn a_computed_substitution_is_still_a_value() {
         assert_eq!(read_file_command("cat version.txt"), Some("version.txt"));
