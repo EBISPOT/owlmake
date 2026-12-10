@@ -412,14 +412,10 @@ fn sparql_reaches_the_engine_through_one_module() {
     let src = src_root();
     let mut files = Vec::new();
     rust_files(&src, &mut files);
-    // `ubergraph/assemble.rs` evaluates owlmake's OWN queries — constants of
-    // `cmd/ubergraph.rs` written for oxigraph, none calling `REPLACE` — and
-    // never a repository's, so neither the preparation nor the routing is for it.
-    let allowed = ["ubergraph/assemble.rs"];
     let mut offenders: Vec<String> = Vec::new();
     for f in files {
         let rel = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
-        if rel == "sparql.rs" || rel.starts_with("sparql/") || allowed.contains(&rel.as_str()) {
+        if rel == "sparql.rs" || rel.starts_with("sparql/") {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(&f) else { continue };
