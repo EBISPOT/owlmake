@@ -149,6 +149,9 @@ pub struct MakeModel {
     /// How many times a function has computed on a listing, or on what
     /// another function made of one ([`MakeModel::eval_function`]).
     computes: std::cell::Cell<usize>,
+    /// How many of those times the function was given what a reducing
+    /// function had made of a listing.
+    reduced: std::cell::Cell<usize>,
     /// The next number that tells one held command from another.
     held_ids: std::cell::Cell<usize>,
     /// The commands immediate assignments made, each under its name, in the
@@ -1094,12 +1097,22 @@ impl MakeModel {
     /// repository, and whether a plan may state them depends on where the
     /// result comes to stand.
     fn eval_function(&self, name: &str, args: &str, autos: &Autos, depth: usize) -> String {
-        let before = self.computes.get();
+        let (before, reduced_before) = (self.computes.get(), self.reduced.get());
         let value = self.function_value(name, args, autos, depth);
         if self.computes.get() == before || name == "shell" {
             return value;
         }
-        hold(HeldKind::Computed, &format!("$({name} {})", args.trim()), &value)
+        // A function that gives one name for each name it is given keeps the
+        // listing a list of names. Any other makes one thing of the whole —
+        // a count, a choice of one, a text — and so does a function over
+        // what such a function gave.
+        const ONE_FOR_EACH: [&str; 13] = [
+            "wildcard", "notdir", "basename", "dir", "patsubst", "addprefix", "addsuffix", "foreach", "filter",
+            "filter-out", "sort", "strip", "call",
+        ];
+        let reduces = !ONE_FOR_EACH.contains(&name) || self.reduced.get() != reduced_before;
+        let call = format!("$({name} {})", args.trim());
+        hold(HeldKind::Computed, &if reduces { format!("{REDUCED}{call}") } else { call }, &value)
     }
 
     fn function_value(&self, name: &str, args: &str, autos: &Autos, depth: usize) -> String {
@@ -1255,12 +1268,12 @@ impl MakeModel {
             "dir" => eargs.split_whitespace().map(|w| match w.rfind('/') { Some(i) => &w[..=i], None => "./" }).collect::<Vec<_>>().join(" "),
             "notdir" => eargs.split_whitespace().map(|w| match w.rfind('/') { Some(i) => &w[i+1..], None => w }).collect::<Vec<_>>().join(" "),
             "basename" => eargs.split_whitespace().map(|w| match w.rfind('.') { Some(i) => &w[..i], None => w }).collect::<Vec<_>>().join(" "),
+            // Which files there are is read where the answer is used: a
+            // listing the plan records, or one the build makes.
             "wildcard" => {
-                let mut out = Vec::new();
-                for pat in eargs.split_whitespace() {
-                    out.extend(glob_simple(pat, self.base_dir.as_deref()));
-                }
-                out.join(" ")
+                let id = self.held_ids.get();
+                self.held_ids.set(id + 1);
+                hold(HeldKind::Wildcard, &id.to_string(), eargs.trim())
             }
             // Word selection. HPO's DOSDP seed rule picks its inputs positionally
             // — `$(DOSDPT) terms --infile=$(word 2, $^) --template=$< …` — so the
@@ -1673,6 +1686,40 @@ pub(crate) fn match_pattern(pat: &str, word: &str) -> Option<String> {
     }
 }
 
+/// Whether `name` is one of the names the pattern `pat` stands for: `*` for
+/// any run of characters, `?` for any one, `[a-z]` for one of a set (`[!…]`
+/// or `[^…]` for one outside it), and any other character for itself.
+fn glob_matches(pat: &[u8], name: &[u8]) -> bool {
+    match pat.split_first() {
+        None => name.is_empty(),
+        Some((b'*', rest)) => (0..=name.len()).any(|skip| glob_matches(rest, &name[skip..])),
+        Some((b'?', rest)) => !name.is_empty() && glob_matches(rest, &name[1..]),
+        Some((b'[', rest)) => {
+            let Some(close) = rest.iter().skip(1).position(|b| *b == b']').map(|p| p + 1) else {
+                return name.first() == Some(&b'[') && glob_matches(rest, &name[1..]);
+            };
+            let Some((c, name_rest)) = name.split_first() else { return false };
+            let (negated, set) = match rest[..close].split_first() {
+                Some((b'!' | b'^', set)) => (true, set),
+                _ => (false, &rest[..close]),
+            };
+            let mut inside = false;
+            let mut i = 0;
+            while i < set.len() {
+                if i + 2 < set.len() && set[i + 1] == b'-' {
+                    inside |= set[i] <= *c && *c <= set[i + 2];
+                    i += 3;
+                } else {
+                    inside |= set[i] == *c;
+                    i += 1;
+                }
+            }
+            inside != negated && glob_matches(&rest[close + 1..], name_rest)
+        }
+        Some((c, rest)) => name.first() == Some(c) && glob_matches(rest, &name[1..]),
+    }
+}
+
 /// The files `pattern` names as a listing prints them: those there are, the
 /// ones a leading `*` would hide left out, and a name in the directory itself
 /// written without one.
@@ -1698,7 +1745,7 @@ fn glob_simple(pat: &str, base_dir: Option<&Path>) -> Vec<String> {
         Some(d) => d.join(p),
         None => PathBuf::from(p),
     };
-    if !pat.contains('*') {
+    if !pat.contains(['*', '?', '[']) {
         return if at(pat).exists() { vec![pat.to_string()] } else { vec![] };
     }
     let (dir, file) = match pat.rfind('/') {
@@ -1709,7 +1756,10 @@ fn glob_simple(pat: &str, base_dir: Option<&Path>) -> Vec<String> {
     if let Ok(rd) = std::fs::read_dir(at(dir)) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
-            if match_pattern(&file.replace('*', "%"), &name).is_some() {
+            // A name that opens with a dot is listed only by a pattern that
+            // opens with one.
+            let hidden = name.starts_with('.') && !file.starts_with('.');
+            if !hidden && glob_matches(file.as_bytes(), name.as_bytes()) {
                 out.push(format!("{dir}/{name}"));
             }
         }
@@ -1739,6 +1789,11 @@ enum HeldKind {
     /// One an immediate assignment made, which runs once for the whole build
     /// and is referred to by name ([`MakeModel::plan_captures`]).
     Named,
+    /// No command: `$(wildcard PATTERNS)`, the files there are of those
+    /// names. Its command is the patterns. Where the plan's shape takes it,
+    /// or a step names paths with it, it is a listing read off the
+    /// repository and recorded; in text it is listed by the build.
+    Wildcard,
     /// No command: what a function made of a listing read off the repository,
     /// held so that the place it comes to stand in a recipe line can be
     /// judged ([`MakeModel::refuse_computed_outside_paths`]). Its key is the
@@ -1763,6 +1818,7 @@ fn hold(kind: HeldKind, key: &str, command: &str) -> String {
         HeldKind::Backticks => 'b',
         HeldKind::Named => 'n',
         HeldKind::Computed => 'c',
+        HeldKind::Wildcard => 'w',
     };
     format!("{HELD_OPEN}{kind}{key}{HELD_SEP}{command}{HELD_CLOSE}")
 }
@@ -1797,6 +1853,7 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
             Some('b') => HeldKind::Backticks,
             Some('n') => HeldKind::Named,
             Some('c') => HeldKind::Computed,
+            Some('w') => HeldKind::Wildcard,
             _ => break,
         };
         let Some((key, command)) = body[1..].split_once(HELD_SEP) else { break };
@@ -1823,7 +1880,8 @@ pub(super) fn held_commands(text: &str) -> Vec<String> {
         .into_iter()
         .filter_map(|p| match p {
             Piece::Held(h) if h.kind == HeldKind::Named => Some(format!("$({})", h.key)),
-            Piece::Held(h) if h.kind == HeldKind::Computed => Some(h.key),
+            Piece::Held(h) if h.kind == HeldKind::Computed => Some(h.key.trim_start_matches(REDUCED).to_string()),
+            Piece::Held(h) if h.kind == HeldKind::Wildcard => Some(format!("$(wildcard {})", h.command)),
             Piece::Held(h) => Some(shown(&h.command)),
             Piece::Text(_) => None,
         })
@@ -1838,11 +1896,23 @@ fn shown(command: &str) -> String {
         .map(|p| match p {
             Piece::Text(t) => t.to_string(),
             Piece::Held(h) if h.kind == HeldKind::Named => format!("$({})", h.key),
-            Piece::Held(h) if h.kind == HeldKind::Computed => h.key,
+            Piece::Held(h) if h.kind == HeldKind::Computed => h.key.trim_start_matches(REDUCED).to_string(),
+            Piece::Held(h) if h.kind == HeldKind::Wildcard => format!("$(wildcard {})", h.command),
             Piece::Held(h) => format!("$({})", shown(&h.command)),
         })
         .collect()
 }
+
+/// The command a build lists `$(wildcard PATTERNS)` with: the files there are
+/// of each pattern's names, in byte order, a pattern that names none giving
+/// none.
+fn wildcard_command(patterns: &str) -> String {
+    format!("LC_ALL=C; for f in {patterns}; do [ -e \"$f\" ] && echo \"$f\"; done")
+}
+
+/// How the key of a [`HeldKind::Computed`] opens when a function made one
+/// thing of the whole listing: a count, a choice of one, a text.
+const REDUCED: char = '!';
 
 /// A recipe line with each command it holds standing as one plain word, and
 /// those commands: the line a recipe parser reads, which a command's own
@@ -1861,6 +1931,14 @@ struct Computed {
     call: String,
     /// The words of the result that are no option of a command.
     words: Vec<String>,
+    /// Whether the result is the whole operand of a test of emptiness.
+    tested: bool,
+    /// Whether the result is the whole value of an option, between double
+    /// quotes: a list a command is given as one argument.
+    option_list: bool,
+    /// The word standing in the line for a result that gave no name, while
+    /// the line is read to see where a name would have stood.
+    probe: Option<String>,
     /// Why the result cannot be judged by where its words stand, when it
     /// cannot.
     unplaceable: Option<&'static str>,
@@ -1874,9 +1952,99 @@ enum Quoting {
 }
 
 impl Parked {
+    /// The results of functions over listings that do not stand where a step
+    /// is given names, each with why.
+    fn misplaced(&self, steps: &[Step]) -> Vec<(&Computed, String)> {
+        if self.computed.is_empty() {
+            return Vec::new();
+        }
+        // Where a step is given a name: a field that states one, an argument
+        // handed to a command, a word of a command line.
+        let mut given: std::collections::BTreeSet<String> = Default::default();
+        // The words of a command line, quoted ones and option values included.
+        let mut listed: std::collections::BTreeSet<String> = Default::default();
+        // The words of any other text, with the field they stand in.
+        let mut text_words: std::collections::BTreeMap<String, String> = Default::default();
+        let _ = crate::spec::rewrite_step_strings(steps, &mut |position, field, text| {
+            use crate::spec::StepText;
+            match position {
+                StepText::Other => {
+                    given.insert(text.to_string());
+                }
+                StepText::Data if field == "args" => {
+                    given.insert(text.to_string());
+                }
+                StepText::ShellLine => {
+                    let (mut word, mut quoted, mut any_quote) = (String::new(), None::<char>, false);
+                    for c in text.chars().chain(std::iter::once(' ')) {
+                        match (quoted, c) {
+                            (Some(q), c) if c == q => quoted = None,
+                            (None, '"' | '\'') => {
+                                quoted = Some(c);
+                                any_quote = true;
+                            }
+                            (None, c) if c.is_whitespace() || ";|&<>()".contains(c) => {
+                                if !word.is_empty() && !any_quote {
+                                    given.insert(std::mem::take(&mut word));
+                                }
+                                word.clear();
+                                any_quote = false;
+                            }
+                            (_, c) => word.push(c),
+                        }
+                    }
+                    listed.extend(
+                        text.split(|c: char| c.is_whitespace() || "\"'=;|&<>()".contains(c)).map(str::to_string),
+                    );
+                }
+                StepText::Data => {
+                    for word in text.split(|c: char| c.is_whitespace() || "\"'`;|&<>()=".contains(c)) {
+                        text_words.entry(word.to_string()).or_insert_with(|| field.to_string());
+                    }
+                }
+            }
+            Ok(None)
+        });
+        let mut out = Vec::new();
+        for computed in &self.computed {
+            let words: Vec<&str> = match &computed.probe {
+                Some(probe) => vec![probe.as_str()],
+                None => computed.words.iter().map(String::as_str).collect(),
+            };
+            let refusal = match computed.unplaceable {
+                Some(why) => Some(why.to_string()),
+                None => words.iter().find_map(|w| {
+                    if let Some(field) = text_words.get(*w) {
+                        return Some(format!("it stands in the `{field}` of a step, as text"));
+                    }
+                    let found =
+                        computed.tested || given.contains(*w) || (computed.option_list && listed.contains(*w));
+                    (!found).then(|| "no step is given a name where it stands".to_string())
+                }),
+            };
+            if let Some(refusal) = refusal {
+                out.push((computed, refusal));
+            }
+        }
+        out
+    }
+
     /// Whether the line's shell runs a command between backticks.
     pub(super) fn runs_backticks(&self) -> bool {
         self.held.iter().any(|(h, _)| h.kind == HeldKind::Backticks)
+    }
+
+    /// Whether a step read out of the line names a path with a `$(wildcard …)`.
+    fn names_paths_with_a_wildcard(&self, steps: &[Step]) -> bool {
+        let mut names = false;
+        let _ = crate::spec::rewrite_step_strings(steps, &mut |position, _, text| {
+            names |= position == crate::spec::StepText::Other
+                && self.held.iter().enumerate().any(|(n, (h, _))| {
+                    h.kind == HeldKind::Wildcard && text.contains(&parked_word(n))
+                });
+            Ok(None)
+        });
+        names
     }
 
     /// Whether a shell has to read the whole line, given the steps owlmake
@@ -1919,6 +2087,12 @@ fn parked_word(n: usize) -> String {
 }
 
 pub(super) fn park(expanded: &str) -> Parked {
+    park_with(expanded, false)
+}
+
+/// [`park`], with a word of its own standing for each result of a function
+/// over a listing that gave no name, when `probes` asks for it.
+fn park_with(expanded: &str, probes: bool) -> Parked {
     let mut line = String::with_capacity(expanded.len());
     let mut held = Vec::new();
     let mut computed: Vec<Computed> = Vec::new();
@@ -1931,24 +2105,58 @@ pub(super) fn park(expanded: &str) -> Parked {
             Piece::Held(h) if h.kind == HeldKind::Computed => {
                 let words: Vec<String> =
                     h.command.split_whitespace().filter(|w| !w.starts_with('-')).map(str::to_string).collect();
-                let unplaceable = if holds_command(&h.command) {
+                // The whole value of an option: `--names="…"`, `--names "…"`.
+                let before = line.strip_suffix('"').unwrap_or("");
+                let option_list = double
+                    && !single
+                    && line.ends_with('"')
+                    && (before.ends_with('=') && before.rsplit(char::is_whitespace).next().is_some_and(|w| w.starts_with('-'))
+                        || before.split_whitespace().next_back().is_some_and(|w| w.starts_with('-'))
+                            && before.ends_with(char::is_whitespace));
+                // The operand of a test of emptiness, `[ "…" ]`: whether there
+                // are any decides whether the step guarded by it exists.
+                let tested = double && !single && before.ends_with("[ ");
+                let option_list = option_list || tested;
+                let unplaceable = if h.key.starts_with(REDUCED) {
+                    Some("it is one thing made of the whole listing, not a name for each file")
+                } else if holds_command(&h.command) {
                     Some("it holds a command the build runs")
-                } else if words.is_empty() {
-                    Some("it gave no name to place")
+                } else if option_list {
+                    None
                 } else if single || double {
-                    Some("it stands inside quotes")
+                    Some("it stands inside quotes, as part of a text")
                 } else if line.chars().next_back().is_some_and(|c| !c.is_whitespace()) {
                     Some("it is joined to the text before it")
                 } else {
                     None
                 };
+                let probe = (probes && words.is_empty() && unplaceable.is_none() && !option_list)
+                    .then(|| format!("{HELD_OPEN}probe{}{HELD_CLOSE}", computed.len()));
                 pending = Some(computed.len());
-                computed.push(Computed { call: h.key.clone(), words, unplaceable });
                 line.push_str(&h.command);
+                if let Some(probe) = &probe {
+                    line.push_str(probe);
+                }
+                computed.push(Computed {
+                    call: h.key.trim_start_matches(REDUCED).to_string(),
+                    words,
+                    tested,
+                    option_list,
+                    probe,
+                    unplaceable,
+                });
             }
             Piece::Text(text) => {
                 if let Some(n) = pending.take() {
-                    if text.chars().next().is_some_and(|c| !c.is_whitespace()) {
+                    let closes = if computed[n].option_list { text.starts_with('"') } else { true };
+                    if computed[n].tested {
+                        computed[n].tested = text.starts_with("\" ]");
+                        if !computed[n].tested {
+                            computed[n].unplaceable.get_or_insert("it stands inside quotes, as part of a text");
+                        }
+                    }
+                    let apart = computed[n].option_list || text.chars().next().is_some_and(char::is_whitespace);
+                    if !closes || !apart {
                         computed[n].unplaceable.get_or_insert("it is joined to the text after it");
                     }
                 }
@@ -2101,12 +2309,22 @@ impl MakeModel {
                 }
                 Piece::Held(held) => held,
             };
+            if held.kind == HeldKind::Wildcard {
+                out.push_str(&self.listed_wildcard(&held.command, &why()));
+                if why().computes() {
+                    self.computes.set(self.computes.get() + 1);
+                }
+                continue;
+            }
             if held.kind == HeldKind::Computed {
                 // What a function made of a listing is text where the plan's
                 // shape takes it; a function computing on it in turn makes
                 // something of the listing too.
                 if why().computes() {
                     self.computes.set(self.computes.get() + 1);
+                    if held.key.starts_with(REDUCED) {
+                        self.reduced.set(self.reduced.get() + 1);
+                    }
                 }
                 out.push_str(&self.settle(&held.command, why));
                 continue;
@@ -2154,6 +2372,83 @@ impl MakeModel {
         out
     }
 
+    /// The files `$(wildcard PATTERNS)` names, read off the repository and
+    /// recorded as a listing with what the answer decides.
+    fn listed_wildcard(&self, patterns: &str, why: &super::gate::Structural) -> String {
+        let mut names = Vec::new();
+        for pattern in patterns.split_whitespace() {
+            names.extend(glob_simple(pattern, self.base_dir.as_deref()));
+        }
+        let listing = format!("$(wildcard {patterns})");
+        let mut listed = self.listed.borrow_mut();
+        if !listed.iter().any(|(command, _)| *command == listing) {
+            super::gate::report_listing(&listing, why);
+            listed.push((listing, why.decides().to_string()));
+        }
+        names.join(" ")
+    }
+
+    /// `expanded` with each `$(wildcard …)` it holds listed now and held as
+    /// what a listing gave ([`HeldKind::Computed`]), for a recipe line of
+    /// `target` in which a step names paths with one: the names then stand in
+    /// the line as its own words, and are judged by where they stand.
+    fn listing_wildcards(&self, expanded: &str, target: &str) -> String {
+        let mut out = String::with_capacity(expanded.len());
+        for piece in pieces(expanded) {
+            match piece {
+                Piece::Text(t) => out.push_str(t),
+                Piece::Held(h) if h.kind == HeldKind::Wildcard => {
+                    let why = super::gate::Structural::step_path(target, "paths");
+                    let names = self.listed_wildcard(&h.command, &why);
+                    out.push_str(&hold(HeldKind::Computed, &format!("$(wildcard {})", h.command), &names));
+                }
+                Piece::Held(h) => out.push_str(&hold(h.kind, &h.key, &h.command)),
+            }
+        }
+        out
+    }
+
+    /// A recipe line of `target` parked, and the steps `read` makes of it.
+    ///
+    /// A `$(wildcard …)` in the line is the build's to list where it stands
+    /// in a shell's command line or in text a step takes as it stands. Where
+    /// a step names paths with it, the plan states those paths: the line is
+    /// read again with the files listed now.
+    pub(super) fn park_line(
+        &self,
+        expanded: &str,
+        target: &str,
+        read: &dyn Fn(&str) -> Vec<Step>,
+    ) -> (Parked, Vec<Step>) {
+        let mut listed = None;
+        let mut parked = park(expanded);
+        let mut steps = read(&parked.line);
+        if parked.names_paths_with_a_wildcard(&steps) {
+            let text = self.listing_wildcards(expanded, target);
+            parked = park(&text);
+            steps = read(&parked.line);
+            listed = Some(text);
+        }
+        // A result that gave no name is judged by where a name would have
+        // stood: the line is read once more with a word in its place.
+        if parked.computed.iter().any(|c| c.words.is_empty() && c.unplaceable.is_none() && !c.option_list) {
+            let probed = park_with(listed.as_deref().unwrap_or(expanded), true);
+            let misplaced: Vec<(String, String)> = probed
+                .misplaced(&read(&probed.line))
+                .into_iter()
+                .filter(|(c, _)| c.probe.is_some())
+                .map(|(c, why)| (c.call.clone(), why))
+                .collect();
+            for (call, why) in misplaced {
+                self.uncarried.borrow_mut().insert(format!(
+                    "what `{call}` makes of a listing, in the recipe of `{target}`: it names no file now, and \
+                     {why}. A plan states the files a listing names where a step is given them"
+                ));
+            }
+        }
+        (parked, steps)
+    }
+
     /// The command an immediate assignment named `name`, or nothing when the
     /// configuration made none of that name.
     fn named_command(&self, name: &str) -> String {
@@ -2197,53 +2492,34 @@ impl MakeModel {
     }
 
     /// Refuse the recipe line `parked`, read into `steps`, where what a
-    /// function made of a listing does not stand as paths the steps name.
+    /// function made of a listing is not GIVEN to a step, a name for a file.
     ///
-    /// The names a listing gives are the plan's to state only as paths: there
-    /// a new file is a change to what the build does, and the plan records
-    /// the listing. Anywhere else — a shell's command line, a message, an
-    /// IRI — they are data the build reads, and a plan holding them would
-    /// hold what the directory held when the plan was written, however the
-    /// function renamed, counted or dropped them.
+    /// The set of files a build works on is the plan's to state, and the
+    /// listing it came from is recorded: a new file is then a change to what
+    /// the build does, and shows as a change of the plan. That holds for a
+    /// listed name, and for a name a function derives from one name at a
+    /// time, where a step is given it — a path the step states, a word of
+    /// its own among the arguments of a command, with the option written
+    /// before it, or the list an option takes between quotes.
     ///
-    /// So the result is judged by where it stands, not by what it says: every
-    /// word of it that is no option of a command has to be, whole, a name a
-    /// step states, and none of them a word of any other text of the steps.
-    /// A result that gives no such word, stands inside quotes or is joined to
-    /// the text around it cannot be judged that way, and is refused.
-    pub(super) fn refuse_computed_outside_paths(&self, target: &str, steps: &[Step], parked: &Parked) {
-        if parked.computed.is_empty() {
-            return;
-        }
-        let mut stated: std::collections::BTreeSet<String> = Default::default();
-        let mut text_words: std::collections::BTreeMap<String, String> = Default::default();
-        let _ = crate::spec::rewrite_step_strings(steps, &mut |position, field, text| {
-            if position == crate::spec::StepText::Other {
-                stated.insert(text.to_string());
-            } else {
-                for word in text.split(|c: char| c.is_whitespace() || "\"'`;|&<>()=".contains(c)) {
-                    text_words.entry(word.to_string()).or_insert_with(|| field.to_string());
-                }
-            }
-            Ok(None)
-        });
-        for computed in &parked.computed {
-            let refusal = match computed.unplaceable {
-                Some(why) => Some(why.to_string()),
-                None => computed.words.iter().find_map(|w| match text_words.get(w) {
-                    Some(field) => Some(format!("`{w}` stands in the `{field}` of a step, which names no path")),
-                    None if !stated.contains(w) => Some(format!("`{w}` is no path a step names")),
-                    None => None,
-                }),
-            };
-            if let Some(refusal) = refusal {
-                self.uncarried.borrow_mut().insert(format!(
-                    "what `{}` makes of a listing, in the recipe of `{target}`: {refusal}. The names of a \
-                     listing are the plan's to state only as paths a step names; anywhere else the build \
-                     has to read the directory itself, as a command it runs",
-                    computed.call
-                ));
-            }
+    /// What a listing is reduced or melted to is not a set of files: a count,
+    /// a test of emptiness, names inside a message or joined to other text.
+    /// That is data, a plan holding it would hold what the directory held
+    /// when the plan was written, and it is refused.
+    ///
+    /// The result is judged by where it stands. Each of its words that is no
+    /// option has to be found where a step is given a name, and none of them
+    /// as a word of a message or of any other text a step takes as it
+    /// stands. A result that gave no name is judged by a word standing in
+    /// its place while the line is read ([`MakeModel::park_line`]).
+    pub(super) fn refuse_computed_outside_names(&self, target: &str, steps: &[Step], parked: &Parked) {
+        for (computed, refusal) in parked.misplaced(steps) {
+            self.uncarried.borrow_mut().insert(format!(
+                "what `{}` makes of a listing, in the recipe of `{target}`: {refusal}. A plan states the \
+                 files a listing names where a step is given them, one name for each file; a count of \
+                 them, a test of them or a text made of them is for the build to compute",
+                computed.call
+            ));
         }
     }
 
@@ -2317,7 +2593,10 @@ impl MakeModel {
         let n = match captures.numbered.get(&h.key) {
             Some(n) => *n,
             None => {
-                let command = self.written(&h.command, captures);
+                let command = match h.kind {
+                    HeldKind::Wildcard => wildcard_command(&self.written(&h.command, captures)),
+                    _ => self.written(&h.command, captures),
+                };
                 let requires = super::robot::unvouched_tools_nested(&command);
                 captures.commands.push(crate::plan::step::Capture {
                     command,
@@ -2419,6 +2698,11 @@ impl MakeModel {
                 // What a function made of a listing names the files the
                 // engine is given.
                 Piece::Held(h) if h.kind == HeldKind::Computed => out.push_str(&self.expand_engine_text(&h.command, what)),
+                // An engine is given the files there are.
+                Piece::Held(h) if h.kind == HeldKind::Wildcard => {
+                    let why = super::gate::Structural::plan_value(&format!("$(wildcard {})", h.command));
+                    out.push_str(&self.listed_wildcard(&h.command, &why));
+                }
                 Piece::Held(h) => {
                     self.uncarried.borrow_mut().insert(format!(
                         "`{}` in the recipe of {what}, which owlmake builds with an engine of its own",
@@ -2450,7 +2734,7 @@ impl MakeModel {
         let expanded = self.expand_with(value, autos);
         for piece in pieces(&expanded) {
             if let Piece::Held(h) = piece {
-                if !matches!(h.kind, HeldKind::Named | HeldKind::Computed) {
+                if !matches!(h.kind, HeldKind::Named | HeldKind::Computed | HeldKind::Wildcard) {
                     self.read_as_assignment.borrow_mut().insert(h.key);
                 }
             }
