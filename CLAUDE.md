@@ -62,7 +62,7 @@ Each looked like a small exception. Each broke the purpose.
 
 ### The decision procedure
 
-The rule says information must flow through the plan. These five say *which*
+The rule says information must flow through the plan. These six say *which*
 reads are violations.
 
 **P1 — Naming.** The plan names every path the build reads or writes. Execution
@@ -108,6 +108,26 @@ that changes output is a bug.
 
 **P5 — Honesty.** No silent skip. A check that cannot run **fails**. A step in
 the plan **runs**. A declared file that is missing is an **error**, not a filter.
+
+**P6 — Plan time.** Writing a plan runs nothing the build configuration names.
+The plan stands in for the Makefile, so a build from it runs each command when
+`make` would: a `$(shell …)` on a recipe line when the recipe is about to run,
+before its first step; backticks when their line runs; an immediate (`:=`)
+assignment once, when the build starts. The plan records the COMMAND — a
+`capture` step of the target, or the plan's `captures` — and never what it
+printed on the day the plan was written.
+
+The one exception is P2's. A command whose answer decides the plan's shape — a
+target's name, a prerequisite list, a conditional, a path a step names — is
+answered at ingest, through `odk::gate`, the only place ingest starts a process;
+it takes a reason of that kind and reports every command it runs with it. A
+command that can be neither carried nor answered, because the shape depends on a
+file the build has yet to make, refuses the plan by name (P5).
+
+The test is the acceptance test with the world moved on: plan a repo, move the
+Makefile out, change what its commands read, build, and get what `make` gives for
+the changed tree. A plan that differs when only the contents of files and the
+clock differ holds a value that was read at ingest and kept.
 
 ## What goes in `owlmake.yaml`
 
@@ -333,8 +353,13 @@ a permanent answer.
 - `tests/plan_only.rs` — plan a repo, **move its Makefile out of the tree**, and
   run the same things again. This is the acceptance test; a green suite without
   it proves nothing.
+- `tests/plan_time.rs` — over every repository under
+  `tests/fixtures/plan-time`: writing a plan leaves the tree as it was and runs
+  only the commands it says its shape depends on; the plan is byte-identical
+  after the files change; and the plan alone, built after they change, writes
+  what GNU Make writes (`scripts/gen_plan_time_fixture.sh` records that).
 - `tests/architecture.rs` — the Makefile/ODK-yaml name may appear only in
-  `src/odk/`; an environment variable that changes output must be a plan field;
+  `src/odk/`; ingest starts a process only in `src/odk/gate.rs`; an environment variable that changes output must be a plan field;
   there is no second QC implementation.
 - `spec.rs::round_trip_tests` — `Plan → Spec → Plan` is the identity, so a field
   ingest computes and execution reads cannot be forgotten by the serializer.
