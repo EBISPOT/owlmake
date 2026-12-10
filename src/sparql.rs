@@ -2022,8 +2022,22 @@ fn quote_sparql_string(s: &str) -> String {
 /// on purpose: `<http://www.w3.org/2000/01/rdf-schema#label>` contains a `#`, and
 /// treating that as a comment start would blank the rest of the line.
 fn code_mask(sparql: &str) -> Vec<bool> {
+    lexical_classes(sparql).into_iter().map(|c| c == Lexical::Code).collect()
+}
+
+/// What a byte of query text belongs to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lexical {
+    Code,
+    Iri,
+    Comment,
+    String,
+}
+
+/// The [`Lexical`] class of every byte of `sparql`.
+fn lexical_classes(sparql: &str) -> Vec<Lexical> {
     let b = sparql.as_bytes();
-    let mut mask = vec![true; b.len()];
+    let mut mask = vec![Lexical::Code; b.len()];
     let mut i = 0usize;
     while i < b.len() {
         match b[i] {
@@ -2044,7 +2058,7 @@ fn code_mask(sparql: &str) -> Vec<bool> {
                     }
                 }
                 if closed {
-                    mask[i..=j].fill(false);
+                    mask[i..=j].fill(Lexical::Iri);
                     i = j + 1;
                 } else {
                     i += 1;
@@ -2052,7 +2066,7 @@ fn code_mask(sparql: &str) -> Vec<bool> {
             }
             b'#' => {
                 while i < b.len() && b[i] != b'\n' {
-                    mask[i] = false;
+                    mask[i] = Lexical::Comment;
                     i += 1;
                 }
             }
@@ -2080,13 +2094,28 @@ fn code_mask(sparql: &str) -> Vec<bool> {
                     j += 1;
                 }
                 let end = j.min(b.len());
-                mask[i..end].fill(false);
+                mask[i..end].fill(Lexical::String);
                 i = end;
             }
             _ => i += 1,
         }
     }
     mask
+}
+
+/// `sparql` with every `#` comment blanked to spaces, so each remaining byte
+/// keeps its offset. What reads a query's text for its patterns reads this: a
+/// comment is not part of the query, whatever words it holds.
+pub(crate) fn without_comments(sparql: &str) -> String {
+    let mut out = sparql.as_bytes().to_vec();
+    for (byte, class) in out.iter_mut().zip(lexical_classes(sparql)) {
+        // A continuation byte is blanked with its lead byte, so the text stays
+        // valid UTF-8.
+        if class == Lexical::Comment {
+            *byte = b' ';
+        }
+    }
+    String::from_utf8(out).expect("blanking whole comments keeps the text UTF-8")
 }
 
 /// Characters that can be part of a SPARQL name, for keyword word-boundary
@@ -2470,6 +2499,115 @@ fn compile_pattern(pattern: &str, flags: Option<&str>) -> std::result::Result<re
 }
 
 // ---------------------------------------------------------------------------
+// Solution modifiers
+// ---------------------------------------------------------------------------
+
+/// One `ORDER BY` condition.
+pub(crate) struct SortKey {
+    /// The variable sorted on; `None` when the condition is an expression.
+    pub variable: Option<String>,
+    pub descending: bool,
+}
+
+/// What a query says about grouping and ordering its solutions, read from the
+/// parsed query — so a keyword in a comment, a string literal or an IRI is never
+/// taken for a clause.
+#[derive(Default)]
+pub(crate) struct SolutionModifiers {
+    /// The query's own `ORDER BY` conditions, in order; `None` when it has none.
+    /// A subquery's `ORDER BY` is not the query's own.
+    pub order_by: Option<Vec<SortKey>>,
+    /// Whether the query or any subquery of it has an `ORDER BY`.
+    pub sorts_anywhere: bool,
+    /// The variables the query's own `GROUP BY` groups on, in the order it names
+    /// them. Empty when it has none: an aggregate without one is a single
+    /// implicit group. A key that is an unnamed expression carries a name no
+    /// projection can show.
+    pub group_by: Vec<String>,
+}
+
+/// The [`SolutionModifiers`] of `sparql`. A text that is not a query has none.
+pub(crate) fn solution_modifiers(sparql: &str) -> SolutionModifiers {
+    use spargebra::algebra::{Expression, GraphPattern, OrderExpression};
+    use spargebra::Query;
+
+    fn sorts(p: &GraphPattern) -> bool {
+        match p {
+            GraphPattern::OrderBy { .. } => true,
+            GraphPattern::Join { left, right }
+            | GraphPattern::LeftJoin { left, right, .. }
+            | GraphPattern::Lateral { left, right }
+            | GraphPattern::Union { left, right }
+            | GraphPattern::Minus { left, right } => sorts(left) || sorts(right),
+            GraphPattern::Filter { inner, .. }
+            | GraphPattern::Graph { inner, .. }
+            | GraphPattern::Extend { inner, .. }
+            | GraphPattern::Project { inner, .. }
+            | GraphPattern::Distinct { inner }
+            | GraphPattern::Reduced { inner }
+            | GraphPattern::Slice { inner, .. }
+            | GraphPattern::Group { inner, .. }
+            | GraphPattern::Service { inner, .. } => sorts(inner),
+            GraphPattern::Bgp { .. } | GraphPattern::Path { .. } | GraphPattern::Values { .. } => false,
+        }
+    }
+
+    // The textual rewrites that decide whether the text parses, and not the one
+    // that inlines a SELECT alias into `ORDER BY`: the condition is wanted as
+    // the query wrote it.
+    let text = coerce_group_concat(&javaify_regex_classes(sparql));
+    let Ok(query) = SparqlParser::new().parse_query(&text) else {
+        return SolutionModifiers::default();
+    };
+    let (Query::Select { pattern, .. }
+    | Query::Construct { pattern, .. }
+    | Query::Describe { pattern, .. }
+    | Query::Ask { pattern, .. }) = &query;
+
+    let mut out = SolutionModifiers { sorts_anywhere: sorts(pattern), ..Default::default() };
+    // The query's own modifiers wrap its WHERE clause in a fixed nesting,
+    // outermost first: slice, distinct, the projection, the order, then the
+    // SELECT bindings, the trailing VALUES join and the HAVING filter over the
+    // group. A projection below the first one belongs to a subquery.
+    let mut p = pattern;
+    if let GraphPattern::Slice { inner, .. } = p {
+        p = inner;
+    }
+    if let GraphPattern::Distinct { inner } | GraphPattern::Reduced { inner } = p {
+        p = inner;
+    }
+    let GraphPattern::Project { inner, .. } = p else { return out };
+    p = inner;
+    if let GraphPattern::OrderBy { inner, expression } = p {
+        let key = |key: &OrderExpression| {
+            let (e, descending) = match key {
+                OrderExpression::Asc(e) => (e, false),
+                OrderExpression::Desc(e) => (e, true),
+            };
+            let variable = match e {
+                Expression::Variable(v) => Some(v.as_str().to_string()),
+                _ => None,
+            };
+            SortKey { variable, descending }
+        };
+        out.order_by = Some(expression.iter().map(key).collect());
+        p = inner;
+    }
+    loop {
+        p = match p {
+            GraphPattern::Extend { inner, .. } | GraphPattern::Filter { inner, .. } => inner,
+            GraphPattern::Join { left, right } if matches!(**right, GraphPattern::Values { .. }) => left,
+            GraphPattern::Group { variables, .. } => {
+                out.group_by = variables.iter().map(|v| v.as_str().to_string()).collect();
+                break;
+            }
+            _ => break,
+        };
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
 // Query form
 // ---------------------------------------------------------------------------
 
@@ -2837,6 +2975,66 @@ mod tsv_literal_tests {
         };
         assert_eq!(empty.render(false), "?cls\t?n\n");
         assert_eq!(empty.render(true), "cls,n\r\n");
+    }
+}
+
+#[cfg(test)]
+mod solution_modifier_tests {
+    use super::{solution_modifiers, without_comments};
+
+    fn order(sparql: &str) -> Option<Vec<(Option<String>, bool)>> {
+        solution_modifiers(sparql).order_by.map(|keys| keys.into_iter().map(|k| (k.variable, k.descending)).collect())
+    }
+
+    #[test]
+    fn the_order_is_the_querys_own_clause() {
+        let v = |name: &str, descending: bool| (Some(name.to_string()), descending);
+        assert_eq!(order("SELECT ?s WHERE { ?s ?p ?o } ORDER BY ?s DESC(?o) LIMIT 3"), Some(vec![v("s", false), v("o", true)]));
+        assert_eq!(order("# it's\nSELECT ?s WHERE { ?s ?p \"Crohn's\" } ORDER BY ?s"), Some(vec![v("s", false)]));
+        assert_eq!(order("SELECT DISTINCT ?s WHERE { ?s ?p ?o } ORDER BY UCASE(STR(?s)) ?o"), Some(vec![(None, false), v("o", false)]));
+        // A SELECT alias sorted on is the variable the query names.
+        assert_eq!(
+            order("SELECT ?s (COUNT(?o) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s HAVING (?n > 1) ORDER BY DESC(?n)"),
+            Some(vec![v("n", true)])
+        );
+        assert_eq!(order("CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o } ORDER BY ?s"), Some(vec![v("s", false)]));
+        assert_eq!(order("SELECT ?s WHERE { ?s ?p ?o }\n# ORDER BY ?s"), None);
+        assert_eq!(order("SELECT ?s WHERE { ?s ?p \"} ORDER BY ?s\" }"), None);
+        assert_eq!(order("SELECT ?s WHERE { ?s <http://x/ORDER%20BY> ?o }"), None);
+    }
+
+    #[test]
+    fn a_subquerys_clauses_are_not_the_querys_own() {
+        let sub = "SELECT ?s WHERE { { SELECT ?s (COUNT(?o) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s ORDER BY ?n } }";
+        let m = solution_modifiers(sub);
+        assert!(m.order_by.is_none());
+        assert!(m.sorts_anywhere);
+        assert!(m.group_by.is_empty());
+        let filtered = "SELECT ?s WHERE { { SELECT ?s WHERE { ?s ?p ?o } GROUP BY ?s } FILTER(isIRI(?s)) }";
+        assert!(solution_modifiers(filtered).group_by.is_empty());
+        assert!(!solution_modifiers(filtered).sorts_anywhere);
+    }
+
+    #[test]
+    fn the_group_is_the_variables_in_the_order_named() {
+        let group = |q: &str| solution_modifiers(q).group_by;
+        assert_eq!(
+            group("SELECT ?b ?a (COUNT(?o) AS ?n) WHERE { ?a ?b ?o } GROUP BY ?b ?a HAVING (COUNT(?o) > 1) ORDER BY ?n LIMIT 5"),
+            ["b", "a"]
+        );
+        assert_eq!(group("SELECT ?k (COUNT(?o) AS ?n) WHERE { ?s ?p ?o } GROUP BY (STR(?s) AS ?k)"), ["k"]);
+        assert_eq!(group("SELECT ?s (COUNT(?o) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s VALUES ?s { <http://x/a> }"), ["s"]);
+        // An implicit group has no key, and neither has a clause in a comment.
+        assert!(group("SELECT (COUNT(?o) AS ?n) WHERE { ?s ?p ?o }").is_empty());
+        assert!(group("# group by ?s\nSELECT ?s WHERE { ?s ?p \"GROUP BY ?s\" }").is_empty());
+    }
+
+    #[test]
+    fn comments_are_blanked_in_place() {
+        let q = "# it's a “note”\nSELECT ?s WHERE { ?s <http://x/a#b> \"a # b\" } # tail";
+        let out = without_comments(q);
+        assert_eq!(out.len(), q.len());
+        assert_eq!(out.trim_start(), "SELECT ?s WHERE { ?s <http://x/a#b> \"a # b\" }       ");
     }
 }
 

@@ -568,12 +568,10 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
                 value,
             });
         }
-        let by_entity = query
-            .to_ascii_uppercase()
-            .rsplit("ORDER BY")
-            .next()
-            .is_some_and(|tail| tail.trim().starts_with("?ENTITY"))
-            && query.to_ascii_uppercase().contains("ORDER BY");
+        let by_entity = crate::sparql::solution_modifiers(&query)
+            .order_by
+            .and_then(|keys| keys.into_iter().next())
+            .is_some_and(|key| !key.descending && key.variable.as_deref() == Some("entity"));
         buckets.push((rule, by_entity, rows));
     }
 
