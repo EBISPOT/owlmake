@@ -4024,6 +4024,12 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     // Claimed for the whole of the build below: a second builder of the same
     // mirror waits here and then finds it on disk.
     let held = claim(repo, &once);
+    // Where the mirror's rule is in play, the files it is made from come first,
+    // as the prerequisites of any target do: the mirror is then dated against,
+    // and built from, inputs that are themselves up to date.
+    if held.is_some() && (refresh || !repo.mirrors_pinned) {
+        update_mirror_inputs(repo, imp)?;
+    }
     // A mirror the run keeps only because that is the group's default is still
     // the product of its own rule: made again when a file the rule is made from
     // is newer than it. EFO's `mirror/mondo.owl` is fetched from the address
@@ -4147,6 +4153,27 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
     })
 }
 
+/// Bring up to date each file a mirror's rule is made from that a rule of the
+/// plan makes: its own prerequisites first, then its steps where it is absent or
+/// older than one of them. OBA's `mirror/swisslipids.owl` merges five
+/// `tmp/sl_*.ttl`, each the answer to a query file a rule writes from the
+/// import's term list, so a new term reaches the mirror through both rules.
+/// A file no rule makes is a source, read as it stands.
+fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()> {
+    if imp.mirror_steps.is_empty() {
+        return Ok(());
+    }
+    for input in &imp.mirror_inputs {
+        let rel = mirror_input_path(input);
+        if repo.target(&rel).is_some() {
+            let mut seen = std::collections::HashSet::new();
+            run_target_recipe_inner(repo, &rel, &mut seen)
+                .with_context(|| format!("import `{}`: building mirror input {rel}", imp.id))?;
+        }
+    }
+    Ok(())
+}
+
 /// Run an import's recorded `mirror_steps` — the repo's own mirror recipe — to
 /// produce `mirror/<id>.owl`.
 ///
@@ -4164,16 +4191,12 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     let work = repo.dir.join(".owlmake-odk-tmp");
     std::fs::create_dir_all(&work)?;
 
-    // What the recipe reads but does not make: build it from its own rule first.
-    // `mirror-hgnc` reads `mirror/hgnc_gene.nt` and `mirror-ncbigene` reads
-    // `mirror/ncbi_gene.nt`, each a `curl … | gzip -d` in a rule of its own.
-    for input in &imp.mirror_inputs {
-        let rel = mirror_input_path(input);
-        if !repo.dir.join(&rel).exists() {
-            ensure_built(repo, &rel, 8)
-                .with_context(|| format!("import `{}`: building mirror input {rel}", imp.id))?;
-        }
-    }
+    // A staged file or a mirror left by an earlier run is not what this run's
+    // steps make, so each is told from one they write by when it was last
+    // written.
+    let staged = staged_mirror(repo, &imp.id);
+    let written = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let (staged_before, dest_before) = (written(&staged), written(dest));
 
     let mut rest = imp.mirror_steps.as_slice();
     let mut fetched: Option<PathBuf> = None;
@@ -4197,7 +4220,6 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
         }
         return Ok(());
     }
-    let staged = staged_mirror(repo, &imp.id);
 
     // A recipe whose first model step is a template that merges into nothing
     // reads no ontology: the template's rows are the mirror. OBA's
@@ -4210,9 +4232,9 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
         Some(p) => Some(p),
         None => Some({
             // A recipe that fetches nothing may still NAME its input:
-            // `mirror-hgnc` opens `merge -i mirror/hgnc_gene.nt`, built just
-            // above from `mirror_inputs`. Read it, and let `pipeline_input` stop
-            // the `merge` re-reading the same file.
+            // `mirror-hgnc` opens `merge -i mirror/hgnc_gene.nt`, one of the
+            // `mirror_inputs` `ensure_mirror` brought up to date. Read it, and
+            // let `pipeline_input` stop the `merge` re-reading the same file.
             if let Some(Step::Op(crate::plan::step::Op::Merge { inputs, .. })) = opening {
                 let Some(first) = inputs.first() else {
                     bail!("import `{}`: its mirror recipe merges nothing", imp.id)
@@ -4251,11 +4273,10 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     // The steps stage the mirror at `tmp/mirror-<id>.owl` by their own outputs,
     // and `install_staged_mirror` puts it in place; the model is written there
     // only for a pipeline that names no output of its own.
-    // The model is saved below only where the steps produced no mirror, and a step
-    // that touched one leaves the file there; nothing else reads it.
+    // The model is saved below only where the steps wrote no mirror in this run.
     let mut model = run_steps(repo, rest, model, &catalog, &work, Some(&rel), false, false, src.as_deref())
         .with_context(|| format!("building mirror for import `{}`", imp.id))?;
-    if !staged.exists() && !dest.exists() {
+    if written(&staged) == staged_before && written(dest) == dest_before {
         if let Some(parent) = staged.parent() {
             std::fs::create_dir_all(parent)?;
         }
