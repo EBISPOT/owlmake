@@ -962,17 +962,18 @@ impl fmt::Display for Plan {
         // The steps run, so this is not a gap — but they run only where the tool
         // exists, and a build is easier to preflight than to debug: `git` is not
         // in owlmake's own container image, and four of EFO's targets need it.
-        let mut needs: Vec<&str> = self
-            .artefacts
-            .iter()
-            .chain(self.prerequisites.iter())
-            .flat_map(|a| a.steps.iter())
-            .flat_map(|s| match s {
-                Step::Shell { requires, .. } => requires.as_slice(),
-                _ => &[],
-            })
-            .map(String::as_str)
-            .collect();
+        let mut needs: Vec<&str> = Vec::new();
+        for step in self.artefacts.iter().chain(self.prerequisites.iter()).flat_map(|a| a.steps.iter()) {
+            match step {
+                Step::Shell { requires, .. } => needs.extend(requires.iter().map(String::as_str)),
+                // A command whose output a step takes runs where its tool exists, too.
+                Step::Capture { commands } => {
+                    needs.extend(commands.iter().flat_map(|c| c.requires.iter()).map(String::as_str))
+                }
+                _ => {}
+            }
+        }
+        needs.extend(self.captures.iter().flat_map(|(_, c)| c.requires.iter()).map(String::as_str));
         needs.sort_unstable();
         needs.dedup();
         if !needs.is_empty() {
