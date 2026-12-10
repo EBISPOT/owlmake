@@ -20,7 +20,7 @@ The other ten output files are byte-identical between the two runs. `ubergraph.n
 > <https://w3id.org/biolink/vocab/Activity> <https://w3id.org/linkml/slot_usage> _:aec445bd325eea2e10c78bd8b4948db7 <https://biolink.github.io/biolink-model/> .
 ```
 
-and, between runs in different seconds, the build-metadata line `<…/ontology> dcterms:created "2026-12-10T16:49:27Z"^^xsd:dateTime` differs too (measured between two runs sixteen minutes apart; with labels normalised it was the only differing line).
+and, between runs in different seconds, the build-metadata line `<…/ontology> dcterms:created "2026-12-10T16:49:27Z"^^xsd:dateTime` differs too (measured between a run of dev at 169bdfd and a run with the #78 fix sixteen minutes later: with the labels normalised it was the only differing line).
 
 There is no reference to compare against here. The rule is CLAUDE.md P4: same input, same bytes; and a date is a run input, read from one place, not the clock.
 
