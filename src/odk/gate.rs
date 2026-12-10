@@ -89,8 +89,8 @@ impl Structural {
 /// gives; an error naming why when the command is not a listing owlmake reads
 /// itself.
 ///
-/// A listing is `ls PATTERN…`, each PATTERN a path with at most one `*`, in
-/// its last part; optionally piped through one or more `grep -v TEXT`, TEXT
+/// A listing is `ls PATTERN…`, each PATTERN a path whose last part may hold
+/// `*`, `?` and `[…]`; optionally piped through one or more `grep -v TEXT`, TEXT
 /// plain but for `.`, which stands for any one character. The names come out
 /// in byte order, a pattern that matches nothing giving none.
 pub(crate) fn listing(command: &str, dir: Option<&Path>, why: &Structural) -> Result<String, String> {
@@ -108,10 +108,12 @@ pub(crate) fn listing(command: &str, dir: Option<&Path>, why: &Structural) -> Re
     }
     let mut names: Vec<String> = Vec::new();
     for pattern in ls {
-        let last = pattern.rsplit('/').next().unwrap_or(pattern);
-        let stars = pattern.matches('*').count();
-        if pattern.starts_with('-') || !plain(pattern) || stars > 1 || (stars == 1 && !last.contains('*')) {
-            return refuse(&format!("`{pattern}` is not a path with at most one `*` in its last part"));
+        // A pattern stands for names in its last part only: `*`, `?`, `[a-z]`.
+        let (before, last) = pattern.rsplit_once('/').unwrap_or(("", pattern));
+        let plain_path = |part: &str| part.chars().all(|c| c.is_ascii_alphanumeric() || "._-/+@%:=,".contains(c));
+        let pattern_part = last.chars().all(|c| c.is_ascii_alphanumeric() || "._-+@%:=,*?[]!^".contains(c));
+        if pattern.starts_with('-') || !plain_path(before) || !pattern_part || last.is_empty() {
+            return refuse(&format!("`{pattern}` is not a path whose last part alone may be a pattern"));
         }
         let matched = super::makefile::list_files(pattern, dir);
         // A listing prints the ENTRIES of a directory it is given, under a

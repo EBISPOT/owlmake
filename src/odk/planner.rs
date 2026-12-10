@@ -2305,8 +2305,9 @@ fn dosdp_merge_steps(
         };
         let mut steps: Vec<Step> = Vec::new();
         for line in &rule.recipe {
-            let line = m.expand_engine_line(line, &Autos::default(), "the pattern products");
-            steps.extend(recorded_steps(&line, &robot_prefix));
+            steps.extend(m.engine_steps(line, &Autos::default(), "the pattern products", &|line| {
+                recorded_steps(line, &robot_prefix)
+            }));
         }
         // The merge the recipe opens with, and the output bookkeeping it closes
         // with, are the caller's business.
@@ -3309,8 +3310,7 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
                 autos.set(&name, &value);
                 continue;
             }
-            let expanded = repo.make.expand_engine_line(line, &autos, &format!("the mirror of `{id}`"));
-            if expanded.trim().is_empty() {
+            if repo.make.expand_with(line, &autos).trim().is_empty() {
                 continue;
             }
             // Parse into OPS, like every other recipe: MONDO's mirror rules are a
@@ -3318,7 +3318,9 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
             // `mv`, inside an `if [ $(MIR) = true ]` guard — all of which owlmake
             // runs natively. Recording them as opaque shell would make a mirror
             // "custom" in practice as well as in name.
-            steps.extend(reading_files_when_run(recorded_steps(&expanded, &robot_prefix), &expanded));
+            steps.extend(repo.make.engine_steps(line, &autos, &format!("the mirror of `{id}`"), &|line| {
+                reading_files_when_run(recorded_steps(line, &robot_prefix), line)
+            }));
         }
     }
     steps
