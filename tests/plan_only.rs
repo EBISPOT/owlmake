@@ -1863,3 +1863,106 @@ fn a_plan_only_repo_builds_a_mirror_its_recipe_makes_from_a_template() {
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
 }
+
+/// A recipe that opens by reading a file no rule builds fails when the file is
+/// absent: the target names the missing input and nothing is written. A recipe
+/// that reads no ontology, or makes the file it then reads, still builds.
+#[test]
+fn a_plan_only_repo_fails_a_step_whose_input_is_missing() {
+    let root = scratch("missing_input");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("mi-edit.ofn"),
+        "Prefix(:=<http://example.org/mi/>)\n\
+         Ontology(<http://example.org/mi.owl>\n\
+         Declaration(Class(<http://example.org/mi/MI_0000001>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("rows.tsv"),
+        "ID\tLabel\n\
+         ID\tA rdfs:label\n\
+         http://example.org/mi/MI_0000002\ttwo\n",
+    );
+    write(&ont.join("classes.sparql"), "SELECT ?s WHERE { ?s a <http://www.w3.org/2002/07/owl#Class> }\n");
+    let makefile = [
+        "ONT = mi",
+        "SRC = mi-edit.ofn",
+        "ROBOT = robot",
+        "",
+        "all: mi.owl",
+        "",
+        "mi.owl: $(SRC)",
+        "\t$(ROBOT) convert -i $< -o $@",
+        "",
+        "converted.owl:",
+        "\t$(ROBOT) convert -i missing.owl -o $@",
+        "",
+        "annotated.owl:",
+        "\t$(ROBOT) annotate -i missing.owl --ontology-iri http://example.org/mi/annotated.owl -o $@",
+        "",
+        "classes.tsv:",
+        "\t$(ROBOT) query -i missing.owl --query classes.sparql $@",
+        "",
+        "report.tsv:",
+        "\t$(ROBOT) report -i missing.owl -o $@",
+        "",
+        "merged-before.owl:",
+        "\t$(ROBOT) template --merge-before -i missing.owl --template rows.tsv -o $@",
+        "",
+        "unnamed.owl:",
+        "\t$(ROBOT) convert -i missing -o $@",
+        "",
+        "rows.owl:",
+        "\t$(ROBOT) template --template rows.tsv -o $@",
+        "",
+        "rows-over-missing.owl:",
+        "\t$(ROBOT) template -i missing.owl --template rows.tsv -o $@",
+        "",
+        "staged.owl: mi.owl",
+        "\tcp mi.owl staged-copy.owl",
+        "\t$(ROBOT) convert -i staged-copy.owl -o $@",
+        "",
+    ]
+    .join("\n");
+    write(&ont.join("Makefile"), &makefile);
+
+    let run = |args: &[&str]| -> (bool, String) {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        (out.status.success(), log)
+    };
+    let (planned, log) = run(&["--plan-only"]);
+    assert!(planned, "planning failed:\n{log}");
+    let stash = scratch("missing_input_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(ont.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    for (target, input) in [
+        ("converted.owl", "missing.owl"),
+        ("annotated.owl", "missing.owl"),
+        ("classes.tsv", "missing.owl"),
+        ("report.tsv", "missing.owl"),
+        ("merged-before.owl", "missing.owl"),
+        ("unnamed.owl", "missing"),
+    ] {
+        let (ok, log) = run(&[target]);
+        assert!(!ok, "`{target}` was built from an input that does not exist:\n{log}");
+        assert!(
+            log.contains(&format!("input `{input}` of `{target}` does not exist")),
+            "`{target}` does not name its missing input:\n{log}"
+        );
+        assert!(!ont.join(target).exists(), "`{target}` was written by a step that had nothing to read");
+    }
+
+    for target in ["rows.owl", "rows-over-missing.owl", "staged.owl"] {
+        let (ok, log) = run(&[target]);
+        assert!(ok, "`{target}` needs no file that is missing, and failed:\n{log}");
+        assert!(ont.join(target).is_file(), "`{target}` was not written:\n{log}");
+    }
+    let rows = std::fs::read_to_string(ont.join("rows.owl")).unwrap();
+    assert!(rows.contains("MI_0000002"), "the template's row is not in rows.owl:\n{rows}");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}

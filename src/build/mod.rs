@@ -4813,6 +4813,20 @@ fn step_built_paths(steps: &[Step]) -> Vec<String> {
     out
 }
 
+/// Whether a recipe's first step reads the pipeline input `input`: an op that
+/// works on the ontology handed to it, or a subcommand whose arguments name the
+/// file. A template that merges into nothing builds its ontology from its rows,
+/// and a source op from a table, so neither reads one.
+fn opens_on_input(steps: &[Step], input: &str) -> bool {
+    match steps.iter().find(|s| !matches!(s, Step::Inert(_) | Step::Op(Op::Prefixes { .. }))) {
+        Some(Step::Op(op) | Step::Partial { op, .. }) => {
+            !matches!(op, Op::Template { merge: false, .. } | Op::Babelon { .. })
+        }
+        Some(Step::OwlmakeCli { args, .. }) => args.iter().any(|a| a == input),
+        _ => false,
+    }
+}
+
 fn run_artefact(
     repo: &Repo,
     a: &crate::plan::ArtefactPlan,
@@ -4885,6 +4899,22 @@ fn run_artefact(
                     "input `{i}` of `{}` was not built — its rule failed or was skipped, \
                      so there is nothing to build `{}` from",
                     a.target,
+                    a.target
+                );
+            }
+            // An input no rule builds is a file the recipe expects to find. A
+            // recipe that opens by reading it has nothing to read, so the target
+            // fails with the file named and nothing is written. A phony name is
+            // not a file, and a recipe that makes the input itself reads it at
+            // the invocation boundary after the step that writes it.
+            if !self_input
+                && !not_built_this_run
+                && !buildable
+                && !repo.plan.is_phony(i)
+                && opens_on_input(&a.steps, i)
+            {
+                bail!(
+                    "input `{i}` of `{}` does not exist, and no rule builds it",
                     a.target
                 );
             }
