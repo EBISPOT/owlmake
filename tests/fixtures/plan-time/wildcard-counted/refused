@@ -1,0 +1,1 @@
+what `$(words $(wildcard parts/*.txt))` makes of a listing
