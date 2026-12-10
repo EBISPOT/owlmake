@@ -4087,7 +4087,7 @@ Chain.ubergraph = _chain_ubergraph
 
 
 def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
-    """Build an ontology's release artefacts: resolve the repo's plan (a committed `owlmake.yaml`, or one regenerated from its build configuration), then run the requested targets. Defaults to the current directory
+    """Build an ontology's release artefacts: resolve the repo's plan (its `owlmake.yaml`, or one generated from its build configuration), then run the requested targets. Defaults to the current directory
 
     Flags:
     targets: Targets to build: e.g. `owlmake oba.owl oba-base.owl oba.obo`. As well as release artefacts (matched by filename `oba.owl`, artefact name `base`, or export format `obo`), the standard build targets are accepted here too (`refresh-imports`, `prepare-release`, `test`, …), as is any other target the repository defines. With no targets, every artefact configured in the repo is built
@@ -4100,9 +4100,9 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
     keep: (--keep) Reuse these groups' existing outputs instead of rebuilding them
     list_targets: (--list-targets) Print every target this repo can build, one per line, and exit
     list_files: (--list-files) Print every FILE this repo can build, one per line, and exit: the targets `--list-targets` prints, less those that name no file — phony targets, bare names, and rules whose recipe never writes its own target (`check_rdfxml_%: %`, which reads its prerequisite and writes nothing). This is the surface a comparison of two builds' outputs walks
-    plan_only: (--plan-only) Only print the plan; do not build anything. (Still writes the plan file when it is being generated, so the plan can be checked in.)
+    plan_only: (--plan-only) Only print the plan; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well
     plan_format: (--plan-format) Serialization of the generated plan: `yaml` (default, `owlmake.yaml`) or `json` (`owlmake.json`). Both are accepted when building; if a repo commits both they must describe the same build
-    regenerate: (--regenerate) Rewrite the committed plan from the repository's build configuration
+    regenerate: (--regenerate) Write the plan file from the repository's build configuration
     imports: (--imports) How to obtain import modules: `cached` (reuse committed mirror/import files; default) or `fresh` (rebuild them)
     patterns: (--patterns) How to obtain `patterns/definitions.owl`: `regenerate` (rebuild from the DOSDP patterns with owlmake's dosdp engine, `PAT=true`; default) or `cached` (reuse the committed file, `PAT=false`)
     output_dir: (--output-dir / -o) Output directory for built artefacts (default: the ontology directory)
@@ -4152,7 +4152,7 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
 
 
 def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = False, keep_going: bool = False, jobs: Optional[StrOrPath] = None, assume_new: Optional[Sequence[StrOrPath]] = None, directory: Optional[StrOrPath] = None, rebuild: Optional[Sequence[StrOrPath]] = None, keep: Optional[Sequence[StrOrPath]] = None, list_targets: bool = False, list_files: bool = False, plan_only: bool = False, plan_format: Optional[StrOrPath] = None, regenerate: bool = False, imports: Optional[StrOrPath] = None, patterns: Optional[StrOrPath] = None, output_dir: Optional[StrOrPath] = None, artefact: Optional[Sequence[StrOrPath]] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
-    """Build an ontology's release artefacts: resolve the repo's plan (a committed `owlmake.yaml`, or one regenerated from its build configuration), then run the requested targets. Defaults to the current directory
+    """Build an ontology's release artefacts: resolve the repo's plan (its `owlmake.yaml`, or one generated from its build configuration), then run the requested targets. Defaults to the current directory
 
     Flags:
     targets: Targets to build: e.g. `owlmake oba.owl oba-base.owl oba.obo`. As well as release artefacts (matched by filename `oba.owl`, artefact name `base`, or export format `obo`), the standard build targets are accepted here too (`refresh-imports`, `prepare-release`, `test`, …), as is any other target the repository defines. With no targets, every artefact configured in the repo is built
@@ -4165,9 +4165,9 @@ def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_m
     keep: (--keep) Reuse these groups' existing outputs instead of rebuilding them
     list_targets: (--list-targets) Print every target this repo can build, one per line, and exit
     list_files: (--list-files) Print every FILE this repo can build, one per line, and exit: the targets `--list-targets` prints, less those that name no file — phony targets, bare names, and rules whose recipe never writes its own target (`check_rdfxml_%: %`, which reads its prerequisite and writes nothing). This is the surface a comparison of two builds' outputs walks
-    plan_only: (--plan-only) Only print the plan; do not build anything. (Still writes the plan file when it is being generated, so the plan can be checked in.)
+    plan_only: (--plan-only) Only print the plan; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well
     plan_format: (--plan-format) Serialization of the generated plan: `yaml` (default, `owlmake.yaml`) or `json` (`owlmake.json`). Both are accepted when building; if a repo commits both they must describe the same build
-    regenerate: (--regenerate) Rewrite the committed plan from the repository's build configuration
+    regenerate: (--regenerate) Write the plan file from the repository's build configuration
     imports: (--imports) How to obtain import modules: `cached` (reuse committed mirror/import files; default) or `fresh` (rebuild them)
     patterns: (--patterns) How to obtain `patterns/definitions.owl`: `regenerate` (rebuild from the DOSDP patterns with owlmake's dosdp engine, `PAT=true`; default) or `cached` (reuse the committed file, `PAT=false`)
     output_dir: (--output-dir / -o) Output directory for built artefacts (default: the ontology directory)
