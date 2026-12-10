@@ -43,17 +43,37 @@ const H_SHIFT: u32 = (HASH_BITS + MIN_MATCH as u32 - 1) / MIN_MATCH as u32;
 /// sentinel unambiguous.
 const NIL: u16 = 0;
 
-/// Level-6 match parameters.
-///
-/// `GOOD_LENGTH`: with a previous match at least this long, the chain search
-/// is cut to a quarter. `MAX_LAZY`: a previous match at least this long is
-/// emitted without looking for a better one at the next byte. `NICE_LENGTH`:
-/// stop searching once a match this long is found. `MAX_CHAIN`: hash chain
-/// entries examined per search.
-const GOOD_LENGTH: usize = 8;
-const MAX_LAZY: usize = 16;
-const NICE_LENGTH: usize = 128;
-const MAX_CHAIN: usize = 128;
+/// How hard a compression level searches. `good_length`: with a previous
+/// match at least this long, the chain search is cut to a quarter.
+/// `max_lazy`: under lazy matching, a previous match at least this long is
+/// emitted without looking for a better one at the next byte; under greedy
+/// matching, the longest match whose every position still enters the
+/// dictionary. `nice_length`: stop searching once a match this long is found.
+/// `max_chain`: hash chain links followed per search.
+#[derive(Clone, Copy)]
+struct Effort {
+    good_length: usize,
+    max_lazy: usize,
+    nice_length: usize,
+    max_chain: usize,
+}
+
+/// The effort of levels 1 to 9, in order. Levels 1 to 3 match greedily,
+/// levels 4 to 9 lazily.
+const EFFORT: [Effort; 9] = [
+    Effort { good_length: 4, max_lazy: 4, nice_length: 8, max_chain: 4 },
+    Effort { good_length: 4, max_lazy: 5, nice_length: 16, max_chain: 8 },
+    Effort { good_length: 4, max_lazy: 6, nice_length: 32, max_chain: 32 },
+    Effort { good_length: 4, max_lazy: 4, nice_length: 16, max_chain: 16 },
+    Effort { good_length: 8, max_lazy: 16, nice_length: 32, max_chain: 32 },
+    Effort { good_length: 8, max_lazy: 16, nice_length: 128, max_chain: 128 },
+    Effort { good_length: 8, max_lazy: 32, nice_length: 128, max_chain: 256 },
+    Effort { good_length: 32, max_lazy: 128, nice_length: 258, max_chain: 1024 },
+    Effort { good_length: 32, max_lazy: 258, nice_length: 258, max_chain: 4096 },
+];
+
+/// The level a caller who names none gets.
+pub const DEFAULT_LEVEL: u32 = 6;
 
 const MAX_BITS: usize = 15;
 const MAX_BL_BITS: usize = 7;
@@ -93,11 +113,15 @@ const BL_ORDER: [u8; BL_CODES] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3
 // Public entry points
 // ---------------------------------------------------------------------------
 
-/// Deflate `input` into the raw DEFLATE stream a gzip member carries between
-/// its header and its trailer.
-pub fn deflate_bytes(input: &[u8]) -> Vec<u8> {
-    let mut d = Deflater::new(input);
-    d.deflate();
+/// Deflate `input` at `level` (1 to 9) into the raw DEFLATE stream a gzip
+/// member carries between its header and its trailer.
+pub fn deflate_bytes(input: &[u8], level: u32) -> Vec<u8> {
+    let mut d = Deflater::new(input, level);
+    if level <= 3 {
+        d.deflate_greedy();
+    } else {
+        d.deflate();
+    }
     d.trees.out.finish()
 }
 
@@ -127,22 +151,28 @@ const CRC_TABLE: [u32; 256] = {
     table
 };
 
-/// A complete single-member gzip file for `input`.
+/// A complete single-member gzip file for `input`, compressed at `level`
+/// (1 to 9).
 ///
-/// The header is `1f 8b 08 FLG MTIME(4, LE) XFL=0 OS=3`, followed by `name`
-/// NUL-terminated when one is given (FLG then carries the FNAME bit); the
-/// trailer is the CRC-32 of `input` and its length modulo 2^32, both
-/// little-endian.
-pub fn gzip_member(input: &[u8], mtime: u32, name: Option<&[u8]>) -> Vec<u8> {
+/// The header is `1f 8b 08 FLG MTIME(4, LE) XFL OS=3`, followed by `name`
+/// NUL-terminated when one is given (FLG then carries the FNAME bit); XFL is
+/// 4 at level 1, 2 at level 9 and 0 between. The trailer is the CRC-32 of
+/// `input` and its length modulo 2^32, both little-endian.
+pub fn gzip_member(input: &[u8], mtime: u32, name: Option<&[u8]>, level: u32) -> Vec<u8> {
     let mut out = Vec::with_capacity(input.len() / 3 + 32);
     out.extend_from_slice(&[0x1f, 0x8b, 8, if name.is_some() { 0x08 } else { 0 }]);
     out.extend_from_slice(&mtime.to_le_bytes());
-    out.extend_from_slice(&[0, 3]);
+    let xfl = match level {
+        1 => 4,
+        9 => 2,
+        _ => 0,
+    };
+    out.extend_from_slice(&[xfl, 3]);
     if let Some(n) = name {
         out.extend_from_slice(n);
         out.push(0);
     }
-    out.extend_from_slice(&deflate_bytes(input));
+    out.extend_from_slice(&deflate_bytes(input, level));
     out.extend_from_slice(&crc32(input).to_le_bytes());
     out.extend_from_slice(&(input.len() as u32).to_le_bytes());
     out
@@ -655,10 +685,10 @@ impl Trees {
     /// Record a literal (`dist == 0`, `lc` the byte) or a match (`dist` the
     /// distance, `lc` the length minus `MIN_MATCH`). Returns whether the
     /// block should be flushed now: the buffers are full, or — checked every
-    /// 4096 items — the block has stopped compressing well enough to go on.
-    /// `strstart` and `block_start` locate the block in the window for that
-    /// second estimate.
-    fn tally(&mut self, dist: usize, lc: usize, strstart: usize, block_start: i64) -> bool {
+    /// 4096 items, above level 2 — the block has stopped compressing well
+    /// enough to go on. `strstart` and `block_start` locate the block in the
+    /// window for that second estimate.
+    fn tally(&mut self, dist: usize, lc: usize, strstart: usize, block_start: i64, level: u32) -> bool {
         self.l_buf[self.last_lit] = lc as u8;
         self.last_lit += 1;
         if dist == 0 {
@@ -681,7 +711,7 @@ impl Trees {
             self.flag_bit = 1;
         }
 
-        if self.last_lit & 0xfff == 0 {
+        if level > 2 && self.last_lit & 0xfff == 0 {
             let mut out_length = self.last_lit as u64 * 8;
             let in_length = (strstart as u64).wrapping_sub(block_start as u64);
             for dcode in 0..D_CODES {
@@ -980,11 +1010,14 @@ struct Deflater<'a> {
     /// window has slid past it.
     block_start: i64,
 
+    level: u32,
+    effort: Effort,
     trees: Trees,
 }
 
 impl<'a> Deflater<'a> {
-    fn new(input: &'a [u8]) -> Self {
+    fn new(input: &'a [u8], level: u32) -> Self {
+        assert!((1..=9).contains(&level), "compression level {level} is outside 1 to 9");
         Deflater {
             input,
             in_pos: 0,
@@ -998,6 +1031,8 @@ impl<'a> Deflater<'a> {
             lookahead: 0,
             eofile: false,
             block_start: 0,
+            level,
+            effort: EFFORT[level as usize - 1],
             trees: Trees::new(),
         }
     }
@@ -1048,7 +1083,7 @@ impl<'a> Deflater<'a> {
     /// chain from `cur_match`, longer than `prev_length`; sets `match_start`
     /// and returns its length (or `prev_length` when nothing longer exists).
     fn longest_match(&mut self, mut cur_match: usize) -> usize {
-        let mut chain_length = MAX_CHAIN;
+        let mut chain_length = self.effort.max_chain;
         let strstart = self.strstart;
         let mut best_len = self.prev_length;
         let limit = if strstart > MAX_DIST { strstart - MAX_DIST } else { NIL as usize };
@@ -1057,7 +1092,7 @@ impl<'a> Deflater<'a> {
         let mut scan_end1 = w[strstart + best_len - 1];
         let mut scan_end = w[strstart + best_len];
 
-        if self.prev_length >= GOOD_LENGTH {
+        if self.prev_length >= self.effort.good_length {
             chain_length >>= 2;
         }
         debug_assert!(strstart <= WINDOW_SIZE - MIN_LOOKAHEAD, "insufficient lookahead");
@@ -1093,7 +1128,7 @@ impl<'a> Deflater<'a> {
                 if len > best_len {
                     self.match_start = m;
                     best_len = len;
-                    if len >= NICE_LENGTH {
+                    if len >= self.effort.nice_length {
                         break;
                     }
                     scan_end1 = w[strstart + best_len - 1];
@@ -1155,7 +1190,7 @@ impl<'a> Deflater<'a> {
     }
 
     fn tally(&mut self, dist: usize, lc: usize) -> bool {
-        self.trees.tally(dist, lc, self.strstart, self.block_start)
+        self.trees.tally(dist, lc, self.strstart, self.block_start, self.level)
     }
 
     /// Lazy-match deflate: at each position find the longest match, but emit
@@ -1176,7 +1211,7 @@ impl<'a> Deflater<'a> {
             match_length = MIN_MATCH - 1;
 
             if hash_head != NIL as usize
-                && self.prev_length < MAX_LAZY
+                && self.prev_length < self.effort.max_lazy
                 && self.strstart.wrapping_sub(hash_head) <= MAX_DIST
                 && self.strstart <= WINDOW_SIZE - MIN_LOOKAHEAD
             {
@@ -1231,6 +1266,64 @@ impl<'a> Deflater<'a> {
         }
         self.flush_block(true);
     }
+
+    /// Greedy deflate: take the longest match at each position as soon as it
+    /// is found. A match longer than the level's `max_lazy` is stepped over
+    /// without entering its inner positions into the dictionary.
+    fn deflate_greedy(&mut self) {
+        self.lm_init();
+        let mut match_length = 0;
+        self.prev_length = MIN_MATCH - 1;
+
+        while self.lookahead != 0 {
+            let hash_head = self.insert_string(self.strstart);
+
+            if hash_head != NIL as usize
+                && self.strstart.wrapping_sub(hash_head) <= MAX_DIST
+                && self.strstart <= WINDOW_SIZE - MIN_LOOKAHEAD
+            {
+                match_length = self.longest_match(hash_head);
+                if match_length > self.lookahead {
+                    match_length = self.lookahead;
+                }
+            }
+            let flush;
+            if match_length >= MIN_MATCH {
+                flush = self.tally(self.strstart - self.match_start, match_length - MIN_MATCH);
+                self.lookahead -= match_length;
+                if match_length <= self.effort.max_lazy {
+                    match_length -= 1;
+                    loop {
+                        self.strstart += 1;
+                        self.insert_string(self.strstart);
+                        match_length -= 1;
+                        if match_length == 0 {
+                            break;
+                        }
+                    }
+                    self.strstart += 1;
+                } else {
+                    self.strstart += match_length;
+                    match_length = 0;
+                    self.ins_h = self.window[self.strstart] as usize;
+                    self.update_hash(self.window[self.strstart + 1]);
+                }
+            } else {
+                flush = self.tally(0, self.window[self.strstart] as usize);
+                self.lookahead -= 1;
+                self.strstart += 1;
+            }
+            if flush {
+                self.flush_block(false);
+                self.block_start = self.strstart as i64;
+            }
+
+            while self.lookahead < MIN_LOOKAHEAD && !self.eofile {
+                self.fill_window();
+            }
+        }
+        self.flush_block(true);
+    }
 }
 
 #[cfg(test)]
@@ -1239,11 +1332,11 @@ mod tests {
     use std::io::{Read, Write};
     use std::process::{Command, Stdio};
 
-    /// `gzip -6 -n -c` over `input`, or None (with a note) when no `gzip`
-    /// is on PATH.
-    fn reference(input: &[u8]) -> Option<Vec<u8>> {
+    /// `gzip -<level> -n -c` over `input`, or None (with a note) when no
+    /// `gzip` is on PATH.
+    fn reference(input: &[u8], level: u32) -> Option<Vec<u8>> {
         let mut child = match Command::new("gzip")
-            .args(["-6", "-n", "-c"])
+            .args([&format!("-{level}"), "-n", "-c"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -1269,20 +1362,22 @@ mod tests {
     }
 
     fn check(name: &str, input: &[u8]) {
-        let ours = gzip_member(input, 0, None);
-        // The stream must at least round-trip.
-        let mut back = Vec::new();
-        flate2::read::GzDecoder::new(&ours[..]).read_to_end(&mut back).unwrap();
-        assert!(back == input, "{name}: round trip lost data");
-        if let Some(theirs) = reference(input) {
-            if let Some(off) = first_difference(&ours, &theirs) {
-                panic!(
-                    "{name}: first difference at byte {off} (ours {} bytes, gzip {} bytes): ours {:02x?} gzip {:02x?}",
-                    ours.len(),
-                    theirs.len(),
-                    &ours[off.saturating_sub(4)..(off + 8).min(ours.len())],
-                    &theirs[off.saturating_sub(4)..(off + 8).min(theirs.len())],
-                );
+        for level in 1..=9 {
+            let ours = gzip_member(input, 0, None, level);
+            // The stream must at least round-trip.
+            let mut back = Vec::new();
+            flate2::read::GzDecoder::new(&ours[..]).read_to_end(&mut back).unwrap();
+            assert!(back == input, "{name} at level {level}: round trip lost data");
+            if let Some(theirs) = reference(input, level) {
+                if let Some(off) = first_difference(&ours, &theirs) {
+                    panic!(
+                        "{name} at level {level}: first difference at byte {off} (ours {} bytes, gzip {} bytes): ours {:02x?} gzip {:02x?}",
+                        ours.len(),
+                        theirs.len(),
+                        &ours[off.saturating_sub(4)..(off + 8).min(ours.len())],
+                        &theirs[off.saturating_sub(4)..(off + 8).min(theirs.len())],
+                    );
+                }
             }
         }
     }
@@ -1414,7 +1509,7 @@ mod tests {
                 return;
             }
         };
-        let ours = gzip_member(&input, 0, Some(b"uberon.json"));
+        let ours = gzip_member(&input, 0, Some(b"uberon.json"), DEFAULT_LEVEL);
         assert_eq!(ours.len(), 4_228_230, "total size with the name in the header");
         let mut child = Command::new("md5sum").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         child.stdin.take().unwrap().write_all(&ours[22..]).unwrap();
@@ -1422,7 +1517,7 @@ mod tests {
         child.stdout.take().unwrap().read_to_string(&mut sum).unwrap();
         assert!(child.wait().unwrap().success());
         assert_eq!(&sum[..32], "831d7009b68d5fb1c2d0430a0b92dd5c");
-        if let Some(theirs) = reference(&input) {
+        if let Some(theirs) = reference(&input, DEFAULT_LEVEL) {
             assert_eq!(first_difference(&ours[22..], &theirs[10..]), None);
         }
     }
