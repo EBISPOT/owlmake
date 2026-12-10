@@ -1115,7 +1115,6 @@ fn plan_rule(
         // The line as its commands are read: each command it holds for the
         // build to run stands as one word, and is written into the steps as
         // what the plan says of it once the line is read.
-        make.begin_line();
         // A line whose shell runs a command between backticks runs it when the
         // line runs, after the lines before it: the line is that shell's, whole.
         // So is a line none of owlmake's own steps can take with the commands
@@ -1126,19 +1125,21 @@ fn plan_rule(
                 || parked.needs_its_shell(&read, is_robot_line(&parked.line, robot_prefix));
             (read, shell_line)
         };
-        let mut parked = super::makefile::park(&make.expand_with(line, &autos));
+        let mut held = make.expand_with(line, &autos);
+        let mut parked = super::makefile::park(&held);
         // A parameter that is a whole word of a step owlmake runs itself is
         // read at its default, and the line read without it: any such word of
         // an ontology command, whose steps only owlmake runs, and of another
         // line the words its steps take as they stand.
         if is_robot_line(&parked.line, robot_prefix) {
-            if let Some(fixed) = make.with_word_parameters_fixed(target, &parked, None) {
-                parked = super::makefile::park(&fixed);
+            if let Some(fixed) = make.with_word_parameters_fixed(target, &held, &parked, None) {
+                held = fixed;
+                parked = super::makefile::park(&held);
             }
         }
         let (mut read, mut shell_line) = reading(&parked);
         if !shell_line {
-            if let Some(fixed) = make.with_word_parameters_fixed(target, &parked, Some(&read)) {
+            if let Some(fixed) = make.with_word_parameters_fixed(target, &held, &parked, Some(&read)) {
                 parked = super::makefile::park(&fixed);
                 (read, shell_line) = reading(&parked);
             }
@@ -1221,7 +1222,7 @@ fn plan_rule(
             }
         };
         line_steps.iter_mut().for_each(robot::require_backtick_tools);
-        make.refuse_listings_computed_into_text(target, &line_steps);
+        make.refuse_computed_outside_paths(target, &line_steps, &parked);
         // A `mint` line that names no `--id-ranges` takes the single
         // `*-idranges.owl` beside the edit file, which is how the recipe's ROBOT
         // resolves it. Resolve it HERE so the plan NAMES the file: leaving it
@@ -3799,8 +3800,8 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 autos.set(&name, &value);
                 continue;
             }
-            make.begin_line();
-            let mut parked = super::makefile::park(&make.expand_with(line, &autos));
+            let held = make.expand_with(line, &autos);
+            let mut parked = super::makefile::park(&held);
             if parked.runs_backticks() {
                 make.uncarried.borrow_mut().insert(format!(
                     "the backticks in the recipe of the import module `{}`, whose steps owlmake runs \
@@ -3813,13 +3814,13 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 reading_files_when_run(recorded_steps(&parked.line, &robot_prefix), &parked.line)
             };
             let mut line_steps = reading(&parked);
-            if let Some(fixed) = make.with_word_parameters_fixed(&target, &parked, None) {
+            if let Some(fixed) = make.with_word_parameters_fixed(&target, &held, &parked, None) {
                 parked = super::makefile::park(&fixed);
                 line_steps = reading(&parked);
             }
             match make.carry(&target, &line_steps, &parked, &mut captures) {
                 Ok(line_steps) => {
-                    make.refuse_listings_computed_into_text(&target, &line_steps);
+                    make.refuse_computed_outside_paths(&target, &line_steps, &parked);
                     steps.extend(line_steps)
                 }
                 Err(e) => {
