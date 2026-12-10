@@ -429,19 +429,21 @@ pub(crate) fn http_get(url: &str, coding: Coding) -> Result<Vec<u8>> {
     http_get_dated(url, coding).map(|(b, _)| b)
 }
 
-/// A GET of `url` that asks for the coding `coding` undoes, and for none when
-/// the body is kept as sent.
+/// A `method` request of `url` that asks for the coding `coding` undoes, and
+/// for none when the body is kept as sent.
 #[cfg(not(target_arch = "wasm32"))]
-fn get_request(agent: &ureq::Agent, url: &str, coding: Coding) -> ureq::Request {
+fn start_request(agent: &ureq::Agent, method: &str, url: &str, coding: Coding) -> ureq::Request {
+    let request = agent.request(method, url);
     match coding {
-        Coding::AsSent => agent.get(url),
-        Coding::Decoded => agent.get(url).set("Accept-Encoding", "gzip"),
+        Coding::AsSent => request,
+        Coding::Decoded => request.set("Accept-Encoding", "gzip"),
     }
 }
 
-/// An answer's body, with its gzip coding undone where `coding` says so.
+/// The body of the answer to a `method` request of `url`, with its gzip coding
+/// undone where `coding` says so.
 #[cfg(not(target_arch = "wasm32"))]
-fn read_body(resp: ureq::Response, coding: Coding, url: &str) -> Result<Vec<u8>> {
+fn read_body(resp: ureq::Response, coding: Coding, method: &str, url: &str) -> Result<Vec<u8>> {
     use std::io::Read as _;
     let gzipped = coding == Coding::Decoded
         && resp.header("Content-Encoding").is_some_and(|c| {
@@ -452,11 +454,11 @@ fn read_body(resp: ureq::Response, coding: Coding, url: &str) -> Result<Vec<u8>>
     if gzipped {
         flate2::read::MultiGzDecoder::new(resp.into_reader())
             .read_to_end(&mut buf)
-            .with_context(|| format!("HTTP GET {url}: undoing the answer's gzip coding"))?;
+            .with_context(|| format!("HTTP {method} {url}: undoing the answer's gzip coding"))?;
     } else {
         resp.into_reader()
             .read_to_end(&mut buf)
-            .with_context(|| format!("HTTP GET {url}: reading the answer"))?;
+            .with_context(|| format!("HTTP {method} {url}: reading the answer"))?;
     }
     Ok(buf)
 }
@@ -476,6 +478,24 @@ fn read_body(resp: ureq::Response, coding: Coding, url: &str) -> Result<Vec<u8>>
 /// URL no request can be made for.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn http_get_dated(url: &str, coding: Coding) -> Result<(Vec<u8>, Option<String>)> {
+    http_fetch_dated(url, coding, &[], None)
+}
+
+/// [`http_get_dated`] with request `headers`, and — given a `form` body — a
+/// POST of it as `application/x-www-form-urlencoded`, retried as a GET is.
+///
+/// A POST is answered with a 2xx or it fails: one redirected with its body
+/// (307, 308) is not followed, and the redirect is not what was asked for.
+/// Redirected by a 301, 302 or 303, it is followed with a GET of the new
+/// address.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn http_fetch_dated(
+    url: &str,
+    coding: Coding,
+    headers: &[(&str, &str)],
+    form: Option<&[u8]>,
+) -> Result<(Vec<u8>, Option<String>)> {
+    let method = if form.is_some() { "POST" } else { "GET" };
     let mut last: Option<anyhow::Error> = None;
     for attempt in 0..5u32 {
         if attempt > 0 {
@@ -489,23 +509,37 @@ pub(crate) fn http_get_dated(url: &str, coding: Coding) -> Result<(Vec<u8>, Opti
             .timeout_connect(std::time::Duration::from_secs(60))
             .timeout_read(std::time::Duration::from_secs(300))
             .build();
-        match get_request(&agent, url, coding).call() {
+        let mut request = start_request(&agent, method, url, coding);
+        if form.is_some() {
+            request = request.set("Content-Type", "application/x-www-form-urlencoded");
+        }
+        for (name, value) in headers {
+            request = request.set(name, value);
+        }
+        let answer = match form {
+            Some(body) => request.send_bytes(body),
+            None => request.call(),
+        };
+        match answer {
+            Ok(resp) if form.is_some() && !(200..300).contains(&resp.status()) => {
+                return Err(anyhow::anyhow!("HTTP {method} {url}: status code {}", resp.status()));
+            }
             Ok(resp) => {
                 let last_modified = resp.header("Last-Modified").map(str::to_string);
-                return Ok((read_body(resp, coding, url)?, last_modified));
+                return Ok((read_body(resp, coding, method, url)?, last_modified));
             }
             Err(ureq::Error::Status(code, _)) if !(500..600).contains(&code) => {
-                return Err(anyhow::anyhow!("HTTP GET {url}: status code {code}"));
+                return Err(anyhow::anyhow!("HTTP {method} {url}: status code {code}"));
             }
             Err(ureq::Error::Transport(t))
                 if matches!(t.kind(), ureq::ErrorKind::InvalidUrl | ureq::ErrorKind::UnknownScheme) =>
             {
-                return Err(anyhow::Error::new(ureq::Error::Transport(t)).context(format!("HTTP GET {url}")));
+                return Err(anyhow::Error::new(ureq::Error::Transport(t)).context(format!("HTTP {method} {url}")));
             }
-            Err(e) => last = Some(anyhow::Error::new(e).context(format!("HTTP GET {url}"))),
+            Err(e) => last = Some(anyhow::Error::new(e).context(format!("HTTP {method} {url}"))),
         }
     }
-    Err(last.unwrap_or_else(|| anyhow::anyhow!("HTTP GET {url}: no attempt made")))
+    Err(last.unwrap_or_else(|| anyhow::anyhow!("HTTP {method} {url}: no attempt made")))
 }
 
 /// [`http_get`], but a non-2xx RESPONSE BODY is returned instead of raised.
@@ -527,7 +561,7 @@ pub(crate) fn http_get_body_any_status(url: &str) -> Result<Vec<u8>> {
             .timeout_connect(std::time::Duration::from_secs(60))
             .timeout_read(std::time::Duration::from_secs(300))
             .build();
-        let resp = match get_request(&agent, url, Coding::Decoded).call() {
+        let resp = match start_request(&agent, "GET", url, Coding::Decoded).call() {
             Ok(resp) => Some(resp),
             Err(ureq::Error::Status(code, resp)) if !(500..600).contains(&code) => Some(resp),
             Err(e) => {
@@ -536,7 +570,7 @@ pub(crate) fn http_get_body_any_status(url: &str) -> Result<Vec<u8>> {
             }
         };
         if let Some(resp) = resp {
-            return read_body(resp, Coding::Decoded, url);
+            return read_body(resp, Coding::Decoded, "GET", url);
         }
     }
     Err(last.unwrap_or_else(|| anyhow::anyhow!("HTTP GET {url}: no attempt made")))
@@ -551,6 +585,17 @@ pub(crate) fn http_get_body_any_status(url: &str) -> Result<Vec<u8>> {
 /// wasm has no network — see [`http_get`].
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn http_get_dated(url: &str, _coding: Coding) -> Result<(Vec<u8>, Option<String>)> {
+    anyhow::bail!("fetching <{url}> over the network is not supported in the wasm build")
+}
+
+/// wasm has no network — see [`http_get`].
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn http_fetch_dated(
+    url: &str,
+    _coding: Coding,
+    _headers: &[(&str, &str)],
+    _form: Option<&[u8]>,
+) -> Result<(Vec<u8>, Option<String>)> {
     anyhow::bail!("fetching <{url}> over the network is not supported in the wasm build")
 }
 

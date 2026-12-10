@@ -1386,7 +1386,9 @@ pub enum StepSpec {
     Touch { paths: Vec<String> },
     /// `wget URL -O DST` / `curl URL -o DST` — fetch a URL to a file over
     /// owlmake's own HTTP client. The file holds the bytes as the server sent
-    /// them, whatever `Content-Encoding` they carry.
+    /// them, whatever `Content-Encoding` they carry. `headers` go with the
+    /// request, each `Name: value`; `form` fields make it a POST of them,
+    /// url-encoded.
     Fetch {
         url: String,
         dst: String,
@@ -1394,6 +1396,10 @@ pub enum StepSpec {
         /// the coding wraps rather than the bytes as sent.
         #[serde(default, skip_serializing_if = "is_false")]
         compressed: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        headers: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        form: Vec<crate::build::recipe::FormField>,
     },
     /// `babelon merge` — concatenate translation tables into one TSV.
     #[serde(rename = "babelon-merge")]
@@ -2113,9 +2119,13 @@ impl StepSpec {
             },
             FileOp::Mkdir { paths, parents } => StepSpec::Mkdir { paths: paths.clone(), parents: *parents },
             FileOp::Touch { paths } => StepSpec::Touch { paths: paths.clone() },
-            FileOp::Fetch { url, dst, compressed } => {
-                StepSpec::Fetch { url: url.clone(), dst: dst.clone(), compressed: *compressed }
-            }
+            FileOp::Fetch { url, dst, compressed, headers, form } => StepSpec::Fetch {
+                url: url.clone(),
+                dst: dst.clone(),
+                compressed: *compressed,
+                headers: headers.clone(),
+                form: form.clone(),
+            },
             // Both babelon table ops round-trip through the plan verbatim: the
             // spec mirrors the op field for field.
             FileOp::BabelonMerge {
@@ -2686,7 +2696,9 @@ impl StepSpec {
             }
             StepSpec::Mkdir { paths, parents } => Step::File(FileOp::Mkdir { paths, parents }),
             StepSpec::Touch { paths } => Step::File(FileOp::Touch { paths }),
-            StepSpec::Fetch { url, dst, compressed } => Step::File(FileOp::Fetch { url, dst, compressed }),
+            StepSpec::Fetch { url, dst, compressed, headers, form } => {
+                Step::File(FileOp::Fetch { url, dst, compressed, headers, form })
+            }
             StepSpec::BabelonMerge {
                 inputs,
                 output,
@@ -3045,11 +3057,15 @@ fn is_free_text_key(key: &str) -> bool {
 }
 
 /// Keys whose value is a LITERAL — an annotation's text, which may contain a `/`
-/// or end in something that looks like a file suffix and is neither.
+/// or end in something that looks like a file suffix and is neither. A request
+/// header (`Accept: text/turtle`) is one too, and so is a name: a form field's,
+/// a pattern's, a refresh group's.
 fn is_literal_key(key: &str) -> bool {
     matches!(
         key,
         "value"
+            | "name"
+            | "headers"
             | "annotations"
             | "language_annotations"
             | "typed_annotations"
@@ -3658,6 +3674,8 @@ mod tests {
                 url: "{file:pin.txt}".to_string(),
                 dst: "mirror/up.owl".to_string(),
                 compressed: false,
+                headers: Vec::new(),
+                form: Vec::new(),
             })],
         )];
         plan
@@ -3717,6 +3735,56 @@ mod tests {
         let Err(e) = bind_version(&plan, "9", None, None, &dir) else { panic!("a missing file bound") };
         let message = format!("{e:#}");
         assert!(message.contains("pin.txt") && message.contains("cannot be read"), "{message}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A fetch's request headers and form survive the plan file. The file a
+    /// form field reads is a path the plan names, written from the plan file's
+    /// directory as every declared path is; a header, a field's name and a
+    /// field's value are text, written as they are.
+    #[test]
+    fn a_fetch_with_a_form_survives_the_plan_file() {
+        use crate::build::recipe::{FileOp, FormField};
+        let dir = std::env::temp_dir().join(format!("owlmake_fetch_form_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src/ontology")).unwrap();
+        let headers = vec!["Accept: text/turtle".to_string()];
+        let form = vec![
+            FormField { name: "query".into(), value: None, file: Some("tmp/q.sparql".into()), join_lines: true },
+            FormField { name: "data.ttl".into(), value: Some("g/data.ttl".into()), file: None, join_lines: false },
+        ];
+        let mut plan = plan_reading_two_files();
+        plan.ontology_iri = "http://example.org/x.owl".into();
+        plan.reasoner = "ELK".into();
+        plan.prerequisites[0].steps = vec![Step::File(FileOp::Fetch {
+            url: "https://example.org/sparql/".into(),
+            dst: "tmp/q.ttl".into(),
+            compressed: false,
+            headers: headers.clone(),
+            form: form.clone(),
+        })];
+        let path = dir.join("owlmake.yaml");
+        save(&OwlmakeSpec::from_plan(&plan), &path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for written in [
+            "dst: src/ontology/tmp/q.ttl",
+            "file: src/ontology/tmp/q.sparql",
+            "name: data.ttl",
+            "value: g/data.ttl",
+            "Accept: text/turtle",
+        ] {
+            assert!(text.contains(written), "{written}:\n{text}");
+        }
+        let back = load(&path).unwrap().into_plan(&dir.join("src/ontology"));
+        let Some(Step::File(FileOp::Fetch { headers: h, form: f, dst, .. })) = back
+            .prerequisites
+            .iter()
+            .find(|p| p.target == "mirror/up.owl")
+            .and_then(|p| p.steps.first())
+        else {
+            panic!("the fetch did not come back as one")
+        };
+        assert_eq!((h, f, dst.as_str()), (&headers, &form, "tmp/q.ttl"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -4305,7 +4373,15 @@ mod format_floor_tests {
         // `ont_id`, keeping the ID space the ontology's own IRI names. A 0.4.26
         // build refuses a file without `id`, and a `simple-subset` step without
         // `ont_id` as a missing field, loudly, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "d0a8fb450278e1fa";
+        //
+        // A fetch carries the request `headers` and the `form` it POSTs, each
+        // field a value or a file read when the step runs. A 0.4.26 build
+        // ignores both and GETs the address, writing what a bare GET is
+        // answered with where the plan says the answer to a query. That is the
+        // silent case, so the floor moves with the version that first reads
+        // them, once the crate carries that version: a floor above the running
+        // version refuses every plan.
+        const PLAN_SCHEMA_DIGEST: &str = "7dc11da99a947405";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -4569,7 +4645,13 @@ mod round_trip_tests {
     fn a_compressed_fetch_survives_a_spec_round_trip() {
         use crate::build::recipe::FileOp;
         for compressed in [false, true] {
-            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), compressed });
+            let step = Step::File(FileOp::Fetch {
+                url: "http://x/a.owl.gz".into(),
+                dst: "a.owl.gz".into(),
+                compressed,
+                headers: Vec::new(),
+                form: Vec::new(),
+            });
             let spec = StepSpec::from_step(&step);
             let text = serde_yaml::to_string(&spec).unwrap();
             assert_eq!(text.contains("compressed: true"), compressed, "{text}");

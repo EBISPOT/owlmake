@@ -874,6 +874,34 @@ impl MakeModel {
         eval_backticks(&self.expand_inner(s, autos, 0), self.base_dir.as_deref(), &|file| self.makes(file))
     }
 
+    /// The file a recipe's `$(eval NAME := VALUE)` reads as one line, when VALUE
+    /// is that and nothing else: `$(shell tr '\n' ' ' < FILE | sed 's/\#/\\#/g')`.
+    ///
+    /// The `tr` puts the file on one line, and the `sed` writes each `#` as `\#`
+    /// so that eval, reading the line back as makefile text, takes the `#` as
+    /// text rather than as the start of a comment — and drops the backslash. So
+    /// NAME holds the file's text as one line, without the blanks it opens with.
+    /// OBA's SwissLipids rule reads its SPARQL query this way, from the query
+    /// file the rule before it writes: what the file holds is known only once
+    /// that rule has run, so it is read then, by the step that uses it, and not
+    /// while the build configuration is read.
+    pub(crate) fn eval_one_line_read(&self, value: &str, autos: &Autos) -> Option<String> {
+        let value = value.trim();
+        if !(value.starts_with("$(") || value.starts_with("${")) {
+            return None;
+        }
+        // The call closes at the end of the value, and not merely runs to it.
+        let (inner, end) = read_balanced(value, 1);
+        if end != value.len() || inner.len() + 3 != value.len() {
+            return None;
+        }
+        let cmd = inner.strip_prefix("shell")?;
+        if !cmd.starts_with(char::is_whitespace) {
+            return None;
+        }
+        one_line_read_command(&self.expand_with(cmd.trim(), autos))
+    }
+
     /// Whether a rule of this configuration makes `file`: a build product, as
     /// against a file the repository holds.
     fn makes(&self, file: &str) -> bool {
@@ -1626,6 +1654,34 @@ fn run_shell(cmd: &str, base_dir: Option<&Path>, made: &dyn Fn(&str) -> bool) ->
         .unwrap_or_default()
 }
 
+/// The file `cmd` puts on one line, when that is all it does to it besides the
+/// escape a `$(eval)` removes: `tr '\n' ' ' < FILE | sed 's/\#/\\#/g'`. See
+/// [`MakeModel::eval_one_line_read`].
+fn one_line_read_command(cmd: &str) -> Option<String> {
+    use crate::odk::robot::{tokenize, tokenize_quoted};
+    let stages = crate::build::recipe::split_pipe(cmd);
+    let [read, escape] = stages.as_slice() else { return None };
+    let escape = tokenize(escape);
+    let escapes_hashes = |script: &str| script == r"s/\#/\\#/g" || script == r"s/#/\\#/g";
+    if !matches!(escape.as_slice(), [sed, script] if sed == "sed" && escapes_hashes(script)) {
+        return None;
+    }
+    let toks = tokenize_quoted(read);
+    let joins_lines = |tr: &str, from: &str, to: &str| tr == "tr" && from == "\\n" && to == " ";
+    let file = match toks.as_slice() {
+        [(tr, false), (from, _), (to, _), (lt, false), (file, _)] if joins_lines(tr, from, to) && lt == "<" => {
+            file.as_str()
+        }
+        [(tr, false), (from, _), (to, _), (redirect, false)] if joins_lines(tr, from, to) => {
+            redirect.strip_prefix('<').filter(|f| !f.is_empty())?
+        }
+        _ => return None,
+    };
+    // A path that is one shell word as it stands, as the step that reads it names it.
+    let plain = |c: char| c.is_ascii_alphanumeric() || "._-/+@%:=,".contains(c);
+    (!file.is_empty() && file.chars().all(plain)).then(|| file.to_string())
+}
+
 /// The file `cmd` reads, if reading that one file is all it does: `cat FILE`.
 ///
 /// Only a bare read qualifies. A substitution that computes something from a file
@@ -1923,6 +1979,46 @@ mod tests {
         assert_eq!(m.version_file, None);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `$(eval NAME := $(shell tr '\n' ' ' < FILE | sed 's/\#/\\#/g'))` binds
+    /// NAME to FILE's text as one line, which the step that uses NAME reads
+    /// when it runs: OBA's SwissLipids rule reads the query file the rule
+    /// before it writes, a file absent while the configuration is read. Only
+    /// that command, whole, is such a read.
+    #[test]
+    fn a_file_put_on_one_line_for_eval_is_read_when_the_step_runs() {
+        let mut m = MakeModel::default();
+        m.ingest("TMPDIR = tmp\n").unwrap();
+        let mut autos = Autos::default();
+        autos.set("<", "tmp/sl_subclassof.sparql");
+        let read = |value: &str| m.eval_one_line_read(value, &autos);
+        assert_eq!(
+            read(r"$(shell tr '\n' ' ' < $< | sed 's/\#/\\#/g')").as_deref(),
+            Some("tmp/sl_subclassof.sparql")
+        );
+        assert_eq!(read(r"${shell tr '\n' ' ' <$(TMPDIR)/q.sparql | sed 's/#/\\#/g'}").as_deref(), Some("tmp/q.sparql"));
+        for other in [
+            // Without the escape, eval reads the first `#` as a comment.
+            r"$(shell tr '\n' ' ' < $<)",
+            r"$(shell cat $< | sed 's/\#/\\#/g')",
+            r"$(shell tr '\n' ',' < $< | sed 's/\#/\\#/g')",
+            r"$(shell tr '\n' ' ' < $< $< | sed 's/\#/\\#/g')",
+            r"$(shell tr '\n' ' ' < $< | sed 's/\#/\\#/g' | sort)",
+            r"$(shell tr '\n' ' ' < $< | sed 's/\#/\\#/')",
+            r"x $(shell tr '\n' ' ' < $< | sed 's/\#/\\#/g')",
+            r"$(shell tr '\n' ' ' < $< | sed 's/\#/\\#/g') x",
+            r"$(shell tr '\n' ' ' < $< | sed 's/\#/\\#/g'",
+            r"$(shell tr '\n' ' ' < q(1).sparql | sed 's/\#/\\#/g')",
+        ] {
+            assert_eq!(read(other), None, "{other}");
+        }
+        // The assignment binds NAME to a reference to the file, not to its text.
+        let line = r"$(eval SL_OL := $(shell tr '\n' ' ' < $< | sed 's/\#/\\#/g'))";
+        assert_eq!(
+            crate::odk::planner::parse_eval_assignment(line, &m, &autos),
+            Some(("SL_OL".to_string(), crate::build::recipe::one_line_ref("tmp/sl_subclassof.sparql")))
+        );
     }
 
     /// A configuration whose `VERSION` is what one file holds names that file

@@ -306,6 +306,8 @@ mod tests {
                 url: "{file:mondo_mirror_version.txt}".into(),
                 dst: "mirror/mondo.owl".into(),
                 compressed: false,
+                headers: Vec::new(),
+                form: Vec::new(),
             })],
             mirror_inputs: vec!["src/ontology/mondo_mirror_version.txt".into()],
         };

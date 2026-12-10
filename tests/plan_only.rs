@@ -1578,3 +1578,207 @@ fn an_ont_the_makefile_never_reads_changes_nothing() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A repository whose one mirror is what a SPARQL endpoint answers, as OBA's
+/// SwissLipids mirror is. The rule for `tmp/q_sub.sparql` writes a CONSTRUCT
+/// query from the import's term list, and the pattern rule for `tmp/q_%.ttl`
+/// POSTs the query a file of that name holds, put on one line, as the form
+/// field `query`, asking for Turtle. The mirror merges what the endpoint
+/// answered.
+fn endpoint_mirror_fixture(root: &Path, endpoint: &str) {
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("sl-edit.ofn"),
+        "Prefix(:=<http://example.org/sl/>)\n\
+         Ontology(<http://example.org/sl.owl>\n\
+         Import(<http://example.org/sl/imports/lip_import.owl>)\n\
+         Declaration(Class(<http://example.org/sl/SL_0000001>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("catalog-v001.xml"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n\
+         <catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+         <uri name=\"http://example.org/sl/imports/lip_import.owl\" uri=\"imports/lip_import.owl\"/>\n\
+         </catalog>\n",
+    );
+    write(&ont.join("imports/lip_terms.txt"), "LIP:2\n");
+    let endpoint = format!("ENDPOINT = {endpoint}");
+    let makefile = [
+        "ONT = sl",
+        "SRC = sl-edit.ofn",
+        "ROBOT = robot",
+        "TMPDIR = tmp",
+        "IMPORTDIR = imports",
+        "BASE = http://example.org/sl",
+        "IMPORTS = lip",
+        endpoint.as_str(),
+        r#"PREFIXES="PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema\#> PREFIX LIP: <http://example.org/lip/LIP_>""#,
+        "",
+        "all: sl.owl",
+        "",
+        "$(TMPDIR)/q_sub.sparql: $(IMPORTDIR)/lip_terms.txt",
+        "\tmkdir -p $(TMPDIR)",
+        "\techo $(PREFIXES) > $@",
+        "\techo \"CONSTRUCT { ?s rdfs:subClassOf ?o } WHERE { VALUES ?s { \" >> $@",
+        "\tcat $< >> $@",
+        "\techo \"} ?s rdfs:subClassOf ?o }\" >> $@",
+        "",
+        "$(TMPDIR)/q_%.ttl: $(TMPDIR)/q_%.sparql",
+        concat!("\t", r"$(eval Q := $(shell tr '\n' ' ' < $< | sed 's/\#/\\#/g'))"),
+        concat!("\t", r"curl -L -H 'accept:text/turtle' '$(ENDPOINT)' \"),
+        "\t\t--data-urlencode 'query=$(Q)' -o $@",
+        "",
+        "mirror/lip.owl: $(TMPDIR)/q_sub.ttl",
+        "\t$(ROBOT) merge $(patsubst %, -i %, $^) convert --output $@",
+        "",
+        "imports/%_import.owl: mirror/%.owl imports/%_terms.txt",
+        "\t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -O $(BASE)/$@ -o $@",
+        "",
+        "sl.owl: $(SRC) imports/lip_import.owl",
+        "\t$(ROBOT) merge -i $(SRC) -o $@",
+        "",
+    ]
+    .join("\n");
+    write(&ont.join("Makefile"), &makefile);
+}
+
+/// What [`serve_endpoint`] answers every request with.
+const ENDPOINT_ANSWER: &str = "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+    <http://example.org/lip/LIP_2> rdfs:subClassOf <http://example.org/lip/LIP_1> ;\n\
+    \x20   rdfs:label \"answered by the endpoint\" .\n";
+
+/// One request [`serve_endpoint`] was sent: its request line, its headers as
+/// sent, and its body.
+type Sent = (String, Vec<(String, String)>, Vec<u8>);
+
+/// Answer every request on a local port with [`ENDPOINT_ANSWER`] as Turtle,
+/// dated years ago, and record each request whole. The port, and the record.
+fn serve_endpoint() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Sent>>>) {
+    use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = sent.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            let _ = reader.read_line(&mut request);
+            let mut headers = Vec::new();
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
+                    break;
+                }
+                if let Some((name, value)) = header.split_once(':') {
+                    headers.push((name.trim().to_string(), value.trim().to_string()));
+                }
+            }
+            let length = headers
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case("content-length"))
+                .map_or(0, |(_, v)| v.parse::<usize>().unwrap());
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            record.lock().unwrap().push((request.trim_end().to_string(), headers, body));
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/turtle\r\nLast-Modified: Thu, 01 Jan 2015 00:00:00 GMT\r\n\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n{ENDPOINT_ANSWER}",
+                ENDPOINT_ANSWER.len()
+            );
+        }
+    });
+    (port, sent)
+}
+
+/// **The acceptance test applied to a mirror a SPARQL endpoint answers.**
+///
+/// The rule that asks the endpoint is a step of the plan: a fetch that POSTs
+/// the form field `query`, read from the query file when the step runs, with
+/// the `accept` header the recipe gives. The plan names the query file and
+/// holds none of the query, and with the build configuration gone the mirror
+/// is built: the query file from the term list, the endpoint asked with the
+/// bytes curl sends for the recipe, and the mirror from the answer.
+#[test]
+fn a_plan_only_repo_builds_a_mirror_a_sparql_endpoint_answers() {
+    let root = scratch("endpoint");
+    let (port, sent) = serve_endpoint();
+    endpoint_mirror_fixture(&root, &format!("http://127.0.0.1:{port}/sparql/"));
+    let ont = root.join("src/ontology");
+    let ok = |args: &[&str]| -> String {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "`om make {}` failed:\n{log}", args.join(" "));
+        log
+    };
+
+    // ---- the plan names the query file and holds none of the query ---------
+    ok(&["--plan-only"]);
+    let plan_text = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let ttl = plan_text
+        .split("- target: ")
+        .find(|t| t.starts_with("src/ontology/tmp/q_sub.ttl\n"))
+        .unwrap_or_else(|| panic!("the file the mirror merges is not a target of the plan:\n{plan_text}"));
+    let url = format!("url: http://127.0.0.1:{port}/sparql/");
+    for expected in [
+        "  - src/ontology/tmp/q_sub.sparql\n",
+        "op: fetch",
+        url.as_str(),
+        "accept:text/turtle",
+        "- name: query",
+        "file: src/ontology/tmp/q_sub.sparql",
+        "join_lines: true",
+    ] {
+        assert!(ttl.contains(expected), "the endpoint's answer is not fetched as the rule asks for it ({expected}):\n{ttl}");
+    }
+    assert!(!ttl.contains("CONSTRUCT"), "the plan holds the query the file held when it was written:\n{ttl}");
+    assert!(
+        plan_text.contains("- target: src/ontology/tmp/q_sub.sparql\n"),
+        "the query file is not a target of the plan:\n{plan_text}"
+    );
+
+    // ---- move the build file OUT OF THE TREE ------------------------------
+    let stash = scratch("endpoint_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(ont.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    // ---- the mirror, from what the endpoint answers ------------------------
+    let before = std::time::SystemTime::now() - std::time::Duration::from_secs(5);
+    ok(&["mirror/lip.owl"]);
+    let requests = sent.lock().unwrap().clone();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    let (request, headers, body) = &requests[0];
+    assert_eq!(request, "POST /sparql/ HTTP/1.1");
+    let header = |name: &str| -> Vec<&str> {
+        headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str()).collect()
+    };
+    assert_eq!(header("accept"), ["text/turtle"], "{headers:?}");
+    assert_eq!(header("content-type"), ["application/x-www-form-urlencoded"], "{headers:?}");
+    // What curl 8.5.0 sends for this recipe under GNU Make 4.3 (odkfull v1.6).
+    assert_eq!(
+        String::from_utf8_lossy(body),
+        "query=PREFIX+rdfs%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2000%2F01%2Frdf-schema%23%3E+\
+         PREFIX+LIP%3A+%3Chttp%3A%2F%2Fexample.org%2Flip%2FLIP_%3E+\
+         CONSTRUCT+%7B+%3Fs+rdfs%3AsubClassOf+%3Fo+%7D+WHERE+%7B+VALUES+%3Fs+%7B++LIP%3A2+%7D+\
+         %3Fs+rdfs%3AsubClassOf+%3Fo+%7D+"
+    );
+    assert_eq!(std::fs::read_to_string(ont.join("tmp/q_sub.ttl")).unwrap(), ENDPOINT_ANSWER);
+    // The answer is made when it is asked for, whatever date the endpoint
+    // gives it, so it is not older than the query it answers.
+    let answered = std::fs::metadata(ont.join("tmp/q_sub.ttl")).unwrap().modified().unwrap();
+    assert!(answered >= before, "the answer is dated as the endpoint dates it");
+    let mirror = std::fs::read_to_string(ont.join("mirror/lip.owl")).unwrap();
+    assert!(
+        mirror.contains("http://example.org/lip/LIP_2") && mirror.contains("answered by the endpoint"),
+        "the mirror is not what the endpoint answered:\n{mirror}"
+    );
+    // In place and no older than what it merges: the endpoint is not asked again.
+    ok(&["mirror/lip.owl"]);
+    assert_eq!(sent.lock().unwrap().len(), 1);
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}

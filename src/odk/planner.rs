@@ -1052,7 +1052,7 @@ fn plan_rule(
         if stdout_file.is_none() {
             stdout_file = robot::chain_stdout_file(&expanded, robot_prefix);
         }
-        let mut line_steps = recorded_steps(&expanded, robot_prefix);
+        let mut line_steps = reading_files_when_run(recorded_steps(&expanded, robot_prefix), &expanded);
         // A later line that is ITSELF a robot invocation naming its OWN input opens
         // a new pipeline over that input: a separate process shares nothing with
         // the last but files. Recording the boundary only for a line that happens
@@ -2525,43 +2525,47 @@ fn plan_prerequisites(
         }
     }
 
-    // A mirror rule's own prerequisites are roots too. `mirror-<id>` itself is
+    // A mirror rule's own prerequisites are planned too. `mirror-<id>` itself is
     // native plumbing (the import carries it as `mirror_steps`), so the DFS never
     // descends through it — and MONDO's `mirror-ncbigene` needs
     // `../sparql/construct/construct-ncbigene.sparql`, a GENERATED file whose rule
     // (`awk` the ncbigene terms out of `merged_terms_combined.txt` into a query
     // template) is reachable from nowhere else. Without this the plan would record
     // that the mirror reads the file but not how to make it, and the refresh would
-    // die on `No such file or directory`.
-    let mirror_roots: Vec<String> = imports
+    // die on `No such file or directory`. A prerequisite made by a pattern rule is
+    // reached no other way at all: OBA's SwissLipids mirror merges five
+    // `tmp/sl_%.ttl`, each made by one rule from its own query.
+    let mirror_prerequisites: Vec<String> = imports
         .iter()
         .flat_map(|i| [format!("mirror-{}", i.id), format!("mirror/{}.owl", i.id)])
         .filter_map(|t| make.rule_for(&t).map(|(r, s)| (t, r, s)))
         .flat_map(|(t, rule, stem)| expanded_prereqs(repo, rule, stem.as_deref(), &t))
         .collect();
 
+    // An artefact and an import module are built by their own pipelines, so of
+    // each only what it needs is planned here.
     let roots = artefacts
         .iter()
         .map(|a| a.target.clone())
         .chain(imports.iter().map(|i| i.output.clone()))
-        .chain(mirror_roots)
         .collect::<Vec<_>>();
-    for root in roots {
-        let Some((rule, stem)) = make.rule_for(&root) else { continue };
-        for pre in expanded_prereqs(repo, rule, stem.as_deref(), &root) {
-            visit(
-                repo,
-                make,
-                robot_prefix,
-                &pre,
-                64,
-                &is_artefact,
-                &native,
-                &mut planned,
-                &mut out,
-                &mut budget,
-            );
-        }
+    let needed = roots.iter().flat_map(|root| match make.rule_for(root) {
+        Some((rule, stem)) => expanded_prereqs(repo, rule, stem.as_deref(), root),
+        None => Vec::new(),
+    });
+    for pre in needed.collect::<Vec<_>>().into_iter().chain(mirror_prerequisites) {
+        visit(
+            repo,
+            make,
+            robot_prefix,
+            &pre,
+            64,
+            &is_artefact,
+            &native,
+            &mut planned,
+            &mut out,
+            &mut budget,
+        );
     }
 
     // Then every other explicit rule the repo defines, so that running one
@@ -2652,7 +2656,7 @@ fn component_build_gaps(make: &super::makefile::MakeModel, robot_prefix: &str, f
                 continue;
             }
             let expanded = make.expand_with(line, &autos);
-            for step in recorded_steps(&expanded, robot_prefix) {
+            for step in reading_files_when_run(recorded_steps(&expanded, robot_prefix), &expanded) {
                 for g in step.gaps() {
                     if !gaps.contains(&g) {
                         gaps.push(g);
@@ -3136,6 +3140,11 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
         // would freeze to `[ false = true ]`, and every fetch beneath it would be
         // unreachable however the plan was later invoked.
         for line in &rule.recipe {
+            // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
+            if let Some((name, value)) = parse_eval_assignment(line.trim(), &repo.make, &autos) {
+                autos.set(&name, &value);
+                continue;
+            }
             let expanded = repo.make.expand_with(line, &autos);
             if expanded.trim().is_empty() {
                 continue;
@@ -3145,7 +3154,7 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
             // `mv`, inside an `if [ $(MIR) = true ]` guard — all of which owlmake
             // runs natively. Recording them as opaque shell would make a mirror
             // "custom" in practice as well as in name.
-            steps.extend(recorded_steps(&expanded, &robot_prefix));
+            steps.extend(reading_files_when_run(recorded_steps(&expanded, &robot_prefix), &expanded));
         }
     }
     steps
@@ -3583,8 +3592,13 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
         // Same reasoning as `plan_rule`: this chain builds an import module, so the
         // flags that gate importing are settled before it is reached.
         for line in recipe {
+            // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
+            if let Some((name, value)) = parse_eval_assignment(line.trim(), make, &autos) {
+                autos.set(&name, &value);
+                continue;
+            }
             let expanded = make.expand_with(line, &autos);
-            steps.extend(recorded_steps(&expanded, &robot_prefix));
+            steps.extend(reading_files_when_run(recorded_steps(&expanded, &robot_prefix), &expanded));
         }
     }
     drop_target_write(&mut steps, &target);
@@ -3943,7 +3957,41 @@ pub(super) fn parse_eval_assignment(
     if name.is_empty() || name.contains(char::is_whitespace) {
         return None;
     }
+    // A value that is a file's text as one line is read by the step that uses
+    // it, when it runs: running the command now would read the file as it is
+    // while the configuration is read — absent, when a rule of the build makes
+    // it.
+    if let Some(file) = make.eval_one_line_read(val, autos) {
+        return Some((name.to_string(), crate::build::recipe::one_line_ref(&file)));
+    }
     Some((name.to_string(), make.expand_with(val, autos).trim().to_string()))
+}
+
+/// `steps`, parsed from the recipe line `line` — unless the line uses a file's
+/// text as one line ([`crate::build::recipe::one_line_ref`]) somewhere a step
+/// cannot read it when it runs. Only a fetch's form field reads one; anywhere
+/// else the text would have to be known before the build has made the file. Such
+/// a line is refused, by the file it reads, rather than planned with a value
+/// nobody wrote.
+fn reading_files_when_run(steps: Vec<Step>, line: &str) -> Vec<Step> {
+    use crate::build::recipe::FileOp;
+    fn read(steps: &[Step]) -> usize {
+        steps
+            .iter()
+            .map(|s| match s.effective() {
+                Step::File(FileOp::Fetch { form, .. }) => form.iter().filter(|f| f.join_lines).count(),
+                Step::Branch { then_steps, else_steps, .. } => read(then_steps) + read(else_steps),
+                _ => 0,
+            })
+            .sum()
+    }
+    let files = crate::build::recipe::one_line_refs(line);
+    if files.is_empty() || read(&steps) == files.len() {
+        return steps;
+    }
+    let command = line.split_whitespace().next().unwrap_or_default().to_string();
+    let options = files.iter().map(|f| format!("$(shell tr '\\n' ' ' < {f})")).collect();
+    vec![Step::UnsupportedOptions { command, options }]
 }
 
 /// Expand a rule's prerequisites for a concrete `target` (with optional pattern
@@ -4030,4 +4078,35 @@ pub(super) fn idranges_beside_edit_file(dir: &std::path::Path) -> Option<String>
         .collect();
     found.sort();
     (found.len() == 1).then(|| found.remove(0))
+}
+
+#[cfg(test)]
+mod one_line_read_tests {
+    use super::*;
+    use crate::build::recipe::{one_line_ref, FileOp};
+
+    /// A file's text put on one line is read by a fetch's form field, when the
+    /// step runs, and by nothing else: a line that would need the text before
+    /// the build has made the file is refused, by the file it reads.
+    #[test]
+    fn only_a_fetch_reads_a_file_put_on_one_line() {
+        let q = one_line_ref("tmp/q.sparql");
+        let fetch = format!(
+            "curl -L -H 'accept:text/turtle' 'https://example.org/sparql' --data-urlencode 'query={q}' -o tmp/q.ttl"
+        );
+        let steps = reading_files_when_run(recorded_steps(&fetch, "robot"), &fetch);
+        assert!(
+            matches!(steps.as_slice(), [Step::File(FileOp::Fetch { form, .. })] if form.len() == 1 && form[0].join_lines),
+            "{steps:?}"
+        );
+        for line in [
+            format!("echo '{q}' > tmp/q.txt"),
+            format!("curl -L 'https://example.org/sparql?query={q}' -o tmp/q.ttl"),
+            format!("curl -L 'https://example.org/sparql' --data-urlencode 'query={q} LIMIT 1' -o tmp/q.ttl"),
+        ] {
+            let steps = reading_files_when_run(recorded_steps(&line, "robot"), &line);
+            let gaps: Vec<String> = steps.iter().flat_map(Step::unrunnable_gaps).collect();
+            assert!(gaps.len() == 1 && gaps[0].contains("tmp/q.sparql"), "{line}: {gaps:?}");
+        }
+    }
 }

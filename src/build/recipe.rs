@@ -87,11 +87,21 @@ pub enum FileOp {
     /// with `Content-Encoding: x-gzip` is written as the gzip file it is.
     /// `compressed` (`curl --compressed`) asks for a gzip transfer instead and
     /// writes the document the coding wraps.
+    ///
+    /// With `form` fields the request POSTs them (`curl --data-urlencode`), and
+    /// `headers` (`curl -H`) go with the request either way. OBA's SwissLipids
+    /// mirror is assembled from five SPARQL CONSTRUCTs, each POSTed to the
+    /// endpoint as the `query` field read from a query file its own rule writes,
+    /// with `accept:text/turtle` asking for the result as Turtle.
     Fetch {
         url: String,
         dst: String,
         #[serde(default)]
         compressed: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        headers: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        form: Vec<FormField>,
     },
     /// `babelon merge A.tsv B.tsv … -o OUT` — concatenate babelon translation
     /// tables. A file-to-file op rather than a model op: the result is a TSV that
@@ -143,6 +153,182 @@ pub enum FileOp {
         #[serde(default)]
         newline: bool,
     },
+}
+
+/// One field of the form a [`FileOp::Fetch`] POSTs, as `curl --data-urlencode`
+/// gives it: `NAME=VALUE`, `NAME@FILE` for what a file holds, or either without
+/// a name.
+///
+/// The value — written, or read from `file` when the step runs — is sent
+/// form-encoded: ASCII letters and digits and `-._~` as they are, a space as
+/// `+`, and every other byte as `%XX`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FormField {
+    /// Sent as written, followed by `=`. A field with no name sends its value
+    /// alone.
+    pub name: String,
+    /// The value as the recipe writes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// The file whose bytes are the value, read when the step runs: a rule
+    /// earlier in the same build may write it, as OBA's query files are written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// The file is sent as one line: each line break as a space, and without
+    /// the spaces and tabs it opens with. A file that holds a `$`, or a `#`
+    /// after a backslash, is refused rather than sent: read as one line of a
+    /// build configuration, which is where such a field comes from, the `$`
+    /// names a variable to expand and the backslash escapes the `#` or leaves
+    /// it to start a comment, so the text sent would be other than the file's.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub join_lines: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+impl FormField {
+    /// A `curl --data-urlencode` argument as the field it sends: `NAME=VALUE`
+    /// (split at the first `=`), else `NAME@FILE` (at the first `@`), else a
+    /// bare value. `None` for what is not sent from the argument alone — a
+    /// file read from standard input — and for a value that holds a
+    /// [`one_line_ref`] among other text.
+    fn from_curl(arg: &str) -> Option<FormField> {
+        let (name, file, rest) = match arg.split_once('=') {
+            Some((name, rest)) => (name, false, rest),
+            None => match arg.split_once('@') {
+                Some((name, rest)) => (name, true, rest),
+                None => ("", false, arg),
+            },
+        };
+        let name = name.to_string();
+        if file {
+            if rest.is_empty() || rest == "-" {
+                return None;
+            }
+            return Some(FormField { name, value: None, file: Some(rest.to_string()), join_lines: false });
+        }
+        if let Some(path) = one_line_ref_path(rest) {
+            return Some(FormField { name, value: None, file: Some(path.to_string()), join_lines: true });
+        }
+        if rest.contains(ONE_LINE_OPEN) {
+            return None;
+        }
+        Some(FormField { name, value: Some(rest.to_string()), file: None, join_lines: false })
+    }
+
+    /// The field as it is sent, its value read from `dir` where it is a file's.
+    fn encode(&self, dir: &Path) -> Result<String> {
+        let value: Vec<u8> = match (&self.value, &self.file) {
+            (Some(v), None) => v.as_bytes().to_vec(),
+            (None, Some(f)) => {
+                let path = dir.join(f);
+                let bytes = std::fs::read(&path).with_context(|| {
+                    format!("reading {} for the form field `{}`", path.display(), self.name)
+                })?;
+                if !self.join_lines {
+                    bytes
+                } else if let Some(what) = not_one_line_text(&bytes) {
+                    bail!(
+                        "{} holds {what}, so the form field `{}` cannot be sent as its text on one line",
+                        path.display(),
+                        self.name
+                    )
+                } else {
+                    one_line(&bytes)
+                }
+            }
+            _ => bail!("the form field `{}` has to have either a value or a file, and only one", self.name),
+        };
+        let value = form_encode(&value);
+        Ok(if self.name.is_empty() { value } else { format!("{}={value}", self.name) })
+    }
+
+    fn label(&self) -> String {
+        match (&self.file, self.join_lines) {
+            (Some(f), true) => format!("{} ← {f} (one line)", self.name),
+            (Some(f), false) => format!("{} ← {f}", self.name),
+            (None, _) => self.name.clone(),
+        }
+    }
+}
+
+/// `bytes` as one line: each line break a space, the spaces and tabs it opens
+/// with dropped.
+fn one_line(bytes: &[u8]) -> Vec<u8> {
+    let start = bytes.iter().position(|&b| !matches!(b, b' ' | b'\t' | b'\n')).unwrap_or(bytes.len());
+    bytes[start..].iter().map(|&b| if b == b'\n' { b' ' } else { b }).collect()
+}
+
+/// What in `bytes` keeps it from being sent as one line of text
+/// ([`FormField::join_lines`]): a `$`, or a `#` after a backslash.
+fn not_one_line_text(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.contains(&b'$') {
+        return Some("a `$`");
+    }
+    bytes.windows(2).any(|w| w == b"\\#").then_some("a `#` after a backslash")
+}
+
+/// `bytes` form-encoded: ASCII letters and digits and `-._~` as they are, a
+/// space as `+`, every other byte as `%XX`.
+fn form_encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 3);
+    for &b in bytes {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => out.push(b as char),
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// The body a fetch POSTs: its fields, each encoded, joined by `&`.
+pub(crate) fn form_body(form: &[FormField], dir: &Path) -> Result<Vec<u8>> {
+    let fields = form.iter().map(|f| f.encode(dir)).collect::<Result<Vec<_>>>()?;
+    Ok(fields.join("&").into_bytes())
+}
+
+/// A request header as a recipe writes it, `Name: value`, split in two; `None`
+/// for anything else.
+pub(crate) fn header_parts(header: &str) -> Option<(&str, &str)> {
+    let (name, value) = header.split_once(':')?;
+    let (name, value) = (name.trim(), value.trim());
+    let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
+    (!name.is_empty() && name.chars().all(token) && !value.is_empty()).then_some((name, value))
+}
+
+/// What a recipe's `$(eval VAR := $(shell tr '\n' ' ' < FILE | sed …))` binds
+/// VAR to while ingest reads the recipe: the text of FILE as one line, which
+/// only the step that uses VAR can read, when it runs, because a rule of the
+/// build may write FILE first. A fetch takes it as a form field's file
+/// ([`FormField::join_lines`]); it is written into no plan.
+pub(crate) fn one_line_ref(path: &str) -> String {
+    format!("{ONE_LINE_OPEN}{path}{ONE_LINE_CLOSE}")
+}
+
+const ONE_LINE_OPEN: &str = "\u{1}one-line:";
+const ONE_LINE_CLOSE: char = '\u{1}';
+
+/// The file `text` names, when the whole of it is one [`one_line_ref`].
+fn one_line_ref_path(text: &str) -> Option<&str> {
+    let path = text.strip_prefix(ONE_LINE_OPEN)?.strip_suffix(ONE_LINE_CLOSE)?;
+    (!path.contains(ONE_LINE_CLOSE)).then_some(path)
+}
+
+/// The files the [`one_line_ref`]s in `text` name, in order.
+pub(crate) fn one_line_refs(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find(ONE_LINE_OPEN) {
+        let after = &rest[open + ONE_LINE_OPEN.len()..];
+        let Some(end) = after.find(ONE_LINE_CLOSE) else { break };
+        out.push(&after[..end]);
+        rest = &after[end + ONE_LINE_CLOSE.len_utf8()..];
+    }
+    out
 }
 
 /// Pull a trailing `> FILE` / `>> FILE` redirect out of an argument list,
@@ -259,15 +445,18 @@ impl FileOp {
                 let paths: Vec<String> = rest.iter().filter(|a| !a.starts_with('-')).cloned().collect();
                 (!paths.is_empty()).then_some(FileOp::Touch { paths })
             }
-            // `wget URL -O DST` / `curl URL -o DST`, or either with `> DST`. Only
-            // the plain "one URL to one file" shape is modelled; anything else
-            // (recursive mirroring, POST bodies, headers) falls through to the
-            // shell.
+            // `wget URL -O DST` / `curl URL -o DST`, or either with `> DST`: one
+            // URL to one file, with curl's request headers and url-encoded form
+            // fields. Anything else (recursive mirroring, a raw POST body, a
+            // header read from a file) falls through to the shell.
             "wget" | "curl" => {
+                let curl = base == "curl";
                 let (operands, redirect) = split_redirect(rest);
                 let mut url: Option<String> = None;
                 let mut dst: Option<String> = redirect.map(|(d, _)| d);
                 let mut compressed = false;
+                let mut headers: Vec<String> = Vec::new();
+                let mut form: Vec<FormField> = Vec::new();
                 let mut it = operands.iter();
                 while let Some(a) = it.next() {
                     match a.as_str() {
@@ -277,7 +466,15 @@ impl FileOp {
                         // What is written: the document a gzip transfer codes,
                         // where otherwise it is the bytes as sent. Only curl
                         // has the option.
-                        "--compressed" if base == "curl" => compressed = true,
+                        "--compressed" if curl => compressed = true,
+                        // Sent with the request; the value is `Name: value`.
+                        "-H" | "--header" if curl => {
+                            let header = it.next()?;
+                            header_parts(header)?;
+                            headers.push(header.clone());
+                        }
+                        // A field of the form the request POSTs.
+                        "--data-urlencode" if curl => form.push(FormField::from_curl(it.next()?)?),
                         // Flags that take no value and do not change the shape.
                         "-s" | "-S" | "-L" | "-q" | "-f" | "--silent" | "--location"
                         | "--quiet" | "--fail" | "--show-error" | "--no-check-certificate"
@@ -308,7 +505,7 @@ impl FileOp {
                         }
                     }
                 }
-                Some(FileOp::Fetch { url: url?, dst: dst?, compressed })
+                Some(FileOp::Fetch { url: url?, dst: dst?, compressed, headers, form })
             }
             // `cat SRC... >|>> DST` — concatenate into a file. Without a redirect
             // `cat` just streams to stdout, which isn't a file operation.
@@ -403,8 +600,14 @@ impl FileOp {
                 format!("mkdir{} {}", if *parents { " -p" } else { "" }, paths.join(" "))
             }
             FileOp::Touch { paths } => format!("touch {}", paths.join(" ")),
-            FileOp::Fetch { url, dst, compressed } => {
-                format!("fetch{} {url} → {dst}", if *compressed { " --compressed" } else { "" })
+            FileOp::Fetch { url, dst, compressed, form, .. } => {
+                let compressed = if *compressed { " --compressed" } else { "" };
+                if form.is_empty() {
+                    format!("fetch{compressed} {url} → {dst}")
+                } else {
+                    let fields: Vec<String> = form.iter().map(FormField::label).collect();
+                    format!("fetch{compressed} {url} (POST {}) → {dst}", fields.join(", "))
+                }
             }
             FileOp::BabelonMerge { inputs, output, .. } => {
                 format!("babelon merge {} file(s) → {output}", inputs.len())
@@ -611,9 +814,16 @@ impl FileOp {
                     }
                 }
             }
-            FileOp::Fetch { url, dst, compressed } => {
+            FileOp::Fetch { url, dst, compressed, headers, form } => {
                 let coding = if *compressed { crate::io::Coding::Decoded } else { crate::io::Coding::AsSent };
-                let (bytes, last_modified) = crate::io::http_get_dated(url, coding)
+                let headers = headers
+                    .iter()
+                    .map(|h| header_parts(h).with_context(|| format!("`{h}` is not a request header (`Name: value`)")))
+                    .collect::<Result<Vec<_>>>()?;
+                // The form's files are read now, when the step runs: the rule
+                // that writes one has run before this step by then.
+                let body = if form.is_empty() { None } else { Some(form_body(form, dir)?) };
+                let (bytes, last_modified) = crate::io::http_fetch_dated(url, coding, &headers, body.as_deref())
                     .with_context(|| format!("fetching {url}"))?;
                 let target = p(dst);
                 if let Some(parent) = target.parent() {
@@ -626,8 +836,12 @@ impl FileOp {
                 // `tmp/mondo-lastbase.owl` comes back dated months ago, which is
                 // what keeps the committed
                 // `reports/mondo_base_last_release-report.tsv` from being rebuilt.
-                if let Some(t) = last_modified.as_deref().and_then(http_date_secs) {
-                    let _ = set_file_mtime(&target, t);
+                // What a POST is answered with is made when it is asked for, so
+                // it is dated now: the query file it was asked with is older.
+                if body.is_none() {
+                    if let Some(t) = last_modified.as_deref().and_then(http_date_secs) {
+                        let _ = set_file_mtime(&target, t);
+                    }
                 }
                 status!("fetched {url} → {dst} ({} bytes)", bytes.len());
             }
@@ -1771,6 +1985,111 @@ mod tests {
         assert!(FileOp::parse(&tok("grep -v x f")).is_none());
         // A `cp` with an unmodelled flag falls back (None) rather than misfiring.
         assert!(FileOp::parse(&tok("cp --reflink=auto a b")).is_none());
+    }
+
+    /// A curl that POSTs url-encoded form fields with request headers is a
+    /// fetch. OBA's SwissLipids rule POSTs its query file, put on one line, as
+    /// the field `query`, asking for Turtle.
+    #[test]
+    fn a_curl_post_of_a_form_is_a_fetch() {
+        let line = format!(
+            "curl -L -H 'accept:text/turtle' 'https://beta.sparql.swisslipids.org/sparql/'  \
+             --data-urlencode 'query={}' -o tmp/sl_subclassof.ttl",
+            one_line_ref("tmp/sl_subclassof.sparql")
+        );
+        let Some(FileOp::Fetch { url, dst, compressed, headers, form }) = FileOp::parse(&tok(&line)) else {
+            panic!("not a fetch: {line}")
+        };
+        assert_eq!(url, "https://beta.sparql.swisslipids.org/sparql/");
+        assert_eq!(dst, "tmp/sl_subclassof.ttl");
+        assert!(!compressed, "the answer is written as sent");
+        assert_eq!(headers, ["accept:text/turtle"]);
+        let query = FormField {
+            name: "query".into(),
+            value: None,
+            file: Some("tmp/sl_subclassof.sparql".into()),
+            join_lines: true,
+        };
+        assert_eq!(form, [query]);
+
+        // A field splits at its first `=`, else at its first `@`, else is a
+        // bare value; a file read from standard input is not one a step names.
+        let value = |name: &str, value: &str| {
+            Some(FormField { name: name.into(), value: Some(value.into()), file: None, join_lines: false })
+        };
+        assert_eq!(FormField::from_curl("a=b@c"), value("a", "b@c"));
+        assert_eq!(FormField::from_curl("a@b=c"), value("a@b", "c"));
+        assert_eq!(FormField::from_curl("=x y"), value("", "x y"));
+        assert_eq!(FormField::from_curl("bare"), value("", "bare"));
+        assert_eq!(
+            FormField::from_curl("q@q.sparql"),
+            Some(FormField { name: "q".into(), value: None, file: Some("q.sparql".into()), join_lines: false })
+        );
+        assert_eq!(FormField::from_curl("q@-"), None);
+        // A file put on one line is a field's whole value, or the line is not a fetch.
+        let inside = format!("--data-urlencode 'query={} LIMIT 1'", one_line_ref("q.sparql"));
+        assert!(FileOp::parse(&tok(&format!("curl https://example.org/sparql {inside} -o q.ttl"))).is_none());
+        // A header is `Name: value`; anything else is not a fetch's.
+        assert!(FileOp::parse(&tok("curl -H @headers.txt https://example.org/x -o x")).is_none());
+        assert!(FileOp::parse(&tok("curl -H 'Accept:' https://example.org/x -o x")).is_none());
+        // wget's `-H` spans hosts; it is not a header.
+        assert!(FileOp::parse(&tok("wget -H https://example.org/x -O x")).is_none());
+    }
+
+    /// A form is sent as curl 8.5.0 sends `--data-urlencode` fields, measured
+    /// byte for byte: ASCII letters and digits and `-._~` as they are, a space
+    /// as `+`, every other byte `%XX`, a name as written, and the fields joined
+    /// by `&`. A file put on one line has each line break as a space and loses
+    /// the blanks it opens with, not those it closes with.
+    #[test]
+    fn a_form_is_sent_as_curl_sends_it() {
+        let every = " !\"#$%&()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`\
+                     abcdefghijklmnopqrstuvwxyz{|}~\t\r\u{e9}\u{20ac}\u{1f600}";
+        assert_eq!(
+            form_encode(every.as_bytes()),
+            "+%21%22%23%24%25%26%28%29%2A%2B%2C-.%2F0123456789%3A%3B%3C%3D%3E%3F%40\
+             ABCDEFGHIJKLMNOPQRSTUVWXYZ%5B%5C%5D%5E_%60abcdefghijklmnopqrstuvwxyz%7B%7C%7D~\
+             %09%0D%C3%A9%E2%82%AC%F0%9F%98%80"
+        );
+
+        let dir = std::env::temp_dir().join(format!("owlmake-form-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("q.sparql"), "\n \tPREFIX a: <http://x/#> SELECT ?s\r\nWHERE { ?s ?p ?o }\n\n").unwrap();
+        let body = |args: &[&str]| -> String {
+            let form: Vec<FormField> = args.iter().map(|a| FormField::from_curl(a).unwrap()).collect();
+            String::from_utf8(form_body(&form, &dir).unwrap()).unwrap()
+        };
+        let one_line = format!("query={}", one_line_ref("q.sparql"));
+        assert_eq!(
+            body(&[&one_line, "second=a b"]),
+            "query=PREFIX+a%3A+%3Chttp%3A%2F%2Fx%2F%23%3E+SELECT+%3Fs%0D+WHERE+%7B+%3Fs+%3Fp+%3Fo+%7D++&second=a+b"
+        );
+        let file = "%0A+%09PREFIX+a%3A+%3Chttp%3A%2F%2Fx%2F%23%3E+SELECT+%3Fs%0D%0AWHERE+%7B+%3Fs+%3Fp+%3Fo+%7D%0A%0A";
+        assert_eq!(
+            body(&["q@q.sparql", "=x y", "a@b=c", "a=b@c", "bare", "@q.sparql"]),
+            format!("q={file}&x+y&a@b=c&a=b%40c&bare&{file}")
+        );
+
+        // A file whose text a one-line reading would not send as it is: GNU
+        // Make 4.3 sends `a $x WHY / b\` for the first (`y = WHY`, and `HOME`
+        // is `/`) and `p \#q r ` for the second. It is refused, by name.
+        std::fs::write(dir.join("dollar.sparql"), "a $$x $y ${HOME} b\\#c d\n").unwrap();
+        std::fs::write(dir.join("escape.sparql"), "p \\\\#q r\n").unwrap();
+        for (file, what) in [("dollar.sparql", "a `$`"), ("escape.sparql", "a `#` after a backslash")] {
+            let field = [FormField::from_curl(&format!("query={}", one_line_ref(file))).unwrap()];
+            let err = format!("{:#}", form_body(&field, &dir).unwrap_err());
+            assert!(err.contains(file) && err.contains(what), "{err}");
+            // As a file sent whole, it is sent as it is.
+            let whole = [FormField::from_curl(&format!("query@{file}")).unwrap()];
+            assert!(form_body(&whole, &dir).is_ok());
+        }
+
+        // A file the step reads that nothing wrote fails the step, by name.
+        let gone = [FormField::from_curl(&format!("query={}", one_line_ref("gone.sparql"))).unwrap()];
+        let err = format!("{:#}", form_body(&gone, &dir).unwrap_err());
+        assert!(err.contains("gone.sparql"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
