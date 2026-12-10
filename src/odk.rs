@@ -864,6 +864,35 @@ impl OdkRepo {
         // result.
         if let Some(spec) = &self.spec {
             spec.overlay(&mut plan);
+            // A target the file states is a target of the plan. `only` narrows
+            // the plan to what the named artefacts need, so the whole plan is
+            // where every stated target has to stand.
+            if only.is_empty() {
+                let held: std::collections::HashSet<&str> = plan
+                    .artefacts
+                    .iter()
+                    .chain(plan.prerequisites.iter())
+                    .filter(|a| !a.missing_rule)
+                    .map(|a| a.target.as_str())
+                    .collect();
+                let unplaced: Vec<String> = spec
+                    .targets
+                    .iter()
+                    .filter(|t| !held.contains(t.target.as_str()))
+                    .map(|t| match plan.native_targets.contains(&t.target) {
+                        true => format!("`{}` (one of `native_targets`, which owlmake builds itself)", t.target),
+                        false => format!("`{}`", t.target),
+                    })
+                    .collect();
+                if !unplaced.is_empty() {
+                    bail!(
+                        "{} states {} under `targets` that the plan resolved from it does not hold: {}",
+                        crate::spec::PLAN_FILE,
+                        if unplaced.len() == 1 { "a target" } else { "targets" },
+                        unplaced.join(", ")
+                    );
+                }
+            }
         }
         Ok(plan)
     }
