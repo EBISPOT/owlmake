@@ -1863,3 +1863,111 @@ fn a_plan_only_repo_builds_a_mirror_its_recipe_makes_from_a_template() {
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
 }
+
+/// A recipe that copies or moves a file onto its target makes the target those
+/// bytes, whatever the file's name says it holds: the file is not parsed and
+/// nothing is written in its place. The same holds for every ontology
+/// extension, for a copy that closes a longer recipe, for a copy another
+/// command follows or edits in place, and for the plan alone.
+#[test]
+fn a_plan_only_repo_copies_an_ontology_file_onto_its_target() {
+    let root = scratch("copy_onto_target");
+    let ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+               # a comment no ontology writer would keep\n\
+               <http://example.org/x.owl> a owl:Ontology .\n";
+    let owl = "<?xml version=\"1.0\"?>\n\
+               <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" \
+               xmlns:owl=\"http://www.w3.org/2002/07/owl#\">\n\
+               <!-- kept -->\n\
+               <owl:Ontology rdf:about=\"http://example.org/x.owl\"/>\n\
+               </rdf:RDF>\n";
+    // Named as ontologies and holding none.
+    let not_an_ontology = "{\"a prefix map\": \"not a graph document\"}\n";
+    write(&root.join("x.ttl"), ttl);
+    write(&root.join("x.owl"), owl);
+    for name in ["x.ofn", "x.obo", "x.json", "x.owl.gz", "y.obo"] {
+        write(&root.join(name), not_an_ontology);
+    }
+    std::fs::create_dir_all(root.join("stage")).unwrap();
+    std::fs::create_dir_all(root.join("tmp")).unwrap();
+    write(
+        &root.join("Makefile"),
+        "tmp/x.ttl: x.ttl\n\
+         \tcp $< $@\n\
+         tmp/x.owl: x.owl\n\
+         \tcp x.owl $@\n\
+         tmp/x.ofn: x.ofn\n\
+         \tmkdir -p tmp && cp x.ofn $@\n\
+         tmp/x.obo: x.obo\n\
+         \tcp $< $@\n\
+         tmp/x.json: x.json\n\
+         \tcp $< $@\n\
+         tmp/x.owl.gz: x.owl.gz\n\
+         \tcp $< $@\n\
+         tmp/last.owl: x.owl\n\
+         \tmkdir -p tmp\n\
+         \tcp x.ttl stage/last.ttl\n\
+         \tcp $< $@\n\
+         tmp/staged.ttl: x.ttl\n\
+         \tcp x.ttl stage/s.ttl\n\
+         \tmv stage/s.ttl $@\n\
+         tmp/moved.obo: y.obo\n\
+         \tmv $< $@\n\
+         tmp/edited.owl: x.owl\n\
+         \tcp $< $@\n\
+         \tsed -i 's/kept/changed/' $@\n\
+         tmp/logged.owl: x.owl\n\
+         \tcp $< $@\n\
+         \twc -l x.ttl > stage/log.txt\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let copies: [(&str, &str); 9] = [
+        ("tmp/x.ttl", ttl),
+        ("tmp/x.owl", owl),
+        ("tmp/x.ofn", not_an_ontology),
+        ("tmp/x.obo", not_an_ontology),
+        ("tmp/x.json", not_an_ontology),
+        ("tmp/x.owl.gz", not_an_ontology),
+        ("tmp/last.owl", owl),
+        ("tmp/staged.ttl", ttl),
+        ("tmp/logged.owl", owl),
+    ];
+    let build_copies = |when: &str| {
+        for (target, bytes) in copies {
+            let out = om(&[target]);
+            assert!(out.status.success(), "{when}: `{target}` was not built:\n{}", err(&out));
+            assert_eq!(
+                std::fs::read_to_string(root.join(target)).unwrap(),
+                bytes,
+                "{when}: `{target}` is not a byte copy of its source"
+            );
+        }
+        assert!(!root.join("stage/s.ttl").exists(), "{when}: the move left its source behind");
+        let out = om(&["tmp/edited.owl"]);
+        assert!(out.status.success(), "{when}: `tmp/edited.owl` was not built:\n{}", err(&out));
+        assert_eq!(
+            std::fs::read_to_string(root.join("tmp/edited.owl")).unwrap(),
+            owl.replace("kept", "changed"),
+            "{when}: `tmp/edited.owl` is not the copy as the recipe edited it"
+        );
+    };
+
+    build_copies("with the Makefile");
+
+    let stash = scratch("copy_onto_target_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+    std::fs::remove_dir_all(root.join("tmp")).unwrap();
+    std::fs::create_dir_all(root.join("tmp")).unwrap();
+    build_copies("from the plan alone");
+
+    // A move onto the target takes the prerequisite with it.
+    let out = om(&["tmp/moved.obo"]);
+    assert!(out.status.success(), "`tmp/moved.obo` was not built:\n{}", err(&out));
+    assert_eq!(std::fs::read_to_string(root.join("tmp/moved.obo")).unwrap(), not_an_ontology);
+    assert!(!root.join("y.obo").exists(), "the move left its source behind");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
