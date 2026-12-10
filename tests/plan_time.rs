@@ -170,6 +170,9 @@ fn writing_a_plan_runs_only_what_its_shape_depends_on() {
                 for listing in &expected {
                     assert!(plan.contains(listing.as_str()), "{}: the plan does not record `{listing}`\n{plan}", name(fixture));
                 }
+                for held in lines(fixture, "plan-holds") {
+                    assert!(plan.contains(held.as_str()), "{}: the plan does not hold `{held}`\n{plan}", name(fixture));
+                }
             }
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -275,7 +278,7 @@ fn a_plan_changes_when_a_listing_it_records_would() {
 /// from a plan written AFTER the change gives.
 #[test]
 fn a_plan_alone_builds_what_make_builds_after_the_world_changed() {
-    for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
+    for fixture in fixtures().iter().filter(|f| !is_refused(f) && !f.join("no-build").is_file()) {
         let expected = files(&fixture.join("expect"));
         assert!(!expected.is_empty(), "{}: no recorded build; run scripts/gen_plan_time_fixture.sh", name(fixture));
         let mut build = vec!["make".to_string()];
@@ -295,6 +298,9 @@ fn a_plan_alone_builds_what_make_builds_after_the_world_changed() {
             "{}: a build from the plan alone read the repository to write a plan\n{stderr}",
             name(fixture)
         );
+        for said in lines(fixture, "build-says") {
+            assert!(stderr.contains(&said), "{}: the build does not say `{said}`\n{stderr}", name(fixture));
+        }
         let built = files(&dir);
         for (file, bytes) in &expected {
             assert_eq!(

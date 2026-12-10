@@ -1,0 +1,2 @@
+the captured command `echo part; exit 3` ended with exit 3
+the captured command `no-such-program-of-owlmake-tests` ended with exit 127

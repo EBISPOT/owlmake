@@ -12,6 +12,9 @@
 #   unrelated    a target whose build must run nothing of the other recipes
 #   plan-lists   the listings a plan of the tree reads off the repository, one a line
 #   grown/       files that a listing the plan records would match: the plan changes
+#   plan-holds   text the plan file must hold, one a line
+#   build-says   text a build from the plan alone must say on stderr, one a line
+#   no-build     the tree cannot be built here (it fetches); only its plan is held to the tests
 #   refused      text the refusal of the tree's plan must name; nothing is built
 #
 # and this script writes, from GNU Make run over copies of it,
@@ -45,8 +48,8 @@ written() {
 for name in "${names[@]}"; do
   fixture="$fixtures/$name"
   [ -d "$fixture/tree" ] || { echo "no fixture $name" >&2; exit 1; }
-  if [ -f "$fixture/refused" ]; then
-    echo "$name: its plan is refused; nothing to record"
+  if [ -f "$fixture/refused" ] || [ -f "$fixture/no-build" ]; then
+    echo "$name: nothing is built; nothing to record"
     continue
   fi
   work="$(mktemp -d)"

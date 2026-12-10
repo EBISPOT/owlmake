@@ -1316,7 +1316,10 @@ pub fn capture_command(sub: &str, dir: &Path, robot_prefix: &str, env: &[(String
     cmd.stdin(Stdio::null()).stderr(Stdio::inherit());
     let output = cmd.output().with_context(|| format!("spawning the command a step captures: {rewritten}"))?;
     if !output.status.success() {
-        status!("make: the captured command `{sub}` ended with {}", exit_report(output.status));
+        status!(
+            "make: the captured command `{sub}` ended with {}; the build goes on with what it printed",
+            exit_report(output.status)
+        );
     }
     Ok(substitution_text(&String::from_utf8_lossy(&output.stdout)))
 }
