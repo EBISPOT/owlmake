@@ -945,7 +945,7 @@ impl MakeModel {
     /// What a recipe line expands to. No command it names runs: each is held
     /// in the text ([`park`], [`MakeModel::carry`]), the ones its shell would
     /// run between backticks among them.
-    pub fn expand_with(&self, s: &str, autos: &Autos) -> String {
+    fn expand_with(&self, s: &str, autos: &Autos) -> String {
         self.hold_backticks(&self.expand_inner(s, autos, 0))
     }
 
@@ -1990,19 +1990,6 @@ impl Parked {
         self.held.iter().any(|(h, _)| h.kind == HeldKind::Backticks)
     }
 
-    /// Whether a step read out of the line names a path with a `$(wildcard …)`.
-    fn names_paths_with_a_wildcard(&self, steps: &[Step]) -> bool {
-        let mut names = false;
-        let _ = crate::spec::rewrite_step_strings(steps, &mut |position, _, text| {
-            names |= position == crate::spec::StepText::Other
-                && self.held.iter().enumerate().any(|(n, (h, _))| {
-                    h.kind == HeldKind::Wildcard && text.contains(&parked_word(n))
-                });
-            Ok(None)
-        });
-        names
-    }
-
     /// Whether a shell has to read the whole line, given the steps owlmake
     /// read out of it.
     ///
@@ -2042,7 +2029,7 @@ fn parked_word(n: usize) -> String {
     format!("{HELD_OPEN}{n}{HELD_CLOSE}")
 }
 
-pub(super) fn park(expanded: &str) -> Parked {
+fn park(expanded: &str) -> Parked {
     park_with(expanded, false)
 }
 
@@ -2388,52 +2375,23 @@ impl MakeModel {
         (names.join(" "), listings)
     }
 
-    /// `expanded` with each `$(wildcard …)` it holds listed now and held as
-    /// what a listing gave ([`HeldKind::Computed`]), for a recipe line of
-    /// `target` in which a step names paths with one: the names then stand in
-    /// the line as its own words, and are judged by where they stand.
-    fn listing_wildcards(&self, expanded: &str, target: &str) -> String {
-        let mut out = String::with_capacity(expanded.len());
-        for piece in pieces(expanded) {
-            match piece {
-                Piece::Text(t) => out.push_str(t),
-                Piece::Held(h) if h.kind == HeldKind::Wildcard => {
-                    let why = super::gate::Structural::step_path(target, "paths");
-                    let (names, listings) = self.listed_wildcard(&h.command, &why);
-                    let call = format!("$(wildcard {})", h.command);
-                    out.push_str(&hold(HeldKind::Computed, &computed_key(false, &listings, &call), &names));
-                }
-                Piece::Held(h) => out.push_str(&hold(h.kind, &h.key, &h.command)),
-            }
-        }
-        out
-    }
-
     /// A recipe line of `target` parked, and the steps `read` makes of it.
     ///
-    /// A `$(wildcard …)` in the line is the build's to list where it stands
-    /// in a shell's command line or in text a step takes as it stands. Where
-    /// a step names paths with it, the plan states those paths: the line is
-    /// read again with the files listed now.
-    pub(super) fn park_line(
+    /// A listing the line holds bare, in either spelling, is not read here:
+    /// it stands in the line as a command does, for the build to list when
+    /// the recipe runs ([`MakeModel::carry`]).
+    fn park_line(
         &self,
         expanded: &str,
         target: &str,
         read: &dyn Fn(&str) -> Vec<Step>,
     ) -> (Parked, Vec<Step>) {
-        let mut listed = None;
-        let mut parked = park(expanded);
-        let mut steps = read(&parked.line);
-        if parked.names_paths_with_a_wildcard(&steps) {
-            let text = self.listing_wildcards(expanded, target);
-            parked = park(&text);
-            steps = read(&parked.line);
-            listed = Some(text);
-        }
+        let parked = park(expanded);
+        let steps = read(&parked.line);
         // A result that gave no name is judged by where a name would have
         // stood: the line is read once more with a word in its place.
         if parked.computed.iter().any(|c| c.words.is_empty() && c.unplaceable.is_none() && !c.option_list) {
-            let probed = park_with(listed.as_deref().unwrap_or(expanded), true);
+            let probed = park_with(expanded, true);
             let misplaced: Vec<(String, String)> = probed
                 .misplaced(&read(&probed.line))
                 .into_iter()
@@ -2516,7 +2474,7 @@ impl MakeModel {
     ///
     /// A result that stands where a step is given names is what the listings
     /// it came from feed: the rule of `target`.
-    pub(super) fn refuse_computed_outside_names(&self, target: &str, steps: &[Step], parked: &Parked) {
+    fn refuse_computed_outside_names(&self, target: &str, steps: &[Step], parked: &Parked) {
         self.judge_computed(target, &super::gate::Site::Rule(target.trim().to_string()), steps, parked)
     }
 
@@ -2658,6 +2616,10 @@ impl MakeModel {
     /// target. In text a step takes as it stands — an IRI, an annotation, an
     /// argument — a command becomes a capture too. Anywhere else a step names
     /// a path, which the plan states: the command is answered now.
+    ///
+    /// What a function made of a listing is judged here by where it stands in
+    /// the steps ([`MakeModel::judge_computed`]): steps come out of a parked
+    /// line this way and no other, so none is written unjudged.
     pub(super) fn carry(
         &self,
         target: &str,
@@ -2665,6 +2627,12 @@ impl MakeModel {
         parked: &Parked,
         captures: &mut Captures,
     ) -> Result<Vec<Step>> {
+        let carried = self.carried(target, steps, parked, captures)?;
+        self.judge_computed(target, &super::gate::Site::Rule(target.trim().to_string()), &carried, parked);
+        Ok(carried)
+    }
+
+    fn carried(&self, target: &str, steps: &[Step], parked: &Parked, captures: &mut Captures) -> Result<Vec<Step>> {
         if parked.held.is_empty() {
             return Ok(steps.to_vec());
         }
@@ -2718,48 +2686,62 @@ impl MakeModel {
         self.settle(&self.expand_inner(s, autos, 0), &|| super::gate::Structural::prerequisites(rule))
     }
 
-    /// A recipe line of something owlmake builds with an engine of its own —
-    /// an import, a mirror, the pattern products — expanded. Such a line
-    /// becomes no step of a target, so a command it holds has nothing to run
-    /// it: it is refused, by name, and stands as nothing.
-    pub(super) fn expand_engine_line(&self, line: &str, autos: &Autos, what: &str) -> String {
-        let expanded = self.expand_with(line, autos);
-        if !holds_command(&expanded) {
-            return expanded;
+    /// A recipe line of `target` as its commands are read, and the steps
+    /// `read` makes of it; [`MakeModel::carry`] writes them into the plan.
+    /// Every reader of a recipe line comes through here or through
+    /// [`MakeModel::engine_steps`], [`MakeModel::line_words`] and
+    /// [`MakeModel::engine_words`]: the expanded text of a line, with what it
+    /// holds of listings and commands, is given to nothing else, and each of
+    /// the four judges what a function made of a listing by the one decision
+    /// ([`Parked::misplaced`]).
+    pub(super) fn recipe_line(
+        &self,
+        line: &str,
+        autos: &Autos,
+        target: &str,
+        read: &dyn Fn(&str) -> Vec<Step>,
+    ) -> (Parked, Vec<Step>) {
+        self.park_line(&self.expand_with(line, autos), target, read)
+    }
+
+    /// The words of a recipe line of `target`, for a reader that takes no
+    /// step from the line and looks at what it names: each command the line
+    /// holds stands as one word that is no name, and what a function made of
+    /// a listing is judged as on a line a shell reads
+    /// ([`MakeModel::refuse_computed_outside_names`]), so that a name such a
+    /// reader takes is one of a listing the plan records.
+    pub(super) fn line_words(&self, line: &str, autos: &Autos, target: &str) -> String {
+        let read = |line: &str| vec![super::robot::shell_step(line.trim().to_string())];
+        let (parked, steps) = self.park_line(&self.expand_with(line, autos), target, &read);
+        self.refuse_computed_outside_names(target, &steps, &parked);
+        parked.line
+    }
+
+    /// [`MakeModel::line_words`], for a recipe line of something owlmake
+    /// builds with an engine of its own (`what`): the pattern products. A
+    /// command the line holds has no step of a target to run it, and is
+    /// refused by name.
+    pub(super) fn engine_words(&self, line: &str, autos: &Autos, what: &str) -> String {
+        let read = |line: &str| vec![super::robot::shell_step(line.trim().to_string())];
+        let (parked, steps) = self.park_line(&self.expand_with(line, autos), what, &read);
+        self.judge_computed(what, &super::gate::Site::Engine(what.to_string()), &steps, &parked);
+        self.refuse_held(&parked, what);
+        if parked.held.is_empty() { parked.line } else { String::new() }
+    }
+
+    /// Refuse each command the parked line of `what` holds: nothing of an
+    /// engine's own runs one.
+    fn refuse_held(&self, parked: &Parked, what: &str) {
+        for (held, _) in &parked.held {
+            let command = match held.kind {
+                HeldKind::Named => format!("$({})", held.key),
+                HeldKind::Wildcard => format!("$(wildcard {})", held.command),
+                _ => shown(&held.command),
+            };
+            self.uncarried
+                .borrow_mut()
+                .insert(format!("`{command}` in the recipe of {what}, which owlmake builds with an engine of its own"));
         }
-        let mut out = String::with_capacity(expanded.len());
-        for piece in pieces(&expanded) {
-            match piece {
-                Piece::Text(t) => out.push_str(t),
-                // What a function made of a listing names the files the
-                // engine is given.
-                Piece::Held(h) if h.kind == HeldKind::Computed => {
-                    if h.key.starts_with(REDUCED) {
-                        self.uncarried.borrow_mut().insert(format!(
-                            "what `{}` makes of a listing, in the recipe of {what}: it is one thing made of \
-                             the whole listing, not a name for each file",
-                            computed_call(&h.key)
-                        ));
-                    }
-                    self.took(&computed_listings(&h.key), &super::gate::Structural::engine(what));
-                    out.push_str(&self.expand_engine_text(&h.command, what))
-                }
-                // An engine is given the files there are.
-                Piece::Held(h) if h.kind == HeldKind::Wildcard => {
-                    let why = super::gate::Structural::engine(what);
-                    let (names, listings) = self.listed_wildcard(&h.command, &why);
-                    self.took(&listings, &why);
-                    out.push_str(&names);
-                }
-                Piece::Held(h) => {
-                    self.uncarried.borrow_mut().insert(format!(
-                        "`{}` in the recipe of {what}, which owlmake builds with an engine of its own",
-                        shown(&h.command)
-                    ));
-                }
-            }
-        }
-        out
     }
 
     /// The steps `read` makes of a recipe line of something owlmake builds with
@@ -2776,30 +2758,8 @@ impl MakeModel {
     ) -> Vec<Step> {
         let (parked, steps) = self.park_line(&self.expand_with(line, autos), what, read);
         self.judge_computed(what, &super::gate::Site::Engine(what.to_string()), &steps, &parked);
-        for (held, _) in &parked.held {
-            let command = match held.kind {
-                HeldKind::Named => format!("$({})", held.key),
-                HeldKind::Wildcard => format!("$(wildcard {})", held.command),
-                _ => shown(&held.command),
-            };
-            self.uncarried
-                .borrow_mut()
-                .insert(format!("`{command}` in the recipe of {what}, which owlmake builds with an engine of its own"));
-        }
+        self.refuse_held(&parked, what);
         if parked.held.is_empty() { steps } else { Vec::new() }
-    }
-
-    /// `text` of an engine's recipe line with the commands it holds refused.
-    fn expand_engine_text(&self, text: &str, what: &str) -> String {
-        if !holds_command(text) {
-            return text.to_string();
-        }
-        for command in held_commands(text) {
-            self.uncarried
-                .borrow_mut()
-                .insert(format!("`{command}` in the recipe of {what}, which owlmake builds with an engine of its own"));
-        }
-        String::new()
     }
 
     /// The value a recipe's `$(eval NAME := VALUE)` gives NAME. What a command

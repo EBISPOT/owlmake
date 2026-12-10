@@ -1144,7 +1144,7 @@ fn plan_rule(
         // The line as its commands are read: each command it holds for the
         // build to run stands as one word, and is written into the steps as
         // what the plan says of it once the line is read.
-        let (parked, read) = make.park_line(&make.expand_with(line, &autos), target, &|line| {
+        let (parked, read) = make.recipe_line(line, &autos, target, &|line| {
             reading_files_when_run(recorded_steps(line, robot_prefix), line)
         });
         let expanded = parked.line.clone();
@@ -1187,7 +1187,6 @@ fn plan_rule(
             }
         };
         line_steps.iter_mut().for_each(robot::require_backtick_tools);
-        make.refuse_computed_outside_names(target, &line_steps, &parked);
         // A later line that is ITSELF a robot invocation naming its OWN input opens
         // a new pipeline over that input: a separate process shares nothing with
         // the last but files. Recording the boundary only for a line that happens
@@ -1462,7 +1461,7 @@ fn default_targets(
             let named: HashSet<String> = r
                 .recipe
                 .iter()
-                .flat_map(|l| make.expand_with(l, &Autos::default()).split_whitespace().map(str::to_string).collect::<Vec<_>>())
+                .flat_map(|l| make.line_words(l, &Autos::default(), t).split_whitespace().map(str::to_string).collect::<Vec<_>>())
                 .collect();
             r.targets.iter().filter(|o| o.as_str() != t && named.contains(o.as_str())).cloned().collect()
         };
@@ -2146,10 +2145,11 @@ fn cached_pattern_seed_query(repo: &OdkRepo) -> Option<String> {
         let d = alt.expand("$(TMPDIR)").trim().to_string();
         if d.is_empty() { "tmp".to_string() } else { d }
     };
-    let rule = alt.rules.get(&format!("{tmpdir}/all_pattern_terms.txt"))?;
+    let seed_terms = format!("{tmpdir}/all_pattern_terms.txt");
+    let rule = alt.rules.get(&seed_terms)?;
     // `$(ROBOT) query --use-graphs true -f csv -i $< --query $(SPARQLDIR)/terms.sparql $@`
     for line in &rule.recipe {
-        let expanded = alt.expand_with(line, &Autos::default());
+        let expanded = alt.line_words(line, &Autos::default(), &seed_terms);
         let toks: Vec<&str> = expanded.split_whitespace().collect();
         if let Some(i) = toks.iter().position(|t| *t == "--query" || *t == "-q") {
             if let Some(q) = toks.get(i + 1) {
@@ -2404,7 +2404,7 @@ fn dosdp_generate_options(
     rules.sort_by(|a, b| a.targets.cmp(&b.targets));
     for rule in rules {
         for line in &rule.recipe {
-            let expanded = make.expand_engine_line(line, &Autos::default(), "the pattern products");
+            let expanded = make.engine_words(line, &Autos::default(), "the pattern products");
             if !expanded.contains(" generate") || !expanded.contains("dosdp") {
                 continue;
             }
@@ -2598,7 +2598,7 @@ pub(crate) fn native_pattern_targets(
     let pattern_owl = format!("{patterndir}/pattern.owl");
     let built_by_dosdp = match make.rules.get(&pattern_owl) {
         None => true,
-        Some(r) => r.recipe.iter().any(|l| make.expand_with(l, &Autos::default()).contains("dosdp-tools")),
+        Some(r) => r.recipe.iter().any(|l| make.line_words(l, &Autos::default(), &pattern_owl).contains("dosdp-tools")),
     };
     if built_by_dosdp {
         add(pattern_owl);
@@ -2848,7 +2848,7 @@ fn component_build_gaps(make: &super::makefile::MakeModel, robot_prefix: &str, f
                 autos.set(&name, &value);
                 continue;
             }
-            let expanded = super::makefile::park(&make.expand_with(line, &autos)).line;
+            let expanded = make.line_words(line, &autos, &target);
             for step in reading_files_when_run(recorded_steps(&expanded, robot_prefix), &expanded) {
                 for g in step.gaps() {
                     if !gaps.contains(&g) {
@@ -3245,7 +3245,7 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
                 autos.set(&name, &value);
                 continue;
             }
-            let expanded = super::makefile::park(&repo.make.expand_with(line, &autos)).line;
+            let expanded = repo.make.line_words(line, &autos, &target);
             let toks: Vec<&str> = expanded.split_whitespace().collect();
             for (i, t) in toks.iter().enumerate() {
                 if (*t == "-I" || *t == "--input-iri") && i + 1 < toks.len() {
@@ -3340,7 +3340,7 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
                 autos.set(&name, &value);
                 continue;
             }
-            if repo.make.expand_with(line, &autos).trim().is_empty() {
+            if repo.make.line_words(line, &autos, &target).trim().is_empty() {
                 continue;
             }
             // Parse into OPS, like every other recipe: MONDO's mirror rules are a
@@ -3797,7 +3797,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 autos.set(&name, &value);
                 continue;
             }
-            let (parked, line_steps) = make.park_line(&make.expand_with(line, &autos), &target, &|line| {
+            let (parked, line_steps) = make.recipe_line(line, &autos, &target, &|line| {
                 reading_files_when_run(recorded_steps(line, &robot_prefix), line)
             });
             if parked.runs_backticks() {
@@ -3809,10 +3809,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 continue;
             }
             match make.carry(&target, &line_steps, &parked, &mut captures) {
-                Ok(line_steps) => {
-                    make.refuse_computed_outside_names(&target, &line_steps, &parked);
-                    steps.extend(line_steps)
-                }
+                Ok(line_steps) => steps.extend(line_steps),
                 Err(e) => {
                     make.uncarried.borrow_mut().insert(format!("{e:#}"));
                 }
