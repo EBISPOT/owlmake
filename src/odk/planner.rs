@@ -1157,7 +1157,7 @@ fn plan_rule(
             }
         };
         line_steps.iter_mut().for_each(robot::require_backtick_tools);
-        make.refuse_computed_outside_paths(target, &line_steps, &parked);
+        make.refuse_computed_outside_names(target, &line_steps, &parked);
         // A later line that is ITSELF a robot invocation naming its OWN input opens
         // a new pipeline over that input: a separate process shares nothing with
         // the last but files. Recording the boundary only for a line that happens
@@ -3778,7 +3778,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
             }
             match make.carry(&target, &line_steps, &parked, &mut captures) {
                 Ok(line_steps) => {
-                    make.refuse_computed_outside_paths(&target, &line_steps, &parked);
+                    make.refuse_computed_outside_names(&target, &line_steps, &parked);
                     steps.extend(line_steps)
                 }
                 Err(e) => {
