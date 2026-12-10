@@ -146,9 +146,9 @@ pub struct MakeModel {
     /// Each listing answered, with what its answer decided, in the order they
     /// were asked ([`MakeModel::listings`]).
     listed: std::cell::RefCell<Vec<(String, String)>>,
-    /// The listings a function computed on since the last recipe line was
-    /// begun, each with the names it gave ([`MakeModel::begin_line`]).
-    computed_on: std::cell::RefCell<Vec<(String, Vec<String>)>>,
+    /// How many times a function has computed on a listing, or on what
+    /// another function made of one ([`MakeModel::eval_function`]).
+    computes: std::cell::Cell<usize>,
     /// The next number that tells one held command from another.
     held_ids: std::cell::Cell<usize>,
     /// The commands immediate assignments made, each under its name, in the
@@ -752,7 +752,7 @@ impl MakeModel {
     fn tests_a_boolean(&self, k: &CondKind) -> bool {
         let boolean = |s: &str| {
             matches!(
-                self.expand(s).trim().to_ascii_lowercase().as_str(),
+                self.tested(s).trim().to_ascii_lowercase().as_str(),
                 "true" | "false" | "yes" | "no" | "on" | "off" | "1" | "0"
             )
         };
@@ -1089,7 +1089,20 @@ impl MakeModel {
         }
     }
 
+    /// What a function call gives. A function that computed on a listing gives
+    /// its result held ([`HeldKind::Computed`]): the names in it came off the
+    /// repository, and whether a plan may state them depends on where the
+    /// result comes to stand.
     fn eval_function(&self, name: &str, args: &str, autos: &Autos, depth: usize) -> String {
+        let before = self.computes.get();
+        let value = self.function_value(name, args, autos, depth);
+        if self.computes.get() == before || name == "shell" {
+            return value;
+        }
+        hold(HeldKind::Computed, &format!("$({name} {})", args.trim()), &value)
+    }
+
+    fn function_value(&self, name: &str, args: &str, autos: &Autos, depth: usize) -> String {
         // `foreach VAR,LIST,BODY`: expand LIST now, BODY once per item with VAR
         // bound (BODY must NOT be pre-expanded).
         if name == "foreach" {
@@ -1129,7 +1142,7 @@ impl MakeModel {
             // A built-in function called by name runs as that function, on the
             // arguments as written (it expands its own).
             if var != "call" && is_make_function(&var) {
-                return self.eval_function(&var, &a[1..].join(","), autos, depth + 1);
+                return self.function_value(&var, &a[1..].join(","), autos, depth + 1);
             }
             let Some(raw) = self.vars.get(&var) else {
                 return String::new();
@@ -1726,6 +1739,11 @@ enum HeldKind {
     /// One an immediate assignment made, which runs once for the whole build
     /// and is referred to by name ([`MakeModel::plan_captures`]).
     Named,
+    /// No command: what a function made of a listing read off the repository,
+    /// held so that the place it comes to stand in a recipe line can be
+    /// judged ([`MakeModel::refuse_computed_outside_paths`]). Its key is the
+    /// function call and its command the text the function gave.
+    Computed,
 }
 
 /// A command an expansion holds.
@@ -1744,6 +1762,7 @@ fn hold(kind: HeldKind, key: &str, command: &str) -> String {
         HeldKind::Expanded => 'x',
         HeldKind::Backticks => 'b',
         HeldKind::Named => 'n',
+        HeldKind::Computed => 'c',
     };
     format!("{HELD_OPEN}{kind}{key}{HELD_SEP}{command}{HELD_CLOSE}")
 }
@@ -1777,6 +1796,7 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
             Some('x') => HeldKind::Expanded,
             Some('b') => HeldKind::Backticks,
             Some('n') => HeldKind::Named,
+            Some('c') => HeldKind::Computed,
             _ => break,
         };
         let Some((key, command)) = body[1..].split_once(HELD_SEP) else { break };
@@ -1803,6 +1823,7 @@ pub(super) fn held_commands(text: &str) -> Vec<String> {
         .into_iter()
         .filter_map(|p| match p {
             Piece::Held(h) if h.kind == HeldKind::Named => Some(format!("$({})", h.key)),
+            Piece::Held(h) if h.kind == HeldKind::Computed => Some(h.key),
             Piece::Held(h) => Some(shown(&h.command)),
             Piece::Text(_) => None,
         })
@@ -1817,6 +1838,7 @@ fn shown(command: &str) -> String {
         .map(|p| match p {
             Piece::Text(t) => t.to_string(),
             Piece::Held(h) if h.kind == HeldKind::Named => format!("$({})", h.key),
+            Piece::Held(h) if h.kind == HeldKind::Computed => h.key,
             Piece::Held(h) => format!("$({})", shown(&h.command)),
         })
         .collect()
@@ -1828,6 +1850,20 @@ fn shown(command: &str) -> String {
 pub(super) struct Parked {
     pub line: String,
     held: Vec<(Held, Quoting)>,
+    /// What functions made of listings, where the line holds any: each
+    /// stands in the line as its own words.
+    computed: Vec<Computed>,
+}
+
+/// What a function made of a listing, as a parked line holds it.
+struct Computed {
+    /// The function call, as the configuration wrote it.
+    call: String,
+    /// The words of the result that are no option of a command.
+    words: Vec<String>,
+    /// Why the result cannot be judged by where its words stand, when it
+    /// cannot.
+    unplaceable: Option<&'static str>,
 }
 
 /// The quotes of the line a held command stands in.
@@ -1885,10 +1921,37 @@ fn parked_word(n: usize) -> String {
 pub(super) fn park(expanded: &str) -> Parked {
     let mut line = String::with_capacity(expanded.len());
     let mut held = Vec::new();
+    let mut computed: Vec<Computed> = Vec::new();
+    // The result of a function over a listing that the text met next has to
+    // begin a word of its own for.
+    let mut pending: Option<usize> = None;
     let (mut single, mut double, mut escaped) = (false, false, false);
     for piece in pieces(expanded) {
         match piece {
+            Piece::Held(h) if h.kind == HeldKind::Computed => {
+                let words: Vec<String> =
+                    h.command.split_whitespace().filter(|w| !w.starts_with('-')).map(str::to_string).collect();
+                let unplaceable = if holds_command(&h.command) {
+                    Some("it holds a command the build runs")
+                } else if words.is_empty() {
+                    Some("it gave no name to place")
+                } else if single || double {
+                    Some("it stands inside quotes")
+                } else if line.chars().next_back().is_some_and(|c| !c.is_whitespace()) {
+                    Some("it is joined to the text before it")
+                } else {
+                    None
+                };
+                pending = Some(computed.len());
+                computed.push(Computed { call: h.key.clone(), words, unplaceable });
+                line.push_str(&h.command);
+            }
             Piece::Text(text) => {
+                if let Some(n) = pending.take() {
+                    if text.chars().next().is_some_and(|c| !c.is_whitespace()) {
+                        computed[n].unplaceable.get_or_insert("it is joined to the text after it");
+                    }
+                }
                 for c in text.chars() {
                     match c {
                         _ if escaped => escaped = false,
@@ -1901,13 +1964,16 @@ pub(super) fn park(expanded: &str) -> Parked {
                 line.push_str(text);
             }
             Piece::Held(h) => {
+                if let Some(n) = pending.take() {
+                    computed[n].unplaceable.get_or_insert("it is joined to the text after it");
+                }
                 escaped = false;
                 line.push_str(&parked_word(held.len()));
                 held.push((h, if single || double { Quoting::Quoted } else { Quoting::Bare }));
             }
         }
     }
-    Parked { line, held }
+    Parked { line, held, computed }
 }
 
 /// What a target's steps capture, gathered while its recipe lines are carried.
@@ -2035,6 +2101,16 @@ impl MakeModel {
                 }
                 Piece::Held(held) => held,
             };
+            if held.kind == HeldKind::Computed {
+                // What a function made of a listing is text where the plan's
+                // shape takes it; a function computing on it in turn makes
+                // something of the listing too.
+                if why().computes() {
+                    self.computes.set(self.computes.get() + 1);
+                }
+                out.push_str(&self.settle(&held.command, why));
+                continue;
+            }
             let command = match held.kind {
                 HeldKind::Named => self.named_command(&held.key),
                 _ => held.command.clone(),
@@ -2062,10 +2138,6 @@ impl MakeModel {
                     Ok(printed) => {
                         self.answered.borrow_mut().insert(command.clone(), printed.clone());
                         self.listed.borrow_mut().push((command.clone(), why().decides().to_string()));
-                        if why().computes() {
-                            let names = printed.split_whitespace().map(str::to_string).collect();
-                            self.computed_on.borrow_mut().push((command.clone(), names));
-                        }
                         printed
                     }
                     Err(refusal) => {
@@ -2074,6 +2146,9 @@ impl MakeModel {
                     }
                 },
             };
+            if why().computes() {
+                self.computes.set(self.computes.get() + 1);
+            }
             out.push_str(&printed);
         }
         out
@@ -2121,40 +2196,55 @@ impl MakeModel {
         out
     }
 
-    /// Begin the expansion of a recipe line: no function has computed on a
-    /// listing for it yet.
-    pub(super) fn begin_line(&self) {
-        self.computed_on.borrow_mut().clear();
-    }
-
-    /// Refuse the recipe line just read into `steps` when a function computed
-    /// on a listing for it and a name the listing gave stands anywhere but in
-    /// a path a step names: in a command line a shell reads, or in text a
-    /// step takes as it stands. There the listing is data the build reads,
-    /// and a plan holding the names would hold what the directory held when
-    /// the plan was written.
-    pub(super) fn refuse_listings_computed_into_text(&self, target: &str, steps: &[Step]) {
-        let computed = self.computed_on.borrow().clone();
-        if computed.is_empty() {
+    /// Refuse the recipe line `parked`, read into `steps`, where what a
+    /// function made of a listing does not stand as paths the steps name.
+    ///
+    /// The names a listing gives are the plan's to state only as paths: there
+    /// a new file is a change to what the build does, and the plan records
+    /// the listing. Anywhere else — a shell's command line, a message, an
+    /// IRI — they are data the build reads, and a plan holding them would
+    /// hold what the directory held when the plan was written, however the
+    /// function renamed, counted or dropped them.
+    ///
+    /// So the result is judged by where it stands, not by what it says: every
+    /// word of it that is no option of a command has to be, whole, a name a
+    /// step states, and none of them a word of any other text of the steps.
+    /// A result that gives no such word, stands inside quotes or is joined to
+    /// the text around it cannot be judged that way, and is refused.
+    pub(super) fn refuse_computed_outside_paths(&self, target: &str, steps: &[Step], parked: &Parked) {
+        if parked.computed.is_empty() {
             return;
         }
+        let mut stated: std::collections::BTreeSet<String> = Default::default();
+        let mut text_words: std::collections::BTreeMap<String, String> = Default::default();
         let _ = crate::spec::rewrite_step_strings(steps, &mut |position, field, text| {
             if position == crate::spec::StepText::Other {
-                return Ok(None);
-            }
-            let words: Vec<&str> =
-                text.split(|c: char| c.is_whitespace() || "\"'`;|&<>()=".contains(c)).collect();
-            for (command, names) in &computed {
-                if names.iter().any(|n| words.contains(&n.as_str())) {
-                    self.uncarried.borrow_mut().insert(format!(
-                        "what a function makes of the listing `{command}`, in the `{field}` of a step of \
-                         `{target}` that names no path with it: the names would be the ones the directory \
-                         held when the plan was written"
-                    ));
+                stated.insert(text.to_string());
+            } else {
+                for word in text.split(|c: char| c.is_whitespace() || "\"'`;|&<>()=".contains(c)) {
+                    text_words.entry(word.to_string()).or_insert_with(|| field.to_string());
                 }
             }
             Ok(None)
         });
+        for computed in &parked.computed {
+            let refusal = match computed.unplaceable {
+                Some(why) => Some(why.to_string()),
+                None => computed.words.iter().find_map(|w| match text_words.get(w) {
+                    Some(field) => Some(format!("`{w}` stands in the `{field}` of a step, which names no path")),
+                    None if !stated.contains(w) => Some(format!("`{w}` is no path a step names")),
+                    None => None,
+                }),
+            };
+            if let Some(refusal) = refusal {
+                self.uncarried.borrow_mut().insert(format!(
+                    "what `{}` makes of a listing, in the recipe of `{target}`: {refusal}. The names of a \
+                     listing are the plan's to state only as paths a step names; anywhere else the build \
+                     has to read the directory itself, as a command it runs",
+                    computed.call
+                ));
+            }
+        }
     }
 
     /// The listings read off the repository while the configuration was read,
@@ -2201,6 +2291,14 @@ impl MakeModel {
                 Piece::Text(t) => t.to_string(),
                 Piece::Held(h) if h.kind == HeldKind::Backticks => {
                     format!("`{}`", self.written(&h.command, captures))
+                }
+                Piece::Held(h) if h.kind == HeldKind::Computed => {
+                    self.uncarried.borrow_mut().insert(format!(
+                        "what `{}` makes of a listing, as part of a command the build runs: the names would \
+                         be the ones the directory held when the plan was written",
+                        h.key
+                    ));
+                    String::new()
                 }
                 Piece::Held(h) => self.capture(&h, Quoting::Quoted, captures),
             })
@@ -2314,18 +2412,35 @@ impl MakeModel {
         if !holds_command(&expanded) {
             return expanded;
         }
-        for command in held_commands(&expanded) {
+        let mut out = String::with_capacity(expanded.len());
+        for piece in pieces(&expanded) {
+            match piece {
+                Piece::Text(t) => out.push_str(t),
+                // What a function made of a listing names the files the
+                // engine is given.
+                Piece::Held(h) if h.kind == HeldKind::Computed => out.push_str(&self.expand_engine_text(&h.command, what)),
+                Piece::Held(h) => {
+                    self.uncarried.borrow_mut().insert(format!(
+                        "`{}` in the recipe of {what}, which owlmake builds with an engine of its own",
+                        shown(&h.command)
+                    ));
+                }
+            }
+        }
+        out
+    }
+
+    /// `text` of an engine's recipe line with the commands it holds refused.
+    fn expand_engine_text(&self, text: &str, what: &str) -> String {
+        if !holds_command(text) {
+            return text.to_string();
+        }
+        for command in held_commands(text) {
             self.uncarried
                 .borrow_mut()
                 .insert(format!("`{command}` in the recipe of {what}, which owlmake builds with an engine of its own"));
         }
-        pieces(&expanded)
-            .into_iter()
-            .filter_map(|p| match p {
-                Piece::Text(t) => Some(t),
-                Piece::Held(_) => None,
-            })
-            .collect()
+        String::new()
     }
 
     /// The value a recipe's `$(eval NAME := VALUE)` gives NAME. What a command
@@ -2335,7 +2450,7 @@ impl MakeModel {
         let expanded = self.expand_with(value, autos);
         for piece in pieces(&expanded) {
             if let Piece::Held(h) = piece {
-                if h.kind != HeldKind::Named {
+                if !matches!(h.kind, HeldKind::Named | HeldKind::Computed) {
                     self.read_as_assignment.borrow_mut().insert(h.key);
                 }
             }
