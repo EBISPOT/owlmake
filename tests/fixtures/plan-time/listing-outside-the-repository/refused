@@ -1,0 +1,3 @@
+takes file names from outside the repository
+`../*.txt`
+`/etc/host*`

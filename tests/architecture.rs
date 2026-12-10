@@ -517,5 +517,42 @@ fn ingest_starts_no_process() {
             "{} makes a `gate::Structural` of its own; the gate's constructors are the reasons there are",
             file.display()
         );
+        // Which files a pattern names is read through the gate, with the
+        // reason, by the one reader a build reads a pattern with.
+        let reads: Vec<&str> = text
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//") && l.contains("Listing::read("))
+            .collect();
+        assert!(
+            reads.is_empty(),
+            "{} reads which files a pattern names by itself; a plan being written asks `gate::files_of`, \
+             with what the answer decides:\n  {}",
+            file.display(),
+            reads.join("\n  ")
+        );
     }
+    // A directory read anywhere else under ingest finds files by a convention
+    // of the standard build — the edit file, the ID ranges beside it, the
+    // component files, the pattern tables, the mirror scripts, the workflow
+    // files — and is none of a configuration's listings. Each file has as many
+    // as it has: one more is a new way for a plan to take what a directory
+    // holds, and belongs in the gate.
+    const DIRECTORY_READS: [(&str, usize); 3] = [("odk.rs", 5), ("odk/planner.rs", 4), ("odk/workflows.rs", 2)];
+    for file in &files {
+        let text = std::fs::read_to_string(file).unwrap();
+        let reads =
+            text.lines().filter(|l| !l.trim_start().starts_with("//") && l.contains("read_dir(")).count();
+        let name = file.strip_prefix(&src).unwrap().to_string_lossy().into_owned();
+        let allowed = DIRECTORY_READS.iter().find(|(f, _)| *f == name).map_or(0, |(_, n)| *n);
+        assert_eq!(
+            reads, allowed,
+            "{name} reads {reads} director(ies) itself, and {allowed} are the standard build's conventions. A \
+             plan that takes what a directory holds asks `gate::files_of`, so that the plan records the \
+             pattern and the names it gave"
+        );
+    }
+    assert!(
+        gate_text.contains("crate::plan::Listing::read("),
+        "the gate reads a pattern with the reader a build reads it with, `plan::Listing::read`"
+    );
 }

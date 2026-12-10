@@ -101,18 +101,38 @@ fn om(dir: &Path, args: &[&str]) -> (bool, String, String) {
     )
 }
 
-/// The listings a run says it read off the repository while writing the plan.
-fn listed_while_planning(stderr: &str) -> Vec<String> {
-    let mut out: Vec<String> = stderr
-        .lines()
-        .filter_map(|l| {
-            let (_, rest) = l.split_once("make: listed `")?;
-            let (command, _) = rest.rsplit_once("` while writing the plan")?;
-            Some(command.to_string())
+/// The listings a plan file records, each as a fixture's `plan-lists` writes
+/// it: the pattern, then ` without TEXT` for each text it leaves names out by.
+fn recorded_listings(plan: &str) -> Vec<String> {
+    let plan: serde_yaml::Value = serde_yaml::from_str(plan).expect("the plan file is YAML");
+    let mut out: Vec<String> = plan
+        .get("listings")
+        .and_then(|l| l.as_sequence())
+        .into_iter()
+        .flatten()
+        .map(|l| {
+            let mut line = l["pattern"].as_str().expect("a listing's pattern").to_string();
+            assert!(l["names"].is_sequence(), "a listing states its names: {l:?}");
+            for text in l.get("excluding").and_then(|e| e.as_sequence()).into_iter().flatten() {
+                line.push_str(&format!(" without {}", text.as_str().unwrap()));
+            }
+            line
         })
         .collect();
     out.sort();
-    out.dedup();
+    out
+}
+
+/// The listings a shown plan says it states files from, by their patterns.
+fn shown_listings(stdout: &str) -> Vec<String> {
+    let mut out: Vec<String> = stdout
+        .lines()
+        .filter_map(|l| {
+            let (_, rest) = l.split_once(" file(s) there are of `")?;
+            Some(rest.split_once('`')?.0.to_string())
+        })
+        .collect();
+    out.sort();
     out
 }
 
@@ -128,9 +148,11 @@ fn is_refused(fixture: &Path) -> bool {
 /// Showing a plan, listing its targets and writing its file run no command at
 /// all: the tree is as it was, apart from the plan file where one was asked
 /// for. Where the plan's shape depends on a listing, owlmake reads the
-/// directory itself, says so, and the plan file records it — the listings the
-/// fixture's `plan-lists` names, and no others. Building an unrelated target
-/// writes exactly what GNU Make writes for it.
+/// directory itself, the shown plan says so, and the plan file records it by
+/// its pattern and the names the pattern gave — the listings the fixture's
+/// `plan-lists` names, and no others, with nothing of how the configuration
+/// spelled them. Building an unrelated target writes exactly what GNU Make
+/// writes for it.
 #[test]
 fn writing_a_plan_runs_only_what_its_shape_depends_on() {
     for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
@@ -146,7 +168,7 @@ fn writing_a_plan_runs_only_what_its_shape_depends_on() {
         ] {
             let dir = repository(fixture, label);
             let before = files(&dir);
-            let (ok, _, stderr) = om(&dir, &args);
+            let (ok, stdout, stderr) = om(&dir, &args);
             assert!(ok, "{} {label}: {stderr}", name(fixture));
             let changed: Vec<String> = written(&before, &files(&dir))
                 .into_keys()
@@ -157,19 +179,25 @@ fn writing_a_plan_runs_only_what_its_shape_depends_on() {
                 "{} {label}: writing the plan wrote {changed:?}\n{stderr}",
                 name(fixture)
             );
-            assert_eq!(
-                listed_while_planning(&stderr),
-                expected,
-                "{} {label}: the listings read while planning, against the fixture's `plan-lists`\n{stderr}",
-                name(fixture)
-            );
             assert!(!stderr.contains("make: ran `"), "{} {label}: a command was run\n{stderr}", name(fixture));
+            if label == "plan-only" {
+                let patterns: Vec<String> =
+                    expected.iter().map(|l| l.split(" without ").next().unwrap().to_string()).collect();
+                assert_eq!(
+                    shown_listings(&stdout),
+                    patterns,
+                    "{}: the listings the shown plan names, against the fixture's `plan-lists`\n{stdout}",
+                    name(fixture)
+                );
+            }
             if label == "regenerate" {
                 let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).expect("the plan file");
-                assert_eq!(plan.contains("listings:"), !expected.is_empty(), "{}: {plan}", name(fixture));
-                for listing in &expected {
-                    assert!(plan.contains(listing.as_str()), "{}: the plan does not record `{listing}`\n{plan}", name(fixture));
-                }
+                assert_eq!(
+                    recorded_listings(&plan),
+                    expected,
+                    "{}: the listings the plan file records, against the fixture's `plan-lists`\n{plan}",
+                    name(fixture)
+                );
                 for held in lines(fixture, "plan-holds") {
                     assert!(plan.contains(held.as_str()), "{}: the plan does not hold `{held}`\n{plan}", name(fixture));
                 }
@@ -275,7 +303,8 @@ fn a_plan_changes_when_a_listing_it_records_would() {
 /// A listing has two spellings, `$(shell ls PATTERN)` and `$(wildcard
 /// PATTERN)`, and one meaning. A fixture's `as-wildcard/Makefile` is its
 /// Makefile with the listing spelled the other way, and the plan written from
-/// it is the same plan, apart from how its record spells the listing.
+/// it is the same plan, byte for byte: the record of the listing is the
+/// pattern and its names, whichever way it was spelled.
 #[test]
 fn a_listing_plans_the_same_however_it_is_spelled() {
     let mut seen = 0;
@@ -292,19 +321,9 @@ fn a_listing_plans_the_same_however_it_is_spelled() {
             let _ = std::fs::remove_dir_all(&dir);
             text
         };
-        let spelled = |plan: String| {
-            let mut plan = plan;
-            for listing in lines(fixture, "plan-lists") {
-                let pattern = listing.strip_prefix("ls ").unwrap_or(&listing).to_string();
-                plan = plan.replace(&format!("$(shell ls {pattern})"), "LISTING");
-                plan = plan.replace(&format!("$(wildcard {pattern})"), "LISTING");
-                plan = plan.replace(&format!("ls {pattern}"), "LISTING");
-            }
-            plan
-        };
         assert_eq!(
-            spelled(plan("spelled-ls", false)),
-            spelled(plan("spelled-wildcard", true)),
+            plan("spelled-ls", false),
+            plan("spelled-wildcard", true),
             "{}: the two spellings of its listing plan differently",
             name(fixture)
         );
@@ -333,11 +352,6 @@ fn a_plan_alone_builds_what_make_builds_after_the_world_changed() {
         change_the_world(fixture, &dir);
         let (ok, _, stderr) = om(&dir, &build);
         assert!(ok, "{} from the plan alone: {stderr}", name(fixture));
-        assert!(
-            listed_while_planning(&stderr).is_empty(),
-            "{}: a build from the plan alone read the repository to write a plan\n{stderr}",
-            name(fixture)
-        );
         for said in lines(fixture, "build-says") {
             assert!(stderr.contains(&said), "{}: the build does not say `{said}`\n{stderr}", name(fixture));
         }

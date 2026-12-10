@@ -1,1 +1,1 @@
-ls pieces/*.txt | grep -v skip.txt
+pieces/*.txt without skip.txt

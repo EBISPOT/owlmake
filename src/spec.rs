@@ -281,8 +281,9 @@ pub struct OwlmakeSpec {
     /// it. Joined to the standard build's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub captures: Vec<PlanCapture>,
-    /// The listings read off the repository when the plan was written, each
-    /// with what its answer decided. Joined to the standard build's.
+    /// What the file states because a pattern matched it: each pattern, as
+    /// a path from the file's directory, with the files it named when the
+    /// file was written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub listings: Vec<PlanListing>,
     /// Paths owlmake's own engines produce without a recorded rule — the DOSDP
@@ -1728,7 +1729,7 @@ impl OwlmakeSpec {
             phony: self.phony,
             transient_targets: self.transient_targets,
             captures: self.captures.into_iter().map(|c| (c.name, c.capture)).collect(),
-            listings: self.listings.into_iter().map(|l| (l.command, l.decides)).collect(),
+            listings: self.listings.into_iter().map(PlanListing::into_plan).collect(),
             native_targets: self.native_targets,
             edit_file: self.edit_file,
             catalog_file: self.catalog_file,
@@ -1813,11 +1814,14 @@ impl OwlmakeSpec {
         };
         join(&mut plan.phony, &self.phony);
         join(&mut plan.transient_targets, &self.transient_targets);
+        // The names the file states for a pattern are the ones its own
+        // targets were written from, so they stand in place of what the
+        // pattern gives the rules beneath.
         for l in &self.listings {
-            if !plan.listings.iter().any(|(command, _)| *command == l.command) {
-                plan.listings.push((l.command.clone(), l.decides.clone()));
-            }
+            plan.listings.retain(|theirs| !(theirs.pattern == l.pattern && theirs.excluding == l.excluding));
+            plan.listings.push(l.clone().into_plan());
         }
+        plan.listings.sort();
         for c in &self.captures {
             if !plan.captures.iter().any(|(name, _)| *name == c.name) {
                 plan.captures.push((c.name.clone(), c.capture.clone()));
@@ -2091,18 +2095,25 @@ fn substitute(value: &mut serde_json::Value, from: &str, to: &str) {
     }
 }
 
-/// A listing read off the repository when the plan was written.
+/// A pattern the file's targets took file names from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PlanListing {
-    /// The listing, as the build configuration wrote it.
-    pub command: String,
-    /// What its answer decided.
-    pub decides: String,
+    /// A path whose last part may hold `*`, `?` and `[…]`.
+    pub pattern: String,
+    /// Texts a name must not hold: a name holding one of them is left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluding: Vec<String>,
+    /// The files the pattern named, in byte order.
+    pub names: Vec<String>,
 }
 
 impl PlanListing {
-    fn from_plan((command, decides): &(String, String)) -> PlanListing {
-        PlanListing { command: command.clone(), decides: decides.clone() }
+    fn from_plan(l: &crate::plan::Listing) -> PlanListing {
+        PlanListing { pattern: l.pattern.clone(), excluding: l.excluding.clone(), names: l.names.clone() }
+    }
+
+    fn into_plan(self) -> crate::plan::Listing {
+        crate::plan::Listing { pattern: self.pattern, excluding: self.excluding, names: self.names }
     }
 }
 
@@ -3101,7 +3112,7 @@ fn exec_dir(plan_path: &Path) -> (PathBuf, PathBuf) {
 
 /// Resolve `.`/`..` lexically (no filesystem, no symlink semantics), so a path
 /// can be rebased without existing yet.
-fn normalize(p: &Path) -> PathBuf {
+pub(crate) fn normalize(p: &Path) -> PathBuf {
     let mut out: Vec<std::ffi::OsString> = Vec::new();
     for c in p.components() {
         use std::path::Component::*;
@@ -3374,7 +3385,32 @@ fn relocate_document(value: &mut serde_json::Value, from: &Path, to: &Path) {
         if crate::odk::builtin::is_option(key) && !OwlmakeSpec::is_plan_key(key) {
             continue;
         }
+        if key == "listings" {
+            relocate_listings(v, from, to);
+            continue;
+        }
         relocate(v, from, to);
+    }
+}
+
+/// Rebase the patterns and names of a document's listings. Each is a path
+/// whatever it looks like — a pattern holds `*`, a name need have no suffix —
+/// and the texts a listing leaves names out by are not paths at all.
+fn relocate_listings(value: &mut serde_json::Value, from: &Path, to: &Path) {
+    let path = |s: &mut String| {
+        if !s.starts_with('/') {
+            *s = relative_to(&normalize(&from.join(s.as_str())), to).to_string_lossy().into_owned();
+        }
+    };
+    for listing in value.as_array_mut().into_iter().flatten() {
+        if let Some(serde_json::Value::String(pattern)) = listing.get_mut("pattern") {
+            path(pattern);
+        }
+        for name in listing.get_mut("names").and_then(|n| n.as_array_mut()).into_iter().flatten() {
+            if let serde_json::Value::String(name) = name {
+                path(name);
+            }
+        }
     }
 }
 
@@ -3630,6 +3666,21 @@ impl OwlmakeSpec {
     /// values and variables; and, for a build of the repository's own, its
     /// identity. What the graph derives from these is stated afterwards, by
     /// [`state_rest`](Self::state_rest).
+    /// State each listing of `mine` that `feeds_own` says a target this file
+    /// states took names from, and that the file does not state yet. The
+    /// base reads such a pattern too, and gives its own rules the files
+    /// there are on the day of a build; the names this file's targets were
+    /// written from are the ones of the day it was written, so it says which.
+    pub fn state_fed_listings(&mut self, mine: &Plan, feeds_own: &dyn Fn(&crate::plan::Listing) -> bool) {
+        for l in &mine.listings {
+            let stated = self.listings.iter().any(|s| s.pattern == l.pattern && s.excluding == l.excluding);
+            if !stated && feeds_own(l) {
+                self.listings.push(PlanListing::from_plan(l));
+            }
+        }
+        self.listings.sort_by(|a, b| (&a.pattern, &a.excluding).cmp(&(&b.pattern, &b.excluding)));
+    }
+
     pub fn state_build(&mut self, mine: &Plan, base: &Plan) {
         use std::collections::HashMap;
         let json = |v: &dyn erased::Json| v.json();
@@ -3702,6 +3753,7 @@ impl OwlmakeSpec {
             .collect();
         self.listings =
             mine.listings.iter().filter(|l| !base.listings.contains(l)).map(PlanListing::from_plan).collect();
+        self.listings.sort_by(|a, b| (&a.pattern, &a.excluding).cmp(&(&b.pattern, &b.excluding)));
         self.captures = mine
             .captures
             .iter()
@@ -4142,6 +4194,35 @@ imports:
         let step = Step::Op(crate::plan::step::Op::Relax { include_subclass_of: false });
         let yaml = serde_yaml::to_string(&StepEntry::from_step(&step)).unwrap();
         assert!(!yaml.contains("may_fail"), "unexpected flag: {yaml}");
+    }
+
+    /// A listing's pattern and names are paths whatever they look like — a
+    /// pattern holds `*`, a name need have no suffix — so each is written from
+    /// the plan file's directory and read back as it was; a text names are
+    /// left out by is no path, and an absolute pattern names no place in the
+    /// repository.
+    #[test]
+    fn a_listings_pattern_and_names_are_rebased_and_its_exclusions_are_not() {
+        let (base, onto) = (Path::new("/repo"), Path::new("/repo/src/ontology"));
+        let listing = serde_json::json!([
+            { "pattern": "bridge/to-*.owl", "excluding": ["emap.owl"], "names": ["bridge/to-a.owl"] },
+            { "pattern": "../patterns/[a-z]*.yaml", "names": ["../patterns/x.yaml"] },
+            { "pattern": "*", "names": ["flag", "README"] },
+            { "pattern": "/opt/tools/*.jar", "names": [] },
+        ]);
+        let mut saved = listing.clone();
+        relocate_listings(&mut saved, onto, base);
+        assert_eq!(
+            saved,
+            serde_json::json!([
+                { "pattern": "src/ontology/bridge/to-*.owl", "excluding": ["emap.owl"], "names": ["src/ontology/bridge/to-a.owl"] },
+                { "pattern": "src/patterns/[a-z]*.yaml", "names": ["src/patterns/x.yaml"] },
+                { "pattern": "src/ontology/*", "names": ["src/ontology/flag", "src/ontology/README"] },
+                { "pattern": "/opt/tools/*.jar", "names": [] },
+            ])
+        );
+        relocate_listings(&mut saved, base, onto);
+        assert_eq!(saved, listing);
     }
 
     /// A value naming both `X` and `X.tmp.obo` must rebase each exactly once: a
@@ -4738,7 +4819,7 @@ mod format_floor_tests {
         // for gzip and decodes every gzip-coded answer: a `decoded` fetch comes
         // out as the plan says, and the others differ whenever the server codes
         // its answer. That is the silent case, so the floor moves to 0.4.27.
-        const PLAN_SCHEMA_DIGEST: &str = "37fd2330ce6d58f4";
+        const PLAN_SCHEMA_DIGEST: &str = "503b29b1afb87da8";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
