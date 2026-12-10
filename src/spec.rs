@@ -3153,7 +3153,7 @@ fn validate(value: &serde_json::Value) -> Result<()> {
 /// new plan. Because a hand-maintained constant rots, `plan_schema_is_pinned`
 /// below fails whenever the emitted schema changes without this being
 /// reconsidered.
-pub const PLAN_FORMAT_MIN_VERSION: &str = "0.4.25";
+pub const PLAN_FORMAT_MIN_VERSION: &str = "0.4.27";
 
 /// Load and validate a committed plan (`owlmake.yaml` or `owlmake.json`).
 pub fn load(path: &Path) -> Result<OwlmakeSpec> {
@@ -4380,9 +4380,7 @@ mod format_floor_tests {
         // field a value or a file read when the step runs. A 0.4.26 build
         // ignores both and GETs the address, writing what a bare GET is
         // answered with where the plan says the answer to a query. That is the
-        // silent case, so the floor moves with the version that first reads
-        // them, once the crate carries that version: a floor above the running
-        // version refuses every plan.
+        // silent case, so the floor moves to 0.4.27.
         //
         // A fetch step carries `coding`: what it asks the server for and what it
         // writes of a coded answer (`identity`, `decoded`,
@@ -4391,11 +4389,8 @@ mod format_floor_tests {
         // older build runs the fetch without the field. 0.4.26 asks every server
         // for gzip and decodes every gzip-coded answer: a `decoded` fetch comes
         // out as the plan says, and the others differ whenever the server codes
-        // its answer. No build that reads the field is released, and a floor
-        // above this build's own version would refuse the plans it writes, so
-        // the floor stays; the release that ships `coding` is the version to
-        // raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "954f9eea64524356";
+        // its answer. That is the silent case, so the floor moves to 0.4.27.
+        const PLAN_SCHEMA_DIGEST: &str = "3b0a376789d49409";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
