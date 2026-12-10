@@ -1726,6 +1726,72 @@ fn a_release_built_at_the_root_keeps_its_product() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// A default goal that is one of the release's products is built as that
+/// product: the first rule makes the input of the file named after `ONT`, so a
+/// bare build makes that input and stops. `all`, which names the product
+/// itself, still builds it. The same from the file alone.
+#[test]
+fn a_default_goal_inside_the_release_builds_that_goal_alone() {
+    let root = scratch("goal_in_release");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("Makefile"),
+        "ONT = slim\n\
+         ROBOT = robot\n\
+         \n\
+         prep.owl: source.ofn\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         $(ONT).owl: prep.owl\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         all: $(ONT).owl\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let built = |name: &str| ont.join(name).exists() || root.join(name).exists();
+    let clear = || {
+        for dir in [&ont, &root] {
+            for name in ["prep.owl", "slim.owl"] {
+                let _ = std::fs::remove_file(dir.join(name));
+            }
+        }
+    };
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(
+        plan.contains("default_targets:\n- src/ontology/prep.owl\n"),
+        "the plan does not record the default goal:\n{plan}"
+    );
+
+    let bare = |what: &str| {
+        clear();
+        let out = om(&[]);
+        assert!(
+            out.status.success() && built("prep.owl") && !built("slim.owl"),
+            "{what}: a bare build did not make the default goal alone:\n{}",
+            err(&out)
+        );
+    };
+    bare("with the Makefile");
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    bare("from the file alone");
+
+    let out = om(&["all"]);
+    assert!(out.status.success() && built("slim.owl"), "`all` did not build the product:\n{}", err(&out));
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A target's recipe runs at most once in an invocation, however many ways the
 /// run reaches it: as a prerequisite of the default goal and again as the file
 /// the goal's recipe would read, or as a goal named on the command line ahead

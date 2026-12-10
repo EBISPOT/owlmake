@@ -1271,7 +1271,13 @@ fn plan_rule(
 ///     advertises a default build it cannot perform is the "nothing in a plan
 ///     should be inert" failure.
 ///
-/// Falls back to the release artefacts when the repo declares no goal.
+/// The release artefacts and what they need are built by the release pipeline
+/// only where the goal names the release (`release`, `all`, `all_assets`). A goal
+/// that names part of it — a first rule that makes one artefact, or
+/// `all: <id>.owl` — is built as that part and no more.
+///
+/// Falls back to the release artefacts when the repo declares no goal, or a goal
+/// with no recipe that names nothing the plan runs on its own.
 fn default_targets(
     repo: &OdkRepo,
     make: &super::makefile::MakeModel,
@@ -1334,6 +1340,11 @@ fn default_targets(
     // in the plan uses (`ArtefactPlan::needs`). A one-token difference would drop
     // members silently.
     let members = expanded_prereqs(repo, rule, None, &goal);
+    // Whether the goal names the release set. Only then does the release
+    // pipeline run, so only then are the targets it covers left to it.
+    let names_release = members
+        .iter()
+        .any(|m| matches!(m.replace('-', "_").as_str(), "all_assets" | "release" | "all"));
 
     let mut out: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -1399,10 +1410,14 @@ fn default_targets(
             }
             continue;
         }
-        if covered.contains(m.as_str()) {
+        if names_release && covered.contains(m.as_str()) {
             continue;
         }
         if !nameable.contains(m.as_str()) {
+            // A source file an artefact reads has no rule and needs none.
+            if covered.contains(m.as_str()) {
+                continue;
+            }
             status!("make: default goal `{goal}` names `{m}`, which the plan cannot build — skipped");
             continue;
         }
@@ -1410,24 +1425,21 @@ fn default_targets(
             out.push(m);
         }
     }
-    // A goal that named only covered work still means "build the release".
-    let mut out = if pushed_release {
-        out
-    } else {
-        let mut with_release = release.clone();
-        with_release.extend(out.into_iter().filter(|t| !release.contains(t)));
-        with_release
-    };
-    // …and the GOAL'S OWN recipe runs last, after the work it names. The alias
+    // The GOAL'S OWN recipe runs last, after the work it names. The alias
     // walk above stops at the first rule that has a recipe, so on a Makefile whose
     // `all: release` has a single prerequisite it lands ON `release` — the members
     // are then the four artefacts and `release`'s own `cp $^ $(RELEASEDIR)` is
     // named nowhere. Such a build would produce every artefact and publish none of
     // them. (EFO's `all` lists five prerequisites and carries no recipe, so it does
     // not reach this; a stock `all: release` does.)
-    if prerequisites.iter().any(|p| p.target == goal && !p.steps.is_empty())
-        && !out.contains(&goal)
-    {
+    let goal_runs = artefacts
+        .iter()
+        .chain(prerequisites.iter())
+        .any(|p| p.target == goal && !p.steps.is_empty());
+    if out.is_empty() && !goal_runs {
+        return release;
+    }
+    if goal_runs && !out.contains(&goal) {
         out.push(goal);
     }
     out
