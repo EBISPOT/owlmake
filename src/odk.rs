@@ -306,7 +306,7 @@ impl OdkRepo {
             .with_context(|| format!("reading {}", yaml_path.display()))?;
         let own = if own_rules { OwnRules::File } else { OwnRules::None };
         let make = configuration(Some(&config), &dir, &[], &[], own)?;
-        let mut yaml: OdkYaml = serde_yaml::from_str(&text)?;
+        let mut yaml = parse_odk_yaml(&text, &yaml_path)?;
         if yaml.release_artefacts.is_empty() {
             yaml.release_artefacts = vec!["base".to_string(), "full".to_string()];
         }
@@ -369,11 +369,12 @@ impl OdkRepo {
                 // there is none. A repo can ship an ODK yaml without a Makefile,
                 // and its declared components, imports and patterns have to reach
                 // the plan rather than being dropped for a bare release.
-                let yaml = find_odk_yaml(&dir)
-                    .ok()
-                    .and_then(|p| std::fs::read_to_string(&p).ok())
-                    .and_then(|t| serde_yaml::from_str::<OdkYaml>(&t).ok())
-                    .unwrap_or_else(|| OdkYaml {
+                // A configuration that is present is the configuration: one
+                // that cannot be read stops the plan rather than standing aside
+                // for the stock one.
+                let yaml = match find_odk_yaml(&dir) {
+                    Ok(yaml_path) => read_odk_yaml(&yaml_path)?,
+                    Err(_) => OdkYaml {
                         id: edit_id(&edit),
                         title: None,
                         reasoner: Some("ELK".into()),
@@ -383,7 +384,8 @@ impl OdkRepo {
                         import_group: None,
                         components: None,
                         use_dosdps: false,
-                    });
+                    },
+                };
                 let root = repo_root(&dir);
                 return Ok(OdkRepo {
                     built: Default::default(),
@@ -1476,6 +1478,24 @@ fn edit_id(edit: &str) -> String {
     edit.rsplit_once("-edit.")
         .map(|(id, _)| id.to_string())
         .unwrap_or_else(|| edit.to_string())
+}
+
+/// Read the ODK configuration at `path`. A file that cannot be read, does not
+/// parse, or names no `id` is an error naming the file: every product of the
+/// build is named after the id, so there is no build to plan without one.
+fn read_odk_yaml(path: &Path) -> Result<OdkYaml> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    parse_odk_yaml(&text, path)
+}
+
+/// [`read_odk_yaml`] over the text already read from `path`.
+fn parse_odk_yaml(text: &str, path: &Path) -> Result<OdkYaml> {
+    let yaml: OdkYaml = serde_yaml::from_str(text)
+        .with_context(|| format!("{} is not a readable ODK configuration", path.display()))?;
+    if yaml.id.trim().is_empty() {
+        bail!("{} names no `id`", path.display());
+    }
+    Ok(yaml)
 }
 
 fn find_odk_yaml(dir: &Path) -> Result<PathBuf> {

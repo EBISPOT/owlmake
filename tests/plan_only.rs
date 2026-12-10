@@ -1863,3 +1863,51 @@ fn a_plan_only_repo_builds_a_mirror_its_recipe_makes_from_a_template() {
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
 }
+
+/// A configuration beside an edit file, with no Makefile, is what the plan is
+/// made from. One that does not parse, or that names no `id`, stops the plan
+/// naming the file and what is wrong with it, and writes no plan; the stock
+/// options are for a directory that has no configuration at all.
+#[test]
+fn a_configuration_that_cannot_be_read_stops_the_plan() {
+    let root = scratch("unreadable_config");
+    let edit = "Prefix(:=<http://purl.obolibrary.org/obo/>)\n\
+                Ontology(<http://purl.obolibrary.org/obo/x.owl>\n\
+                Declaration(Class(<http://purl.obolibrary.org/obo/X_0000001>))\n\
+                )\n";
+    let plan_with = |name: &str, config: Option<&str>| {
+        let dir = root.join(name);
+        write(&dir.join("x-edit.ofn"), edit);
+        if let Some(config) = config {
+            write(&dir.join("x-odk.yaml"), config);
+        }
+        let out = bin().args(["make", "--plan-only", "-C"]).arg(&dir).output().unwrap();
+        let plan = String::from_utf8_lossy(&out.stdout).to_string();
+        let err = String::from_utf8_lossy(&out.stderr).to_string();
+        (out.status.success(), plan, err, dir.join("owlmake.yaml").exists())
+    };
+
+    // What is read is obeyed: one export format, against the stock three.
+    let (ok, plan, err, _) = plan_with("stated", Some("id: x\nexport_formats: [owl]\n"));
+    assert!(ok, "a readable configuration did not plan:\n{err}");
+    assert!(plan.contains("x.owl") && !plan.contains("x.obo"), "the configuration's formats were not used:\n{plan}");
+    let (ok, plan, err, _) = plan_with("none", None);
+    assert!(ok, "an edit file alone did not plan:\n{err}");
+    assert!(plan.contains("x.obo") && plan.contains("x.json"), "the stock build lost a format:\n{plan}");
+
+    for (name, config, says) in [
+        ("unparsed", "id: x\nexport_formats: [owl\n", "line 3"),
+        ("no_id", "export_formats: [owl]\n", "id"),
+        ("blank_id", "id: ''\nexport_formats: [owl]\n", "id"),
+        ("empty", "", "id"),
+        ("mistyped", "id: x\nexport_formats: owl\n", "export_formats"),
+    ] {
+        let (ok, plan, err, wrote) = plan_with(name, Some(config));
+        assert!(!ok, "{name}: a configuration that cannot be read was planned around:\n{plan}");
+        assert!(err.contains("x-odk.yaml"), "{name}: the error does not name the file:\n{err}");
+        assert!(err.contains(says), "{name}: the error does not say what is wrong ({says}):\n{err}");
+        assert!(plan.is_empty() && !wrote, "{name}: a plan was produced all the same:\n{plan}");
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
