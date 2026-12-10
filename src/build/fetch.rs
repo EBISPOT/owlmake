@@ -1,0 +1,699 @@
+//! `curl` and `wget` command lines, read and run by owlmake's own HTTP client.
+//!
+//! A recipe's fetch is served here in every shape it takes. A line that is one
+//! URL to one file is a [`FileOp::Fetch`] step of the plan; any other — a stage
+//! of a pipeline, an answer written to standard output, a file named after its
+//! URL, a list of URLs, a request with a method and a body of its own — runs as
+//! the command word it is, which owlmake answers itself ([`main`]). Both read
+//! the line with [`FetchLine::read`], so a line is either one owlmake fetches
+//! or one a plan refuses by the options it does not read.
+
+use super::recipe::{form_body, header_parts, http_date_secs, set_file_mtime, FileOp, FormField};
+use crate::io::Coding;
+use anyhow::{bail, Context, Result};
+use std::path::{Path, PathBuf};
+
+/// The two fetch tools a recipe names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tool {
+    Curl,
+    Wget,
+}
+
+impl Tool {
+    /// The tool a command word names, bare or by path.
+    pub(crate) fn named(word: &str) -> Option<Tool> {
+        match word.rsplit('/').next().unwrap_or(word) {
+            "curl" => Some(Tool::Curl),
+            "wget" => Some(Tool::Wget),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Tool::Curl => "curl",
+            Tool::Wget => "wget",
+        }
+    }
+}
+
+/// One piece of a request body; the pieces are joined by `&`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Data {
+    /// `--data-urlencode`: a form field, sent form-encoded.
+    Form(FormField),
+    /// `-d`, `--data-binary` or `--data-raw` text, sent as written.
+    Text(String),
+    /// `-d @FILE` or `--data-binary @FILE`: what the file holds, read when the
+    /// request is made. `-d` sends it without its carriage returns and line
+    /// feeds; `--data-binary` sends every byte.
+    File { path: String, strip_line_breaks: bool },
+}
+
+/// A `curl` or `wget` command line as owlmake reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FetchLine {
+    tool: Tool,
+    urls: Vec<String>,
+    /// Where the answers are written; `-` is standard output. curl pairs its
+    /// `-o` files with its URLs in order and writes an answer with no file of
+    /// its own to standard output. wget writes every answer, one after another,
+    /// to its one `-O` file, and with none names a file after each URL.
+    outputs: Vec<String>,
+    /// curl's `-X`. Without one a request with a body is a POST and any other a
+    /// GET.
+    method: Option<String>,
+    headers: Vec<String>,
+    data: Vec<Data>,
+    /// curl's `-u USER:PASSWORD`, sent as basic authorization.
+    user: Option<String>,
+    /// `curl --compressed`, `wget --compression=auto|gzip`.
+    compressed: bool,
+    /// A file is dated with its answer's `Last-Modified`: wget's way unless
+    /// `--no-use-server-timestamps`, and curl's only with `-R`. Otherwise it is
+    /// dated when it is written, as what goes to standard output always is.
+    server_time: bool,
+    /// wget's `-i FILE`: more URLs, one a line, read when the line runs.
+    url_list: Option<String>,
+    /// wget's `-P DIR`: where the files it names after their URLs go.
+    prefix: Option<String>,
+    /// wget's `--backups=N`: a file already there is kept as `NAME.1` (and that
+    /// one as `NAME.2`, up to N) and the answer written under the name itself.
+    /// Without it the answer is written to the first of `NAME.1`, `NAME.2`, …
+    /// that does not exist.
+    backups: u32,
+}
+
+/// Whether the shell, not the recipe, gives a word its value.
+fn is_dynamic(word: &str) -> bool {
+    word.contains(['$', '`'])
+}
+
+/// Whether a word's value is known only when the line runs: the shell gives
+/// it, or a file of the repository does (`{file:PATH}`).
+fn is_late(word: &str) -> bool {
+    is_dynamic(word) || word.contains("{file:")
+}
+
+impl FetchLine {
+    /// Read the arguments of a `tool` command line. `Err` names each option
+    /// owlmake does not read, and each value it cannot use, as the line writes
+    /// it.
+    ///
+    /// A word whose value the shell computes is taken for what its place makes
+    /// it — an option's value, or a URL — and is checked when the line runs.
+    pub(crate) fn read(tool: Tool, args: &[String]) -> std::result::Result<FetchLine, Vec<String>> {
+        let mut line = FetchLine {
+            tool,
+            urls: Vec::new(),
+            outputs: Vec::new(),
+            method: None,
+            headers: Vec::new(),
+            data: Vec::new(),
+            user: None,
+            compressed: false,
+            server_time: tool == Tool::Wget,
+            url_list: None,
+            prefix: None,
+            backups: 0,
+        };
+        let mut unread: Vec<String> = Vec::new();
+        let mut dynamic = false;
+        let mut it = args.iter();
+        while let Some(arg) = it.next() {
+            if arg == "-" || !arg.starts_with('-') {
+                dynamic |= is_dynamic(arg);
+                line.urls.push(arg.clone());
+                continue;
+            }
+            // A long option, with its value after `=` or as the next word; or
+            // a run of short ones, the last of which may take the rest of the
+            // word, or the next word, as its value.
+            let options: Vec<(String, Option<String>)> = if let Some(long) = arg.strip_prefix("--") {
+                match long.split_once('=') {
+                    Some((name, value)) if tool == Tool::Wget => vec![(format!("--{name}"), Some(value.to_string()))],
+                    _ => vec![(arg.clone(), None)],
+                }
+            } else if line.arity(arg).is_some() {
+                vec![(arg.clone(), None)]
+            } else {
+                let mut out = Vec::new();
+                let letters: Vec<char> = arg[1..].chars().collect();
+                for (i, c) in letters.iter().enumerate() {
+                    let name = format!("-{c}");
+                    if line.arity(&name) == Some(true) && i + 1 < letters.len() {
+                        out.push((name, Some(letters[i + 1..].iter().collect())));
+                        break;
+                    }
+                    out.push((name, None));
+                }
+                // A run with a letter owlmake does not read is named whole.
+                if out.iter().any(|(name, _)| line.arity(name).is_none()) {
+                    unread.push(arg.clone());
+                    continue;
+                }
+                out
+            };
+            for (name, inline) in options {
+                let Some(valued) = line.arity(&name) else {
+                    unread.push(match inline {
+                        Some(v) => format!("{name}={v}"),
+                        None => name,
+                    });
+                    continue;
+                };
+                let value = match (valued, inline) {
+                    (false, None) => None,
+                    (false, Some(v)) => {
+                        unread.push(format!("{name}={v}"));
+                        continue;
+                    }
+                    (true, Some(v)) => Some(v),
+                    (true, None) => match it.next() {
+                        Some(v) => Some(v.clone()),
+                        None => {
+                            unread.push(name);
+                            continue;
+                        }
+                    },
+                };
+                if let Err(what) = line.set(&name, value.as_deref()) {
+                    unread.push(what);
+                }
+            }
+        }
+        if !dynamic && line.url_list.is_none() && line.urls.is_empty() {
+            unread.push("(no URL)".to_string());
+        }
+        for url in &line.urls {
+            if !is_late(url) && !is_http(url) {
+                unread.push(url.clone());
+            }
+        }
+        if unread.is_empty() {
+            Ok(line)
+        } else {
+            Err(unread)
+        }
+    }
+
+    /// Whether `option` takes a value; `None` for an option owlmake does not
+    /// read.
+    fn arity(&self, option: &str) -> Option<bool> {
+        let valued = match (self.tool, option) {
+            (_, "-o" | "--output") if self.tool == Tool::Curl => true,
+            (Tool::Wget, "-O" | "--output-document") => true,
+            (Tool::Curl, "-X" | "--request" | "-H" | "--header" | "-u" | "--user") => true,
+            (Tool::Curl, "-d" | "--data" | "--data-ascii" | "--data-binary" | "--data-raw" | "--data-urlencode") => true,
+            (Tool::Wget, "-i" | "--input-file" | "-P" | "--directory-prefix" | "--backups" | "--compression") => true,
+            // How a transfer is retried and how long it may take: never what
+            // is fetched or where it lands.
+            (Tool::Curl, "--retry" | "--retry-delay" | "--retry-max-time" | "--max-time" | "-m" | "--connect-timeout" | "--limit-rate") => true,
+            (Tool::Wget, "-t" | "--tries" | "-T" | "--timeout" | "--limit-rate" | "--waitretry") => true,
+            (Tool::Curl, "--compressed" | "-R" | "--remote-time") => false,
+            (Tool::Wget, "--no-use-server-timestamps") => false,
+            // What is shown while fetching, redirects (always followed),
+            // certificates, and the directories a file needs (always made).
+            (Tool::Curl, "-s" | "--silent" | "-S" | "--show-error" | "-L" | "--location" | "-f" | "--fail") => false,
+            (Tool::Curl, "-q" | "--create-dirs" | "-k" | "--insecure") => false,
+            (Tool::Wget, "-q" | "--quiet" | "-nv" | "--no-verbose" | "--no-check-certificate") => false,
+            _ => return None,
+        };
+        Some(valued)
+    }
+
+    /// Take one option [`arity`](Self::arity) knows; `Err` is the option with a
+    /// value owlmake cannot use.
+    fn set(&mut self, option: &str, value: Option<&str>) -> std::result::Result<(), String> {
+        let value = value.unwrap_or_default();
+        let refused = || Err(format!("{option} {value}"));
+        match option {
+            "-o" | "--output" | "-O" | "--output-document" => self.outputs.push(value.to_string()),
+            "-X" | "--request" => self.method = Some(value.to_string()),
+            "-H" | "--header" => {
+                if !is_dynamic(value) && header_parts(value).is_none() {
+                    return refused();
+                }
+                self.headers.push(value.to_string());
+            }
+            "-u" | "--user" => {
+                // A user with no password is one curl asks the terminal for.
+                if !is_dynamic(value) && !value.contains(':') {
+                    return refused();
+                }
+                self.user = Some(value.to_string());
+            }
+            "--data-urlencode" => match FormField::from_curl(value) {
+                Some(field) => self.data.push(Data::Form(field)),
+                None => return refused(),
+            },
+            "--data-raw" => self.data.push(Data::Text(value.to_string())),
+            "-d" | "--data" | "--data-ascii" | "--data-binary" => match value.strip_prefix('@') {
+                // A body read from standard input is not one the line names.
+                Some("" | "-") => return refused(),
+                Some(path) => self.data.push(Data::File {
+                    path: path.to_string(),
+                    strip_line_breaks: option != "--data-binary",
+                }),
+                None => self.data.push(Data::Text(value.to_string())),
+            },
+            "--compressed" => self.compressed = true,
+            "--compression" => {
+                self.compressed = match value.to_ascii_lowercase().as_str() {
+                    "auto" | "gzip" => true,
+                    "none" => false,
+                    _ => return refused(),
+                }
+            }
+            "-R" | "--remote-time" => self.server_time = true,
+            "--no-use-server-timestamps" => self.server_time = false,
+            "-i" | "--input-file" => {
+                if value == "-" {
+                    return refused();
+                }
+                self.url_list = Some(value.to_string());
+            }
+            "-P" | "--directory-prefix" => self.prefix = Some(value.to_string()),
+            "--backups" => match value.parse() {
+                Ok(n) => self.backups = n,
+                Err(_) if is_dynamic(value) => {}
+                Err(_) => return refused(),
+            },
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn coding(&self) -> Coding {
+        match (self.tool, self.compressed) {
+            (Tool::Curl, false) => Coding::AsSent,
+            (Tool::Curl, true) => Coding::Decoded,
+            (Tool::Wget, false) => Coding::Identity,
+            (Tool::Wget, true) => Coding::DecodedUnlessGzipFile,
+        }
+    }
+
+    /// The line as a step that fetches one URL to one file, where it is that:
+    /// a GET, or a POST of url-encoded form fields, of a URL written in the
+    /// line, to the file the line names or `redirect`s its output to. Any
+    /// other line runs as the command it is.
+    pub(crate) fn as_file_op(&self, redirect: Option<&str>) -> Option<FileOp> {
+        let [url] = self.urls.as_slice() else { return None };
+        let written = [&self.outputs, &self.headers].into_iter().flatten().chain([url]);
+        if written.into_iter().any(|w| is_dynamic(w))
+            || self.method.is_some()
+            || self.user.is_some()
+            || self.url_list.is_some()
+            || self.prefix.is_some()
+            || self.backups != 0
+        {
+            return None;
+        }
+        let form = self
+            .data
+            .iter()
+            .map(|d| match d {
+                Data::Form(field) => Some(field.clone()),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        // The tool dates the file it writes itself, never one the shell opens
+        // for its output.
+        let (dst, server_time) = match (self.outputs.as_slice(), redirect) {
+            ([], Some(to)) => (to, false),
+            ([out], Some(to)) if out == "-" => (to, false),
+            ([file], None) if file != "-" => (file.as_str(), self.server_time),
+            _ => return None,
+        };
+        Some(FileOp::Fetch {
+            url: url.clone(),
+            dst: dst.to_string(),
+            coding: self.coding(),
+            headers: self.headers.clone(),
+            form,
+            server_time,
+        })
+    }
+
+    /// Fetch what the line asks for, with `dir` as its working directory and
+    /// `stdout` as its standard output.
+    pub(crate) fn run(&self, dir: &Path, stdout: &mut dyn std::io::Write) -> Result<()> {
+        let mut urls = self.urls.clone();
+        if let Some(list) = &self.url_list {
+            let path = dir.join(list);
+            let text = std::fs::read_to_string(&path).with_context(|| format!("reading the URLs in {}", path.display()))?;
+            urls.extend(text.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string));
+        } else if urls.is_empty() {
+            bail!("no URL to fetch");
+        }
+        if let Some(url) = urls.iter().find(|u| !is_http(u)) {
+            bail!("`{url}` is not an http or https URL, which are what owlmake fetches");
+        }
+        let mut headers: Vec<(String, String)> = Vec::new();
+        if let Some(user) = &self.user {
+            if !user.contains(':') {
+                bail!("`-u {user}` gives no password, and there is no terminal to ask for one");
+            }
+            headers.push(("Authorization".to_string(), format!("Basic {}", base64(user.as_bytes()))));
+        }
+        for h in &self.headers {
+            let (name, value) =
+                header_parts(h).with_context(|| format!("`{h}` is not a request header (`Name: value`)"))?;
+            headers.push((name.to_string(), value.to_string()));
+        }
+        let headers: Vec<(&str, &str)> = headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+        let body = if self.data.is_empty() { None } else { Some(self.body(dir)?) };
+        let method = match (&self.method, &body) {
+            (Some(m), _) => m.as_str(),
+            (None, Some(_)) => "POST",
+            (None, None) => "GET",
+        };
+
+        // wget's one `-O` file holds every answer, so it is written whole.
+        let mut joined: Vec<u8> = Vec::new();
+        let mut joined_date: Option<String> = None;
+        for (i, url) in urls.iter().enumerate() {
+            let (bytes, last_modified) =
+                crate::io::http_send_dated(method, url, self.coding(), &headers, body.as_deref())
+                    .with_context(|| format!("fetching {url}"))?;
+            let output = match self.tool {
+                Tool::Curl => self.outputs.get(i).map(String::as_str).unwrap_or("-"),
+                Tool::Wget => match self.outputs.last() {
+                    Some(o) => o.as_str(),
+                    None => "",
+                },
+            };
+            match (self.tool, output) {
+                (_, "-") => stdout.write_all(&bytes).context("writing to standard output")?,
+                (Tool::Wget, "") => {
+                    let target = self.named_after(url, dir)?;
+                    write_dated(&target, &bytes, last_modified.as_deref().filter(|_| self.server_time))?;
+                    status!("fetched {url} → {} ({} bytes)", target.display(), bytes.len());
+                }
+                (Tool::Wget, _) => {
+                    joined.extend_from_slice(&bytes);
+                    joined_date = last_modified;
+                }
+                (Tool::Curl, file) => {
+                    write_dated(&dir.join(file), &bytes, last_modified.as_deref().filter(|_| self.server_time))?;
+                    status!("fetched {url} → {file} ({} bytes)", bytes.len());
+                }
+            }
+        }
+        if let (Tool::Wget, Some(file)) = (self.tool, self.outputs.last().filter(|o| o.as_str() != "-")) {
+            write_dated(&dir.join(file), &joined, joined_date.as_deref().filter(|_| self.server_time))?;
+            status!("fetched {} → {file} ({} bytes)", urls.join(" "), joined.len());
+        }
+        stdout.flush().context("writing to standard output")
+    }
+
+    /// The request body: each piece as it is sent, joined by `&`.
+    fn body(&self, dir: &Path) -> Result<Vec<u8>> {
+        let mut out: Vec<u8> = Vec::new();
+        for (i, piece) in self.data.iter().enumerate() {
+            if i > 0 {
+                out.push(b'&');
+            }
+            match piece {
+                Data::Form(field) => out.extend(form_body(std::slice::from_ref(field), dir)?),
+                Data::Text(text) => out.extend_from_slice(text.as_bytes()),
+                Data::File { path, strip_line_breaks } => {
+                    let from = dir.join(path);
+                    let mut bytes = std::fs::read(&from)
+                        .with_context(|| format!("reading the request body from {}", from.display()))?;
+                    if *strip_line_breaks {
+                        bytes.retain(|b| !matches!(b, b'\r' | b'\n'));
+                    }
+                    out.extend(bytes);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The file wget names after `url`, in its `-P` directory, with whatever
+    /// is already there moved aside or left alone as `--backups` says.
+    fn named_after(&self, url: &str, dir: &Path) -> Result<PathBuf> {
+        let folder = match &self.prefix {
+            Some(p) => dir.join(p),
+            None => dir.to_path_buf(),
+        };
+        let name = file_name_of(url);
+        let numbered = |n: u32| folder.join(format!("{name}.{n}"));
+        let target = folder.join(&name);
+        if !target.exists() {
+            return Ok(target);
+        }
+        if self.backups == 0 {
+            return Ok((1..).map(numbered).find(|p| !p.exists()).expect("some number is free"));
+        }
+        for n in (1..self.backups).rev() {
+            if numbered(n).exists() {
+                std::fs::rename(numbered(n), numbered(n + 1))
+                    .with_context(|| format!("keeping {}", numbered(n).display()))?;
+            }
+        }
+        std::fs::rename(&target, numbered(1)).with_context(|| format!("keeping {}", target.display()))?;
+        Ok(target)
+    }
+}
+
+fn is_http(url: &str) -> bool {
+    let lower = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
+/// The name wget gives the file of a URL it is told no name for: the last
+/// part of the path with the query, `index.html` where the path ends in `/`,
+/// and percent escapes undone except those of `/` and of control characters.
+fn file_name_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let rest = rest.split('#').next().unwrap_or(rest);
+    let (path, query) = match rest.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (rest, None),
+    };
+    let last = match path.split_once('/') {
+        Some((_, p)) => p.rsplit('/').next().unwrap_or(""),
+        None => "",
+    };
+    let mut name = if last.is_empty() { "index.html".to_string() } else { percent_decoded(last) };
+    if let Some(q) = query {
+        name.push('?');
+        name.push_str(&percent_decoded(q));
+    }
+    name
+}
+
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
+        match (bytes[i], bytes.get(i + 1).copied().and_then(hex), bytes.get(i + 2).copied().and_then(hex)) {
+            (b'%', Some(hi), Some(lo)) if !matches!(hi << 4 | lo, b'/' | 0..=31 | 127) => {
+                out.push(hi << 4 | lo);
+                i += 3;
+            }
+            (b, _, _) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Write a fetched file, making the directory it goes in, and date it with
+/// the answer's `Last-Modified` where one is given to date it by.
+pub(super) fn write_dated(target: &Path, bytes: &[u8], last_modified: Option<&str>) -> Result<()> {
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    std::fs::write(target, bytes).with_context(|| format!("writing {}", target.display()))?;
+    if let Some(t) = last_modified.and_then(http_date_secs) {
+        let _ = set_file_mtime(target, t);
+    }
+    Ok(())
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk.iter().fold(0u32, |n, b| n << 8 | *b as u32) << (8 * (3 - chunk.len()));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// The options and values of the `curl` and `wget` commands in a shell line
+/// that owlmake does not read, by the command that has them. Such a command
+/// is one owlmake answers when the line runs, so what it cannot read then is
+/// known when the plan is made.
+pub(crate) fn unread_in_shell_line(commands: &[Vec<String>]) -> Option<(Tool, Vec<String>)> {
+    commands.iter().find_map(|words| {
+        // The command word follows the reserved words that lead into it and
+        // the assignments made for it.
+        let lead = words
+            .iter()
+            .take_while(|w| {
+                matches!(w.as_str(), "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "{" | "(" | "time")
+                    || is_assignment(w)
+            })
+            .count();
+        let (word, args) = words[lead..].split_first()?;
+        let tool = Tool::named(word.trim_start_matches(['@', '+', '-', '(']))?;
+        FetchLine::read(tool, &without_redirections(args)).err().map(|unread| (tool, unread))
+    })
+}
+
+fn is_assignment(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
+/// `args` without the shell's redirections: `> FILE`, `2>/dev/null`, `2>&1`,
+/// `< FILE`.
+fn without_redirections(args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let op = a.trim_start_matches(|c: char| c.is_ascii_digit() || c == '&');
+        if op.starts_with(['<', '>']) {
+            if op.trim_start_matches(['<', '>']).is_empty() {
+                it.next();
+            }
+            continue;
+        }
+        out.push(a.clone());
+    }
+    out
+}
+
+/// `om curl …` / `om wget …`: the command a recipe line names, answered here.
+/// The process's working directory and standard output are the command's.
+pub fn main(tool: Tool, args: &[String]) -> i32 {
+    let outcome = match FetchLine::read(tool, args) {
+        Ok(line) => line.run(Path::new("."), &mut std::io::stdout().lock()),
+        Err(unread) => Err(anyhow::anyhow!(
+            "{}",
+            unread.iter().map(|o| format!("unsupported option `{} {o}`", tool.name())).collect::<Vec<_>>().join("; ")
+        )),
+    };
+    match outcome {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{}: {e:#}", tool.name());
+            1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(s: &str) -> Vec<String> {
+        crate::odk::robot::tokenize(s)
+    }
+
+    fn read(line: &str) -> std::result::Result<FetchLine, Vec<String>> {
+        let w = words(line);
+        FetchLine::read(Tool::named(&w[0]).unwrap(), &w[1..])
+    }
+
+    /// A file is dated by the server only where the tool dates it so: wget's
+    /// file unless told otherwise, curl's with `-R`, and never what the shell
+    /// writes from the tool's standard output.
+    #[test]
+    fn a_fetched_file_is_dated_as_its_tool_dates_it() {
+        let dated = |line: &str, redirect: Option<&str>| match read(line).unwrap().as_file_op(redirect) {
+            Some(FileOp::Fetch { server_time, .. }) => server_time,
+            other => panic!("{line}: {other:?}"),
+        };
+        assert!(!dated("curl -sSL http://x/m.owl -o m.owl", None));
+        assert!(dated("curl -sSLR http://x/m.owl -o m.owl", None));
+        assert!(dated("curl --remote-time http://x/m.owl --output m.owl", None));
+        assert!(!dated("curl -R -L -s http://x/m.owl", Some("m.owl")));
+        assert!(dated("wget -q http://x/m.owl -O m.owl", None));
+        assert!(dated("wget -qOm.owl http://x/m.owl", None));
+        assert!(!dated("wget --no-use-server-timestamps http://x/m.owl -O m.owl", None));
+        assert!(!dated("wget -q -O - http://x/m.owl", Some("m.owl")));
+    }
+
+    /// Every other shape is read, to run as the command it is, and is no
+    /// one-file step.
+    #[test]
+    fn a_line_that_is_not_one_url_to_one_file_is_read_and_is_no_step() {
+        for line in [
+            "wget -O - http://x/a.sssom.tsv",
+            "wget http://x/a.sssom.tsv -O -",
+            "wget http://x/mim2gene_medgen",
+            "wget http://x/a http://x/b -O ab",
+            "wget -i patterns/external.txt --backups=1 -P tmp/dosdp",
+            "curl -L http://x/a.nt.gz",
+            "curl http://x/a -o a http://x/b -o b",
+            "curl -X POST --data-binary @blazegraph/dataloader.txt --header 'Content-Type:text/plain' http://localhost:8889/bigdata/dataloader",
+            "curl -s -X POST http://x/releases -H 'Accept: */*' -u me:secret -d '{ \"tag_name\": \"v1\" }'",
+            "curl -sfL `cat version.txt` -o mirror/mondo.owl",
+            "curl -s https://api.github.com/repos/${GITHUB_REPO}/releases/tags/${TAGNAME}",
+        ] {
+            let read = read(line).unwrap_or_else(|unread| panic!("{line}: {unread:?}"));
+            assert!(read.as_file_op(None).is_none(), "{line}");
+        }
+    }
+
+    /// What owlmake does not read is named: the option as written, or the
+    /// value it cannot use.
+    #[test]
+    fn what_a_fetch_line_does_not_read_is_named() {
+        let unread = |line: &str| read(line).err().unwrap_or_else(|| panic!("{line} is read"));
+        assert_eq!(unread("wget -r -np http://x/dir/"), ["-r", "-np"]);
+        assert_eq!(unread("curl -sSLZ http://x/a -o a"), ["-sSLZ"]);
+        assert_eq!(unread("wget --post-data=a=b http://x/q -O q"), ["--post-data=a=b"]);
+        assert_eq!(unread("wget ftp://ftp.example.org/pub/x.obo -O x.obo"), ["ftp://ftp.example.org/pub/x.obo"]);
+        assert_eq!(unread("curl -T x.owl http://x/upload"), ["-T", "x.owl"]);
+        assert_eq!(unread("curl --data-binary @- http://x/q"), ["--data-binary @-"]);
+        assert_eq!(unread("curl -u me http://x/q"), ["-u me"]);
+        assert_eq!(unread("curl -H 'Accept:' http://x/q -o q"), ["-H Accept:"]);
+        assert_eq!(unread("wget -q"), ["(no URL)"]);
+        // In a shell line, by the command that has it.
+        let commands: Vec<Vec<String>> =
+            ["if [ -s list.txt ]", "then wget -N -i list.txt -P tmp", "fi"].iter().map(|c| words(c)).collect();
+        assert_eq!(unread_in_shell_line(&commands), Some((Tool::Wget, vec!["-N".to_string()])));
+        let commands: Vec<Vec<String>> =
+            ["curl -L http://x/a.nt.gz 2>/dev/null", "gzip -d > a.nt"].iter().map(|c| words(c)).collect();
+        assert_eq!(unread_in_shell_line(&commands), None);
+    }
+
+    #[test]
+    fn a_file_is_named_after_its_url_as_wget_names_it() {
+        for (url, name) in [
+            ("http://x/plain/bare.txt", "bare.txt"),
+            ("http://x/plain/q.txt?a=1&b=2", "q.txt?a=1&b=2"),
+            ("http://x/dir/", "index.html"),
+            ("http://x", "index.html"),
+            ("http://x/a%20b%2Fc.txt#frag", "a b%2Fc.txt"),
+        ] {
+            assert_eq!(file_name_of(url), name, "{url}");
+        }
+    }
+
+    #[test]
+    fn credentials_are_sent_as_basic_authorization() {
+        assert_eq!(base64(b"someone:pw"), "c29tZW9uZTpwdw==");
+        assert_eq!(base64(b"ab"), "YWI=");
+        assert_eq!(base64(b"abc"), "YWJj");
+    }
+}

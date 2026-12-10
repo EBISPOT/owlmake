@@ -2126,3 +2126,154 @@ fn a_plan_only_repo_fails_a_step_whose_input_is_missing() {
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
 }
+
+/// **The acceptance test applied to a recipe's `curl` and `wget` lines.**
+///
+/// owlmake fetches every one itself, so the plan asks the machine for neither
+/// tool: a line that is one URL to one file is a fetch step, and any other
+/// shape — a stage of a pipeline, a file named after its URL, more than one
+/// URL, a list of them, a request with a method and a body — runs as the
+/// command it is, which owlmake answers. A line with an option owlmake does
+/// not read is refused by that option when the plan is made.
+///
+/// And a fetched file is dated as the line's tool dates it: by the server for
+/// wget and `curl -R`, when it is written for curl. What is made from it is
+/// remade, or left, accordingly — with the build configuration gone.
+#[test]
+fn a_plan_only_repo_fetches_as_its_curl_and_wget_lines_do() {
+    let root = scratch("fetch_lines");
+    let (port, sent) = serve_endpoint();
+    let u = format!("http://127.0.0.1:{port}");
+    write(
+        &root.join("Makefile"),
+        &[
+            "all: from-curl.txt from-curl-r.txt from-wget.txt piped.txt named.txt posted.txt both.txt listed".to_string(),
+            "m-curl.ttl:".into(),
+            format!("\tcurl -sSL {u}/m.ttl -o $@"),
+            "m-curl-r.ttl:".into(),
+            format!("\tcurl -sSL -R {u}/m.ttl -o $@"),
+            "m-wget.ttl:".into(),
+            format!("\twget -q {u}/m.ttl -O $@"),
+            "from-curl.txt: m-curl.ttl".into(),
+            "\tcp $< $@".into(),
+            "from-curl-r.txt: m-curl-r.ttl".into(),
+            "\tcp $< $@".into(),
+            "from-wget.txt: m-wget.ttl".into(),
+            "\tcp $< $@".into(),
+            "piped.txt:".into(),
+            format!("\twget -q -O - \"{u}/piped.ttl\" | \\"),
+            "\t\ttr a-z A-Z > $@".into(),
+            "named.txt:".into(),
+            format!("\twget -q {u}/dir/named.ttl && cp named.ttl $@"),
+            "posted.txt: body.txt".into(),
+            format!("\tcurl -s -X POST --data-binary @body.txt   --header 'Content-Type:text/plain'   {u}/load > $@"),
+            "both.txt:".into(),
+            format!("\twget -q {u}/a.ttl {u}/b.ttl -O $@"),
+            "listed:".into(),
+            "\tif [ -s list.txt ]; then wget -q -i list.txt --backups=1 -P got; fi".into(),
+            "mirrored:".into(),
+            format!("\twget -q -r -np {u}/dir/"),
+            "".into(),
+        ]
+        .join("\n"),
+    );
+    write(&root.join("body.txt"), "one\ntwo\r\nthree\n");
+    write(&root.join("list.txt"), &format!("{u}/p1.yaml\n\n{u}/p2.yaml\n"));
+    write(&root.join("got/p1.yaml"), "kept\n");
+    for made in ["from-curl.txt", "from-curl-r.txt", "from-wget.txt"] {
+        write(&root.join(made), "old\n");
+        age(&root.join(made), 60);
+    }
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let log = |out: &std::process::Output| {
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    };
+
+    // ---- the plan asks for neither tool, and names what it does not read ---
+    let out = om(&["--plan-only"]);
+    assert!(out.status.success(), "{}", log(&out));
+    assert!(
+        log(&out).contains("unsupported option `wget -r`") && log(&out).contains("unsupported option `wget -np`"),
+        "the options owlmake does not read are not named when the plan is made:\n{}",
+        log(&out)
+    );
+    assert!(!log(&out).contains("needs on PATH"), "{}", log(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(!plan.contains("requires:"), "the plan asks the machine for a tool:\n{plan}");
+    let target = |name: &str| -> &str {
+        plan.split("- target: ")
+            .find(|t| t.starts_with(&format!("{name}\n")))
+            .unwrap_or_else(|| panic!("`{name}` is not a target of the plan:\n{plan}"))
+    };
+    assert!(target("m-curl.ttl").contains("op: fetch") && !target("m-curl.ttl").contains("server_time"), "{plan}");
+    assert!(target("m-curl-r.ttl").contains("server_time: true"), "{plan}");
+    assert!(target("m-wget.ttl").contains("server_time: true"), "{plan}");
+    assert!(target("mirrored").contains("op: unsupported-options"), "{plan}");
+
+    // ---- move the build file OUT OF THE TREE ------------------------------
+    let stash = scratch("fetch_lines_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    let before = std::time::SystemTime::now() - std::time::Duration::from_secs(5);
+    let out = om(&["all"]);
+    assert!(out.status.success(), "{}", log(&out));
+    let text = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let dated = |name: &str| std::fs::metadata(root.join(name)).unwrap().modified().unwrap();
+
+    // Dated as the tool dates it, and what is made from it remade or left.
+    assert!(dated("m-curl.ttl") >= before, "curl's file is dated as the server dates it");
+    assert!(dated("m-curl-r.ttl") < before, "`curl -R`'s file is dated when it was written");
+    assert!(dated("m-wget.ttl") < before, "wget's file is dated when it was written");
+    assert_eq!(text("from-curl.txt"), ENDPOINT_ANSWER, "what is made from curl's file was left out of date");
+    assert_eq!(text("from-curl-r.txt"), "old\n");
+    assert_eq!(text("from-wget.txt"), "old\n");
+
+    // Every shape, fetched by owlmake.
+    assert_eq!(text("piped.txt"), ENDPOINT_ANSWER.to_uppercase());
+    assert_eq!(text("named.txt"), ENDPOINT_ANSWER);
+    assert!(dated("named.ttl") < before, "a file wget names itself is dated by the server");
+    assert_eq!(text("posted.txt"), ENDPOINT_ANSWER);
+    assert_eq!(text("both.txt"), ENDPOINT_ANSWER.repeat(2));
+    assert_eq!(text("got/p1.yaml"), ENDPOINT_ANSWER);
+    assert_eq!(text("got/p1.yaml.1"), "kept\n", "the file already there is not kept as `--backups=1` keeps it");
+    assert_eq!(text("got/p2.yaml"), ENDPOINT_ANSWER);
+    let requests = sent.lock().unwrap().clone();
+    let mut lines: Vec<&str> = requests.iter().map(|(line, _, _)| line.as_str()).collect();
+    lines.sort_unstable();
+    assert_eq!(
+        lines,
+        [
+            "GET /a.ttl HTTP/1.1",
+            "GET /b.ttl HTTP/1.1",
+            "GET /dir/named.ttl HTTP/1.1",
+            "GET /m.ttl HTTP/1.1",
+            "GET /m.ttl HTTP/1.1",
+            "GET /m.ttl HTTP/1.1",
+            "GET /p1.yaml HTTP/1.1",
+            "GET /p2.yaml HTTP/1.1",
+            "GET /piped.ttl HTTP/1.1",
+            "POST /load HTTP/1.1",
+        ]
+    );
+    for (line, headers, body) in &requests {
+        let header = |name: &str| -> Vec<&str> {
+            headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str()).collect()
+        };
+        let agent = header("user-agent").join(" ").to_ascii_lowercase();
+        assert!(!agent.contains("curl") && !agent.contains("wget"), "`{line}` was sent by the machine's own tool: {agent}");
+        if line.starts_with("POST") {
+            // What curl 8.5.0 sends for the line (odkfull v1.6.1).
+            assert_eq!(header("content-type"), ["text/plain"], "{headers:?}");
+            assert_eq!(String::from_utf8_lossy(body), "one\ntwo\r\nthree\n");
+        }
+    }
+
+    // A line owlmake cannot fetch fails by the option it does not read.
+    let out = om(&["mirrored"]);
+    assert!(!out.status.success(), "a `wget -r` owlmake does not run was reported as built:\n{}", log(&out));
+    assert!(log(&out).contains("wget") && log(&out).contains("-r"), "{}", log(&out));
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}

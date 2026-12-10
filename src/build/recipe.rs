@@ -81,7 +81,8 @@ pub enum FileOp {
     /// `wget URL -O DST` / `curl [-sSL] URL -o DST` (or either with a `> DST`
     /// redirect) — fetch a URL to a file, natively over owlmake's own HTTP client
     /// so a release does not depend on the system `wget`/`curl` being installed.
-    /// MONDO's `reports/source-versions.tsv` is exactly this.
+    /// MONDO's `reports/source-versions.tsv` is exactly this. A fetch line of
+    /// any other shape runs as the command it is ([`super::fetch`]).
     ///
     /// `coding` is what the fetch asks the server for and what it writes of a
     /// coded answer. curl asks for no coding and writes the bytes as sent, so a
@@ -105,6 +106,13 @@ pub enum FileOp {
         headers: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         form: Vec<FormField>,
+        /// The file is dated with the answer's `Last-Modified`, where the
+        /// answer has one, and not with the time it is written. A target is
+        /// remade when what it is made from is newer, so the date a fetched
+        /// file carries decides what is built after it: wget dates the file it
+        /// writes by the server and curl only with `-R`.
+        #[serde(default, skip_serializing_if = "is_false")]
+        server_time: bool,
     },
     /// `babelon merge A.tsv B.tsv … -o OUT` — concatenate babelon translation
     /// tables. A file-to-file op rather than a model op: the result is a TSV that
@@ -198,7 +206,7 @@ impl FormField {
     /// bare value. `None` for what is not sent from the argument alone — a
     /// file read from standard input — and for a value that holds a
     /// [`one_line_ref`] among other text.
-    fn from_curl(arg: &str) -> Option<FormField> {
+    pub(super) fn from_curl(arg: &str) -> Option<FormField> {
         let (name, file, rest) = match arg.split_once('=') {
             Some((name, rest)) => (name, false, rest),
             None => match arg.split_once('@') {
@@ -450,85 +458,15 @@ impl FileOp {
             }
             // `wget URL -O DST` / `curl URL -o DST`, or either with `> DST`: one
             // URL to one file, with curl's request headers and url-encoded form
-            // fields. Anything else (recursive mirroring, a raw POST body, a
-            // header read from a file) falls through to the shell.
+            // fields. A fetch line of any other shape is not a file operation.
             "wget" | "curl" => {
-                let curl = base == "curl";
                 let (operands, redirect) = split_redirect(rest);
-                let mut url: Option<String> = None;
-                let mut dst: Option<String> = redirect.map(|(d, _)| d);
-                let mut compressed = false;
-                let mut headers: Vec<String> = Vec::new();
-                let mut form: Vec<FormField> = Vec::new();
-                let mut it = operands.iter();
-                while let Some(a) = it.next() {
-                    match a.as_str() {
-                        "-O" | "-o" | "--output" | "--output-document" => {
-                            dst = Some(it.next()?.clone());
-                        }
-                        // Ask for a gzip transfer and write what it codes, where
-                        // otherwise the bytes are written as sent: curl's
-                        // `--compressed`, and wget's `--compression=auto|gzip`
-                        // (`none` is wget's default). An unknown value is not a
-                        // shape we model.
-                        "--compressed" if curl => compressed = true,
-                        a if base == "wget" && (a == "--compression" || a.starts_with("--compression=")) => {
-                            let value = match a.strip_prefix("--compression=") {
-                                Some(v) => v,
-                                None => it.next()?.as_str(),
-                            };
-                            compressed = match value.to_ascii_lowercase().as_str() {
-                                "auto" | "gzip" => true,
-                                "none" => false,
-                                _ => return None,
-                            };
-                        }
-                        // Sent with the request; the value is `Name: value`.
-                        "-H" | "--header" if curl => {
-                            let header = it.next()?;
-                            header_parts(header)?;
-                            headers.push(header.clone());
-                        }
-                        // A field of the form the request POSTs.
-                        "--data-urlencode" if curl => form.push(FormField::from_curl(it.next()?)?),
-                        // Flags that take no value and do not change the shape.
-                        "-s" | "-S" | "-L" | "-q" | "-f" | "--silent" | "--location"
-                        | "--quiet" | "--fail" | "--show-error" | "--no-check-certificate"
-                        // `--create-dirs` is implied: `FileOp::Fetch` makes the
-                        // destination's parent itself.
-                        | "--create-dirs" | "-k" | "--insecure" => {}
-                        // Transfer-tuning flags that take a VALUE. They affect how
-                        // the download is retried, never what is downloaded or
-                        // where it lands, so consume the value and carry on.
-                        // MONDO's mirror rules carry `--retry 4 --max-time 400`;
-                        // bailing on them would send all 23 of its mirrors to the
-                        // shell as unparsed commands.
-                        "--retry" | "--retry-delay" | "--retry-max-time" | "--max-time"
-                        | "--connect-timeout" | "-m" | "--limit-rate" | "-t" | "--tries"
-                        | "--timeout" => {
-                            it.next()?;
-                        }
-                        // A combined short run (`-sSL`).
-                        a if a.starts_with('-') && !a.starts_with("--") && a.len() > 1
-                            && a[1..].chars().all(|c| "sSLqf".contains(c)) => {}
-                        // Any other flag: not a shape we model.
-                        a if a.starts_with('-') => return None,
-                        a => {
-                            if url.is_some() {
-                                return None; // more than one URL
-                            }
-                            url = Some(a.to_string());
-                        }
-                    }
+                let (to, append) = redirect.unzip();
+                if append == Some(true) {
+                    return None;
                 }
-                use crate::io::Coding;
-                let coding = match (base, compressed) {
-                    ("curl", false) => Coding::AsSent,
-                    ("curl", true) => Coding::Decoded,
-                    (_, false) => Coding::Identity,
-                    (_, true) => Coding::DecodedUnlessGzipFile,
-                };
-                Some(FileOp::Fetch { url: url?, dst: dst?, coding, headers, form })
+                let line = super::fetch::FetchLine::read(super::fetch::Tool::named(base)?, &operands).ok()?;
+                line.as_file_op(to.as_deref())
             }
             // `cat SRC... >|>> DST` — concatenate into a file. Without a redirect
             // `cat` just streams to stdout, which isn't a file operation.
@@ -842,7 +780,7 @@ impl FileOp {
                     }
                 }
             }
-            FileOp::Fetch { url, dst, coding, headers, form } => {
+            FileOp::Fetch { url, dst, coding, headers, form, server_time } => {
                 let headers = headers
                     .iter()
                     .map(|h| header_parts(h).with_context(|| format!("`{h}` is not a request header (`Name: value`)")))
@@ -852,24 +790,13 @@ impl FileOp {
                 let body = if form.is_empty() { None } else { Some(form_body(form, dir)?) };
                 let (bytes, last_modified) = crate::io::http_fetch_dated(url, *coding, &headers, body.as_deref())
                     .with_context(|| format!("fetching {url}"))?;
-                let target = p(dst);
-                if let Some(parent) = target.parent() {
-                    std::fs::create_dir_all(parent).ok();
-                }
-                std::fs::write(&target, &bytes)
-                    .with_context(|| format!("writing {}", target.display()))?;
-                // Stamp the server's `Last-Modified` on the fetched file, because
-                // up-to-date checks compare mtimes: MONDO's
-                // `tmp/mondo-lastbase.owl` comes back dated months ago, which is
-                // what keeps the committed
-                // `reports/mondo_base_last_release-report.tsv` from being rebuilt.
-                // What a POST is answered with is made when it is asked for, so
-                // it is dated now: the query file it was asked with is older.
-                if body.is_none() {
-                    if let Some(t) = last_modified.as_deref().and_then(http_date_secs) {
-                        let _ = set_file_mtime(&target, t);
-                    }
-                }
+                // Up-to-date checks compare dates, so the file carries the one
+                // its recipe's tool gives it: the server's `Last-Modified` keeps
+                // MONDO's `tmp/mondo-lastbase.owl`, a wget, older than the
+                // committed `reports/mondo_base_last_release-report.tsv` made
+                // from it, and a file dated when it is written has what is made
+                // from it remade.
+                super::fetch::write_dated(&p(dst), &bytes, last_modified.as_deref().filter(|_| *server_time))?;
                 status!("fetched {url} → {dst} ({} bytes)", bytes.len());
             }
             FileOp::Touch { paths } => {
@@ -960,7 +887,7 @@ impl FileOp {
 
 /// Seconds since the Unix epoch for an RFC 7231 HTTP date
 /// (`Wed, 07 Jul 2026 14:00:00 GMT`), or `None` if it does not parse.
-fn http_date_secs(s: &str) -> Option<i64> {
+pub(super) fn http_date_secs(s: &str) -> Option<i64> {
     const MONTHS: [&str; 12] =
         ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     // `Day, DD Mon YYYY HH:MM:SS GMT`
@@ -987,7 +914,7 @@ fn http_date_secs(s: &str) -> Option<i64> {
 }
 
 /// Set a file's modification time to `secs` since the Unix epoch.
-fn set_file_mtime(path: &Path, secs: i64) -> std::io::Result<()> {
+pub(super) fn set_file_mtime(path: &Path, secs: i64) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
@@ -1422,7 +1349,10 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
         .join(format!("owlmake-shims-{}-{:x}", std::process::id(), h.finish()));
     std::fs::create_dir_all(&dir)?;
     let exe = format!("{exe:?}{}", emulation.iter().map(|a| format!(" {a}")).collect::<String>());
-    let shims: [(&str, String); 29] = [
+    let shims: [(&str, String); 31] = [
+        // A recipe's fetches, which owlmake makes itself.
+        ("curl", format!("#!/bin/sh\nexec {exe} curl \"$@\"\n")),
+        ("wget", format!("#!/bin/sh\nexec {exe} wget \"$@\"\n")),
         ("robot", format!("#!/bin/sh\nexec {exe} \"$@\"\n")),
         ("jq", format!("#!/bin/sh\nexec {exe} jq \"$@\"\n")),
         // A command-line SPARQL runner: MONDO's `mirror-ncbigene` is the only
@@ -2034,12 +1964,13 @@ mod tests {
              --data-urlencode 'query={}' -o tmp/sl_subclassof.ttl",
             one_line_ref("tmp/sl_subclassof.sparql")
         );
-        let Some(FileOp::Fetch { url, dst, coding, headers, form }) = FileOp::parse(&tok(&line)) else {
+        let Some(FileOp::Fetch { url, dst, coding, headers, form, server_time }) = FileOp::parse(&tok(&line)) else {
             panic!("not a fetch: {line}")
         };
         assert_eq!(url, "https://beta.sparql.swisslipids.org/sparql/");
         assert_eq!(dst, "tmp/sl_subclassof.ttl");
         assert_eq!(coding, crate::io::Coding::AsSent, "the answer is written as sent");
+        assert!(!server_time, "and dated when it is written");
         assert_eq!(headers, ["accept:text/turtle"]);
         let query = FormField {
             name: "query".into(),

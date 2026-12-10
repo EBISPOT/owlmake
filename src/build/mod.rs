@@ -13,6 +13,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::cmd;
 
+pub mod fetch;
 pub mod recipe;
 pub mod schedule;
 

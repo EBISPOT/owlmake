@@ -357,6 +357,9 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
             a.extend_from_slice(&argv[1..]);
             return crate::util::gzip_main(&a);
         }
+        // A recipe's `curl` and `wget` lines, fetched by owlmake's own client.
+        Some("curl") => return crate::build::fetch::main(crate::build::fetch::Tool::Curl, &argv[1..]),
+        Some("wget") => return crate::build::fetch::main(crate::build::fetch::Tool::Wget, &argv[1..]),
         _ => {}
     }
     // Helper commands a build recipe invokes by bare name. Answering to these

@@ -1409,6 +1409,11 @@ pub enum StepSpec {
         headers: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         form: Vec<crate::build::recipe::FormField>,
+        /// The file is dated with the answer's `Last-Modified` (wget, and
+        /// `curl -R`). Absent (curl): it is dated when it is written, so
+        /// whatever is made from it is remade.
+        #[serde(default, skip_serializing_if = "is_false")]
+        server_time: bool,
     },
     /// `babelon merge` — concatenate translation tables into one TSV.
     #[serde(rename = "babelon-merge")]
@@ -2128,12 +2133,13 @@ impl StepSpec {
             },
             FileOp::Mkdir { paths, parents } => StepSpec::Mkdir { paths: paths.clone(), parents: *parents },
             FileOp::Touch { paths } => StepSpec::Touch { paths: paths.clone() },
-            FileOp::Fetch { url, dst, coding, headers, form } => StepSpec::Fetch {
+            FileOp::Fetch { url, dst, coding, headers, form, server_time } => StepSpec::Fetch {
                 url: url.clone(),
                 dst: dst.clone(),
                 coding: *coding,
                 headers: headers.clone(),
                 form: form.clone(),
+                server_time: *server_time,
             },
             // Both babelon table ops round-trip through the plan verbatim: the
             // spec mirrors the op field for field.
@@ -2705,8 +2711,8 @@ impl StepSpec {
             }
             StepSpec::Mkdir { paths, parents } => Step::File(FileOp::Mkdir { paths, parents }),
             StepSpec::Touch { paths } => Step::File(FileOp::Touch { paths }),
-            StepSpec::Fetch { url, dst, coding, headers, form } => {
-                Step::File(FileOp::Fetch { url, dst, coding, headers, form })
+            StepSpec::Fetch { url, dst, coding, headers, form, server_time } => {
+                Step::File(FileOp::Fetch { url, dst, coding, headers, form, server_time })
             }
             StepSpec::BabelonMerge {
                 inputs,
@@ -3685,6 +3691,7 @@ mod tests {
                 coding: crate::io::Coding::AsSent,
                 headers: Vec::new(),
                 form: Vec::new(),
+                server_time: false,
             })],
         )];
         plan
@@ -3771,6 +3778,7 @@ mod tests {
             coding: crate::io::Coding::AsSent,
             headers: headers.clone(),
             form: form.clone(),
+            server_time: true,
         })];
         let path = dir.join("owlmake.yaml");
         save(&OwlmakeSpec::from_plan(&plan), &path).unwrap();
@@ -3781,11 +3789,12 @@ mod tests {
             "name: data.ttl",
             "value: g/data.ttl",
             "Accept: text/turtle",
+            "server_time: true",
         ] {
             assert!(text.contains(written), "{written}:\n{text}");
         }
         let back = load(&path).unwrap().into_plan(&dir.join("src/ontology"));
-        let Some(Step::File(FileOp::Fetch { headers: h, form: f, dst, .. })) = back
+        let Some(Step::File(FileOp::Fetch { headers: h, form: f, dst, server_time: true, .. })) = back
             .prerequisites
             .iter()
             .find(|p| p.target == "mirror/up.owl")
@@ -4390,7 +4399,7 @@ mod format_floor_tests {
         // for gzip and decodes every gzip-coded answer: a `decoded` fetch comes
         // out as the plan says, and the others differ whenever the server codes
         // its answer. That is the silent case, so the floor moves to 0.4.27.
-        const PLAN_SCHEMA_DIGEST: &str = "3b0a376789d49409";
+        const PLAN_SCHEMA_DIGEST: &str = "fde3cde24dc8e7d7";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -4660,7 +4669,7 @@ mod round_trip_tests {
             (Coding::Decoded, Some("coding: decoded")),
             (Coding::DecodedUnlessGzipFile, Some("coding: decoded_unless_gzip_file")),
         ] {
-            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new() });
+            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new(), server_time: false });
             let spec = StepSpec::from_step(&step);
             let text = serde_yaml::to_string(&spec).unwrap();
             match written {
