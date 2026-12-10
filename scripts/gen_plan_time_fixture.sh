@@ -12,7 +12,10 @@
 #   unrelated    a target whose build must run nothing of the other recipes
 #   plan-lists   the listings a plan of the tree records, one a line: the pattern, then
 #                ` without TEXT` for each text it leaves names out by
-#   grown/       files that a listing the plan records would match: the plan changes
+#   grown/       files that a listing the plan records would match: the plan changes,
+#                and a build from the plan written before fails, naming them
+#   gone         files of the tree that a listing the plan records matches, one a line:
+#                with them removed a build from the plan written before fails, naming them
 #   plan-holds   text the plan file must hold, one a line
 #   build-says   text a build from the plan alone must say on stderr, one a line
 #   no-build     the tree cannot be built here (it fetches); only its plan is held to the tests
@@ -28,6 +31,8 @@
 #
 #   expect/             every file `make <targets>` wrote in tree + world
 #   expect-unrelated/   every file `make <unrelated>` wrote in the tree
+#   expect-grown/       every file `make <targets>` wrote in tree + grown
+#   expect-gone/        every file `make <targets>` wrote in the tree without the files of `gone`
 #   MAKE_VERSION        the Make that wrote them
 #
 # tests/plan_time.rs holds owlmake to those files: built from the plan alone,
@@ -95,6 +100,23 @@ for name in "${names[@]}"; do
     if [ -d "$fixture/expect-unrelated" ]; then mv "$fixture/expect-unrelated" "$work/expect-unrelated.was"; fi
     mv "$work/expect-unrelated" "$fixture/expect-unrelated"
   fi
+  # What GNU Make builds once a listing matches more files, or fewer.
+  for change in grown gone; do
+    [ -e "$fixture/$change" ] || continue
+    cp -R "$fixture/tree" "$work/$change-before"
+    if [ "$change" = grown ]; then
+      cp -R "$fixture/grown/." "$work/$change-before/"
+    else
+      while read -r f; do [ -z "$f" ] || rm "$work/$change-before/$f"; done < "$fixture/gone"
+    fi
+    cp -R "$work/$change-before" "$work/$change-after"
+    # shellcheck disable=SC2086
+    (cd "$work/$change-after" && make -s $targets)
+    mkdir -p "$work/expect-$change"
+    written "$work/$change-before" "$work/$change-after" "$work/expect-$change"
+    if [ -d "$fixture/expect-$change" ]; then mv "$fixture/expect-$change" "$work/expect-$change.was"; fi
+    mv "$work/expect-$change" "$fixture/expect-$change"
+  done
   make --version | head -1 > "$fixture/MAKE_VERSION"
   echo "$name: recorded $(cd "$fixture/expect" && find . -type f | wc -l) file(s) from $(head -1 "$fixture/MAKE_VERSION")"
 done
