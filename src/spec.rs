@@ -266,6 +266,11 @@ pub struct OwlmakeSpec {
     /// release artefacts would leave the QC unrun.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_targets: Option<Vec<String>>,
+    /// What a bare build makes for a run whose parameters are of other cases
+    /// than their defaults', where that differs: `given` names the case of
+    /// each parameter the answer depends on, as a target's `branches` do.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub default_target_cases: Vec<GoalCaseSpec>,
     /// Targets that name no file — always out of date, never satisfied by a
     /// same-named file. Joined to the standard build's phony names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -745,17 +750,7 @@ impl ArtefactSpec {
             side_effect_only: a.side_effect_only,
             stdout_file: a.stdout_file.clone(),
             intermediate: a.intermediate,
-            branches: a
-                .branches
-                .iter()
-                .map(|b| BranchSpec {
-                    group: crate::odk::planner::switch_group_name(&b.flag),
-                    value: b.value.clone(),
-                    input: b.input.clone(),
-                    needs: b.needs.clone(),
-                    steps: b.steps.iter().map(StepEntry::from_step).collect(),
-                })
-                .collect(),
+            branches: a.branches.iter().map(BranchSpec::from_branch).collect(),
             extends: false,
             when: Vec::new(),
             artefact: false,
@@ -777,32 +772,137 @@ pub(crate) fn steps_differ(a: &[Step], b: &[Step]) -> bool {
 
 impl BranchSpec {
     fn into_branch(self) -> crate::plan::Branch {
+        use crate::plan::BranchOf;
+        let of = match self.group {
+            Some(group) => BranchOf::Switch {
+                flag: crate::odk::planner::switch_flag(&group),
+                value: self.value.unwrap_or_default(),
+            },
+            None => BranchOf::Parameters(GivenSpec::cases(self.given)),
+        };
         crate::plan::Branch {
-            flag: crate::odk::planner::switch_flag(&self.group),
-            value: self.value,
+            of,
             input: self.input,
             needs: self.needs,
+            order_only: self.order_only,
             steps: self.steps.into_iter().map(StepEntry::into_step).collect(),
+            missing_rule: self.missing_rule,
+            side_effect_only: self.side_effect_only,
+            stdout_file: self.stdout_file,
+            intermediate: self.intermediate,
+        }
+    }
+
+    fn from_branch(b: &crate::plan::Branch) -> BranchSpec {
+        use crate::plan::BranchOf;
+        let (group, value, given) = match &b.of {
+            BranchOf::Switch { flag, value } => {
+                (Some(crate::odk::planner::switch_group_name(flag)), Some(value.clone()), Vec::new())
+            }
+            BranchOf::Parameters(cases) => (None, None, GivenSpec::of(cases)),
+        };
+        BranchSpec {
+            group,
+            value,
+            given,
+            input: b.input.clone(),
+            needs: b.needs.clone(),
+            order_only: b.order_only.clone(),
+            steps: b.steps.iter().map(StepEntry::from_step).collect(),
+            missing_rule: b.missing_rule,
+            side_effect_only: b.side_effect_only,
+            stdout_file: b.stdout_file.clone(),
+            intermediate: b.intermediate,
         }
     }
 }
 
-/// What a target is built by under the other value of a switch. See
-/// [`crate::plan::Branch`].
+/// What a target is built by where a run does not take the entry's own
+/// recipe: under the other value of a switch (`group` and `value`), or under
+/// other cases of the parameters it depends on (`given`). The rest is the
+/// target as that run builds it, whole. See [`crate::plan::Branch`].
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BranchSpec {
     /// The rebuild group whose switch this pipeline belongs to (`bridges`,
     /// `mirrors`, …), as `when` spells it.
-    pub group: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     /// The value of that group's switch which selects it.
-    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// The case of each parameter the target depends on which selects it: a
+    /// run whose values are of exactly these cases builds the target this way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub given: Vec<GivenSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub needs: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order_only: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<StepEntry>,
+    /// No rule builds the target under this branch.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub missing_rule: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub side_effect_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stdout_file: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub intermediate: bool,
+}
+
+/// What a bare build makes under one choice of parameter cases. See
+/// [`crate::plan::GoalCase`].
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GoalCaseSpec {
+    pub given: Vec<GivenSpec>,
+    #[serde(default)]
+    pub targets: Vec<String>,
+}
+
+impl GoalCaseSpec {
+    fn from_case(case: &crate::plan::GoalCase) -> GoalCaseSpec {
+        GoalCaseSpec { given: GivenSpec::of(&case.given), targets: case.targets.clone() }
+    }
+
+    fn into_case(self) -> crate::plan::GoalCase {
+        crate::plan::GoalCase { given: GivenSpec::cases(self.given), targets: self.targets }
+    }
+}
+
+impl GivenSpec {
+    fn of(cases: &[(String, crate::plan::Case)]) -> Vec<GivenSpec> {
+        cases
+            .iter()
+            .map(|(name, case)| GivenSpec {
+                parameter: name.clone(),
+                value: match case {
+                    crate::plan::Case::Is(text) => Some(text.clone()),
+                    crate::plan::Case::Other => None,
+                },
+            })
+            .collect()
+    }
+
+    fn cases(given: Vec<GivenSpec>) -> Vec<(String, crate::plan::Case)> {
+        use crate::plan::Case;
+        given.into_iter().map(|g| (g.parameter, g.value.map(Case::Is).unwrap_or(Case::Other))).collect()
+    }
+}
+
+/// One parameter's case, in what selects a branch.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GivenSpec {
+    pub parameter: String,
+    /// The text the run's value is, one of the parameter's `cases`. Absent:
+    /// any value that is none of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
 }
 
 /// A step as a plan writes it: the operation, plus the per-step settings that
@@ -1604,6 +1704,7 @@ impl OwlmakeSpec {
             schema: None,
             use_builtin_rules: false,
             default_targets: Some(plan.default_targets.clone()),
+            default_target_cases: plan.default_target_cases.iter().map(GoalCaseSpec::from_case).collect(),
             phony: plan.phony.clone(),
             transient_targets: plan.transient_targets.clone(),
             captures: plan.captures.iter().map(PlanCapture::from_plan).collect(),
@@ -1735,6 +1836,7 @@ impl OwlmakeSpec {
         let emulate_odk_version = self.emulate_odk_version.as_deref().and_then(parse_version);
         Plan {
             default_targets: self.default_targets.unwrap_or_default(),
+            default_target_cases: self.default_target_cases.into_iter().map(GoalCaseSpec::into_case).collect(),
             phony: self.phony,
             transient_targets: self.transient_targets,
             captures: self.captures.into_iter().map(|c| (c.name, c.capture)).collect(),
@@ -1804,6 +1906,10 @@ impl OwlmakeSpec {
         }
         if let Some(targets) = &self.default_targets {
             plan.default_targets = targets.clone();
+        }
+        if !self.default_target_cases.is_empty() {
+            plan.default_target_cases =
+                self.default_target_cases.iter().cloned().map(GoalCaseSpec::into_case).collect();
         }
         if let Some(groups) = &self.refresh_groups {
             plan.refresh_groups = groups.clone();
@@ -2158,30 +2264,58 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, String)]) -> Plan {
         branches
             .iter()
             .find(|b| {
-                switches.iter().any(|(f, v)| {
-                    *f == b.flag && crate::plan::is_on(v) == crate::plan::is_on(&b.value)
+                b.switch().is_some_and(|(flag, value)| {
+                    switches.iter().any(|(f, v)| f == flag && crate::plan::is_on(v) == crate::plan::is_on(value))
                 })
             })
             .cloned()
     };
     let mut taken: Vec<(String, String)> = Vec::new();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()) {
-        let Some(b) = chosen(&a.branches) else {
-            a.branches.clear();
-            continue;
-        };
-        taken.push((b.flag.clone(), a.target.clone()));
-        a.input = b.input;
-        a.needs = b.needs;
-        a.gaps = b.steps.iter().flat_map(|s| s.gaps()).collect();
-        a.steps = b.steps;
-        a.missing_rule = false;
-        a.branches.clear();
+        let chosen = chosen(&a.branches);
+        a.branches.retain(|b| b.switch().is_none());
+        let Some(b) = chosen else { continue };
+        taken.extend(b.switch().map(|(flag, _)| (flag.to_string(), a.target.clone())));
+        a.take(b);
     }
     for (flag, target) in taken {
         for g in plan.refresh_groups.iter_mut().filter(|g| g.flag == flag) {
             g.targets.retain(|t| t != &target);
         }
+    }
+    plan
+}
+
+/// Select, for each target, the recipe the cases of this run's parameters call
+/// for: `values` is the value the run gives each parameter the plan declares.
+///
+/// A target that is built differently by the case of a parameter carries each
+/// way; this swaps in the one whose cases are exactly the run's, and a target
+/// with none for them is built as the plan's own entry says.
+pub fn bind_cases(mut plan: Plan, values: &[(String, String)]) -> Plan {
+    use crate::plan::Case;
+    let run: std::collections::BTreeMap<&str, Case> = values
+        .iter()
+        .filter_map(|(name, value)| Some((name.as_str(), Case::of(value, &plan.parameters.get(name)?.cases))))
+        .collect();
+    for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()) {
+        let chosen = a
+            .branches
+            .iter()
+            .find(|b| {
+                b.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
+            })
+            .cloned();
+        a.branches.retain(|b| b.cases().is_none());
+        if let Some(b) = chosen {
+            a.take(b);
+        }
+    }
+    let goal = std::mem::take(&mut plan.default_target_cases)
+        .into_iter()
+        .find(|g| g.given.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)));
+    if let Some(goal) = goal {
+        plan.default_targets = goal.targets;
     }
     plan
 }
@@ -3961,6 +4095,9 @@ impl OwlmakeSpec {
         if mine.default_targets != derived.default_targets {
             self.default_targets = Some(mine.default_targets.clone());
         }
+        if mine.default_target_cases != derived.default_target_cases {
+            self.default_target_cases = mine.default_target_cases.iter().map(GoalCaseSpec::from_case).collect();
+        }
         let groups = |plan: &Plan| -> Vec<(String, String, Vec<String>, crate::plan::Freshness)> {
             plan.refresh_groups
                 .iter()
@@ -4485,6 +4622,7 @@ imports:
             prerequisites: vec![release],
             artefacts: vec![artefact],
             default_targets: vec!["build/tiny.owl".into(), "release".into()],
+            default_target_cases: vec![],
             phony: vec!["release".into()],
             transient_targets: vec![],
             captures: vec![],
@@ -5039,17 +5177,33 @@ mod round_trip_tests {
                 side_effect_only: false,
                 stdout_file: None,
                 intermediate: false,
-                branches: vec![crate::plan::Branch {
-                    flag: "BRI".into(),
-                    value: "false".into(),
-                    input: None,
-                    needs: vec![],
-                    steps: vec![Step::File(crate::build::recipe::FileOp::Touch {
-                        paths: vec!["tiny.owl".into()],
-                    })],
-                }],
+                branches: vec![
+                    crate::plan::Branch {
+                        steps: vec![Step::File(crate::build::recipe::FileOp::Touch {
+                            paths: vec!["tiny.owl".into()],
+                        })],
+                        ..crate::plan::Branch::of(
+                            crate::plan::BranchOf::Switch { flag: "BRI".into(), value: "false".into() },
+                            &ArtefactSpec::named("tiny.owl").into_plan(),
+                        )
+                    },
+                    crate::plan::Branch {
+                        missing_rule: true,
+                        ..crate::plan::Branch::of(
+                            crate::plan::BranchOf::Parameters(vec![
+                                ("MODE".into(), crate::plan::Case::Is("fast".into())),
+                                ("WHO".into(), crate::plan::Case::Other),
+                            ]),
+                            &ArtefactSpec::named("tiny.owl").into_plan(),
+                        )
+                    },
+                ],
             }],
             default_targets: vec!["tiny.owl".into(), "qc".into()],
+            default_target_cases: vec![crate::plan::GoalCase {
+                given: vec![("MODE".into(), crate::plan::Case::Is("fast".into()))],
+                targets: vec!["qc".into()],
+            }],
             phony: vec!["qc".into()],
             transient_targets: vec![],
             captures: vec![],
@@ -5104,12 +5258,15 @@ mod round_trip_tests {
         assert_eq!(back.xml_entities, plan.xml_entities, "xml_entities was dropped");
         assert_eq!(
             back.artefacts[0].branches.len(),
-            1,
+            2,
             "branches was dropped — flipping a switch would then leave the target with no \
              recipe at all, which is the fault the field exists to prevent"
         );
-        assert_eq!(back.artefacts[0].branches[0].flag, "BRI");
-        assert_eq!(back.artefacts[0].branches[0].value, "false");
+        for (was, is) in plan.artefacts[0].branches.iter().zip(&back.artefacts[0].branches) {
+            assert_eq!(was.of, is.of, "what selects a branch changed");
+            assert_eq!(was.missing_rule, is.missing_rule, "a branch with no rule gained one");
+        }
+        assert_eq!(back.default_target_cases, plan.default_target_cases, "default_target_cases was dropped");
         assert_eq!(
             back.gating_flags, plan.gating_flags,
             "gating_flags was dropped — a switch the plan cannot vary would then \
@@ -5335,6 +5492,7 @@ mod round_trip_tests {
             prerequisites: vec![],
             artefacts: vec![],
             default_targets: vec![],
+            default_target_cases: vec![],
             phony: vec![],
             transient_targets: vec![],
             captures: vec![],

@@ -1105,13 +1105,17 @@ fn obtain_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite, run: 
     bind_run_inputs(repo, plan, run)
 }
 
-/// `plan` as this run builds it: each parameter it declares has the value the
-/// run gives it, in every step that refers to it, and the release version and
+/// `plan` as this run builds it: each target is built as the cases of the
+/// run's parameters call for, each parameter the plan declares has the value
+/// the run gives it, in every step that refers to it, and the release version and
 /// the clock are the run's. The one way a plan becomes one a build runs, so no
 /// plan reaches a build with a reference nothing gave a value. A parameter's
 /// value comes first, since its default may be the day or the time of the build.
 fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     let values = run_parameters(&plan, &run.all)?;
+    // Which recipe a target has is settled by the case of each value before
+    // the value itself is given to the steps of that recipe.
+    let plan = spec::bind_cases(plan, &values);
     let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
     bind_run_version(repo, &plan, run.version.as_deref(), run.today.as_deref(), run.clock.as_deref())
 }

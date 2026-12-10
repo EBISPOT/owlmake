@@ -26,6 +26,214 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     if repo.edit_file.is_some() {
         return Ok(build_edit_only(repo, only));
     }
+    let mut plan = build_as_resolved(repo, only)?;
+    record_parameter_cases(repo, only, &mut plan)?;
+    Ok(plan)
+}
+
+/// The most resolutions of one configuration a plan is written from: the
+/// combinations of the cases of the parameters its conditionals test.
+const MOST_CASE_COMBINATIONS: usize = 32;
+
+/// Record how each target is built under every case of the parameters the
+/// configuration's conditionals test.
+///
+/// `plan` is the build with every parameter at its default. A conditional on
+/// a parameter has an outcome for each case of it, and a run's value selects
+/// one, so the configuration is resolved again under each combination of
+/// cases and planned whole. A target that comes out differently carries the
+/// other outcome as a branch ([`crate::plan::BranchOf::Parameters`]), named
+/// by the case of each parameter it depends on; one that exists under some
+/// case only is a target with no rule under the others. A parameter no target
+/// depends on decides nothing, and a run gives it any value.
+///
+/// A parameter stays held to its default where the plan cannot say what
+/// another case of it builds: where something other than a target differs —
+/// the default goal, an import, a listing — where the switch branches of a
+/// target differ, where the configuration cannot be planned under the case,
+/// and where there are more combinations than [`MOST_CASE_COMBINATIONS`].
+fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Result<()> {
+    use crate::plan::{Branch, BranchOf, Case};
+    let make = &repo.make;
+    // What a plan says besides its targets and its parameters, and each target
+    // as the plan file would write it.
+    let rest = |plan: &Plan| -> Result<serde_json::Value> {
+        let mut value = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan))?;
+        let artefacts: Vec<&str> = plan.artefacts.iter().map(|a| a.target.as_str()).collect();
+        if let Some(fields) = value.as_object_mut() {
+            fields.remove("targets");
+            fields.remove("parameters");
+            fields.remove("default_targets");
+            fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
+        }
+        Ok(value)
+    };
+    let written = |a: &ArtefactPlan| -> Result<(String, String)> {
+        let mut alone = a.clone();
+        alone.branches.clear();
+        let switches: Vec<Branch> = a.branches.iter().filter(|b| b.switch().is_some()).cloned().collect();
+        let switches = ArtefactPlan { branches: switches, ..crate::spec::ArtefactSpec::named(&a.target).into_plan() };
+        Ok((
+            serde_json::to_string(&crate::spec::ArtefactSpec::from_plan(&alone))?,
+            serde_json::to_string(&crate::spec::ArtefactSpec::from_plan(&switches))?,
+        ))
+    };
+    loop {
+        let tested = make.tested_parameters();
+        if tested.is_empty() {
+            break;
+        }
+        let names: Vec<&String> = tested.keys().collect();
+        // The cases of each parameter, the one of its default first.
+        let cases: Vec<Vec<Case>> = names
+            .iter()
+            .map(|name| {
+                let texts = &tested[*name];
+                let default = Case::of(&make.default_of(name), texts);
+                let others = texts.iter().map(|t| Case::Is(t.clone())).chain([Case::Other]).filter(|c| *c != default);
+                std::iter::once(default.clone()).chain(others).collect()
+            })
+            .collect();
+        let combinations = cases.iter().try_fold(1usize, |n, c| n.checked_mul(c.len()));
+        if !combinations.is_some_and(|n| n <= MOST_CASE_COMBINATIONS) {
+            names.iter().for_each(|name| make.fix_parameter(name));
+            break;
+        }
+        let combinations = combinations.unwrap_or(1);
+        // Combination `i` takes parameter `p` to be of case `at(i, p)` of its own.
+        let at = |i: usize, p: usize| (i / cases[..p].iter().map(Vec::len).product::<usize>()) % cases[p].len();
+        let assumed = |i: usize| -> Vec<(String, Case)> {
+            (0..names.len()).map(|p| (names[p].clone(), cases[p][at(i, p)].clone())).collect()
+        };
+        let mut plans: Vec<Option<Plan>> = vec![None];
+        let mut unplanned: Option<usize> = None;
+        for i in 1..combinations {
+            let planned = repo.assuming(&assumed(i)).and_then(|alt| build_as_resolved(&alt, only).ok());
+            if planned.is_none() {
+                unplanned = Some(i);
+                break;
+            }
+            plans.push(planned);
+        }
+        if let Some(i) = unplanned {
+            (0..names.len()).filter(|p| at(i, *p) != 0).for_each(|p| make.fix_parameter(names[p]));
+            continue;
+        }
+        // A resolution under another case may read a conditional none read
+        // before, or decide part of the plan's shape under a parameter.
+        if make.tested_parameters() != tested {
+            continue;
+        }
+        let plan_of = |i: usize| -> &Plan { plans[i].as_ref().unwrap_or(plan) };
+        // The combinations that differ from `i` in the case of `p` alone.
+        let along = |i: usize, p: usize| -> Vec<usize> {
+            (0..combinations).filter(|j| *j != i && (0..names.len()).all(|q| q == p || at(*j, q) == at(i, q))).collect()
+        };
+        let rests: Vec<serde_json::Value> = (0..combinations).map(|i| rest(plan_of(i))).collect::<Result<_>>()?;
+        let mut targets: Vec<String> = Vec::new();
+        let mut built: Vec<std::collections::HashMap<&str, (&ArtefactPlan, (String, String))>> = Vec::new();
+        for i in 0..combinations {
+            let mut by_name = std::collections::HashMap::new();
+            for a in plan_of(i).prerequisites.iter().chain(plan_of(i).artefacts.iter()) {
+                if !targets.contains(&a.target) {
+                    targets.push(a.target.clone());
+                }
+                by_name.insert(a.target.as_str(), (a, written(a)?));
+            }
+            built.push(by_name);
+        }
+        let same = |target: &str, i: usize, j: usize| match (built[i].get(target), built[j].get(target)) {
+            (Some((_, a)), Some((_, b))) => a.0 == b.0,
+            (None, None) => true,
+            _ => false,
+        };
+        // The parameters the plan cannot say another case of.
+        let mut held: std::collections::BTreeSet<usize> = (0..names.len())
+            .filter(|p| (0..combinations).any(|i| along(i, *p).iter().any(|j| rests[i] != rests[*j])))
+            .collect();
+        // What a bare build makes is told apart by case as a target is.
+        let goal_depends: Vec<usize> = (0..names.len())
+            .filter(|p| {
+                (0..combinations)
+                    .any(|i| along(i, *p).iter().any(|j| plan_of(i).default_targets != plan_of(*j).default_targets))
+            })
+            .collect();
+        let goals: Vec<crate::plan::GoalCase> = (1..combinations)
+            .filter(|i| (0..names.len()).all(|p| goal_depends.contains(&p) || at(*i, p) == 0))
+            .filter(|i| plan_of(*i).default_targets != plan.default_targets)
+            .map(|i| crate::plan::GoalCase {
+                given: goal_depends.iter().map(|p| (names[*p].clone(), cases[*p][at(i, *p)].clone())).collect(),
+                targets: plan_of(i).default_targets.clone(),
+            })
+            .collect();
+        let mut branches: Vec<(String, Vec<Branch>)> = Vec::new();
+        for target in &targets {
+            let depends: Vec<usize> = (0..names.len())
+                .filter(|p| (0..combinations).any(|i| along(i, *p).iter().any(|j| !same(target, i, *j))))
+                .collect();
+            if depends.is_empty() {
+                continue;
+            }
+            let switches = |i: usize| built[i].get(target.as_str()).map(|(_, w)| w.1.as_str());
+            if (0..combinations).any(|i| switches(i).is_some() && switches(0).is_some() && switches(i) != switches(0)) {
+                held.extend(depends);
+                continue;
+            }
+            let mut of_target = Vec::new();
+            // One combination for each choice of cases of the parameters the
+            // target depends on, every other parameter at its default.
+            for i in (1..combinations).filter(|i| (0..names.len()).all(|p| depends.contains(&p) || at(*i, p) == 0)) {
+                if same(target, i, 0) {
+                    continue;
+                }
+                let of = BranchOf::Parameters(
+                    depends.iter().map(|p| (names[*p].clone(), cases[*p][at(i, *p)].clone())).collect(),
+                );
+                of_target.push(match built[i].get(target.as_str()) {
+                    Some((a, _)) => Branch::of(of, a),
+                    None => Branch {
+                        missing_rule: true,
+                        ..Branch::of(of, &crate::spec::ArtefactSpec::named(target).into_plan())
+                    },
+                });
+            }
+            branches.push((target.clone(), of_target));
+        }
+        if !held.is_empty() {
+            held.iter().for_each(|p| make.fix_parameter(names[*p]));
+            continue;
+        }
+        let mut deciding: std::collections::BTreeSet<String> =
+            goals.iter().flat_map(|g| g.given.iter().map(|(name, _)| name.clone())).collect();
+        plan.default_target_cases = goals;
+        for (target, of_target) in branches {
+            for b in &of_target {
+                deciding.extend(b.cases().into_iter().flatten().map(|(name, _)| name.clone()));
+            }
+            match plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).find(|a| a.target == target) {
+                Some(a) => a.branches.extend(of_target),
+                None => plan.prerequisites.push(ArtefactPlan {
+                    missing_rule: true,
+                    branches: of_target,
+                    ..crate::spec::ArtefactSpec::named(&target).into_plan()
+                }),
+            }
+        }
+        plan.parameters = make.parameters();
+        for name in deciding {
+            if let Some(parameter) = plan.parameters.get_mut(&name) {
+                parameter.cases = tested[&name].clone();
+            }
+        }
+        return Ok(());
+    }
+    plan.parameters = make.parameters();
+    Ok(())
+}
+
+/// The plan of the repository's configuration as it is resolved: every
+/// parameter of the case the resolution takes it to be of.
+fn build_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let make = &repo.make;
     let id = repo.yaml.id.clone();
     // Not the version itself — a REFERENCE to the plan's one `version` field, the
@@ -444,6 +652,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         // the branch whose rules are recorded above.
         gating_flags: make.cond_vars.clone(),
         default_targets: default_targets(repo, make, &artefacts, &prerequisites),
+        default_target_cases: Vec::new(),
         phony: {
             // Sorted: a HashSet's iteration order is not stable, and this is
             // serialized into the plan file — an unsorted list would make
@@ -1010,12 +1219,14 @@ fn drop_inert_targets(plan: &mut Plan) {
         }
         for b in &mut a.branches {
             b.needs.retain(keep);
+            b.order_only.retain(keep);
             if b.input.as_ref().is_some_and(|i| dropped.contains(i)) {
                 b.input = None;
             }
         }
     }
     plan.default_targets.retain(keep);
+    plan.default_target_cases.iter_mut().for_each(|g| g.targets.retain(keep));
     plan.phony.retain(keep);
     plan.transient_targets.retain(keep);
     plan.native_targets.retain(keep);
@@ -2028,13 +2239,10 @@ fn attach_branches(
             if !crate::spec::steps_differ(&alt_plan.steps, &a.steps) && alt_plan.needs == a.needs {
                 continue;
             }
-            a.branches.push(crate::plan::Branch {
-                flag: flag.clone(),
-                value: other.to_string(),
-                input: alt_plan.input,
-                needs: alt_plan.needs,
-                steps: alt_plan.steps,
-            });
+            a.branches.push(crate::plan::Branch::of(
+                crate::plan::BranchOf::Switch { flag: flag.clone(), value: other.to_string() },
+                &alt_plan,
+            ));
         }
     }
 }
@@ -3167,6 +3375,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // …and no conditionals either, so no switch can be assigned at all.
         gating_flags: std::collections::BTreeMap::new(),
         default_targets: artefacts.iter().map(|a| a.target.clone()).collect(),
+        default_target_cases: Vec::new(),
         phony: Vec::new(),
         // A spec repo states its targets outright; none is reached only through a
         // pattern, so none is a stage file the build throws away.

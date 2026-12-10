@@ -552,25 +552,36 @@ fn candidate_variables(fixture: &Path) -> Vec<String> {
 /// Each fixture's plan is written three ways besides the plain one: under its
 /// `plan-args`, under its `build-args`, and with EVERY variable its
 /// configuration names set — on the command line and in the environment — to
-/// a text nothing else holds. A run that assigns a name the plan does not
-/// declare is refused once the plan is written; the file is what is held to.
+/// a text nothing else holds. What a fixture's own files assign is something
+/// the plan describes the build under — the other outcome of a conditional
+/// among them — so those runs are taken, not refused. A run that assigns a
+/// name the plan does not declare is refused once the plan is written; the
+/// file is what is held to.
 #[test]
 fn a_plan_holds_nothing_a_caller_set() {
     for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
         let plan = |test: &str, under: &Assigned| {
             let dir = repository(fixture, test);
-            let (_, _, stderr) = om_under(&dir, &["make", "--regenerate", "--plan-only"], under);
+            let (ok, _, stderr) = om_under(&dir, &["make", "--regenerate", "--plan-only"], under);
             let text = std::fs::read_to_string(dir.join("owlmake.yaml"))
                 .unwrap_or_else(|_| panic!("{} {test}: no plan was written\n{stderr}", name(fixture)));
             let _ = std::fs::remove_dir_all(&dir);
-            text
+            (text, ok, stderr)
         };
-        let plain = plan("caller-none", &Assigned::default());
+        let (plain, ok, stderr) = plan("caller-none", &Assigned::default());
+        assert!(ok, "{}: {stderr}", name(fixture));
         for file in ["plan-args", "build-args"] {
             let under = Assigned::of(fixture, file);
+            let (written, ok, stderr) = plan(&format!("caller-{file}"), &under);
+            // A fixture that says what is refused plans under some of it.
+            assert!(
+                ok || fixture.join("refused-args").is_file(),
+                "{}: a run under its `{file}` is refused\n{stderr}",
+                name(fixture)
+            );
             assert_eq!(
                 plain,
-                plan(&format!("caller-{file}"), &under),
+                written,
                 "{}: the plan written under its `{file}` is not the plan written under nothing",
                 name(fixture)
             );
@@ -581,7 +592,7 @@ fn a_plan_holds_nothing_a_caller_set() {
             everything.args.push(format!("{variable}={}", sentinel(&variable, "arg")));
             everything.env.push((variable.clone(), sentinel(&variable, "env")));
         }
-        let tainted = plan("caller-everything", &everything);
+        let (tainted, _, _) = plan("caller-everything", &everything);
         for (variable, place) in everything.env.iter().flat_map(|(v, _)| [(v, "arg"), (v, "env")]) {
             assert!(
                 !tainted.contains(&sentinel(variable, place)),
@@ -595,7 +606,8 @@ fn a_plan_holds_nothing_a_caller_set() {
 
 /// An assignment a plan cannot honour is refused, by the name assigned: one to
 /// a name the plan declares nothing under, and one to a parameter the plan's
-/// shape was decided under. The refusal is the same with the build
+/// shape was decided under — a conditional's test of such a parameter
+/// included, since no case of it can then be told from the plan. The refusal is the same with the build
 /// configuration in the tree and without it, and nothing is built.
 #[test]
 fn an_assignment_a_plan_cannot_honour_is_refused_by_name() {
