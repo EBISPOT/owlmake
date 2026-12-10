@@ -1712,6 +1712,8 @@ fn a_release_built_at_the_root_keeps_its_product() {
     rebuild("through a symlink, with the Makefile", &linked);
     rebuild("as `<root>/.`, with the Makefile", &dotted);
 
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+    assert!(out.status.success(), "the plan file was not written:\n{}", String::from_utf8_lossy(&out.stderr));
     let stash = scratch("root_release_stash");
     std::fs::create_dir_all(&stash).unwrap();
     std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
@@ -1772,6 +1774,8 @@ fn a_target_runs_once_in_an_invocation() {
         );
     };
     all("with the Makefile");
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+    assert!(out.status.success(), "the plan file was not written:\n{}", String::from_utf8_lossy(&out.stderr));
     let stash = scratch("runs_once_stash");
     std::fs::create_dir_all(&stash).unwrap();
     std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
@@ -1815,7 +1819,7 @@ fn a_plan_only_repo_is_told_what_to_change_in_its_own_file() {
     // What only a repository that still has its build files could look at.
     let elsewhere = ["Makefile", "$(", "`release:`", "override"];
 
-    let out = om(&root, &["--plan-only"]);
+    let out = om(&root, &["--plan-only", "--regenerate"]);
     assert!(out.status.success(), "the repository did not plan:\n{}", said(&out));
     let file = root.join("owlmake.yaml");
     let plan = std::fs::read_to_string(&file).unwrap();
@@ -2195,7 +2199,7 @@ fn a_configuration_that_cannot_be_read_stops_the_plan() {
         if let Some(config) = config {
             write(&dir.join("x-odk.yaml"), config);
         }
-        let out = bin().args(["make", "--plan-only", "-C"]).arg(&dir).output().unwrap();
+        let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&dir).output().unwrap();
         let plan = String::from_utf8_lossy(&out.stdout).to_string();
         let err = String::from_utf8_lossy(&out.stderr).to_string();
         (out.status.success(), plan, err, dir.join("owlmake.yaml").exists())
@@ -2294,7 +2298,7 @@ fn a_plan_only_repo_fails_a_step_whose_input_is_missing() {
         let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         (out.status.success(), log)
     };
-    let (planned, log) = run(&["--plan-only"]);
+    let (planned, log) = run(&["--plan-only", "--regenerate"]);
     assert!(planned, "planning failed:\n{log}");
     let stash = scratch("missing_input_stash");
     std::fs::create_dir_all(&stash).unwrap();
@@ -2392,7 +2396,7 @@ fn a_plan_only_repo_fetches_as_its_curl_and_wget_lines_do() {
     };
 
     // ---- the plan asks for neither tool, and names what it does not read ---
-    let out = om(&["--plan-only"]);
+    let out = om(&["--plan-only", "--regenerate"]);
     assert!(out.status.success(), "{}", log(&out));
     assert!(
         log(&out).contains("unsupported option `wget -r`") && log(&out).contains("unsupported option `wget -np`"),
@@ -2571,6 +2575,8 @@ fn a_plan_only_repo_copies_an_ontology_file_onto_its_target() {
 
     build_copies("with the Makefile");
 
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the plan file was not written:\n{}", err(&out));
     let stash = scratch("copy_onto_target_stash");
     std::fs::create_dir_all(&stash).unwrap();
     std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
@@ -2608,7 +2614,7 @@ fn a_plan_only_repo_remakes_what_its_mirror_is_made_from() {
         assert!(out.status.success(), "`om make {}` failed:\n{log}", args.join(" "));
         log
     };
-    ok(&["--plan-only"]);
+    ok(&["--plan-only", "--regenerate"]);
     let stash = scratch("mirror_inputs_stash");
     std::fs::create_dir_all(&stash).unwrap();
     std::fs::rename(ont.join("Makefile"), stash.join("Makefile")).unwrap();
@@ -2696,7 +2702,7 @@ fn a_plan_only_repo_remakes_a_mirror_input_from_its_edited_source() {
         assert!(out.status.success(), "`om make {}` failed:\n{log}", args.join(" "));
         log
     };
-    ok(&["--plan-only"]);
+    ok(&["--plan-only", "--regenerate"]);
     let stash = scratch("mirror_input_source_stash");
     std::fs::create_dir_all(&stash).unwrap();
     std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
@@ -2803,7 +2809,7 @@ fn a_plan_only_repo_reads_a_file_its_build_makes_when_the_step_runs() {
     let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
     let held = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_default();
 
-    let out = om(&["all"]);
+    let out = om(&["--regenerate", "all"]);
     assert!(out.status.success(), "the build did not run:\n{}", err(&out));
     assert_eq!(held("out.txt"), "first\n", "the step did not read the file its prerequisite made");
     assert_eq!(held("count.txt"), "2 lines\n");
@@ -2837,7 +2843,7 @@ fn a_plan_only_repo_reads_a_file_its_build_makes_when_the_step_runs() {
          out.txt: tmp/n.txt\n\
          \techo $(word 1,$(shell cat tmp/n.txt)) > $@\n",
     );
-    let out = bin().args(["make", "--plan-only", "-C"]).arg(&refused).output().unwrap();
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&refused).output().unwrap();
     assert!(
         !out.status.success() && err(&out).contains("$(word 1,$(shell cat tmp/n.txt))"),
         "a computation on a file the build makes must be refused by name:\n{}",
