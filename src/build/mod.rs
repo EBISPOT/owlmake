@@ -96,6 +96,9 @@ pub struct Repo<'a> {
     /// A target naming one of these as a prerequisite cannot be up to date,
     /// however old the file sharing its name is.
     pub failed: &'a std::sync::Mutex<std::collections::HashSet<String>>,
+    /// What the plan's captures printed when this invocation started building
+    /// — see [`crate::odk::OdkRepo::captured`].
+    pub captured: &'a std::sync::Mutex<Option<std::sync::Arc<Vec<(String, String)>>>>,
     /// The targets being built right now — see [`Claims`].
     pub claims: &'a Claims,
     /// How many targets may be built at once. One builds them in plan order on
@@ -136,6 +139,7 @@ impl<'a> Repo<'a> {
             kept_groups: Vec::new(),
             built: &repo.built,
             failed: &repo.failed,
+            captured: &repo.captured,
             claims: &repo.claims,
             jobs: 1,
             assume_new: Vec::new(),
@@ -166,6 +170,7 @@ impl<'a> Repo<'a> {
                 .collect(),
             built: &repo.built,
             failed: &repo.failed,
+            captured: &repo.captured,
             claims: &repo.claims,
             jobs: opts.jobs.max(1),
             assume_new: opts.assume_new.clone(),
@@ -697,7 +702,9 @@ pub fn execute(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     // leave `-B` inert and make `MIR=false` unable to pin the mirrors — a
     // `MIR=false` build would then re-download every mirror and overwrite the
     // pinned copies with the result.
-    execute_plan(&Repo::of_with(repo, plan, opts), plan, opts)
+    let repo = Repo::of_with(repo, plan, opts);
+    plan_captures(&repo)?;
+    execute_plan(&repo, plan, opts)
 }
 
 // Every entry point below takes the run's `ExecOpts` for the same reason
@@ -783,7 +790,9 @@ pub fn run_target_recipe(
     target: &str,
     opts: &ExecOpts,
 ) -> Result<()> {
-    run_target_recipe_planned(&Repo::of_with(repo, plan, opts), target)
+    let repo = Repo::of_with(repo, plan, opts);
+    plan_captures(&repo)?;
+    run_target_recipe_planned(&repo, target)
 }
 
 /// The `emulate_robot_version` boundary at which both version-dependent byte behaviours
@@ -2425,7 +2434,8 @@ fn run_target_recipe_inner(
     // Run this target's own steps (a no-op for pure aggregate targets that only
     // declare prerequisites). The steps were expanded at ingest — `$@`/`$<`/`$^`
     // and any `$(eval)` are already resolved — so running them needs no further
-    // variable expansion.
+    // variable expansion; what a command of theirs prints is put in when the
+    // target's capture step has run (`steps_with_captures`).
     if !a.steps.is_empty() {
         status!("make: running target `{target}`");
         let catalog = load_catalog_planned(repo);
@@ -3074,9 +3084,13 @@ fn build_one_import(
     let editsig = if needs_editsig { write_edit_signature(repo, work, &imp.id)? } else { None };
 
     // Inject the edit-signature seed into the first extract/filter, if needed.
+    // The commands whose output the module's steps take run now, the mirror
+    // being there to read.
+    let captured = steps_with_captures(repo, &imp.output, &imp.steps)?;
+    let recorded: &[Step] = captured.as_deref().unwrap_or(&imp.steps);
     let steps: Vec<Step> = match &editsig {
-        Some(f) => inject_editsig_seed(&imp.steps, f),
-        None => imp.steps.clone(),
+        Some(f) => inject_editsig_seed(recorded, f),
+        None => recorded.to_vec(),
     };
     model = run_steps(repo, &steps, model, catalog, work, Some(&imp.output), true, true, Some(&src_path))
         .with_context(|| format!("building import {}", imp.id))?;
@@ -3307,6 +3321,125 @@ fn run_shell_step(repo: &Repo, step: &Step) -> Result<()> {
         }
         other => bail!("internal: {} is not an out-of-pipeline step", other.label()),
     }
+}
+
+/// What the plan's own captures printed for this run, each by its name: run
+/// in the order the plan lists them when the invocation starts building,
+/// whatever it builds, and held for the rest of it.
+fn plan_captures(repo: &Repo) -> Result<std::sync::Arc<Vec<(String, String)>>> {
+    let mut held = repo.captured.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(values) = held.as_ref() {
+        return Ok(values.clone());
+    }
+    let robot_prefix = repo.var("ROBOT").to_string();
+    let mut values: Vec<(String, String)> = Vec::new();
+    for (name, capture) in &repo.plan.captures {
+        let command = crate::plan::step::bind_captures(&capture.command, &|n| {
+            values.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone())
+        });
+        let printed = recipe::capture_command(&command, &repo.dir, &robot_prefix, &repo.run_env)
+            .with_context(|| format!("capture `{name}`"))?;
+        values.push((name.clone(), printed));
+    }
+    let values = std::sync::Arc::new(values);
+    *held = Some(values.clone());
+    Ok(values)
+}
+
+/// The characters a shell reads as more than text inside double quotes.
+const QUOTED_SPECIALS: [char; 4] = ['"', '$', '`', '\\'];
+
+/// Whether a shell would read `text`, unquoted, as exactly one word and as
+/// nothing but that word.
+fn is_one_shell_word(text: &str) -> bool {
+    !text.is_empty() && !text.chars().any(|c| c.is_whitespace() || "\"'$`\\;&|<>(){}*?[]#~!".contains(c))
+}
+
+/// The steps of `target` as they run, once the commands its capture step
+/// names have run: `None` when it has no capture step and refers to no
+/// capture of the plan.
+///
+/// The commands run here, in order, before any step of the target: what a
+/// later step of the same target writes cannot change what they print. A
+/// shell's command line takes the text as part of the line, to read as it
+/// reads the rest. Any other step takes it as the text of one word, so a
+/// command that printed what a shell would have read otherwise — nothing, or
+/// several words where the capture stands unquoted, a quote or a `$` anywhere
+/// — fails the target and is named.
+fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Option<Vec<Step>>> {
+    use crate::plan::step::{bind_captures, capture_refs, Capture};
+    let own: Vec<&Capture> = steps
+        .iter()
+        .filter_map(|s| match s {
+            Step::Capture { commands } => Some(commands.iter()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let rest: Vec<Step> = steps.iter().filter(|s| !matches!(s, Step::Capture { .. })).cloned().collect();
+    let mut refers = false;
+    crate::spec::rewrite_step_strings(&rest, &mut |_, _, text| {
+        refers |= !capture_refs(text).is_empty();
+        Ok(None)
+    })?;
+    if own.is_empty() && !refers {
+        return Ok(None);
+    }
+    let named = plan_captures(repo)?;
+    let robot_prefix = repo.var("ROBOT").to_string();
+    let mut printed: Vec<String> = Vec::with_capacity(own.len());
+    for capture in &own {
+        let command = bind_captures(&capture.command, &|n| match n.parse::<usize>() {
+            Ok(i) => printed.get(i.wrapping_sub(1)).cloned(),
+            Err(_) => named.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()),
+        });
+        let text = recipe::capture_command(&command, &repo.dir, &robot_prefix, &repo.run_env)
+            .with_context(|| format!("target `{target}`: capturing what `{command}` prints"))?;
+        if capture.as_assignment && text.contains(['#', '$', '\\']) {
+            bail!(
+                "target `{target}`: `{command}` printed `{text}`, which is read as the text of a variable \
+                 assignment before the steps use it, where `#`, `$` and `\\` do not stand for themselves"
+            );
+        }
+        printed.push(text);
+    }
+    let lookup = |n: &str| -> Option<(String, Option<&Capture>)> {
+        match n.parse::<usize>() {
+            Ok(i) => {
+                let at = i.wrapping_sub(1);
+                printed.get(at).map(|v| (v.clone(), own.get(at).copied()))
+            }
+            Err(_) => named.iter().find(|(k, _)| k == n).map(|(_, v)| {
+                (v.clone(), repo.plan.captures.iter().find(|(k, _)| k == n).map(|(_, c)| c))
+            }),
+        }
+    };
+    let bound = crate::spec::rewrite_step_strings(&rest, &mut |position, field, text| {
+        let names = capture_refs(text);
+        if names.is_empty() {
+            return Ok(None);
+        }
+        for name in names {
+            let Some((value, capture)) = lookup(name) else {
+                bail!(
+                    "target `{target}`: a step refers to `{}`, and the plan names no such capture",
+                    crate::plan::step::capture_ref(name)
+                );
+            };
+            if position == crate::spec::StepText::ShellLine {
+                continue;
+            }
+            let command = capture.map_or(name, |c| c.command.as_str());
+            if value.contains(QUOTED_SPECIALS) || (capture.is_some_and(|c| c.word) && !is_one_shell_word(&value)) {
+                bail!(
+                    "target `{target}`: `{command}` printed `{value}`, which a shell would not have read as \
+                     the plain text of one word; the step takes it as that in its `{field}`"
+                );
+            }
+        }
+        Ok(Some(bind_captures(text, &|n| lookup(n).map(|(v, _)| v))))
+    })?;
+    Ok(Some(bound))
 }
 
 /// Run a `OwlmakeCli` step *inside* a model pipeline.
@@ -3933,6 +4066,9 @@ fn run_steps(
                 bail!("recipe gives `{command}` options owlmake does not read: {}", options.join(", "))
             }
             Step::Refused { message } => bail!("{message}"),
+            // The commands a target captures have run, and its steps been
+            // rewritten with what they printed, before any step is reached.
+            Step::Capture { .. } => bail!("internal: a capture step reached the steps it is run ahead of"),
             s if is_shell_step(s) => {
                 model = run_shell_step_in_pipeline(
                     repo,
@@ -4865,6 +5001,16 @@ fn run_artefact(
     out_dir: &Path,
     out: &Path,
 ) -> Result<()> {
+    // The commands whose output this target's steps take run first, now that
+    // its prerequisites are made, and the steps run as they read with it.
+    let captured;
+    let a = match steps_with_captures(repo, &a.target, &a.steps)? {
+        Some(steps) => {
+            captured = crate::plan::ArtefactPlan { steps, ..a.clone() };
+            &captured
+        }
+        None => a,
+    };
     // A rule that threads no ontology runs its steps for their side effects alone.
     // Four shapes qualify, and none of them has a model to serialize at the end:
     //  * no input at all (`$<` empty) — MONDO's `tmp/mondo-lastbase.owl` is a bare
@@ -5343,6 +5489,9 @@ fn run_artefact(
                 bail!("recipe gives `{command}` options owlmake does not read: {}", options.join(", "))
             }
             Step::Refused { message } => bail!("{message}"),
+            // The commands a target captures have run, and its steps been
+            // rewritten with what they printed, before any step is reached.
+            Step::Capture { .. } => bail!("internal: a capture step reached the steps it is run ahead of"),
             _ => bail!("internal: uncovered step reached executor: {}", step.label()),
         };
         // Use the import closure only when the model still carries uncollapsed

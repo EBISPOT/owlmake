@@ -31,6 +31,7 @@ pub fn steps_write_nothing(target: &str, steps: &[Step]) -> bool {
 }
 
 /// The plan for one release artefact (e.g. `oba-full.owl`).
+#[derive(Clone)]
 pub struct ArtefactPlan {
     pub target: String,
     /// First prerequisite (`$<`) — the pipeline input.
@@ -455,6 +456,16 @@ pub struct Plan {
     /// own steps do not look. Output SHAPE is not decided here — the two
     /// version-dependent byte behaviours read `emulate_robot_version`.
     pub variables: std::collections::BTreeMap<String, String>,
+    /// The commands a build runs once, when it starts, each under the name its
+    /// output is referred to by: a step that writes `{capture:NAME}` gets what
+    /// the command named NAME printed at the start of this run, as one line.
+    /// They run in the order listed, from the build directory, and a command
+    /// may refer to one before it.
+    ///
+    /// A value the build configuration computes once for the whole build — the
+    /// newest release tag, a list joined into a pattern — is computed by every
+    /// build, and the plan holds the command.
+    pub captures: Vec<(String, crate::plan::step::Capture)>,
     /// Gaps in the repo's own rules that *build* declared components (e.g.
     /// uPheno's `python3 upheno_build.py …`): steps owlmake can't reproduce.
     /// Empty when components are shipped pre-built (nothing to build).

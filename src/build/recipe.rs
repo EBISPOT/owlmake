@@ -1300,6 +1300,34 @@ fn run_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(Stri
     Ok(())
 }
 
+/// What `sub` prints, run through `sh -c` as [`run_shell`] runs a recipe line,
+/// as the one line a command substitution gives the text around it: the
+/// newlines it ends with dropped, every other newline a space. A command that
+/// exits with a failure has still printed what it printed; that it failed is
+/// said, and the build goes on with the text.
+pub fn capture_command(sub: &str, dir: &Path, robot_prefix: &str, env: &[(String, String)]) -> Result<String> {
+    let _quiet = crate::progress::Suspend::new();
+    let exe = owlmake_exe();
+    let rewritten = rewrite_tools(sub, &exe, robot_prefix);
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c").arg(&rewritten).current_dir(dir);
+    prepend_tool_path(&mut cmd, &exe);
+    cmd.envs(env.iter().map(|(k, v)| (k, v)));
+    cmd.stdin(Stdio::null()).stderr(Stdio::inherit());
+    let output = cmd.output().with_context(|| format!("spawning the command a step captures: {rewritten}"))?;
+    if !output.status.success() {
+        status!("make: the captured command `{sub}` ended with {}", exit_report(output.status));
+    }
+    Ok(substitution_text(&String::from_utf8_lossy(&output.stdout)))
+}
+
+/// `text` as a command substitution hands it on: without the newlines it ends
+/// with, and with each other newline (a carriage return before it included)
+/// made a space.
+pub fn substitution_text(text: &str) -> String {
+    text.trim_end_matches(['\n', '\r']).replace("\r\n", " ").replace('\n', " ")
+}
+
 /// How a command that failed ended, for a message: `exit 3` when it exited with
 /// a status, and the signal by its name — `Killed`, `Segmentation fault (core
 /// dumped)` — when a signal ended it, which leaves it no exit status to report.

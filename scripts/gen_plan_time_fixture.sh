@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Record what GNU Make builds for the fixtures under tests/fixtures/plan-time.
+#
+#   scripts/gen_plan_time_fixture.sh [<name> ...]      (default: every fixture)
+#
+# A fixture is a directory holding
+#
+#   tree/        a repository whose build is a Makefile
+#   world/       files laid over the tree AFTER a plan is written and BEFORE
+#                the build: what changed in the meantime
+#   targets      the targets to build, one a line (default: out.txt)
+#   unrelated    a target whose build must run nothing of the other recipes
+#   plan-runs    the commands a plan of the tree is expected to run, one a line
+#   refused      text the refusal of the tree's plan must name; nothing is built
+#
+# and this script writes, from GNU Make run over copies of it,
+#
+#   expect/             every file `make <targets>` wrote in tree + world
+#   expect-unrelated/   every file `make <unrelated>` wrote in the tree
+#   MAKE_VERSION        the Make that wrote them
+#
+# tests/plan_time.rs holds owlmake to those files: built from the plan alone,
+# after the Makefile is gone and the world has changed.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")/.." && pwd)"
+fixtures="$here/tests/fixtures/plan-time"
+names=("$@")
+if [ "${#names[@]}" -eq 0 ]; then
+  for d in "$fixtures"/*/; do names+=("$(basename "$d")"); done
+fi
+
+# Copy into "$3" every file of "$2" that "$1" lacks or holds differently.
+written() {
+  local before="$1" after="$2" into="$3"
+  (cd "$after" && find . -type f | sort) | while read -r f; do
+    if ! cmp -s "$before/$f" "$after/$f"; then
+      mkdir -p "$into/$(dirname "$f")"
+      cp "$after/$f" "$into/$f"
+    fi
+  done
+}
+
+for name in "${names[@]}"; do
+  fixture="$fixtures/$name"
+  [ -d "$fixture/tree" ] || { echo "no fixture $name" >&2; exit 1; }
+  if [ -f "$fixture/refused" ]; then
+    echo "$name: its plan is refused; nothing to record"
+    continue
+  fi
+  work="$(mktemp -d)"
+  targets="out.txt"
+  [ -f "$fixture/targets" ] && targets="$(tr '\n' ' ' < "$fixture/targets")"
+
+  cp -R "$fixture/tree" "$work/before"
+  [ -d "$fixture/world" ] && cp -R "$fixture/world/." "$work/before/"
+  cp -R "$work/before" "$work/after"
+  # shellcheck disable=SC2086
+  (cd "$work/after" && make -s $targets)
+  mkdir -p "$work/expect"
+  written "$work/before" "$work/after" "$work/expect"
+  if [ -d "$fixture/expect" ]; then mv "$fixture/expect" "$work/expect.was"; fi
+  mv "$work/expect" "$fixture/expect"
+
+  if [ -f "$fixture/unrelated" ]; then
+    cp -R "$fixture/tree" "$work/u-before"
+    cp -R "$fixture/tree" "$work/u-after"
+    (cd "$work/u-after" && make -s "$(head -1 "$fixture/unrelated")")
+    mkdir -p "$work/expect-unrelated"
+    written "$work/u-before" "$work/u-after" "$work/expect-unrelated"
+    if [ -d "$fixture/expect-unrelated" ]; then mv "$fixture/expect-unrelated" "$work/expect-unrelated.was"; fi
+    mv "$work/expect-unrelated" "$fixture/expect-unrelated"
+  fi
+  make --version | head -1 > "$fixture/MAKE_VERSION"
+  echo "$name: recorded $(cd "$fixture/expect" && find . -type f | wc -l) file(s) from $(head -1 "$fixture/MAKE_VERSION")"
+done
