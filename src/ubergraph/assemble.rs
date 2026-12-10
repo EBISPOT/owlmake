@@ -13,7 +13,7 @@
 use anyhow::{anyhow, Result};
 use oxigraph::io::{RdfFormat, RdfParser};
 use oxigraph::model::{GraphName, NamedNode, NamedNodeRef, QuadRef, Term};
-use oxigraph::sparql::{QueryResults, SparqlEvaluator};
+use oxigraph::sparql::QueryResults;
 use oxigraph::store::Store;
 
 use crate::io::{self, Format};
@@ -64,18 +64,6 @@ impl Dataset {
         self.load_ntriples(&nt, graph)
     }
 
-    /// Run a SPARQL 1.1 update over the dataset.
-    /// SPARQL defines no built-in prefixes, so the standard ones (`rdf:`,
-    /// `rdfs:`, `owl:`, `xsd:`) are prepended and an update that uses them
-    /// without declaring them still parses.
-    pub fn update(&self, sparql: &str) -> Result<()> {
-        let prefixed = with_standard_prefixes(sparql);
-        self.store
-            .update(prefixed.as_str())
-            .map_err(|e| anyhow!("SPARQL update: {e}"))?;
-        Ok(())
-    }
-
     /// Run a SELECT over the **union of all named graphs** as the default graph:
     /// a pattern outside any `GRAPH` clause matches quads in every graph, so it
     /// can join facts that were loaded separately. Returns the projected column
@@ -102,42 +90,29 @@ impl Dataset {
         sparql: &str,
         graphs: Option<&[&str]>,
     ) -> Result<(Vec<String>, Vec<Vec<String>>)> {
-        let prefixed = with_standard_prefixes(sparql);
-        let mut prepared = SparqlEvaluator::new()
-            .parse_query(&prefixed)
-            .map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
-        match graphs {
-            None => prepared.dataset_mut().set_default_graph_as_union(),
-            Some(gs) => {
-                let names: Vec<GraphName> = gs
-                    .iter()
-                    .filter_map(|g| NamedNode::new(*g).ok().map(GraphName::NamedNode))
-                    .collect();
-                prepared.dataset_mut().set_default_graph(names);
-            }
-        }
-        let results = prepared
-            .on_store(&self.store)
-            .execute()
-            .map_err(|e| anyhow!("SPARQL error: {e}"))?;
-        match results {
-            QueryResults::Solutions(solutions) => {
-                let columns: Vec<String> =
-                    solutions.variables().iter().map(|v| v.as_str().to_string()).collect();
-                let mut rows = Vec::new();
-                for sol in solutions {
-                    let sol = sol.map_err(|e| anyhow!("solution error: {e}"))?;
-                    rows.push(
-                        columns
-                            .iter()
-                            .map(|c| sol.get(c.as_str()).map(term_to_string).unwrap_or_default())
-                            .collect(),
-                    );
+        let default_graph = graphs.map(|gs| {
+            gs.iter().filter_map(|g| NamedNode::new(*g).ok().map(GraphName::NamedNode)).collect()
+        });
+        crate::sparql::PreparedQuery::parse(&with_standard_prefixes(sparql))?
+            .with_default_graph(default_graph)
+            .evaluate(&self.store, |results| match results {
+                QueryResults::Solutions(solutions) => {
+                    let columns: Vec<String> =
+                        solutions.variables().iter().map(|v| v.as_str().to_string()).collect();
+                    let mut rows = Vec::new();
+                    for sol in solutions {
+                        let sol = sol.map_err(|e| anyhow!("solution error: {e}"))?;
+                        rows.push(
+                            columns
+                                .iter()
+                                .map(|c| sol.get(c.as_str()).map(term_to_string).unwrap_or_default())
+                                .collect(),
+                        );
+                    }
+                    Ok((columns, rows))
                 }
-                Ok((columns, rows))
-            }
-            _ => Err(anyhow!("expected a SELECT query")),
-        }
+                _ => Err(anyhow!("expected a SELECT query")),
+            })
     }
 
     /// Insert a single `s p o` triple (all IRIs) into the named graph `graph`.

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Result};
 use oxigraph::io::RdfParser;
-use oxigraph::model::Term;
+use oxigraph::model::{GraphName, Term};
 use oxigraph::sparql::{PreparedSparqlQuery, QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
 use spargebra::SparqlParser;
@@ -1828,6 +1828,16 @@ impl PreparedQuery {
         replace::route_query(&mut query);
         let replacements = Arc::new(replace::Replacements::default());
         Ok(PreparedQuery { query: replacements.register(SparqlEvaluator::new()).for_query(query), replacements })
+    }
+
+    /// Read the query's default graph from `graphs`, or from the union of
+    /// every named graph when there are none to name.
+    pub(crate) fn with_default_graph(mut self, graphs: Option<Vec<GraphName>>) -> PreparedQuery {
+        match graphs {
+            None => self.query.dataset_mut().set_default_graph_as_union(),
+            Some(graphs) => self.query.dataset_mut().set_default_graph(graphs),
+        }
+        self
     }
 
     /// Evaluate the query against `store` and hand its results to `consume`.
