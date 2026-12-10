@@ -387,17 +387,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     drop(unknown);
 
-    // Nor can a plan carry what the configuration computes from a file the
-    // build makes, where the computing is not a step's to do.
-    let uncarried = make.uncarried_reads();
-    if !uncarried.is_empty() {
-        anyhow::bail!(
-            "the build configuration computes on what a file the build makes will hold, \
-             before the build has made it: {} — a plan can leave such a command to the \
-             recipe line that uses what it prints, and to nothing else",
-            uncarried.join("; ")
-        );
-    }
+    refuse_uncarried(make)?;
 
     // `$(eval)` is the one function whose whole effect is a SIDE effect, so the
     // empty expansion above cannot speak for it. In a recipe it is resolved at
@@ -463,6 +453,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             v
         },
         transient_targets: transient_targets(make, &imports, &artefacts, &prerequisites),
+        captures: make.plan_captures(),
         // `$(SRC)` when the Makefile sets it, else the ODK `<id>-edit.*`
         // convention applied ONCE, here — not by the executor probing extensions
         // in order at build time.
@@ -552,30 +543,83 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     drop_inert_targets(&mut plan);
     drop_unspelled_robot_launcher(&mut plan);
-    // A command only a step can run is run by the shell of a recipe line. One
-    // that reached anything else the plan says — a target's name, a
-    // prerequisite, a variable — has no step to run it.
+    // Planning the targets expanded their recipes, and may have met more that
+    // no plan can state.
+    refuse_uncarried(make)?;
+    // A reference to what a file holds is read when a run starts. A file a
+    // step of the build writes holds something else by the time the step that
+    // refers to it runs, so such a reference would hand that step what the
+    // file held before the build.
+    let written: std::collections::BTreeSet<String> = plan
+        .prerequisites
+        .iter()
+        .chain(plan.artefacts.iter())
+        .flat_map(|a| crate::plan::gaps::recipe_outputs(&a.steps))
+        .collect();
+    let stated_now = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(&plan))?;
+    let mut read_at_start = std::collections::BTreeSet::new();
+    files_referred_to(&stated_now, &mut read_at_start);
+    let stale: Vec<String> = read_at_start.intersection(&written).map(|f| format!("`{f}`")).collect();
+    if !stale.is_empty() {
+        anyhow::bail!(
+            "the build configuration reads with a bare `cat` what a file holds, and a step of the build \
+             writes that file: {} — the plan reads such a file once, when a run starts, which is before \
+             the step has written it",
+            stale.join(", ")
+        );
+    }
+    // A command the build runs is written into a plan as a capture a step
+    // refers to. One still held in anything the plan says has no step to run
+    // it.
     let stated = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(&plan))?;
     let mut unrun = std::collections::BTreeSet::new();
-    unrun_substitutions(&stated, &mut unrun);
+    unrun_commands(&stated, &mut unrun);
     if !unrun.is_empty() {
-        let commands: Vec<String> = unrun.iter().map(|c| format!("`$(shell {c})`")).collect();
+        let commands: Vec<String> = unrun.iter().map(|c| format!("`{c}`")).collect();
         anyhow::bail!(
-            "the build configuration uses, outside a recipe line, what a command prints from a \
-             file the build makes: {} — the value does not exist until the build has made the file",
+            "the build configuration uses what a command prints where the plan has no step to run \
+             the command: {}",
             commands.join(", ")
         );
     }
     Ok(plan)
 }
 
-/// The commands of the substitutions only a step can run that the strings of
-/// `value` hold.
-fn unrun_substitutions(value: &serde_json::Value, found: &mut std::collections::BTreeSet<String>) {
+/// The target a recipe is being expanded for, for a message.
+fn autos_target(autos: &Autos) -> String {
+    autos.target().unwrap_or("").to_string()
+}
+
+/// Refuse a configuration that asks for what no plan can state, naming each
+/// thing it asks for ([`MakeModel::uncarried_reads`]).
+fn refuse_uncarried(make: &MakeModel) -> Result<()> {
+    let uncarried = make.uncarried_reads();
+    if !uncarried.is_empty() {
+        anyhow::bail!(
+            "the build configuration asks for what a plan cannot state, because the build has to run \
+             first: {}",
+            uncarried.join("; ")
+        );
+    }
+    Ok(())
+}
+
+/// The files the strings of `value` refer to the contents of.
+fn files_referred_to(value: &serde_json::Value, found: &mut std::collections::BTreeSet<String>) {
     match value {
-        serde_json::Value::String(s) => found.extend(super::makefile::step_substitutions(s)),
-        serde_json::Value::Array(a) => a.iter().for_each(|v| unrun_substitutions(v, found)),
-        serde_json::Value::Object(o) => o.values().for_each(|v| unrun_substitutions(v, found)),
+        serde_json::Value::String(s) => found.extend(crate::plan::file_refs(s).into_iter().map(str::to_string)),
+        serde_json::Value::Array(a) => a.iter().for_each(|v| files_referred_to(v, found)),
+        serde_json::Value::Object(o) => o.values().for_each(|v| files_referred_to(v, found)),
+        _ => {}
+    }
+}
+
+/// The commands the strings of `value` still hold.
+fn unrun_commands(value: &serde_json::Value, found: &mut std::collections::BTreeSet<String>) {
+    match value {
+        serde_json::Value::String(s) => found.extend(super::makefile::held_commands(s)),
+        serde_json::Value::Array(a) => a.iter().for_each(|v| unrun_commands(v, found)),
+        serde_json::Value::Object(o) => o.values().for_each(|v| unrun_commands(v, found)),
         _ => {}
     }
 }
@@ -1050,6 +1094,8 @@ fn plan_rule(
     // `--input`, so a `merge` that leads such a line REPLACES the model rather
     // than adding to it.
     let mut command_lines = 0usize;
+    // The commands whose output the steps take, run before the first of them.
+    let mut captures = super::makefile::Captures::default();
     // Whether any recipe line names the target as something it writes: `$@`
     // before expansion, or the target itself as a whole token after it. A
     // recipe that never does produces only side files — see
@@ -1064,7 +1110,19 @@ fn plan_rule(
             autos.set(&name, &value);
             continue;
         }
-        let expanded = make.expand_with(line, &autos);
+        // The line as its commands are read: each command it holds for the
+        // build to run stands as one word, and is written into the steps as
+        // what the plan says of it once the line is read.
+        let parked = super::makefile::park(&make.expand_with(line, &autos));
+        let expanded = parked.line.clone();
+        // A line whose shell runs a command between backticks runs it when the
+        // line runs, after the lines before it: the line is that shell's, whole.
+        // So is a line that takes what a command prints outside any quotes,
+        // which its shell reads as however many words it turns out to be —
+        // unless the line is an ontology command, whose steps owlmake runs
+        // itself and which then takes the text as one word or fails.
+        let shell_line =
+            parked.runs_backticks() || (parked.holds_unquoted() && !is_robot_line(&expanded, robot_prefix));
         if !names_target {
             // `$@` may reach the expanded text through a variable's value, so
             // the expanded line is checked for both spellings of the target. A
@@ -1082,14 +1140,26 @@ fn plan_rule(
         // model, so the scan continues past it; the first robot line that names
         // no input is where the rule's own `$<` comes in, and the scan stops
         // there rather than reaching a later line's `--input`.
-        if !saw_robot_line && is_robot_line(&expanded, robot_prefix) {
+        if !shell_line && !saw_robot_line && is_robot_line(&expanded, robot_prefix) {
             saw_robot_line = true;
             recipe_input = first_robot_input(&expanded, robot_prefix);
         }
         if stdout_file.is_none() {
             stdout_file = robot::chain_stdout_file(&expanded, robot_prefix);
         }
-        let mut line_steps = reading_files_when_run(recorded_steps(&expanded, robot_prefix), &expanded);
+        let mut line_steps = if shell_line {
+            vec![robot::shell_step(expanded.trim().to_string())]
+        } else {
+            reading_files_when_run(recorded_steps(&expanded, robot_prefix), &expanded)
+        };
+        line_steps = match make.carry(target, &line_steps, &parked, &mut captures) {
+            Ok(steps) => steps,
+            Err(e) => {
+                make.uncarried.borrow_mut().insert(format!("{e:#}"));
+                Vec::new()
+            }
+        };
+        line_steps.iter_mut().for_each(robot::require_backtick_tools);
         // A later line that is ITSELF a robot invocation naming its OWN input opens
         // a new pipeline over that input: a separate process shares nothing with
         // the last but files. Recording the boundary only for a line that happens
@@ -1112,7 +1182,7 @@ fn plan_rule(
         //    given, so it is not a boundary either. Every case that motivated this
         //    — uPheno's bridge, OBA's PATO construct, EFO's legal_diseases — names
         //    its input explicitly.
-        if command_lines > 0 && !line_steps.is_empty() && is_robot_line(&expanded, robot_prefix) {
+        if !shell_line && command_lines > 0 && !line_steps.is_empty() && is_robot_line(&expanded, robot_prefix) {
             if let Some(opens_with) = first_robot_input(&expanded, robot_prefix) {
                 line_steps.insert(0, Step::Boundary { input: Some(opens_with) });
             }
@@ -1122,7 +1192,7 @@ fn plan_rule(
         // resolved to a path, so the boundary is how the plan names it. Only
         // the input the line opens WITH counts: `merge -i a.owl -I <b>` opens
         // over `a.owl`, and `<b>` is one more input merged into it.
-        if !line_steps.is_empty() && is_robot_line(&expanded, robot_prefix) {
+        if !shell_line && !line_steps.is_empty() && is_robot_line(&expanded, robot_prefix) {
             if let Some(iri) = first_robot_iri_input(&expanded, robot_prefix) {
                 let opens_with_iri = first_robot_input_of_any_kind(&expanded, robot_prefix)
                     .is_some_and(|v| v == iri);
@@ -1200,6 +1270,9 @@ fn plan_rule(
         }
     }
     resolve_build_config_branches(&mut steps, repo);
+    if !steps.is_empty() && !captures.commands.is_empty() {
+        steps.insert(0, Step::Capture { commands: captures.commands });
+    }
     // Step-level gaps only. Term-file gaps need the full set of planned targets,
     // which does not exist yet, so they are added once at the end of `build` —
     // by `crate::plan::gaps::term_file_gaps`, the same function the loader calls,
@@ -1995,7 +2068,7 @@ fn cached_pattern_seed_query(repo: &OdkRepo) -> Option<String> {
     let rule = alt.rules.get(&format!("{tmpdir}/all_pattern_terms.txt"))?;
     // `$(ROBOT) query --use-graphs true -f csv -i $< --query $(SPARQLDIR)/terms.sparql $@`
     for line in &rule.recipe {
-        let expanded = alt.expand(line);
+        let expanded = alt.expand_with(line, &Autos::default());
         let toks: Vec<&str> = expanded.split_whitespace().collect();
         if let Some(i) = toks.iter().position(|t| *t == "--query" || *t == "-q") {
             if let Some(q) = toks.get(i + 1) {
@@ -2181,7 +2254,8 @@ fn dosdp_merge_steps(
         };
         let mut steps: Vec<Step> = Vec::new();
         for line in &rule.recipe {
-            steps.extend(recorded_steps(&m.expand(line), &robot_prefix));
+            let line = m.expand_engine_line(line, &Autos::default(), "the pattern products");
+            steps.extend(recorded_steps(&line, &robot_prefix));
         }
         // The merge the recipe opens with, and the output bookkeeping it closes
         // with, are the caller's business.
@@ -2248,7 +2322,7 @@ fn dosdp_generate_options(
     rules.sort_by(|a, b| a.targets.cmp(&b.targets));
     for rule in rules {
         for line in &rule.recipe {
-            let expanded = make.expand(line);
+            let expanded = make.expand_engine_line(line, &Autos::default(), "the pattern products");
             if !expanded.contains(" generate") || !expanded.contains("dosdp") {
                 continue;
             }
@@ -2442,7 +2516,7 @@ pub(crate) fn native_pattern_targets(
     let pattern_owl = format!("{patterndir}/pattern.owl");
     let built_by_dosdp = match make.rules.get(&pattern_owl) {
         None => true,
-        Some(r) => r.recipe.iter().any(|l| make.expand(l).contains("dosdp-tools")),
+        Some(r) => r.recipe.iter().any(|l| make.expand_with(l, &Autos::default()).contains("dosdp-tools")),
     };
     if built_by_dosdp {
         add(pattern_owl);
@@ -2692,7 +2766,7 @@ fn component_build_gaps(make: &super::makefile::MakeModel, robot_prefix: &str, f
                 autos.set(&name, &value);
                 continue;
             }
-            let expanded = make.expand_with(line, &autos);
+            let expanded = super::makefile::park(&make.expand_with(line, &autos)).line;
             for step in reading_files_when_run(recorded_steps(&expanded, robot_prefix), &expanded) {
                 for g in step.gaps() {
                     if !gaps.contains(&g) {
@@ -3001,6 +3075,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // A spec repo states its targets outright; none is reached only through a
         // pattern, so none is a stage file the build throws away.
         transient_targets: Vec::new(),
+        captures: Vec::new(),
         // No Makefile means no DOSDP or mirror rules to have been superseded, so
         // nothing here is built by an engine rather than by a recorded rule.
         native_targets: Vec::new(),
@@ -3087,7 +3162,7 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
                 autos.set(&name, &value);
                 continue;
             }
-            let expanded = repo.make.expand_with(line, &autos);
+            let expanded = super::makefile::park(&repo.make.expand_with(line, &autos)).line;
             let toks: Vec<&str> = expanded.split_whitespace().collect();
             for (i, t) in toks.iter().enumerate() {
                 if (*t == "-I" || *t == "--input-iri") && i + 1 < toks.len() {
@@ -3182,7 +3257,7 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
                 autos.set(&name, &value);
                 continue;
             }
-            let expanded = repo.make.expand_with(line, &autos);
+            let expanded = repo.make.expand_engine_line(line, &autos, &format!("the mirror of `{id}`"));
             if expanded.trim().is_empty() {
                 continue;
             }
@@ -3451,17 +3526,13 @@ fn resolve_build_config_branches(steps: &mut Vec<Step>, repo: &OdkRepo) {
                     out.push(Step::Branch { condition, then_steps, else_steps });
                     continue;
                 }
-                match std::process::Command::new("sh")
-                    .arg("-c")
-                    .arg(raw.as_str())
-                    .current_dir(&repo.dir)
-                    .status()
-                {
-                    Ok(st) if st.success() => out.extend(then_steps),
-                    Ok(_) => out.extend(else_steps),
+                let why = super::gate::Structural::configuration_check();
+                match super::gate::succeeds(raw.as_str(), Some(&repo.dir), &why) {
+                    Some(true) => out.extend(then_steps),
+                    Some(false) => out.extend(else_steps),
                     // The shell itself would not run. Leave the branch alone
                     // rather than record an answer nothing produced.
-                    Err(_) => out.push(Step::Branch { condition, then_steps, else_steps }),
+                    None => out.push(Step::Branch { condition, then_steps, else_steps }),
                 }
             }
             s => out.push(s),
@@ -3616,6 +3687,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
     // Parse recipes mirror-side first (the chain was collected target-first).
     chain.reverse();
     let mut steps = Vec::new();
+    let mut captures = super::makefile::Captures::default();
     for (recipe, prereqs, tgt, stem) in &chain {
         let mut autos = Autos::default();
         autos.set("@", tgt);
@@ -3634,13 +3706,31 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 autos.set(&name, &value);
                 continue;
             }
-            let expanded = make.expand_with(line, &autos);
-            steps.extend(reading_files_when_run(recorded_steps(&expanded, &robot_prefix), &expanded));
+            let parked = super::makefile::park(&make.expand_with(line, &autos));
+            if parked.runs_backticks() {
+                make.uncarried.borrow_mut().insert(format!(
+                    "the backticks in the recipe of the import module `{}`, whose steps owlmake runs \
+                     without a shell",
+                    autos_target(&autos)
+                ));
+                continue;
+            }
+            let expanded = parked.line.clone();
+            let line_steps = reading_files_when_run(recorded_steps(&expanded, &robot_prefix), &expanded);
+            match make.carry(&target, &line_steps, &parked, &mut captures) {
+                Ok(line_steps) => steps.extend(line_steps),
+                Err(e) => {
+                    make.uncarried.borrow_mut().insert(format!("{e:#}"));
+                }
+            }
         }
     }
     drop_target_write(&mut steps, &target);
     fold_output_bookkeeping(&mut steps, &target);
     resolve_seed_paths(make, repo, &mut steps);
+    if !steps.is_empty() && !captures.commands.is_empty() {
+        steps.insert(0, Step::Capture { commands: captures.commands });
+    }
     steps
 }
 
@@ -3976,7 +4066,9 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str) {
 /// for any line that is not such an assignment. Only the simple-variable
 /// assignment form `eval` is used for in ODK recipes is handled; the value is
 /// expanded immediately (`:=`/`=` are treated alike here, which suffices because
-/// the value is consumed right away by the next recipe line).
+/// the value is consumed right away by the next recipe line). A command in the
+/// value is not run: it is held, as on any recipe line, and every later use of
+/// the variable refers to the one capture it becomes.
 pub(super) fn parse_eval_assignment(
     line: &str,
     make: &super::makefile::MakeModel,
@@ -4001,7 +4093,7 @@ pub(super) fn parse_eval_assignment(
     if let Some(file) = make.eval_one_line_read(val, autos) {
         return Some((name.to_string(), crate::build::recipe::one_line_ref(&file)));
     }
-    Some((name.to_string(), make.expand_with(val, autos).trim().to_string()))
+    Some((name.to_string(), make.expand_eval_value(val, autos).trim().to_string()))
 }
 
 /// `steps`, parsed from the recipe line `line` — unless the line uses a file's
@@ -4081,7 +4173,7 @@ pub(super) fn expanded_prereqs_opt(
             // at ingest, no `$` left), and the deferred second expansion for
             // `.SECONDEXPANSION` ones.
             repo.make
-                .expand_with(&p, &autos)
+                .expand_prerequisites(&p, &autos, target)
                 .split_whitespace()
                 .map(str::to_string)
                 .collect::<Vec<_>>()

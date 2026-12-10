@@ -175,16 +175,30 @@ fn unvouched_tools(line: &str) -> Vec<String> {
     out
 }
 
-/// Set what the shell steps in `step` require from their command lines read
-/// with every `$(…)` taken apart ([`unvouched_tools_nested`]).
-fn require_substituted_tools(step: &mut Step) {
+/// Add to what the shell steps in `step` require the tools of the commands
+/// their lines run between backticks, which stand in the line as its shell
+/// runs them.
+pub(super) fn require_backtick_tools(step: &mut Step) {
     match step {
         Step::Shell { command, requires } | Step::Fallback { command, requires } => {
-            *requires = unvouched_tools_nested(command);
+            let mut inside = false;
+            for part in command.split('`') {
+                if inside {
+                    // A word no command could be named by is the shell's to
+                    // fail on, as it does for the recipe, and no tool to ask for.
+                    let names_a_command = |t: &String| t.chars().all(|c| c.is_ascii_alphanumeric() || "._-+/".contains(c));
+                    for tool in unvouched_tools_nested(part).into_iter().filter(names_a_command) {
+                        if !requires.contains(&tool) {
+                            requires.push(tool);
+                        }
+                    }
+                }
+                inside = !inside;
+            }
         }
-        Step::MayFail(inner) => require_substituted_tools(inner),
+        Step::MayFail(inner) => require_backtick_tools(inner),
         Step::Branch { then_steps, else_steps, .. } => {
-            then_steps.iter_mut().chain(else_steps).for_each(require_substituted_tools);
+            then_steps.iter_mut().chain(else_steps).for_each(require_backtick_tools);
         }
         _ => {}
     }
@@ -195,7 +209,7 @@ fn require_substituted_tools(step: &mut Step) {
 /// substitution's command, read the same way. `paste -sd" " f` inside
 /// `X="$(…)"` is the command `paste`, and its `" "` closes no quote of the
 /// line's.
-fn unvouched_tools_nested(line: &str) -> Vec<String> {
+pub(super) fn unvouched_tools_nested(line: &str) -> Vec<String> {
     let mut outer = String::with_capacity(line.len());
     let mut inner: Vec<&str> = Vec::new();
     let bytes = line.as_bytes();
@@ -346,6 +360,7 @@ fn runs_without_a_shell(s: &Step) -> bool {
         // option owlmake does not read refuses it in the plan; neither needs a
         // shell.
         Step::Refused { .. } | Step::UnsupportedOptions { .. } => true,
+        Step::Capture { .. } => false,
         Step::MayFail(inner) => runs_without_a_shell(inner),
         // `Shell`/`Fallback` are command lines by definition; an unsupported
         // subcommand is one owlmake has no implementation for, and `Branch`/`Oort`
@@ -365,15 +380,6 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     // internal `;` separators bind the block together — splitting it on `;` would
     // strand an `if` from its `then`/`fi`. Decompose it into a structured
     // [`Step::Branch`] (recursively, for nested `if`s) instead.
-    // A command substitution that reads a file the build makes is the shell's
-    // own from here on, run by the shell of the step it is part of. Its words
-    // are quoted on their own account, so the tools such a line needs are
-    // told with each substitution read apart from the text around it.
-    if let Some(line) = super::makefile::step_shell_line(cmd) {
-        let mut steps = parse_command(&line, robot_prefix);
-        steps.iter_mut().for_each(require_substituted_tools);
-        return steps;
-    }
     let whole = cmd.trim().trim_start_matches(['@', '+']).trim();
     // A recipe line that is nothing but a shell comment. make passes it to the
     // shell, where it is a no-op — EFO has three, tab-indented section headers

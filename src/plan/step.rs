@@ -547,6 +547,68 @@ pub fn filter_step(spec: SelectionSpec) -> Step {
     if gaps.is_empty() { Step::Op(Op::Filter(spec)) } else { Step::Partial { op: Op::Filter(spec), gaps } }
 }
 
+/// One command of a [`Step::Capture`], or of a plan's own captures
+/// ([`crate::plan::Plan::captures`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+pub struct Capture {
+    /// The command line, run by `sh` from the build directory.
+    pub command: String,
+    /// The command words owlmake cannot vouch for, as a shell step names its
+    /// own ([`Step::Shell`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<String>,
+    /// What the command prints is read as the text of a variable assignment
+    /// before it is used, where a `#` would open a comment and a `$` a
+    /// reference: output holding either, or a backslash, fails the step.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub as_assignment: bool,
+    /// A step takes what the command prints where a shell would read one
+    /// unquoted word: output that is not exactly one fails the step.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub word: bool,
+}
+
+/// How a step refers to what the N-th command of the [`Step::Capture`] before
+/// it printed (N from 1), or to a capture of the plan by its name.
+pub fn capture_ref(name: &str) -> String {
+    format!("{CAPTURE_REF_OPEN}{name}}}")
+}
+
+/// How a `{capture:NAME}` reference opens.
+pub const CAPTURE_REF_OPEN: &str = "{capture:";
+
+/// The names of the captures `text` refers to, in the order it names them.
+pub fn capture_refs(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find(CAPTURE_REF_OPEN) {
+        let after = &rest[open + CAPTURE_REF_OPEN.len()..];
+        let Some((name, tail)) = after.split_once('}') else { break };
+        out.push(name);
+        rest = tail;
+    }
+    out
+}
+
+/// `text` with every reference to a capture `value` knows replaced by what it
+/// gives for the name. A reference to a name it does not know stays as it is.
+pub fn bind_captures(text: &str, value: &dyn Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find(CAPTURE_REF_OPEN) {
+        let after = &rest[open + CAPTURE_REF_OPEN.len()..];
+        let Some((name, tail)) = after.split_once('}') else { break };
+        out.push_str(&rest[..open]);
+        match value(name) {
+            Some(v) => out.push_str(&v),
+            None => out.push_str(&rest[open..rest.len() - tail.len()]),
+        }
+        rest = tail;
+    }
+    out.push_str(rest);
+    out
+}
+
 /// One element of a parsed recipe.
 #[derive(Debug, Clone)]
 pub enum Step {
@@ -585,6 +647,19 @@ pub enum Step {
     /// A command line its commands cannot read, with the message that says
     /// why: the step fails as running the line fails.
     Refused { message: String },
+    /// Commands whose output the steps after it take as text.
+    ///
+    /// It leads a target's steps and runs when the target is about to be built,
+    /// its prerequisites made: each command in order, from the build directory,
+    /// before any other step of the target. What the N-th prints, as one line,
+    /// then stands wherever a later step writes `{capture:N}` ([`capture_ref`]).
+    /// A command may itself hold a reference to one before it.
+    ///
+    /// So a value a build computes — a list pasted out of a file an earlier
+    /// target wrote, the name of the newest tag — is computed by the build that
+    /// uses it, each time, and the plan holds the command and never what it
+    /// printed on some earlier day.
+    Capture { commands: Vec<Capture> },
     /// A subcommand owlmake implements as a CLI command but does not model
     /// as a pipeline [`Op`] — `uberon:create-species-subset`, which writes two
     /// products (the tag set and the pruned view) rather than threading one model
@@ -687,6 +762,7 @@ impl Step {
             Step::UnsupportedOptions { command, options } => unsupported_options(command, options),
             // A refusal is the command's own failure, run when the step is.
             Step::Refused { .. } => vec![],
+            Step::Capture { .. } => vec![],
             Step::MayFail(inner) => inner.gaps(),
 
             // A branch is covered exactly when both of its bodies are.
@@ -727,6 +803,10 @@ impl Step {
             Step::UnsupportedSubcommand(n) => format!("{n} (UNSUPPORTED)"),
             Step::UnsupportedOptions { command, options } => format!("{command} {} (UNSUPPORTED)", options.join(" ")),
             Step::Refused { message } => format!("refused: {message}"),
+            Step::Capture { commands } => format!(
+                "capture: {}",
+                commands.iter().map(|c| c.command.as_str()).collect::<Vec<_>>().join(" ; ")
+            ),
             Step::OwlmakeCli { name, .. } => format!("om {name}"),
             Step::File(f) => f.label(),
             Step::Jq(args) => format!("jq {}", args.join(" ")),
