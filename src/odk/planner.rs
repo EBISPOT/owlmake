@@ -392,7 +392,9 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let uncarried = make.uncarried_reads();
     if !uncarried.is_empty() {
         anyhow::bail!(
-            "the build configuration computes on what a file the build makes will hold,              before the build has made it: {} — a plan can leave such a command to the              recipe line that uses what it prints, and to nothing else",
+            "the build configuration computes on what a file the build makes will hold, \
+             before the build has made it: {} — a plan can leave such a command to the \
+             recipe line that uses what it prints, and to nothing else",
             uncarried.join("; ")
         );
     }
@@ -559,7 +561,8 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     if !unrun.is_empty() {
         let commands: Vec<String> = unrun.iter().map(|c| format!("`$(shell {c})`")).collect();
         anyhow::bail!(
-            "the build configuration uses, outside a recipe line, what a command prints from a              file the build makes: {} — the value does not exist until the build has made the file",
+            "the build configuration uses, outside a recipe line, what a command prints from a \
+             file the build makes: {} — the value does not exist until the build has made the file",
             commands.join(", ")
         );
     }
