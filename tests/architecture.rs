@@ -96,6 +96,71 @@ fn nothing_downstream_of_ingest_sends_its_reader_to_a_makefile() {
     );
 }
 
+/// **Every reader of a recipe line goes through the one decision.** What a
+/// function made of a listing may stand in a plan only where a step is given
+/// names, and `Parked::misplaced` is where that is decided. A reader that took
+/// the expanded text of a line and read words out of it by itself would know
+/// nothing of the decision, nor of the listing the words came from. So the
+/// model keeps the expanded text to itself: the functions that expand and
+/// park a line, and the ones that decide what a parameter in it becomes, are
+/// private to `src/odk/makefile.rs`, and each function it offers for reading
+/// a line judges what the line holds.
+#[test]
+fn every_reader_of_a_recipe_line_goes_through_the_one_decision() {
+    let text = std::fs::read_to_string(src_root().join("odk/makefile.rs")).unwrap();
+    let code = text.as_str();
+    for private in [
+        "fn expand_with(",
+        "fn park(",
+        "fn park_with(",
+        "fn park_line(",
+        "fn judge_computed(",
+        "fn misplaced(",
+        "fn word_parameters_fixed(",
+        "fn settle_parameters(",
+        "fn at_defaults(",
+    ] {
+        let declared: Vec<&str> = code.lines().filter(|l| l.contains(private)).collect();
+        assert_eq!(declared.len(), 1, "`{private}` is declared once in src/odk/makefile.rs: {declared:?}");
+        assert!(
+            !declared[0].contains("pub"),
+            "`{}` is open to the rest of ingest; a recipe line is read through `recipe_line`, `line_words`, \
+             `fixed_line_words`, `engine_words` or `engine_steps`, which judge what it holds and say what \
+             becomes of a parameter in it",
+            declared[0].trim()
+        );
+    }
+    // The body of each function of the model, by its name.
+    let mut bodies: Vec<(&str, &str)> = Vec::new();
+    let mut rest = code;
+    while let Some(at) = rest.find("fn ") {
+        let from = &rest[at + 3..];
+        let name = from.split(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap_or("");
+        let end = from.find("\n    }\n").or_else(|| from.find("\n}\n")).unwrap_or(from.len());
+        bodies.push((name, &from[..end]));
+        rest = &from[name.len()..];
+    }
+    let body = |name: &str| bodies.iter().find(|(n, _)| *n == name).map(|(_, b)| *b).unwrap_or_else(|| panic!("no `{name}`"));
+    let parks: Vec<&str> = bodies.iter().filter(|(_, b)| b.contains("self.park_line(")).map(|(n, _)| *n).collect();
+    assert_eq!(
+        parks,
+        ["recipe_line", "line_words", "fixed_line_words", "engine_words", "engine_steps"],
+        "the functions that park a recipe line"
+    );
+    for reader in ["line_words", "fixed_line_words", "engine_words", "engine_steps"] {
+        assert!(
+            body(reader).contains("judge_computed(") || body(reader).contains("refuse_computed_outside_names("),
+            "`{reader}` reads a recipe line without judging what a function made of a listing in it"
+        );
+    }
+    // The steps of `recipe_line` reach a plan through `carry` alone, which judges them.
+    assert!(body("carry").contains("self.judge_computed("), "`carry` judges the steps it writes");
+    assert!(body("refuse_computed_outside_names").contains("self.judge_computed("));
+    assert!(body("judge_computed").contains(".misplaced("), "`judge_computed` decides by `Parked::misplaced`");
+    let deciders: Vec<&str> = bodies.iter().filter(|(_, b)| b.contains(".misplaced(")).map(|(n, _)| *n).collect();
+    assert_eq!(deciders, ["park_line", "judge_computed"], "where `Parked::misplaced` is asked");
+}
+
 /// **No step of a build runs before the plan's listings are compared with the
 /// directory.** A plan states the files a pattern named when it was written; a
 /// build that started without reading the pattern again would leave out a file

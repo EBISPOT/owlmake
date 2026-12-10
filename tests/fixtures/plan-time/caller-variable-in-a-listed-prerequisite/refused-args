@@ -1,0 +1,2 @@
+DIR=other :: DIR
+env DIR=other :: DIR
