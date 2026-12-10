@@ -82,7 +82,17 @@ pub enum FileOp {
     /// redirect) — fetch a URL to a file, natively over owlmake's own HTTP client
     /// so a release does not depend on the system `wget`/`curl` being installed.
     /// MONDO's `reports/source-versions.tsv` is exactly this.
-    Fetch { url: String, dst: String },
+    ///
+    /// The file holds the bytes the server sent, coded or not: a `.gz` served
+    /// with `Content-Encoding: x-gzip` is written as the gzip file it is.
+    /// `compressed` (`curl --compressed`) asks for a gzip transfer instead and
+    /// writes the document the coding wraps.
+    Fetch {
+        url: String,
+        dst: String,
+        #[serde(default)]
+        compressed: bool,
+    },
     /// `babelon merge A.tsv B.tsv … -o OUT` — concatenate babelon translation
     /// tables. A file-to-file op rather than a model op: the result is a TSV that
     /// a later `babelon convert` turns into OWL.
@@ -257,18 +267,23 @@ impl FileOp {
                 let (operands, redirect) = split_redirect(rest);
                 let mut url: Option<String> = None;
                 let mut dst: Option<String> = redirect.map(|(d, _)| d);
+                let mut compressed = false;
                 let mut it = operands.iter();
                 while let Some(a) = it.next() {
                     match a.as_str() {
                         "-O" | "-o" | "--output" | "--output-document" => {
                             dst = Some(it.next()?.clone());
                         }
+                        // What is written: the document a gzip transfer codes,
+                        // where otherwise it is the bytes as sent. Only curl
+                        // has the option.
+                        "--compressed" if base == "curl" => compressed = true,
                         // Flags that take no value and do not change the shape.
                         "-s" | "-S" | "-L" | "-q" | "-f" | "--silent" | "--location"
                         | "--quiet" | "--fail" | "--show-error" | "--no-check-certificate"
                         // `--create-dirs` is implied: `FileOp::Fetch` makes the
                         // destination's parent itself.
-                        | "--create-dirs" | "--compressed" | "-k" | "--insecure" => {}
+                        | "--create-dirs" | "-k" | "--insecure" => {}
                         // Transfer-tuning flags that take a VALUE. They affect how
                         // the download is retried, never what is downloaded or
                         // where it lands, so consume the value and carry on.
@@ -293,7 +308,7 @@ impl FileOp {
                         }
                     }
                 }
-                Some(FileOp::Fetch { url: url?, dst: dst? })
+                Some(FileOp::Fetch { url: url?, dst: dst?, compressed })
             }
             // `cat SRC... >|>> DST` — concatenate into a file. Without a redirect
             // `cat` just streams to stdout, which isn't a file operation.
@@ -388,7 +403,9 @@ impl FileOp {
                 format!("mkdir{} {}", if *parents { " -p" } else { "" }, paths.join(" "))
             }
             FileOp::Touch { paths } => format!("touch {}", paths.join(" ")),
-            FileOp::Fetch { url, dst } => format!("fetch {url} → {dst}"),
+            FileOp::Fetch { url, dst, compressed } => {
+                format!("fetch{} {url} → {dst}", if *compressed { " --compressed" } else { "" })
+            }
             FileOp::BabelonMerge { inputs, output, .. } => {
                 format!("babelon merge {} file(s) → {output}", inputs.len())
             }
@@ -594,8 +611,9 @@ impl FileOp {
                     }
                 }
             }
-            FileOp::Fetch { url, dst } => {
-                let (bytes, last_modified) = crate::io::http_get_dated(url)
+            FileOp::Fetch { url, dst, compressed } => {
+                let coding = if *compressed { crate::io::Coding::Decoded } else { crate::io::Coding::AsSent };
+                let (bytes, last_modified) = crate::io::http_get_dated(url, coding)
                     .with_context(|| format!("fetching {url}"))?;
                 let target = p(dst);
                 if let Some(parent) = target.parent() {
@@ -1649,6 +1667,23 @@ mod tests {
         ] {
             assert!(!has_shell_expansion(cmd), "{cmd}");
         }
+    }
+
+    /// A fetch writes the bytes as sent unless the command asks for a
+    /// compressed transfer, which only curl can.
+    #[test]
+    fn only_curl_asks_for_a_compressed_transfer() {
+        let fetch = |line: &str| FileOp::parse(&tok(line));
+        assert!(matches!(
+            fetch("curl -L http://x/a.owl.gz --create-dirs -o mirror/a.owl.gz --retry 4 --max-time 200"),
+            Some(FileOp::Fetch { compressed: false, .. })
+        ));
+        assert!(matches!(
+            fetch("curl -sSL --compressed http://x/a.owl -o a.owl"),
+            Some(FileOp::Fetch { compressed: true, .. })
+        ));
+        assert!(matches!(fetch("wget http://x/a.owl -O a.owl"), Some(FileOp::Fetch { compressed: false, .. })));
+        assert!(fetch("wget --compressed http://x/a.owl -O a.owl").is_none(), "wget has no --compressed");
     }
 
     /// Every command word the shim directory serves is one a plan's `requires`

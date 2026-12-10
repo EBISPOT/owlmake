@@ -305,6 +305,7 @@ mod tests {
             mirror_steps: vec![Step::File(FileOp::Fetch {
                 url: "{file:mondo_mirror_version.txt}".into(),
                 dst: "mirror/mondo.owl".into(),
+                compressed: false,
             })],
             mirror_inputs: vec!["src/ontology/mondo_mirror_version.txt".into()],
         };

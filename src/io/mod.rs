@@ -382,7 +382,7 @@ pub fn load_iri(iri: &str, format: Option<&str>) -> Result<Model> {
     if let Some(path) = file_iri_path(iri) {
         return load_with(&path, format).with_context(|| format!("loading {iri}"));
     }
-    let bytes = http_get(iri).with_context(|| format!("fetching {iri}"))?;
+    let bytes = http_get(iri, Coding::Decoded).with_context(|| format!("fetching {iri}"))?;
     let fmt = match format {
         Some(name) => Format::from_name(name)?,
         None => Format::from_name(
@@ -403,10 +403,62 @@ pub fn load_iri(iri: &str, format: Option<&str>) -> Result<Model> {
     r
 }
 
+/// What a fetch does with the content coding a server applies to its answer
+/// (`Content-Encoding`).
+///
+/// A server may code an answer it was not asked to code: proconsortium.org
+/// answers every request for `pro_reasoned.owl.gz` with the gzip file and
+/// `Content-Encoding: x-gzip`, so the bytes on the wire are the gzip file while
+/// the header calls them a coding of the RDF/XML inside it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Coding {
+    /// Ask for no coding, and keep the body as it arrives whatever its
+    /// `Content-Encoding` says. A fetch to a file is this unless it asks for a
+    /// compressed transfer: the file holds the server's bytes, so a `.gz` the
+    /// server sends is a gzip file on disk.
+    AsSent,
+    /// Ask for gzip, and undo a `gzip` (or `x-gzip`) coding of the body, giving
+    /// the document the coding wraps. A document read as it is fetched is
+    /// this, and so is a fetch to a file that asks for a compressed transfer.
+    Decoded,
+}
+
 /// Fetch a URL's bytes over HTTP(S), following redirects.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn http_get(url: &str) -> Result<Vec<u8>> {
-    http_get_dated(url).map(|(b, _)| b)
+pub(crate) fn http_get(url: &str, coding: Coding) -> Result<Vec<u8>> {
+    http_get_dated(url, coding).map(|(b, _)| b)
+}
+
+/// A GET of `url` that asks for the coding `coding` undoes, and for none when
+/// the body is kept as sent.
+#[cfg(not(target_arch = "wasm32"))]
+fn get_request(agent: &ureq::Agent, url: &str, coding: Coding) -> ureq::Request {
+    match coding {
+        Coding::AsSent => agent.get(url),
+        Coding::Decoded => agent.get(url).set("Accept-Encoding", "gzip"),
+    }
+}
+
+/// An answer's body, with its gzip coding undone where `coding` says so.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_body(resp: ureq::Response, coding: Coding, url: &str) -> Result<Vec<u8>> {
+    use std::io::Read as _;
+    let gzipped = coding == Coding::Decoded
+        && resp.header("Content-Encoding").is_some_and(|c| {
+            let c = c.trim();
+            c.eq_ignore_ascii_case("gzip") || c.eq_ignore_ascii_case("x-gzip")
+        });
+    let mut buf = Vec::new();
+    if gzipped {
+        flate2::read::MultiGzDecoder::new(resp.into_reader())
+            .read_to_end(&mut buf)
+            .with_context(|| format!("HTTP GET {url}: undoing the answer's gzip coding"))?;
+    } else {
+        resp.into_reader()
+            .read_to_end(&mut buf)
+            .with_context(|| format!("HTTP GET {url}: reading the answer"))?;
+    }
+    Ok(buf)
 }
 
 /// [`http_get`], also returning the response's `Last-Modified` header verbatim.
@@ -423,8 +475,7 @@ pub(crate) fn http_get(url: &str) -> Result<Vec<u8>> {
 /// Only a transport error or a 5xx is retried; a 404 is an answer, and so is a
 /// URL no request can be made for.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn http_get_dated(url: &str) -> Result<(Vec<u8>, Option<String>)> {
-    use std::io::Read as _;
+pub(crate) fn http_get_dated(url: &str, coding: Coding) -> Result<(Vec<u8>, Option<String>)> {
     let mut last: Option<anyhow::Error> = None;
     for attempt in 0..5u32 {
         if attempt > 0 {
@@ -438,12 +489,10 @@ pub(crate) fn http_get_dated(url: &str) -> Result<(Vec<u8>, Option<String>)> {
             .timeout_connect(std::time::Duration::from_secs(60))
             .timeout_read(std::time::Duration::from_secs(300))
             .build();
-        match agent.get(url).call() {
+        match get_request(&agent, url, coding).call() {
             Ok(resp) => {
                 let last_modified = resp.header("Last-Modified").map(str::to_string);
-                let mut buf = Vec::new();
-                resp.into_reader().read_to_end(&mut buf)?;
-                return Ok((buf, last_modified));
+                return Ok((read_body(resp, coding, url)?, last_modified));
             }
             Err(ureq::Error::Status(code, _)) if !(500..600).contains(&code) => {
                 return Err(anyhow::anyhow!("HTTP GET {url}: status code {code}"));
@@ -466,9 +515,9 @@ pub(crate) fn http_get_dated(url: &str) -> Result<(Vec<u8>, Option<String>)> {
 /// looking at `status_code` — which is why its schema fetch, now a 404, yields
 /// the mapping `{404: 'Not Found'}` rather than an error. A 5xx or a transport
 /// failure is still retried, because those are the flakes the retry exists for.
+/// The body is the text read, so a coded answer is decoded.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn http_get_body_any_status(url: &str) -> Result<Vec<u8>> {
-    use std::io::Read as _;
     let mut last: Option<anyhow::Error> = None;
     for attempt in 0..5u32 {
         if attempt > 0 {
@@ -478,7 +527,7 @@ pub(crate) fn http_get_body_any_status(url: &str) -> Result<Vec<u8>> {
             .timeout_connect(std::time::Duration::from_secs(60))
             .timeout_read(std::time::Duration::from_secs(300))
             .build();
-        let resp = match agent.get(url).call() {
+        let resp = match get_request(&agent, url, Coding::Decoded).call() {
             Ok(resp) => Some(resp),
             Err(ureq::Error::Status(code, resp)) if !(500..600).contains(&code) => Some(resp),
             Err(e) => {
@@ -487,9 +536,7 @@ pub(crate) fn http_get_body_any_status(url: &str) -> Result<Vec<u8>> {
             }
         };
         if let Some(resp) = resp {
-            let mut buf = Vec::new();
-            resp.into_reader().read_to_end(&mut buf)?;
-            return Ok(buf);
+            return read_body(resp, Coding::Decoded, url);
         }
     }
     Err(last.unwrap_or_else(|| anyhow::anyhow!("HTTP GET {url}: no attempt made")))
@@ -503,7 +550,7 @@ pub(crate) fn http_get_body_any_status(url: &str) -> Result<Vec<u8>> {
 
 /// wasm has no network — see [`http_get`].
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn http_get_dated(url: &str) -> Result<(Vec<u8>, Option<String>)> {
+pub(crate) fn http_get_dated(url: &str, _coding: Coding) -> Result<(Vec<u8>, Option<String>)> {
     anyhow::bail!("fetching <{url}> over the network is not supported in the wasm build")
 }
 
@@ -511,7 +558,7 @@ pub(crate) fn http_get_dated(url: &str) -> Result<(Vec<u8>, Option<String>)> {
 /// `owl:imports`) are unavailable. Callers get a clear error rather than the
 /// build failing to link a networking stack that can't exist on wasm.
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn http_get(url: &str) -> Result<Vec<u8>> {
+pub(crate) fn http_get(url: &str, _coding: Coding) -> Result<Vec<u8>> {
     anyhow::bail!("fetching <{url}> over the network is not supported in the wasm build")
 }
 

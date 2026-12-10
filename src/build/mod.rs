@@ -4126,7 +4126,8 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     if !crate::progress::stage_active() {
         status!("mirror: downloading {} ← {}", imp.id, imp.source);
     }
-    let bytes = http_get(&imp.source)?;
+    // A download to a file: the mirror holds the bytes as the server sent them.
+    let bytes = crate::io::http_get(&imp.source, crate::io::Coding::AsSent)?;
     std::fs::write(&dest, &bytes)?;
     Ok(dest)
 }
@@ -4236,7 +4237,10 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
                 if !crate::progress::stage_active() {
                     status!("mirror: {} \u{2190} {}", imp.id, imp.source);
                 }
-                let bytes = http_get(&imp.source)?;
+                // The recipe reads the IRI as the ontology it names (`convert
+                // -I`), so a coded answer is decoded; the file is only where
+                // the pipeline reads it from.
+                let bytes = crate::io::http_get(&imp.source, crate::io::Coding::Decoded)?;
                 let p = work.join(format!("{}-download.owl", imp.id));
                 std::fs::write(&p, &bytes)?;
                 p
@@ -4355,10 +4359,6 @@ fn write_edit_signature(repo: &Repo, work: &Path, id: &str) -> Result<Option<Str
     let path = work.join(format!("{id}_editsig_terms.txt"));
     std::fs::write(&path, seed.into_iter().collect::<Vec<_>>().join("\n"))?;
     Ok(Some(path.to_string_lossy().into_owned()))
-}
-
-fn http_get(url: &str) -> Result<Vec<u8>> {
-    crate::io::http_get(url)
 }
 
 pub(crate) fn empty_model() -> crate::model::Model {
@@ -7290,6 +7290,7 @@ fn resolve_repo_file(repo: &Repo, rel: &str, work: &Path) -> Option<PathBuf> {
 /// Fetch an `owl:imports` IRI the catalog does not cover, caching it under the
 /// work directory, and return the local path. Announced, because resolving an
 /// import off the network rather than out of the repo is worth seeing in a log.
+/// The cache holds the ontology the import names, so a coded answer is decoded.
 fn fetch_import_iri(iri: &str, dir: &Path) -> Result<PathBuf> {
     let cache_dir = dir.join(".owlmake-odk-tmp").join("imports-cache");
     std::fs::create_dir_all(&cache_dir)?;
@@ -7304,7 +7305,7 @@ fn fetch_import_iri(iri: &str, dir: &Path) -> Result<PathBuf> {
         return Ok(path);
     }
     status!("import: owl:imports <{iri}> (network — not in the catalog)");
-    let bytes = http_get(iri)?;
+    let bytes = crate::io::http_get(iri, crate::io::Coding::Decoded)?;
     std::fs::write(&path, &bytes)?;
     Ok(path)
 }

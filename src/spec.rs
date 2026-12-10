@@ -1377,8 +1377,16 @@ pub enum StepSpec {
     /// `touch PATH…` — a native file touch.
     Touch { paths: Vec<String> },
     /// `wget URL -O DST` / `curl URL -o DST` — fetch a URL to a file over
-    /// owlmake's own HTTP client.
-    Fetch { url: String, dst: String },
+    /// owlmake's own HTTP client. The file holds the bytes as the server sent
+    /// them, whatever `Content-Encoding` they carry.
+    Fetch {
+        url: String,
+        dst: String,
+        /// `curl --compressed`: ask for a gzip transfer and write the document
+        /// the coding wraps rather than the bytes as sent.
+        #[serde(default, skip_serializing_if = "is_false")]
+        compressed: bool,
+    },
     /// `babelon merge` — concatenate translation tables into one TSV.
     #[serde(rename = "babelon-merge")]
     BabelonMerge {
@@ -2097,7 +2105,9 @@ impl StepSpec {
             },
             FileOp::Mkdir { paths, parents } => StepSpec::Mkdir { paths: paths.clone(), parents: *parents },
             FileOp::Touch { paths } => StepSpec::Touch { paths: paths.clone() },
-            FileOp::Fetch { url, dst } => StepSpec::Fetch { url: url.clone(), dst: dst.clone() },
+            FileOp::Fetch { url, dst, compressed } => {
+                StepSpec::Fetch { url: url.clone(), dst: dst.clone(), compressed: *compressed }
+            }
             // Both babelon table ops round-trip through the plan verbatim: the
             // spec mirrors the op field for field.
             FileOp::BabelonMerge {
@@ -2668,7 +2678,7 @@ impl StepSpec {
             }
             StepSpec::Mkdir { paths, parents } => Step::File(FileOp::Mkdir { paths, parents }),
             StepSpec::Touch { paths } => Step::File(FileOp::Touch { paths }),
-            StepSpec::Fetch { url, dst } => Step::File(FileOp::Fetch { url, dst }),
+            StepSpec::Fetch { url, dst, compressed } => Step::File(FileOp::Fetch { url, dst, compressed }),
             StepSpec::BabelonMerge {
                 inputs,
                 output,
@@ -3634,7 +3644,11 @@ mod tests {
         )];
         plan.prerequisites = vec![target(
             "mirror/up.owl",
-            vec![Step::File(FileOp::Fetch { url: "{file:pin.txt}".to_string(), dst: "mirror/up.owl".to_string() })],
+            vec![Step::File(FileOp::Fetch {
+                url: "{file:pin.txt}".to_string(),
+                dst: "mirror/up.owl".to_string(),
+                compressed: false,
+            })],
         )];
         plan
     }
@@ -4268,7 +4282,14 @@ mod format_floor_tests {
         // has outdated, and gives a step the reference where the plan says the
         // file's contents. That is the silent case, so the floor moves to
         // 0.4.25.
-        const PLAN_SCHEMA_DIGEST: &str = "c148b6e48cf9afca";
+        //
+        // A fetch step carries `compressed` (`curl --compressed`): ask for a
+        // gzip transfer and write the document it codes, where a fetch without
+        // it writes the bytes as the server sent them. A 0.4.26 build ignores
+        // the field and decodes every gzip-coded answer, which is what the field
+        // asks for; the fetches it writes differently are those without the
+        // field, and it writes them so whatever the plan says. The floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "3b30a2784bf98632";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -4524,6 +4545,22 @@ mod round_trip_tests {
         };
         let back = StepSpec::from_op(&op).into_step();
         assert_eq!(format!("{back:?}"), format!("{:?}", Step::Op(op)));
+    }
+
+    /// A fetch that asks for a compressed transfer says so in the plan and
+    /// comes back asking; one that keeps the bytes as sent says nothing.
+    #[test]
+    fn a_compressed_fetch_survives_a_spec_round_trip() {
+        use crate::build::recipe::FileOp;
+        for compressed in [false, true] {
+            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), compressed });
+            let spec = StepSpec::from_step(&step);
+            let text = serde_yaml::to_string(&spec).unwrap();
+            assert_eq!(text.contains("compressed: true"), compressed, "{text}");
+            assert!(compressed || !text.contains("compressed"), "{text}");
+            let back = serde_yaml::from_str::<StepSpec>(&text).unwrap().into_step();
+            assert_eq!(format!("{back:?}"), format!("{step:?}"));
+        }
     }
 
     /// Every option of an annotate step survives the spec.

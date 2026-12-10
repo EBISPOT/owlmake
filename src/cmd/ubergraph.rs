@@ -686,9 +686,11 @@ fn is_iri(s: &str) -> bool {
     !s.is_empty() && !s.starts_with("_:") && oxigraph::model::NamedNodeRef::new(s).is_ok()
 }
 
-/// Fetch a URL into bytes (best-effort; gzip handled by the transport).
+/// Fetch a URL into bytes as the server sent them, the bytes a download of it
+/// to a file holds: a `.gz` an ontology list names stays the gzip file it is,
+/// and is read as one.
 fn fetch(url: &str) -> Result<Vec<u8>> {
-    crate::io::http_get(url)
+    crate::io::http_get(url, crate::io::Coding::AsSent)
 }
 
 /// Swap subject and object of every N-Triples line (lexical opposites inverse).

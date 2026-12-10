@@ -1271,3 +1271,143 @@ fn a_target_edited_by_a_command_is_read_back_for_the_op_after_it() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The document [`serve_coded`] serves, before any coding.
+const CODED_DOCUMENT: &str = "<?xml version=\"1.0\"?>\n\
+<rdf:RDF xmlns:owl=\"http://www.w3.org/2002/07/owl#\"\n\
+\x20    xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n\
+\x20   <owl:Ontology rdf:about=\"http://example.org/up.owl\"/>\n\
+\x20   <owl:Class rdf:about=\"http://example.org/up/UP_0000001\"/>\n\
+</rdf:RDF>\n";
+
+/// Serve [`CODED_DOCUMENT`] gzipped, as a server that codes `.gz` files does:
+/// `GET /x-gzip/<name>` and `GET /gzip/<name>` answer with the gzip file and
+/// that `Content-Encoding` whatever the request asked for, and
+/// `GET /negotiate/<name>` codes the document with gzip only for a request
+/// whose `Accept-Encoding` names gzip. The port, the gzip file, and each
+/// request's path with the `Accept-Encoding` it carried (`-` for none).
+fn serve_coded() -> (u16, Vec<u8>, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let gz = {
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(CODED_DOCUMENT.as_bytes()).unwrap();
+        enc.finish().unwrap()
+    };
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (record, served) = (asked.clone(), gz.clone());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            let _ = reader.read_line(&mut request);
+            let mut accept = String::from("-");
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
+                    break;
+                }
+                if let Some((name, value)) = header.split_once(':') {
+                    if name.trim().eq_ignore_ascii_case("accept-encoding") {
+                        accept = value.trim().to_string();
+                    }
+                }
+            }
+            let path = request.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let coding = match path.split('/').nth(1).unwrap_or("") {
+                "x-gzip" => Some("x-gzip"),
+                "gzip" => Some("gzip"),
+                "negotiate" if accept.contains("gzip") => Some("gzip"),
+                _ => None,
+            };
+            record.lock().unwrap().push(format!("{path} {accept}"));
+            let body: &[u8] = if coding.is_some() { &served } else { CODED_DOCUMENT.as_bytes() };
+            let header = coding.map(|c| format!("Content-Encoding: {c}\r\n")).unwrap_or_default();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/rdf+xml\r\n{header}\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(body);
+        }
+    });
+    (port, gz, asked)
+}
+
+/// A fetch to a file keeps the bytes the server sent. A `.gz` served with
+/// `Content-Encoding: x-gzip`, as proconsortium.org serves PRO, is the gzip file
+/// on the wire, so the file a `curl` or `wget` writes is that gzip file and the
+/// convert that reads it next gunzips it. Only a fetch that asks for a
+/// compressed transfer (`curl --compressed`) asks for gzip, and it writes the
+/// document the coding wraps.
+#[test]
+fn a_fetch_to_a_file_keeps_the_bytes_the_server_sent() {
+    let (port, gz, asked) = serve_coded();
+    let dir = workdir("fetch_coded");
+    let read = |rel: &str| std::fs::read(dir.join(rel)).unwrap();
+    for coding in ["x-gzip", "gzip"] {
+        let url = format!("http://127.0.0.1:{port}/{coding}/up.owl.gz");
+        let gz_file = format!("mirror/{coding}/up.owl.gz");
+        run(&format!("curl -L {url} --create-dirs -o {gz_file} --retry 4 --max-time 200"), &dir);
+        assert!(
+            read(&gz_file) == gz,
+            "curl wrote what a `Content-Encoding: {coding}` answer decodes to, not the gzip file it sent"
+        );
+        run(&format!("wget {url} -O mirror/{coding}/wget.owl.gz"), &dir);
+        assert!(read(&format!("mirror/{coding}/wget.owl.gz")) == gz, "wget did not keep the `{coding}` answer as sent");
+        run(&format!("robot convert -i {gz_file} -o mirror/{coding}/up.owl"), &dir);
+        let converted = String::from_utf8(read(&format!("mirror/{coding}/up.owl"))).unwrap();
+        assert!(converted.contains("UP_0000001"), "{converted}");
+        run(&format!("curl -L --compressed {url} -o mirror/{coding}/decoded.owl"), &dir);
+        assert_eq!(
+            String::from_utf8(read(&format!("mirror/{coding}/decoded.owl"))).unwrap(),
+            CODED_DOCUMENT,
+            "a compressed transfer is written as the document the `{coding}` coding wraps"
+        );
+    }
+    // A server that codes only on request: asking for nothing gets the document,
+    // and asking for a compressed transfer gets it gzipped and writes it decoded.
+    let url = format!("http://127.0.0.1:{port}/negotiate/up.owl");
+    run(&format!("curl -sSL {url} -o plain.owl"), &dir);
+    run(&format!("curl -sSL --compressed {url} -o compressed.owl"), &dir);
+    assert_eq!(String::from_utf8(read("plain.owl")).unwrap(), CODED_DOCUMENT);
+    assert_eq!(String::from_utf8(read("compressed.owl")).unwrap(), CODED_DOCUMENT);
+    assert_eq!(
+        asked.lock().unwrap().clone(),
+        [
+            "/x-gzip/up.owl.gz -",
+            "/x-gzip/up.owl.gz -",
+            "/x-gzip/up.owl.gz gzip",
+            "/gzip/up.owl.gz -",
+            "/gzip/up.owl.gz -",
+            "/gzip/up.owl.gz gzip",
+            "/negotiate/up.owl -",
+            "/negotiate/up.owl gzip",
+        ],
+        "only a compressed transfer asks for a coding"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A plan's fetch steps do what they say with the Makefile gone: one keeps the
+/// bytes as sent, and one that says `compressed` writes the decoded document.
+#[test]
+fn a_planned_fetch_keeps_the_bytes_unless_it_asks_for_a_compressed_transfer() {
+    let (port, gz, _) = serve_coded();
+    let root = workdir("fetch_planned");
+    let url = format!("http://127.0.0.1:{port}/x-gzip/up.owl.gz");
+    let targets = format!(
+        "  - target: up.owl.gz\n    steps:\n\
+         \x20     - op: fetch\n        url: {url}\n        dst: up.owl.gz\n\
+         \x20 - target: decoded.owl\n    steps:\n\
+         \x20     - op: fetch\n        url: {url}\n        dst: decoded.owl\n        compressed: true\n"
+    );
+    let (ok, err) = make_own_plan(&root, &targets, &["up.owl.gz", "decoded.owl"]);
+    assert!(ok, "the build failed:\n{err}");
+    assert!(std::fs::read(root.join("up.owl.gz")).unwrap() == gz, "the fetch did not keep the gzip file as sent");
+    assert_eq!(std::fs::read_to_string(root.join("decoded.owl")).unwrap(), CODED_DOCUMENT);
+    let _ = std::fs::remove_dir_all(&root);
+}

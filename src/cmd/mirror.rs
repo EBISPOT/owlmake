@@ -87,8 +87,10 @@ pub fn step(
     Ok(Some(model))
 }
 
+/// An import's document, as it is read when the import is loaded: a coded
+/// answer is decoded.
 fn download(url: &str) -> Result<Vec<u8>> {
-    crate::io::http_get(url)
+    crate::io::http_get(url, crate::io::Coding::Decoded)
 }
 
 fn sanitize(iri: &str) -> String {

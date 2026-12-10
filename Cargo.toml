@@ -163,11 +163,16 @@ whelk = { git = "https://github.com/EBISPOT/whelk-rs", rev = "7b28364c533e830ae5
 # SDK — which can't be shipped (license-cleanly) to the Linux cross-build runner.
 # macOS therefore falls back to ureq's bundled webpki-roots, letting every target
 # cross-compile on cheap Linux with no Apple SDK. See .github/workflows/release.yml.
+#
+# Without the `gzip` feature, ureq neither asks for a coded answer nor undoes
+# one. With it, every answer sent with `Content-Encoding: gzip` would be
+# decoded, asked for or not, and a fetch to a file could not keep the bytes the
+# server sent. Each fetch says what it does with a coding (`io::Coding`).
 [target.'cfg(all(not(target_os = "macos"), not(target_arch = "wasm32")))'.dependencies]
-ureq = { version = "=2.12.1", default-features = false, features = ["tls", "native-certs", "gzip"] }
+ureq = { version = "=2.12.1", default-features = false, features = ["tls", "native-certs"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-ureq = { version = "=2.12.1", default-features = false, features = ["tls", "gzip"] }
+ureq = { version = "=2.12.1", default-features = false, features = ["tls"] }
 
 # mimalloc bundles a C allocator, which has no wasm target; the default allocator
 # is used on wasm. (Network/`ureq` is likewise unavailable on wasm — see the
