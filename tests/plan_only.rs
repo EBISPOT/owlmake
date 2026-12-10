@@ -1521,3 +1521,60 @@ fn a_build_with_no_ontology_id_plans_and_runs_without_one() {
     let _ = std::fs::remove_dir_all(&stash);
     let _ = std::fs::remove_dir_all(&builtin);
 }
+
+/// `ONT` names the ontology only where the Makefile reads it. Given to a
+/// Makefile that never reads it, on the command line or in the Makefile's own
+/// assignment, it changes nothing the plan does: the plan is the same file
+/// byte for byte, and a bare build makes the default goal alone, as make does.
+/// A Makefile that reads it still names its products after it.
+#[test]
+fn an_ont_the_makefile_never_reads_changes_nothing() {
+    let root = scratch("unread_ont");
+    write(
+        &root.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    let rules = "prep.owl: source.ofn\n\
+                 \t$(ROBOT) convert -i $< -o $@\n\
+                 \n\
+                 slim.owl: prep.owl\n\
+                 \t$(ROBOT) convert -i $< -o $@\n\
+                 \n\
+                 all: slim.owl\n";
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let plan_with = |makefile: &str, args: &[&str]| {
+        write(&root.join("Makefile"), makefile);
+        let _ = std::fs::remove_file(root.join("owlmake.yaml"));
+        let out = om(&[&["--plan-only"], args].concat());
+        assert!(out.status.success(), "{args:?} did not plan:\n{}", err(&out));
+        std::fs::read_to_string(root.join("owlmake.yaml")).unwrap()
+    };
+
+    let unread = format!("ROBOT = robot\n\n{rules}");
+    let without = plan_with(&unread, &[]);
+    assert!(!without.lines().any(|l| l.starts_with("id:")), "{without}");
+    assert_eq!(plan_with(&unread, &["ONT=slim"]), without, "an `ONT` nothing reads changed the plan");
+    let assigned = format!("ONT = slim\nROBOT = robot\n\n{rules}");
+    assert_eq!(plan_with(&assigned, &[]), without, "an `ONT` the Makefile sets and never reads changed the plan");
+
+    // A bare build makes the default goal, `prep.owl`, and nothing else.
+    let out = om(&["ONT=slim"]);
+    assert!(
+        out.status.success() && root.join("prep.owl").is_file() && !root.join("slim.owl").exists(),
+        "a bare build did not make the default goal alone:\n{}",
+        err(&out)
+    );
+
+    // Read, `ONT` names the product.
+    let read = format!("ONT = slim\nROBOT = robot\n\n{}", rules.replace("slim.owl", "$(ONT).owl"));
+    let plan = plan_with(&read, &[]);
+    assert!(plan.lines().any(|l| l == "id: slim"), "{plan}");
+    let product = plan.split("- target: ").find(|t| t.starts_with("slim.owl\n")).unwrap_or_default();
+    assert!(product.contains("artefact: true"), "the product named after `ONT` is not released:\n{plan}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}

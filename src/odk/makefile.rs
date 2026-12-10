@@ -11,6 +11,19 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+/// Whether `text` refers to the variable `name` — `$(name)`, `${name}`, or the
+/// substitution reference `$(name:a=b)` — at any depth inside function calls.
+pub fn refers_to(text: &str, name: &str) -> bool {
+    let bytes = text.as_bytes();
+    (0..bytes.len().saturating_sub(1)).any(|i| {
+        bytes[i] == b'$'
+            && matches!(bytes[i + 1], b'(' | b'{')
+            && text[i + 2..]
+                .strip_prefix(name)
+                .is_some_and(|after| matches!(after.as_bytes().first(), Some(b')' | b'}' | b':')))
+    })
+}
+
 #[derive(Debug, Clone)]
 pub struct Rule {
     pub targets: Vec<String>,
@@ -1814,6 +1827,15 @@ mod tests {
                 "subsets/amniote-view.tsv",
             ]
         );
+    }
+
+    #[test]
+    fn a_reference_is_told_from_a_longer_name() {
+        assert!(refers_to("$(ONT).owl", "ONT"));
+        assert!(refers_to("${ONT}-base.owl", "ONT"));
+        assert!(refers_to("$(patsubst %,%.owl,$(ONT:x=y))", "ONT"));
+        assert!(!refers_to("$(ONTBASE)/releases", "ONT"));
+        assert!(!refers_to("ONT = slim", "ONT"));
     }
 
     #[test]

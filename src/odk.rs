@@ -450,7 +450,7 @@ impl OdkRepo {
         // only known once it has been read. The list of dropped names strictly
         // grows, so this settles.
         let mut seeded: Vec<(String, String)> = overrides.to_vec();
-        let make = loop {
+        let mut make = loop {
             let make = parse_configuration(&main_mk, &dir, &seeded, &[])?;
             let before = seeded.len();
             seeded.retain(|(k, _)| !make.cond_vars.contains_key(k));
@@ -458,6 +458,15 @@ impl OdkRepo {
                 break make;
             }
         };
+        // Without an ODK configuration, `ONT` is the ontology's id only where the
+        // configuration reads it. An `ONT` nothing reads changes nothing make
+        // does, so it changes nothing the plan does: the build has no id, names
+        // no product after one, and a bare build is its default goal.
+        if find_odk_yaml(&dir).is_err() && !configuration_reads_ont(&main_mk, &dir, &seeded, &make) {
+            make.vars.remove("ONT");
+            make.command_line_vars.remove("ONT");
+            seeded.retain(|(k, _)| k != "ONT");
+        }
 
         // The ODK `<id>-odk.yaml` is the preferred config, but many repos (GO,
         // MONDO, …) commit only the generated Makefile. The ODK Makefile encodes
@@ -938,6 +947,43 @@ fn scan_mirror_scripts(dir: &Path) -> BTreeMap<String, String> {
         active.entry(id).or_insert(url);
     }
     active
+}
+
+/// Whether the configuration reads `ONT`: a conditional tests it, it names the
+/// override file `<ONT>.Makefile` that is read with the configuration, or a
+/// rule, recipe or variable is written with it. A variable defined from it
+/// counts whether or not a rule reads that variable, because ingest reads the
+/// standard ones (`SRC`, `MAIN_FILES`, …) itself.
+///
+/// Rule lines and `:=` assignments are expanded as the file is read, so the
+/// configuration is read once more with `ONT` bound to a word nothing else
+/// spells, and what came out is searched for that word. A configuration that
+/// cannot be read that way is taken to read `ONT`.
+fn configuration_reads_ont(
+    main_mk: &Path,
+    dir: &Path,
+    seeded: &[(String, String)],
+    make: &makefile::MakeModel,
+) -> bool {
+    if make.cond_vars.contains_key("ONT") {
+        return true;
+    }
+    let id = make.expand("$(ONT)").trim().to_string();
+    if !id.is_empty() && dir.join(format!("{id}.Makefile")).exists() {
+        return true;
+    }
+    const PROBE: &str = "omontprobe7f3c1e";
+    let mut vars: Vec<(String, String)> = seeded.iter().filter(|(k, _)| k != "ONT").cloned().collect();
+    vars.push(("ONT".to_string(), PROBE.to_string()));
+    let Ok(probe) = makefile::MakeModel::parse_file_with(main_mk, &vars) else {
+        return true;
+    };
+    let reads = |s: &String| s.contains(PROBE) || makefile::refers_to(s, "ONT");
+    let rule_reads =
+        |r: &makefile::Rule| r.targets.iter().chain(&r.prereqs).chain(&r.order_only).chain(&r.recipe).any(reads);
+    probe.rules.iter().any(|(t, r)| t.contains(PROBE) || rule_reads(r))
+        || probe.pattern_rules.iter().any(rule_reads)
+        || probe.vars.iter().any(|(k, v)| k != "ONT" && reads(v))
 }
 
 /// Synthesize the [`OdkYaml`] config from the ODK-generated Makefile, for repos
