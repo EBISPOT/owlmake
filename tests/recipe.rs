@@ -373,6 +373,38 @@ fn a_shell_built_data_file_is_not_read_as_an_ontology() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A command that fails is reported by how it ended and as its step wrote it: the
+/// exit status as a number, the signal by name when a signal ended it, and a
+/// `jq` step as `jq …`, without the path of the program that ran it.
+#[test]
+fn a_failed_command_is_reported_by_its_exit_status_or_its_signal() {
+    let root = workdir("exit-report");
+    let targets = "  - target: a\n    steps:\n      - op: shell\n        command: exit 3\n\
+                   \x20 - target: c\n    steps:\n      - op: shell\n        command: kill -9 $$\n\
+                   \x20 - target: t\n    steps:\n      - op: shell\n        command: kill -TERM $$\n\
+                   \x20 - target: s\n    steps:\n      - op: shell\n        command: kill -SEGV $$\n\
+                   \x20 - target: i\n    steps:\n      - op: shell\n        command: kill -INT $$\n\
+                   \x20 - target: j.json\n    steps:\n      - op: jq\n        args: ['.', missing.json]\n\
+                   \x20 - target: k.json\n    steps:\n      - op: shell\n        command: jq . missing.json > k.json || exit 4\n";
+    let (ok, err) = make_own_plan(&root, targets, &["a", "c", "t", "s", "i", "j.json", "k.json"]);
+    assert!(!ok, "the build succeeded:\n{err}");
+    for said in [
+        "recipe command failed (exit 3):\n  exit 3",
+        "recipe command failed (Killed):\n  kill -9 $$",
+        "recipe command failed (Terminated):\n  kill -TERM $$",
+        "recipe command failed (Segmentation fault",
+        "recipe command failed (Interrupt):\n  kill -INT $$",
+        "command failed (exit 2): jq . missing.json\n",
+        "recipe command failed (exit 4):\n  jq . missing.json > k.json || exit 4",
+    ] {
+        assert!(err.contains(said), "no {said:?} in:\n{err}");
+    }
+    for unsaid in ["exit Some", "exit None", &format!("{BIN} jq")] {
+        assert!(!err.contains(unsaid), "{unsaid:?} in:\n{err}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The prefix options a chain states before its first command bind for every
 /// command of it, as a command line's own do: what `--add-prefixes` (read from
 /// its file as the step runs) and `--add-prefix` bind is declared by the

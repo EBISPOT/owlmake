@@ -11409,3 +11409,88 @@ fn arq_reads_a_replacement_group_by_group() {
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(String::from_utf8_lossy(&run.stdout), "?s\n\"level of X in Y\"\n");
 }
+
+/// `gzip`, `gunzip` and `zcat` take their options combined in one word, and
+/// `-f` acts: with `-d` and `-c` it copies input that is not gzip, and without
+/// `-c` it replaces an output file that exists. As GNU gzip 1.12 does.
+#[test]
+fn gzip_reads_combined_options_and_acts_on_force() {
+    let dir = tmp("gzip-options");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let plain = b"<?xml version=\"1.0\"?>\n<rdf:RDF/>\n".to_vec();
+    std::fs::write(dir.join("plain.owl"), &plain).unwrap();
+    let run = |args: &[&str]| {
+        let out = bin().current_dir(&dir).args(args).stdin(std::process::Stdio::null()).output().unwrap();
+        (out.status.code().unwrap(), out.stdout, String::from_utf8(out.stderr).unwrap())
+    };
+    let (status, packed, _) = run(&["gzip", "-nc", "plain.owl"]);
+    assert_eq!(status, 0);
+    std::fs::write(dir.join("real.owl.gz"), &packed).unwrap();
+
+    for args in [
+        &["gzip", "-dc", "real.owl.gz"][..],
+        &["gzip", "-d", "-c", "real.owl.gz"],
+        &["gzip", "-cdk", "real.owl.gz"],
+        &["gzip", "--dec", "--stdout", "real.owl.gz"],
+        &["zcat", "real.owl.gz"],
+        &["zcat", "real.owl"],
+        &["gunzip", "-c", "real.owl.gz"],
+        &["zcat", "-f", "plain.owl"],
+        &["gzip", "-dcf", "plain.owl"],
+        &["gzip", "-d", "-c", "-f", "plain.owl"],
+    ] {
+        let (status, out, err) = run(args);
+        assert_eq!((status, &out, err.as_str()), (0, &plain, ""), "{args:?}");
+    }
+    // Members and plain bytes, one after another.
+    let (status, out, _) = run(&["zcat", "-f", "real.owl.gz", "plain.owl"]);
+    assert_eq!((status, out), (0, [&plain[..], &plain[..]].concat()));
+
+    // Without `-f`, input that is not gzip is an error, and the operands
+    // after it are still read.
+    let (status, out, err) = run(&["zcat", "plain.owl", "real.owl.gz"]);
+    assert_eq!((status, &out), (1, &plain), "{err}");
+    assert!(err.contains("gzip: plain.owl: not in gzip format"), "{err}");
+    // `-f` does not make a name without a compressed suffix expandable in place.
+    let (status, _, err) = run(&["gunzip", "-f", "plain.owl"]);
+    assert_eq!((status, err.as_str()), (2, "gzip: plain.owl: unknown suffix -- ignored\n"));
+
+    // An output that exists is left alone without `-f` and replaced with it.
+    std::fs::write(dir.join("both.txt"), "new\n").unwrap();
+    std::fs::write(dir.join("both.txt.gz"), "old").unwrap();
+    let (status, _, err) = run(&["gzip", "-n", "both.txt"]);
+    assert_eq!((status, err.as_str()), (2, "gzip: both.txt.gz already exists;\tnot overwritten\n"));
+    assert_eq!(std::fs::read(dir.join("both.txt.gz")).unwrap(), b"old");
+    assert!(dir.join("both.txt").exists());
+    let (status, _, err) = run(&["gzip", "-fn", "both.txt"]);
+    assert_eq!((status, err.as_str()), (0, ""));
+    assert!(!dir.join("both.txt").exists());
+    let (status, out, _) = run(&["gunzip", "-kc", "both.txt.gz"]);
+    assert_eq!((status, out), (0, b"new\n".to_vec()));
+    std::fs::write(dir.join("both.txt"), "in the way\n").unwrap();
+    let (status, _, _) = run(&["gunzip", "both.txt.gz"]);
+    assert_eq!(status, 2);
+    assert_eq!(std::fs::read(dir.join("both.txt")).unwrap(), b"in the way\n");
+    let (status, _, _) = run(&["gunzip", "-f", "both.txt.gz"]);
+    assert_eq!(status, 0);
+    assert_eq!(std::fs::read(dir.join("both.txt")).unwrap(), b"new\n");
+    assert!(!dir.join("both.txt.gz").exists());
+
+    // A missing operand is an error that does not stop the next one.
+    let (status, out, err) = run(&["gzip", "-nc", "missing.txt", "plain.owl"]);
+    assert_eq!((status, &out, err.as_str()), (1, &packed, "gzip: missing.txt: No such file or directory\n"));
+
+    // The level is the caller's: the header records the fastest and the best.
+    let (_, fast, _) = run(&["gzip", "-1nc", "plain.owl"]);
+    let (_, best, _) = run(&["gzip", "-nc9", "plain.owl"]);
+    assert_eq!((fast[8], packed[8], best[8]), (4, 0, 2));
+
+    // An option that does not exist, or is not implemented, fails by name.
+    let (status, out, err) = run(&["gzip", "-dcx", "real.owl.gz"]);
+    assert_eq!((status, out.len()), (1, 0));
+    assert!(err.starts_with("gzip: invalid option -- 'x'\n"), "{err}");
+    let (status, _, err) = run(&["gzip", "-l", "real.owl.gz"]);
+    assert_eq!((status, err.as_str()), (1, "gzip: option -l, --list is not implemented\n"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
