@@ -164,8 +164,8 @@ pub enum Command {
     /// Build the Ubergraph data product (merged + redundant/non-redundant relation
     /// graphs + IC) as named-graph N-Quads.
     Ubergraph(cmd::ubergraph::Args),
-    /// Build an ontology's release artefacts: resolve the repo's plan (a committed
-    /// `owlmake.yaml`, or one regenerated from its build configuration), then run
+    /// Build an ontology's release artefacts: resolve the repo's plan (its
+    /// `owlmake.yaml`, or one generated from its build configuration), then run
     /// the requested targets. Defaults to the current directory.
     Make(cmd::make::Args),
     /// Build what the release needs — its checks, reports and artefacts, and

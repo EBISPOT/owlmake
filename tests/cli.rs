@@ -886,7 +886,7 @@ fn odk_edit_only_default_release() {
 
 /// Bare `owlmake` (no subcommand) run from inside a repo defaults to the `make`
 /// builder on the current directory, auto-detecting the repo root up the tree
-/// (so `owlmake --plan-only` from `src/ontology` writes `owlmake.yaml` at the
+/// (so `owlmake --regenerate` from `src/ontology` writes `owlmake.yaml` at the
 /// root), and accepts positional target names.
 #[test]
 fn bare_owlmake_defaults_to_make() {
@@ -920,6 +920,7 @@ fn bare_owlmake_defaults_to_make() {
     let out = bin()
         .current_dir(&ont)
         .arg("--plan-only")
+        .arg("--regenerate")
         .output()
         .unwrap();
     assert!(
@@ -972,9 +973,10 @@ fn bare_owlmake_defaults_to_make() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// `owlmake make` generates the plan from the repo's build config on first run —
-/// YAML by default, JSON under `--plan-format json` — and thereafter CHECKS the
-/// committed plan against that config instead of rewriting it.
+/// `owlmake make --regenerate` writes the plan generated from the repo's build
+/// config — YAML by default, JSON under `--plan-format json` — and nothing else
+/// writes it: an ordinary run writes no plan file, and CHECKS one the repository
+/// holds against that config instead of rewriting it.
 ///
 /// A plan and the config it was generated from can only disagree because the
 /// plan is stale, and a stale plan is invisible while the config is still there
@@ -983,7 +985,7 @@ fn bare_owlmake_defaults_to_make() {
 /// the plan in review would never be the plan that ran. So a disagreement fails
 /// the build and `--regenerate` is the one way to write over it.
 #[test]
-fn odk_checks_the_committed_plan_against_the_build_config() {
+fn odk_checks_the_plan_file_against_the_build_config() {
     let root = tmp("odk_json_repo");
     let _ = std::fs::remove_dir_all(&root);
     let ont = root.join("src/ontology");
@@ -1012,9 +1014,20 @@ fn odk_checks_the_committed_plan_against_the_build_config() {
     let plan = root.join("owlmake.yaml");
     let json = root.join("owlmake.json");
 
-    // First run: generates owlmake.yaml at the repo root — and nothing else. The
-    // schema is the same for every plan, so it is not littered per repo.
+    // A run that was not asked to write the plan writes nothing into the
+    // repository, printing the plan or building from it.
     let out = bin().arg("make").arg("-C").arg(&root).arg("--plan-only").output().unwrap();
+    assert!(out.status.success(), "odk plan-only failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("foo-full.owl"), "the plan was not printed");
+    let out = bin().arg("make").arg("-C").arg(&root).arg("foo-full.owl").output().unwrap();
+    assert!(out.status.success(), "odk build failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(!plan.exists() && !json.exists(), "a run nobody asked to write the plan wrote one");
+
+    // `--regenerate` writes owlmake.yaml at the repo root — and nothing else. The
+    // schema is the same for every plan, so it is not littered per repo.
+    let out = bin()
+        .arg("make").arg("-C").arg(&root).arg("--plan-only").arg("--regenerate")
+        .output().unwrap();
     assert!(out.status.success(), "odk plan-only failed: {}", String::from_utf8_lossy(&out.stderr));
     assert!(plan.exists(), "owlmake.yaml was not generated");
     assert!(!json.exists(), "JSON should not be written unless asked for");
@@ -1024,7 +1037,8 @@ fn odk_checks_the_committed_plan_against_the_build_config() {
 
     // `--plan-format json` writes the JSON spelling instead.
     let out = bin()
-        .arg("make").arg("-C").arg(&root).arg("--plan-only").arg("--plan-format").arg("json")
+        .arg("make").arg("-C").arg(&root).arg("--plan-only").arg("--regenerate")
+        .arg("--plan-format").arg("json")
         .output().unwrap();
     assert!(out.status.success(), "json plan failed: {}", String::from_utf8_lossy(&out.stderr));
     let jtext = std::fs::read_to_string(&json).unwrap();
@@ -1042,7 +1056,7 @@ fn odk_checks_the_committed_plan_against_the_build_config() {
         "schema output looks wrong:\n{schema_text}"
     );
 
-    // Second run: the committed plan already says what the build config says, so
+    // An ordinary run: the plan file already says what the build config says, so
     // it is CHECKED and left exactly as it is. Rewriting it on every run would
     // mean the plan a reviewer reads is never the plan that ran.
     let before = std::fs::read(&plan).unwrap();
@@ -1053,9 +1067,9 @@ fn odk_checks_the_committed_plan_against_the_build_config() {
         "an in-step plan must not be rewritten: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert_eq!(before, std::fs::read(&plan).unwrap(), "the committed plan was rewritten");
+    assert_eq!(before, std::fs::read(&plan).unwrap(), "the plan file was rewritten");
 
-    // A committed plan that describes a DIFFERENT build than the build config is
+    // A plan file that describes a DIFFERENT build than the build config is
     // a hard error naming what moved. It is stale, and it is the whole build the
     // moment the Makefile is deleted — so it cannot be quietly overwritten or
     // quietly ignored.
@@ -1074,22 +1088,23 @@ fn odk_checks_the_committed_plan_against_the_build_config() {
         err.contains("reasoner") && err.contains("--regenerate"),
         "the error must name the field that moved and how to fix it:\n{err}"
     );
+    assert!(!err.contains("committed"), "nothing says this file was committed:\n{err}");
     assert_eq!(
         doctored,
         std::fs::read_to_string(&plan).unwrap(),
         "a failing check must not rewrite the plan"
     );
 
-    // A corrupt committed plan is fatal for the same reason: it cannot be read,
+    // A corrupt plan file is fatal for the same reason: it cannot be read,
     // so it cannot be shown to agree with the build config.
     std::fs::write(&plan, "{ totally not a valid plan }").unwrap();
     let out = bin().arg("make").arg("-C").arg(&root).arg("--plan-only").output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success(), "a corrupt committed plan must be fatal:\n{err}");
+    assert!(!out.status.success(), "a corrupt plan file must be fatal:\n{err}");
     assert!(err.contains("--regenerate"), "the error must say how to repair it:\n{err}");
 
-    // `--regenerate` is that repair, and the only thing that writes over a
-    // committed plan.
+    // `--regenerate` is that repair, and the only thing that writes a plan
+    // file.
     let out = bin()
         .arg("make").arg("-C").arg(&root).arg("--plan-only").arg("--regenerate")
         .output().unwrap();
@@ -2446,7 +2461,7 @@ fn a_recipe_that_names_its_own_input_does_not_also_read_the_first_prerequisite()
 
     let out = bin()
         .current_dir(&ont)
-        .args(["make", "components/merged.ofn"])
+        .args(["make", "--regenerate", "components/merged.ofn"])
         .output()
         .unwrap();
     assert!(

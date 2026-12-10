@@ -1,5 +1,5 @@
-//! `make` — resolve an ontology repo's plan (a committed `owlmake.yaml`, or one
-//! regenerated from the repo's build configuration by ingest) and run the
+//! `make` — resolve an ontology repo's plan (its `owlmake.yaml`, or one
+//! generated from the repo's build configuration by ingest) and run the
 //! requested targets, without modifying the repo. Build targets are given
 //! positionally, the repo directory with `-C`.
 //!
@@ -93,8 +93,8 @@ pub struct Args {
     #[arg(long, conflicts_with = "list_targets")]
     pub list_files: bool,
 
-    /// Only print the plan; do not build anything. (Still writes the plan file
-    /// when it is being generated, so the plan can be checked in.)
+    /// Only print the plan; do not build anything, and write nothing. Add
+    /// `--regenerate` to write the plan file as well.
     #[arg(long)]
     pub plan_only: bool,
 
@@ -104,12 +104,14 @@ pub struct Args {
     #[arg(long, default_value = "yaml", value_name = "FORMAT")]
     pub plan_format: String,
 
-    /// Rewrite the committed plan from the repository's build configuration.
+    /// Write the plan file from the repository's build configuration.
     ///
-    /// Without this a build never writes over a plan that is already committed:
-    /// it checks that the plan still matches the build configuration and fails
-    /// if it does not, because a stale plan is the whole build as soon as the
-    /// Makefile is deleted. This is how you update it after changing the build.
+    /// This is the only thing that writes a plan file: without it a build
+    /// leaves the repository's plan files alone. Where one exists beside the
+    /// build configuration, a build checks that it still matches and fails if
+    /// it does not, because a stale plan is the whole build as soon as the
+    /// Makefile is deleted. This is how you create it, and how you update it
+    /// after changing the build. With `--plan-only`, it writes without building.
     #[arg(long)]
     pub regenerate: bool,
 
@@ -1053,20 +1055,22 @@ fn odk_at_least_1_6_1(plan: &Plan) -> bool {
     }
 }
 
-/// What to do about a committed plan file when the repo ALSO has a build
-/// configuration the plan can be regenerated from.
+/// What to do about the plan file when the repo has a build configuration the
+/// plan is generated from.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PlanWrite {
-    /// Check that the committed file is what ingest produces, and fail if it is
-    /// not. The default for every build.
+    /// Write nothing. A plan file the repository already holds is checked
+    /// against what ingest produces, and the build fails if it differs. The
+    /// default for every build.
     Check,
-    /// Overwrite it with what ingest produces (`--regenerate`).
+    /// Write the plan file with what ingest produces (`--regenerate`).
     Regenerate,
 }
 
-/// Obtain the full plan. When the repo carries a committed plan file, that file
+/// Obtain the full plan. When the repo is built from its plan file, that file
 /// IS the plan: it is read as input and never rewritten. Otherwise the plan is
-/// regenerated from the repo's build configuration and saved.
+/// generated from the repo's build configuration, and written to the plan file
+/// only under [`PlanWrite::Regenerate`].
 fn obtain_plan(
     repo: &OdkRepo,
     format: spec::PlanFormat,
@@ -1115,24 +1119,31 @@ fn bind_run_version(
     spec::bind_version(plan, &version, today, clock, &repo.dir)
 }
 
-/// Regenerate the plan (at the repo root) from the repo's build configuration and
-/// return the full plan. Where the plan is generated this way it is purely an
-/// output — the configuration it was derived from is the single source of truth.
+/// Generate the plan from the repo's build configuration and return the full
+/// plan. The configuration is the single source of truth here, and a build
+/// writes nothing about it into the repository: a plan file exists only because
+/// `--regenerate` was asked to write one (at the repo root).
 ///
-/// A plan that is ALREADY committed is not overwritten, though: it is checked
-/// against what ingest produces, and a disagreement is an error. See
-/// [`check_committed_plan`] for why that has to be louder than a rewrite.
+/// A plan file the repository holds is therefore one somebody decided to keep.
+/// A build does not overwrite it: it is checked against what ingest produces,
+/// in either spelling, and a disagreement is an error. See
+/// [`check_plan_file`] for why that has to be louder than a rewrite.
 fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Result<Plan> {
     let plan_path = repo.root.join(format.file_name());
     let full = repo.plan(&[])?;
     let spec = repo.plan_file(&full)?;
-    if write == PlanWrite::Check && plan_path.is_file() {
-        check_committed_plan(&plan_path, &spec)?;
+    if write == PlanWrite::Check {
+        for name in [spec::PLAN_FILE, spec::PLAN_FILE_JSON] {
+            let path = repo.root.join(name);
+            if path.is_file() {
+                check_plan_file(&path, &spec)?;
+            }
+        }
         return Ok(full);
     }
     spec::save(&spec, &plan_path)?;
     status!("make: regenerated {} from the build config", plan_path.display());
-    // Keep an already-committed plan in the OTHER spelling in step. Leaving it
+    // Keep an existing plan in the OTHER spelling in step. Leaving it
     // stale would make the next build fail the "both files, same build" check for
     // no reason the user did anything about.
     let other = repo.root.join(match format {
@@ -1147,32 +1158,32 @@ fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Res
     Ok(full)
 }
 
-/// A committed plan and the build configuration it was generated from must
-/// describe the SAME build. This fails the build when they do not.
+/// A repository's plan file and the build configuration it was generated from
+/// must describe the SAME build. This fails the build when they do not.
 ///
 /// The plan is a pure function of the build configuration, so the two can only
 /// disagree because the plan is stale. That is invisible while the
 /// configuration is still in the tree — the build regenerates and uses the
 /// fresh plan — and then becomes the WHOLE build the moment the Makefile is
-/// deleted, which is the point of committing a plan at all. Overwriting it
+/// deleted, which is the point of keeping a plan file at all. Overwriting it
 /// instead would hide the same thing a second way: the plan a reviewer reads
 /// would never be the plan that ran, and a migration could look finished while
-/// the committed file still described a different build.
+/// the plan file still described a different build.
 ///
 /// Both sides are resolved under the SAME configuration — the repository's own,
 /// never the caller's — so nothing a run asks for can make the plan look stale.
 /// A release date is a run input, and the plan states it as a default and refers
 /// to it; a build on a different day, with different switches, compares equal.
-fn check_committed_plan(path: &Path, fresh: &OwlmakeSpec) -> Result<()> {
-    let committed = spec::load(path).with_context(|| {
+fn check_plan_file(path: &Path, fresh: &OwlmakeSpec) -> Result<()> {
+    let on_disk = spec::load(path).with_context(|| {
         format!(
-            "the committed {} cannot be read, so it cannot be the build that runs \
-             (regenerate it with `om make --regenerate`)",
+            "the plan file {} cannot be read, so it cannot be the build that runs \
+             (rewrite it with `om make --regenerate`, or delete it)",
             path.display()
         )
     })?;
     // Compare what each plan MEANS to the build, by putting the fresh one
-    // through the same write-then-read cycle the committed one has already been
+    // through the same write-then-read cycle the one on disk has already been
     // through. Writing rebases a path to the plan file's directory and reading
     // rebases it back, and that pair is a NORMAL FORM rather than an identity:
     // the Makefile's `MIRRORDIR=./mirror` is written `src/ontology/mirror` and
@@ -1182,7 +1193,7 @@ fn check_committed_plan(path: &Path, fresh: &OwlmakeSpec) -> Result<()> {
     // such value, on a plan owlmake itself had just written.
     let fresh = round_trip(fresh, path)?;
 
-    let mut old = serde_json::to_value(&committed)?;
+    let mut old = serde_json::to_value(&on_disk)?;
     let mut new = serde_json::to_value(&fresh)?;
     // A plan that names a `version_file` records the version as a DEFAULT read
     // from that file, and the run re-reads it. Bumping the file for a release is
@@ -1191,7 +1202,7 @@ fn check_committed_plan(path: &Path, fresh: &OwlmakeSpec) -> Result<()> {
     // exists to replace, so answering that to `3.92.0 -> 3.93.0` would demand a
     // plan rewrite for every release. The two plans still have to agree on WHICH
     // file the version comes from, which is what the comparison keeps.
-    if fresh.version_file.is_some() && committed.version_file == fresh.version_file {
+    if fresh.version_file.is_some() && on_disk.version_file == fresh.version_file {
         for v in [&mut old, &mut new] {
             if let Some(obj) = v.as_object_mut() {
                 obj.remove("version");
@@ -1208,21 +1219,21 @@ fn check_committed_plan(path: &Path, fresh: &OwlmakeSpec) -> Result<()> {
     let listing: String =
         diffs.iter().map(|d| format!("  {d}\n")).collect::<Vec<_>>().concat();
     bail!(
-        "the committed {} is not what this repository's build configuration generates.\n\n\
+        "the plan file {} is not what this repository's build configuration generates.\n\n\
          {listing}{}\n\
-         The plan is generated from the build configuration, so this means the committed plan \
+         The plan is generated from the build configuration, so this means the plan file \
          is stale — and it is the plan that builds once the build configuration is gone. \
-         Building from the regenerated plan while leaving the committed one in place would \
+         Building from the generated plan while leaving the file in place would \
          make the file under review a different build from the one that ran.\n\n\
-         Run `om make --regenerate` to rewrite it from the build configuration, check the diff, \
-         and commit it.",
+         Run `om make --regenerate` to rewrite it from the build configuration and check the \
+         diff; or delete it, if this repository is not meant to keep a plan file.",
         path.display(),
         if shown == 25 { "  … (truncated)\n" } else { "" },
     )
 }
 
-/// Put a freshly generated plan through the write-then-read cycle a committed
-/// one has been through, so the two can be compared in the same normal form.
+/// Put a freshly generated plan through the write-then-read cycle a plan file
+/// has been through, so the two can be compared in the same normal form.
 ///
 /// The temp file sits BESIDE the real plan on purpose: writing rebases every
 /// path against the plan file's own directory, so a scratch file anywhere else
@@ -1241,7 +1252,7 @@ fn round_trip(fresh: &OwlmakeSpec, path: &Path) -> Result<OwlmakeSpec> {
 }
 
 /// Collect up to `limit` human-readable paths at which two plans differ.
-/// `old` is the committed file, `new` what the build configuration generates.
+/// `old` is the plan file, `new` what the build configuration generates.
 fn value_diffs(
     old: &serde_json::Value,
     new: &serde_json::Value,
@@ -1263,10 +1274,10 @@ fn value_diffs(
                 match (a.get(k), b.get(k)) {
                     (Some(x), Some(y)) => value_diffs(x, y, here(k), out, limit),
                     (Some(x), None) => {
-                        out.push(format!("{}: committed plan has {}, the build config has no such field", here(k), brief(x)))
+                        out.push(format!("{}: the plan file has {}, the build config has no such field", here(k), brief(x)))
                     }
                     (None, Some(y)) => {
-                        out.push(format!("{}: missing from the committed plan (build config gives {})", here(k), brief(y)))
+                        out.push(format!("{}: missing from the plan file (build config gives {})", here(k), brief(y)))
                     }
                     (None, None) => {}
                 }
@@ -1293,15 +1304,15 @@ fn value_diffs(
             };
             let (dropped, added) = (only(a, b), only(b, a));
             out.push(format!(
-                "{at}: {} entries in the committed plan, {} from the build config{}{}",
+                "{at}: {} entries in the plan file, {} from the build config{}{}",
                 a.len(),
                 b.len(),
-                if dropped.is_empty() { String::new() } else { format!("; only committed: {}", dropped.join(", ")) },
+                if dropped.is_empty() { String::new() } else { format!("; only in the plan file: {}", dropped.join(", ")) },
                 if added.is_empty() { String::new() } else { format!("; only from the build config: {}", added.join(", ")) },
             ));
         }
         _ if old != new => {
-            out.push(format!("{at}: committed plan has {}, build config gives {}", brief(old), brief(new)))
+            out.push(format!("{at}: the plan file has {}, build config gives {}", brief(old), brief(new)))
         }
         _ => {}
     }

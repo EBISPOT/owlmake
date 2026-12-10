@@ -16628,7 +16628,7 @@
     {
       "name": "make",
       "aliases": [],
-      "about": "Build an ontology's release artefacts: resolve the repo's plan (a committed `owlmake.yaml`, or one regenerated from its build configuration), then run the requested targets. Defaults to the current directory",
+      "about": "Build an ontology's release artefacts: resolve the repo's plan (its `owlmake.yaml`, or one generated from its build configuration), then run the requested targets. Defaults to the current directory",
       "passthrough": false,
       "args": [
         {
@@ -16866,7 +16866,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Only print the plan; do not build anything. (Still writes the plan file when it is being generated, so the plan can be checked in.)"
+          "help": "Only print the plan; do not build anything, and write nothing. Add `--regenerate` to write the plan file as well"
         },
         {
           "id": "plan_format",
@@ -16909,7 +16909,7 @@
           ],
           "defaults": [],
           "hidden": false,
-          "help": "Rewrite the committed plan from the repository's build configuration"
+          "help": "Write the plan file from the repository's build configuration"
         },
         {
           "id": "imports",
