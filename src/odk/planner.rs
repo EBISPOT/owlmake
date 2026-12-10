@@ -456,6 +456,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         captures: make.plan_captures(),
         listings: make.listings(),
         parameters: make.parameters(),
+        assigned: make.assigned(),
         // `$(SRC)` when the Makefile sets it, else the ODK `<id>-edit.*`
         // convention applied ONCE, here — not by the executor probing extensions
         // in order at build time.
@@ -3159,6 +3160,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         captures: Vec::new(),
         listings: Vec::new(),
         parameters: Default::default(),
+        assigned: Vec::new(),
         // No Makefile means no DOSDP or mirror rules to have been superseded, so
         // nothing here is built by an engine rather than by a recorded rule.
         native_targets: Vec::new(),

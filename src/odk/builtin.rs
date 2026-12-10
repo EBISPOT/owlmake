@@ -1151,6 +1151,10 @@ pub fn differences_from_generated(
             theirs.remove("field parameters");
         }
     }
+    // Which variables each assigns is how the rules are written, not what
+    // they build.
+    theirs.remove("field assigned");
+    ours.remove("field assigned");
     differences(&theirs, &ours, ("the generated file", "the built-in rules"))
 }
 

@@ -395,8 +395,7 @@ fn classify(plan: &Plan, target: &str) -> Kind {
 pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // Positional `VAR=value` tokens are variable assignments, not targets:
     // `om make test IMP=false PAT=false MIR=false` is spelled as the build
-    // configuration's own tool spells it. Each names a switch or a parameter
-    // the plan declares, or is refused.
+    // configuration's own tool spells it. Each is resolved against the plan.
     // `--strict` / `--xml-entities` change what a BUILD produces, so they are
     // plan state, not invocation state — and `execute_plan` sets both from the
     // plan. Accepting them here and then overwriting them would be a silent
@@ -1365,27 +1364,33 @@ fn is_run_input(name: &str) -> bool {
     matches!(name, "TODAY" | "VERSION" | "CLOCK") || crate::odk::makefile::MakeModel::WORKFLOW_FLAGS.contains(&name)
 }
 
-/// Refuse `NAME=value` for a name the plan declares nothing under: it is no
-/// switch, no parameter and no input of every run, so no step would be given
-/// the value.
+/// What becomes of `NAME=value` for a name that is no switch of the plan.
+///
+/// A parameter, or an input of every run, is taken. A variable the build
+/// configuration gives a value itself is refused: the steps were written with
+/// that value, so no step would be given this one. Any other name is read by
+/// nothing in the plan; the commands the build runs have it in their
+/// environment, where a script of the repository may read it, and the run says
+/// so.
 fn refuse_undeclared(plan: &Plan, name: &str, value: &str) -> Result<()> {
     if is_run_input(name) || plan.parameters.contains_key(name) {
         return Ok(());
     }
+    if !plan.assigned.iter().any(|n| n == name) && !plan.variables.contains_key(name) {
+        status!(
+            "make: `{name}` is not read by this build's plan; it is given to the commands the build \
+             runs as an environment variable"
+        );
+        return Ok(());
+    }
     let list = |names: Vec<&str>| if names.is_empty() { "(none)".to_string() } else { names.join(", ") };
-    let stated = if plan.variables.contains_key(name) {
-        format!(" The plan states `{name}` itself, under `variables`.")
-    } else {
-        String::new()
-    };
     bail!(
-        "`{name}={value}` names nothing this build takes from a run: the plan declares no parameter \
-         and no switch `{name}`, so no step would be given the value.{stated}\n\
+        "`{name}={value}` asks for a build this plan does not describe: the plan states `{name}`; it \
+         is not a parameter of this build, and its steps were written with the value the build \
+         configuration gives it.\n\
          Parameters: {}\n\
          Switches: {}\n\
-         Every build also takes TODAY, VERSION and CLOCK.\n\
-         A value meant for the environment of a script the build runs goes in the environment: \
-         `{name}=… om make …`.",
+         Every build also takes TODAY, VERSION and CLOCK.",
         list(plan.parameters.keys().map(String::as_str).collect()),
         list(plan.refresh_groups.iter().map(|g| g.flag.as_str()).filter(|f| !f.is_empty()).collect()),
     )
@@ -1404,11 +1409,11 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
         let (value, from) = named
             .or_else(|| parameter_in_environment(name).map(|v| (v, "the environment")))
             .unwrap_or_else(|| (parameter.default.clone(), "the plan"));
-        if let Some(decided) = &parameter.fixed {
+        if parameter.fixed {
             if value.trim() != parameter.default.trim() {
                 bail!(
                     "`{name}={value}`, from {from}, asks for a build this plan does not describe: the plan \
-                     was written with `{name}` {}, and {decided}.",
+                     was written with `{name}` {}, and part of its shape was decided under that.",
                     if parameter.default.is_empty() {
                         "unset".to_string()
                     } else {
@@ -1536,9 +1541,10 @@ fn apply_make_var(vars: &mut MakeVars, name: &str, value: &str) {
         // than the release date. It defaults to the day the build runs; naming
         // it makes such a build reproducible on any later day.
         "CLOCK" => vars.clock = Some(value.trim().to_string()),
-        // Anything else is a parameter the plan declares, or is refused before
-        // anything runs. The steps that refer to it are given the value, and it
-        // is in the environment of the commands they spawn.
+        // Anything else is in the environment of the commands the steps spawn:
+        // a parameter the plan declares, whose steps are given the value too,
+        // or a name the plan reads nowhere. One the plan states is refused
+        // before anything runs.
         _ => vars.env.push((name.to_string(), value.to_string())),
     }
 }

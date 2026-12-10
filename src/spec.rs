@@ -293,6 +293,14 @@ pub struct OwlmakeSpec {
     /// value is refused. Joined to the standard build's.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub parameters: std::collections::BTreeMap<String, crate::plan::Parameter>,
+    /// The variables the repository's own rules give a value: a run that
+    /// assigns one is refused, since the steps were written with the value the
+    /// rules give. A name that is neither one of these, nor a parameter, nor a
+    /// switch is read by nothing in the plan, and a run that assigns it has it
+    /// in the environment of the commands the build runs. Joined to the
+    /// standard build's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assigned: Vec<String>,
     /// Paths owlmake's own engines produce without a recorded rule — the DOSDP
     /// pattern products and the per-import mirrors. A prerequisite naming one of
     /// these is satisfied by the build even though no target produces it. Joined
@@ -1608,6 +1616,7 @@ impl OwlmakeSpec {
             captures: plan.captures.iter().map(PlanCapture::from_plan).collect(),
             listings: plan.listings.iter().map(PlanListing::from_plan).collect(),
             parameters: plan.parameters.clone(),
+            assigned: plan.assigned.clone(),
             native_targets: plan.native_targets.clone(),
             edit_file: plan.edit_file.clone(),
             catalog_file: plan.catalog_file.clone(),
@@ -1739,6 +1748,7 @@ impl OwlmakeSpec {
             captures: self.captures.into_iter().map(|c| (c.name, c.capture)).collect(),
             listings: self.listings.into_iter().map(|l| (l.command, l.decides)).collect(),
             parameters: self.parameters,
+            assigned: self.assigned,
             native_targets: self.native_targets,
             edit_file: self.edit_file,
             catalog_file: self.catalog_file,
@@ -1836,6 +1846,7 @@ impl OwlmakeSpec {
         for (name, parameter) in &self.parameters {
             plan.parameters.insert(name.clone(), parameter.clone());
         }
+        join(&mut plan.assigned, &self.assigned);
         join(&mut plan.native_targets, &self.native_targets);
         for gap in &self.component_gaps {
             if !plan.component_gaps.contains(gap) {
@@ -3836,6 +3847,7 @@ impl OwlmakeSpec {
             .filter(|c| !base.captures.contains(c))
             .map(PlanCapture::from_plan)
             .collect();
+        self.assigned = mine.assigned.iter().filter(|n| !base.assigned.contains(n)).cloned().collect();
         self.parameters = mine
             .parameters
             .iter()
@@ -4400,6 +4412,7 @@ imports:
             captures: vec![],
             listings: vec![],
             parameters: Default::default(),
+            assigned: vec![],
             native_targets: vec![],
             edit_file: Some("tiny-edit.owl".into()),
             catalog_file: Some("catalog-v001.xml".into()),
@@ -4875,9 +4888,10 @@ mod format_floor_tests {
         // its answer. That is the silent case, so the floor moves to 0.4.27.
         //
         // A plan declares its `parameters`, and a step refers to one as
-        // `{param:NAME}`. A file that states the key is refused by a build that
-        // does not know it, as any unknown key is, loudly, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "cd655c48862cca7a";
+        // `{param:NAME}`; it lists the variables its rules assign as `assigned`.
+        // A file that states either key is refused by a build that does not
+        // know it, as any unknown key is, loudly, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "8736bee831fe8cf5";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -4965,6 +4979,7 @@ mod round_trip_tests {
             captures: vec![],
             listings: vec![],
             parameters: Default::default(),
+            assigned: vec![],
             native_targets: vec![],
             edit_file: Some("tiny-edit.ofn".into()),
             catalog_file: Some("catalog-v001.xml".into()),
@@ -5250,6 +5265,7 @@ mod round_trip_tests {
             captures: vec![],
             listings: vec![],
             parameters: Default::default(),
+            assigned: vec![],
             native_targets: vec![],
             edit_file: None,
             catalog_file: None,

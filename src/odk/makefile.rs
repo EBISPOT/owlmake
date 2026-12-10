@@ -3493,12 +3493,11 @@ impl MakeModel {
             ));
             return String::new();
         }
-        let decides = why.decides().to_string();
         let default = self.parameter_default(name, &|| super::gate::Structural::plan_value(&format!("$({name})")));
         let mut params = self.params.borrow_mut();
         let parameter = params.entry(name.to_string()).or_default();
         parameter.default = default.clone();
-        parameter.fixed.get_or_insert(decides);
+        parameter.fixed = true;
         default
     }
 
@@ -3547,6 +3546,22 @@ impl MakeModel {
                 Piece::Held(h) => hold(h.kind, &h.key, &h.command),
             })
             .collect()
+    }
+
+    /// The variables this configuration gives a value itself, by name: the
+    /// ones a command line could assign, without the parameters, the inputs
+    /// of every run and the two owlmake binds for every configuration.
+    pub fn assigned(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .vars
+            .keys()
+            .filter(|n| crate::plan::is_parameter_name(n))
+            .filter(|n| !self.defaulted.contains(*n) && !Self::is_run_input(n))
+            .filter(|n| !matches!(n.as_str(), "MAKE" | "SHELL" | "CLOCK"))
+            .cloned()
+            .collect();
+        names.sort();
+        names
     }
 
     /// The parameters of the build this configuration describes.

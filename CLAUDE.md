@@ -112,10 +112,12 @@ default. Ingest is never handed a caller's assignment or environment, so
 `--regenerate WHO=bob` and `--regenerate` write the same bytes. Where the plan's
 *shape* depends on such a variable — a target's name, a prerequisite, a
 conditional, a path — the plan is written under the default and says so
-(`fixed`), and a run that gives another value is refused by name. `NAME=value`
-for a name the plan declares nothing under is refused too, the same with the
-build configuration in the tree and without it: an assignment that is accepted
-and ignored is a silent skip. `tests/plan_time.rs` holds every fixture to this
+(`fixed`), and a run that gives another value is refused by name. A variable the
+configuration assigns itself (`assigned`) is no parameter: the steps were written
+with its value, so `NAME=value` for one is refused, the same with the build
+configuration in the tree and without it. A name nothing in the plan reads is
+given to the commands the build runs, in their environment, as make exports it,
+and the run says so. `tests/plan_time.rs` holds every fixture to this
 against GNU Make: planned under one caller's values, built from the plan alone
 under another's.
 

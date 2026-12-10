@@ -394,12 +394,12 @@ pub struct Parameter {
     /// The value of a run that names none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub default: String,
-    /// What of the plan's shape was decided under the default, when something
-    /// was: a target's name, a prerequisite, which rules exist, a path a step
-    /// names. The plan then describes the build under that value alone, and a
-    /// run that gives another is refused.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fixed: Option<String>,
+    /// Part of the plan's shape was decided under the default: a target's
+    /// name, a prerequisite, which rules exist, a path a step names. The plan
+    /// then describes the build under that value alone, and a run that gives
+    /// another is refused.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed: bool,
     /// A step takes the value where a shell would read it inside one unquoted
     /// word: a value holding a blank or a character a shell reads as more than
     /// text fails the step.
@@ -543,6 +543,10 @@ pub struct Plan {
     /// A `NAME=value` for a name that is neither one of these nor a switch
     /// of the plan is refused.
     pub parameters: std::collections::BTreeMap<String, Parameter>,
+    /// The variables the build configuration gives a value itself. The plan
+    /// was written with each at that value, in every step that reads it, so a
+    /// run that assigns one is refused: it is no parameter of the build.
+    pub assigned: Vec<String>,
     /// The listings read off the repository when this plan was written, each
     /// with what its answer decided: `ls bridge/*.owl`, "it names the
     /// prerequisites of …". The names a listing gave are in the plan where
