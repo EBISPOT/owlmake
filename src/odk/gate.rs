@@ -140,14 +140,19 @@ pub(crate) fn listing(command: &str, dir: Option<&Path>, why: &Structural) -> Re
         };
         names.retain(|n| !holds(n));
     }
-    // Said once for a listing, however many times the configuration is read.
+    report_listing(command, why);
+    Ok(names.join(" "))
+}
+
+/// Say that `listing` was read off the repository, and what its answer
+/// decides: once for a listing, however many times the configuration is read.
+pub(crate) fn report_listing(listing: &str, why: &Structural) {
     static SAID: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
-    if !said.iter().any(|c| c == command) {
-        said.push(command.to_string());
-        status!("make: listed `{command}` while writing the plan: {}", why.decides());
+    if !said.iter().any(|c| c == listing) {
+        said.push(listing.to_string());
+        status!("make: listed `{listing}` while writing the plan: {}", why.decides());
     }
-    Ok(names.join(" "))
 }
 
 /// Whether the build configuration is the one its generated rules were written

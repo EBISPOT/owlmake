@@ -1255,12 +1255,12 @@ impl MakeModel {
             "dir" => eargs.split_whitespace().map(|w| match w.rfind('/') { Some(i) => &w[..=i], None => "./" }).collect::<Vec<_>>().join(" "),
             "notdir" => eargs.split_whitespace().map(|w| match w.rfind('/') { Some(i) => &w[i+1..], None => w }).collect::<Vec<_>>().join(" "),
             "basename" => eargs.split_whitespace().map(|w| match w.rfind('.') { Some(i) => &w[..i], None => w }).collect::<Vec<_>>().join(" "),
+            // Which files there are is read where the answer is used: a
+            // listing the plan records, or one the build makes.
             "wildcard" => {
-                let mut out = Vec::new();
-                for pat in eargs.split_whitespace() {
-                    out.extend(glob_simple(pat, self.base_dir.as_deref()));
-                }
-                out.join(" ")
+                let id = self.held_ids.get();
+                self.held_ids.set(id + 1);
+                hold(HeldKind::Wildcard, &id.to_string(), eargs.trim())
             }
             // Word selection. HPO's DOSDP seed rule picks its inputs positionally
             // — `$(DOSDPT) terms --infile=$(word 2, $^) --template=$< …` — so the
@@ -1739,6 +1739,11 @@ enum HeldKind {
     /// One an immediate assignment made, which runs once for the whole build
     /// and is referred to by name ([`MakeModel::plan_captures`]).
     Named,
+    /// No command: `$(wildcard PATTERNS)`, the files there are of those
+    /// names. Its command is the patterns. Where the plan's shape takes it,
+    /// or a step names paths with it, it is a listing read off the
+    /// repository and recorded; in text it is listed by the build.
+    Wildcard,
     /// No command: what a function made of a listing read off the repository,
     /// held so that the place it comes to stand in a recipe line can be
     /// judged ([`MakeModel::refuse_computed_outside_paths`]). Its key is the
@@ -1763,6 +1768,7 @@ fn hold(kind: HeldKind, key: &str, command: &str) -> String {
         HeldKind::Backticks => 'b',
         HeldKind::Named => 'n',
         HeldKind::Computed => 'c',
+        HeldKind::Wildcard => 'w',
     };
     format!("{HELD_OPEN}{kind}{key}{HELD_SEP}{command}{HELD_CLOSE}")
 }
@@ -1797,6 +1803,7 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
             Some('b') => HeldKind::Backticks,
             Some('n') => HeldKind::Named,
             Some('c') => HeldKind::Computed,
+            Some('w') => HeldKind::Wildcard,
             _ => break,
         };
         let Some((key, command)) = body[1..].split_once(HELD_SEP) else { break };
@@ -1824,6 +1831,7 @@ pub(super) fn held_commands(text: &str) -> Vec<String> {
         .filter_map(|p| match p {
             Piece::Held(h) if h.kind == HeldKind::Named => Some(format!("$({})", h.key)),
             Piece::Held(h) if h.kind == HeldKind::Computed => Some(h.key),
+            Piece::Held(h) if h.kind == HeldKind::Wildcard => Some(format!("$(wildcard {})", h.command)),
             Piece::Held(h) => Some(shown(&h.command)),
             Piece::Text(_) => None,
         })
@@ -1839,9 +1847,17 @@ fn shown(command: &str) -> String {
             Piece::Text(t) => t.to_string(),
             Piece::Held(h) if h.kind == HeldKind::Named => format!("$({})", h.key),
             Piece::Held(h) if h.kind == HeldKind::Computed => h.key,
+            Piece::Held(h) if h.kind == HeldKind::Wildcard => format!("$(wildcard {})", h.command),
             Piece::Held(h) => format!("$({})", shown(&h.command)),
         })
         .collect()
+}
+
+/// The command a build lists `$(wildcard PATTERNS)` with: the files there are
+/// of each pattern's names, in byte order, a pattern that names none giving
+/// none.
+fn wildcard_command(patterns: &str) -> String {
+    format!("LC_ALL=C; for f in {patterns}; do [ -e \"$f\" ] && echo \"$f\"; done")
 }
 
 /// A recipe line with each command it holds standing as one plain word, and
@@ -1877,6 +1893,19 @@ impl Parked {
     /// Whether the line's shell runs a command between backticks.
     pub(super) fn runs_backticks(&self) -> bool {
         self.held.iter().any(|(h, _)| h.kind == HeldKind::Backticks)
+    }
+
+    /// Whether a step read out of the line names a path with a `$(wildcard …)`.
+    fn names_paths_with_a_wildcard(&self, steps: &[Step]) -> bool {
+        let mut names = false;
+        let _ = crate::spec::rewrite_step_strings(steps, &mut |position, _, text| {
+            names |= position == crate::spec::StepText::Other
+                && self.held.iter().enumerate().any(|(n, (h, _))| {
+                    h.kind == HeldKind::Wildcard && text.contains(&parked_word(n))
+                });
+            Ok(None)
+        });
+        names
     }
 
     /// Whether a shell has to read the whole line, given the steps owlmake
@@ -2101,6 +2130,13 @@ impl MakeModel {
                 }
                 Piece::Held(held) => held,
             };
+            if held.kind == HeldKind::Wildcard {
+                out.push_str(&self.listed_wildcard(&held.command, &why()));
+                if why().computes() {
+                    self.computes.set(self.computes.get() + 1);
+                }
+                continue;
+            }
             if held.kind == HeldKind::Computed {
                 // What a function made of a listing is text where the plan's
                 // shape takes it; a function computing on it in turn makes
@@ -2152,6 +2188,64 @@ impl MakeModel {
             out.push_str(&printed);
         }
         out
+    }
+
+    /// The files `$(wildcard PATTERNS)` names, read off the repository and
+    /// recorded as a listing with what the answer decides.
+    fn listed_wildcard(&self, patterns: &str, why: &super::gate::Structural) -> String {
+        let mut names = Vec::new();
+        for pattern in patterns.split_whitespace() {
+            names.extend(glob_simple(pattern, self.base_dir.as_deref()));
+        }
+        let listing = format!("$(wildcard {patterns})");
+        let mut listed = self.listed.borrow_mut();
+        if !listed.iter().any(|(command, _)| *command == listing) {
+            super::gate::report_listing(&listing, why);
+            listed.push((listing, why.decides().to_string()));
+        }
+        names.join(" ")
+    }
+
+    /// `expanded` with each `$(wildcard …)` it holds listed now and held as
+    /// what a listing gave ([`HeldKind::Computed`]), for a recipe line of
+    /// `target` in which a step names paths with one: the names then stand in
+    /// the line as its own words, and are judged by where they stand.
+    fn listing_wildcards(&self, expanded: &str, target: &str) -> String {
+        let mut out = String::with_capacity(expanded.len());
+        for piece in pieces(expanded) {
+            match piece {
+                Piece::Text(t) => out.push_str(t),
+                Piece::Held(h) if h.kind == HeldKind::Wildcard => {
+                    let why = super::gate::Structural::step_path(target, "paths");
+                    let names = self.listed_wildcard(&h.command, &why);
+                    out.push_str(&hold(HeldKind::Computed, &format!("$(wildcard {})", h.command), &names));
+                }
+                Piece::Held(h) => out.push_str(&hold(h.kind, &h.key, &h.command)),
+            }
+        }
+        out
+    }
+
+    /// A recipe line of `target` parked, and the steps `read` makes of it.
+    ///
+    /// A `$(wildcard …)` in the line is the build's to list where it stands
+    /// in a shell's command line or in text a step takes as it stands. Where
+    /// a step names paths with it, the plan states those paths: the line is
+    /// read again with the files listed now.
+    pub(super) fn park_line(
+        &self,
+        expanded: &str,
+        target: &str,
+        read: &dyn Fn(&str) -> Vec<Step>,
+    ) -> (Parked, Vec<Step>) {
+        let parked = park(expanded);
+        let steps = read(&parked.line);
+        if !parked.names_paths_with_a_wildcard(&steps) {
+            return (parked, steps);
+        }
+        let parked = park(&self.listing_wildcards(expanded, target));
+        let steps = read(&parked.line);
+        (parked, steps)
     }
 
     /// The command an immediate assignment named `name`, or nothing when the
@@ -2317,7 +2411,10 @@ impl MakeModel {
         let n = match captures.numbered.get(&h.key) {
             Some(n) => *n,
             None => {
-                let command = self.written(&h.command, captures);
+                let command = match h.kind {
+                    HeldKind::Wildcard => wildcard_command(&self.written(&h.command, captures)),
+                    _ => self.written(&h.command, captures),
+                };
                 let requires = super::robot::unvouched_tools_nested(&command);
                 captures.commands.push(crate::plan::step::Capture {
                     command,
@@ -2419,6 +2516,11 @@ impl MakeModel {
                 // What a function made of a listing names the files the
                 // engine is given.
                 Piece::Held(h) if h.kind == HeldKind::Computed => out.push_str(&self.expand_engine_text(&h.command, what)),
+                // An engine is given the files there are.
+                Piece::Held(h) if h.kind == HeldKind::Wildcard => {
+                    let why = super::gate::Structural::plan_value(&format!("$(wildcard {})", h.command));
+                    out.push_str(&self.listed_wildcard(&h.command, &why));
+                }
                 Piece::Held(h) => {
                     self.uncarried.borrow_mut().insert(format!(
                         "`{}` in the recipe of {what}, which owlmake builds with an engine of its own",
@@ -2450,7 +2552,7 @@ impl MakeModel {
         let expanded = self.expand_with(value, autos);
         for piece in pieces(&expanded) {
             if let Piece::Held(h) = piece {
-                if !matches!(h.kind, HeldKind::Named | HeldKind::Computed) {
+                if !matches!(h.kind, HeldKind::Named | HeldKind::Computed | HeldKind::Wildcard) {
                     self.read_as_assignment.borrow_mut().insert(h.key);
                 }
             }

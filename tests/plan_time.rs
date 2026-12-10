@@ -272,6 +272,46 @@ fn a_plan_changes_when_a_listing_it_records_would() {
     assert!(seen > 0, "no fixture grows");
 }
 
+/// A listing has two spellings, `$(shell ls PATTERN)` and `$(wildcard
+/// PATTERN)`, and one meaning. A fixture's `as-wildcard/Makefile` is its
+/// Makefile with the listing spelled the other way, and the plan written from
+/// it is the same plan, apart from how its record spells the listing.
+#[test]
+fn a_listing_plans_the_same_however_it_is_spelled() {
+    let mut seen = 0;
+    for fixture in fixtures().iter().filter(|f| f.join("as-wildcard/Makefile").is_file()) {
+        seen += 1;
+        let plan = |test: &str, wildcard: bool| {
+            let dir = repository(fixture, test);
+            if wildcard {
+                std::fs::copy(fixture.join("as-wildcard/Makefile"), dir.join("Makefile")).unwrap();
+            }
+            let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
+            assert!(ok, "{} {test}: {stderr}", name(fixture));
+            let text = std::fs::read_to_string(dir.join("owlmake.yaml")).expect("the plan file");
+            let _ = std::fs::remove_dir_all(&dir);
+            text
+        };
+        let spelled = |plan: String| {
+            let mut plan = plan;
+            for listing in lines(fixture, "plan-lists") {
+                let pattern = listing.strip_prefix("ls ").unwrap_or(&listing).to_string();
+                plan = plan.replace(&format!("$(shell ls {pattern})"), "LISTING");
+                plan = plan.replace(&format!("$(wildcard {pattern})"), "LISTING");
+                plan = plan.replace(&format!("ls {pattern}"), "LISTING");
+            }
+            plan
+        };
+        assert_eq!(
+            spelled(plan("spelled-ls", false)),
+            spelled(plan("spelled-wildcard", true)),
+            "{}: the two spellings of its listing plan differently",
+            name(fixture)
+        );
+    }
+    assert!(seen > 0, "no fixture spells its listing both ways");
+}
+
 /// The acceptance test with the world moved on: write the plan, take the
 /// Makefile out of the tree, change what the build reads, build — and get the
 /// files GNU Make writes for the changed tree, which are also what a build
