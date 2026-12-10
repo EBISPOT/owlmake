@@ -1863,3 +1863,142 @@ fn a_plan_only_repo_builds_a_mirror_its_recipe_makes_from_a_template() {
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
 }
+
+/// **The acceptance test applied to what a mirror is made from.**
+///
+/// A file a mirror's rule reads, and a rule of its own makes, is a prerequisite
+/// like any other: it is brought up to date before the mirror is dated against
+/// it or built from it. Here the mirror merges the endpoint's answer to a query
+/// file a rule writes from the import's term list, so a term added to the list
+/// reaches the mirror through both rules, by every way a mirror is built, with
+/// the build configuration gone.
+#[test]
+fn a_plan_only_repo_remakes_what_its_mirror_is_made_from() {
+    let root = scratch("mirror_inputs");
+    let (port, sent) = serve_endpoint();
+    endpoint_mirror_fixture(&root, &format!("http://127.0.0.1:{port}/sparql/"));
+    let ont = root.join("src/ontology");
+    let ok = |args: &[&str]| -> String {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "`om make {}` failed:\n{log}", args.join(" "));
+        log
+    };
+    ok(&["--plan-only"]);
+    let stash = scratch("mirror_inputs_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(ont.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    ok(&["mirror/lip.owl"]);
+    assert_eq!(sent.lock().unwrap().len(), 1);
+
+    // Add a term to the list, everything built so far being older than it.
+    let add_term = |term: &str| {
+        for built in ["tmp/q_sub.sparql", "tmp/q_sub.ttl", "mirror/lip.owl"] {
+            age(&ont.join(built), 60);
+        }
+        let terms = ont.join("imports/lip_terms.txt");
+        let listed = std::fs::read_to_string(&terms).unwrap();
+        write(&terms, &format!("{listed}{term}\n"));
+    };
+    // The query file is written again from the list and the endpoint is asked
+    // again with it.
+    let remade = |how: &str, term: &str, asked: usize| {
+        let requests = sent.lock().unwrap().clone();
+        assert_eq!(requests.len(), asked, "`om make {how}` did not ask the endpoint again: {requests:?}");
+        let query = std::fs::read_to_string(ont.join("tmp/q_sub.sparql")).unwrap();
+        assert!(query.contains(term), "`om make {how}` left the query file as it was:\n{query}");
+        let body = String::from_utf8_lossy(&requests[asked - 1].2).replace("%3A", ":");
+        assert!(body.contains(term), "`om make {how}` sent the query the file held before: {body}");
+    };
+
+    add_term("LIP:3");
+    ok(&["--rebuild", "mirrors", "mirror/lip.owl"]);
+    remade("--rebuild mirrors mirror/lip.owl", "LIP:3", 2);
+
+    add_term("LIP:4");
+    ok(&["mirror/lip.owl"]);
+    remade("mirror/lip.owl", "LIP:4", 3);
+
+    add_term("LIP:5");
+    ok(&["--imports", "fresh", "mirror/lip.owl"]);
+    remade("--imports fresh mirror/lip.owl", "LIP:5", 4);
+
+    // Nothing changed: nothing is asked for again.
+    ok(&["mirror/lip.owl"]);
+    assert_eq!(sent.lock().unwrap().len(), 4);
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
+/// A mirror made from a file another rule makes from a source, in a build file
+/// at the repository root: editing the source remakes the file and then the
+/// mirror, whether the mirrors are rebuilt or the mirror is only asked for.
+#[test]
+fn a_plan_only_repo_remakes_a_mirror_input_from_its_edited_source() {
+    let root = scratch("mirror_input_source");
+    let source = |label: &str| {
+        write(
+            &root.join("x.ttl"),
+            &format!(
+                "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                 @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 <http://example.org/x.owl> a owl:Ontology .\n\
+                 <http://example.org/A> a owl:Class ; rdfs:label \"{label}\" .\n"
+            ),
+        );
+    };
+    source("first");
+    write(&root.join("imports/x_terms.txt"), "http://example.org/A\n");
+    write(
+        &root.join("Makefile"),
+        "ROBOT = robot\n\
+         IMPORTS = x\n\
+         ONT = x\n\
+         \n\
+         tmp/x.ttl: x.ttl\n\
+         \tmkdir -p tmp && cat x.ttl > $@\n\
+         \n\
+         mirror/x.owl: tmp/x.ttl\n\
+         \t$(ROBOT) merge -i $< convert --output $@\n\
+         \n\
+         imports/%_import.owl: mirror/%.owl imports/%_terms.txt\n\
+         \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -o $@\n",
+    );
+    let ok = |args: &[&str]| -> String {
+        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "`om make {}` failed:\n{log}", args.join(" "));
+        log
+    };
+    ok(&["--plan-only"]);
+    let stash = scratch("mirror_input_source_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    ok(&["--imports", "fresh", "mirror/x.owl"]);
+    let holds = |name: &str, label: &str, how: &str| {
+        let text = std::fs::read_to_string(root.join(name)).unwrap();
+        assert!(text.contains(label), "after `om make {how}`, {name} does not say \"{label}\":\n{text}");
+    };
+    holds("mirror/x.owl", "first", "--imports fresh mirror/x.owl");
+
+    for (label, args) in [
+        ("second", &["--rebuild", "mirrors", "mirror/x.owl"][..]),
+        ("third", &["mirror/x.owl"][..]),
+        ("fourth", &["--imports", "fresh", "imports/x_import.owl"][..]),
+    ] {
+        age(&root.join("tmp/x.ttl"), 60);
+        age(&root.join("mirror/x.owl"), 60);
+        source(label);
+        ok(args);
+        let how = args.join(" ");
+        holds("tmp/x.ttl", label, &how);
+        holds("mirror/x.owl", label, &how);
+    }
+    holds("imports/x_import.owl", "fourth", "--imports fresh imports/x_import.owl");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
