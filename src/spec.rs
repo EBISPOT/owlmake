@@ -92,6 +92,10 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+fn is_as_sent(c: &crate::io::Coding) -> bool {
+    *c == crate::io::Coding::AsSent
+}
+
 /// The newest artefact-format generation owlmake models — what a plan that names
 /// no version is read as. Kept equal to the default ingest records
 /// (`odk::planner::CURRENT_ROBOT`); `Plan → Spec → Plan` is the identity only if
@@ -1385,17 +1389,22 @@ pub enum StepSpec {
     /// `touch PATH…` — a native file touch.
     Touch { paths: Vec<String> },
     /// `wget URL -O DST` / `curl URL -o DST` — fetch a URL to a file over
-    /// owlmake's own HTTP client. The file holds the bytes as the server sent
-    /// them, whatever `Content-Encoding` they carry. `headers` go with the
-    /// request, each `Name: value`; `form` fields make it a POST of them,
-    /// url-encoded.
+    /// owlmake's own HTTP client. `headers` go with the request, each
+    /// `Name: value`; `form` fields make it a POST of them, url-encoded.
     Fetch {
         url: String,
         dst: String,
-        /// `curl --compressed`: ask for a gzip transfer and write the document
-        /// the coding wraps rather than the bytes as sent.
-        #[serde(default, skip_serializing_if = "is_false")]
-        compressed: bool,
+        /// What the fetch asks the server for and what it writes of a coded
+        /// answer. Absent (`as_sent`, curl): ask for no coding and write the
+        /// bytes as the server sent them, whatever `Content-Encoding` they
+        /// carry. `identity` (wget): ask for the identity coding and write the
+        /// bytes as sent. `decoded` (`curl --compressed`): ask for gzip and
+        /// write the document a gzip coding wraps. `decoded_unless_gzip_file`
+        /// (`wget --compression=auto|gzip`): the same, except that an answer
+        /// whose media type is gzip, or whose URL names a `.gz` or `.tgz` file,
+        /// is written as sent.
+        #[serde(default, skip_serializing_if = "is_as_sent")]
+        coding: crate::io::Coding,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         headers: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2119,10 +2128,10 @@ impl StepSpec {
             },
             FileOp::Mkdir { paths, parents } => StepSpec::Mkdir { paths: paths.clone(), parents: *parents },
             FileOp::Touch { paths } => StepSpec::Touch { paths: paths.clone() },
-            FileOp::Fetch { url, dst, compressed, headers, form } => StepSpec::Fetch {
+            FileOp::Fetch { url, dst, coding, headers, form } => StepSpec::Fetch {
                 url: url.clone(),
                 dst: dst.clone(),
-                compressed: *compressed,
+                coding: *coding,
                 headers: headers.clone(),
                 form: form.clone(),
             },
@@ -2696,8 +2705,8 @@ impl StepSpec {
             }
             StepSpec::Mkdir { paths, parents } => Step::File(FileOp::Mkdir { paths, parents }),
             StepSpec::Touch { paths } => Step::File(FileOp::Touch { paths }),
-            StepSpec::Fetch { url, dst, compressed, headers, form } => {
-                Step::File(FileOp::Fetch { url, dst, compressed, headers, form })
+            StepSpec::Fetch { url, dst, coding, headers, form } => {
+                Step::File(FileOp::Fetch { url, dst, coding, headers, form })
             }
             StepSpec::BabelonMerge {
                 inputs,
@@ -3673,7 +3682,7 @@ mod tests {
             vec![Step::File(FileOp::Fetch {
                 url: "{file:pin.txt}".to_string(),
                 dst: "mirror/up.owl".to_string(),
-                compressed: false,
+                coding: crate::io::Coding::AsSent,
                 headers: Vec::new(),
                 form: Vec::new(),
             })],
@@ -3759,7 +3768,7 @@ mod tests {
         plan.prerequisites[0].steps = vec![Step::File(FileOp::Fetch {
             url: "https://example.org/sparql/".into(),
             dst: "tmp/q.ttl".into(),
-            compressed: false,
+            coding: crate::io::Coding::AsSent,
             headers: headers.clone(),
             form: form.clone(),
         })];
@@ -4361,13 +4370,6 @@ mod format_floor_tests {
         // file's contents. That is the silent case, so the floor moves to
         // 0.4.25.
         //
-        // A fetch step carries `compressed` (`curl --compressed`): ask for a
-        // gzip transfer and write the document it codes, where a fetch without
-        // it writes the bytes as the server sent them. A 0.4.26 build ignores
-        // the field and decodes every gzip-coded answer, which is what the field
-        // asks for; the fetches it writes differently are those without the
-        // field, and it writes them so whatever the plan says. The floor stays.
-        //
         // A build of the repository's own whose configuration names no
         // ontology id records no `id`, and its simple-subset step names no
         // `ont_id`, keeping the ID space the ontology's own IRI names. A 0.4.26
@@ -4381,7 +4383,19 @@ mod format_floor_tests {
         // silent case, so the floor moves with the version that first reads
         // them, once the crate carries that version: a floor above the running
         // version refuses every plan.
-        const PLAN_SCHEMA_DIGEST: &str = "7dc11da99a947405";
+        //
+        // A fetch step carries `coding`: what it asks the server for and what it
+        // writes of a coded answer (`identity`, `decoded`,
+        // `decoded_unless_gzip_file`; absent, it asks for no coding and writes
+        // the bytes as sent). A step accepts fields it does not know, so an
+        // older build runs the fetch without the field. 0.4.26 asks every server
+        // for gzip and decodes every gzip-coded answer: a `decoded` fetch comes
+        // out as the plan says, and the others differ whenever the server codes
+        // its answer. No build that reads the field is released, and a floor
+        // above this build's own version would refuse the plans it writes, so
+        // the floor stays; the release that ships `coding` is the version to
+        // raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "954f9eea64524356";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -4639,23 +4653,25 @@ mod round_trip_tests {
         assert_eq!(format!("{back:?}"), format!("{:?}", Step::Op(op)));
     }
 
-    /// A fetch that asks for a compressed transfer says so in the plan and
-    /// comes back asking; one that keeps the bytes as sent says nothing.
+    /// A fetch's coding is written into the plan and read back; one that asks
+    /// for no coding and keeps the bytes as sent says nothing.
     #[test]
-    fn a_compressed_fetch_survives_a_spec_round_trip() {
+    fn a_fetch_coding_survives_a_spec_round_trip() {
         use crate::build::recipe::FileOp;
-        for compressed in [false, true] {
-            let step = Step::File(FileOp::Fetch {
-                url: "http://x/a.owl.gz".into(),
-                dst: "a.owl.gz".into(),
-                compressed,
-                headers: Vec::new(),
-                form: Vec::new(),
-            });
+        use crate::io::Coding;
+        for (coding, written) in [
+            (Coding::AsSent, None),
+            (Coding::Identity, Some("coding: identity")),
+            (Coding::Decoded, Some("coding: decoded")),
+            (Coding::DecodedUnlessGzipFile, Some("coding: decoded_unless_gzip_file")),
+        ] {
+            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new() });
             let spec = StepSpec::from_step(&step);
             let text = serde_yaml::to_string(&spec).unwrap();
-            assert_eq!(text.contains("compressed: true"), compressed, "{text}");
-            assert!(compressed || !text.contains("compressed"), "{text}");
+            match written {
+                Some(line) => assert!(text.contains(line), "{text}"),
+                None => assert!(!text.contains("coding"), "{text}"),
+            }
             let back = serde_yaml::from_str::<StepSpec>(&text).unwrap().into_step();
             assert_eq!(format!("{back:?}"), format!("{step:?}"));
         }

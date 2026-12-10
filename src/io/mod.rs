@@ -410,17 +410,55 @@ pub fn load_iri(iri: &str, format: Option<&str>) -> Result<Model> {
 /// answers every request for `pro_reasoned.owl.gz` with the gzip file and
 /// `Content-Encoding: x-gzip`, so the bytes on the wire are the gzip file while
 /// the header calls them a coding of the RDF/XML inside it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Coding {
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Coding {
     /// Ask for no coding, and keep the body as it arrives whatever its
-    /// `Content-Encoding` says. A fetch to a file is this unless it asks for a
-    /// compressed transfer: the file holds the server's bytes, so a `.gz` the
-    /// server sends is a gzip file on disk.
+    /// `Content-Encoding` says. A `curl` fetch to a file is this unless it asks
+    /// for a compressed transfer: the file holds the server's bytes, so a `.gz`
+    /// the server sends is a gzip file on disk.
+    #[default]
     AsSent,
+    /// Ask for the identity coding (`Accept-Encoding: identity`), and keep the
+    /// body as it arrives, as [`Coding::AsSent`] does. A `wget` fetch is this
+    /// unless it asks for compression.
+    Identity,
     /// Ask for gzip, and undo a `gzip` (or `x-gzip`) coding of the body, giving
     /// the document the coding wraps. A document read as it is fetched is
-    /// this, and so is a fetch to a file that asks for a compressed transfer.
+    /// this, and so is `curl --compressed`.
     Decoded,
+    /// Ask for gzip, and undo a `gzip` (or `x-gzip`) coding unless the answer is
+    /// a gzip file in its own right: its media type is `gzip` or `x-gzip`, or
+    /// the URL it came from, after redirects, names a `.gz` or `.tgz` file.
+    /// `wget --compression=auto` and `--compression=gzip` are this.
+    DecodedUnlessGzipFile,
+}
+
+/// Whether an answer is a gzip file in its own right rather than a document in
+/// a gzip coding: its media type is `gzip` or `x-gzip`, or the URL it came
+/// from, after redirects, names a `.gz` or `.tgz` file. A
+/// [`Coding::DecodedUnlessGzipFile`] fetch keeps such an answer as sent.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn is_gzip_file(content_type: Option<&str>, final_url: &str) -> bool {
+    let gzip_media_type = content_type.is_some_and(|t| {
+        let media = t.split(';').next().unwrap_or("").trim();
+        media.split_once('/').is_some_and(|(_, sub)| {
+            let sub = match sub.get(..2) {
+                Some(p) if p.eq_ignore_ascii_case("x-") => &sub[2..],
+                _ => sub,
+            };
+            sub.eq_ignore_ascii_case("gzip")
+        })
+    });
+    let path = final_url.split(['?', '#']).next().unwrap_or(final_url);
+    let file = path.rsplit('/').next().unwrap_or(path);
+    let gzip_name = file.rfind('.').is_some_and(|i| {
+        let ext = &file[i..];
+        ext.eq_ignore_ascii_case(".gz") || ext.eq_ignore_ascii_case(".tgz")
+    });
+    gzip_media_type || gzip_name
 }
 
 /// Fetch a URL's bytes over HTTP(S), following redirects.
@@ -429,14 +467,14 @@ pub(crate) fn http_get(url: &str, coding: Coding) -> Result<Vec<u8>> {
     http_get_dated(url, coding).map(|(b, _)| b)
 }
 
-/// A `method` request of `url` that asks for the coding `coding` undoes, and
-/// for none when the body is kept as sent.
+/// A `method` request of `url` with the `Accept-Encoding` that `coding` sends.
 #[cfg(not(target_arch = "wasm32"))]
 fn start_request(agent: &ureq::Agent, method: &str, url: &str, coding: Coding) -> ureq::Request {
     let request = agent.request(method, url);
     match coding {
         Coding::AsSent => request,
-        Coding::Decoded => request.set("Accept-Encoding", "gzip"),
+        Coding::Identity => request.set("Accept-Encoding", "identity"),
+        Coding::Decoded | Coding::DecodedUnlessGzipFile => request.set("Accept-Encoding", "gzip"),
     }
 }
 
@@ -445,11 +483,16 @@ fn start_request(agent: &ureq::Agent, method: &str, url: &str, coding: Coding) -
 #[cfg(not(target_arch = "wasm32"))]
 fn read_body(resp: ureq::Response, coding: Coding, method: &str, url: &str) -> Result<Vec<u8>> {
     use std::io::Read as _;
-    let gzipped = coding == Coding::Decoded
-        && resp.header("Content-Encoding").is_some_and(|c| {
-            let c = c.trim();
-            c.eq_ignore_ascii_case("gzip") || c.eq_ignore_ascii_case("x-gzip")
-        });
+    let gzip_coded = resp.header("Content-Encoding").is_some_and(|c| {
+        let c = c.trim();
+        c.eq_ignore_ascii_case("gzip") || c.eq_ignore_ascii_case("x-gzip")
+    });
+    let gzipped = gzip_coded
+        && match coding {
+            Coding::AsSent | Coding::Identity => false,
+            Coding::Decoded => true,
+            Coding::DecodedUnlessGzipFile => !is_gzip_file(resp.header("Content-Type"), resp.get_url()),
+        };
     let mut buf = Vec::new();
     if gzipped {
         flate2::read::MultiGzDecoder::new(resp.into_reader())
@@ -2798,3 +2841,30 @@ fn is_valid_curie_local(local: &str) -> bool {
         && !local.starts_with('.')
 }
 
+
+#[cfg(test)]
+mod coding_tests {
+    use super::is_gzip_file;
+
+    /// An answer is a gzip file in its own right by its media type, with or
+    /// without the `x-` prefix and parameters, or by the name of the file its
+    /// URL names, `.gz` or `.tgz` in any case and whatever query follows.
+    #[test]
+    fn a_gzip_file_is_known_by_its_media_type_or_its_name() {
+        let cases = [
+            (Some("application/gzip"), "http://x/a.owl", true),
+            (Some("application/x-gzip"), "http://x/a.owl", true),
+            (Some("Application/X-GZIP; charset=binary"), "http://x/a.owl", true),
+            (Some("application/rdf+xml"), "http://x/a.owl", false),
+            (Some("application/rdf+xml"), "http://x/a.owl.gz", true),
+            (Some("application/rdf+xml"), "http://x/a.TGZ", true),
+            (Some("application/rdf+xml"), "http://x/a.owl.gz?raw=true", true),
+            (Some("application/rdf+xml"), "http://x/a.gz/b.owl", false),
+            (None, "http://x/a.owl", false),
+            (Some("gzip"), "http://x/a.owl", false),
+        ];
+        for (content_type, url, expected) in cases {
+            assert_eq!(is_gzip_file(content_type, url), expected, "{content_type:?} {url}");
+        }
+    }
+}

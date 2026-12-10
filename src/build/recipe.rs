@@ -83,10 +83,13 @@ pub enum FileOp {
     /// so a release does not depend on the system `wget`/`curl` being installed.
     /// MONDO's `reports/source-versions.tsv` is exactly this.
     ///
-    /// The file holds the bytes the server sent, coded or not: a `.gz` served
-    /// with `Content-Encoding: x-gzip` is written as the gzip file it is.
-    /// `compressed` (`curl --compressed`) asks for a gzip transfer instead and
-    /// writes the document the coding wraps.
+    /// `coding` is what the fetch asks the server for and what it writes of a
+    /// coded answer. curl asks for no coding and writes the bytes as sent, so a
+    /// `.gz` served with `Content-Encoding: x-gzip` is written as the gzip file
+    /// it is; `curl --compressed` asks for gzip and writes the document the
+    /// coding wraps. wget asks for the identity coding and writes the bytes as
+    /// sent; `wget --compression=auto|gzip` asks for gzip and undoes it unless
+    /// the answer is a gzip file in its own right.
     ///
     /// With `form` fields the request POSTs them (`curl --data-urlencode`), and
     /// `headers` (`curl -H`) go with the request either way. OBA's SwissLipids
@@ -97,7 +100,7 @@ pub enum FileOp {
         url: String,
         dst: String,
         #[serde(default)]
-        compressed: bool,
+        coding: crate::io::Coding,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         headers: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -463,10 +466,23 @@ impl FileOp {
                         "-O" | "-o" | "--output" | "--output-document" => {
                             dst = Some(it.next()?.clone());
                         }
-                        // What is written: the document a gzip transfer codes,
-                        // where otherwise it is the bytes as sent. Only curl
-                        // has the option.
+                        // Ask for a gzip transfer and write what it codes, where
+                        // otherwise the bytes are written as sent: curl's
+                        // `--compressed`, and wget's `--compression=auto|gzip`
+                        // (`none` is wget's default). An unknown value is not a
+                        // shape we model.
                         "--compressed" if curl => compressed = true,
+                        a if base == "wget" && (a == "--compression" || a.starts_with("--compression=")) => {
+                            let value = match a.strip_prefix("--compression=") {
+                                Some(v) => v,
+                                None => it.next()?.as_str(),
+                            };
+                            compressed = match value.to_ascii_lowercase().as_str() {
+                                "auto" | "gzip" => true,
+                                "none" => false,
+                                _ => return None,
+                            };
+                        }
                         // Sent with the request; the value is `Name: value`.
                         "-H" | "--header" if curl => {
                             let header = it.next()?;
@@ -505,7 +521,14 @@ impl FileOp {
                         }
                     }
                 }
-                Some(FileOp::Fetch { url: url?, dst: dst?, compressed, headers, form })
+                use crate::io::Coding;
+                let coding = match (base, compressed) {
+                    ("curl", false) => Coding::AsSent,
+                    ("curl", true) => Coding::Decoded,
+                    (_, false) => Coding::Identity,
+                    (_, true) => Coding::DecodedUnlessGzipFile,
+                };
+                Some(FileOp::Fetch { url: url?, dst: dst?, coding, headers, form })
             }
             // `cat SRC... >|>> DST` — concatenate into a file. Without a redirect
             // `cat` just streams to stdout, which isn't a file operation.
@@ -600,13 +623,18 @@ impl FileOp {
                 format!("mkdir{} {}", if *parents { " -p" } else { "" }, paths.join(" "))
             }
             FileOp::Touch { paths } => format!("touch {}", paths.join(" ")),
-            FileOp::Fetch { url, dst, compressed, form, .. } => {
-                let compressed = if *compressed { " --compressed" } else { "" };
+            FileOp::Fetch { url, dst, coding, form, .. } => {
+                let coding = match coding {
+                    crate::io::Coding::AsSent => "",
+                    crate::io::Coding::Identity => "[identity]",
+                    crate::io::Coding::Decoded => "[decoded]",
+                    crate::io::Coding::DecodedUnlessGzipFile => "[decoded unless gzip file]",
+                };
                 if form.is_empty() {
-                    format!("fetch{compressed} {url} → {dst}")
+                    format!("fetch{coding} {url} → {dst}")
                 } else {
                     let fields: Vec<String> = form.iter().map(FormField::label).collect();
-                    format!("fetch{compressed} {url} (POST {}) → {dst}", fields.join(", "))
+                    format!("fetch{coding} {url} (POST {}) → {dst}", fields.join(", "))
                 }
             }
             FileOp::BabelonMerge { inputs, output, .. } => {
@@ -814,8 +842,7 @@ impl FileOp {
                     }
                 }
             }
-            FileOp::Fetch { url, dst, compressed, headers, form } => {
-                let coding = if *compressed { crate::io::Coding::Decoded } else { crate::io::Coding::AsSent };
+            FileOp::Fetch { url, dst, coding, headers, form } => {
                 let headers = headers
                     .iter()
                     .map(|h| header_parts(h).with_context(|| format!("`{h}` is not a request header (`Name: value`)")))
@@ -823,7 +850,7 @@ impl FileOp {
                 // The form's files are read now, when the step runs: the rule
                 // that writes one has run before this step by then.
                 let body = if form.is_empty() { None } else { Some(form_body(form, dir)?) };
-                let (bytes, last_modified) = crate::io::http_fetch_dated(url, coding, &headers, body.as_deref())
+                let (bytes, last_modified) = crate::io::http_fetch_dated(url, *coding, &headers, body.as_deref())
                     .with_context(|| format!("fetching {url}"))?;
                 let target = p(dst);
                 if let Some(parent) = target.parent() {
@@ -1883,21 +1910,31 @@ mod tests {
         }
     }
 
-    /// A fetch writes the bytes as sent unless the command asks for a
-    /// compressed transfer, which only curl can.
+    /// A fetch asks for and writes what its tool does: curl asks for no coding
+    /// and wget for the identity coding, and each writes the bytes as sent
+    /// unless the command asks for compression in its own spelling.
     #[test]
-    fn only_curl_asks_for_a_compressed_transfer() {
-        let fetch = |line: &str| FileOp::parse(&tok(line));
-        assert!(matches!(
-            fetch("curl -L http://x/a.owl.gz --create-dirs -o mirror/a.owl.gz --retry 4 --max-time 200"),
-            Some(FileOp::Fetch { compressed: false, .. })
-        ));
-        assert!(matches!(
-            fetch("curl -sSL --compressed http://x/a.owl -o a.owl"),
-            Some(FileOp::Fetch { compressed: true, .. })
-        ));
-        assert!(matches!(fetch("wget http://x/a.owl -O a.owl"), Some(FileOp::Fetch { compressed: false, .. })));
-        assert!(fetch("wget --compressed http://x/a.owl -O a.owl").is_none(), "wget has no --compressed");
+    fn a_fetch_takes_its_coding_from_its_tool_and_options() {
+        use crate::io::Coding;
+        let coding = |line: &str| match FileOp::parse(&tok(line)) {
+            Some(FileOp::Fetch { coding, .. }) => Some(coding),
+            _ => None,
+        };
+        let cases = [
+            ("curl -L http://x/a.owl.gz --create-dirs -o mirror/a.owl.gz --retry 4 --max-time 200", Some(Coding::AsSent)),
+            ("curl -sSL --compressed http://x/a.owl -o a.owl", Some(Coding::Decoded)),
+            ("wget http://x/a.owl -O a.owl", Some(Coding::Identity)),
+            ("wget --compression=none http://x/a.owl -O a.owl", Some(Coding::Identity)),
+            ("wget --compression=auto http://x/a.owl -O a.owl", Some(Coding::DecodedUnlessGzipFile)),
+            ("wget -q --compression=gzip http://x/a.owl -O a.owl", Some(Coding::DecodedUnlessGzipFile)),
+            ("wget --compression gzip http://x/a.owl -O a.owl", Some(Coding::DecodedUnlessGzipFile)),
+            ("wget --compression=zstd http://x/a.owl -O a.owl", None),
+            ("wget --compressed http://x/a.owl -O a.owl", None),
+            ("curl --compression=auto http://x/a.owl -o a.owl", None),
+        ];
+        for (line, expected) in cases {
+            assert_eq!(coding(line), expected, "{line}");
+        }
     }
 
     /// Every command word the shim directory serves is one a plan's `requires`
@@ -1997,12 +2034,12 @@ mod tests {
              --data-urlencode 'query={}' -o tmp/sl_subclassof.ttl",
             one_line_ref("tmp/sl_subclassof.sparql")
         );
-        let Some(FileOp::Fetch { url, dst, compressed, headers, form }) = FileOp::parse(&tok(&line)) else {
+        let Some(FileOp::Fetch { url, dst, coding, headers, form }) = FileOp::parse(&tok(&line)) else {
             panic!("not a fetch: {line}")
         };
         assert_eq!(url, "https://beta.sparql.swisslipids.org/sparql/");
         assert_eq!(dst, "tmp/sl_subclassof.ttl");
-        assert!(!compressed, "the answer is written as sent");
+        assert_eq!(coding, crate::io::Coding::AsSent, "the answer is written as sent");
         assert_eq!(headers, ["accept:text/turtle"]);
         let query = FormField {
             name: "query".into(),

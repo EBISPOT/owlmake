@@ -305,7 +305,7 @@ mod tests {
             mirror_steps: vec![Step::File(FileOp::Fetch {
                 url: "{file:mondo_mirror_version.txt}".into(),
                 dst: "mirror/mondo.owl".into(),
-                compressed: false,
+                coding: crate::io::Coding::AsSent,
                 headers: Vec::new(),
                 form: Vec::new(),
             })],

@@ -1316,18 +1316,35 @@ fn serve_coded() -> (u16, Vec<u8>, std::sync::Arc<std::sync::Mutex<Vec<String>>>
                 }
             }
             let path = request.split_whitespace().nth(1).unwrap_or("/").to_string();
-            let coding = match path.split('/').nth(1).unwrap_or("") {
+            let kind = path.split('/').nth(1).unwrap_or("");
+            record.lock().unwrap().push(format!("{path} {accept}"));
+            // `/to-gz/…` and `/to-owl/…` move to a URL whose file is, or is not,
+            // a `.gz`.
+            let moved = match kind {
+                "to-gz" => Some("/gzip/up.owl.gz"),
+                "to-owl" => Some("/gzip/up.owl"),
+                _ => None,
+            };
+            if let Some(location) = moved {
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                continue;
+            }
+            let coding = match kind {
                 "x-gzip" => Some("x-gzip"),
-                "gzip" => Some("gzip"),
+                "gzip" | "gzip-file" => Some("gzip"),
                 "negotiate" if accept.contains("gzip") => Some("gzip"),
                 _ => None,
             };
-            record.lock().unwrap().push(format!("{path} {accept}"));
+            // `/gzip-file/…` says its media type is gzip as well.
+            let media_type = if kind == "gzip-file" { "application/gzip" } else { "application/rdf+xml" };
             let body: &[u8] = if coding.is_some() { &served } else { CODED_DOCUMENT.as_bytes() };
             let header = coding.map(|c| format!("Content-Encoding: {c}\r\n")).unwrap_or_default();
             let _ = write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/rdf+xml\r\n{header}\
+                "HTTP/1.1 200 OK\r\nContent-Type: {media_type}\r\n{header}\
                  Content-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
             );
@@ -1340,9 +1357,10 @@ fn serve_coded() -> (u16, Vec<u8>, std::sync::Arc<std::sync::Mutex<Vec<String>>>
 /// A fetch to a file keeps the bytes the server sent. A `.gz` served with
 /// `Content-Encoding: x-gzip`, as proconsortium.org serves PRO, is the gzip file
 /// on the wire, so the file a `curl` or `wget` writes is that gzip file and the
-/// convert that reads it next gunzips it. Only a fetch that asks for a
-/// compressed transfer (`curl --compressed`) asks for gzip, and it writes the
-/// document the coding wraps.
+/// convert that reads it next gunzips it. curl asks for no coding and wget for
+/// the identity coding; only a fetch that asks for a compressed transfer
+/// (`curl --compressed`) asks for gzip, and it writes the document the coding
+/// wraps.
 #[test]
 fn a_fetch_to_a_file_keeps_the_bytes_the_server_sent() {
     let (port, gz, asked) = serve_coded();
@@ -1379,21 +1397,70 @@ fn a_fetch_to_a_file_keeps_the_bytes_the_server_sent() {
         asked.lock().unwrap().clone(),
         [
             "/x-gzip/up.owl.gz -",
-            "/x-gzip/up.owl.gz -",
+            "/x-gzip/up.owl.gz identity",
             "/x-gzip/up.owl.gz gzip",
             "/gzip/up.owl.gz -",
-            "/gzip/up.owl.gz -",
+            "/gzip/up.owl.gz identity",
             "/gzip/up.owl.gz gzip",
             "/negotiate/up.owl -",
             "/negotiate/up.owl gzip",
         ],
-        "only a compressed transfer asks for a coding"
+        "curl asks for no coding, wget for identity, and only a compressed transfer for gzip"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `wget --compression=auto` and `--compression=gzip` ask for gzip and write
+/// the document a gzip coding wraps, unless the answer is a gzip file in its own
+/// right: its media type is gzip, or the URL it came from, after redirects,
+/// names a `.gz`. `--compression=none` asks for the identity coding and keeps
+/// the bytes as sent, as a wget line without the option does.
+#[test]
+fn wget_compression_undoes_a_gzip_coding_unless_the_answer_is_a_gzip_file() {
+    let (port, gz, asked) = serve_coded();
+    let dir = workdir("wget_compression");
+    let read = |rel: &str| std::fs::read(dir.join(rel)).unwrap();
+    let base = format!("http://127.0.0.1:{port}");
+    let decoded = [
+        ("--compression=auto", "gzip/up.owl", "auto.owl"),
+        ("--compression=gzip", "x-gzip/up.owl", "gzip.owl"),
+        ("--compression=auto", "to-owl/up.owl.gz", "moved.owl"),
+    ];
+    for (option, path, out) in decoded {
+        run(&format!("wget -q {option} {base}/{path} -O {out}"), &dir);
+        assert_eq!(String::from_utf8(read(out)).unwrap(), CODED_DOCUMENT, "wget {option} {path}");
+    }
+    let kept = [
+        ("--compression=auto", "gzip/up.owl.gz", "named.owl.gz"),
+        ("--compression=auto", "gzip-file/up.owl", "typed.owl.gz"),
+        ("--compression=auto", "to-gz/up.owl", "moved.owl.gz"),
+        ("--compression=none", "gzip/up.owl", "none.owl.gz"),
+    ];
+    for (option, path, out) in kept {
+        run(&format!("wget -q {option} {base}/{path} -O {out}"), &dir);
+        assert!(read(out) == gz, "wget {option} {path} did not keep the gzip file as sent");
+    }
+    assert_eq!(
+        asked.lock().unwrap().clone(),
+        [
+            "/gzip/up.owl gzip",
+            "/x-gzip/up.owl gzip",
+            "/to-owl/up.owl.gz gzip",
+            "/gzip/up.owl gzip",
+            "/gzip/up.owl.gz gzip",
+            "/gzip-file/up.owl gzip",
+            "/to-gz/up.owl gzip",
+            "/gzip/up.owl.gz gzip",
+            "/gzip/up.owl identity",
+        ],
+        "wget asks for gzip with --compression=auto|gzip and for identity otherwise"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A plan's fetch steps do what they say with the Makefile gone: one keeps the
-/// bytes as sent, and one that says `compressed` writes the decoded document.
+/// bytes as sent, and one whose coding is `decoded` writes the decoded
+/// document.
 #[test]
 fn a_planned_fetch_keeps_the_bytes_unless_it_asks_for_a_compressed_transfer() {
     let (port, gz, _) = serve_coded();
@@ -1403,7 +1470,7 @@ fn a_planned_fetch_keeps_the_bytes_unless_it_asks_for_a_compressed_transfer() {
         "  - target: up.owl.gz\n    steps:\n\
          \x20     - op: fetch\n        url: {url}\n        dst: up.owl.gz\n\
          \x20 - target: decoded.owl\n    steps:\n\
-         \x20     - op: fetch\n        url: {url}\n        dst: decoded.owl\n        compressed: true\n"
+         \x20     - op: fetch\n        url: {url}\n        dst: decoded.owl\n        coding: decoded\n"
     );
     let (ok, err) = make_own_plan(&root, &targets, &["up.owl.gz", "decoded.owl"]);
     assert!(ok, "the build failed:\n{err}");
