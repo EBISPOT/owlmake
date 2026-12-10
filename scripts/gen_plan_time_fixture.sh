@@ -10,7 +10,7 @@
 #                the build: what changed in the meantime
 #   targets      the targets to build, one a line (default: out.txt)
 #   unrelated    a target whose build must run nothing of the other recipes
-#   plan-runs    the commands a plan of the tree is expected to run, one a line
+#   plan-lists   the listings a plan of the tree reads off the repository, one a line
 #   refused      text the refusal of the tree's plan must name; nothing is built
 #
 # and this script writes, from GNU Make run over copies of it,

@@ -281,6 +281,10 @@ pub struct OwlmakeSpec {
     /// it. Joined to the standard build's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub captures: Vec<PlanCapture>,
+    /// The listings read off the repository when the plan was written, each
+    /// with what its answer decided. Joined to the standard build's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listings: Vec<PlanListing>,
     /// Paths owlmake's own engines produce without a recorded rule — the DOSDP
     /// pattern products and the per-import mirrors. A prerequisite naming one of
     /// these is satisfied by the build even though no target produces it. Joined
@@ -1594,6 +1598,7 @@ impl OwlmakeSpec {
             phony: plan.phony.clone(),
             transient_targets: plan.transient_targets.clone(),
             captures: plan.captures.iter().map(PlanCapture::from_plan).collect(),
+            listings: plan.listings.iter().map(PlanListing::from_plan).collect(),
             native_targets: plan.native_targets.clone(),
             edit_file: plan.edit_file.clone(),
             catalog_file: plan.catalog_file.clone(),
@@ -1723,6 +1728,7 @@ impl OwlmakeSpec {
             phony: self.phony,
             transient_targets: self.transient_targets,
             captures: self.captures.into_iter().map(|c| (c.name, c.capture)).collect(),
+            listings: self.listings.into_iter().map(|l| (l.command, l.decides)).collect(),
             native_targets: self.native_targets,
             edit_file: self.edit_file,
             catalog_file: self.catalog_file,
@@ -1807,6 +1813,11 @@ impl OwlmakeSpec {
         };
         join(&mut plan.phony, &self.phony);
         join(&mut plan.transient_targets, &self.transient_targets);
+        for l in &self.listings {
+            if !plan.listings.iter().any(|(command, _)| *command == l.command) {
+                plan.listings.push((l.command.clone(), l.decides.clone()));
+            }
+        }
         for c in &self.captures {
             if !plan.captures.iter().any(|(name, _)| *name == c.name) {
                 plan.captures.push((c.name.clone(), c.capture.clone()));
@@ -2077,6 +2088,21 @@ fn substitute(value: &mut serde_json::Value, from: &str, to: &str) {
         serde_json::Value::Array(a) => a.iter_mut().for_each(|v| substitute(v, from, to)),
         serde_json::Value::Object(o) => o.iter_mut().for_each(|(_, v)| substitute(v, from, to)),
         _ => {}
+    }
+}
+
+/// A listing read off the repository when the plan was written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PlanListing {
+    /// The listing, as the build configuration wrote it.
+    pub command: String,
+    /// What its answer decided.
+    pub decides: String,
+}
+
+impl PlanListing {
+    fn from_plan((command, decides): &(String, String)) -> PlanListing {
+        PlanListing { command: command.clone(), decides: decides.clone() }
     }
 }
 
@@ -3570,6 +3596,8 @@ impl OwlmakeSpec {
             .filter(|(k, v)| base.gating_flags.get(*k) != Some(*v))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
+        self.listings =
+            mine.listings.iter().filter(|l| !base.listings.contains(l)).map(PlanListing::from_plan).collect();
         self.captures = mine
             .captures
             .iter()
@@ -4132,6 +4160,7 @@ imports:
             phony: vec!["release".into()],
             transient_targets: vec![],
             captures: vec![],
+            listings: vec![],
             native_targets: vec![],
             edit_file: Some("tiny-edit.owl".into()),
             catalog_file: Some("catalog-v001.xml".into()),
@@ -4523,7 +4552,7 @@ mod format_floor_tests {
         // for gzip and decodes every gzip-coded answer: a `decoded` fetch comes
         // out as the plan says, and the others differ whenever the server codes
         // its answer. That is the silent case, so the floor moves to 0.4.27.
-        const PLAN_SCHEMA_DIGEST: &str = "46ac7e4cca73c109";
+        const PLAN_SCHEMA_DIGEST: &str = "37fd2330ce6d58f4";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -4609,6 +4638,7 @@ mod round_trip_tests {
             phony: vec!["qc".into()],
             transient_targets: vec![],
             captures: vec![],
+            listings: vec![],
             native_targets: vec![],
             edit_file: Some("tiny-edit.ofn".into()),
             catalog_file: Some("catalog-v001.xml".into()),
@@ -4892,6 +4922,7 @@ mod round_trip_tests {
             phony: vec![],
             transient_targets: vec![],
             captures: vec![],
+            listings: vec![],
             native_targets: vec![],
             edit_file: None,
             catalog_file: None,

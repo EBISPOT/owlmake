@@ -1,20 +1,27 @@
-//! The one place a command runs while a plan is written.
+//! What a plan's shape may ask of the repository while the plan is written.
 //!
 //! A plan stands in for the build configuration, so a build from it runs each
-//! command when the build needs it; writing the plan runs none of them. What
-//! a plan cannot leave to a build is its own shape: the names of its targets,
-//! their prerequisites, which rules exist, the paths its steps name. Where a
-//! command decides one of those, the answer is part of the plan, and the
-//! command is run here to get it.
+//! command when the build needs it; writing the plan runs none of them, and
+//! starts no process at all. What a plan cannot leave to a build is its own
+//! shape: the names of its targets, their prerequisites, which rules exist,
+//! the paths its steps name. Where a command decides one of those, the answer
+//! is part of the plan — and the only commands answered are the ones owlmake
+//! can answer by reading the repository itself:
 //!
-//! Running one takes a [`Structural`], which says what the answer decides and
-//! can be made only by the constructors below, one for each thing a plan's
-//! shape is made of. So a command cannot be run without a reason of that kind,
-//! and every one that is run is reported with it.
+//! - a LISTING, `ls PATTERN…` with or without `| grep -v TEXT` after it, read
+//!   as a `$(wildcard …)` is read, from the directory listing;
+//! - the check of the build configuration against the rules generated from
+//!   it, a comparison of the file's SHA-256 with the one the rules record.
+//!
+//! Any other command in such a place refuses the plan, by name. Asking takes a
+//! [`Structural`], which says what the answer decides and can be made only by
+//! the constructors below, one for each thing a plan's shape is made of; every
+//! answer given is reported with it and recorded in the plan
+//! ([`crate::plan::Plan::listings`]).
 
 use std::path::Path;
 
-/// Why a command is run while a plan is written: what part of the plan's
+/// Why a command is answered while a plan is written: what part of the plan's
 /// shape its answer decides.
 pub(crate) struct Structural {
     decides: String,
@@ -67,30 +74,69 @@ impl Structural {
     }
 }
 
-/// What `command` prints, as the one line a command substitution gives.
-pub(crate) fn output(command: &str, dir: Option<&Path>, why: &Structural) -> String {
-    let printed = run(command, dir, why).map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
-    crate::build::recipe::substitution_text(&printed.unwrap_or_default())
-}
-
-/// Whether `command` exits with success; `None` when no shell could be
-/// started to run it.
-pub(crate) fn succeeds(command: &str, dir: Option<&Path>, why: &Structural) -> Option<bool> {
-    run(command, dir, why).map(|o| o.status.success())
-}
-
-/// Run `command` under `sh -c` from `dir`, with the commands owlmake serves
-/// itself resolved as a recipe line's are.
-fn run(command: &str, dir: Option<&Path>, why: &Structural) -> Option<std::process::Output> {
-    status!("make: ran `{command}` while writing the plan: {}", why.decides());
-    let exe = crate::build::recipe::owlmake_exe();
-    let rewritten = crate::build::recipe::rewrite_tools(command, &exe, "");
-    let mut sh = std::process::Command::new("sh");
-    sh.arg("-c").arg(&rewritten);
-    if let Some(dir) = dir {
-        sh.current_dir(dir);
+/// What the listing `command` prints, as the one line a command substitution
+/// gives; an error naming why when the command is not a listing owlmake reads
+/// itself.
+///
+/// A listing is `ls PATTERN…`, each PATTERN a path with at most one `*`, in
+/// its last part; optionally piped through one or more `grep -v TEXT`, TEXT
+/// plain but for `.`, which stands for any one character. The names come out
+/// in byte order, a pattern that matches nothing giving none.
+pub(crate) fn listing(command: &str, dir: Option<&Path>, why: &Structural) -> Result<String, String> {
+    let mut stages = command.split('|').map(str::trim);
+    let refuse = |what: &str| {
+        Err(format!(
+            "`{command}` is no listing owlmake reads itself ({what}); only `ls PATTERN…`, with or \
+             without `| grep -v TEXT`, is answered while a plan is written"
+        ))
+    };
+    let plain = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || "._-/+@%:=,*".contains(c));
+    let mut ls = stages.next().unwrap_or("").split_whitespace();
+    if ls.next() != Some("ls") {
+        return refuse("it does not start with `ls`");
     }
-    crate::build::recipe::prepend_tool_path(&mut sh, &exe);
-    sh.stdin(std::process::Stdio::null());
-    sh.output().ok()
+    let mut names: Vec<String> = Vec::new();
+    for pattern in ls {
+        let last = pattern.rsplit('/').next().unwrap_or(pattern);
+        let stars = pattern.matches('*').count();
+        if pattern.starts_with('-') || !plain(pattern) || stars > 1 || (stars == 1 && !last.contains('*')) {
+            return refuse(&format!("`{pattern}` is not a path with at most one `*` in its last part"));
+        }
+        names.extend(super::makefile::list_files(pattern, dir));
+    }
+    names.sort();
+    names.dedup();
+    for stage in stages {
+        let words: Vec<&str> = stage.split_whitespace().collect();
+        let [grep, flag, text] = words.as_slice() else { return refuse(&format!("`{stage}` is not `grep -v TEXT`")) };
+        let text = text.trim_matches(['\'', '"']);
+        if *grep != "grep" || *flag != "-v" || !plain(text) || text.contains('*') {
+            return refuse(&format!("`{stage}` is not `grep -v TEXT`"));
+        }
+        let text: Vec<char> = text.chars().collect();
+        let holds = |name: &str| {
+            let name: Vec<char> = name.chars().collect();
+            name.windows(text.len()).any(|w| w.iter().zip(&text).all(|(c, t)| *t == '.' || c == t))
+        };
+        names.retain(|n| !holds(n));
+    }
+    status!("make: listed `{command}` while writing the plan: {}", why.decides());
+    Ok(names.join(" "))
+}
+
+/// Whether the build configuration is the one its generated rules were written
+/// for, when `condition` is that check as the rules write it:
+/// `[ "$(tr -d '\r' < FILE | sha256sum | cut -c1-64)" = "DIGEST" ]`. `None` for
+/// a condition of any other shape, and for a file that cannot be read.
+pub(crate) fn configuration_matches(condition: &str, dir: &Path, why: &Structural) -> Option<bool> {
+    let rest = condition.trim().strip_prefix("[ \"$(tr -d '\\r' < ")?;
+    let (file, rest) = rest.split_once(" | sha256sum | cut -c1-64)\" = \"")?;
+    let digest = rest.strip_suffix("\" ]")?;
+    if digest.len() != 64 || !digest.chars().all(|c| c.is_ascii_hexdigit()) || file.contains(char::is_whitespace) {
+        return None;
+    }
+    let mut bytes = std::fs::read(dir.join(file)).ok()?;
+    bytes.retain(|b| *b != b'\r');
+    status!("make: read `{file}` while writing the plan: {}", why.decides());
+    Some(crate::cmd::config_check::sha256_hex(&bytes).eq_ignore_ascii_case(digest))
 }

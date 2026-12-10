@@ -447,19 +447,20 @@ fn sparql_reaches_the_engine_through_one_module() {
     );
 }
 
-/// **Writing a plan runs nothing, but for one door.** A plan stands in for the
-/// build configuration: a build from it runs each command when the build
-/// needs it, so ingest runs none — except where the plan's own shape depends
-/// on the answer (a target's name, a prerequisite list, a conditional, a path
-/// a step names). `src/odk/gate.rs` is that door. It holds the only process
-/// ingest starts, and running one takes a `gate::Structural`, which only the
-/// gate's own constructors make, one for each thing a plan's shape is made of.
+/// **Writing a plan starts no process.** A plan stands in for the build
+/// configuration: a build from it runs each command when the build needs it,
+/// so ingest runs none. Where the plan's own shape depends on an answer (a
+/// target's name, a prerequisite list, a conditional, a path a step names),
+/// `src/odk/gate.rs` gives the only answers there are, by reading the
+/// repository itself — a directory listing, the digest of the configuration
+/// file — and asking takes a `gate::Structural`, which only the gate's own
+/// constructors make.
 ///
-/// The type carries the reason; what it cannot carry is that there is no
-/// second door, so that is checked here: no other file under `src/odk` starts
-/// a process, by `std::process` or through the executor's own runners.
+/// The type carries the reason. What it cannot carry is that nothing under
+/// `src/odk` starts a process, by `std::process` or through the executor's
+/// own runners, so that is checked here.
 #[test]
-fn ingest_starts_a_process_through_one_gate() {
+fn ingest_starts_no_process() {
     let src = src_root();
     let mut files = vec![src.join("odk.rs")];
     rust_files(&src.join("odk"), &mut files);
@@ -476,9 +477,7 @@ fn ingest_starts_a_process_through_one_gate() {
         "run_shell(",
         "libc::system",
     ];
-    let gate = src.join("odk/gate.rs");
     let mut offenders = Vec::new();
-    let mut in_gate = 0;
     for file in &files {
         let text = std::fs::read_to_string(file).unwrap();
         for (n, line) in text.lines().enumerate() {
@@ -487,34 +486,28 @@ fn ingest_starts_a_process_through_one_gate() {
                 continue;
             }
             if STARTERS.iter().any(|s| code.contains(s)) {
-                if *file == gate {
-                    in_gate += 1;
-                } else {
-                    offenders.push(format!("{}:{}: {}", file.strip_prefix(&src).unwrap().display(), n + 1, code));
-                }
+                offenders.push(format!("{}:{}: {}", file.strip_prefix(&src).unwrap().display(), n + 1, code));
             }
         }
     }
     assert!(
         offenders.is_empty(),
-        "ingest starts a process outside `src/odk/gate.rs`. A command the build configuration names is \
-         run by the build, from the plan; one the plan's shape depends on is answered through \
-         `gate::output` or `gate::succeeds`, with the `gate::Structural` that says what it decides:\n  {}",
+        "ingest starts a process. A command the build configuration names is run by the build, from \
+         the plan; where the plan's shape depends on an answer, `src/odk/gate.rs` reads it off the \
+         repository or the plan is refused:\n  {}",
         offenders.join("\n  ")
     );
-    assert_eq!(in_gate, 1, "`src/odk/gate.rs` starts a process in exactly one place");
 
-    // Every way into the gate asks for the reason, and only the gate makes one.
+    // Every answer the gate gives asks for the reason, and only the gate makes one.
+    let gate = src.join("odk/gate.rs");
     let gate_text = std::fs::read_to_string(&gate).unwrap();
-    let entries: Vec<&str> = gate_text
-        .lines()
-        .filter(|l| l.starts_with("pub(crate) fn ") || l.starts_with("fn "))
-        .collect();
-    assert!(entries.len() >= 2, "the gate's own functions were not found");
-    for entry in entries {
+    let answers: Vec<&str> =
+        gate_text.lines().filter(|l| l.starts_with("pub(crate) fn ") || l.starts_with("fn ")).collect();
+    assert!(answers.len() >= 2, "the gate's own functions were not found");
+    for answer in answers {
         assert!(
-            entry.contains("why: &Structural"),
-            "a function of the gate runs a command without being told what it decides: {entry}"
+            answer.contains("why: &Structural"),
+            "a function of the gate answers without being told what the answer decides: {answer}"
         );
     }
     for file in files.iter().filter(|f| **f != gate) {

@@ -177,6 +177,13 @@ pub fn sha256_main(args: &[String]) -> i32 {
     }
 }
 
+/// The SHA-256 of `bytes`, as the 64 hexadecimal digits `sha256sum` prints.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(bytes);
+    h.hex()
+}
+
 fn hash_reader(r: &mut impl Read) -> Result<String> {
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
