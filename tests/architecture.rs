@@ -96,6 +96,49 @@ fn nothing_downstream_of_ingest_sends_its_reader_to_a_makefile() {
     );
 }
 
+/// **No step of a build runs before the plan's listings are compared with the
+/// directory.** A plan states the files a pattern named when it was written; a
+/// build that started without reading the pattern again would leave out a file
+/// that has appeared, and say nothing. The executor's view of a repository is
+/// made in one place, `Repo::starting`, which compares first (`build::begin`);
+/// an entry point that made the view any other way would build unchecked.
+#[test]
+fn every_build_starts_by_comparing_the_plans_listings() {
+    let src = src_root();
+    let mut files = Vec::new();
+    rust_files(&src.join("build"), &mut files);
+    rust_files(&src.join("cmd"), &mut files);
+    let mut made: Vec<String> = Vec::new();
+    for f in &files {
+        let rel = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+        let text = std::fs::read_to_string(f).unwrap();
+        for (n, line) in text.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            if code.contains("Repo::of_with(") || code.trim_end().ends_with(" Repo {") && !code.contains("struct") && !code.contains("impl") {
+                made.push(format!("{rel}:{}: {}", n + 1, line.trim()));
+            }
+        }
+    }
+    let build = std::fs::read_to_string(src.join("build/mod.rs")).unwrap();
+    let body = |opening: &str| -> &str {
+        let start = build.find(opening).unwrap_or_else(|| panic!("`{opening}` not found in src/build/mod.rs"));
+        let rest = &build[start..];
+        &rest[..rest.find("\n}\n").or_else(|| rest.find("\n    }\n")).unwrap_or(rest.len())]
+    };
+    let starting = body("    fn starting(");
+    assert!(
+        starting.contains("begin(repo, plan)?;") && starting.find("begin(repo, plan)?;") < starting.find("Repo::of_with("),
+        "`Repo::starting` compares the plan's listings before it makes the executor's view:\n{starting}"
+    );
+    assert!(body("pub fn begin(").contains("listings_hold("), "`build::begin` compares the plan's listings");
+    assert_eq!(
+        made.len(),
+        2,
+        "the executor's view of a repository is made by `Repo::of_with`, which only `Repo::starting` calls:\n{}",
+        made.join("\n")
+    );
+}
+
 /// **Determinism.** Same plan plus same run inputs must give the same bytes.
 /// An environment variable that changes what a build PRODUCES is therefore a
 /// plan field, not an ambient input. Diagnostics — progress, colour, timing,

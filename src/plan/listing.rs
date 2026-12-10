@@ -34,6 +34,15 @@ impl Listing {
         Listing { pattern: pattern.to_string(), excluding: excluding.to_vec(), names }
     }
 
+    /// The names this listing gives under `dir` now that it does not state,
+    /// and the names it states that it no longer gives.
+    pub fn changes(&self, dir: Option<&Path>) -> (Vec<String>, Vec<String>) {
+        let now = Listing::read(&self.pattern, &self.excluding, dir).names;
+        let new = now.iter().filter(|n| !self.names.contains(n)).cloned().collect();
+        let gone = self.names.iter().filter(|n| !now.contains(n)).cloned().collect();
+        (new, gone)
+    }
+
     /// The listing as a message names it.
     pub fn shown(&self) -> String {
         match self.excluding.as_slice() {
@@ -138,6 +147,22 @@ mod tests {
         assert_eq!(read("*.txt", &[]), ["top.txt"]);
         assert_eq!(read("top.txt", &[]), ["top.txt"]);
         assert_eq!(read("none.txt", &[]), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_listing_says_which_names_are_new_and_which_are_gone() {
+        let dir = std::env::temp_dir().join(format!("owlmake_listing_changes_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.as_path();
+        std::fs::write(dir.join("a.txt"), "").unwrap();
+        std::fs::write(dir.join("b.txt"), "").unwrap();
+        let listing = Listing::read("*.txt", &[], Some(dir));
+        assert_eq!(listing.changes(Some(dir)), (vec![], vec![]));
+        std::fs::remove_file(dir.join("a.txt")).unwrap();
+        std::fs::write(dir.join("c.txt"), "").unwrap();
+        assert_eq!(listing.changes(Some(dir)), (vec!["c.txt".to_string()], vec!["a.txt".to_string()]));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

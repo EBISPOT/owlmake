@@ -1,0 +1,6 @@
+-d
+pieces/a.txt
+-d
+pieces/b.txt
+-d
+pieces/c.txt

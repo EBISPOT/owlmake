@@ -727,6 +727,12 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         return Ok(None);
     }
 
+    // From here the invocation builds. The files the plan states because a
+    // pattern named them are compared with the directory first: a build of
+    // any target would otherwise leave out a file that has appeared, or ask
+    // for one that has gone.
+    build::begin(&repo, &full_plan)?;
+
     // The resolved build-mode switches are NOT published to the process
     // environment. An environment variable that changes what a build produces is a
     // bypass channel around the plan, and a value re-derived for the environment

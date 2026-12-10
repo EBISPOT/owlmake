@@ -300,6 +300,94 @@ fn a_plan_changes_when_a_listing_it_records_would() {
     assert!(seen > 0, "no fixture grows");
 }
 
+/// The files a fixture's change of the tree adds (`grown/`) or takes away
+/// (`gone`), by their paths in the tree.
+fn changed_files(fixture: &Path, change: &str) -> Vec<String> {
+    if change == "gone" {
+        return lines(fixture, "gone");
+    }
+    files(&fixture.join("grown")).into_keys().collect()
+}
+
+/// Make the fixture's `change` to the repository in `dir`.
+fn change_the_tree(fixture: &Path, change: &str, dir: &Path) {
+    if change == "gone" {
+        for file in lines(fixture, "gone") {
+            std::fs::remove_file(dir.join(file)).unwrap();
+        }
+    } else {
+        copy_tree(&fixture.join("grown"), dir);
+    }
+}
+
+/// A plan states the files a pattern named when it was written, and a build
+/// from the plan alone reads each pattern again before it runs a step. Where
+/// a file has appeared under one (`grown/`) or gone from under one (`gone`),
+/// the build fails: it names the pattern, the file, and the plan file that
+/// states the old names, writes nothing, and does not ask for the plan to be
+/// regenerated from a build configuration that is no longer there. With the
+/// Makefile still in the tree the plan is written afresh from the changed
+/// tree, and the build writes what GNU Make writes for it.
+#[test]
+fn a_plan_alone_fails_by_name_when_a_listing_it_records_no_longer_holds() {
+    let mut seen = BTreeMap::new();
+    for change in ["grown", "gone"] {
+        for fixture in fixtures().iter().filter(|f| f.join(change).exists()) {
+            *seen.entry(change).or_insert(0) += 1;
+            let label = format!("{} {change}", name(fixture));
+            let mut build = vec!["make".to_string()];
+            build.extend(targets(fixture));
+            let build: Vec<&str> = build.iter().map(String::as_str).collect();
+
+            // Planned before the change, built from the plan alone after it.
+            let dir = repository(fixture, &format!("holds-{change}"));
+            let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
+            assert!(ok, "{label}: {stderr}");
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+            change_the_tree(fixture, change, &dir);
+            let before = files(&dir);
+            let (ok, _, stderr) = om(&dir, &build);
+            assert!(!ok, "{label}: a build from the plan alone went ahead\n{stderr}");
+            let patterns: Vec<String> = lines(fixture, "plan-lists")
+                .iter()
+                .map(|l| l.split(" without ").next().unwrap().to_string())
+                .collect();
+            assert!(
+                patterns.iter().any(|p| stderr.contains(&format!("the files of `{p}`"))),
+                "{label}: the build names none of the patterns {patterns:?}\n{stderr}"
+            );
+            for file in changed_files(fixture, change) {
+                let said = format!("`{file}` is {}", if change == "gone" { "gone" } else { "new" });
+                assert!(stderr.contains(&said), "{label}: the build does not say {said}\n{stderr}");
+            }
+            assert!(stderr.contains("`owlmake.yaml` states them under `listings`"), "{label}: {stderr}");
+            assert!(!stderr.to_lowercase().contains("regenerat"), "{label}: asks for a regeneration\n{stderr}");
+            assert!(written(&before, &files(&dir)).is_empty(), "{label}: the failed build wrote files");
+            let _ = std::fs::remove_dir_all(&dir);
+
+            // With the Makefile, the plan is the changed tree's.
+            let expected = files(&fixture.join(format!("expect-{change}")));
+            assert!(!expected.is_empty(), "{label}: no recorded build; run scripts/gen_plan_time_fixture.sh");
+            let dir = repository(fixture, &format!("fresh-{change}"));
+            change_the_tree(fixture, change, &dir);
+            let (ok, _, stderr) = om(&dir, &build);
+            assert!(ok, "{label} from a fresh plan: {stderr}");
+            let built = files(&dir);
+            for (file, bytes) in &expected {
+                assert_eq!(
+                    built.get(file).map(|b| String::from_utf8_lossy(b).into_owned()),
+                    Some(String::from_utf8_lossy(bytes).into_owned()),
+                    "{label}: `{file}` built from a fresh plan, against GNU Make ({})\n{stderr}",
+                    lines(fixture, "MAKE_VERSION").join(" ")
+                );
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+    assert!(seen.get("grown").is_some_and(|n| *n >= 5), "fixtures that grow: {seen:?}");
+    assert!(seen.get("gone").is_some_and(|n| *n >= 2), "fixtures that lose a file: {seen:?}");
+}
+
 /// A listing has two spellings, `$(shell ls PATTERN)` and `$(wildcard
 /// PATTERN)`, and one meaning. A fixture's `as-wildcard/Makefile` is its
 /// Makefile with the listing spelled the other way, and the plan written from

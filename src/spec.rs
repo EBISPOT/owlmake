@@ -3130,6 +3130,15 @@ pub(crate) fn normalize(p: &Path) -> PathBuf {
     out.iter().collect()
 }
 
+/// `path`, written from the build directory `dir`, as a plan file in
+/// `file_dir` writes it.
+pub(crate) fn as_the_plan_file_writes(path: &str, dir: &Path, file_dir: &Path) -> String {
+    if path.starts_with('/') {
+        return path.to_string();
+    }
+    relative_to(&normalize(&dir.join(path)), file_dir).to_string_lossy().into_owned()
+}
+
 /// `path` expressed relative to `base`, using `..` to climb where needed.
 fn relative_to(path: &Path, base: &Path) -> PathBuf {
     let (p, b) = (normalize(path), normalize(base));
