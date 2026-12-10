@@ -113,7 +113,16 @@ pub(crate) fn listing(command: &str, dir: Option<&Path>, why: &Structural) -> Re
         if pattern.starts_with('-') || !plain(pattern) || stars > 1 || (stars == 1 && !last.contains('*')) {
             return refuse(&format!("`{pattern}` is not a path with at most one `*` in its last part"));
         }
-        names.extend(super::makefile::list_files(pattern, dir));
+        let matched = super::makefile::list_files(pattern, dir);
+        // A listing prints the ENTRIES of a directory it is given, under a
+        // heading when it is given more than one thing; that is not answered.
+        let is_dir = |f: &String| dir.map_or_else(|| Path::new(f).is_dir(), |d| d.join(f).is_dir());
+        if let Some(directory) = matched.iter().find(|f| is_dir(f)) {
+            return refuse(&format!(
+                "`{directory}` is a directory, and a listing of a directory prints what it holds"
+            ));
+        }
+        names.extend(matched);
     }
     names.sort();
     names.dedup();
@@ -131,7 +140,13 @@ pub(crate) fn listing(command: &str, dir: Option<&Path>, why: &Structural) -> Re
         };
         names.retain(|n| !holds(n));
     }
-    status!("make: listed `{command}` while writing the plan: {}", why.decides());
+    // Said once for a listing, however many times the configuration is read.
+    static SAID: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if !said.iter().any(|c| c == command) {
+        said.push(command.to_string());
+        status!("make: listed `{command}` while writing the plan: {}", why.decides());
+    }
     Ok(names.join(" "))
 }
 

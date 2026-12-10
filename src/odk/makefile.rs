@@ -417,7 +417,11 @@ impl MakeModel {
                     let seen: Vec<(String, String)> = Self::cond_var_names(k)
                         .into_iter()
                         .map(|n| {
-                            let v = self.expand(&format!("$({n})")).trim().to_string();
+                            let tested = format!("$({n})");
+                            let v = self
+                                .expand_for(&tested, &|| super::gate::Structural::conditional(&tested))
+                                .trim()
+                                .to_string();
                             (n, v)
                         })
                         .collect();
@@ -556,7 +560,11 @@ impl MakeModel {
                             let seen: Vec<(String, String)> = Self::cond_var_names(k)
                                 .into_iter()
                                 .map(|n| {
-                                    let v = self.expand(&format!("$({n})")).trim().to_string();
+                                    let tested = format!("$({n})");
+                            let v = self
+                                .expand_for(&tested, &|| super::gate::Structural::conditional(&tested))
+                                .trim()
+                                .to_string();
                                     (n, v)
                                 })
                                 .collect();
@@ -1835,9 +1843,37 @@ impl Parked {
         self.held.iter().any(|(h, _)| h.kind == HeldKind::Backticks)
     }
 
-    /// Whether the line takes what a command prints outside any quotes.
-    pub(super) fn holds_unquoted(&self) -> bool {
-        self.held.iter().any(|(_, quoting)| *quoting == Quoting::Bare)
+    /// Whether a shell has to read the whole line, given the steps owlmake
+    /// read out of it.
+    ///
+    /// A step owlmake runs itself takes what a command prints as one plain
+    /// word in the text it stands in, and fails when the command printed
+    /// anything else: an IRI of an ontology command, the address of a fetch.
+    /// Two places cannot be served that way. A printed message is made of the
+    /// words its shell reads, however many the command turns out to print, so
+    /// an unquoted command in one is the shell's to read. And a name the plan
+    /// states — a path — cannot be what a command prints at all, so unless
+    /// the line is an ontology command (`ontology`), whose steps only owlmake
+    /// runs, the line is left to its shell.
+    pub(super) fn needs_its_shell(&self, steps: &[Step], ontology: bool) -> bool {
+        if self.held.is_empty() {
+            return false;
+        }
+        let mut needs = false;
+        let _ = crate::spec::rewrite_step_strings(steps, &mut |position, field, text| {
+            for (n, (_, quoting)) in self.held.iter().enumerate() {
+                if !text.contains(&parked_word(n)) {
+                    continue;
+                }
+                needs |= match position {
+                    crate::spec::StepText::ShellLine => false,
+                    crate::spec::StepText::Data => field == "message" && *quoting == Quoting::Bare,
+                    crate::spec::StepText::Other => !ontology,
+                };
+            }
+            Ok(None)
+        });
+        needs
     }
 }
 

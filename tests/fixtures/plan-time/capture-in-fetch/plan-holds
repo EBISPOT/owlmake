@@ -1,0 +1,2 @@
+op: fetch
+url: http://127.0.0.1:9/releases/{capture:TAG}/x.owl
