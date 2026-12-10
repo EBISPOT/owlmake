@@ -96,7 +96,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 // records any, and otherwise looks the mirror up as a planned
                 // target — both of which come from the plan, never from the
                 // Makefile. Testing `make.rule_for` here would wrongly report a gap
-                // for a repo built from a committed `owlmake.yaml` with no Makefile
+                // for a repo built from its `owlmake.yaml` with no Makefile
                 // at all, which is a supported mode.
                 let mirror_file = repo.dir.join(format!("mirror/{}.owl", p.id));
                 let has_recipe = !mirror_steps(repo, &p.id).is_empty();
@@ -456,7 +456,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         default_targets: default_targets(repo, make, &artefacts, &prerequisites),
         phony: {
             // Sorted: a HashSet's iteration order is not stable, and this is
-            // serialized into a committed plan — an unsorted list would make
+            // serialized into the plan file — an unsorted list would make
             // `owlmake.yaml` differ between two runs over the same repo.
             let mut v: Vec<String> = make.phony.iter().cloned().collect();
             v.sort();
@@ -2416,7 +2416,7 @@ fn reads_merged_mirror(make: &super::makefile::MakeModel, target: &str) -> bool 
 /// `./mirror` and `mirror` name the same directory, and the plan has to settle on
 /// one: writing a path rebases it to the plan file's directory and reading rebases
 /// it back, so an un-normalised `MIRRORDIR` gives a repo two names for one target —
-/// one from the build configuration, one from the committed plan. A target has a
+/// one from the build configuration, one from the plan file. A target has a
 /// single name whichever the build reads.
 fn mirror_dir(make: &super::makefile::MakeModel) -> String {
     let d = make.expand("$(MIRRORDIR)");

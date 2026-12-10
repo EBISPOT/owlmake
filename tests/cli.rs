@@ -1194,7 +1194,7 @@ Declaration(Class(<http://purl.obolibrary.org/obo/GEN_1>))\\n)\\n')\n",
 }
 
 /// `owlmake seed` scaffolds a buildable `owlmake.yaml`, and a repo defined solely
-/// by that committed plan — no other build file in the tree — builds straight from
+/// by that plan file — no other build file in the tree — builds straight from
 /// it, without regenerating the plan (it is the source of truth, not an output).
 #[test]
 fn seed_then_spec_driven_build() {
@@ -1225,7 +1225,7 @@ fn seed_then_spec_driven_build() {
     let out = bin().current_dir(&root).output().unwrap();
     assert!(out.status.success(), "spec-driven build failed: {}", String::from_utf8_lossy(&out.stderr));
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("building from committed"),
+        String::from_utf8_lossy(&out.stderr).contains("building from the plan file"),
         "expected a spec-driven build: {}",
         String::from_utf8_lossy(&out.stderr)
     );
