@@ -388,6 +388,44 @@ fn a_plan_alone_fails_by_name_when_a_listing_it_records_no_longer_holds() {
     assert!(seen.get("gone").is_some_and(|n| *n >= 2), "fixtures that lose a file: {seen:?}");
 }
 
+/// The files a plan states because a pattern named them are compared with
+/// the directory again before each target's steps. A fixture with a
+/// `build-stops` has a step that writes a file under a pattern its plan
+/// records: the target that step belongs to is built, and the build stops
+/// before the next one, saying what `build-stops` holds — the pattern, the
+/// file, that the files were the plan's when the build started, and the
+/// target that was about to run. It stops the same way from the plan alone
+/// and with the Makefile in the tree.
+#[test]
+fn a_build_stops_when_a_step_writes_a_file_under_a_recorded_pattern() {
+    let mut seen = 0;
+    for fixture in fixtures().iter().filter(|f| f.join("build-stops").is_file()) {
+        seen += 1;
+        let mut build = vec!["make".to_string()];
+        build.extend(targets(fixture));
+        let build: Vec<&str> = build.iter().map(String::as_str).collect();
+        for alone in [false, true] {
+            let label = format!("{} {}", name(fixture), if alone { "from the plan alone" } else { "with its Makefile" });
+            let dir = repository(fixture, if alone { "stops-alone" } else { "stops" });
+            if alone {
+                let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
+                assert!(ok, "{label}: {stderr}");
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+            }
+            let (ok, _, stderr) = om(&dir, &build);
+            assert!(!ok, "{label}: the build went on\n{stderr}");
+            for said in lines(fixture, "build-stops") {
+                assert!(stderr.contains(&said), "{label}: the build does not say `{said}`\n{stderr}");
+            }
+            for target in targets(fixture) {
+                assert!(!dir.join(&target).exists(), "{label}: `{target}` was built from a list that no longer held");
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+    assert!(seen > 0, "no fixture's build stops");
+}
+
 /// The Makefile of a fixture with its listing spelled the other way, when it
 /// has one: `as-wildcard/Makefile` or `as-ls/Makefile`.
 fn respelled(fixture: &Path) -> Option<PathBuf> {

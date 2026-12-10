@@ -2100,7 +2100,9 @@ fn substitute(value: &mut serde_json::Value, from: &str, to: &str) {
 pub struct PlanListing {
     /// A path whose last part may hold `*`, `?` and `[…]`.
     pub pattern: String,
-    /// Texts a name must not hold: a name holding one of them is left out.
+    /// Texts a name must not hold: a name whose path holds one of them is
+    /// left out. A `.` in a text stands for any one character, and every
+    /// other character for itself.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excluding: Vec<String>,
     /// The files the pattern named, in byte order.
@@ -3137,6 +3139,13 @@ pub(crate) fn as_the_plan_file_writes(path: &str, dir: &Path, file_dir: &Path) -
         return path.to_string();
     }
     relative_to(&normalize(&dir.join(path)), file_dir).to_string_lossy().into_owned()
+}
+
+/// The name of a target, written from the build directory `dir`, as a plan
+/// file in `file_dir` writes it: a path where it looks like one, and the name
+/// as it is where it does not.
+pub(crate) fn target_as_the_plan_file_writes(target: &str, dir: &Path, file_dir: &Path) -> String {
+    rebase(target, dir, file_dir).unwrap_or_else(|| target.to_string())
 }
 
 /// `path` expressed relative to `base`, using `..` to climb where needed.
@@ -4828,7 +4837,7 @@ mod format_floor_tests {
         // for gzip and decodes every gzip-coded answer: a `decoded` fetch comes
         // out as the plan says, and the others differ whenever the server codes
         // its answer. That is the silent case, so the floor moves to 0.4.27.
-        const PLAN_SCHEMA_DIGEST: &str = "503b29b1afb87da8";
+        const PLAN_SCHEMA_DIGEST: &str = "5a604dec0842a312";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
