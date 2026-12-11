@@ -371,6 +371,15 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         }
     }
 
+    // What a bare build makes is decided over the release in the order the
+    // configuration lists its products, and is recorded as that list. The
+    // targets themselves then stand by name, as in every plan ([`by_name`]), so
+    // that each list derived from them below — the members of a switch group
+    // among them — is in an order that follows from the targets alone.
+    let default_targets = default_targets(repo, make, &artefacts, &prerequisites);
+    by_name(&mut artefacts);
+    by_name(&mut prerequisites);
+
     // Every variable the plan needed has now been expanded, so any Makefile
     // function this parser does not implement has been met by here. Such a
     // reference expands to the empty string, which is indistinguishable from an
@@ -443,7 +452,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         // Every variable a conditional consulted, with the value that selected
         // the branch whose rules are recorded above.
         gating_flags: make.cond_vars.clone(),
-        default_targets: default_targets(repo, make, &artefacts, &prerequisites),
+        default_targets,
         phony: {
             // Sorted: a HashSet's iteration order is not stable, and this is
             // serialized into the plan file — an unsorted list would make
@@ -3242,8 +3251,23 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         variables: std::collections::BTreeMap::new(),
         component_gaps: Vec::new(),
         prerequisites: Vec::new(),
-        artefacts,
+        artefacts: {
+            let mut artefacts = artefacts;
+            by_name(&mut artefacts);
+            artefacts
+        },
     }
+}
+
+/// Put a plan's targets in the order every plan lists them in: by name.
+///
+/// Where a target stands decides nothing a build does. A build runs the goals
+/// in the order given, each after what it needs, and looks every target up by
+/// its name. So the order is one that follows from the targets alone, and two
+/// resolutions of one build — from its configuration, from its file — list
+/// them alike.
+fn by_name(targets: &mut [ArtefactPlan]) {
+    targets.sort_by(|a, b| a.target.cmp(&b.target));
 }
 
 /// Makefile variables whose values are consumed at *execution* time and so must
