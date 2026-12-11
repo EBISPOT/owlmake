@@ -278,6 +278,79 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
     Ok(())
 }
 
+/// The variables `make` assigns that one of its recipes branches on: each
+/// stands in the test of a recipe's `if`, and with its value there the test
+/// would be decided while the plan is written. A command line may give such
+/// a variable another value, so the plan keeps the branch and the variable
+/// is a parameter of the build ([`super::makefile::Under::branched_on`]).
+///
+/// `None` where no recipe names such a variable, and `make` is as it was.
+/// Otherwise the recipes are read with a mark where each such variable
+/// stands, which leaves `make` good for nothing else.
+pub(super) fn branched_on(make: &mut MakeModel) -> Option<std::collections::BTreeSet<String>> {
+    /// What no recipe writes, around the name of a variable.
+    const MARK: char = '\u{f8fe}';
+    fn collect(
+        steps: &[Step],
+        candidates: &std::collections::BTreeMap<String, String>,
+        found: &mut std::collections::BTreeSet<String>,
+    ) {
+        for step in steps {
+            let Step::Branch { condition, then_steps, else_steps } = step else { continue };
+            collect(then_steps, candidates, found);
+            collect(else_steps, candidates, found);
+            let Condition::Shell(raw) = condition else { continue };
+            // The names stand between marks: every second piece.
+            let names: Vec<&str> =
+                raw.split(MARK).skip(1).step_by(2).filter(|name| candidates.contains_key(*name)).collect();
+            if names.is_empty() {
+                continue;
+            }
+            let mut valued = raw.clone();
+            for name in &names {
+                valued = valued.replace(&format!("{MARK}{name}{MARK}"), &candidates[*name]);
+            }
+            if decided(&Condition::Shell(valued)).is_some() {
+                found.extend(names.iter().map(|name| name.to_string()));
+            }
+        }
+    }
+    let candidates = make.branch_candidates();
+    // A recipe line reads one where it names it, or names a variable whose
+    // value does.
+    let through = make.referring_to(&candidates);
+    let named = |line: &String| {
+        super::makefile::references(line).any(|name| candidates.contains_key(name) || through.contains(name))
+    };
+    let reading: Vec<(String, Vec<String>)> = make
+        .rules
+        .values()
+        .chain(make.pattern_rules.iter())
+        .filter(|rule| rule.recipe.iter().any(named))
+        .map(|rule| (rule.targets.first().cloned().unwrap_or_default(), rule.recipe.clone()))
+        .collect();
+    if reading.is_empty() {
+        return None;
+    }
+    let mut found = std::collections::BTreeSet::new();
+    make.mark(&candidates, &|name| format!("{MARK}{name}{MARK}"));
+    let robot_prefix = match make.expand("$(ROBOT)").trim() {
+        "" => "robot".to_string(),
+        prefix => prefix.to_string(),
+    };
+    for (target, recipe) in &reading {
+        let mut autos = Autos::default();
+        autos.set("@", target);
+        for line in recipe {
+            let words = make.line_words(line, &autos, target);
+            if words.contains(MARK) {
+                collect(&robot::parse_command(&words, &robot_prefix), &candidates, &mut found);
+            }
+        }
+    }
+    Some(found)
+}
+
 /// The plan of the repository's configuration as it is resolved: every
 /// parameter of the case the resolution takes it to be of.
 ///
@@ -4712,5 +4785,50 @@ mod one_line_read_tests {
             let gaps: Vec<String> = steps.iter().flat_map(Step::unrunnable_gaps).collect();
             assert!(gaps.len() == 1 && gaps[0].contains("tmp/q.sparql"), "{line}: {gaps:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod branched_on_tests {
+    use super::*;
+
+    /// A recipe branches on a variable where the value the configuration
+    /// assigns would decide the test of its `if` while the plan is written. A
+    /// test that is read when the recipe runs whatever the value — of a file,
+    /// of what a command prints — is decided by no variable, and neither is a
+    /// command line that only names one.
+    #[test]
+    fn a_recipe_branches_on_a_variable_whose_value_would_decide_its_test() {
+        let told = |text: &str| -> Option<Vec<String>> {
+            let under = super::super::makefile::Under { branched_on: Some(&[]), ..Default::default() };
+            let mut make = MakeModel::with_flags(Path::new("."), &[], under);
+            make.overlay_text(text).unwrap();
+            branched_on(&mut make).map(|names| names.into_iter().collect())
+        };
+        let named = |names: &[&str]| Some(names.iter().map(|n| n.to_string()).collect::<Vec<_>>());
+        assert_eq!(told("QUICK = false\nout.txt:\n\tif [ $(QUICK) = false ]; then echo slow > $@; fi\n"), named(&["QUICK"]));
+        assert_eq!(
+            told("QUICK = false\nout.txt:\n\tif [ ${QUICK} != true ]; then echo slow > $@; else echo fast > $@; fi\n"),
+            named(&["QUICK"])
+        );
+        // A switch of every run is bound, and a test of it is decided, as everywhere.
+        assert_eq!(
+            told("ALL = true\nout.txt:\n\tif [ $(IMP) = true ] && [ $(ALL) = true ]; then touch $@; fi\n"),
+            named(&["ALL"])
+        );
+        assert_eq!(told("DIR = tmp\nout.txt:\n\tif [ -f $(DIR)/in.txt ]; then cp $(DIR)/in.txt $@; fi\n"), named(&[]));
+        assert_eq!(
+            told("SUM = abc\nout.txt:\n\tif [ \"$$(cat sum.txt)\" = \"$(SUM)\" ]; then touch $@; fi\n"),
+            named(&[])
+        );
+        assert_eq!(told("WHO = alice\nout.txt:\n\techo $(WHO) > $@\n"), named(&[]));
+        // One a recipe names through another variable is read as any is.
+        assert_eq!(
+            told("QUICK = false\nUNLESS_QUICK = [ $(QUICK) = false ]\nout.txt:\n\tif $(UNLESS_QUICK); then touch $@; fi\n"),
+            named(&["QUICK"])
+        );
+        // No recipe names one: the configuration is not read a second time.
+        assert_eq!(told("QUICK = false\nout.txt:\n\ttouch $@\n"), None);
+        assert_eq!(told("QUICK ?= false\nout.txt:\n\tif [ $(QUICK) = false ]; then touch $@; fi\n"), None);
     }
 }

@@ -5379,7 +5379,13 @@ mod format_floor_tests {
         // never reads from one the plan is written under. The file accepts no
         // key it does not know, so an older build refuses a file that states
         // them, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "342eadf35e9654bc";
+        //
+        // A parameter the build assigns itself, where a recipe branches on its
+        // value, says that only a command line gives it another
+        // (`command_line_only`). A parameter accepts no key it does not know,
+        // so an older build refuses a file that states one, and the floor
+        // stays.
+        const PLAN_SCHEMA_DIGEST: &str = "dbe88bc65337839a";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -5492,7 +5498,12 @@ mod round_trip_tests {
             phony: vec!["qc".into()],
             transient_targets: vec![],
             captures: vec![],
-            parameters: Default::default(),
+            parameters: [(
+                "QUICK".to_string(),
+                crate::plan::Parameter { default: "false".into(), command_line_only: true, ..Default::default() },
+            )]
+            .into_iter()
+            .collect(),
             native_targets: vec![],
             edit_file: Some("tiny-edit.ofn".into()),
             catalog_file: Some("catalog-v001.xml".into()),
@@ -5566,6 +5577,11 @@ mod round_trip_tests {
             back.assigned, plan.assigned,
             "assigned was dropped: a variable the plan is written under would then be taken \
              for a name the build never reads"
+        );
+        assert_eq!(
+            back.parameters, plan.parameters,
+            "a parameter was dropped or changed: one only a command line gives would then be \
+             read from the environment"
         );
     }
 

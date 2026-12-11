@@ -147,6 +147,23 @@ accepted and ignored. `tests/plan_time.rs` holds every fixture to this against
 GNU Make: planned under one caller's values, built from the plan alone under
 another's.
 
+A variable a recipe branches on is carried instead. Where the value a variable
+is assigned would decide the test of a recipe's `if` while the plan is written —
+MONDO's `if [ $(GITHUB_ACTION) = false ]` — ingest decides nothing: the branch
+stays in the plan, and the variable is a parameter whose default is the assigned
+value and that only a command line gives another (`command_line_only`), since
+make lets no environment replace an assignment. Every other reading of it
+follows a parameter's rules. One that a rule's name, a prerequisite, a
+conditional or an immediate assignment takes the value of stays a variable the
+plan is written under.
+
+A make a recipe starts runs under the command line of the make that started it.
+Every process a step starts has `MAKEFLAGS` in its environment as make writes
+it — the flags, then each assignment — and `om make` takes what it finds there
+as its own: the assignments, which its own command line overrides, and `-B` and
+`-k`. A switch, a parameter or a branched-on variable that a workflow line sets
+therefore reaches every `$(MAKE)` beneath it.
+
 **P4 — Determinism.** Same plan plus same run inputs ⇒ same bytes. Anything else
 that changes output is a bug.
 

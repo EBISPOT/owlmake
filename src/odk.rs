@@ -191,6 +191,34 @@ fn parse_configuration(
     seeded: &[(String, String)],
     under: makefile::Under,
 ) -> Result<makefile::MakeModel> {
+    telling_branch_variables(under, &|under| parse_configuration_under(main_mk, dir, seeded, under))
+}
+
+/// The configuration `resolve` reads, with the variables it assigns that its
+/// recipes branch on read as parameters of the build. Where `under` does not
+/// name them, a first resolution tells which they are
+/// ([`planner::branched_on`]) and the configuration is resolved again with
+/// them named, so that each is read as the run's value from its first line
+/// on.
+fn telling_branch_variables(
+    under: makefile::Under,
+    resolve: &dyn Fn(makefile::Under) -> Result<makefile::MakeModel>,
+) -> Result<makefile::MakeModel> {
+    if under.branched_on.is_some() {
+        return resolve(under);
+    }
+    let mut first = resolve(makefile::Under { branched_on: Some(&[]), ..under })?;
+    let Some(names) = planner::branched_on(&mut first) else { return Ok(first) };
+    let names: Vec<String> = names.into_iter().collect();
+    resolve(makefile::Under { branched_on: Some(&names), ..under })
+}
+
+fn parse_configuration_under(
+    main_mk: &Path,
+    dir: &Path,
+    seeded: &[(String, String)],
+    under: makefile::Under,
+) -> Result<makefile::MakeModel> {
     let mut make = makefile::MakeModel::parse_file_with_flags(main_mk, seeded, under)?;
     // A recipe's shell — including the `$(shell …)`/backtick substitutions
     // evaluated for it — runs with the configuration's own directory as its
@@ -217,6 +245,16 @@ fn parse_configuration(
 /// which win. The same two layers, in the same order, as [`parse_configuration`]
 /// reads from files.
 fn configuration(
+    standard: Option<&builtin::Config>,
+    dir: &Path,
+    seeded: &[(String, String)],
+    under: makefile::Under,
+    own: OwnRules,
+) -> Result<makefile::MakeModel> {
+    telling_branch_variables(under, &|under| configuration_under(standard, dir, seeded, under, own))
+}
+
+fn configuration_under(
     standard: Option<&builtin::Config>,
     dir: &Path,
     seeded: &[(String, String)],
@@ -295,6 +333,7 @@ fn configuration(
 }
 
 /// Where the rules a repository wrote itself come from.
+#[derive(Clone, Copy)]
 enum OwnRules<'a> {
     /// Nowhere: the standard build alone.
     None,
@@ -815,7 +854,7 @@ impl OdkRepo {
     /// also records what a conditional selects for a run that gives another
     /// value. `None` as for [`OdkRepo::configuration_under`].
     pub fn configuration_assuming(&self, cases: &[(String, crate::plan::Case)]) -> Option<makefile::MakeModel> {
-        self.resolved(makefile::Under { flags: &[], cases })
+        self.resolved(makefile::Under { flags: &[], cases, branched_on: None })
     }
 
     /// This repository as a run that gives each parameter named in `cases` a
@@ -843,7 +882,14 @@ impl OdkRepo {
     fn resolved(&self, under: makefile::Under) -> Option<makefile::MakeModel> {
         // Another value of a switch is read under the cases this repository
         // is itself resolved under.
-        let under = makefile::Under { flags: under.flags, cases: if under.cases.is_empty() { &self.assumed } else { under.cases } };
+        // A variable this repository's recipes branch on is read as a
+        // parameter by every resolution of its configuration.
+        let branched_on = self.make.branched_on();
+        let under = makefile::Under {
+            flags: under.flags,
+            cases: if under.cases.is_empty() { &self.assumed } else { under.cases },
+            branched_on: Some(&branched_on),
+        };
         // A parameter another resolution reads is a parameter of this build,
         // and a text one compares it with is one its values are told apart by.
         let mut make = self.resolved_under(under)?;

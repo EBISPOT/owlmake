@@ -516,6 +516,10 @@ pub fn file_contents(text: &str) -> String {
 /// environment; a run that does neither gets [`default`](Parameter::default).
 /// A step that reads it says `{param:NAME}` ([`param_ref`]) and is given the
 /// run's value when it is about to run.
+///
+/// A variable the configuration assigns is one too where a recipe branches
+/// on its value ([`command_line_only`](Parameter::command_line_only)): the
+/// plan keeps the branch, and a run's command line chooses.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Parameter {
@@ -533,6 +537,12 @@ pub struct Parameter {
     /// text fails the step.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub word: bool,
+    /// The build configuration assigns the variable itself, and a recipe
+    /// branches on its value. What it assigns is the default, and only a
+    /// command line gives another value: what the run's environment holds
+    /// under the name is not read.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub command_line_only: bool,
     /// The texts the conditionals of the configuration compare the value
     /// with, where a target is built differently by the answer: `''` for a
     /// test of whether the parameter is set at all. A run's value is of the

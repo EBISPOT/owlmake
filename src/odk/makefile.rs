@@ -13,6 +13,16 @@ use anyhow::Result;
 
 use crate::plan::step::Step;
 
+/// The names `text` refers to as `$(NAME)` or `${NAME}`, in the order it
+/// writes them. A function call gives the function's name.
+pub fn references(text: &str) -> impl Iterator<Item = &str> {
+    text.match_indices('$').filter_map(move |(at, _)| {
+        let rest = text[at + 1..].strip_prefix(['(', '{'])?;
+        let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(rest.len());
+        (end > 0).then(|| &rest[..end])
+    })
+}
+
 /// Whether `text` refers to the variable `name` — `$(name)`, `${name}`, or the
 /// substitution reference `$(name:a=b)` — at any depth inside function calls.
 pub fn refers_to(text: &str, name: &str) -> bool {
@@ -164,6 +174,15 @@ pub struct MakeModel {
     /// already have one (`NAME ?= VALUE`): each is a parameter of the build,
     /// and VALUE what it is when a run names none.
     defaulted: std::collections::HashSet<String>,
+    /// The variables the configuration assigns that a recipe branches on
+    /// ([`Under::branched_on`]): each is a parameter of the build that only
+    /// a command line gives another value, and what the configuration
+    /// assigns it is its default. The same in every resolution of the one
+    /// configuration.
+    branched_on: std::collections::BTreeSet<String>,
+    /// The variables an assignment marked `override` gives a value: no
+    /// command line gives them another.
+    overriding: std::collections::HashSet<String>,
     /// The parameters the configuration read, by name, with where each landed
     /// ([`MakeModel::parameters`]). Shared by every resolution of the one
     /// configuration, so a parameter only a branch another switch value
@@ -196,12 +215,19 @@ pub struct Under<'a> {
     /// The case each parameter named is taken to be of where a conditional
     /// tests it.
     pub cases: &'a [(String, crate::plan::Case)],
+    /// The variables the configuration assigns that a recipe branches on:
+    /// a test a recipe makes of one is not decided while the plan is written.
+    /// It stays a branch of the recipe, and the variable is a parameter of
+    /// the build wherever it is read. `None` where they are still to be told
+    /// ([`MakeModel::branch_candidates`]); every other resolution of the one
+    /// configuration is given the ones its first resolution told.
+    pub branched_on: Option<&'a [String]>,
 }
 
 impl<'a> Under<'a> {
     /// A resolution with `flags` bound and every parameter at its default.
     pub fn flags(flags: &'a [(&'a str, &'a str)]) -> Under<'a> {
-        Under { flags, cases: &[] }
+        Under { flags, cases: &[], branched_on: None }
     }
 }
 
@@ -345,6 +371,7 @@ impl MakeModel {
         let flags = under.flags;
         let mut m = MakeModel::default();
         m.assumed = under.cases.iter().cloned().collect();
+        m.branched_on = under.branched_on.unwrap_or_default().iter().cloned().collect();
         for f in Self::WORKFLOW_FLAGS {
             match flags.iter().find(|(k, _)| *k == f) {
                 // An explicitly requested value has to WIN over the file's own
@@ -506,6 +533,9 @@ impl MakeModel {
                 continue;
             }
             if let Some((name, op, val)) = parse_assignment(&line) {
+                if overrides_command_line(&line) {
+                    self.overriding.insert(name.to_string());
+                }
                 self.apply_assignment(name, op, val);
                 continue;
             }
@@ -1249,7 +1279,8 @@ impl MakeModel {
                 let value = crate::plan::listing::read_again(&value, &mut || self.next_reading());
                 // A default that is itself left to the run, or computed by a
                 // command, is no value a plan can state as one.
-                if self.defaulted.contains(&name) && !holds_command(&value) {
+                let left_to_the_run = self.defaulted.contains(&name) || self.branched_on.contains(&name);
+                if left_to_the_run && !holds_command(&value) {
                     return hold(HeldKind::Param, &name, "");
                 }
                 value
@@ -1900,6 +1931,13 @@ fn strip_comment(line: &str) -> String {
         out.push(c);
     }
     out
+}
+
+/// Whether the assignment `line` is marked `override`: the value it gives
+/// stands whatever a command line says.
+fn overrides_command_line(line: &str) -> bool {
+    let mut words = line.split_whitespace();
+    words.by_ref().take_while(|w| matches!(*w, "export" | "override")).any(|w| w == "override")
 }
 
 fn parse_assignment(line: &str) -> Option<(&str, &str, &str)> {
@@ -3709,6 +3747,34 @@ mod tests {
     }
 
 
+    /// The variables a test of a recipe may be decided by are the ones a
+    /// command line could give another value and nothing has read: not one
+    /// marked `override`, one left to the run, one made of something else,
+    /// one a conditional tests or one a rule is named by.
+    #[test]
+    fn a_branch_candidate_is_plain_text_a_command_line_could_replace() {
+        let mut m = MakeModel::default();
+        m.ingest(
+            "QUICK = false\n\
+             override PINNED = false\n\
+             export override BOTH = false\n\
+             export SHOWN = false\n\
+             LEFT ?= false\n\
+             MADE = $(shell date)\n\
+             OF_ANOTHER = $(QUICK)\n\
+             NAMED = part\n\
+             TESTED = yes\n\
+             ROBOT = robot\n\
+             ifeq ($(TESTED),yes)\n\
+             endif\n\
+             $(NAMED).txt:\n\
+             \ttouch $@\n",
+        )
+        .unwrap();
+        let candidates: Vec<String> = m.branch_candidates().into_keys().collect();
+        assert_eq!(candidates, ["QUICK", "SHOWN"]);
+    }
+
     /// An assignment carrying `export`/`override` modifiers must still define the
     /// variable. The ODK exports its plugin directory this way
     /// (`export ROBOT_PLUGINS_DIRECTORY=$(TMPDIR)/plugins`); ignore the line and
@@ -4115,7 +4181,7 @@ impl MakeModel {
     /// Whether this resolution of the configuration assigns `name` a value
     /// of its own, other than a default a run may replace.
     pub fn assigns(&self, name: &str) -> bool {
-        self.vars.contains_key(name) && !self.defaulted.contains(name)
+        self.vars.contains_key(name) && !self.defaulted.contains(name) && !self.branched_on.contains(name)
     }
 
     /// Hold the parameter `name` to its default: part of the plan is decided
@@ -4130,7 +4196,74 @@ impl MakeModel {
 
     /// The parameters of the build this configuration describes.
     pub fn parameters(&self) -> std::collections::BTreeMap<String, crate::plan::Parameter> {
-        self.params.borrow().clone()
+        let mut parameters = self.params.borrow().clone();
+        for (name, parameter) in parameters.iter_mut() {
+            parameter.command_line_only = self.branched_on.contains(name);
+        }
+        parameters
+    }
+
+    /// The variables this resolution reads as parameters only a command line
+    /// gives a value ([`Under::branched_on`]).
+    pub fn branched_on(&self) -> Vec<String> {
+        self.branched_on.iter().cloned().collect()
+    }
+
+    /// The variables a test of a recipe may be decided by while a plan is
+    /// written, each with its value: those the configuration assigns plain
+    /// text that a command line could replace, and that nothing has read so
+    /// far. A resolution asks once it is read whole, so one a rule's name, a
+    /// prerequisite, a conditional or an immediate assignment took the value
+    /// of is none of them: that part of the plan is written under the value.
+    ///
+    /// A switch, a parameter, an input of every run and the ontology command
+    /// are declared as what they are.
+    pub fn branch_candidates(&self) -> std::collections::BTreeMap<String, String> {
+        let reads = self.reads.borrow();
+        self.vars
+            .iter()
+            .filter(|(name, value)| {
+                crate::plan::is_parameter_name(name)
+                    && !matches!(name.as_str(), crate::plan::LAUNCHER | "MAKE" | "SHELL")
+                    && !MAKES_OWN.contains(&name.as_str())
+                    && !Self::is_run_input(name)
+                    && !self.defaulted.contains(*name)
+                    && !self.overriding.contains(*name)
+                    && !self.command_line_vars.contains(*name)
+                    && !self.cond_vars.contains_key(*name)
+                    && !reads.contains(*name)
+                    && !value.contains(['$', '`', '\n'])
+            })
+            .map(|(name, value)| (name.clone(), value.trim().to_string()))
+            .collect()
+    }
+
+    /// The variables whose value, as it is written, refers to one of `names`,
+    /// itself or through other variables.
+    pub fn referring_to(&self, names: &std::collections::BTreeMap<String, String>) -> std::collections::HashSet<String> {
+        let mut found = std::collections::HashSet::new();
+        loop {
+            let more: Vec<String> = self
+                .vars
+                .iter()
+                .filter(|(name, _)| !found.contains(*name) && !names.contains_key(*name))
+                .filter(|(_, value)| references(value).any(|r| names.contains_key(r) || found.contains(r)))
+                .map(|(name, _)| name.clone())
+                .collect();
+            if more.is_empty() {
+                return found;
+            }
+            found.extend(more);
+        }
+    }
+
+    /// Give each variable named in `names` the text `mark` makes of its name
+    /// as its value, so that a reading shows where the variable came to
+    /// stand. The resolution is good for nothing else afterwards.
+    pub fn mark(&mut self, names: &std::collections::BTreeMap<String, String>, mark: &dyn Fn(&str) -> String) {
+        for name in names.keys() {
+            self.vars.insert(name.clone(), mark(name));
+        }
     }
 
     /// The variables the configuration assigns that the build reads, each
