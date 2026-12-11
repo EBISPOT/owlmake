@@ -859,11 +859,21 @@ pub struct BranchSpec {
     pub intermediate: bool,
 }
 
-/// What a bare build makes under one choice of parameter cases. See
-/// [`crate::plan::GoalCase`].
+/// What a bare build makes for a run other than the default one: under the
+/// other value of a switch (`group` and `value`), or under one choice of
+/// parameter cases (`given`). See [`crate::plan::GoalCase`].
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GoalCaseSpec {
+    /// The rebuild group whose switch selects these targets (`mirrors`, …),
+    /// as `when` spells it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// The value of that group's switch which selects them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// The case of each parameter the answer depends on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<GivenSpec>,
     #[serde(default)]
     pub targets: Vec<String>,
@@ -871,11 +881,26 @@ pub struct GoalCaseSpec {
 
 impl GoalCaseSpec {
     fn from_case(case: &crate::plan::GoalCase) -> GoalCaseSpec {
-        GoalCaseSpec { given: GivenSpec::of(&case.given), targets: case.targets.clone() }
+        use crate::plan::BranchOf;
+        let (group, value, given) = match &case.of {
+            BranchOf::Switch { flag, value } => {
+                (Some(crate::odk::planner::switch_group_name(flag)), Some(value.clone()), Vec::new())
+            }
+            BranchOf::Parameters(cases) => (None, None, GivenSpec::of(cases)),
+        };
+        GoalCaseSpec { group, value, given, targets: case.targets.clone() }
     }
 
     fn into_case(self) -> crate::plan::GoalCase {
-        crate::plan::GoalCase { given: GivenSpec::cases(self.given), targets: self.targets }
+        use crate::plan::BranchOf;
+        let of = match self.group {
+            Some(group) => BranchOf::Switch {
+                flag: crate::odk::planner::switch_flag(&group),
+                value: self.value.unwrap_or_default(),
+            },
+            None => BranchOf::Parameters(GivenSpec::cases(self.given)),
+        };
+        crate::plan::GoalCase { of, targets: self.targets }
     }
 }
 
@@ -2250,6 +2275,18 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, String)]) -> Plan {
             g.targets.retain(|t| t != &target);
         }
     }
+    // What a bare build makes under the value this run gives a switch.
+    let (of_switches, of_cases): (Vec<_>, Vec<_>) =
+        std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.switch().is_some());
+    plan.default_target_cases = of_cases;
+    let goal = of_switches.into_iter().find(|g| {
+        g.switch().is_some_and(|(flag, value)| {
+            switches.iter().any(|(f, v)| f == flag && crate::plan::is_on(v) == crate::plan::is_on(value))
+        })
+    });
+    if let Some(goal) = goal {
+        plan.default_targets = goal.targets;
+    }
     plan
 }
 
@@ -2278,9 +2315,12 @@ pub fn bind_cases(mut plan: Plan, values: &[(String, String)]) -> Plan {
             a.take(b);
         }
     }
-    let goal = std::mem::take(&mut plan.default_target_cases)
-        .into_iter()
-        .find(|g| g.given.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)));
+    let (of_cases, of_switches): (Vec<_>, Vec<_>) =
+        std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.cases().is_some());
+    plan.default_target_cases = of_switches;
+    let goal = of_cases.into_iter().find(|g| {
+        g.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
+    });
     if let Some(goal) = goal {
         plan.default_targets = goal.targets;
     }
@@ -5299,7 +5339,12 @@ mod format_floor_tests {
         // of a command's output (`words`). A list of texts accepts no object,
         // a text is none, and a capture without a command is refused, so an
         // older build refuses the file, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "02b6e712bd4b0155";
+        //
+        // What a bare build makes under the other value of a switch is stated
+        // as a goal case of the switch's group and value. A goal case accepts
+        // no key but the ones it has, so an older build refuses the file, and
+        // the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "6f25c29eb2f753c4";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -5396,10 +5441,19 @@ mod round_trip_tests {
                 ],
             }],
             default_targets: vec!["tiny.owl".into(), "qc".into()],
-            default_target_cases: vec![crate::plan::GoalCase {
-                given: vec![("MODE".into(), crate::plan::Case::Is("fast".into()))],
-                targets: vec!["qc".into()],
-            }],
+            default_target_cases: vec![
+                crate::plan::GoalCase {
+                    of: crate::plan::BranchOf::Switch { flag: "BRI".into(), value: "false".into() },
+                    targets: vec!["tiny.owl".into()],
+                },
+                crate::plan::GoalCase {
+                    of: crate::plan::BranchOf::Parameters(vec![(
+                        "MODE".into(),
+                        crate::plan::Case::Is("fast".into()),
+                    )]),
+                    targets: vec!["qc".into()],
+                },
+            ],
             phony: vec!["qc".into()],
             transient_targets: vec![],
             captures: vec![],

@@ -179,10 +179,17 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
             .filter(|i| (0..names.len()).all(|p| goal_depends.contains(&p) || at(*i, p) == 0))
             .filter(|i| plan_of(*i).default_targets != plan.default_targets)
             .map(|i| crate::plan::GoalCase {
-                given: goal_depends.iter().map(|p| (names[*p].clone(), cases[*p][at(i, *p)].clone())).collect(),
+                of: BranchOf::Parameters(
+                    goal_depends.iter().map(|p| (names[*p].clone(), cases[*p][at(i, *p)].clone())).collect(),
+                ),
                 targets: plan_of(i).default_targets.clone(),
             })
             .collect();
+        // A goal told apart by a switch is recorded under the defaults of
+        // every parameter, so one a parameter tells apart as well is held.
+        if !goals.is_empty() && plan.default_target_cases.iter().any(|g| g.switch().is_some()) {
+            held.extend(goal_depends.iter().copied());
+        }
         let mut branches: Vec<(String, Vec<Branch>)> = Vec::new();
         for target in &targets {
             let depends: Vec<usize> = (0..names.len())
@@ -221,8 +228,9 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
             continue;
         }
         let mut deciding: std::collections::BTreeSet<String> =
-            goals.iter().flat_map(|g| g.given.iter().map(|(name, _)| name.clone())).collect();
-        plan.default_target_cases = goals;
+            goals.iter().flat_map(|g| g.cases().into_iter().flatten().map(|(name, _)| name.clone())).collect();
+        plan.default_target_cases.retain(|g| g.switch().is_some());
+        plan.default_target_cases.extend(goals);
         for (target, of_target) in branches {
             for b in &of_target {
                 deciding.extend(b.cases().into_iter().flatten().map(|(name, _)| name.clone()));
@@ -591,7 +599,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // For every target a switch guards, what the OTHER branch of that conditional
     // builds it by. Done here, over the finished target set, because a branch is
     // only worth recording for a target the plan actually has.
-    attach_branches(repo, make, &robot_prefix, &mut artefacts, &mut prerequisites);
+    let under_other_values = attach_branches(repo, make, &robot_prefix, &mut artefacts, &mut prerequisites);
     {
         let mut planned: std::collections::HashSet<String> = artefacts
             .iter()
@@ -633,6 +641,9 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // that each list derived from them below — the members of a switch group
     // among them — is in an order that follows from the targets alone.
     let default_targets = default_targets(repo, make, &artefacts, &prerequisites);
+    let default_target_cases =
+        switch_goals(repo, make, &under_other_values, &artefacts, &prerequisites, &default_targets);
+    drop(under_other_values);
     by_name(&mut artefacts);
     by_name(&mut prerequisites);
 
@@ -709,7 +720,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         // the branch whose rules are recorded above.
         gating_flags: make.cond_vars.clone(),
         default_targets,
-        default_target_cases: Vec::new(),
+        default_target_cases,
         phony: {
             // Sorted: a HashSet's iteration order is not stable, and this is
             // serialized into the plan file — an unsorted list would make
@@ -2251,13 +2262,16 @@ fn refresh_groups(
 /// switch bound to its other value, so the two models differ by that binding and
 /// by nothing else. A recipe identical in both branches is not a branch at all
 /// (the rule simply sits inside the conditional), so it is not recorded.
+///
+/// Returns each such resolution with the switch and the value it was read
+/// under, for what else of the plan depends on the switch ([`switch_goals`]).
 fn attach_branches(
     repo: &OdkRepo,
     make: &super::makefile::MakeModel,
     robot_prefix: &str,
     artefacts: &mut [ArtefactPlan],
     prerequisites: &mut [ArtefactPlan],
-) {
+) -> Vec<(String, String, super::makefile::MakeModel)> {
     // Only switches that actually guard a planned target can have a branch, and
     // each costs one more resolution of the configuration, so the set is
     // collected first.
@@ -2270,6 +2284,7 @@ fn attach_branches(
             }
         }
     }
+    let mut read = Vec::new();
     for flag in flags {
         let configured = make.cond_vars.get(&flag).map(String::as_str).unwrap_or("");
         let other = if crate::plan::is_on(configured) { "false" } else { "true" };
@@ -2297,7 +2312,41 @@ fn attach_branches(
                 &alt_plan,
             ));
         }
+        read.push((flag, other.to_string(), alt));
     }
+    read
+}
+
+/// What a bare build makes under the other value of each switch, where that is
+/// not what it makes under the configuration's own.
+///
+/// The default goal is the first rule the configuration defines. A rule that
+/// sits in a conditional on a switch is not defined under the switch's other
+/// value, so the goal there is the rule after it — or the same target by
+/// another recipe, with other prerequisites. `under_other_values` is the
+/// configuration as [`attach_branches`] read it under each such value.
+fn switch_goals(
+    repo: &OdkRepo,
+    make: &super::makefile::MakeModel,
+    under_other_values: &[(String, String, super::makefile::MakeModel)],
+    artefacts: &[ArtefactPlan],
+    prerequisites: &[ArtefactPlan],
+    default: &[String],
+) -> Vec<crate::plan::GoalCase> {
+    let mut goals = Vec::new();
+    for (flag, value, alt) in under_other_values {
+        if alt.default_goal == make.default_goal {
+            continue;
+        }
+        let targets = default_targets(repo, alt, artefacts, prerequisites);
+        if targets != default {
+            goals.push(crate::plan::GoalCase {
+                of: crate::plan::BranchOf::Switch { flag: flag.clone(), value: value.clone() },
+                targets,
+            });
+        }
+    }
+    goals
 }
 
 /// The switch groups above are the three the ODK layout always has; a repository

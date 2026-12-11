@@ -141,12 +141,32 @@ impl Case {
     }
 }
 
-/// What a bare build makes under one choice of parameter cases
-/// ([`Plan::default_target_cases`]).
+/// What a bare build makes for a run other than the default one
+/// ([`Plan::default_target_cases`]): under the other value of a switch, or
+/// under one choice of parameter cases.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GoalCase {
-    pub given: Vec<(String, Case)>,
+    /// What a run gives that selects these targets.
+    pub of: BranchOf,
     pub targets: Vec<String>,
+}
+
+impl GoalCase {
+    /// The switch this goal is one value of.
+    pub fn switch(&self) -> Option<(&str, &str)> {
+        match &self.of {
+            BranchOf::Switch { flag, value } => Some((flag, value)),
+            BranchOf::Parameters(_) => None,
+        }
+    }
+
+    /// The parameter cases this goal answers to.
+    pub fn cases(&self) -> Option<&[(String, Case)]> {
+        match &self.of {
+            BranchOf::Parameters(cases) => Some(cases),
+            BranchOf::Switch { .. } => None,
+        }
+    }
 }
 
 /// One target's pipeline as a run other than the default one builds it.
@@ -712,12 +732,12 @@ pub struct Plan {
     /// a build that stopped at the release artefacts would skip the QC that ships
     /// with them.
     pub default_targets: Vec<String>,
-    /// What to build when no target is named, for a run whose parameters are
-    /// of other cases than their defaults': the default goal sits in a
-    /// conditional, or its prerequisites do. Each entry names the case of
+    /// What to build when no target is named, for a run other than the
+    /// default one: the default goal sits in a conditional, or its
+    /// prerequisites do. An entry names the value of a switch, or the case of
     /// every parameter the answer depends on, as a target's branches do, and
-    /// a run of exactly those cases builds its targets in place of
-    /// `default_targets`.
+    /// a run of that value or of exactly those cases builds its targets in
+    /// place of `default_targets`.
     pub default_target_cases: Vec<GoalCase>,
     /// The edit ontology, relative to the ontology directory. The plan names it
     /// or there is none: execution never probes `<id>-edit.{obo,owl,ofn,ttl}` in

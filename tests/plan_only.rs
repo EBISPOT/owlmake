@@ -1898,6 +1898,127 @@ fn a_default_goal_inside_the_release_builds_that_goal_alone() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The default goal is the first rule a configuration defines, so one that sits
+/// in a conditional on a switch is the goal under one value of the switch alone.
+/// Here `fetched.ofn: clean` is defined under `MIR=true` and the rule after it
+/// makes `copy.owl` from the fetched file: a bare build under `MIR=false` makes
+/// `copy.owl` and leaves the fetched file where it is, and one under `MIR=true`
+/// clears and fetches. The same from the file alone.
+#[test]
+fn a_default_goal_inside_a_switch_is_the_goal_under_that_value_alone() {
+    let root = scratch("goal_in_switch");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("Makefile"),
+        "ROBOT = robot\n\
+         MIR = true\n\
+         \n\
+         ifeq ($(MIR),true)\n\
+         fetched.ofn: clean\n\
+         \tcp source.ofn $@\n\
+         endif\n\
+         \n\
+         copy.owl: fetched.ofn\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         clean:\n\
+         \trm -f fetched.ofn copy.owl\n\
+         .PHONY: clean\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let built = |name: &str| ont.join(name).exists() || root.join(name).exists();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(
+        plan.contains("default_target_cases:\n- group: mirrors\n  value: 'false'\n"),
+        "the plan does not record the goal of a build under `MIR=false`:\n{plan}"
+    );
+
+    let bare = |what: &str| {
+        for name in ["fetched.ofn", "copy.owl"] {
+            let _ = std::fs::remove_file(ont.join(name));
+            let _ = std::fs::remove_file(root.join(name));
+        }
+        let out = om(&[]);
+        assert!(
+            out.status.success() && built("fetched.ofn") && !built("copy.owl"),
+            "{what}: a bare build did not clear and fetch alone:\n{}",
+            err(&out)
+        );
+        let out = om(&["MIR=false"]);
+        assert!(
+            out.status.success() && built("fetched.ofn") && built("copy.owl"),
+            "{what}: a bare build under `MIR=false` did not make the goal of that value from the file \
+             fetched before it:\n{}",
+            err(&out)
+        );
+    };
+    bare("with the Makefile");
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    bare("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A recipe that lists the files it is about to publish stops at the listing
+/// when one of them is not there: the listing is a step of the plan, and what
+/// follows it does not run. The same from the file alone.
+#[test]
+fn a_listing_of_named_files_stops_its_recipe_when_one_is_missing() {
+    let root = scratch("listing_guard");
+    let ont = root.join("src/ontology");
+    write(&ont.join("source.txt"), "one\n");
+    write(
+        &ont.join("Makefile"),
+        "asset.txt: source.txt\n\
+         \tcp source.txt $@\n\
+         \n\
+         .PHONY: publish\n\
+         publish:\n\
+         \tls -alt asset.txt notes.txt\n\
+         \tcp asset.txt published.txt\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let published = || ont.join("published.txt").exists() || root.join("published.txt").exists();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(plan.contains("ls -alt asset.txt notes.txt"), "the plan does not hold the listing:\n{plan}");
+
+    let publish = |what: &str| {
+        let _ = std::fs::remove_file(ont.join("notes.txt"));
+        let _ = std::fs::remove_file(ont.join("published.txt"));
+        let out = om(&[]);
+        assert!(out.status.success(), "{what}: the file to publish was not made:\n{}", err(&out));
+        let out = om(&["publish"]);
+        assert!(
+            !out.status.success() && !published(),
+            "{what}: the recipe went on past a listing of a file that is not there:\n{}",
+            err(&out)
+        );
+        write(&ont.join("notes.txt"), "two\n");
+        let out = om(&["publish"]);
+        assert!(out.status.success() && published(), "{what}: the recipe did not run:\n{}", err(&out));
+    };
+    publish("with the Makefile");
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    publish("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A default goal that reaches every release product through a grouping
 /// target (`all: qc all_things`, `all_things: <the product>`) is the release:
 /// the plan lists the release ahead of the goal's other members, and a bare

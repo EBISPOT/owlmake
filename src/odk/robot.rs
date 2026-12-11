@@ -68,6 +68,12 @@ fn writes_a_file(toks: &[String]) -> bool {
     toks.iter().any(|t| t == ">" || t == ">>") || toks[0] == "tee"
 }
 
+/// Is this `ls` of paths the command names? It answers with its exit status
+/// whether each is there, where a bare `ls` only prints.
+fn lists_named_paths(toks: &[String]) -> bool {
+    toks[0] == "ls" && toks[1..].iter().any(|t| !t.starts_with('-')) && !writes_a_file(toks)
+}
+
 /// The make command word, however the recipe spells it (`$(MAKE)` expands to
 /// `make`; a path-qualified `/usr/bin/gmake` is the same tool).
 fn is_make(tok: &str) -> bool {
@@ -579,6 +585,11 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
             // recording one as inert answers "yes" whatever it asks. A stamped
             // component's rule is `test -f $@ || touch $@`: with the test inert
             // the `touch` never runs, and a missing component is never created.
+            steps.push(shell_step(sub.to_string()));
+        } else if lists_named_paths(&toks) {
+            // A listing of paths it names fails when one is not there, so a
+            // recipe that lists what it is about to publish stops before it
+            // publishes.
             steps.push(shell_step(sub.to_string()));
         } else if BENIGN_SHELL.contains(&toks[0].as_str()) && !writes_a_file(&toks) {
             steps.push(Step::Inert(sub.to_string()));
@@ -2573,6 +2584,16 @@ mod tests {
         );
         let steps = parse_command("[ -s reports/x.tsv ] && echo found", "robot");
         assert!(matches!(steps.first(), Some(Step::Shell { command, .. }) if command == "[ -s reports/x.tsv ]"), "{steps:?}");
+    }
+
+    /// A listing of paths it names is a step that runs, since it fails when one
+    /// is not there; a listing that names none only prints.
+    #[test]
+    fn a_listing_of_named_paths_runs() {
+        let steps = parse_command("ls -alt a.owl b.obo", "robot");
+        assert!(matches!(&steps[..], [Step::Shell { command, .. }] if command == "ls -alt a.owl b.obo"), "{steps:?}");
+        let steps = parse_command("ls -alt", "robot");
+        assert!(matches!(&steps[..], [Step::Inert(_)]), "{steps:?}");
     }
 
     /// A recipe's `--prefix` binding is what a `--select` CURIE resolves through,
