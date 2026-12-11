@@ -413,7 +413,20 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
              `om convert`, `om merge` and the other single-command entry points)"
         );
     }
-    let (targets, make_vars) = partition_make_args(&args.targets);
+    // A make a recipe starts runs under what the make that started it was
+    // given: its assignments, ahead of the ones on this command line, and
+    // its flags.
+    let handed_down = handed_down();
+    let always_make = args.always_make || handed_down.always_make;
+    let keep_going = args.keep_going || handed_down.keep_going;
+    let given: Vec<String> = handed_down
+        .assignments
+        .iter()
+        .map(|(name, value)| format!("{name}={value}"))
+        .chain(args.targets.iter().cloned())
+        .collect();
+    let (targets, mut make_vars) = partition_make_args(&given);
+    make_vars.env.push((MAKEFLAGS.to_string(), makeflags(always_make, keep_going, &make_vars.all)));
     // The assignments are NOT written into owlmake's own environment. They belong
     // to the recipes that read them, so they are carried on `ExecOpts` and applied
     // per spawn — a process-global `set_var` would make this run's invocation
@@ -827,8 +840,8 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         kept_groups,
         output_dir: output_dir.clone(),
         run_env: make_vars.env.clone(),
-        always_make: args.always_make,
-        keep_going: args.keep_going,
+        always_make,
+        keep_going,
         jobs: args.jobs,
         assume_new: args.assume_new.clone(),
         goals: artefacts.clone(),
@@ -932,7 +945,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         // not depend on the failed artefact are buildable.
         match r {
             Ok(()) => {}
-            Err(e) if args.keep_going => {
+            Err(e) if keep_going => {
                 status!("make: [FAIL] {e:#}");
                 artefact_err = Some(e);
             }
@@ -1417,7 +1430,8 @@ fn take_assignment(plan: &Plan, name: &str, value: &str) -> Result<()> {
 
 /// The value this run gives each parameter the plan declares: the one named on
 /// the command line, else the one the run's environment holds, else the
-/// parameter's default.
+/// parameter's default. A parameter the build gives its default itself takes
+/// no value from the environment ([`crate::plan::Parameter::command_line_only`]).
 ///
 /// A parameter the plan's shape was decided under describes the build under
 /// its default alone, so a run that gives it another value is refused.
@@ -1425,9 +1439,11 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
     let mut values = Vec::with_capacity(plan.parameters.len());
     for (name, parameter) in &plan.parameters {
         let named = assigned.iter().rev().find(|(n, _)| n == name).map(|(_, v)| (v.clone(), "the command line"));
-        let (value, from) = named
-            .or_else(|| parameter_in_environment(name).map(|v| (v, "the environment")))
-            .unwrap_or_else(|| (parameter.default.clone(), "the plan"));
+        let in_environment = || match parameter.command_line_only {
+            true => None,
+            false => parameter_in_environment(name).map(|v| (v, "the environment")),
+        };
+        let (value, from) = named.or_else(in_environment).unwrap_or_else(|| (parameter.default.clone(), "the plan"));
         if parameter.fixed {
             if value.trim() != parameter.default.trim() {
                 bail!(
@@ -1482,6 +1498,148 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
 /// name it was given, and the name is always a parameter of the plan.
 fn parameter_in_environment(name: &str) -> Option<String> {
     std::env::var(name).ok()
+}
+
+/// The variable make tells every command a recipe starts its own command line
+/// in: the flags a recursive make runs under as the one that started it does,
+/// then ` -- ` and each assignment.
+const MAKEFLAGS: &str = "MAKEFLAGS";
+
+/// What the make that started this one hands down to it.
+#[derive(Default, Debug, PartialEq)]
+struct HandedDown {
+    /// The assignments of its command line, which are this run's too unless
+    /// its own command line names the variable.
+    assignments: Vec<(String, String)>,
+    always_make: bool,
+    keep_going: bool,
+}
+
+/// What this run is handed down: what `MAKEFLAGS` holds in its environment.
+/// A run started by no make has none.
+fn handed_down() -> HandedDown {
+    std::env::var("MAKEFLAGS").map(|flags| read_makeflags(&flags)).unwrap_or_default()
+}
+
+/// What `flags`, a value of `MAKEFLAGS`, hands down.
+///
+/// Its words are split at blanks; a backslash keeps the character after it,
+/// and `$$` is one `$`. A word `NAME=value` is an assignment wherever it
+/// stands. Before the word `--` the others are flags: the first word as it
+/// stands and a later one after its dash are single letters, and a word that
+/// opens with two dashes is a flag by its name. A flag this command has none
+/// for is passed over.
+fn read_makeflags(flags: &str) -> HandedDown {
+    let mut words: Vec<String> = Vec::new();
+    let (mut word, mut open) = (String::new(), false);
+    let mut chars = flags.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                word.extend(chars.next());
+                open = true;
+            }
+            '$' if chars.peek() == Some(&'$') => {
+                chars.next();
+                word.push('$');
+                open = true;
+            }
+            ' ' | '\t' => {
+                if open {
+                    words.push(std::mem::take(&mut word));
+                    open = false;
+                }
+            }
+            c => {
+                word.push(c);
+                open = true;
+            }
+        }
+    }
+    if open {
+        words.push(word);
+    }
+    let mut out = HandedDown::default();
+    let mut flags_ended = false;
+    for (i, word) in words.iter().enumerate() {
+        if let Some((name, value)) = word.split_once('=').filter(|(name, _)| crate::plan::is_parameter_name(name)) {
+            out.assignments.push((name.to_string(), value.to_string()));
+            continue;
+        }
+        if flags_ended {
+            continue;
+        }
+        match word.as_str() {
+            "--" => flags_ended = true,
+            "--always-make" => out.always_make = true,
+            "--keep-going" => out.keep_going = true,
+            "--no-keep-going" | "--stop" => out.keep_going = false,
+            long if long.starts_with("--") => {}
+            _ => {
+                let letters = match word.strip_prefix('-') {
+                    Some(letters) => letters,
+                    None if i == 0 => word,
+                    None => continue,
+                };
+                if !letters.chars().all(|c| c.is_ascii_alphabetic()) {
+                    continue;
+                }
+                for letter in letters.chars() {
+                    match letter {
+                        'B' => out.always_make = true,
+                        'k' => out.keep_going = true,
+                        'S' => out.keep_going = false,
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The `MAKEFLAGS` of a run with these flags and `assignments`: the flags as
+/// single letters, then ` -- ` and one assignment of each variable, the
+/// variable named last standing first. A variable named more than once
+/// stands where it was first named, with the last value it was given, which
+/// is the one the run takes. In a value a blank and a backslash follow a
+/// backslash and a `$` is doubled, which [`read_makeflags`] reads back as
+/// the value.
+fn makeflags(always_make: bool, keep_going: bool, assignments: &[(String, String)]) -> String {
+    let mut flags = String::new();
+    if always_make {
+        flags.push('B');
+    }
+    if keep_going {
+        flags.push('k');
+    }
+    let mut taken: Vec<(&str, &str)> = Vec::new();
+    for (name, value) in assignments {
+        match taken.iter_mut().find(|(taken, _)| taken == name) {
+            Some(held) => held.1 = value,
+            None => taken.push((name, value)),
+        }
+    }
+    taken.reverse();
+    if taken.is_empty() {
+        return flags;
+    }
+    let quoted = |value: &str| -> String {
+        let mut out = String::with_capacity(value.len());
+        for c in value.chars() {
+            match c {
+                '$' => out.push_str("$$"),
+                ' ' | '\t' | '\\' => {
+                    out.push('\\');
+                    out.push(c);
+                }
+                c => out.push(c),
+            }
+        }
+        out
+    };
+    let assignments: Vec<String> = taken.iter().map(|(name, value)| format!("{name}={}", quoted(value))).collect();
+    format!("{flags} -- {}", assignments.join(" "))
 }
 
 /// `VAR=value` assignments pulled out of the positional target list.
@@ -1832,6 +1990,46 @@ mod tests {
 
     fn split(args: &[&str]) -> (Vec<String>, MakeVars) {
         partition_make_args(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    /// `MAKEFLAGS` is read as GNU Make 4.4.1 writes it, and written the same
+    /// way: the flags as letters, then ` -- ` and the assignments, the last
+    /// given first, a blank after a backslash and a `$` doubled.
+    #[test]
+    fn makeflags_are_read_and_written_as_make_writes_them() {
+        let pairs = |given: &[(&str, &str)]| -> Vec<(String, String)> {
+            given.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect()
+        };
+        let handed = |assignments: &[(&str, &str)], always_make: bool, keep_going: bool| HandedDown {
+            assignments: pairs(assignments),
+            always_make,
+            keep_going,
+        };
+        // What `make show`, `make show X=1`, `make -B show X=1 'Y=a b'`,
+        // `make -k -B show 'Y=a$$b' "Z=it's"` and their recursive makes hold.
+        assert_eq!(read_makeflags(""), HandedDown::default());
+        assert_eq!(read_makeflags(" -- X=1"), handed(&[("X", "1")], false, false));
+        assert_eq!(read_makeflags("B -- Y=a\\ b X=1"), handed(&[("Y", "a b"), ("X", "1")], true, false));
+        assert_eq!(read_makeflags("Bks -- Y=a$$$$b Z=it's"), handed(&[("Y", "a$$b"), ("Z", "it's")], true, true));
+        assert_eq!(read_makeflags("s --no-print-directory -- X=1 Q="), handed(&[("X", "1"), ("Q", "")], false, false));
+        // What a shell profile sets.
+        assert_eq!(read_makeflags("-j8 -k"), handed(&[], false, true));
+        assert_eq!(read_makeflags("--always-make --jobs=4"), handed(&[], true, false));
+
+        assert_eq!(makeflags(false, false, &[]), "");
+        assert_eq!(makeflags(true, true, &[]), "Bk");
+        assert_eq!(makeflags(false, false, &pairs(&[("X", "1")])), " -- X=1");
+        assert_eq!(makeflags(true, false, &pairs(&[("X", "1"), ("Y", "a b")])), "B -- Y=a\\ b X=1");
+        assert_eq!(makeflags(true, true, &pairs(&[("Y", "a$$b"), ("Z", "it's")])), "Bk -- Z=it's Y=a$$$$b");
+        // What `make show X=1 X=2` and `make show X=1 Y=2 X=3` hold: the last
+        // value of a variable, where the variable was first named.
+        assert_eq!(makeflags(false, false, &pairs(&[("X", "1"), ("X", "2")])), " -- X=2");
+        assert_eq!(makeflags(false, false, &pairs(&[("X", "1"), ("Y", "2"), ("X", "3")])), " -- Y=2 X=3");
+        // Whatever a value holds, it is read back as it was given.
+        let given = pairs(&[("A", "a b\tc"), ("B", "back\\slash"), ("C", "$(X) $$ `x`"), ("D", "")]);
+        let back = read_makeflags(&makeflags(true, false, &given));
+        assert_eq!(back.assignments.iter().rev().cloned().collect::<Vec<_>>(), given);
+        assert!(back.always_make && !back.keep_going);
     }
 
     /// `MIR=false` pins the mirrors and says nothing about the modules: the

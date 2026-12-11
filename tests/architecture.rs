@@ -276,13 +276,15 @@ fn a_patterns_files_are_read_where_a_plan_is_resolved_and_where_a_recipe_lists_t
 /// **Determinism.** Same plan plus same run inputs must give the same bytes.
 /// An environment variable that changes what a build PRODUCES is therefore a
 /// plan field, not an ambient input. Diagnostics — progress, colour, timing,
-/// tracing — are fine, and are listed here.
+/// tracing — are fine, and are listed here. So is the one variable a run's
+/// own inputs reach a recursive make in.
 ///
 /// `std::env::var` is reachable from anywhere and always will be, which is why
 /// this is a test rather than a type.
 #[test]
 fn no_new_environment_variables_decide_output() {
-    // Diagnostic only: they change what is PRINTED, never what is written.
+    // Diagnostic only, but for the two kinds named at the end: they change
+    // what is PRINTED, never what is written.
     const ALLOWED: &[&str] = &[
         // Banner-label resolution tracing: the input document's identity at
         // write time and the consultation order of the closure's documents.
@@ -366,6 +368,11 @@ fn no_new_environment_variables_decide_output() {
         "NO_COLOR",
         "OWLMAKE_COLOR",
         "TERM",
+        // What the make that started this one was given, in the variable make
+        // hands it down in: its assignments and its flags, which a recursive
+        // make runs under as its own command line. The command line of a run
+        // is its input, and this is the same input one process further on.
+        "MAKEFLAGS",
         // process environment owlmake passes THROUGH rather than reads
         "PATH",
         "HOME",
