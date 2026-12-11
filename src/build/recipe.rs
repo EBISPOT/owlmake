@@ -1358,8 +1358,9 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
 /// an assignment ahead of a command names by a path
 /// ([`served_in_assignments`]). The shim
 /// directory is first on its `PATH`, so a script the line starts that calls a
-/// served tool by name reaches this binary too, and the run's assignments are in
-/// its environment ([`exported`]).
+/// served tool by name reaches this binary too, as does a served program that
+/// `java` or `perl` is handed, and the run's assignments are in its
+/// environment ([`exported`]).
 ///
 /// A recipe line, a captured command and a condition a shell decides all start
 /// here, so no command of a step reaches a program of the machine's under a
@@ -1518,14 +1519,27 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
         .join(format!("owlmake-shims-{}-{:x}", std::process::id(), h.finish()));
     std::fs::create_dir_all(&dir)?;
     let exe = format!("{exe:?}{}", emulation.iter().map(|a| format!(" {a}")).collect::<String>());
+    // The machine's program `name`: the first on the `PATH` after this
+    // directory, given what the shim was given.
+    let machines = |name: &str| {
+        format!(
+            "set -f\n\
+             IFS=:\n\
+             for d in $PATH; do\n\
+             \x20 [ \"$d\" = {dir:?} ] && continue\n\
+             \x20 [ -f \"$d/{name}\" ] && [ -x \"$d/{name}\" ] && exec \"$d/{name}\" \"$@\"\n\
+             done\n\
+             echo \"{name}: command not found\" >&2\n\
+             exit 127\n"
+        )
+    };
     // The launchers of the programs owlmake serves under any path, as they
     // start `java`: the ontology command's (`java … -jar …/robot.jar ARGS`, or
     // its main class on a class path) is this binary given ARGS, and the
     // `owltools` launcher's (its main class on a class path) is this binary's
     // `owltools`. A program of those names that a script reaches by a path no
     // command line of a step names is such a launcher, and comes here. Any
-    // other use of `java` is the machine's: the first `java` on the `PATH`
-    // after this directory.
+    // other use of `java` is the machine's.
     let java = format!(
         "#!/bin/sh\n\
          n=0\n\
@@ -1546,17 +1560,33 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
          \x20   *) break;;\n\
          \x20 esac\n\
          done\n\
-         set -f\n\
-         IFS=:\n\
-         for d in $PATH; do\n\
-         \x20 [ \"$d\" = {dir:?} ] && continue\n\
-         \x20 [ -f \"$d/java\" ] && [ -x \"$d/java\" ] && exec \"$d/java\" \"$@\"\n\
-         done\n\
-         echo \"java: command not found\" >&2\n\
-         exit 127\n"
+         {}",
+        machines("java")
     );
-    let shims: [(&str, String); 32] = [
+    // The OBO stanza filter as `perl` is handed it: the program `perl` is to
+    // run, the first argument after its own switches, is a file called
+    // `obo-grep.pl`, and what follows are the filter's arguments. A switch
+    // with an `e` in it may hold the program itself (`-e CODE`, `-npe CODE`),
+    // so nothing after one is taken for a program file. Any other use of
+    // `perl` is the machine's.
+    let perl = format!(
+        "#!/bin/sh\n\
+         n=0\n\
+         for a in \"$@\"; do\n\
+         \x20 n=$((n + 1))\n\
+         \x20 case \"$a\" in\n\
+         \x20   -*[eE]*) break;;\n\
+         \x20   -?*) ;;\n\
+         \x20   obo-grep.pl|*/obo-grep.pl) shift \"$n\"; exec {exe} obo-grep \"$@\";;\n\
+         \x20   *) break;;\n\
+         \x20 esac\n\
+         done\n\
+         {}",
+        machines("perl")
+    );
+    let shims: [(&str, String); 33] = [
         ("java", java),
+        ("perl", perl),
         // A recipe's fetches, which owlmake makes itself.
         ("curl", format!("#!/bin/sh\nexec {exe} curl \"$@\"\n")),
         ("wget", format!("#!/bin/sh\nexec {exe} wget \"$@\"\n")),
@@ -1794,7 +1824,8 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
         out = replace_command_word(&out, tool, &format!("{exe} {tool}"));
     }
     // A repository's `obo-grep.pl`, called bare or by path (`../scripts/obo-grep.pl`),
-    // is owlmake's own `obo-grep`.
+    // is owlmake's own `obo-grep`. One handed to `perl` is too, by the `perl`
+    // of the shim directory.
     out = replace_command_basename(&out, "obo-grep.pl", &format!("{exe} obo-grep"));
     // Recipe `sed`/`grep`/`comm` calls (in pipelines too) route to the in-binary
     // implementations, which accept the script dialect recipes are written in, so
@@ -2161,10 +2192,13 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         names.sort();
-        // `java` is served for the ontology command's jar alone: any other use of
-        // it is the machine's, which a plan's `requires` asks for.
-        let missing: Vec<&String> =
-            names.iter().filter(|n| !robot::BUNDLED.contains(&n.as_str()) && n.as_str() != "java").collect();
+        // `java` is served for the launchers of the ontology command and of
+        // `owltools` alone, and `perl` for the OBO stanza filter alone: any
+        // other use of either is the machine's.
+        let missing: Vec<&String> = names
+            .iter()
+            .filter(|n| !robot::BUNDLED.contains(&n.as_str()) && !matches!(n.as_str(), "java" | "perl"))
+            .collect();
         assert!(missing.is_empty(), "shimmed but not bundled: {missing:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2519,7 +2553,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let first = Path::new(path.split(':').next().unwrap());
-        for tool in ["robot", "jq", "sssom", "sed", "grep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "make-release-assets.py", "obo-grep.pl"] {
+        for tool in ["robot", "jq", "sssom", "sed", "grep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "make-release-assets.py", "obo-grep.pl", "java", "perl"] {
             assert!(first.join(tool).is_file(), "shim dir missing {tool}");
         }
     }

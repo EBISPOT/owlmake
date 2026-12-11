@@ -1486,6 +1486,61 @@ fn a_program_called_robot_or_owltools_is_owlmakes_own_however_a_step_reaches_it(
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A script called `obo-grep.pl` that `perl` is handed is owlmake's
+/// `obo-grep`: on a command line of a step, in each part of a pipeline, after
+/// switches of `perl`'s own, and in a script the step starts. The file of that
+/// name in the repository is not what runs, and neither is the machine's
+/// `perl`; any other use of `perl` is the machine's, a program of its own
+/// (`-e`) that reads the file included.
+#[test]
+#[cfg(unix)]
+fn a_script_called_obo_grep_pl_is_owlmakes_own_when_perl_is_handed_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = workdir("perl-obo-grep");
+    let script = |path: &str, body: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    // The repository's own file of the name, which is not what the filter does.
+    script("scripts/obo-grep.pl", "#!/usr/bin/perl\nprint \"the repository's script ran\\n\";\n");
+    // The machine's `perl`, which says what it was given.
+    script("machine/perl", "#!/bin/sh\necho \"perl $*\" >> ran.log\n");
+    script("held.sh", "perl scripts/obo-grep.pl --noheader -r two in.obo > \"$1\"\n");
+    std::fs::write(root.join("in.obo"), "ontology: x\n\n[Term]\nid: X:1\nname: one\n\n[Term]\nid: X:2\nname: two\n\n[Typedef]\nid: part_of\n")
+        .unwrap();
+    let path = format!("{}:{}", root.join("machine").display(), std::env::var("PATH").unwrap());
+    let env = [("PATH", path)];
+    let targets = "  - target: word.obo\n    steps:\n\
+         \x20     - op: shell\n        command: perl scripts/obo-grep.pl --noheader -r two in.obo > word.obo\n\
+         \x20 - target: piped.obo\n    steps:\n\
+         \x20     - op: shell\n        command: cat in.obo | perl ./scripts/obo-grep.pl --neg -r two - | perl scripts/obo-grep.pl -r Term - > piped.obo\n\
+         \x20 - target: switch.obo\n    steps:\n\
+         \x20     - op: shell\n        command: perl -w scripts/obo-grep.pl --noheader -r two in.obo > switch.obo\n\
+         \x20 - target: held.obo\n    steps:\n\
+         \x20     - op: shell\n        command: sh held.sh held.obo\n\
+         \x20 - target: own.txt\n    steps:\n\
+         \x20     - op: shell\n        command: perl -ne print scripts/obo-grep.pl && touch own.txt\n\
+         \x20 - target: other.txt\n    steps:\n\
+         \x20     - op: shell\n        command: perl scripts/other.pl a b && touch other.txt\n";
+    let goals = ["word.obo", "piped.obo", "switch.obo", "held.obo", "own.txt", "other.txt"];
+    let (ok, err) = make_own_plan_under(&root, "", targets, &goals, &env);
+    assert!(ok, "the build failed:\n{err}");
+    for kept in ["word.obo", "switch.obo", "held.obo"] {
+        assert_eq!(std::fs::read_to_string(root.join(kept)).unwrap_or_default(), "[Term]\nid: X:2\nname: two\n\n", "{kept}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(root.join("piped.obo")).unwrap_or_default(),
+        "ontology: x\n\n[Term]\nid: X:1\nname: one\n\n"
+    );
+    let mut ran: Vec<String> =
+        std::fs::read_to_string(root.join("ran.log")).unwrap_or_default().lines().map(str::to_string).collect();
+    ran.sort();
+    assert_eq!(ran, ["perl -ne print scripts/obo-grep.pl", "perl scripts/other.pl a b"], "what ran besides owlmake");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A plan's shell step runs its command line as one shell, so a `cd` in it
 /// reaches the commands after it.
 #[test]

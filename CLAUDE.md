@@ -375,6 +375,12 @@ is this binary. Every shell a step starts is made in one place
 those names. A route that reached the machine's ROBOT or OWLTools would be a
 build that needs them again and does not say so.
 
+The OBO stanza filter is the one script of a repository's that is owlmake's too.
+A file called `obo-grep.pl` is owlmake's `obo-grep` bare, by a path
+(`../scripts/obo-grep.pl`) and handed to `perl` (MONDO's
+`perl ../scripts/obo-grep.pl`): the copy a repository commits is not what runs.
+Every other use of `perl` is the machine's.
+
 ## A number is only as good as what it was measured over
 
 Parity work is measurement, and a measurement that is wrong in the safe-looking
