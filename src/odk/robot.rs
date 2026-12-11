@@ -400,7 +400,7 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     if shares_shell_state(whole) {
         return vec![shell_step(whole.to_string())];
     }
-    if whole.starts_with("if ") || whole.starts_with("if[") {
+    if whole.split_whitespace().next() == Some("if") || whole.starts_with("if[") {
         if let Some(step) = parse_shell_if(whole, robot_prefix) {
             return vec![step];
         }
@@ -477,6 +477,13 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
             }
             let requires = unvouched_tools(sub);
             steps.push(Step::Fallback { command: sub.to_string(), requires });
+            continue;
+        }
+        // A compound command is one command of the line, read as a line that is
+        // nothing but that command is read: an `if` as a branch, a loop or a
+        // `case` whole.
+        if is_compound_command(sub) {
+            steps.extend(parse_command(sub, robot_prefix));
             continue;
         }
         let toks = tokenize(sub);
@@ -1890,74 +1897,174 @@ pub(crate) enum ShellSep {
 /// Split a recipe line into commands plus the operator that *follows* each
 /// (`None` for the last). Honours `;`, `&&` and `||` outside quotes, so callers
 /// can reproduce shell short-circuiting (`cmd || true`, `a && b`).
+///
+/// A compound command — `if … fi`, `for`/`while`/`until … done`, `case … esac` —
+/// is one command of the line, wherever it stands in it: the separators inside
+/// it are its own. MONDO's QC document is written by `echo … > $@ && for file in
+/// …/*.sparql ; do … ; done && echo … >> $@`, three commands of which the loop
+/// is the second.
 pub(crate) fn split_shell_seq(s: &str) -> Vec<(String, Option<ShellSep>)> {
+    split_shell_line(s, true)
+}
+
+/// A construct whose separators belong to it rather than to the line.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ShellGroup {
+    /// `( … )`, a subshell or the `$( … )` of a substitution.
+    Paren,
+    /// `{ … ; }`.
+    Brace,
+    /// `if … fi`.
+    If,
+    /// `for`/`while`/`until … done`.
+    Loop,
+    /// `case … esac`.
+    Case,
+}
+
+/// Split a line at its top-level `;`, `&&` and `||`, keeping `( … )` and
+/// `{ … ; }` groups whole, and compound commands too when `compounds` is set.
+/// Without it, each command inside a compound is a part of its own, with the
+/// reserved words that frame it attached to its neighbours: what
+/// [`shares_shell_state`] reads, since every one of those commands runs in the
+/// same shell.
+fn split_shell_line(s: &str, compounds: bool) -> Vec<(String, Option<ShellSep>)> {
     let bytes = s.as_bytes();
     let mut parts: Vec<(String, Option<ShellSep>)> = Vec::new();
     let mut start = 0;
     let mut i = 0;
     let mut quote: Option<u8> = None;
-    // Nesting depth of `( … )` and `{ … ; }`. A separator inside a group belongs to
-    // the GROUP, not to the recipe, and splitting there hands `sh` an unterminated
-    // construct. A profile check is exactly this shape —
+    // The groups and compound commands open at `i`, innermost last. A separator
+    // inside one belongs to it, not to the recipe, and splitting there hands `sh`
+    // an unterminated construct. A profile check is exactly this shape —
     // `robot validate-profile … || { cat $@ && exit 1; }` — and cutting it at the
     // `&&` runs `{ cat reports/…` on its own: `syntax error: unexpected end of file`,
     // exit 2, a FAILED check on both HPO and OBA even though the validation itself
     // passed and wrote its report.
-    let mut depth: i32 = 0;
-    // A `{` opens a group only when it stands as its own word; `${VAR}` and brace
-    // expansion must not count. Same for the closing `}`.
-    let word_start = |i: usize| -> bool {
-        bytes[..i]
-            .iter()
-            .rev()
-            .find(|c| !matches!(c, b' ' | b'\t'))
-            .is_none_or(|c| matches!(c, b';' | b'&' | b'|' | b'(' | b'{' | b'\n'))
+    let mut open: Vec<ShellGroup> = Vec::new();
+    // Whether a word starting here is in command position, where the shell reads
+    // a reserved word as one: at the start of the line, after an operator, or
+    // after a reserved word that leads into a command (`then`, `do`, …). `done`
+    // as an argument (`echo done`) closes nothing.
+    let mut at_command = true;
+    // The word being read: where it starts and whether that is command position.
+    let mut word: Option<(usize, bool)> = None;
+    // A closing word ends only the construct innermost at that point, so a
+    // reserved word the scan did not take as an opener cannot end another.
+    let close = |open: &mut Vec<ShellGroup>, group: ShellGroup| {
+        if open.last() == Some(&group) {
+            open.pop();
+        }
     };
     while i < bytes.len() {
         let b = bytes[i];
-        match quote {
-            Some(q) => {
-                if b == q {
-                    quote = None;
-                }
+        if let Some(q) = quote {
+            if b == q {
+                quote = None;
             }
-            None => {
-                let sep = match b {
-                    b'"' | b'\'' | b'`' => {
-                        quote = Some(b);
-                        None
+            i += 1;
+            continue;
+        }
+        let delimits = matches!(
+            b,
+            b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'(' | b')' | b'<' | b'>'
+        );
+        if !delimits {
+            if word.is_none() {
+                word = Some((i, at_command));
+            }
+            if matches!(b, b'"' | b'\'' | b'`') {
+                quote = Some(b);
+            }
+            i += 1;
+            continue;
+        }
+        if let Some((from, command)) = word.take() {
+            at_command = command
+                && match &s[from..i] {
+                    // A `{` opens a group only when it stands as its own word;
+                    // `${VAR}` and brace expansion do not.
+                    "{" if matches!(b, b' ' | b'\t' | b'\n') => {
+                        open.push(ShellGroup::Brace);
+                        true
                     }
-                    b'(' => {
-                        depth += 1;
-                        None
+                    "}" => {
+                        close(&mut open, ShellGroup::Brace);
+                        true
                     }
-                    b')' => {
-                        depth -= 1;
-                        None
+                    "if" if compounds => {
+                        open.push(ShellGroup::If);
+                        true
                     }
-                    b'{' if word_start(i)
-                        && matches!(bytes.get(i + 1), Some(b' ' | b'\t' | b'\n')) =>
-                    {
-                        depth += 1;
-                        None
+                    "while" | "until" if compounds => {
+                        open.push(ShellGroup::Loop);
+                        true
                     }
-                    b'}' if word_start(i) => {
-                        depth -= 1;
-                        None
+                    // The name and word list that follow are not commands.
+                    "for" if compounds => {
+                        open.push(ShellGroup::Loop);
+                        false
                     }
-                    b'&' if i + 1 < bytes.len() && bytes[i + 1] == b'&' => Some(ShellSep::And),
-                    b'|' if i + 1 < bytes.len() && bytes[i + 1] == b'|' => Some(ShellSep::Or),
-                    b';' => Some(ShellSep::Semi),
-                    _ => None,
+                    "case" if compounds => {
+                        open.push(ShellGroup::Case);
+                        false
+                    }
+                    "fi" => {
+                        close(&mut open, ShellGroup::If);
+                        true
+                    }
+                    "done" => {
+                        close(&mut open, ShellGroup::Loop);
+                        true
+                    }
+                    "esac" => {
+                        close(&mut open, ShellGroup::Case);
+                        true
+                    }
+                    "if" | "while" | "until" | "then" | "do" | "else" | "elif" | "!" | "time" => {
+                        true
+                    }
+                    _ => false,
                 };
-                let sep = if depth > 0 { None } else { sep };
-                if let Some(sep) = sep {
-                    parts.push((s[start..i].to_string(), Some(sep)));
-                    i += if matches!(sep, ShellSep::Semi) { 1 } else { 2 };
-                    start = i;
-                    continue;
-                }
+        }
+        let sep = match b {
+            b'(' => {
+                open.push(ShellGroup::Paren);
+                at_command = true;
+                None
             }
+            b')' => {
+                if open.last() == Some(&ShellGroup::Paren) {
+                    open.pop();
+                    at_command = false;
+                } else {
+                    // The `)` that ends a `case` pattern: its commands follow.
+                    at_command = open.last() == Some(&ShellGroup::Case);
+                }
+                None
+            }
+            b'&' if bytes.get(i + 1) == Some(&b'&') => Some(ShellSep::And),
+            b'|' if bytes.get(i + 1) == Some(&b'|') => Some(ShellSep::Or),
+            b';' => Some(ShellSep::Semi),
+            b'&' | b'|' | b'\n' => {
+                at_command = true;
+                None
+            }
+            b'<' | b'>' => {
+                at_command = false;
+                None
+            }
+            _ => None,
+        };
+        if let Some(sep) = sep {
+            at_command = true;
+            let len = if matches!(sep, ShellSep::Semi) { 1 } else { 2 };
+            if open.is_empty() {
+                parts.push((s[start..i].to_string(), Some(sep)));
+                start = i + len;
+            }
+            i += len;
+            continue;
         }
         i += 1;
     }
@@ -1978,7 +2085,7 @@ pub(crate) fn split_shell_seq(s: &str) -> Vec<(String, Option<ShellSep>)> {
 /// shell's to wait for.
 pub(crate) fn shares_shell_state(line: &str) -> bool {
     let line = line.trim().trim_start_matches(['@', '+', '-']);
-    let parts = split_shell_seq(line);
+    let parts = split_shell_line(line, false);
     if parts.iter().any(|(p, _)| {
         let p = p.trim().trim_start_matches(['@', '+', '-']).trim();
         p == "exit" || p.starts_with("exit ")
@@ -2220,6 +2327,12 @@ impl ShellScan {
 fn is_shell_block(cmd: &str) -> bool {
     let first = cmd.split_whitespace().next().unwrap_or("");
     matches!(first, "for" | "while" | "until" | "case" | "{")
+}
+
+/// Whether a command is a compound command or a `{ … }` group: a shell block, or
+/// an `if`.
+fn is_compound_command(cmd: &str) -> bool {
+    is_shell_block(cmd) || cmd.split_whitespace().next() == Some("if")
 }
 
 /// Split a shell line on top-level `;` only (quote-aware), leaving `&&`/`||` and
@@ -3339,6 +3452,113 @@ mod shell_state_tests {
             }
             other => panic!("expected one shell step, got {other:?}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod compound_command_tests {
+    use super::*;
+
+    fn parts(line: &str) -> Vec<(String, Option<ShellSep>)> {
+        split_shell_seq(line).into_iter().map(|(p, sep)| (p.trim().to_string(), sep)).collect()
+    }
+
+    /// A compound command is one command of the line wherever it stands, and
+    /// the separators around it are the line's.
+    #[test]
+    fn a_compound_command_is_one_part_of_its_line() {
+        use ShellSep::{And, Or, Semi};
+        for (line, expected) in [
+            (
+                "a && for f in x y ; do b ; c ; done && d",
+                vec![("a", Some(And)), ("for f in x y ; do b ; c ; done", Some(And)), ("d", None)],
+            ),
+            (
+                "a ; while read l ; do b ; done < list.txt || c",
+                vec![("a", Some(Semi)), ("while read l ; do b ; done < list.txt", Some(Or)), ("c", None)],
+            ),
+            (
+                "a && until test -f x ; do b ; done ; c",
+                vec![("a", Some(And)), ("until test -f x ; do b ; done", Some(Semi)), ("c", None)],
+            ),
+            (
+                "a && if [ -f x ] ; then b ; elif c ; then d ; else e ; fi && f",
+                vec![("a", Some(And)), ("if [ -f x ] ; then b ; elif c ; then d ; else e ; fi", Some(And)), ("f", None)],
+            ),
+            (
+                "a && case $x in *.owl) b ; c ;; *) d ;; esac && e",
+                vec![("a", Some(And)), ("case $x in *.owl) b ; c ;; *) d ;; esac", Some(And)), ("e", None)],
+            ),
+            // Nested, the inner `done` ends the inner loop.
+            (
+                "a && for i in 1 2 ; do for j in 3 4 ; do b ; done ; c ; done && d",
+                vec![("a", Some(And)), ("for i in 1 2 ; do for j in 3 4 ; do b ; done ; c ; done", Some(And)), ("d", None)],
+            ),
+            (
+                "a && for f in x ; do if [ -s $f ] ; then b ; fi ; done && c",
+                vec![("a", Some(And)), ("for f in x ; do if [ -s $f ] ; then b ; fi ; done", Some(And)), ("c", None)],
+            ),
+            // Inside a group, and holding a substitution.
+            (
+                "a || { for f in x ; do b ; done ; exit 1 ; }",
+                vec![("a", Some(Or)), ("{ for f in x ; do b ; done ; exit 1 ; }", None)],
+            ),
+            (
+                "a && for f in $(ls q) ; do echo $(basename $f) ; done && b",
+                vec![("a", Some(And)), ("for f in $(ls q) ; do echo $(basename $f) ; done", Some(And)), ("b", None)],
+            ),
+            // A reserved word that is an argument, or quoted, opens and closes nothing.
+            (
+                "echo for while if case && echo done fi esac ; b",
+                vec![("echo for while if case", Some(And)), ("echo done fi esac", Some(Semi)), ("b", None)],
+            ),
+            (
+                "a && for f in x ; do echo done \"; done\" ; done && b",
+                vec![("a", Some(And)), ("for f in x ; do echo done \"; done\" ; done", Some(And)), ("b", None)],
+            ),
+        ] {
+            let expected: Vec<(String, Option<ShellSep>)> =
+                expected.into_iter().map(|(p, sep)| (p.to_string(), sep)).collect();
+            assert_eq!(parts(line), expected, "{line}");
+        }
+    }
+
+    /// MONDO's QC document: a loop between two commands of an `&&` chain. The
+    /// commands on either side are read on their own, and the loop reaches its
+    /// step whole.
+    #[test]
+    fn a_loop_in_a_chain_is_one_step() {
+        let the_loop = "for file in q/*.sparql ; do echo \"### \" $(basename ${file}) >> doc.md ; cat ${file} >> doc.md ; done";
+        let line = format!("echo \"# QC\" > doc.md && {the_loop} && echo \"end\" >> doc.md");
+        match parse_command(&line, "robot").as_slice() {
+            [Step::File(FileOp::Print { .. }), Step::Shell { command, requires }, Step::File(FileOp::Print { .. })] => {
+                assert_eq!(command, the_loop);
+                assert!(requires.is_empty(), "{requires:?}");
+            }
+            other => panic!("expected print, the loop, print: got {other:?}"),
+        }
+    }
+
+    /// An `if` in a chain is the branch it is on a line of its own.
+    #[test]
+    fn an_if_in_a_chain_is_the_branch_it_is_alone() {
+        let alone = "if [ -s x.txt ] ; then cp x.txt y.txt ; else touch y.txt ; fi";
+        let steps = parse_command(&format!("touch a.txt && {alone} && touch b.txt"), "robot");
+        match steps.as_slice() {
+            [Step::File(_), branch @ Step::Branch { .. }, Step::File(_)] => {
+                assert_eq!(format!("{branch:?}"), format!("{:?}", parse_command(alone, "robot")[0]));
+            }
+            other => panic!("expected touch, the branch, touch: got {other:?}"),
+        }
+    }
+
+    /// Every command inside a compound runs in the line's one shell, so a `cd`
+    /// in an `if` still ties what follows it to that shell.
+    #[test]
+    fn a_command_inside_a_compound_shares_the_shell() {
+        let line = "if [ -d sub ] ; then cd sub ; make x ; fi";
+        assert!(shares_shell_state(line));
+        assert!(matches!(parse_command(line, "robot").as_slice(), [Step::Shell { .. }]));
     }
 }
 
