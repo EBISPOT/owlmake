@@ -674,10 +674,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // `$(SUBSETCMD)` subsets. In a VARIABLE DEFINITION nothing resolves it: the
     // variables it would define are never defined, and every later reference to
     // them expands to nothing. That is exactly the silent-shortfall this refuses.
+    // A simply expanded variable's value is text that no reference expands.
     let eval_vars: Vec<&str> = make
         .vars
         .iter()
-        .filter(|(_, v)| v.contains("$(eval") || v.contains("${eval"))
+        .filter(|(_, v)| !v.simple && (v.value.contains("$(eval") || v.value.contains("${eval")))
         .map(|(k, _)| k.as_str())
         .collect();
     if !eval_vars.is_empty() {

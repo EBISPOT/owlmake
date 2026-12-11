@@ -55,10 +55,36 @@ pub struct Rule {
     pub grouped: bool,
 }
 
+/// A variable of the build configuration: the text it holds, and how a
+/// reference to it reads that text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Variable {
+    /// The text the variable holds.
+    pub value: String,
+    /// Whether the value was expanded once, where it was assigned (`:=`,
+    /// `::=`), so that a reference reads it as it stands: `X := a$$b` holds
+    /// `a$b`, and `$(X)` is `a$b`. A variable that is not simple is recursive
+    /// (`=`, `?=`, a `define` that names no operator): it holds its value as
+    /// written, and each reference expands it where it is read.
+    pub simple: bool,
+}
+
+impl Variable {
+    /// A recursive variable holding `value` as written.
+    pub fn recursive(value: impl Into<String>) -> Variable {
+        Variable { value: value.into(), simple: false }
+    }
+
+    /// A simply expanded variable holding `value`, already expanded.
+    pub fn simple(value: impl Into<String>) -> Variable {
+        Variable { value: value.into(), simple: true }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct MakeModel {
-    /// Raw variable values (recursive `=` semantics: expanded on demand).
-    pub vars: HashMap<String, String>,
+    /// The variables, by name.
+    pub vars: HashMap<String, Variable>,
     /// Names bound on the COMMAND LINE. A command-line binding overrides every
     /// in-file assignment, so an `IMP=true` line in the Makefile must not undo a
     /// `make IMP=false` on the command line.
@@ -303,7 +329,7 @@ impl MakeModel {
         // shape of a date — and it survives `VERSION = v$(TODAY)`, whose default
         // is then `v{today}`.
         const PROBE: &str = "\u{1}owlmake-today\u{1}";
-        self.vars.insert("TODAY".to_string(), PROBE.to_string());
+        self.vars.insert("TODAY".to_string(), Variable::recursive(PROBE));
         self.command_line_vars.insert("TODAY".to_string());
         // The version is stated by the plan and may be named by each run; a
         // command is no way to state it, since the plan would hold whatever
@@ -333,7 +359,7 @@ impl MakeModel {
             configured.replace(PROBE, crate::plan::VERSION_TODAY)
         };
         for name in ["VERSION", "TODAY"] {
-            self.vars.insert(name.to_string(), crate::plan::VERSION_REF.to_string());
+            self.vars.insert(name.to_string(), Variable::recursive(crate::plan::VERSION_REF));
             self.command_line_vars.insert(name.to_string());
         }
     }
@@ -352,11 +378,11 @@ impl MakeModel {
                 // otherwise overwrite it as the parse reaches it. That is what
                 // make's command-line variables do, so bind it as one.
                 Some((_, v)) => {
-                    m.vars.insert(f.to_string(), v.to_string());
+                    m.vars.insert(f.to_string(), Variable::recursive(*v));
                     m.command_line_vars.insert(f.to_string());
                 }
                 None => {
-                    m.vars.insert(f.to_string(), "true".to_string());
+                    m.vars.insert(f.to_string(), Variable::recursive("true"));
                 }
             }
         }
@@ -365,7 +391,7 @@ impl MakeModel {
         // gives it unless this resolution asked for another — which is how the
         // recipe of a branch the plan did not take is read.
         for (k, v) in flags.iter().filter(|(k, _)| !Self::is_run_input(k)) {
-            m.vars.insert(k.to_string(), v.to_string());
+            m.vars.insert(k.to_string(), Variable::recursive(*v));
             m.command_line_vars.insert(k.to_string());
         }
         // `MAKE` is the variable a recipe recurses through rather than naming a
@@ -375,10 +401,10 @@ impl MakeModel {
         // to no step at all. Ingest resolves the command word to owlmake's own
         // `make`, the same rewrite it applies to the other tool words a recipe
         // can name (see `robot::parse_command`).
-        m.vars.insert("MAKE".to_string(), "make".to_string());
+        m.vars.insert("MAKE".to_string(), Variable::recursive("make"));
         // The shell a recipe line is handed to, unless the configuration names
         // another: never the one of whoever runs the build.
-        m.vars.insert("SHELL".to_string(), "/bin/sh".to_string());
+        m.vars.insert("SHELL".to_string(), Variable::recursive("/bin/sh"));
         // A Makefile's relative paths are relative to its own directory, and the
         // parse itself resolves some: `ifeq` conditionals, and the `$(wildcard …)`
         // in a rule's prerequisite list. Bind the base directory BEFORE reading
@@ -396,7 +422,7 @@ impl MakeModel {
             if Self::is_run_input(&k) {
                 continue;
             }
-            m.vars.insert(k.clone(), v.clone());
+            m.vars.insert(k.clone(), Variable::recursive(v.as_str()));
             m.command_line_vars.insert(k.clone());
         }
         m
@@ -473,14 +499,20 @@ impl MakeModel {
                     .strip_prefix("define")
                     .unwrap_or("")
                     .trim();
-                // The variable name is the first token (an optional assignment
-                // operator and initial value may follow on the same line).
+                // The variable name is the first token. An assignment operator
+                // may follow it, and assigns the body as it assigns a value on
+                // one line; with none, the variable is recursive.
                 let name = header
-                    .split([' ', '\t', '=', ':'])
+                    .split([' ', '\t', '=', ':', '+', '?'])
                     .next()
                     .unwrap_or("")
                     .trim()
                     .to_string();
+                let after_name = header[name.len()..].trim_start();
+                let op = ["::=", ":=", "+=", "?=", "="]
+                    .into_iter()
+                    .find(|op| after_name.starts_with(op))
+                    .unwrap_or("=");
                 let mut body: Vec<String> = Vec::new();
                 while i < logical.len() {
                     let l = &logical[i];
@@ -491,9 +523,7 @@ impl MakeModel {
                     body.push(l.clone());
                 }
                 if active && !name.is_empty() {
-                    // Store as a recursive-style variable (raw text). Not consumed
-                    // by owlmake, but recorded so `$(…)` expansion resolves it.
-                    self.vars.insert(name, body.join("\n"));
+                    self.apply_assignment(&name, op, &body.join("\n"));
                 }
                 continue;
             }
@@ -942,25 +972,49 @@ impl MakeModel {
         }
         match op {
             "?=" => {
-                self.vars.entry(name.to_string()).or_insert_with(|| val.to_string());
+                self.vars.entry(name.to_string()).or_insert_with(|| Variable::recursive(val));
             }
             "+=" => {
-                let entry = self.vars.entry(name.to_string()).or_default();
-                if entry.is_empty() {
-                    *entry = val.to_string();
+                // A variable keeps its flavour when it is appended to: what is
+                // appended to a simply expanded one is expanded now, as `:=`
+                // expands it, and what is appended to a recursive one — or to
+                // none, which makes it recursive — is kept as written.
+                let text = match self.vars.get(name) {
+                    Some(var) if var.simple => self.expanded_once(name, val),
+                    _ => val.to_string(),
+                };
+                let var = self.vars.entry(name.to_string()).or_insert_with(|| Variable::recursive(""));
+                if var.value.is_empty() {
+                    var.value = text;
                 } else {
-                    entry.push(' ');
-                    entry.push_str(val);
+                    var.value.push(' ');
+                    var.value.push_str(&text);
                 }
             }
             ":=" | "::=" => {
-                let expanded = self.name_held(name, &self.expand_inner(val, &Autos::default(), 0));
-                self.vars.insert(name.to_string(), expanded);
+                let value = self.expanded_once(name, val);
+                self.vars.insert(name.to_string(), Variable::simple(value));
             }
             _ => {
-                // Recursive `=`: store raw, expand on use.
-                self.vars.insert(name.to_string(), val.to_string());
+                self.vars.insert(name.to_string(), Variable::recursive(val));
             }
+        }
+    }
+
+    /// `val` expanded where it is assigned to `name`, for a simply expanded
+    /// variable: each command it holds is given a name ([`MakeModel::name_held`]).
+    fn expanded_once(&self, name: &str, val: &str) -> String {
+        self.name_held(name, &self.expand_inner(val, &Autos::default(), 0))
+    }
+
+    /// What a reference to `var` gives: a simply expanded variable's value as
+    /// it stands, and a recursive one's expanded where it is read, with
+    /// `autos` bound.
+    fn value_of(&self, var: &Variable, autos: &Autos, depth: usize) -> String {
+        if var.simple {
+            var.value.clone()
+        } else {
+            self.expand_inner(&var.value, autos, depth)
         }
     }
 
@@ -1239,11 +1293,11 @@ impl MakeModel {
             return self.automatic(&name, v, autos);
         }
         match self.vars.get(&name) {
-            Some(raw) => {
+            Some(var) => {
                 if !self.reads.borrow().contains(&name) {
                     self.reads.borrow_mut().insert(name.clone());
                 }
-                let value = self.expand_inner(raw, autos, depth + 1);
+                let value = self.value_of(var, autos, depth + 1);
                 // Each reference to a variable is a place of its own: what the
                 // value lists, it lists again there.
                 let value = crate::plan::listing::read_again(&value, &mut || self.next_reading());
@@ -1374,7 +1428,7 @@ impl MakeModel {
             if var != "call" && is_make_function(&var) {
                 return self.function_value(&var, &a[1..].join(","), autos, depth + 1);
             }
-            let Some(raw) = self.vars.get(&var) else {
+            let Some(called) = self.vars.get(&var) else {
                 return String::new();
             };
             let mut sub = autos.without_parameters();
@@ -1382,7 +1436,9 @@ impl MakeModel {
             for (n, arg) in a[1..].iter().enumerate() {
                 sub.set(&(n + 1).to_string(), &self.expand_inner(arg, autos, depth + 1));
             }
-            let value = self.expand_inner(raw, &sub, depth + 1);
+            // A simply expanded variable gives its value as it stands, so
+            // the parameters bound here reach nothing in it.
+            let value = self.value_of(called, &sub, depth + 1);
             // A value of several lines is several command lines where a recipe
             // calls it, each its own shell. Nothing here splits a recipe line
             // after expansion, so the lines would be read as ONE command: refuse,
@@ -3220,7 +3276,7 @@ mod tests {
         // Once that closes, the block that FOLLOWS belongs to the file, and its
         // `else` branch must stay out of the plan.
         let mut m = MakeModel::default();
-        m.vars.insert("PAT".into(), "true".into());
+        m.vars.insert("PAT".into(), Variable::recursive("true"));
         m.ingest(concat!(
             "PAT = true\n",
             "EXPORTS =\n",
@@ -3272,6 +3328,94 @@ mod tests {
         // `$$` → a single literal `$` for the shell.
         assert_eq!(m.expand("grep -v '^$$'"), "grep -v '^$'");
         assert_eq!(m.expand("echo $$(wc -l < f)"), "echo $(wc -l < f)");
+    }
+
+    /// A simply expanded variable (`:=`, `::=`) is expanded once, where it is
+    /// assigned, and read as it stands: a `$$` in its value is one `$` wherever
+    /// the variable is used, as it reaches a shell in `awk '{print $$1}'`.
+    #[test]
+    fn a_simply_expanded_variable_is_read_as_it_stands() {
+        let mut m = MakeModel::default();
+        m.ingest(concat!(
+            "X := a$$b\n",
+            "W ::= $$HOME\n",
+            "AWK := awk '{print $$1}'\n",
+            "out.txt:\n",
+            "\techo '$(X)' > $@\n",
+        ))
+        .unwrap();
+        assert_eq!(m.vars["X"], Variable::simple("a$b"));
+        assert_eq!(m.expand("$(X)"), "a$b");
+        assert_eq!(m.expand("$(W)"), "$HOME");
+        assert_eq!(m.expand("$(AWK) f"), "awk '{print $1}' f");
+        let recipe = &m.rules["out.txt"].recipe[0];
+        let mut autos = Autos::default();
+        autos.set("@", "out.txt");
+        assert_eq!(m.expand_inner(recipe, &autos, 0), "echo 'a$b' > out.txt");
+    }
+
+    /// What a simply expanded variable holds is what its value read where it
+    /// was assigned; a recursive one reads its value again at each reference.
+    /// Appending keeps the flavour: what `+=` appends to a simply expanded
+    /// variable is expanded then, and what it appends to a recursive one, or
+    /// to none, is kept as written.
+    #[test]
+    fn a_variable_keeps_its_flavour_when_appended_to() {
+        let mut m = MakeModel::default();
+        m.ingest(concat!(
+            "LATER = early\n",
+            "X := a$$b\n",
+            "Y := $(X)c\n",
+            "X += d$$e $(LATER)\n",
+            "R = $(LATER)\n",
+            "R += $(LATER)\n",
+            "N += $(LATER)\n",
+            "Z = $(Y)\n",
+            "LATER = l\n",
+        ))
+        .unwrap();
+        assert_eq!(m.expand("$(Y)"), "a$bc");
+        assert_eq!(m.vars["X"], Variable::simple("a$b d$e early"));
+        assert_eq!(m.expand("$(X)"), "a$b d$e early");
+        assert_eq!(m.expand("$(R)"), "l l");
+        assert_eq!(m.vars["N"], Variable::recursive("$(LATER)"));
+        assert_eq!(m.expand("$(N)"), "l");
+        assert_eq!(m.expand("$(Z)"), "a$bc");
+    }
+
+    /// `$(call NAME,…)` of a simply expanded variable gives its value as it
+    /// stands: the parameters it binds reach nothing in it.
+    #[test]
+    fn calling_a_simply_expanded_variable_gives_its_value() {
+        let mut m = MakeModel::default();
+        m.ingest("F := <$$1>\nG = <$(1)>\n").unwrap();
+        assert_eq!(m.expand("$(call F,x)"), "<$1>");
+        assert_eq!(m.expand("$(call G,x)"), "<x>");
+    }
+
+    /// A `define` whose header names an operator assigns its body as that
+    /// operator assigns a value on one line; with none it is recursive.
+    #[test]
+    fn a_define_assigns_with_the_operator_its_header_names() {
+        let mut m = MakeModel::default();
+        m.ingest(concat!(
+            "V = early\n",
+            "define S :=\n",
+            "a$$b $(V)\n",
+            "endef\n",
+            "define R\n",
+            "a$$b $(V)\n",
+            "endef\n",
+            "define R +=\n",
+            "c\n",
+            "endef\n",
+            "V = v\n",
+        ))
+        .unwrap();
+        assert_eq!(m.vars["S"], Variable::simple("a$b early"));
+        assert_eq!(m.expand("$(S)"), "a$b early");
+        assert_eq!(m.vars["R"], Variable::recursive("a$$b $(V) c"));
+        assert_eq!(m.expand("$(R)"), "a$b v c");
     }
 
     /// The ODK template's release-asset chain is built entirely out of `$(sort)`.
@@ -3984,7 +4128,7 @@ impl MakeModel {
     /// What the parameter `name` is when a run names no value.
     fn parameter_default(&self, name: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
         match self.vars.get(name) {
-            Some(raw) => self.settle(&self.expand_inner(raw, &Autos::default(), 0), why).trim().to_string(),
+            Some(var) => self.settle(&self.value_of(var, &Autos::default(), 0), why).trim().to_string(),
             None => String::new(),
         }
     }
@@ -4162,8 +4306,8 @@ impl MakeModel {
                 continue;
             }
             // One this resolution does not assign is read from the run here.
-            let Some(raw) = self.vars.get(&name) else { continue };
-            let value = Some(self.expand_inner(raw, &autos, 0)).filter(|value| {
+            let Some(var) = self.vars.get(&name) else { continue };
+            let value = Some(self.value_of(var, &autos, 0)).filter(|value| {
                 use crate::plan::{step::CAPTURE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN, VERSION_CLOCK, VERSION_REF, VERSION_TODAY};
                 let references = [VERSION_REF, VERSION_TODAY, VERSION_CLOCK, BUILD_DIR_REF, PARAM_REF_OPEN, CAPTURE_REF_OPEN];
                 !holds_command(value)

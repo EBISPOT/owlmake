@@ -245,7 +245,7 @@ fn configuration(
             // own assignments did; what the run bound still wins.
             for (name, value) in &spec.gating_flags {
                 if !make.command_line_vars.contains(name) {
-                    make.vars.insert(name.clone(), value.clone());
+                    make.vars.insert(name.clone(), makefile::Variable::recursive(value.as_str()));
                 }
                 let value = make.expand(&format!("$({name})")).trim().to_string();
                 make.cond_vars.entry(name.clone()).or_insert(value);
@@ -1153,7 +1153,11 @@ fn configuration_reads_ont(
         |r: &makefile::Rule| r.targets.iter().chain(&r.prereqs).chain(&r.order_only).chain(&r.recipe).any(reads);
     probe.rules.iter().any(|(t, r)| t.contains(PROBE) || rule_reads(r))
         || probe.pattern_rules.iter().any(rule_reads)
-        || probe.vars.iter().any(|(k, v)| k != "ONT" && reads(v))
+        // A simply expanded variable that read `ONT` holds what it read; the
+        // text of one names no variable.
+        || probe.vars.iter().any(|(k, v)| {
+            k != "ONT" && if v.simple { v.value.contains(PROBE) } else { reads(&v.value) }
+        })
 }
 
 /// Synthesize the [`OdkYaml`] config from the ODK-generated Makefile, for repos
