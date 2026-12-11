@@ -242,6 +242,15 @@ every file of a folder, it states the folder's pattern and what is made from a
 name — `each: ../patterns/data/default/*.tsv`, `as: '{each:path}'` — and never
 the names there were on the day it was written.
 
+Where one rule makes a target for each of several names the repository lists
+itself — a term file for each import — the file states the targets once:
+`each:` the names, `as:` the target made for one, with `{each:name}` where the
+name stands (`plan::names`). That is how the file is written, not something a
+build resolves: reading the file gives one target for each name before anything
+else reads it, and the plan holds every one. The file is written one field to a
+line, with a list of plain values in brackets and a short step of plain values
+in braces (`spec::yaml`).
+
 There is ONE kind of file. Anything else it states — a `version`, an
 `ontology_iri`, `default_targets`, the output conventions it emulates — overrides
 what the standard build derives, so a file states as little or as much as it
@@ -307,7 +316,8 @@ Not any of these, each of which has been proposed and turned down:
   needs no Make syntax and no template language inside owlmake.
 - **Shorthand the serializer expands** — a "standard block plus deviations",
   dropping targets that equal a default. That hides the graph in the file format
-  instead of putting the behaviour where it belongs.
+  instead of putting the behaviour where it belongs. (Targets stated once for
+  several names are not this: each is in the file, under its name.)
 - **Shortening the replayed plan** — folding bookkeeping steps, dropping inert
   targets, compacting argument lists. It makes a file that should not exist
   smaller. (The planner does record what a recipe's tail DOES rather than how it

@@ -420,7 +420,7 @@ fn a_file_states_the_pattern_a_target_of_its_own_takes_names_from() {
     let file = root.join("owlmake.yaml");
     owlmake::spec::save(&spec, &file).expect("saving owlmake.yaml");
     let text = std::fs::read_to_string(&file).unwrap();
-    assert!(text.contains("each: src/patterns/dosdp-patterns/*.yaml"), "the file states no pattern:\n{text}");
+    assert!(text.contains("each: \"src/patterns/dosdp-patterns/*.yaml\""), "the file states no pattern:\n{text}");
     assert!(
         !text.contains("location.yaml") && !text.contains("part.yaml"),
         "the file names a pattern file there was when it was written:\n{text}"
