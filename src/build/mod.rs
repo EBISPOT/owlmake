@@ -1434,12 +1434,7 @@ fn rebuild_imports_from_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Resul
     let work = opts.output_dir.join(".owlmake-odk-tmp");
     std::fs::create_dir_all(&work)?;
 
-    let group: Vec<String> = plan
-        .refresh_groups
-        .iter()
-        .find(|g| g.name == "imports")
-        .map(|g| g.targets.clone())
-        .unwrap_or_default();
+    let group = imports_rebuild_order(plan);
     // With a MERGED import configured, the per-import modules are not inputs to
     // anything: `imports/merged_import.owl` is extracted from the merged MIRROR
     // over the whole seed, and HPO says so directly — `IMPORT_ROOTS =
@@ -1491,6 +1486,27 @@ fn rebuild_imports_from_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Resul
         }
     }
     Ok(())
+}
+
+/// The members of the `imports` group in the order a rebuild of the group
+/// builds them: the import modules in the order the plan lists its imports,
+/// then the group's other members by name. Each is built after what it needs,
+/// and where a member stands in the group's list decides nothing.
+fn imports_rebuild_order(plan: &Plan) -> Vec<String> {
+    let Some(group) = plan.refresh_groups.iter().find(|g| g.name == "imports") else {
+        return Vec::new();
+    };
+    let mut order: Vec<String> = plan
+        .imports
+        .iter()
+        .map(|i| i.output.clone())
+        .filter(|output| group.targets.contains(output))
+        .collect();
+    let mut others: Vec<String> = group.targets.iter().filter(|t| !order.contains(t)).cloned().collect();
+    others.sort();
+    others.dedup();
+    order.extend(others);
+    order
 }
 
 /// `refresh-imports` (and `refresh-imports-excluding-large`): rebuild the import
@@ -8690,8 +8706,63 @@ mod import_iri_tests {
 
 #[cfg(test)]
 mod sequence_tests {
-    use super::artefact_sequence;
-    use crate::plan::{ArtefactPlan, Plan};
+    use super::{artefact_sequence, imports_rebuild_order};
+    use crate::plan::{ArtefactPlan, Freshness, ImportPlan, Plan, RefreshGroup};
+
+    /// A rebuild of the `imports` group builds the import modules in the order
+    /// the plan lists its imports and the group's other members by name,
+    /// however the group lists its members.
+    #[test]
+    fn an_imports_group_is_rebuilt_in_one_order_however_it_lists_its_members() {
+        let import = |id: &str| ImportPlan {
+            id: id.to_string(),
+            source: format!("http://example.org/{id}.owl"),
+            output: format!("imports/{id}_import.owl"),
+            steps: Vec::new(),
+            cached: false,
+            gaps: Vec::new(),
+            product: None,
+            mirror_steps: Vec::new(),
+            mirror_inputs: Vec::new(),
+        };
+        let members = [
+            "imports/uberon_bot.owl",
+            "imports/ro_import.owl",
+            "qc/terms.txt",
+            "imports/go_import.owl",
+            "build/obsoletes.tsv",
+            "imports/cl_bot.owl",
+        ];
+        let expected = [
+            "imports/go_import.owl",
+            "imports/ro_import.owl",
+            "build/obsoletes.tsv",
+            "imports/cl_bot.owl",
+            "imports/uberon_bot.owl",
+            "qc/terms.txt",
+        ];
+        for reversed in [false, true] {
+            for shift in 0..members.len() {
+                let mut listed: Vec<String> = members.iter().map(|m| m.to_string()).collect();
+                listed.rotate_left(shift);
+                if reversed {
+                    listed.reverse();
+                }
+                let plan = Plan {
+                    // `zz` is an import the group does not hold.
+                    imports: vec![import("go"), import("zz"), import("ro")],
+                    refresh_groups: vec![RefreshGroup {
+                        name: "imports".to_string(),
+                        flag: "IMP".to_string(),
+                        targets: listed,
+                        default: Freshness::Keep,
+                    }],
+                    ..Plan::default()
+                };
+                assert_eq!(imports_rebuild_order(&plan), expected, "listed from position {shift}, reversed: {reversed}");
+            }
+        }
+    }
 
     fn target(name: &str, needs: &[&str]) -> ArtefactPlan {
         ArtefactPlan {
