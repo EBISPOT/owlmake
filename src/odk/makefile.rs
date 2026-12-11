@@ -4034,6 +4034,12 @@ impl MakeModel {
         self.parameter_default(name, &|| super::gate::Structural::plan_value(&format!("$({name})")))
     }
 
+    /// Whether this resolution of the configuration assigns `name` a value
+    /// of its own, other than a default a run may replace.
+    pub fn assigns(&self, name: &str) -> bool {
+        self.vars.contains_key(name) && !self.defaulted.contains(name)
+    }
+
     /// Hold the parameter `name` to its default: part of the plan is decided
     /// under it in a way no case of it records.
     pub fn fix_parameter(&self, name: &str) {

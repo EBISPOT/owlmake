@@ -617,7 +617,7 @@ fn an_assignment_a_plan_cannot_honour_is_refused_by_name() {
             seen += 1;
             let (given, named) = line.split_once(" :: ").expect("ARGS :: TEXT");
             let mut under = Assigned::default();
-            under.add(given);
+            given.split(" ; ").for_each(|one| under.add(one));
             let mut build = vec!["make".to_string()];
             build.extend(targets(fixture));
             let build: Vec<&str> = build.iter().map(String::as_str).collect();

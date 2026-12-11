@@ -106,15 +106,24 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
             (0..names.len()).map(|p| (names[p].clone(), cases[p][at(i, p)].clone())).collect()
         };
         let mut plans: Vec<Option<Plan>> = vec![None];
+        // The parameters each combination's resolution assigns itself.
+        let assigned_by = |make: &super::makefile::MakeModel| -> std::collections::BTreeSet<String> {
+            make.parameters().into_keys().filter(|name| make.assigns(name)).collect()
+        };
+        let mut assigned: Vec<std::collections::BTreeSet<String>> = vec![Default::default()];
         let mut unplanned: Option<usize> = None;
         for i in 1..combinations {
-            let planned = repo.assuming(&assumed(i)).and_then(|alt| build_as_resolved(&alt, only).ok());
-            if planned.is_none() {
+            let planned = repo
+                .assuming(&assumed(i))
+                .and_then(|alt| build_as_resolved(&alt, only).ok().map(|plan| (plan, assigned_by(&alt.make))));
+            let Some((planned, assigns)) = planned else {
                 unplanned = Some(i);
                 break;
-            }
-            plans.push(planned);
+            };
+            plans.push(Some(planned));
+            assigned.push(assigns);
         }
+        assigned[0] = assigned_by(make);
         if let Some(i) = unplanned {
             (0..names.len()).filter(|p| at(i, *p) != 0).for_each(|p| make.fix_parameter(names[p]));
             continue;
@@ -220,6 +229,26 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
             }
         }
         plan.parameters = make.parameters();
+        // A variable some cases assign and others leave to the run is a
+        // parameter under the others alone.
+        for name in assigned.iter().flatten().cloned().collect::<std::collections::BTreeSet<String>>() {
+            let assigns = |i: usize| assigned[i].contains(&name);
+            let depends: Vec<usize> = (0..names.len())
+                .filter(|p| (0..combinations).any(|i| along(i, *p).iter().any(|j| assigns(i) != assigns(*j))))
+                .collect();
+            let given: Vec<Vec<crate::plan::Given>> = (0..combinations)
+                .filter(|i| (0..names.len()).all(|p| depends.contains(&p) || at(*i, p) == 0) && assigns(*i))
+                .map(|i| {
+                    let cases: Vec<(String, Case)> =
+                        depends.iter().map(|p| (names[*p].clone(), cases[*p][at(i, *p)].clone())).collect();
+                    crate::plan::Given::of(&cases)
+                })
+                .collect();
+            deciding.extend(depends.iter().map(|p| names[*p].clone()));
+            if let Some(parameter) = plan.parameters.get_mut(&name) {
+                parameter.assigned_given = given;
+            }
+        }
         for name in deciding {
             if let Some(parameter) = plan.parameters.get_mut(&name) {
                 parameter.cases = tested[&name].clone();

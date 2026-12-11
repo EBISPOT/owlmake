@@ -1429,6 +1429,37 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
         }
         values.push((name.clone(), value));
     }
+    // A variable the configuration assigns under the cases of this run is no
+    // parameter of it, and a value the run names for it is no step's to take.
+    let case = |name: &str| -> Option<crate::plan::Case> {
+        let value = &values.iter().find(|(n, _)| n == name)?.1;
+        Some(crate::plan::Case::of(value, &plan.parameters.get(name)?.cases))
+    };
+    for (name, parameter) in &plan.parameters {
+        let Some((_, value)) = assigned.iter().rev().find(|(n, _)| n == name) else { continue };
+        for given in &parameter.assigned_given {
+            let cases = crate::plan::Given::cases(given.clone());
+            if cases.iter().all(|(n, c)| case(n).as_ref() == Some(c)) {
+                bail!(
+                    "`{name}={value}` names nothing this build takes from this run: with {}, the build \
+                     assigns `{name}` itself, so no step would be given the value.",
+                    if cases.is_empty() {
+                        "its parameters as given".to_string()
+                    } else {
+                        cases
+                            .iter()
+                            .map(|(n, c)| match c {
+                                crate::plan::Case::Is(text) if text.is_empty() => format!("`{n}` unset"),
+                                crate::plan::Case::Is(text) => format!("`{n}={text}`"),
+                                crate::plan::Case::Other => format!("`{n}` as this run gives it"),
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    }
+                );
+            }
+        }
+    }
     Ok(values)
 }
 

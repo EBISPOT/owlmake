@@ -514,6 +514,43 @@ pub struct Parameter {
     /// ([`ArtefactPlan::branches`]). Empty where no target differs.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub cases: std::collections::BTreeSet<String>,
+    /// The runs under which this is no parameter: the configuration assigns
+    /// the variable itself inside a conditional on other parameters, and each
+    /// entry names the cases of those under which it does. A run of exactly
+    /// those cases that names a value for it is refused, as a value for any
+    /// variable the configuration assigns is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assigned_given: Vec<Vec<Given>>,
+}
+
+/// One parameter's case, in what selects a branch of the plan.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Given {
+    pub parameter: String,
+    /// The text the run's value is, one of the parameter's `cases`. Absent:
+    /// any value that is none of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+impl Given {
+    pub fn of(cases: &[(String, Case)]) -> Vec<Given> {
+        cases
+            .iter()
+            .map(|(name, case)| Given {
+                parameter: name.clone(),
+                value: match case {
+                    Case::Is(text) => Some(text.clone()),
+                    Case::Other => None,
+                },
+            })
+            .collect()
+    }
+
+    pub fn cases(given: Vec<Given>) -> Vec<(String, Case)> {
+        given.into_iter().map(|g| (g.parameter, g.value.map(Case::Is).unwrap_or(Case::Other))).collect()
+    }
 }
 
 /// How a step refers to the value a run gives the parameter `name`.

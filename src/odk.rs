@@ -844,6 +844,7 @@ impl OdkRepo {
             captured: Default::default(),
             failed: Default::default(),
             claims: Default::default(),
+            listings_compared: Default::default(),
             dir: self.dir.clone(),
             root: self.root.clone(),
             yaml: self.yaml.clone(),

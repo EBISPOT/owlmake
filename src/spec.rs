@@ -874,36 +874,8 @@ impl GoalCaseSpec {
     }
 }
 
-impl GivenSpec {
-    fn of(cases: &[(String, crate::plan::Case)]) -> Vec<GivenSpec> {
-        cases
-            .iter()
-            .map(|(name, case)| GivenSpec {
-                parameter: name.clone(),
-                value: match case {
-                    crate::plan::Case::Is(text) => Some(text.clone()),
-                    crate::plan::Case::Other => None,
-                },
-            })
-            .collect()
-    }
-
-    fn cases(given: Vec<GivenSpec>) -> Vec<(String, crate::plan::Case)> {
-        use crate::plan::Case;
-        given.into_iter().map(|g| (g.parameter, g.value.map(Case::Is).unwrap_or(Case::Other))).collect()
-    }
-}
-
-/// One parameter's case, in what selects a branch.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct GivenSpec {
-    pub parameter: String,
-    /// The text the run's value is, one of the parameter's `cases`. Absent:
-    /// any value that is none of them.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<String>,
-}
+/// One parameter's case, in what selects a branch. See [`crate::plan::Given`].
+pub type GivenSpec = crate::plan::Given;
 
 /// A step as a plan writes it: the operation, plus the per-step settings that
 /// apply whatever the operation is.
