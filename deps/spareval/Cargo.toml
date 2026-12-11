@@ -51,16 +51,16 @@ name = "spareval"
 path = "src/lib.rs"
 
 [dependencies.hex]
-version = "0.4"
+version = "=0.4.3"
 
 [dependencies.json-event-parser]
-version = "0.2.3"
+version = "=0.2.3"
 
 [dependencies.md-5]
-version = "0.10"
+version = "=0.10.6"
 
 [dependencies.oxiri]
-version = "0.2.11"
+version = "=0.2.11"
 
 [dependencies.oxrdf]
 version = "=0.3.3"
@@ -70,19 +70,19 @@ features = ["oxsdatatypes"]
 version = "=0.2.2"
 
 [dependencies.rand]
-version = ">=0.8,<0.10"
+version = "=0.9.4"
 
 [dependencies.regex]
-version = "1.7"
+version = "=1.12.3"
 
 [dependencies.rustc-hash]
-version = "2.1"
+version = "=2.1.2"
 
 [dependencies.sha1]
-version = "0.10"
+version = "=0.10.6"
 
 [dependencies.sha2]
-version = "0.10"
+version = "=0.10.9"
 
 [dependencies.sparesults]
 version = "=0.3.3"
@@ -94,7 +94,7 @@ version = "=0.4.6"
 version = "=0.3.6"
 
 [dependencies.thiserror]
-version = ">=1.0.50, <3.0"
+version = "=1.0.69"
 
 [lints.clippy]
 allow_attributes = "warn"
