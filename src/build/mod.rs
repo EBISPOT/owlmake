@@ -214,6 +214,16 @@ impl<'a> Repo<'a> {
     /// the plan-relative spelling joined onto the output dir gives
     /// `<root>/src/ontology/…`, which is nowhere.
     fn target_file(&self, target: &str) -> Option<PathBuf> {
+        std::iter::once(self.dir.join(target))
+            .chain(self.published_paths(target).into_iter().flatten())
+            .find(|p| p.exists())
+    }
+
+    /// Where the build may keep `target` besides the path its recipes name: the
+    /// output directory, and the repository root a release is published to. A
+    /// published release artefact is a hard link there, so the file at one of
+    /// these paths may be the file at the recipe path under a second name.
+    fn published_paths(&self, target: &str) -> [Option<PathBuf>; 3] {
         // `src/ontology/mondo_edges.tsv` → `mondo_edges.tsv`, so it can be looked
         // for where the release actually put it.
         let stripped = self
@@ -222,13 +232,17 @@ impl<'a> Repo<'a> {
             .ok()
             .and_then(|d| Path::new(target).strip_prefix(d).ok())
             .map(|p| self.output_dir.join(p));
-        let candidates = [
-            Some(self.dir.join(target)),
-            Some(self.output_dir.join(target)),
-            stripped,
-            Some(self.root.join(target)),
-        ];
-        candidates.into_iter().flatten().find(|p| p.exists())
+        [Some(self.output_dir.join(target)), stripped, Some(self.root.join(target))]
+    }
+
+    /// Whether `to` is a name the build publishes `target` under and `from`, the
+    /// target at its recipe path, is that same file under its other name. A
+    /// recipe that copies one onto the other is copying between two files of
+    /// equal content, which the build keeps as one.
+    fn published_as(&self, target: &str, from: &Path, to: &Path) -> bool {
+        recipe::same_file(from, to)
+            && !is_same_entry(from, to)
+            && self.published_paths(target).into_iter().flatten().any(|p| is_same_entry(&p, to))
     }
 
     /// The files the plan says `target`'s steps write beside its own
@@ -436,51 +450,81 @@ fn is_import_target(repo: &Repo, target: &str) -> bool {
 /// source that is absent at its recipe path but is a plan target published to
 /// the output directory is read from there — and when that published file IS
 /// the copy's destination, the copy is already complete and does nothing.
+///
+/// A source at its recipe path may also be published already, as the same
+/// file under the destination's name ([`Repo::published_as`]). A copy onto
+/// that name is then complete too, and a move onto it has only to take away the
+/// name it moves from.
 fn run_file_op(repo: &Repo, op: &recipe::FileOp) -> Result<()> {
     use recipe::FileOp;
-    if let FileOp::Copy { src, dst, recursive, relative } = op {
-        let mut remaining: Vec<String> = Vec::new();
-        for s in src {
-            if repo.dir.join(s).exists() {
-                remaining.push(s.clone());
-                continue;
-            }
-            let Some(published) = repo.target_file(s).filter(|p| p.is_file()) else {
-                // Not published either: keep it for the plain run, whose error
-                // names the missing file.
-                remaining.push(s.clone());
-                continue;
-            };
-            let d = repo.dir.join(dst);
-            let dest = if *relative {
-                d.join(s)
-            } else if d.is_dir() {
-                d.join(Path::new(s).file_name().unwrap_or_default())
-            } else {
-                d.clone()
-            };
-            if dest.exists() && published.canonicalize().ok() == dest.canonicalize().ok() {
-                continue;
-            }
-            if let Some(par) = dest.parent() {
-                std::fs::create_dir_all(par)?;
-            }
-            std::fs::copy(&published, &dest).with_context(|| {
-                format!("cp {} {}", published.display(), dest.display())
-            })?;
+    // Where a `cp` or `mv` to `dst` puts source `s`.
+    let onto = |dst: &str, s: &str| {
+        let d = repo.dir.join(dst);
+        if d.is_dir() {
+            d.join(Path::new(s).file_name().unwrap_or_default())
+        } else {
+            d
         }
-        if remaining.is_empty() {
-            return Ok(());
+    };
+    match op {
+        FileOp::Copy { src, dst, recursive, relative, rsync } => {
+            let mut remaining: Vec<String> = Vec::new();
+            for s in src {
+                let dest = if *relative { repo.dir.join(dst).join(s) } else { onto(dst, s) };
+                let here = repo.dir.join(s);
+                if here.exists() {
+                    if !repo.published_as(s, &here, &dest) {
+                        remaining.push(s.clone());
+                    }
+                    continue;
+                }
+                let Some(published) = repo.target_file(s).filter(|p| p.is_file()) else {
+                    // Not published either: keep it for the plain run, whose error
+                    // names the missing file.
+                    remaining.push(s.clone());
+                    continue;
+                };
+                if recipe::same_file(&published, &dest) {
+                    continue;
+                }
+                if let Some(par) = dest.parent() {
+                    std::fs::create_dir_all(par)?;
+                }
+                std::fs::copy(&published, &dest).with_context(|| {
+                    format!("cp {} {}", published.display(), dest.display())
+                })?;
+            }
+            if remaining.is_empty() {
+                return Ok(());
+            }
+            FileOp::Copy {
+                src: remaining,
+                dst: dst.clone(),
+                recursive: *recursive,
+                relative: *relative,
+                rsync: *rsync,
+            }
+            .run(&repo.dir)
         }
-        return FileOp::Copy {
-            src: remaining,
-            dst: dst.clone(),
-            recursive: *recursive,
-            relative: *relative,
+        FileOp::Move { src, dst } => {
+            let mut remaining: Vec<String> = Vec::new();
+            for s in src {
+                let here = repo.dir.join(s);
+                let dest = onto(dst, s);
+                if repo.published_as(s, &here, &dest) {
+                    std::fs::remove_file(&here)
+                        .with_context(|| format!("mv {} {}", here.display(), dest.display()))?;
+                } else {
+                    remaining.push(s.clone());
+                }
+            }
+            if remaining.is_empty() {
+                return Ok(());
+            }
+            FileOp::Move { src: remaining, dst: dst.clone() }.run(&repo.dir)
         }
-        .run(&repo.dir);
+        _ => op.run(&repo.dir),
     }
-    op.run(&repo.dir)
 }
 
 /// Whether a missing prerequisite is an INTERMEDIATE the requesting target does

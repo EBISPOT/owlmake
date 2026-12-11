@@ -222,6 +222,106 @@ fn a_command_that_makes_its_target_keeps_what_it_made() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `om make <goals>` over `makefile`, written at `dir`: whether the build
+/// succeeded, and what it said.
+fn make_from_makefile(dir: &Path, makefile: &str, goals: &[&str]) -> (bool, String) {
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    let out = std::process::Command::new(BIN)
+        .arg("make")
+        .args(goals)
+        .current_dir(dir)
+        .output()
+        .expect("running om");
+    (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+/// A recipe that copies or moves a file onto itself fails its target and leaves
+/// the file as it was; with several sources, every other source is still copied
+/// or moved. An `rsync` onto itself finds the file up to date and goes on. As
+/// GNU Make 3.81 runs each recipe with `cp` and `mv` of GNU coreutils 9.5.
+#[test]
+fn a_file_copied_or_moved_onto_itself_is_refused_and_kept() {
+    // (recipe line, whether the build succeeds, what it says, a file the line
+    // copies or moves besides the refused one)
+    let cases: [(&str, bool, &str, Option<&str>); 6] = [
+        ("cp a.txt ./a.txt", false, "cp: 'a.txt' and 'a.txt' are the same file", None),
+        ("cp a.txt sub/b.txt .", false, "cp: 'a.txt' and './a.txt' are the same file", Some("b.txt")),
+        ("cp -r d .", false, "cp: 'd' and './d' are the same file", None),
+        ("mv a.txt ./a.txt", false, "mv: 'a.txt' and 'a.txt' are the same file", None),
+        ("mv sub/b.txt a.txt .", false, "mv: 'a.txt' and './a.txt' are the same file", Some("b.txt")),
+        ("rsync -R a.txt .", true, "", None),
+    ];
+    for (i, (line, succeeds, says, also)) in cases.into_iter().enumerate() {
+        let dir = workdir(&format!("onto-itself-{i}"));
+        std::fs::write(dir.join("a.txt"), "hello\n").unwrap();
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub/b.txt"), "bee\n").unwrap();
+        std::fs::create_dir_all(dir.join("d")).unwrap();
+        std::fs::write(dir.join("d/x.txt"), "xx\n").unwrap();
+        let makefile = format!("all: out.txt\n\nout.txt: a.txt\n\t{line}\n\tcp a.txt out.txt\n");
+        let (ok, err) = make_from_makefile(&dir, &makefile, &[]);
+        assert_eq!(ok, succeeds, "`{line}`: the build succeeded: {ok}\n{err}");
+        assert!(err.contains(says), "`{line}`: no {says:?} in:\n{err}");
+        assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "hello\n", "`{line}`: a.txt");
+        assert_eq!(std::fs::read_to_string(dir.join("d/x.txt")).unwrap(), "xx\n", "`{line}`: d/x.txt");
+        assert_eq!(dir.join("out.txt").exists(), succeeds, "`{line}`: out.txt");
+        if let Some(also) = also {
+            assert_eq!(std::fs::read_to_string(dir.join(also)).unwrap(), "bee\n", "`{line}`: {also}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A release artefact the build has published at the repository root is one
+/// file under two names, where make has two files. A recipe that copies it from
+/// the ontology directory to the root (`cp`, `rsync -R`) therefore copies it
+/// onto itself, and leaves both names with the artefact; one that moves it
+/// there leaves it at the root alone. As GNU Make 3.81 builds the same Makefile
+/// with GNU coreutils 9.5, where each copy is between two files.
+#[test]
+fn a_copy_onto_the_name_a_release_is_published_under_keeps_the_release() {
+    let root = workdir("published-copy");
+    let ont = root.join("src/ontology");
+    std::fs::create_dir_all(&ont).unwrap();
+    std::fs::write(
+        ont.join("x-edit.ofn"),
+        "Prefix(:=<http://example.org/x/>)\nOntology(<http://example.org/x.owl>\nDeclaration(Class(:A))\n)\n",
+    )
+    .unwrap();
+    let makefile = "ONT = x\nRELEASEDIR = ../..\n\nall: release\n\n\
+                    x.owl: x-edit.ofn\n\trobot convert -i $< -o $@\n\n\
+                    release: x.owl\n\tcp $^ $(RELEASEDIR)\n\n\
+                    synced: x.owl\n\trsync -R x.owl $(RELEASEDIR)\n\n\
+                    moved: x.owl\n\tmv x.owl $(RELEASEDIR)\n";
+    let built = ont.join("x.owl");
+    let published = root.join("x.owl");
+    let kept = |what: &str, at: &Path| {
+        let text = std::fs::read_to_string(at).unwrap_or_else(|e| panic!("{what}: {}: {e}", at.display()));
+        assert!(text.contains("http://example.org/x/A"), "{what}: {} lost the artefact:\n{text}", at.display());
+    };
+    for run in ["the first build", "the build again"] {
+        let (ok, err) = make_from_makefile(&ont, makefile, &[]);
+        assert!(ok, "{run} failed:\n{err}");
+        kept(run, &built);
+        kept(run, &published);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let (b, p) = (std::fs::metadata(&built).unwrap(), std::fs::metadata(&published).unwrap());
+        assert_eq!((b.dev(), b.ino()), (p.dev(), p.ino()), "the release is not published as one file");
+    }
+    let (ok, err) = make_from_makefile(&ont, makefile, &["synced"]);
+    assert!(ok, "the rsync failed:\n{err}");
+    kept("rsync -R", &built);
+    kept("rsync -R", &published);
+    let (ok, err) = make_from_makefile(&ont, makefile, &["moved"]);
+    assert!(ok, "the move failed:\n{err}");
+    assert!(!built.exists(), "the move left x.owl in the ontology directory");
+    kept("mv", &published);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A class with an annotated definition, and an individual asserted to be one.
 const EMULATED_SOURCE: &str = "Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n\
     Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
