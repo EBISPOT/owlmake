@@ -2307,23 +2307,21 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, String)]) -> Plan {
 }
 
 /// Select, for each target, the recipe the cases of this run's parameters call
-/// for: `values` is the value the run gives each parameter the plan declares.
+/// for: `cases` is the case of the value the run gives each parameter the plan
+/// declares.
 ///
 /// A target that is built differently by the case of a parameter carries each
 /// way; this swaps in the one whose cases are exactly the run's, and a target
 /// with none for them is built as the plan's own entry says.
-pub fn bind_cases(mut plan: Plan, values: &[(String, String)]) -> Plan {
+pub fn bind_cases(mut plan: Plan, cases: &[(String, crate::plan::Case)]) -> Plan {
     use crate::plan::Case;
-    let run: std::collections::BTreeMap<&str, Case> = values
-        .iter()
-        .filter_map(|(name, value)| Some((name.as_str(), Case::of(value, &plan.parameters.get(name)?.cases))))
-        .collect();
+    let run: std::collections::BTreeMap<&str, &Case> = cases.iter().map(|(name, case)| (name.as_str(), case)).collect();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()) {
         let chosen = a
             .branches
             .iter()
             .find(|b| {
-                b.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
+                b.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(&case)))
             })
             .cloned();
         a.branches.retain(|b| b.cases().is_none());
@@ -2335,7 +2333,7 @@ pub fn bind_cases(mut plan: Plan, values: &[(String, String)]) -> Plan {
         std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.cases().is_some());
     plan.default_target_cases = of_switches;
     let goal = of_cases.into_iter().find(|g| {
-        g.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
+        g.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(&case)))
     });
     if let Some(goal) = goal {
         plan.default_targets = goal.targets;
@@ -5396,7 +5394,13 @@ mod format_floor_tests {
         // leaves a destination that is its own source where `cp` refuses it.
         // The field is optional with a default, and an older build reading a
         // step that states it runs the copy as its own `cp`, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a3845d56e8bf7d3b";
+        //
+        // A parameter states the values the build's own recipes give it where
+        // they start a make (`given`), and a branch names one of them by its
+        // words (`words`). A parameter and a branch's case accept no key they
+        // do not know, so an older build refuses a file that states one, and
+        // the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "164e241b0c177c84";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

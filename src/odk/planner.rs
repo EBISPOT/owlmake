@@ -28,6 +28,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         None => {
             let mut plan = build_as_resolved(repo, only)?;
             record_parameter_cases(repo, only, &mut plan)?;
+            record_given_values(repo, only, &mut plan)?;
             plan
         }
     };
@@ -63,29 +64,6 @@ const MOST_CASE_COMBINATIONS: usize = 32;
 fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Result<()> {
     use crate::plan::{Branch, BranchOf, Case};
     let make = &repo.make;
-    // What a plan says besides its targets and its parameters, and each target
-    // as the plan file would write it.
-    let rest = |plan: &Plan| -> Result<serde_json::Value> {
-        let mut value = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan))?;
-        let artefacts: Vec<&str> = plan.artefacts.iter().map(|a| a.target.as_str()).collect();
-        if let Some(fields) = value.as_object_mut() {
-            fields.remove("targets");
-            fields.remove("parameters");
-            fields.remove("default_targets");
-            fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
-        }
-        Ok(value)
-    };
-    let written = |a: &ArtefactPlan| -> Result<(String, String)> {
-        let mut alone = a.clone();
-        alone.branches.clear();
-        let switches: Vec<Branch> = a.branches.iter().filter(|b| b.switch().is_some()).cloned().collect();
-        let switches = ArtefactPlan { branches: switches, ..crate::spec::ArtefactSpec::named(&a.target).into_plan() };
-        Ok((
-            serde_json::to_string(&crate::spec::ArtefactSpec::from_plan(&alone))?,
-            serde_json::to_string(&crate::spec::ArtefactSpec::from_plan(&switches))?,
-        ))
-    };
     loop {
         let tested = make.tested_parameters();
         if tested.is_empty() {
@@ -276,6 +254,262 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
     plan.parameters = make.parameters();
     plan.assigned = make.assigned();
     Ok(())
+}
+
+/// What `plan` says besides its targets and its parameters.
+fn rest(plan: &Plan) -> Result<serde_json::Value> {
+    let mut value = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan))?;
+    let artefacts: Vec<&str> = plan.artefacts.iter().map(|a| a.target.as_str()).collect();
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("targets");
+        fields.remove("parameters");
+        fields.remove("default_targets");
+        fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
+    }
+    Ok(value)
+}
+
+/// The target `a` as the plan file would write it, without its branches, and
+/// its switch branches alone.
+fn written(a: &ArtefactPlan) -> Result<(String, String)> {
+    use crate::plan::Branch;
+    let mut alone = a.clone();
+    alone.branches.clear();
+    let switches: Vec<Branch> = a.branches.iter().filter(|b| b.switch().is_some()).cloned().collect();
+    let switches = ArtefactPlan { branches: switches, ..crate::spec::ArtefactSpec::named(&a.target).into_plan() };
+    Ok((
+        serde_json::to_string(&crate::spec::ArtefactSpec::from_plan(&alone))?,
+        serde_json::to_string(&crate::spec::ArtefactSpec::from_plan(&switches))?,
+    ))
+}
+
+/// The most values of the build's own recipes a plan is written under, one
+/// resolution of the configuration each.
+const MOST_GIVEN_VALUES: usize = 16;
+
+/// Record how each target is built under each value the build's own recipes
+/// give a variable where they start a make of their own,
+/// `$(MAKE) TARGET NAME=VALUE`.
+///
+/// `plan` is written under the value the configuration assigns the variable.
+/// The make a recipe starts reads the configuration with the recipe's value
+/// in force over that one, so the configuration is resolved again with it on
+/// the command line and planned whole. A target that comes out differently
+/// carries that outcome as a branch ([`crate::plan::Case::Given`]), one that
+/// exists under the value only is a target with no rule under the default,
+/// and the variable is a parameter of the build whose values are the
+/// default and these ([`crate::plan::Parameter::given`]). A value is the words
+/// the recipe gives, a pattern among them as the pattern
+/// ([`crate::plan::step::CaptureWord`]): the make given it lists the files the
+/// pattern names when it runs, and so does the run that compares a value
+/// with it.
+///
+/// A value stays one the plan does not describe, and a make given it is
+/// refused, where the recipe makes it of what else a run reads — the time of
+/// the build, a parameter, a command's output — where something other than a
+/// target differs under it, where a target that differs has branches other
+/// than this variable's, and where the configuration cannot be planned with
+/// it.
+fn record_given_values(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Result<()> {
+    use crate::plan::step::CaptureWord;
+    use crate::plan::{Branch, BranchOf, Case, GivenValue, Parameter};
+    let mut given: Vec<(String, Vec<CaptureWord>)> = Vec::new();
+    for a in plan.prerequisites.iter().chain(plan.artefacts.iter()) {
+        given_in(&a.steps, &mut given);
+        for b in &a.branches {
+            given_in(&b.steps, &mut given);
+        }
+    }
+    let is_run_input = |name: &str| {
+        matches!(name, "TODAY" | "VERSION" | "CLOCK" | "MAKE" | "SHELL" | crate::plan::LAUNCHER)
+            || MakeModel::WORKFLOW_FLAGS.contains(&name)
+            || plan.gating_flags.contains_key(name)
+            || plan.refresh_groups.iter().any(|g| g.flag == name)
+    };
+    // The value the plan is written under, of a variable it holds at one.
+    let default_of = |plan: &Plan, name: &str| -> Option<String> {
+        if let Some(assigned) = plan.assigned.get(name) {
+            return assigned.clone();
+        }
+        let parameter = plan.parameters.get(name)?;
+        (parameter.fixed && parameter.cases.is_empty() && parameter.assigned_given.is_empty())
+            .then(|| parameter.default.clone())
+    };
+    given.retain(|(name, _)| !is_run_input(name));
+    let mut seen: Vec<(String, Vec<CaptureWord>)> = Vec::new();
+    given.retain(|value| {
+        let new = !seen.contains(value);
+        seen.push(value.clone());
+        new
+    });
+    let default_rest = rest(plan)?;
+    let mut resolutions = 0;
+    for (name, words) in given {
+        let Some(default) = default_of(plan, &name) else { continue };
+        let known = plan.parameters.get(&name).is_some_and(|p| p.given.iter().any(|g| g.words == words));
+        let plain: Option<Vec<&str>> = words
+            .iter()
+            .map(|w| match w {
+                CaptureWord::Plain(text) => Some(text.as_str()),
+                CaptureWord::Each { .. } => None,
+            })
+            .collect();
+        if known || plain.is_some_and(|plain| plain == default.split_whitespace().collect::<Vec<_>>()) {
+            continue;
+        }
+        if resolutions == MOST_GIVEN_VALUES {
+            break;
+        }
+        resolutions += 1;
+        let Some(seed) = seed_text(&words) else { continue };
+        let Some(alt) = repo.giving(&[(name.clone(), seed)]) else { continue };
+        let Ok(alt) = build_as_resolved(&alt, only) else { continue };
+        let mut alt_rest = rest(&alt)?;
+        let mut own_rest = default_rest.clone();
+        for value in [&mut alt_rest, &mut own_rest] {
+            if let Some(fields) = value.as_object_mut() {
+                fields.remove("assigned");
+            }
+        }
+        if alt_rest != own_rest || alt.default_targets != plan.default_targets {
+            continue;
+        }
+        let all = |plan: &Plan| -> Vec<ArtefactPlan> {
+            plan.prerequisites.iter().chain(plan.artefacts.iter()).cloned().collect()
+        };
+        let (own_targets, alt_targets) = (all(plan), all(&alt));
+        let mut targets: Vec<&str> = Vec::new();
+        for a in own_targets.iter().chain(alt_targets.iter()) {
+            if !targets.contains(&a.target.as_str()) {
+                targets.push(a.target.as_str());
+            }
+        }
+        let find = |targets: &[ArtefactPlan], target: &str| targets.iter().find(|a| a.target == target).cloned();
+        // A branch of a target other than one this variable's values give it.
+        let other_branches = |a: &ArtefactPlan| {
+            a.branches.iter().any(|b| !matches!(b.cases(), Some([(n, Case::Given(_))]) if *n == name))
+        };
+        let mut branches: Vec<(String, Branch)> = Vec::new();
+        let mut holds = false;
+        for target in targets {
+            let (own, under) = (find(&own_targets, target), find(&alt_targets, target));
+            if own.as_ref().map(written).transpose()? == under.as_ref().map(written).transpose()? {
+                continue;
+            }
+            // A target that is built otherwise under a switch or the case of a
+            // parameter is described under the default of this one alone.
+            if own.as_ref().is_some_and(other_branches) || under.as_ref().is_some_and(other_branches) {
+                holds = true;
+                break;
+            }
+            let of = BranchOf::Parameters(vec![(name.clone(), Case::Given(words.clone()))]);
+            let ruleless = || crate::spec::ArtefactSpec::named(target).into_plan();
+            branches.push((
+                target.to_string(),
+                match &under {
+                    Some(a) => Branch::of(of, a),
+                    None => Branch { missing_rule: true, ..Branch::of(of, &ruleless()) },
+                },
+            ));
+        }
+        if holds {
+            continue;
+        }
+        for (target, branch) in branches {
+            match plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).find(|a| a.target == target) {
+                Some(a) => a.branches.push(branch),
+                None => plan.prerequisites.push(ArtefactPlan {
+                    missing_rule: true,
+                    branches: vec![branch],
+                    ..crate::spec::ArtefactSpec::named(&target).into_plan()
+                }),
+            }
+        }
+        plan.assigned.remove(&name);
+        let parameter = plan.parameters.entry(name.clone()).or_insert_with(|| Parameter {
+            default: default.clone(),
+            fixed: true,
+            command_line_only: true,
+            ..Default::default()
+        });
+        parameter.given.push(GivenValue { words });
+    }
+    Ok(())
+}
+
+/// The values the steps `steps` give a variable where they start a make of
+/// their own, each as the words it is made of: as the recipe writes them, the
+/// release version and the day of the build among them, or as the capture
+/// before the step lists them where the value is all of what one of its
+/// commands gives. A value made of anything else a run reads is none of them.
+fn given_in(steps: &[Step], out: &mut Vec<(String, Vec<crate::plan::step::CaptureWord>)>) {
+    use crate::plan::step::CaptureWord;
+    let dateless = |text: &str| text.replace(crate::plan::VERSION_REF, "").replace(crate::plan::VERSION_TODAY, "");
+    let mut captured: Option<&Vec<crate::plan::step::Capture>> = None;
+    for step in steps {
+        match step.effective() {
+            Step::Capture { commands } => captured = Some(commands),
+            Step::Branch { then_steps, else_steps, .. } => {
+                given_in(then_steps, out);
+                given_in(else_steps, out);
+            }
+            Step::OwlmakeCli { name, args } if name == "make" => {
+                for arg in args {
+                    let Some((variable, value)) = arg.split_once('=') else { continue };
+                    if variable.is_empty() || !variable.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                        continue;
+                    }
+                    let words: Option<Vec<CaptureWord>> = if crate::plan::listing::holds_stand_in(value) {
+                        None
+                    } else if let Some(n) = value
+                        .strip_prefix(crate::plan::step::CAPTURE_REF_OPEN)
+                        .and_then(|rest| rest.strip_suffix('}'))
+                        .and_then(|n| n.parse::<usize>().ok())
+                    {
+                        captured
+                            .and_then(|commands| commands.get(n.wrapping_sub(1)))
+                            .filter(|c| c.command.is_empty() && !c.words.is_empty())
+                            .map(|c| c.words.clone())
+                    } else if dateless(value).contains('{') {
+                        None
+                    } else {
+                        Some(value.split_whitespace().map(|w| CaptureWord::Plain(w.to_string())).collect())
+                    };
+                    if let Some(words) = words {
+                        out.push((variable.to_string(), words));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The text a command line of a make gives a variable for `words`, with the
+/// stand-in of a reading of its own for the names of each pattern: what the
+/// configuration is resolved under to say how a value of those words builds.
+/// `None` where a pattern makes more than one word of each name.
+fn seed_text(words: &[crate::plan::step::CaptureWord]) -> Option<String> {
+    use crate::plan::step::CaptureWord;
+    let mut out: Vec<String> = Vec::new();
+    for (reading, word) in words.iter().enumerate() {
+        match word {
+            CaptureWord::Plain(text) => {
+                out.push(
+                    text.replace('$', "$$")
+                        .replace(crate::plan::VERSION_REF, "$(VERSION)")
+                        .replace(crate::plan::VERSION_TODAY, "$(TODAY)"),
+                )
+            }
+            CaptureWord::Each { each, excluding, except, r#as } => {
+                let [text] = r#as.as_slice() else { return None };
+                let each =
+                    crate::plan::Each { pattern: each.clone(), excluding: excluding.clone(), except: except.clone() };
+                out.push(crate::plan::listing::standing_in(text, &each, reading + 1));
+            }
+        }
+    }
+    Some(out.join(" "))
 }
 
 /// The variables `make` assigns that one of its recipes branches on: each
@@ -2749,7 +2983,8 @@ fn dosdp_merge_steps(
             })),
             Step::Op(Op::Annotate(AnnotateSpec {
                 version_iri: Some(format!(
-                    "{ontbase}/releases/{version}/patterns/definitions.owl"
+                    "{ontbase}/releases/{}/patterns/definitions.owl",
+                    crate::plan::VERSION_TODAY
                 )),
                 annotations: vec![(
                     "http://www.w3.org/2002/07/owl#versionInfo".to_string(),
