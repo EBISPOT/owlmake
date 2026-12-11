@@ -1010,23 +1010,19 @@ impl Config {
 // === Agreement with a generated file ==========================================
 
 /// A plan as comparable data: every top-level field, with its targets keyed by
-/// name so that a difference names the target it is in, and the order the plan
-/// lists them in as an entry of its own. A target's entry says whether it is a
-/// release artefact, so a plan that releases what another only builds differs
-/// there.
+/// name so that a difference names the target it is in. A target's entry says
+/// whether it is a release artefact, so a plan that releases what another only
+/// builds differs there.
 pub fn comparable(plan: &crate::plan::Plan) -> std::collections::BTreeMap<String, serde_json::Value> {
     let spec = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan)).unwrap_or_default();
     let mut out = std::collections::BTreeMap::new();
     for (key, value) in spec.as_object().into_iter().flatten() {
         match (key.as_str(), value) {
             ("targets", serde_json::Value::Array(targets)) => {
-                let mut order = Vec::new();
                 for t in targets {
                     let name = t.get("target").and_then(|n| n.as_str()).unwrap_or_default();
                     out.insert(format!("target {name}"), t.clone());
-                    order.push(serde_json::Value::from(name));
                 }
-                out.insert("order of targets".to_string(), serde_json::Value::Array(order));
             }
             _ => {
                 out.insert(format!("field {key}"), value.clone());

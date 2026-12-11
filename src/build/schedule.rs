@@ -32,23 +32,6 @@ pub enum Outcome {
     Unstarted,
 }
 
-/// The order [`run`] builds the targets of `graph` in with one job and no
-/// failure: at each step the earliest target whose dependencies are built,
-/// and, where what is left waits on one another in a cycle, the earliest of
-/// those.
-pub fn one_at_a_time(graph: &Graph) -> Vec<usize> {
-    let n = graph.names.len();
-    let mut built = vec![false; n];
-    let mut order = Vec::with_capacity(n);
-    while order.len() < n {
-        let ready = (0..n).find(|&i| !built[i] && graph.deps[i].iter().all(|&d| built[d]));
-        let next = ready.or_else(|| (0..n).find(|&i| !built[i])).expect("a target is left");
-        built[next] = true;
-        order.push(next);
-    }
-    order
-}
-
 struct State {
     started: Vec<bool>,
     /// `Some(true)` built, `Some(false)` failed or skipped.
@@ -233,18 +216,6 @@ mod tests {
 
     /// A failed target's dependents are skipped and named; without keep-going
     /// nothing further starts.
-    #[test]
-    fn one_job_builds_in_the_order_one_at_a_time_gives() {
-        // Dependencies that point both ways along the list, and a cycle.
-        let g = graph(&[(0, &[3]), (1, &[]), (2, &[0, 1]), (3, &[]), (4, &[5]), (5, &[4])]);
-        let ran = Mutex::new(Vec::new());
-        run(&g, 1, false, |i| {
-            ran.lock().unwrap().push(i);
-            Ok(())
-        });
-        assert_eq!(ran.into_inner().unwrap(), one_at_a_time(&g));
-    }
-
     #[test]
     fn a_failure_skips_its_dependents() {
         let g = graph(&[(0, &[]), (1, &[0]), (2, &[]), (3, &[2])]);

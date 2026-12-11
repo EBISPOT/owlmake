@@ -998,51 +998,6 @@ fn a_file_is_refused_for_what_its_base_cannot_honour() {
     }
 }
 
-/// A plan lists its targets by name, whichever way it was resolved: where a
-/// target stands decides nothing a build does, so the order follows from the
-/// targets alone and no two resolutions of one build can list them
-/// differently. Over every fixture, from the generated Makefile, from the
-/// built-in rules, and from the file alone.
-#[test]
-fn a_plan_lists_its_targets_by_name() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1");
-    let mut names: Vec<_> = std::fs::read_dir(&fixtures)
-        .expect("the fixture directory")
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.join("config.yaml").exists())
-        .collect();
-    names.sort();
-    let mut unordered = Vec::new();
-    let mut check = |fixture: &str, route: &str, repo: OdkRepo| {
-        let plan = repo.plan(&[]).expect("planning");
-        for (kind, list) in [("artefacts", &plan.artefacts), ("other targets", &plan.prerequisites)] {
-            let listed: Vec<&str> = list.iter().map(|a| a.target.as_str()).collect();
-            let mut by_name = listed.clone();
-            by_name.sort_unstable();
-            if listed != by_name {
-                unordered.push(format!("{fixture}, {route}: {kind}"));
-            }
-        }
-    };
-    for fixture in &names {
-        let name = fixture.file_name().unwrap().to_string_lossy().to_string();
-        let root = repository_for(fixture, "by-name");
-        check(&name, "the generated Makefile", OdkRepo::load(&root).expect("loading"));
-        check(&name, "the built-in rules", OdkRepo::load_with_builtin_rules(&root).expect("loading"));
-        let spec = OdkRepo::spec_for(&root).expect("writing the file");
-        owlmake::spec::save(&spec, &root.join("owlmake.yaml")).expect("saving owlmake.yaml");
-        for entry in std::fs::read_dir(root.join("src/ontology")).unwrap().flatten() {
-            let n = entry.file_name().to_string_lossy().to_string();
-            if n == "Makefile" || n.ends_with(".Makefile") || n.ends_with("-odk.yaml") {
-                std::fs::remove_file(entry.path()).unwrap();
-            }
-        }
-        check(&name, "owlmake.yaml alone", OdkRepo::load(&root).expect("loading from owlmake.yaml alone"));
-        let _ = std::fs::remove_dir_all(&root);
-    }
-    assert!(unordered.is_empty(), "plans whose targets are not listed by name: {unordered:?}");
-}
-
 /// A rule for a path that begins with a dot is a target of the plan, whether
 /// or not another target needs it: the query a mirror's own rule reads
 /// (`../sparql/construct-genes.sparql`), and a report nothing needs

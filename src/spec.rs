@@ -3970,12 +3970,14 @@ impl OwlmakeSpec {
         if mine.default_targets != derived.default_targets {
             self.default_targets = Some(mine.default_targets.clone());
         }
-        // A group's members are rebuilt in the order it lists them, so the order
-        // is part of what is compared.
         let groups = |plan: &Plan| -> Vec<(String, String, Vec<String>, crate::plan::Freshness)> {
             plan.refresh_groups
                 .iter()
-                .map(|g| (g.name.clone(), g.flag.clone(), g.targets.clone(), g.default))
+                .map(|g| {
+                    let mut targets = g.targets.clone();
+                    targets.sort();
+                    (g.name.clone(), g.flag.clone(), targets, g.default)
+                })
                 .collect()
         };
         if groups(mine) != groups(derived) {

@@ -44,9 +44,8 @@ pub struct Args {
 
     /// `-j`/`--jobs`: build up to this many targets at once. A target starts
     /// once everything it needs is built, and targets that need nothing of each
-    /// other run side by side; with one job, targets are built one after another:
-    /// the goals in the order given, each after what it needs, in the order it
-    /// lists them.
+    /// other run side by side; with one job, targets are built one after another
+    /// in plan order.
     #[arg(short = 'j', long = "jobs", value_name = "N", default_value_t = 1)]
     pub jobs: usize,
 
