@@ -531,7 +531,12 @@ fn apply_jena_scan_order(table: &mut QueryTable, q: &Queryable, sparql: &str) ->
         }
         Some((i, v.to_string(), expand(o)?, pe))
     });
+    // The patterns are answered in the order they are written, a path apart from
+    // the triples around it: a path that opens the block is answered first and
+    // binds its variable before any other pattern is asked, whatever they fix.
+    let path_leads = path.as_ref().is_some_and(|(i, ..)| *i == 0);
     let (i, var, obj, path_pred, fixed_pred) = match (typed, path, fixed) {
+        (_, Some((i, v, o, pred)), _) if path_leads => (i, v, o, Some(pred), None),
         (Some((i, v, o)), _, _) => (i, v, o, None, None),
         (None, Some((i, v, o, pred)), _) => (i, v, o, Some(pred), None),
         (None, None, Some((i, v, o, pred))) => (i, v, o, None, Some(pred)),
@@ -2242,7 +2247,7 @@ pub fn step(
         // preceding `filter`, which builds a new ontology and clears the map for
         // its own reasons. `mondo-simple.owl` runs both, in that order.
         if !update_keeps_prefixes() {
-            out.format_prefixes_cleared = true;
+            out.new_document_format();
         }
         // Restore the ontology's identity. A round-trip through triples loses the
         // distinction between the ontology's `owl:versionIRI` and an ordinary
@@ -2575,6 +2580,27 @@ fn construct_jena_ttl(q: &Queryable, sparql: &str) -> Option<Vec<u8>> {
     let mut pair_rank: std::collections::HashMap<(String, String), usize> = Default::default();
     let (dvar, ovar): (String, Option<String>) = if sorted {
         (String::new(), None)
+    } else if let Some((v, path_seq)) = patterns.first().and_then(|(s, p, o)| {
+        // A path that opens the block is answered before any other pattern is
+        // asked, so its walk back from the bound object is the order of the
+        // solutions whichever variable it binds — the template's subject or a
+        // node the template states only as an object.
+        let v = s.strip_prefix('?').or_else(|| s.strip_prefix('$'))?;
+        let pred = p.strip_suffix('*')?;
+        if is_var(o) {
+            return None;
+        }
+        let seq = q.path_order(&expand(o)?, &expand(pred)?);
+        (seq.len() > 1).then(|| (v.to_string(), seq))
+    }) {
+        if dbg {
+            eprintln!("[construct-ttl] leading path binds {v} ({} nodes)", path_seq.len());
+        }
+        for s in path_seq {
+            let k = rank.len();
+            rank.entry(s).or_insert(k);
+        }
+        (v, None)
     } else if let Some((v, dpred, dobj)) = patterns.iter().find_map(|(s, p, o)| {
         let v = s.strip_prefix('?').or_else(|| s.strip_prefix('$'))?;
         if Some(v) != tvar.as_deref() || is_var(p) || is_var(o) || p.ends_with('*') {

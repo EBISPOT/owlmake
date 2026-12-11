@@ -2736,7 +2736,13 @@ impl Ctx {
         // through a default `xmlns="…"` (cl-full.owl's dc/terms/skos) is not a
         // declaration either. An OBO source's declarations are its `idspace:`
         // lines, which its reader records in `explicit_prefixes`.
-        let scanned = !model.idspaces.is_empty() || !model.rdf_prefixes.is_empty();
+        //
+        // A brand-new ontology (`Model::format_is_new`) has no source document:
+        // the one it was built from declared for itself, and the new ontology
+        // took its axioms and none of its bindings. It declares what its own
+        // construction bound and what a cleaned write adds, and nothing else.
+        let scanned =
+            !model.format_is_new && (!model.idspaces.is_empty() || !model.rdf_prefixes.is_empty());
         let mut idspaces: Vec<(String, String)> = Vec::new();
         let mut keep = |prefix: &str, ns: &str| {
             if !prefix.is_empty()
@@ -2746,7 +2752,11 @@ impl Ctx {
                 idspaces.push((prefix.to_string(), ns.to_string()));
             }
         };
-        if scanned && model.explicit_prefixes.is_empty() {
+        if model.format_is_new {
+            for (prefix, ns) in model.explicit_prefixes.iter().chain(&model.built_prefixes) {
+                keep(prefix, ns);
+            }
+        } else if scanned && model.explicit_prefixes.is_empty() {
             for (prefix, ns) in crate::io::declared_idspaces(model) {
                 keep(&prefix, &ns);
             }
@@ -4361,8 +4371,11 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     // been scanned and found to list nothing, which is not the same as there
     // having been no document to scan.
     let scanned = !model.idspaces.is_empty() || !model.rdf_prefixes.is_empty();
-    let mut idspaces: Vec<(String, String)> = if !scanned || !model.explicit_prefixes.is_empty()
-    {
+    let mut idspaces: Vec<(String, String)> = if model.format_is_new {
+        // A brand-new ontology declares what its ids were shortened against:
+        // what its own construction bound and what a cleaned write adds.
+        ctx.idspaces.clone()
+    } else if !scanned || !model.explicit_prefixes.is_empty() {
         // No scanned prefix map (an obo→obo trip, or a pipeline-built model). An
         // `idspace:` line belongs only to a prefix that actually *shortened an id*
         // in the body — a declared-but-unused alias is dropped. CL declares both

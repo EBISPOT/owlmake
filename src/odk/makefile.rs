@@ -50,6 +50,9 @@ pub struct Rule {
     /// `BRI=false`, which demands the file exist and rebuilds nothing, exactly as
     /// the branch that is not recorded leaves the committed file alone.
     pub guards: Vec<String>,
+    /// The rule's targets are made together (`a b &: c`): its recipe runs once
+    /// and writes every one of them.
+    pub grouped: bool,
 }
 
 #[derive(Debug, Default)]
@@ -114,6 +117,9 @@ pub struct MakeModel {
     pub version_file: Option<String>,
     /// Explicit rules keyed by (already-expanded) target name; last wins.
     pub rules: HashMap<String, Rule>,
+    /// The targets a grouped rule makes beside its first, each with that first
+    /// target: the one whose recipe writes it ([`Rule::grouped`]).
+    pub made_by: HashMap<String, String>,
     /// Pattern rules in declaration order; last matching wins.
     pub pattern_rules: Vec<Rule>,
     /// Directory the Makefile lives in (`src/ontology`). Its relative paths are
@@ -515,7 +521,12 @@ impl MakeModel {
                 continue;
             }
             if let Some(colon) = rule_colon(&line) {
-                let targets_s = line[..colon].trim().to_string();
+                // `a b &: c` groups its targets: the `&` belongs to the
+                // separator and names nothing.
+                let (targets_s, grouped) = match line[..colon].strip_suffix('&') {
+                    Some(targets) => (targets.trim().to_string(), true),
+                    None => (line[..colon].trim().to_string(), false),
+                };
                 let rest = line[colon + 1..].trim().to_string();
                 // Collect the following recipe lines (tab-prefixed) — THROUGH any
                 // make conditional that guards them. ODK puts the whole body of
@@ -629,6 +640,7 @@ impl MakeModel {
                     order_only,
                     recipe,
                     guards: rule_guards,
+                    grouped,
                 };
                 self.add_rule(rule);
             }
@@ -654,6 +666,13 @@ impl MakeModel {
         if rule.targets.iter().any(|t| t.contains('%')) {
             self.pattern_rules.push(rule);
         } else {
+            if rule.grouped {
+                if let Some((lead, others)) = rule.targets.split_first() {
+                    for t in others {
+                        self.made_by.insert(t.clone(), lead.clone());
+                    }
+                }
+            }
             for t in &rule.targets.clone() {
                 // The default goal is the first target of the first
                 // explicit rule. A dot-target is skipped only when it

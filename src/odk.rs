@@ -259,6 +259,7 @@ fn configuration(
                     order_only: Vec::new(),
                     recipe: Vec::new(),
                     guards: Vec::new(),
+                    grouped: false,
                 });
             }
             for t in &spec.targets {
@@ -275,6 +276,7 @@ fn configuration(
                     order_only: t.order_only.clone(),
                     recipe: Vec::new(),
                     guards,
+                    grouped: false,
                 };
                 if t.extends {
                     // Its prerequisites join the standard target's.
@@ -316,7 +318,8 @@ impl OdkRepo {
         let yaml_path = find_odk_yaml(&dir)?;
         let text = std::fs::read_to_string(&yaml_path)?;
         let config = builtin::Config::parse_odk(&text)
-            .with_context(|| format!("reading {}", yaml_path.display()))?;
+            .with_context(|| format!("reading {}", yaml_path.display()))?
+            .emulating(generated_by(&dir));
         let own = if own_rules { OwnRules::File } else { OwnRules::None };
         let make = configuration(Some(&config), &dir, &[], &[], own)?;
         let mut yaml = parse_odk_yaml(&text, &yaml_path)?;
@@ -539,7 +542,8 @@ impl OdkRepo {
         let config = spec
             .use_builtin_rules
             .then(|| builtin::Config::from_options(spec.options()))
-            .transpose()?;
+            .transpose()?
+            .map(|config| config.emulating(spec.emulated_odk_release()));
         // An import stated its own way is one of the standard build's imports,
         // built differently: one the configuration does not list would be a module
         // nothing merges.
@@ -691,6 +695,14 @@ impl OdkRepo {
             }
         };
         let mut spec = OwlmakeSpec::for_options(options, standard.is_some())?;
+        // The release whose conventions the outputs follow is the file's to
+        // state, and the standard build reads it: stated before the standard
+        // build is resolved, so that nothing it implies is stated a second time.
+        if standard.is_some() {
+            spec.emulate_odk_version = full
+                .emulate_odk_version
+                .map(|(major, minor, patch)| format!("{major}.{minor}.{patch}"));
+        }
         // The base the file names, with nothing else stated, and the build the
         // repository has: the standard build for its options plus the rules it
         // wrote itself, or the whole of what its build file resolves to.
@@ -1557,6 +1569,23 @@ fn parse_odk_yaml(text: &str, path: &Path) -> Result<OdkYaml> {
         bail!("{} names no `id`", path.display());
     }
     Ok(yaml)
+}
+
+/// The ODK release that generated the build file in `dir`, as the file names
+/// it (`ODK_VERSION_MAKEFILE = v1.6`), when there is one and it does.
+fn generated_by(dir: &Path) -> Option<workflows::Version> {
+    let text = std::fs::read_to_string(dir.join("Makefile")).ok()?;
+    text.lines().find_map(|line| {
+        let (name, value) = line.split_once('=')?;
+        if name.trim_end_matches([':', '?']).trim() != "ODK_VERSION_MAKEFILE" {
+            return None;
+        }
+        let mut parts = value.trim().trim_start_matches('v').split('.').map(str::parse::<u32>);
+        let major = parts.next()?.ok()?;
+        let minor = parts.next()?.ok()?;
+        let patch = parts.next().and_then(Result::ok).unwrap_or(0);
+        Some((major, minor, patch))
+    })
 }
 
 fn find_odk_yaml(dir: &Path) -> Result<PathBuf> {

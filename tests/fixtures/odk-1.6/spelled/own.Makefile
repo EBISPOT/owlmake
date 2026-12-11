@@ -14,3 +14,7 @@ spelled-labels.tsv: $(SRC)
 
 .PHONY: own_reports
 own_reports: reports/own-terms.txt reports/coverage.txt spelled-labels.tsv
+
+# The release that generated the build file, as a rule of the repository reads it.
+reports/odk-version.txt:
+	echo $(ODK_VERSION_MAKEFILE) > $@

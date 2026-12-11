@@ -21,6 +21,55 @@ use crate::plan::{ArtefactPlan, Plan};
 use crate::plan::step::{Op, SelectionSpec, Step};
 use crate::odk::OdkRepo;
 
+/// The directory a build keeps its own working files in, under `base`. Only the
+/// path: a build that puts nothing there leaves no directory behind.
+pub(crate) fn work_dir(base: &Path) -> PathBuf {
+    base.join(".owlmake-odk-tmp")
+}
+
+/// [`work_dir`], made if it is not there and holding a `.gitignore` that ignores
+/// everything in it, so that a repository commits none of it without having to
+/// name it. A build's workflow that commits whatever the build changed then
+/// commits what the build made, and not what it worked with.
+pub(crate) fn made_work_dir(base: &Path) -> std::io::Result<PathBuf> {
+    let dir = work_dir(base);
+    std::fs::create_dir_all(&dir)?;
+    ignore_contents(&dir);
+    Ok(dir)
+}
+
+/// Have `dir`, which exists, ignore everything in it.
+fn ignore_contents(dir: &Path) {
+    let ignore = dir.join(".gitignore");
+    if !ignore.exists() {
+        let _ = std::fs::write(&ignore, "*\n");
+    }
+}
+
+/// Takes away, when a run ends, each working directory the run put nothing in:
+/// one that holds its `.gitignore` and nothing else. A build that needs no
+/// working files then leaves the repository as it would be without one.
+pub(crate) struct UnusedWorkDirs(Vec<PathBuf>);
+
+impl UnusedWorkDirs {
+    /// The working directories under `bases`.
+    pub(crate) fn under(bases: &[&Path]) -> Self {
+        Self(bases.iter().map(|base| work_dir(base)).collect())
+    }
+}
+
+impl Drop for UnusedWorkDirs {
+    fn drop(&mut self) {
+        for dir in &self.0 {
+            let Ok(entries) = std::fs::read_dir(dir) else { continue };
+            if entries.flatten().all(|entry| entry.file_name() == ".gitignore") {
+                let _ = std::fs::remove_file(dir.join(".gitignore"));
+                let _ = std::fs::remove_dir(dir);
+            }
+        }
+    }
+}
+
 /// Everything the executor is allowed to read: the repository's directories and
 /// the plan.
 ///
@@ -189,6 +238,30 @@ impl<'a> Repo<'a> {
             Some(self.root.join(target)),
         ];
         candidates.into_iter().flatten().find(|p| p.exists())
+    }
+
+    /// The files the plan says `target`'s steps write beside its own
+    /// ([`ArtefactPlan::made_by`]), each where it is or would be.
+    fn made_with(&self, target: &str) -> Vec<PathBuf> {
+        self.plan
+            .prerequisites
+            .iter()
+            .chain(self.plan.artefacts.iter())
+            .filter(|a| a.made_by.as_deref() == Some(target))
+            .map(|a| self.target_file(&a.target).unwrap_or_else(|| self.dir.join(&a.target)))
+            .collect()
+    }
+
+    /// When `target` was last made: the time of its own file, or of the oldest
+    /// of the files its steps write where they write several. `None` while any
+    /// of them is missing.
+    fn made_at(&self, target: &str) -> Option<std::time::SystemTime> {
+        let own = self.target_file(target).filter(|p| p.is_file())?;
+        let mut oldest = std::fs::metadata(&own).and_then(|m| m.modified()).ok()?;
+        for file in self.made_with(target) {
+            oldest = oldest.min(std::fs::metadata(&file).and_then(|m| m.modified()).ok()?);
+        }
+        Some(oldest)
     }
 
     /// A build-time variable the plan recorded (`SRC`, `OTHER_SRC`, `ROBOT`,
@@ -760,8 +833,7 @@ pub fn build_import_module(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpt
         return Ok(());
     }
     let catalog = load_catalog_planned(&r);
-    let work = r.output_dir.join(".owlmake-odk-tmp");
-    std::fs::create_dir_all(&work)?;
+    let work = made_work_dir(&r.output_dir)?;
     build_one_import(&r, plan, imp, &catalog, &work)
         .with_context(|| format!("rebuilding import module `{}`", imp.id))?;
     r.built.lock().unwrap().insert(imp.output.clone());
@@ -916,7 +988,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     });
 
     std::fs::create_dir_all(&opts.output_dir)?;
-    let tmp = opts.output_dir.join(".owlmake-odk-tmp");
+    let tmp = work_dir(&opts.output_dir);
     // The `.owlmake-odk-tmp` directory caches built intermediates as `.ofn`
     // (read back by downstream artefacts via `resolve_input`). Those caches are
     // only valid for the exact `owlmake` binary that produced them: a fix to any
@@ -1134,26 +1206,21 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
             stage.finish_err();
             bail!("not remade because of errors: prerequisite `{bad}` failed in this run");
         }
-        // A prerequisite that FAILED is not a prerequisite that is merely absent.
-        // Both look identical to the staleness test below — no file to stat — and
-        // reading the failure as "not newer" declares the target up to date, so
-        // whatever bytes happen to be on disk are published as this run's output.
-        // EFO's `components/legal_diseases.txt` is the case: its input
-        // `disease_to_phenotype_merged.owl` cannot be built (its own upstream
-        // serves a 404 page where an ontology should be), and om reported the
-        // target up to date and kept a file from a previous run. GNU make says
-        // `Target 'x' not remade because of errors`, and P5 says the same: a
-        // declared file that is missing is an error, not a filter.
-        if let Some(bad) = a.needs.iter().find(|n| repo.failed.lock().unwrap().contains(*n)) {
-            stage.finish_err();
-            bail!("not remade because of errors: prerequisite `{bad}` failed in this run");
+        // A file another target's steps write was made when that target was,
+        // and it is among this one's prerequisites.
+        if a.made_by.is_some() {
+            held.succeed();
+            stage.finish_ok();
+            return Ok(());
         }
         // A phony target names no file, so it is out of date however old the file
         // that happens to share its name is. `-B`/`--always-make` runs the
         // recipe regardless, here as on the target-recipe path.
         if !opts.always_make
             && !plan.is_phony(&a.target)
-            && is_up_to_date(&out, &a.needs, &a.order_only, a.input.as_deref(), &opts.output_dir)
+            && std::iter::once(&out).chain(&repo.made_with(&a.target)).all(|made| {
+                is_up_to_date(made, &a.needs, &a.order_only, a.input.as_deref(), &opts.output_dir)
+            })
         {
             status!("make: `{}` is up to date", a.target);
             stage.finish_ok();
@@ -1431,8 +1498,7 @@ fn rebuild_imports_from_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Resul
     }
 
     let catalog = load_catalog_planned(repo);
-    let work = opts.output_dir.join(".owlmake-odk-tmp");
-    std::fs::create_dir_all(&work)?;
+    let work = made_work_dir(&opts.output_dir)?;
 
     let group = imports_rebuild_order(plan);
     // With a MERGED import configured, the per-import modules are not inputs to
@@ -1535,8 +1601,7 @@ fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool) -> Res
             .collect();
         let mut seen = std::collections::HashSet::new();
         let catalog = load_catalog_planned(repo);
-        let work = repo.output_dir.join(".owlmake-odk-tmp");
-        std::fs::create_dir_all(&work)?;
+        let work = made_work_dir(&repo.output_dir)?;
         for sub in &repo.target("all_imports").expect("checked by has_import_rules").needs {
             if exclude_large && large.contains(&sub.as_str()) {
                 status!("import: skipping large import `{sub}`");
@@ -1571,8 +1636,7 @@ fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool) -> Res
     // none, as the comment above says.
     if plan.imports.iter().any(|i| !i.steps.is_empty()) {
         let catalog = load_catalog_planned(repo);
-        let work = repo.output_dir.join(".owlmake-odk-tmp");
-        std::fs::create_dir_all(&work)?;
+        let work = made_work_dir(&repo.output_dir)?;
         for imp in &plan.imports {
             if exclude_large && imp.product.as_ref().is_some_and(|p| p.is_large) {
                 status!("import: skipping large import `{}`", imp.output);
@@ -1673,7 +1737,7 @@ fn regenerate_patterns_planned(repo: &Repo, plan: &Plan) -> Result<bool> {
     // (a step cannot require what it exists to produce).
     let definitions = plan.dosdp.as_ref().map(|d| d.output.clone()).unwrap_or_default();
     let other_models: Vec<crate::model::Model> =
-        other_src(repo, &[definitions.as_str()], &repo.dir.join(".owlmake-odk-tmp"))?
+        other_src(repo, &[definitions.as_str()], &work_dir(&repo.dir))?
             .into_iter()
             .filter_map(|p| crate::io::load(&p).ok())
             .collect();
@@ -1747,8 +1811,7 @@ fn regenerate_patterns_planned(repo: &Repo, plan: &Plan) -> Result<bool> {
     // post-processing the repo adds, such as OBA's `query --update`.
     let steps: Vec<crate::plan::step::Step> =
         dosdp.steps.iter().cloned().map(crate::spec::StepEntry::into_step).collect();
-    let work = repo.dir.join(".owlmake-odk-tmp");
-    std::fs::create_dir_all(&work).ok();
+    let work = made_work_dir(&repo.dir).unwrap_or_else(|_| work_dir(&repo.dir));
     let mut defs = run_steps(repo, &steps, defs, &catalog, &work, Some(&dosdp.output), true, true, None)?;
     // `definitions.owl` declares only the default prefixes (`:` bound to the
     // ontology IRI plus `owl`/`rdf`/`xml`/`xsd`/`rdfs`), so OBO entity IRIs render
@@ -1995,8 +2058,7 @@ fn build_all_imports_planned(repo: &Repo, plan: &Plan) -> Result<()> {
         return build_imports_fresh(repo, plan, false, repo.refresh_mirrors);
     }
     let catalog = load_catalog_planned(repo);
-    let work = repo.dir.join(".owlmake-odk-tmp");
-    std::fs::create_dir_all(&work)?;
+    let work = made_work_dir(&repo.dir)?;
     // With a MERGED import configured, it is the only product — the same rule
     // `refresh_imports` applies. HPO says so directly (`IMPORT_ROOTS =
     // $(IMPORTDIR)/merged_import`), and its `all_imports` resolves to exactly one
@@ -2167,12 +2229,41 @@ fn ensure_import_module(
         status!("make: `{name}` is kept by default (IMP) but absent — building it from its pipeline this once");
     }
     let catalog = load_catalog_planned(repo);
-    let work = repo.output_dir.join(".owlmake-odk-tmp");
-    std::fs::create_dir_all(&work)?;
+    let work = made_work_dir(&repo.output_dir)?;
     build_one_import(repo, repo.plan, imp, &catalog, &work)
         .with_context(|| format!("building import module `{}`", imp.id))?;
     held.succeed();
     Ok(true)
+}
+
+/// Bring up to date what the rule of the import module `target` names and the
+/// plan builds by a recipe of its own, before the module is looked at: a seed
+/// list the rule is made from is made again when its sources are newer,
+/// whether or not the module's pipeline reads that list itself. The module's
+/// mirror and any other module are their own pipelines' to make, and a run
+/// that pins the imports makes none of this.
+fn import_rule_prerequisites(
+    repo: &Repo,
+    target: &str,
+    seen: &mut std::collections::HashSet<String>,
+) -> Result<()> {
+    if repo.imports_pinned {
+        return Ok(());
+    }
+    let Some(rule) = repo.target(target) else { return Ok(()) };
+    for pre in &rule.needs {
+        let built_by_recipe = repo.target(pre).is_some_and(|a| !a.steps.is_empty() && !a.missing_rule);
+        if !built_by_recipe
+            || import_module_for(repo.plan, pre).is_some()
+            || mirror_import_for(repo, pre).is_some()
+            || assumed_new(repo, pre)
+        {
+            continue;
+        }
+        run_target_recipe_inner(repo, pre, seen)
+            .with_context(|| format!("building prerequisite `{pre}` of `{target}`"))?;
+    }
+    Ok(())
 }
 
 fn run_target_recipe_inner(
@@ -2185,6 +2276,7 @@ fn run_target_recipe_inner(
     // once however many callers reach it.
     // An import module is built by its own pipeline, whichever path reaches it.
     if let Some(imp) = import_module_for(repo.plan, target) {
+        import_rule_prerequisites(repo, target, seen)?;
         return ensure_import_module(repo, imp, target, seen).map(|_| ());
     }
     if !seen.insert(target.to_string()) {
@@ -2449,14 +2541,10 @@ fn run_target_recipe_inner(
         || (repo.rebuild_imports && is_import_target(repo, target))
         || (repo.refresh_mirrors && is_mirror_target(repo, target));
     if !a.steps.is_empty() && !forced && !repo.plan.is_phony(target) {
-        if let Some(out) = repo.target_file(target).filter(|p| p.is_file()) {
-            let out_mtime = std::fs::metadata(&out).and_then(|m| m.modified()).ok();
+        if let Some(made) = repo.made_at(target) {
             let newer = a.needs.iter().any(|pre| assumed_new(repo, pre)) || a.needs.iter().any(|pre| {
                 let p = repo.target_file(pre).unwrap_or_else(|| repo.dir.join(pre));
-                match (std::fs::metadata(&p).and_then(|m| m.modified()).ok(), out_mtime) {
-                    (Some(pm), Some(om)) => pm > om,
-                    _ => false,
-                }
+                std::fs::metadata(&p).and_then(|m| m.modified()).is_ok_and(|pm| pm > made)
             });
             if !newer {
                 status!("make: `{target}` is up to date");
@@ -2473,8 +2561,7 @@ fn run_target_recipe_inner(
     if !a.steps.is_empty() {
         status!("make: running target `{target}`");
         let catalog = load_catalog_planned(repo);
-        let work = repo.dir.join(".owlmake-odk-tmp");
-        std::fs::create_dir_all(&work)?;
+        let work = made_work_dir(&repo.dir)?;
         let out = repo.dir.join(target);
         run_artefact(repo, a, &catalog, &work, &repo.dir, &out)
             .with_context(|| format!("running target `{target}`"))?;
@@ -2720,7 +2807,7 @@ fn build_imports_fresh(
     // abbreviates every OBO IRI (`obo:CHEBI_10545`) an extracted module spells out
     // in full. Such a module opens with `:` bound to the ontology IRI plus
     // owl/rdf/xml/xsd/rdfs, and nothing else.
-    module.format_prefixes_cleared = true;
+    module.new_document_format();
     module.prefixes = crate::io::robot_ofn_prefixes(&module);
     if let Some(shards_rel) = plan.merged_import_shards.as_deref() {
         return write_sharded_merged_import(repo, plan, module, &out, &dir_rel, shards_rel, &mi_iri);
@@ -3010,7 +3097,7 @@ fn write_sharded_merged_import(
                 m.ont.insert(ac);
             }
             let mut m = crate::cmd::annotate::annotate(m, Some(&iri), Some(&ver), &[], &[], false)?;
-            m.format_prefixes_cleared = true;
+            m.new_document_format();
             m.prefixes = crate::io::robot_ofn_prefixes(&m);
             let path = shards_dir.join(&file);
             crate::io::save_as(&mut m, &path, crate::io::Format::Functional)?;
@@ -3050,7 +3137,7 @@ fn write_sharded_merged_import(
     for iri in &shard_iris {
         index.ont.insert(Component::Import(Import(index.build.iri(iri.as_str()))));
     }
-    index.format_prefixes_cleared = true;
+    index.new_document_format();
     index.prefixes = crate::io::robot_ofn_prefixes(&index);
     crate::io::save_as(&mut index, out, crate::io::Format::Functional)?;
     status!(
@@ -4434,8 +4521,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     use crate::build::recipe::FileOp;
 
     let catalog = load_catalog_planned(repo);
-    let work = repo.dir.join(".owlmake-odk-tmp");
-    std::fs::create_dir_all(&work)?;
+    let work = made_work_dir(&repo.dir)?;
 
     // A staged file or a mirror left by an earlier run is not what this run's
     // steps make, so each is told from one they write by when it was last
@@ -4723,7 +4809,7 @@ fn import_seed(repo: &Repo, plan: &Plan) -> Result<std::collections::HashSet<Str
     if let Some(src) = edit_file(repo) {
         sources.push(src);
     }
-    sources.extend(other_src(repo, &[], &repo.dir.join(".owlmake-odk-tmp"))?);
+    sources.extend(other_src(repo, &[], &work_dir(&repo.dir))?);
     for (i, src) in sources.iter().enumerate() {
         // A merge keeps the first input and folds every later one INTO it, so with
         // `--include-annotations false` (the default) the FIRST input keeps its
@@ -5987,7 +6073,13 @@ fn ensure_prerequisite(
         }
         ensure_prerequisite(repo, need, by_target, done, catalog, work, opts)?;
     }
+    // A file another target's steps write is made when that target is, and it
+    // was just brought up to date.
+    if p.made_by.is_some() {
+        return Ok(());
+    }
     if repo.target_file(target).is_some()
+        && repo.made_with(target).iter().all(|f| f.exists())
         && !prereq_is_newer(repo, target, by_target, &opts.output_dir)
     {
         return Ok(());
@@ -6018,10 +6110,8 @@ fn prereq_is_newer(
     output_dir: &Path,
 ) -> bool {
     let Some(p) = by_target.get(target) else { return false };
-    let Some(t) = repo
-        .target_file(target)
-        .and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
-    else {
+    let own = repo.target_file(target).and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+    let Some(t) = repo.made_at(target).or(own) else {
         return false;
     };
     for need in p.needs.iter().map(String::as_str).chain(p.input.as_deref()) {
@@ -7638,7 +7728,7 @@ fn resolve_repo_file(repo: &Repo, rel: &str, work: &Path) -> Option<PathBuf> {
 /// import off the network rather than out of the repo is worth seeing in a log.
 /// The cache holds the ontology the import names, so a coded answer is decoded.
 fn fetch_import_iri(iri: &str, dir: &Path) -> Result<PathBuf> {
-    let cache_dir = dir.join(".owlmake-odk-tmp").join("imports-cache");
+    let cache_dir = made_work_dir(dir)?.join("imports-cache");
     std::fs::create_dir_all(&cache_dir)?;
     let name: String = iri
         .trim_start_matches("http://")
@@ -8343,6 +8433,7 @@ fn invalidate_stale_intermediate_cache(tmp: &Path) {
         let _ = std::fs::remove_dir_all(tmp);
     }
     if std::fs::create_dir_all(tmp).is_ok() {
+        ignore_contents(tmp);
         let _ = std::fs::write(&stamp_file, current);
     }
 }
@@ -8584,6 +8675,7 @@ mod aggregate_tests {
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
+            made_by: None,
             intermediate: false,
             branches: vec![],
         }
@@ -8776,6 +8868,7 @@ mod sequence_tests {
             intermediate: false,
             side_effect_only: false,
             stdout_file: None,
+            made_by: None,
             branches: Vec::new(),
         }
     }

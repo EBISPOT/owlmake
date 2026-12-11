@@ -273,7 +273,7 @@ pub fn step(
     // set, not the input's. Same rule as `filter` and `query --update`. OBA's
     // `components/synonyms.owl` and `obsoletes.owl` come out of `template`, and
     // carrying the input's prefixes through would change every downstream artefact.
-    out.format_prefixes_cleared = true;
+    out.new_document_format();
     // The prefixes the command line ADDED are declared by every document the
     // command writes: the generated axioms' own, and the input they join.
     out.added_prefixes = model.added_prefixes.clone();

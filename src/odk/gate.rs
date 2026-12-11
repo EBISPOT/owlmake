@@ -208,18 +208,69 @@ pub(crate) fn files_of(pattern: &str, excluding: &[String], dir: Option<&Path>, 
 }
 
 /// Whether the build configuration is the one its generated rules were written
-/// for, when `condition` is that check as the rules write it:
-/// `[ "$(tr -d '\r' < FILE | sha256sum | cut -c1-64)" = "DIGEST" ]`. `None` for
-/// a condition of any other shape, and for a file that cannot be read.
+/// for, when `condition` is that check in either form the rules write it:
+/// `[ "$(tr -d '\r' < FILE | sha256sum | cut -c1-64)" = "DIGEST" ]`, the digest
+/// of the file without its carriage returns, or
+/// `[ "$(sha256sum FILE | cut -c1-64)" = "DIGEST" ]`, the digest of its bytes
+/// as they are. `None` for a condition of any other shape, and for a file that
+/// cannot be read.
 pub(crate) fn configuration_matches(condition: &str, dir: &Path, why: &Structural) -> Option<bool> {
-    let rest = condition.trim().strip_prefix("[ \"$(tr -d '\\r' < ")?;
-    let (file, rest) = rest.split_once(" | sha256sum | cut -c1-64)\" = \"")?;
-    let digest = rest.strip_suffix("\" ]")?;
-    if digest.len() != 64 || !digest.chars().all(|c| c.is_ascii_hexdigit()) || file.contains(char::is_whitespace) {
-        return None;
+    /// The file a digest test names, the digest it compares the file's with, and
+    /// whether the file is digested without its carriage returns.
+    fn digest_test(condition: &str) -> Option<(&str, &str, bool)> {
+        let (file, rest, without_returns) = match condition.strip_prefix("[ \"$(tr -d '\\r' < ") {
+            Some(rest) => {
+                let (file, rest) = rest.split_once(" | sha256sum | cut -c1-64)\" = \"")?;
+                (file, rest, true)
+            }
+            None => {
+                let (file, rest) = condition.strip_prefix("[ \"$(sha256sum ")?.split_once(" | cut -c1-64)\" = \"")?;
+                (file, rest, false)
+            }
+        };
+        let digest = rest.strip_suffix("\" ]")?;
+        let named = !file.is_empty() && !file.contains(|c: char| c.is_whitespace() || "|<>;&$`".contains(c));
+        (digest.len() == 64 && digest.chars().all(|c| c.is_ascii_hexdigit()) && named)
+            .then_some((file, digest, without_returns))
     }
+    let (file, digest, without_returns) = digest_test(condition.trim())?;
     let mut bytes = std::fs::read(dir.join(file)).ok()?;
-    bytes.retain(|b| *b != b'\r');
+    if without_returns {
+        bytes.retain(|b| *b != b'\r');
+    }
     status!("make: read `{file}` while writing the plan: {}", why.decides());
     Some(crate::cmd::config_check::sha256_hex(&bytes).eq_ignore_ascii_case(digest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_configuration_check_is_answered_in_either_form_the_rules_write() {
+        let dir = std::env::temp_dir().join(format!("owlmake_gate_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("x-odk.yaml"), "id: x\r\ntitle: X\r\n").unwrap();
+        let as_it_is = crate::cmd::config_check::sha256_hex(b"id: x\r\ntitle: X\r\n");
+        let without_returns = crate::cmd::config_check::sha256_hex(b"id: x\ntitle: X\n");
+        let why = Structural::configuration_check();
+        let answer = |condition: &str| configuration_matches(condition, &dir, &why);
+
+        let stripped = |digest: &str| format!("[ \"$(tr -d '\\r' < x-odk.yaml | sha256sum | cut -c1-64)\" = \"{digest}\" ]");
+        assert_eq!(answer(&stripped(&without_returns)), Some(true));
+        assert_eq!(answer(&stripped(&as_it_is)), Some(false));
+
+        let whole = |digest: &str| format!("[ \"$(sha256sum x-odk.yaml | cut -c1-64)\" = \"{digest}\" ]");
+        assert_eq!(answer(&whole(&as_it_is)), Some(true));
+        assert_eq!(answer(&whole(&without_returns)), Some(false));
+
+        // Not a comparison of the file's digest with a recorded one.
+        assert_eq!(answer("[ -f x-odk.yaml ]"), None);
+        assert_eq!(answer(&format!("[ \"$(sha256sum x-odk.yaml | cut -c1-8)\" = \"{as_it_is}\" ]")), None);
+        assert_eq!(answer(&format!("[ \"$(sha256sum x-odk.yaml other | cut -c1-64)\" = \"{as_it_is}\" ]")), None);
+        assert_eq!(answer("[ \"$(sha256sum x-odk.yaml | cut -c1-64)\" = \"abc\" ]"), None);
+        // A file that is not there has no answer.
+        assert_eq!(answer(&whole(&as_it_is).replace("x-odk.yaml", "y-odk.yaml")), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

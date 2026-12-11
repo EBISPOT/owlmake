@@ -274,6 +274,7 @@ fn build_from_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     missing_rule: true,
                     side_effect_only: false,
                     stdout_file: None,
+                    made_by: None,
                     intermediate: false,
                     branches: vec![],
                 });
@@ -455,7 +456,7 @@ fn build_from_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let mut plan = Plan {
         // What the repo itself states. A repo running the image's own tool names
         // its ODK release and nothing else; one shipping its own names the tool.
-        emulate_odk_version: odk_declared_version(&repo.root, make),
+        emulate_odk_version: odk_declared_version(repo, make),
         native_targets,
         // What a bare `owlmake` builds: the repo's default goal, RESOLVED to the
         // targets it names — because after the Makefile is deleted nothing else
@@ -505,7 +506,7 @@ fn build_from_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 catalog_file(&repo.dir)
             }
         },
-        emulate_robot_version: emulate_robot_version(&repo.root, make),
+        emulate_robot_version: emulate_robot_version(repo, make),
         // The global `--strict` / `-x` flags, as the repo's own `$(ROBOT)` launcher
         // declares them: they change which axioms survive a parse and the bytes
         // of every RDF/XML artefact, so they are recorded rather than left to
@@ -1116,6 +1117,25 @@ fn plan_rule(
         return Some(own.clone().into_plan());
     }
     let (rule, stem) = make.rule_for(target)?;
+    // A target a grouped rule makes beside its first is that first target's to
+    // write: the rule's recipe is planned once, under the first, and this one
+    // needs it and has no steps of its own.
+    if let Some(lead) = make.made_by.get(target).filter(|_| stem.is_none()) {
+        return Some(ArtefactPlan {
+            target: target.to_string(),
+            input: None,
+            needs: vec![lead.clone()],
+            order_only: Vec::new(),
+            steps: Vec::new(),
+            gaps: Vec::new(),
+            missing_rule: false,
+            side_effect_only: false,
+            stdout_file: None,
+            made_by: Some(lead.clone()),
+            branches: Vec::new(),
+            intermediate: false,
+        });
+    }
     let mut autos = Autos::default();
     autos.set("@", target);
     // For a pattern rule, make substitutes the stem for `%` in the prerequisites
@@ -1405,6 +1425,7 @@ fn plan_rule(
         missing_rule: false,
         side_effect_only,
         stdout_file,
+        made_by: None,
         // Filled in once every target is known, by `attach_branches`.
         branches: Vec::new(),
         // A pattern-rule instantiation whose concrete name the configuration
@@ -1712,11 +1733,11 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
 /// The ODK release the repo itself declares, if it declares one.
 ///
 /// A repo built by the image states its release — in the Makefile's
-/// `ODK_VERSION_MAKEFILE`, in `run.sh.conf`, or as the `container:` of its
+/// `ODK_VERSION_MAKEFILE`, in the wrapper script beside it, or as the `container:` of its
 /// workflows. A repo with a hand-written Makefile that launches its own tool
 /// states no release at all, and `None` is the honest answer: what it emulates is
 /// a tool version, recorded separately.
-fn odk_declared_version(root: &Path, make: &super::makefile::MakeModel) -> Option<Version> {
+fn odk_declared_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Option<Version> {
     use super::workflows::odk_image_version;
     let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
     if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
@@ -1728,17 +1749,17 @@ fn odk_declared_version(root: &Path, make: &super::makefile::MakeModel) -> Optio
     match parts.as_slice() {
         [maj, min, patch, ..] => Some((*maj, *min, *patch)),
         [maj, min] => Some((*maj, *min, 0)),
-        _ => odk_image_version(root),
+        _ => odk_image_version(&repo.root, &repo.dir),
     }
 }
 
-fn emulate_robot_version(root: &Path, make: &super::makefile::MakeModel) -> Version {
+fn emulate_robot_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Version {
     use super::workflows::{ci_robot_version, odk_image_version, odk_robot_version};
     let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
     if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
         // Not ODK-generated: the repo's CI is the statement of which version runs.
         // Absent one, assume the current generation.
-        return ci_robot_version(root).unwrap_or(CURRENT_ROBOT);
+        return ci_robot_version(&repo.root).unwrap_or(CURRENT_ROBOT);
     }
     let declared = var("ODK_VERSION_MAKEFILE");
     let declared = declared.trim().trim_start_matches('v');
@@ -1749,7 +1770,7 @@ fn emulate_robot_version(root: &Path, make: &super::makefile::MakeModel) -> Vers
         // The Makefile does not say. The repo still does, in `run.sh` and in the
         // `container:` its workflows name — and if it says nothing anywhere, the
         // ODK it would be built with today is the current one.
-        _ => odk_image_version(root),
+        _ => odk_image_version(&repo.root, &repo.dir),
     };
     odk.map_or(CURRENT_ROBOT, odk_robot_version)
 }
@@ -3143,6 +3164,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         missing_rule: false,
         side_effect_only: false,
         stdout_file: None,
+        made_by: None,
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
         branches: Vec::new(),
@@ -3170,6 +3192,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         missing_rule: false,
         side_effect_only: false,
         stdout_file: None,
+        made_by: None,
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
         branches: Vec::new(),
@@ -3191,6 +3214,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             missing_rule: false,
         side_effect_only: false,
             stdout_file: None,
+            made_by: None,
             intermediate: false,
             branches: Vec::new(),
         });

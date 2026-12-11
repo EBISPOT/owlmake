@@ -1563,12 +1563,14 @@ pub(crate) fn model_from_statements(read: rdfxml::Read, syntax: &str) -> Result<
     let mut rdf_cfg = ParserConfiguration::new(&b);
     rdf_cfg.lax = !run_options().strict;
     rdf_cfg.hold_ontology_annotations = Some(crate::owlapi_annotations::hold);
+    let kindless = if rdf_cfg.lax { kindless_sub_properties(&read.statements) } else { Vec::new() };
     let (rdfo, _): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
         horned_owl::io::rdf::reader::read_statements(read.statements, rdf_cfg, &read.order)
             .map_err(|e| anyhow::anyhow!("{syntax} parse error: {e}"))?;
     // Move components out of the parser's Rc set rather than deep-cloning
     // every one (the naive From<ConcreteRDFOntology>).
     let mut ont: Onto = rdfo.into_set_ontology_fast();
+    annotation_sub_properties(&b, &mut ont, &kindless);
     // What the document states of an anonymous individual under OWL's own
     // annotation properties annotates it. Those statements are translated
     // here, each on its own: the translation above reads a blank node holding
@@ -1586,6 +1588,157 @@ pub(crate) fn model_from_statements(read: rdfxml::Read, syntax: &str) -> Result<
     // OBO source and falling back to structural equality.
     model.rdf_blank_node_identity = true;
     Ok(model)
+}
+
+/// The `rdfs:subPropertyOf` statements of a document between properties it
+/// gives no kind: each as (sub-property, super-property).
+///
+/// A document gives a property a kind by typing it, by using it — as a
+/// predicate, in a restriction, an inverse, an equivalence, a disjointness, a
+/// chain, a domain or a range — or by relating it under `rdfs:subPropertyOf`,
+/// however many steps away, to a property that has one. Properties related only
+/// to each other have none, and a read that is not strict takes them for
+/// annotation properties ([`annotation_sub_properties`]).
+fn kindless_sub_properties(statements: &[oxigraph::model::Triple]) -> Vec<(String, String)> {
+    use oxigraph::model::{NamedOrBlankNode, Term};
+    use std::collections::{HashMap, HashSet};
+    const SUB_PROPERTY: &str = "http://www.w3.org/2000/01/rdf-schema#subPropertyOf";
+    const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+    const OWL: &str = "http://www.w3.org/2002/07/owl#";
+    /// The namespaces whose properties have their kind without a statement.
+    const BUILT_IN: [&str; 4] = [
+        OWL,
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+        "http://www.w3.org/2000/01/rdf-schema#",
+        "http://www.w3.org/2001/XMLSchema#",
+    ];
+    /// The predicates whose subject is a property.
+    const OF_A_PROPERTY: [&str; 6] = [
+        "http://www.w3.org/2002/07/owl#inverseOf",
+        "http://www.w3.org/2002/07/owl#equivalentProperty",
+        "http://www.w3.org/2002/07/owl#propertyDisjointWith",
+        "http://www.w3.org/2002/07/owl#propertyChainAxiom",
+        "http://www.w3.org/2000/01/rdf-schema#domain",
+        "http://www.w3.org/2000/01/rdf-schema#range",
+    ];
+    /// The predicates whose object is a property.
+    const TO_A_PROPERTY: [&str; 5] = [
+        "http://www.w3.org/2002/07/owl#onProperty",
+        "http://www.w3.org/2002/07/owl#inverseOf",
+        "http://www.w3.org/2002/07/owl#equivalentProperty",
+        "http://www.w3.org/2002/07/owl#propertyDisjointWith",
+        "http://www.w3.org/2002/07/owl#annotatedProperty",
+    ];
+    // The statements between two named properties, and every property they name.
+    let mut edges: Vec<(&str, &str)> = Vec::new();
+    let mut kinded: HashSet<&str> = HashSet::new();
+    let mut named: HashSet<&str> = HashSet::new();
+    for t in statements {
+        if t.predicate.as_str() != SUB_PROPERTY {
+            continue;
+        }
+        match (&t.subject, &t.object) {
+            (NamedOrBlankNode::NamedNode(s), Term::NamedNode(o)) => {
+                edges.push((s.as_str(), o.as_str()));
+                named.extend([s.as_str(), o.as_str()]);
+            }
+            // A property related to an expression has the expression's kind.
+            (NamedOrBlankNode::NamedNode(s), _) => {
+                kinded.insert(s.as_str());
+            }
+            (_, Term::NamedNode(o)) => {
+                kinded.insert(o.as_str());
+            }
+            _ => {}
+        }
+    }
+    if edges.is_empty() {
+        return Vec::new();
+    }
+    kinded.extend(named.iter().copied().filter(|p| BUILT_IN.iter().any(|ns| p.starts_with(ns))));
+    for t in statements {
+        let p = t.predicate.as_str();
+        if named.contains(p) {
+            kinded.insert(p);
+        }
+        if let NamedOrBlankNode::NamedNode(s) = &t.subject {
+            if (p == RDF_TYPE || OF_A_PROPERTY.contains(&p)) && named.contains(s.as_str()) {
+                kinded.insert(s.as_str());
+            }
+        }
+        if let Term::NamedNode(o) = &t.object {
+            if TO_A_PROPERTY.contains(&p) && named.contains(o.as_str()) {
+                kinded.insert(o.as_str());
+            }
+        }
+    }
+    // A kind reaches every property related to the one that has it.
+    let mut related: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (s, o) in &edges {
+        related.entry(s).or_default().push(o);
+        related.entry(o).or_default().push(s);
+    }
+    let mut reach: Vec<&str> = kinded.iter().copied().collect();
+    while let Some(p) = reach.pop() {
+        for q in related.get(p).into_iter().flatten() {
+            if kinded.insert(q) {
+                reach.push(q);
+            }
+        }
+    }
+    edges
+        .into_iter()
+        .filter(|(s, _)| !kinded.contains(s))
+        .map(|(s, o)| (s.to_string(), o.to_string()))
+        .collect()
+}
+
+/// Restate each of `kindless` ([`kindless_sub_properties`]) as a statement
+/// between annotation properties, keeping its annotations.
+fn annotation_sub_properties(
+    b: &horned_owl::model::Build<horned_owl::model::RcStr>,
+    ont: &mut Onto,
+    kindless: &[(String, String)],
+) {
+    use horned_owl::model::{
+        Component, MutableOntology, ObjectPropertyExpression as Ope, SubAnnotationPropertyOf,
+        SubObjectPropertyExpression as Sope,
+    };
+    if kindless.is_empty() {
+        return;
+    }
+    let pairs: std::collections::HashSet<(&str, &str)> =
+        kindless.iter().map(|(s, o)| (s.as_str(), o.as_str())).collect();
+    let stated: Vec<_> = ont
+        .iter()
+        .filter(|ac| match &ac.component {
+            Component::SubObjectPropertyOf(ax) => match (&ax.sub, &ax.sup) {
+                (Sope::ObjectPropertyExpression(Ope::ObjectProperty(sub)), Ope::ObjectProperty(sup)) => {
+                    pairs.contains(&(sub.0.as_ref(), sup.0.as_ref()))
+                }
+                _ => false,
+            },
+            _ => false,
+        })
+        .cloned()
+        .collect();
+    for ac in stated {
+        ont.remove(&ac);
+        let Component::SubObjectPropertyOf(ax) = &ac.component else { unreachable!() };
+        let (Sope::ObjectPropertyExpression(Ope::ObjectProperty(sub)), Ope::ObjectProperty(sup)) =
+            (&ax.sub, &ax.sup)
+        else {
+            unreachable!()
+        };
+        ont.insert(horned_owl::model::AnnotatedComponent {
+            component: SubAnnotationPropertyOf {
+                sub: b.annotation_property(sub.0.as_ref()),
+                sup: b.annotation_property(sup.0.as_ref()),
+            }
+            .into(),
+            ann: ac.ann.clone(),
+        });
+    }
 }
 
 /// The annotation assertion a statement about an anonymous individual makes:

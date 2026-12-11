@@ -1,0 +1,2 @@
+PREFIX : <http://example.org/>
+SELECT ?v WHERE { :Numbers :p ?v } ORDER BY ?v

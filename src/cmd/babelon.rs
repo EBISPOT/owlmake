@@ -308,7 +308,7 @@ pub fn convert_tsv(text: &str) -> Model {
     // FIRST input's document format — so the stray binding would reach `hp-fr.owl`
     // and land as `idspace: dc` in `hp-fr.obo`. Same treatment as `template`/
     // `extract`/`filter`/`dosdp`.
-    model.format_prefixes_cleared = true;
+    model.new_document_format();
     let b: Build<crate::model::Str> = Build::new();
 
     let mut lines = text.lines();

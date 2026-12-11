@@ -1,0 +1,6 @@
+PREFIX : <http://example.org/>
+SELECT ?s ?x ?v WHERE {
+  ?s :p ?v .
+  OPTIONAL { ?s :q ?x }
+  FILTER (?s IN (:A, :B, :C))
+} ORDER BY ?x ?v ?s

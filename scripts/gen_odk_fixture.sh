@@ -6,8 +6,9 @@
 #
 # writes tests/fixtures/odk-<version>/<name>/{config.yaml,Makefile[,own.Makefile]}.
 # The release is 1.6.1, the one the built-in rules follow; ODK_FIXTURE_VERSION
-# names another (as its tag is spelled, without the `v`), for a Makefile the
-# built-in rules do not underlie and whose build is therefore all its own.
+# names another (as its tag is spelled, without the `v`): 1.6, which the
+# standard build covers as well, or one the built-in rules do not underlie
+# (1.5.4) and whose build is therefore all its own.
 # Needs `uv` and network access the first time (it fetches ODK's generator and
 # template at the pinned tag); the fixtures it writes are committed, so the test
 # itself needs neither.

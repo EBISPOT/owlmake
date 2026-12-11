@@ -723,7 +723,7 @@ fn generated_model(mut ont: SetOntology<RcStr>, b: &Build<RcStr>) -> Model {
     // every other IRI in full. That matters downstream: `om merge -i <module>…`
     // keeps the FIRST input's prefix map, so a module carrying a CURIE table
     // would put its prefixes into the released `definitions.owl`.
-    m.format_prefixes_cleared = true;
+    m.new_document_format();
     m
 }
 
@@ -1815,6 +1815,7 @@ pub(crate) fn numbered_ontology(model: Model, n: usize) -> Result<Model> {
     }
     model.prefixes = prefixes;
     model.format_prefixes_cleared = false;
+    model.format_is_new = false;
     Ok(model)
 }
 

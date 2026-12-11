@@ -9554,6 +9554,64 @@ fn query_answers_predicate_scans_and_unions_in_index_order() {
     }
 }
 
+/// `ORDER BY`, `MIN` and `MAX` put terms in one order: an unbound value, then
+/// IRIs, then literals; two plain strings by text, two numbers by value, two
+/// tagged strings by tag and then text; and literals of different kinds as they
+/// are written — by lexical form, a plain string before a tagged one before a
+/// typed one. Each table is ROBOT 1.9.10's (ODK v1.6.1), the same three times
+/// over.
+#[test]
+fn query_sorts_terms_by_value_within_a_kind_and_as_written_across_kinds() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-order");
+    for name in [
+        "plain", "plain-desc", "tagged", "tagged-desc", "numbers", "numbers-desc", "kinds", "kinds-desc", "grouped",
+        "unbound", "extremes",
+    ] {
+        let out = tmp(&format!("sorted-{name}.tsv"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("sorted.ofn"))
+            .arg("--query")
+            .arg(fixtures.join(format!("sorted-{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("sorted-{name}.robot.tsv"))).unwrap(),
+            "{name}"
+        );
+    }
+}
+
+/// Numbers sort by value among themselves and as written against a string, so
+/// over values of several kinds the comparison is no total order: `2` comes
+/// before `10`, `10` before `"1x"`, and `"1x"` before `2`. Such a query is
+/// answered all the same, every row once, and the same way each time.
+#[test]
+fn query_sorts_values_whose_comparison_is_no_total_order() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-order");
+    let rq = tmp("mixed-sorted.rq");
+    std::fs::write(&rq, "PREFIX : <http://example.org/>\nSELECT ?s ?v WHERE { ?s :p ?v } ORDER BY ?v\n").unwrap();
+    let answer = |n: usize| {
+        let out = tmp(&format!("mixed-sorted-{n}.tsv"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("mixed.ofn"))
+            .arg("--query")
+            .arg(&rq)
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        std::fs::read_to_string(&out).unwrap()
+    };
+    let first = answer(1);
+    assert_eq!(first.lines().count(), 38, "a header and a row for each of the 37 values:\n{first}");
+    assert_eq!(first, answer(2));
+}
+
 /// A query reads an inverse property expression that several statements name
 /// as one node: `:q`'s super-property `ObjectInverseOf(:u)`, which an
 /// annotated axiom's reification also names, is the node stating its inverse.

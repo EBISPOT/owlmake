@@ -121,7 +121,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             // The tags file is a NEW ontology with no prefix map of its own, so it
             // declares only the builtins and writes every IRI in full — the
             // reference's carries five `Prefix(` lines, not the input's nine.
-            tags.format_prefixes_cleared = true;
+            tags.new_document_format();
             for ax in annotations {
                 tags.ont.insert(ax);
             }

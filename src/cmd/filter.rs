@@ -295,7 +295,7 @@ pub fn filter_with(
         // two `xmlns:`/`idspace:` lines to `mondo-simple.owl` and
         // `mondo-simple.obo`.
         out.explicit_prefixes = model.explicit_prefixes;
-        out.format_prefixes_cleared = true;
+        out.new_document_format();
         // What the command line binds and adds is the command's, not the
         // document's: the new ontology is written with the prefixes it adds.
         out.context = model.context;

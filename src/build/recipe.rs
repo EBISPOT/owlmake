@@ -1012,8 +1012,7 @@ pub fn materialise_served_asset(path: &str, dir: &Path) -> Option<std::path::Pat
     if Path::new(path).exists() || dir.join(path).exists() {
         return None;
     }
-    let dest = dir.join(".owlmake-odk-tmp").join("obo.epm.json");
-    std::fs::create_dir_all(dest.parent()?).ok()?;
+    let dest = crate::build::made_work_dir(dir).ok()?.join("obo.epm.json");
     std::fs::write(&dest, crate::sssom::converter::obo_epm()).ok()?;
     Some(dest)
 }

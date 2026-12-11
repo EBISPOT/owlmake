@@ -151,6 +151,11 @@ pub const BEHAVIOUR_SET: &str = "1.6.1";
 /// and that these rules do not cover yet is refused by name — see [`UNPORTED`].
 #[derive(Debug, Deserialize)]
 pub struct Config {
+    /// The ODK release whose output conventions the repository's file states
+    /// (`emulate_odk_version`), where it states one. No option decides it: it is
+    /// set by whoever reads the configuration ([`Config::emulating`]).
+    #[serde(skip)]
+    pub odk_release: Option<(u32, u32, u32)>,
     #[serde(default)]
     pub id: String,
     #[serde(default = "default_uribase")]
@@ -882,6 +887,23 @@ impl Config {
         Self::from_document(serde_yaml::to_value(options)?)
     }
 
+    /// This configuration under the output conventions of an ODK release.
+    pub fn emulating(mut self, release: Option<(u32, u32, u32)>) -> Config {
+        self.odk_release = release;
+        self
+    }
+
+    /// What `ODK_VERSION_MAKEFILE` holds for a repository's own rules that read
+    /// it: the release its file states, named as ODK names its releases (`v1.6`,
+    /// `v1.6.1`), or the release these rules reproduce.
+    fn odk_version_makefile(&self) -> String {
+        match self.odk_release {
+            Some((major, minor, 0)) => format!("v{major}.{minor}"),
+            Some((major, minor, patch)) => format!("v{major}.{minor}.{patch}"),
+            None => format!("v{BEHAVIOUR_SET}"),
+        }
+    }
+
     /// Settle a configuration, refusing any option the built-in rules do not cover.
     fn from_document(raw: serde_yaml::Value) -> Result<Config> {
         for path in UNPORTED {
@@ -1201,6 +1223,7 @@ impl Build<'_> {
             order_only: self.names(order_only, &|| super::gate::Structural::prerequisites(targets)),
             recipe: recipe.iter().map(|l| l.to_string()).collect(),
             guards: guards.iter().map(|g| g.to_string()).collect(),
+            grouped: false,
         };
         self.m.add_rule(rule);
     }
@@ -1368,7 +1391,7 @@ fn variables(b: &mut Build, c: &Config) {
     b.var("OBO_FORMAT_OPTIONS", c.obo_format_options.as_str());
     b.var("SPARQL_VALIDATION_CHECKS", c.report.custom_sparql_checks.join(" "));
     b.var("SPARQL_EXPORTS", c.report.custom_sparql_exports.join(" "));
-    b.var("ODK_VERSION_MAKEFILE", format!("v{BEHAVIOUR_SET}"));
+    b.var("ODK_VERSION_MAKEFILE", c.odk_version_makefile());
     b.var("RELAX_OPTIONS", c.relax_options.as_str());
     b.var("REDUCE_OPTIONS", c.reduce_options.as_str());
     b.var("TODAY", "$(shell date +%Y-%m-%d)");

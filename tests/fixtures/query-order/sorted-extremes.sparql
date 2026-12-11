@@ -1,0 +1,5 @@
+PREFIX : <http://example.org/>
+SELECT ?s (MIN(?v) AS ?least) (MAX(?v) AS ?most) WHERE {
+  ?s :p ?v .
+  FILTER (?s IN (:Plain, :Tagged, :Numbers, :A))
+} GROUP BY ?s ORDER BY ?s

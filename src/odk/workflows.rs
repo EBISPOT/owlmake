@@ -17,7 +17,9 @@
 //! the image in `src/ontology/run.sh` (`IMAGE=${IMAGE:-odkfull:v1.6}`, the
 //! script the generated Makefile itself tells you to run) and as the `container:`
 //! of every workflow. Those are the repo's statement of its toolchain just as
-//! much as the Makefile variable is, so `odk_image_version` reads them.
+//! much as the Makefile variable is, so `odk_image_version` reads them — the
+//! wrapper first, since a workflow nobody has run for years still names the
+//! image it was written for.
 //!
 //! Only an `odkfull`/`odklite` image maps to a ROBOT. EFO's workflows also carry
 //! `obolibrary/odkfull:` containers, and neither provides the `robot` that
@@ -51,15 +53,18 @@ pub fn ci_robot_version(root: &Path) -> Option<Version> {
 
 /// The ODK image this repo builds with, as the repo itself names it.
 ///
-/// `src/ontology/run.sh` wins: it is the entry point the generated Makefile
-/// documents (`sh run.sh make …`), so its default image is what a person running
-/// this repo's build actually gets. Failing that, the `container:` of the
-/// workflows — the highest named, since a repo pinning one version for its
-/// release and an older one for some incidental job is released by the newer.
-pub fn odk_image_version(root: &Path) -> Option<Version> {
-    if let Ok(text) = std::fs::read_to_string(root.join("src/ontology/run.sh")) {
-        if let Some(v) = odk_images(&text).into_iter().max() {
-            return Some(v);
+/// The wrapper script beside the Makefile wins — `run.sh`, or `odk.sh` — since
+/// it is the entry point a person building this repo runs (`sh run.sh make …`),
+/// so its default image is what that build actually gets. Failing that, the
+/// `container:` of the workflows — the highest named, since a repo pinning one
+/// version for its release and an older one for some incidental job is released
+/// by the newer.
+pub fn odk_image_version(root: &Path, dir: &Path) -> Option<Version> {
+    for wrapper in ["run.sh", "odk.sh"] {
+        if let Ok(text) = std::fs::read_to_string(dir.join(wrapper)) {
+            if let Some(v) = odk_images(&text).into_iter().max() {
+                return Some(v);
+            }
         }
     }
     let mut found: Option<Version> = None;
@@ -78,20 +83,49 @@ pub fn odk_image_version(root: &Path) -> Option<Version> {
     found
 }
 
-/// Every `odkfull:v<version>` / `odklite:v<version>` in one file.
+/// Every `odkfull:<tag>` / `odklite:<tag>` in one file, where the tag is
+/// `v<version>` or a shell variable the file gives a default
+/// (`ODK_TAG=${ODK_TAG:-v1.6.1}` … `odklite:$ODK_TAG`).
 fn odk_images(text: &str) -> Vec<Version> {
     let mut out = Vec::new();
-    for marker in ["odkfull:v", "odklite:v"] {
+    for marker in ["odkfull:", "odklite:"] {
         let mut rest = text;
         while let Some(at) = rest.find(marker) {
             rest = &rest[at + marker.len()..];
-            let end = rest.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(rest.len());
-            if let Some(v) = parse_version(&rest[..end]) {
+            let tag = match rest.strip_prefix('$') {
+                Some(var) => {
+                    let var = var.trim_start_matches('{');
+                    let end =
+                        var.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(var.len());
+                    shell_default(text, &var[..end])
+                }
+                None => {
+                    let end = rest
+                        .find(|c: char| !c.is_ascii_alphanumeric() && c != '.')
+                        .unwrap_or(rest.len());
+                    Some(&rest[..end])
+                }
+            };
+            if let Some(v) = tag.and_then(|t| t.strip_prefix('v')).and_then(parse_version) {
                 out.push(v);
             }
         }
     }
     out
+}
+
+/// What a shell script assigns `name` when its caller sets nothing: the value
+/// of `name=VALUE`, or the default of `name=${name:-VALUE}`.
+fn shell_default<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    text.lines().find_map(|line| {
+        let value = line.trim().strip_prefix(name)?.strip_prefix('=')?;
+        let value = value.trim_matches(|c| c == '"' || c == '\'');
+        let value = match value.strip_prefix("${") {
+            Some(inner) => inner.strip_prefix(name)?.strip_prefix(":-")?.strip_suffix('}')?,
+            None => value,
+        };
+        (!value.is_empty()).then_some(value)
+    })
 }
 
 /// The ROBOT an ODK image ships.
@@ -164,6 +198,17 @@ mod tests {
         // MONDO's `src/ontology/run.sh`, which its Makefile documents as the way
         // to run the build — and the only place MONDO names a version.
         assert_eq!(odk_images("IMAGE=${IMAGE:-odkfull:v1.6}\n"), vec![(1, 6, 0)]);
+    }
+
+    #[test]
+    fn reads_the_odk_image_a_wrapper_names_through_a_variable() {
+        let text = "ODK_TAG=${ODK_TAG:-v1.6.1}\n\ndocker run -v $PWD/:/work --rm -ti \
+                    obolibrary/odklite:$ODK_TAG \"$@\"\n";
+        assert_eq!(odk_images(text), vec![(1, 6, 1)]);
+        assert_eq!(odk_images("TAG=v1.5\nimage=obolibrary/odkfull:${TAG}\n"), vec![(1, 5, 0)]);
+        // A tag that is no release names no version.
+        assert!(odk_images("ODK_TAG=${ODK_TAG:-latest}\nobolibrary/odkfull:$ODK_TAG\n").is_empty());
+        assert!(odk_images("obolibrary/odkfull:$UNSET\n").is_empty());
     }
 
     #[test]

@@ -178,7 +178,7 @@ pub fn step(
     // carry. Carrying the input mirror's whole prefix map over instead would
     // abbreviate every namespace it names — 54 MB down to 31 MB for that file —
     // and rewrite every line of every release diff.
-    result.format_prefixes_cleared = true;
+    result.new_document_format();
 
     // A module is a document in its own right: it holds the axioms the extraction
     // selected, wherever in the closure they came from, and it declares no

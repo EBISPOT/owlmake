@@ -414,6 +414,23 @@ pub struct Model {
     /// xmlns was scanned", which makes the writer fall back to `idspaces` and then
     /// to the CURIE map — and the CURIE map still holds `doap`/`protege`.
     pub format_prefixes_cleared: bool,
+    /// True while this model IS the brand-new ontology a step built, in the
+    /// pipeline that built it: set with [`format_prefixes_cleared`] by
+    /// [`Model::new_document_format`], and not restored when a document written
+    /// from such an ontology is read back.
+    ///
+    /// The two differ for an OBO write. A new ontology has declared nothing, so
+    /// written as OBO it carries no `idspace:` line and every id outside the OBO
+    /// PURL space is spelled by the mechanical id rule or in full —
+    /// `extract … convert --format obo` writes
+    /// `property_value: https://w3id.org/chemrof/charge "0" xsd:integer` however
+    /// many prefixes the document it was extracted from bound. Once that
+    /// ontology has been written to a file and the file read, the document
+    /// declares the prefixes its writer gave it, and they are idspaces like any
+    /// other document's.
+    ///
+    /// [`format_prefixes_cleared`]: Model::format_prefixes_cleared
+    pub format_is_new: bool,
     /// Whether this model was read from an OBO document. An OBO document's only
     /// prefix declarations are its `idspace:` lines, so the OBO writer must not
     /// fall back to the pipeline's prefix map when re-serializing one — a
@@ -470,6 +487,7 @@ impl Model {
             cross_shared: std::collections::HashMap::new(),
             shared_occurrences: std::collections::HashMap::new(),
             format_prefixes_cleared: false,
+            format_is_new: false,
             obo_source: false,
             obo_drop_untranslatable: false,
         }
@@ -508,6 +526,7 @@ impl Model {
             cross_shared: std::collections::HashMap::new(),
             shared_occurrences: std::collections::HashMap::new(),
             format_prefixes_cleared: false,
+            format_is_new: false,
             obo_source: false,
             obo_drop_untranslatable: false,
         }
@@ -549,8 +568,18 @@ impl Model {
         self.cross_shared = other.cross_shared.clone();
         self.shared_occurrences = other.shared_occurrences.clone();
         self.format_prefixes_cleared = other.format_prefixes_cleared;
+        self.format_is_new = other.format_is_new;
         self.obo_source = other.obo_source;
         self.obo_drop_untranslatable = other.obo_drop_untranslatable;
+    }
+
+    /// Declare that this model is a brand-new ontology, whose document format
+    /// holds no prefix of any document it was built from
+    /// ([`format_prefixes_cleared`](Model::format_prefixes_cleared),
+    /// [`format_is_new`](Model::format_is_new)).
+    pub fn new_document_format(&mut self) {
+        self.format_prefixes_cleared = true;
+        self.format_is_new = true;
     }
 
     /// Declare that this model is a NEW ontology in its own right, not the root
@@ -679,6 +708,7 @@ impl Clone for Model {
         m.cross_shared = self.cross_shared.clone();
         m.shared_occurrences = self.shared_occurrences.clone();
         m.format_prefixes_cleared = self.format_prefixes_cleared;
+        m.format_is_new = self.format_is_new;
         m.obo_drop_untranslatable = self.obo_drop_untranslatable;
         m
     }

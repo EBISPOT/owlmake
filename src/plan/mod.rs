@@ -80,6 +80,13 @@ pub struct ArtefactPlan {
     /// Recorded because the target is otherwise unaccounted for: the steps
     /// themselves name only the intermediates they write.
     pub stdout_file: Option<String>,
+    /// The target whose steps write this file, where one run makes several
+    /// files together.
+    ///
+    /// Such a target has no steps of its own and needs the one named here. To
+    /// build it is to build that one, whose steps are out of date while any
+    /// file made with it is missing or older than a prerequisite.
+    pub made_by: Option<String>,
     /// What this target is built by under the OTHER value of a switch.
     ///
     /// A conditional is resolved once, at plan time, so `steps` above is the

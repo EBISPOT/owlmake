@@ -1,0 +1,7 @@
+?s	?x	?v
+<http://example.org/B>		"text"
+<http://example.org/A>	"x1"	"text"
+<http://example.org/A>	"x1"	"text"@en
+<http://example.org/A>	"x2"	"text"
+<http://example.org/A>	"x2"	"text"@en
+<http://example.org/C>	"x3"	"other"@en

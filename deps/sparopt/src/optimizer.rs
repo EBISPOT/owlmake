@@ -532,6 +532,9 @@ impl Optimizer {
             GraphPattern::Join { left, right, .. } => {
                 // We flatten the join operation
                 let mut to_reorder = Vec::new();
+                // Each operand as the query wrote it, for the one that becomes
+                // the right side of a for-loop join.
+                let mut as_written = Vec::new();
                 let mut todo = vec![*right, *left];
                 while let Some(e) = todo.pop() {
                     if let GraphPattern::Join { left, right, .. } = e {
@@ -545,6 +548,7 @@ impl Optimizer {
                         // a non-selective triple first inside the union (MONDO's
                         // cross-species update: a `?x rdf:first … ` / `subClassOf`
                         // scanned before the selective `owl:onProperty P`).
+                        as_written.push(e.clone());
                         to_reorder.push(Self::reorder_joins(e, input_types));
                     }
                 }
@@ -615,7 +619,21 @@ impl Optimizer {
                         {
                             output = if is_fit_for_for_loop_join(&next, input_types, &output_types)
                             {
-                                GraphPattern::lateral(output, next)
+                                // A for-loop join evaluates its right side once per
+                                // left solution WITH the left's variables bound, so
+                                // the right side's own joins are ordered knowing
+                                // them, as the `Lateral` and `LeftJoin` arms order
+                                // theirs. Ordered as if they were unbound, a branch
+                                // `{ ?list rdf:rest ?x . ?x rdf:first <C> }` under a
+                                // join that binds `?list` leads with every list
+                                // whose first member is `<C>`, once per solution.
+                                let bound =
+                                    Self::reorder_joins(as_written[next_id].clone(), &output_types);
+                                if is_fit_for_for_loop_join(&bound, input_types, &output_types) {
+                                    GraphPattern::lateral(output, bound)
+                                } else {
+                                    GraphPattern::lateral(output, next)
+                                }
                             } else {
                                 GraphPattern::join(
                                     output,

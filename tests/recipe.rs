@@ -372,7 +372,7 @@ fn a_shell_built_data_file_is_not_read_as_an_ontology() {
         assert_eq!(std::fs::read_to_string(root.join(file)).unwrap().trim(), json, "{file}");
     }
     let cached: Vec<_> = std::fs::read_dir(root.join(".owlmake-odk-tmp"))
-        .map(|d| d.filter_map(Result::ok).map(|e| e.file_name()).collect())
+        .map(|d| d.filter_map(Result::ok).map(|e| e.file_name()).filter(|n| n != ".gitignore").collect())
         .unwrap_or_default();
     assert!(cached.is_empty(), "the build cached the data files as ontologies: {cached:?}");
     let _ = std::fs::remove_dir_all(&root);

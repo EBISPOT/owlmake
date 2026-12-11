@@ -625,6 +625,13 @@ pub struct ArtefactSpec {
     /// of what its tool prints this is the only field that names the target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stdout_file: Option<String>,
+    /// The target whose steps write this file, where one run makes several
+    /// files together. This entry then has no steps of its own and lists that
+    /// target under `needs`; asking for this file builds that target, which is
+    /// out of date while any file made with it is missing or older than a
+    /// prerequisite.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_by: Option<String>,
     /// The target is an intermediate of a pattern-rule chain: nothing in the
     /// build configuration spells its concrete name. When it is missing and the
     /// target that needs it is otherwise up to date, the chain does not run and
@@ -711,6 +718,7 @@ impl ArtefactSpec {
             intermediate: false,
             side_effect_only: false,
             stdout_file: None,
+            made_by: None,
             branches: Vec::new(),
         })
     }
@@ -729,6 +737,7 @@ impl ArtefactSpec {
             missing_rule: self.missing_rule,
             side_effect_only: self.side_effect_only,
             stdout_file: self.stdout_file,
+            made_by: self.made_by,
             intermediate: self.intermediate,
             branches: self.branches.into_iter().map(BranchSpec::into_branch).collect(),
         }
@@ -744,6 +753,7 @@ impl ArtefactSpec {
             missing_rule: a.missing_rule,
             side_effect_only: a.side_effect_only,
             stdout_file: a.stdout_file.clone(),
+            made_by: a.made_by.clone(),
             intermediate: a.intermediate,
             branches: a
                 .branches
@@ -3667,6 +3677,12 @@ impl OwlmakeSpec {
             .context("reading the repository's options")
     }
 
+    /// The ODK release whose output conventions this file states, if it states
+    /// one.
+    pub fn emulated_odk_release(&self) -> Option<(u32, u32, u32)> {
+        self.emulate_odk_version.as_deref().and_then(parse_version)
+    }
+
     /// The options as one document: the keys this struct holds as fields of its
     /// own, and the rest as written.
     pub fn options(&self) -> serde_json::Value {
@@ -3785,6 +3801,27 @@ impl OwlmakeSpec {
                         );
                     }
                 }
+            }
+        }
+        for t in &self.targets {
+            let Some(maker) = &t.made_by else { continue };
+            if !t.steps.is_empty() {
+                bail!(
+                    "target `{}` says it is `made_by` `{maker}` and states steps of its own:                      the file is written by that target's steps",
+                    t.target
+                );
+            }
+            if !t.needs.contains(maker) {
+                bail!(
+                    "target `{}` says it is `made_by` `{maker}` and does not list it under                      `needs`",
+                    t.target
+                );
+            }
+            if !self.targets.iter().any(|m| m.target == *maker && !m.steps.is_empty()) {
+                bail!(
+                    "target `{}` says it is `made_by` `{maker}`, and this file states no                      target `{maker}` with steps",
+                    t.target
+                );
             }
         }
         self.check_emulation_versions()
@@ -4149,6 +4186,7 @@ mod tests {
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
+            made_by: None,
             intermediate: false,
             branches: vec![],
         };
@@ -4507,6 +4545,7 @@ imports:
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
+            made_by: None,
             intermediate: false,
             branches: vec![],
         };
@@ -4525,6 +4564,7 @@ imports:
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
+            made_by: None,
             intermediate: false,
             branches: vec![],
         };
@@ -5031,7 +5071,11 @@ mod format_floor_tests {
         // A plan declares its `parameters`, and a step refers to one as
         // `{param:NAME}`. A file that states the key is refused by a build that
         // does not know it, as any unknown key is, loudly, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "1bcf611e5be39554";
+        //
+        // A target one recipe makes together with others names the target whose
+        // recipe that is (`made_by`). A target accepts no field it does not
+        // know, so an older build refuses the file, and the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "2245db44892bb05c";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -5089,6 +5133,7 @@ mod round_trip_tests {
                 missing_rule: false,
                 side_effect_only: false,
                 stdout_file: None,
+                made_by: None,
                 intermediate: false,
                 branches: vec![],
             }],
@@ -5102,6 +5147,7 @@ mod round_trip_tests {
                 missing_rule: false,
                 side_effect_only: false,
                 stdout_file: None,
+                made_by: None,
                 intermediate: false,
                 branches: vec![crate::plan::Branch {
                     flag: "BRI".into(),

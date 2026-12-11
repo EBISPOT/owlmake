@@ -738,7 +738,7 @@ pub fn inject(model: Option<Model>, args: &[String]) -> Result<Model> {
     // nothing in it and no prefixes but the ones its axioms turn out to need.
     let model = if opts.has("create") {
         let mut fresh = Model::new();
-        fresh.format_prefixes_cleared = true;
+        fresh.new_document_format();
         common_args(&opts).apply(&mut fresh)?;
         fresh
     } else {
@@ -810,7 +810,7 @@ pub fn inject(model: Option<Model>, args: &[String]) -> Result<Model> {
         // namespaces plus whatever the bridge's own properties need. Left as the
         // in-memory defaults, CL's bridge announced `dc`, `obo` and `terms` for
         // namespaces not one of its axioms mentions.
-        m.format_prefixes_cleared = true;
+        m.new_document_format();
         for (_, axs) in out.iter_mut() {
             for ax in axs.drain(..) {
                 m.ont.insert(ax);
@@ -2256,7 +2256,7 @@ fn write_dispatched(
         // the namespaces its own axioms use and nothing else. Left inheriting,
         // it wrote `dc`, `oboInOwl` and every other default binding into a file
         // that mentions two namespaces.
-        m.format_prefixes_cleared = true;
+        m.new_document_format();
         for ax in axs.drain(..) {
             m.ont.insert(ax);
         }

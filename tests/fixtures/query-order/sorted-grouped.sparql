@@ -1,0 +1,6 @@
+PREFIX : <http://example.org/>
+SELECT ?s ?v (GROUP_CONCAT(?x) AS ?xs) WHERE {
+  ?s :p ?v .
+  OPTIONAL { ?s :q ?x }
+  FILTER (?s IN (:A, :B, :C))
+} GROUP BY ?s ?v ORDER BY ?s ?v

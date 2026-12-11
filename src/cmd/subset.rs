@@ -310,7 +310,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         // leaves the INPUT document's state attached. The op builds a new
         // ontology, so it takes neither the input's namespace declarations nor
         // the order its document happened to write reification blocks in.
-        model.format_prefixes_cleared = true;
+        model.new_document_format();
         // Nor does it inherit the source's import-closure evidence: that is what
         // decides which signature entities get a bare declaration stub, and the
         // subset's signature is its own.
@@ -922,6 +922,6 @@ fn fill_gaps_subset(model: &Model, seed: &HashSet<String>, fill_gaps: bool) -> M
     // rebuilt from the entities the subset actually carries, not inherited from
     // the input's declarations.
     out.explicit_prefixes = model.explicit_prefixes.clone();
-    out.format_prefixes_cleared = true;
+    out.new_document_format();
     out
 }

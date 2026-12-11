@@ -799,6 +799,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     }
 
     let output_dir = args.output_dir.clone().unwrap_or_else(|| repo.dir.clone());
+    let _unused_work_dirs = crate::build::UnusedWorkDirs::under(&[&output_dir, &repo.dir]);
 
     // One selection, run in three phases so the repo's declared order is kept
     // while the release artefacts still share a single merge/reason pipeline:
