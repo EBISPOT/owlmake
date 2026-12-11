@@ -776,12 +776,15 @@ fn an_edited_import_pipeline_is_what_a_rebuild_runs() {
          IMPORTS_OWL = imports/x_import.owl\n\
          \n\
          all: x.owl\n\
-         .PHONY: all all_imports\n\
+         .PHONY: all all_imports refresh-imports\n\
          \n\
          x.owl: $(SRC) imports/x_import.owl\n\
          \t$(ROBOT) merge -i $< -i imports/x_import.owl annotate --ontology-iri http://example.org/x.owl -o $@\n\
          \n\
          all_imports: $(IMPORTS_OWL)\n\
+         \n\
+         refresh-imports:\n\
+         \t$(MAKE) IMP=true MIR=true PAT=false IMP_LARGE=true all_imports -B\n\
          \n\
          imports/%_terms.txt: iri_dependencies/%_terms.txt\n\
          \tcat $^ | sort | uniq > $@\n\
@@ -1561,6 +1564,17 @@ fn a_build_with_no_ontology_id_plans_and_runs_without_one() {
         "`obo` names no rule of this build:\n{}",
         err(&out)
     );
+
+    // So are the names that refresh and build the imports of a standard
+    // build: this build defines none of them.
+    for name in ["refresh-imports", "no-mirror-refresh-imports", "refresh-imports-excluding-large", "all_imports"] {
+        let out = om(&[name]);
+        assert!(
+            !out.status.success() && err(&out).contains(&format!("no rule to make target `{name}`")),
+            "`{name}` names no rule of this build:\n{}",
+            err(&out)
+        );
+    }
 
     // With the Makefile gone, the file alone lists, plans and builds the same:
     // the default goal, then `all`.

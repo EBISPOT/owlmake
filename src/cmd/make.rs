@@ -370,9 +370,13 @@ fn classify(plan: &Plan, target: &str) -> Kind {
         {
             Kind::Release
         }
-        "refresh_imports" | "no_mirror_refresh_imports" => Kind::RefreshImports { exclude_large: false },
-        "refresh_imports_excluding_large" => Kind::RefreshImports { exclude_large: true },
-        "all_imports" => Kind::AllImports,
+        // The names that refresh and build the imports are targets of a build
+        // that defines them.
+        "refresh_imports" | "no_mirror_refresh_imports" if spelled_target(plan, target) => {
+            Kind::RefreshImports { exclude_large: false }
+        }
+        "refresh_imports_excluding_large" if spelled_target(plan, target) => Kind::RefreshImports { exclude_large: true },
+        "all_imports" if spelled_target(plan, target) => Kind::AllImports,
         "patterns" | "dosdp" => Kind::Patterns,
         "update_repo" => Kind::UpdateRepo,
         // `clean` runs from its recorded recipe like any other target: the
@@ -1694,6 +1698,12 @@ fn known_targets(plan: &Plan) -> String {
 /// Whether the plan defines `target` as something it can build.
 fn plan_target(plan: &Plan, target: &str) -> bool {
     plan_entry(plan, target).is_some()
+}
+
+/// Whether the plan defines `target` under the name given or under that name
+/// with `-` and `_` taken for each other.
+fn spelled_target(plan: &Plan, target: &str) -> bool {
+    [target.to_string(), target.replace('-', "_"), target.replace('_', "-")].iter().any(|name| plan_target(plan, name))
 }
 
 /// The plan's entry for `target`, when it defines it as something it can build.
