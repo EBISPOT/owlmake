@@ -3468,11 +3468,16 @@ fn rebase_in_string(s: &str, from: &Path, to: &Path) -> String {
 /// directory, exactly as the step executes it. Everything else in the plan is a
 /// declared path field and is rebased on shape alone.
 ///
+/// `requires` is here with them: it lists command words of that text, each as
+/// the command spells it, and the spelling says what kind of word it is —
+/// `./check.sh` is a script of the directory the step runs in, `check.sh` a
+/// program found on the search path.
+///
 /// `variables` is deliberately NOT here. A recorded variable's value is a path or
 /// a list of them (`SRC`, `ROBOT`, `MIRRORDIR`, `VQUERIES`) — that is why it is
 /// recorded at all — so it is rebased as every other declared path is.
 fn is_free_text_key(key: &str) -> bool {
-    matches!(key, "command" | "message" | "args")
+    matches!(key, "command" | "message" | "args" | "requires")
 }
 
 /// Keys whose value is a LITERAL — an annotation's text, which may contain a `/`
@@ -3520,6 +3525,24 @@ fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
         }
         _ => {}
     }
+}
+
+/// `plan` with every path it declares spelled the one way a plan spells a
+/// path: from the directory the build runs in, with no `.` step and no step
+/// into a directory and straight back out of it — `./mondo.owl` is
+/// `mondo.owl`, `imports/../mondo.owl` is `mondo.owl`, `../patterns` stays.
+///
+/// It is the spelling a path has once it has been written to a file and read
+/// back, so a plan resolved from a build configuration and the plan resolved
+/// from the file written from it name every path alike. What a step runs as
+/// written — a command, a message, an argument list, the command words it
+/// requires — stays as written, here as in a file.
+pub fn spell_paths(plan: &Plan, dir: &Path) -> Result<Plan> {
+    let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))?;
+    relocate_document(&mut value, dir, dir);
+    let spelled: OwlmakeSpec = serde_json::from_value(value)
+        .context("internal: a plan did not read back while its paths were spelled")?;
+    Ok(spelled.into_stated_plan(dir))
 }
 
 /// Rebase the paths of a whole document, leaving the standard-build options as
@@ -4373,6 +4396,40 @@ imports:
         );
         relocate_listings(&mut saved, base, onto);
         assert_eq!(saved, listing);
+    }
+
+    /// The spelling a plan gives a path is the spelling the path has after it
+    /// is written to a file and read back, and spelling it again changes
+    /// nothing: so a plan, its file and the plan read from the file agree.
+    #[test]
+    fn a_path_is_spelled_as_writing_and_reading_it_spells_it() {
+        let (file_dir, exec) = (Path::new("repo"), Path::new("repo/src/ontology"));
+        for (written, spelled) in [
+            ("./mondo.owl", "mondo.owl"),
+            ("mondo.owl", "mondo.owl"),
+            ("imports/../mondo.owl", "mondo.owl"),
+            ("a/./b.txt", "a/b.txt"),
+            ("./tmp", "./tmp"),
+            ("./tmp/", "tmp/"),
+            ("../patterns/data/default/x.ofn", "../patterns/data/default/x.ofn"),
+            ("src/ontology/../patterns/x.ofn", "src/patterns/x.ofn"),
+            ("./../scripts/check.py", "../scripts/check.py"),
+            ("../../mappings", "../../mappings"),
+            ("../..", "../.."),
+            ("../../docs/terms.md", "../../docs/terms.md"),
+        ] {
+            let once = rebase(written, exec, exec).unwrap_or_else(|| written.to_string());
+            assert_eq!(once, spelled, "`{written}`");
+            let again = rebase(&once, exec, exec).unwrap_or_else(|| once.clone());
+            assert_eq!(again, once, "`{written}`, spelled twice");
+            let in_file = rebase(&once, exec, file_dir).unwrap_or_else(|| once.clone());
+            let read_back = rebase(&in_file, file_dir, exec).unwrap_or_else(|| in_file.clone());
+            assert_eq!(read_back, once, "`{written}`, written as `{in_file}` and read back");
+        }
+        // A listing's pattern and names are spelled the same way.
+        let mut listing = serde_json::json!([{ "pattern": "./parts/*.txt", "names": ["./parts/a.txt", "x/../b"] }]);
+        relocate_listings(&mut listing, exec, exec);
+        assert_eq!(listing, serde_json::json!([{ "pattern": "parts/*.txt", "names": ["parts/a.txt", "b"] }]));
     }
 
     /// A value naming both `X` and `X.tmp.obo` must rebase each exactly once: a

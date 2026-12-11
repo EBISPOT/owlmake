@@ -1033,13 +1033,12 @@ pub fn comparable(plan: &crate::plan::Plan) -> std::collections::BTreeMap<String
             }
         }
     }
-    out.values_mut().for_each(plain);
     out
 }
 
 /// Text a shell reads is the same text however its words are spaced, and a path
 /// is the same path with or without a `./` in it. A generated file pads its
-/// lists with runs of blanks; writing a plan to a file keeps neither.
+/// lists with runs of blanks, which rules built as data do not.
 fn plain(v: &mut serde_json::Value) {
     match v {
         serde_json::Value::Object(m) => {
@@ -1088,8 +1087,9 @@ pub fn differences(
 /// generated file says nothing the configuration does not, which is what lets a
 /// repository commit its options in place of the file.
 ///
-/// Four things a generated file holds have no counterpart in rules built as
-/// data, and are set aside: its launcher is spelled `robot …` where the rules
+/// Five things a generated file holds have no counterpart in rules built as
+/// data, and are set aside: the blanks it pads a command or a message with, and
+/// a `./` in a word of one ([`plain`]); its launcher is spelled `robot …` where the rules
 /// spell `om …` (the executor runs owlmake for either); it writes the configured
 /// Java heap size in front of every `owltools` command
 /// (`OWLTOOLS_MEMORY=20G owltools …`), a setting nothing reads (`owltools_memory`
@@ -1137,6 +1137,8 @@ pub fn differences_from_generated(
         }
     }
     let (mut theirs, mut ours) = (comparable(generated), comparable(builtin));
+    theirs.values_mut().for_each(plain);
+    ours.values_mut().for_each(plain);
     theirs.values_mut().for_each(set_aside);
     theirs.values_mut().for_each(where_to_state);
     ours.values_mut().for_each(where_to_state);

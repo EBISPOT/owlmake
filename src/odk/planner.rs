@@ -23,9 +23,21 @@ use super::OdkRepo;
 const CURRENT_ROBOT: Version = (1, 9, 10);
 
 pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
-    if repo.edit_file.is_some() {
-        return Ok(build_edit_only(repo, only));
-    }
+    let plan = match repo.edit_file {
+        Some(_) => build_edit_only(repo, only),
+        None => build_from_rules(repo, only)?,
+    };
+    // Whatever the rules spelled, a plan spells each path one way and lists
+    // its targets by the names that gives them.
+    let mut plan = crate::spec::spell_paths(&plan, &repo.dir)?;
+    by_name(&mut plan.artefacts);
+    by_name(&mut plan.prerequisites);
+    Ok(plan)
+}
+
+/// The plan of a repository's rules: the standard build's, a build
+/// configuration's, or what its file states, as `repo` holds them.
+fn build_from_rules(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let make = &repo.make;
     let id = repo.yaml.id.clone();
     // Not the version itself — a REFERENCE to the plan's one `version` field, the
@@ -2510,10 +2522,6 @@ pub(crate) fn native_import_targets(
 ) -> std::collections::HashSet<String> {
     let mut out: std::collections::HashSet<String> = Default::default();
     let mut add = |t: String| {
-        if let Some(rest) = t.strip_prefix("../") {
-            out.insert(format!("src/{rest}"));
-        }
-        out.insert(format!("src/ontology/{t}"));
         out.insert(t);
     };
     // The per-import `<id>_import.owl` rules stay: they carry the
@@ -2612,8 +2620,8 @@ pub(crate) fn native_mirror_targets(
 /// make the build depend on which side of `ifeq ($(PAT),true)` was parsed rather
 /// than on the native option, which is the mirror plumbing's failure mode too.
 ///
-/// Both spellings are registered: rules name these relative to `src/ontology`
-/// (`../patterns/…`) while the plan records them repo-relative (`src/patterns/…`).
+/// Each is named as every path of a plan is: from the ontology directory
+/// (`../patterns/definitions.owl`).
 pub(crate) fn native_pattern_targets(
     make: &super::makefile::MakeModel,
     ontology_dir: &std::path::Path,
@@ -2634,10 +2642,6 @@ pub(crate) fn native_pattern_targets(
     };
     let mut out: std::collections::HashSet<String> = Default::default();
     let mut add = |t: String| {
-        if let Some(rest) = t.strip_prefix("../") {
-            out.insert(format!("src/{rest}"));
-        }
-        out.insert(format!("src/ontology/{t}"));
         out.insert(t);
     };
     add(format!("{patterndir}/definitions.owl"));
@@ -3251,11 +3255,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         variables: std::collections::BTreeMap::new(),
         component_gaps: Vec::new(),
         prerequisites: Vec::new(),
-        artefacts: {
-            let mut artefacts = artefacts;
-            by_name(&mut artefacts);
-            artefacts
-        },
+        artefacts,
     }
 }
 
