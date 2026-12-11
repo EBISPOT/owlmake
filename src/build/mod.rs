@@ -3333,27 +3333,38 @@ fn listings_hold(plan: &Plan, dir: &Path, root: &Path) -> Result<()> {
     let file = [crate::spec::PLAN_FILE, crate::spec::PLAN_FILE_JSON]
         .into_iter()
         .find(|name| root.join(name).is_file());
+    // Every path of the message is written as the plan file writes it, which
+    // is where its reader will look for it.
+    // Both directories as the filesystem names them: one may have been
+    // given from where the build was started and the other found from it.
+    let (from, to) = (
+        std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()),
+        std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()),
+    );
+    let written = |path: &str| crate::spec::as_the_plan_file_writes(path, &from, &to);
     let mut changed: Vec<String> = Vec::new();
     for listing in &plan.listings {
         let (new, gone) = listing.changes(Some(dir));
         if new.is_empty() && gone.is_empty() {
             continue;
         }
-        let mut what: Vec<String> = new.iter().map(|n| format!("`{n}` is new")).collect();
-        what.extend(gone.iter().map(|n| format!("`{n}` is gone")));
-        let needing = plan.needing(listing);
+        let mut what: Vec<String> = new.iter().map(|n| format!("`{}` is new", written(n))).collect();
+        what.extend(gone.iter().map(|n| format!("`{}` is gone", written(n))));
+        let needing: Vec<String> = plan
+            .needing(listing)
+            .into_iter()
+            .map(|target| crate::spec::target_as_the_plan_file_writes(target, &from, &to))
+            .collect();
         let written_from = match needing.as_slice() {
             [] => String::new(),
-            targets => format!("; written from them: `{}`", targets.join("`, `")),
+            targets => format!("; `needs` written from them: `{}`", targets.join("`, `")),
         };
         let stated = match file {
-            Some(file) => format!(
-                "`{file}` states them under `listings`, pattern `{}`{written_from}",
-                crate::spec::as_the_plan_file_writes(&listing.pattern, dir, root)
-            ),
+            Some(file) => format!("`{file}` states them under `listings`{written_from}"),
             None => format!("the plan states them{written_from}"),
         };
-        changed.push(format!("the files of {}: {}. {stated}", listing.shown(), what.join(", ")));
+        let pattern = crate::plan::Listing { pattern: written(&listing.pattern), ..listing.clone() };
+        changed.push(format!("the files of {}: {}. {stated}", pattern.shown(), what.join(", ")));
     }
     if changed.is_empty() {
         return Ok(());
