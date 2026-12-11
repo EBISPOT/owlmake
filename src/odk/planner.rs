@@ -371,6 +371,15 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         }
     }
 
+    // What a bare build makes is decided over the release in the order the
+    // configuration lists its products, and is recorded as that list. The
+    // targets themselves then stand by name, as in every plan ([`by_name`]), so
+    // that each list derived from them below — the members of a switch group
+    // among them — is in an order that follows from the targets alone.
+    let default_targets = default_targets(repo, make, &artefacts, &prerequisites);
+    by_name(&mut artefacts);
+    by_name(&mut prerequisites);
+
     // Every variable the plan needed has now been expanded, so any Makefile
     // function this parser does not implement has been met by here. Such a
     // reference expands to the empty string, which is indistinguishable from an
@@ -443,7 +452,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         // Every variable a conditional consulted, with the value that selected
         // the branch whose rules are recorded above.
         gating_flags: make.cond_vars.clone(),
-        default_targets: default_targets(repo, make, &artefacts, &prerequisites),
+        default_targets,
         phony: {
             // Sorted: a HashSet's iteration order is not stable, and this is
             // serialized into the plan file — an unsorted list would make
@@ -454,8 +463,6 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         },
         transient_targets: transient_targets(make, &imports, &artefacts, &prerequisites),
         captures: make.plan_captures(),
-        // Stated once every recipe has been read ([`recorded_listings`]).
-        listings: Vec::new(),
         parameters: make.parameters(),
         // `$(SRC)` when the Makefile sets it, else the ODK `<id>-edit.*`
         // convention applied ONCE, here — not by the executor probing extensions
@@ -549,7 +556,6 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // Planning the targets expanded their recipes, and may have met more that
     // no plan can state.
     refuse_uncarried(make)?;
-    plan.listings = recorded_listings(repo, make, &plan)?;
     // A reference to what a file holds is read when a run starts. A file a
     // step of the build writes holds something else by the time the step that
     // refers to it runs, so such a reference would hand that step what the
@@ -959,61 +965,6 @@ const SELF_MANAGEMENT: &[&str] = &[
 /// Whether `target` is one [`drop_inert_targets`] drops.
 fn inert_target(target: &str) -> bool {
     SELF_MANAGEMENT.contains(&target) || target.ends_with(".jar")
-}
-
-/// The listings the plan states: the patterns whose names came to stand in
-/// it. One that reads outside the repository is refused, by name: the plan
-/// would state the files of the machine it was written on.
-fn recorded_listings(repo: &OdkRepo, make: &MakeModel, plan: &Plan) -> Result<Vec<crate::plan::Listing>> {
-    let listings = make.listings(&inert_target);
-    // The root is the directory as the filesystem names it, so the build
-    // directory is taken the same way before a pattern is followed from it.
-    let dir = std::fs::canonicalize(&repo.dir).unwrap_or_else(|_| repo.dir.clone());
-    let root = std::fs::canonicalize(&repo.root).unwrap_or_else(|_| repo.root.clone());
-    let outside: Vec<String> = listings
-        .iter()
-        .filter(|l| !crate::spec::normalize(&dir.join(&l.pattern)).starts_with(&root))
-        .map(|l| l.shown())
-        .collect();
-    if !outside.is_empty() {
-        anyhow::bail!(
-            "the build configuration takes file names from outside the repository: {}. A plan states the \
-             files a pattern names, and these would be the files of the machine it was written on",
-            outside.join(", ")
-        );
-    }
-    // A target the build makes that a pattern would name once it is there,
-    // and does not name now: the plan was written before the target was
-    // built, and written after it would state another file.
-    let targets = plan
-        .artefacts
-        .iter()
-        .chain(plan.prerequisites.iter())
-        .map(|a| a.target.as_str())
-        .chain(plan.imports.iter().map(|i| i.output.as_str()))
-        .chain(plan.native_targets.iter().map(String::as_str));
-    let mut unbuilt: Vec<String> = Vec::new();
-    for target in targets {
-        for l in listings.iter().filter(|l| l.would_name(target) && !l.names.iter().any(|n| same_path(n, target))) {
-            unbuilt.push(format!("{} would name `{target}`, a target that is not built yet", l.shown()));
-        }
-    }
-    unbuilt.sort();
-    unbuilt.dedup();
-    if !unbuilt.is_empty() {
-        anyhow::bail!(
-            "the build configuration takes file names from a pattern over files its own build makes: {}. \
-             A plan states the files a pattern names, and this one would state another file once that \
-             target is built",
-            unbuilt.join("; ")
-        );
-    }
-    Ok(listings)
-}
-
-/// Whether two paths from the build directory are one, with or without a `./`.
-fn same_path(a: &str, b: &str) -> bool {
-    a.strip_prefix("./").unwrap_or(a) == b.strip_prefix("./").unwrap_or(b)
 }
 
 fn drop_inert_targets(plan: &mut Plan) {
@@ -2813,9 +2764,13 @@ fn plan_prerequisites(
     // executor has no second source to fall back on, by design.
     // `.PHONY`, `.PRECIOUS`, `.SECONDARY`, … declare things ABOUT targets; they
     // are not targets themselves, and recording one would produce a plan entry
-    // whose "prerequisites" were the phony list.
-    let mut others: Vec<&String> =
-        make.rules.keys().filter(|t| !t.starts_with('.')).collect();
+    // whose "prerequisites" were the phony list. A path that begins with a dot
+    // is a target: a rule for `../sparql/terms.sparql` is planned as any other.
+    let mut others: Vec<&String> = make
+        .rules
+        .keys()
+        .filter(|t| !super::makefile::declares_about_targets(t))
+        .collect();
     others.sort();
     for target in others {
         visit(
@@ -3203,7 +3158,6 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // pattern, so none is a stage file the build throws away.
         transient_targets: Vec::new(),
         captures: Vec::new(),
-        listings: Vec::new(),
         parameters: Default::default(),
         // No Makefile means no DOSDP or mirror rules to have been superseded, so
         // nothing here is built by an engine rather than by a recorded rule.
@@ -3238,8 +3192,23 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         variables: std::collections::BTreeMap::new(),
         component_gaps: Vec::new(),
         prerequisites: Vec::new(),
-        artefacts,
+        artefacts: {
+            let mut artefacts = artefacts;
+            by_name(&mut artefacts);
+            artefacts
+        },
     }
+}
+
+/// Put a plan's targets in the order every plan lists them in: by name.
+///
+/// Where a target stands decides nothing a build does. A build runs the goals
+/// in the order given, each after what it needs, and looks every target up by
+/// its name. So the order is one that follows from the targets alone, and two
+/// resolutions of one build — from its configuration, from its file — list
+/// them alike.
+fn by_name(targets: &mut [ArtefactPlan]) {
+    targets.sort_by(|a, b| a.target.cmp(&b.target));
 }
 
 /// Makefile variables whose values are consumed at *execution* time and so must

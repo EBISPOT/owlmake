@@ -16,36 +16,18 @@
 //! Any other command in such a place refuses the plan, by name. Asking takes a
 //! [`Structural`], which says what the answer decides and can be made only by
 //! the constructors below, one for each thing a plan's shape is made of. A
-//! listing whose names came to stand in the plan is recorded in it
-//! ([`crate::plan::Plan::listings`]), by the pattern it read and the names
-//! the pattern gave; the [`Site`] of each place that took them says whether
-//! they did.
+//! listing is answered with no reading of the directory: one stand-in name
+//! takes the place of the names its pattern will give
+//! ([`crate::plan::listing`]).
 
 use std::path::Path;
-
-/// A place of the configuration that took the names a listing gave.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Site {
-    /// The list of targets of a rule, as the configuration writes it.
-    Targets(String),
-    /// A rule, by its targets: its prerequisites, the paths its steps name,
-    /// the names its recipe hands to a command.
-    Rule(String),
-    /// A conditional, by what it tests.
-    Conditional(String),
-    /// A value the plan states, by the expression that gives it.
-    Value(String),
-    /// Something owlmake builds with an engine of its own.
-    Engine(String),
-}
 
 /// Why a command is answered while a plan is written: what part of the plan's
 /// shape its answer decides.
 pub(crate) struct Structural {
     decides: String,
-    /// Where the answer comes to stand. A function has none: what it makes of
-    /// the answer stands somewhere only later ([`Structural::computes`]).
-    site: Option<Site>,
+    /// A function computes on the answer before it stands anywhere.
+    computes: bool,
 }
 
 impl Structural {
@@ -53,7 +35,7 @@ impl Structural {
     pub(crate) fn target_names(rule: &str) -> Structural {
         Structural {
             decides: format!("it names the targets of the rule `{}`", rule.trim()),
-            site: Some(Site::Targets(rule.trim().to_string())),
+            computes: false,
         }
     }
 
@@ -62,7 +44,7 @@ impl Structural {
     pub(crate) fn prerequisites(targets: &str) -> Structural {
         Structural {
             decides: format!("it names the prerequisites of `{}`", targets.trim()),
-            site: Some(Site::Rule(targets.trim().to_string())),
+            computes: false,
         }
     }
 
@@ -71,14 +53,14 @@ impl Structural {
     pub(crate) fn conditional(operand: &str) -> Structural {
         Structural {
             decides: format!("the conditional on `{}` tests it", operand.trim()),
-            site: Some(Site::Conditional(operand.trim().to_string())),
+            computes: false,
         }
     }
 
     /// A function takes the output apart, and what it makes of it is part of
     /// the plan: a list walked word by word, a pattern applied to each name.
     pub(crate) fn function(call: &str) -> Structural {
-        Structural { decides: format!("`$({})` computes names the plan states out of it", call.trim()), site: None }
+        Structural { decides: format!("`$({})` computes names the plan states out of it", call.trim()), computes: true }
     }
 
     /// Whether a function computes on the answer. Such an answer is part of
@@ -86,7 +68,7 @@ impl Structural {
     /// target's name, a prerequisite, a conditional or a path a step names;
     /// the caller refuses it anywhere else.
     pub(crate) fn computes(&self) -> bool {
-        self.site.is_none()
+        self.computes
     }
 
     /// The plan states the value of `expression` outside any recipe: a
@@ -94,7 +76,7 @@ impl Structural {
     pub(crate) fn plan_value(expression: &str) -> Structural {
         Structural {
             decides: format!("the plan states what `{}` is", expression.trim()),
-            site: Some(Site::Value(expression.trim().to_string())),
+            computes: false,
         }
     }
 
@@ -103,14 +85,14 @@ impl Structural {
     pub(crate) fn step_path(target: &str, field: &str) -> Structural {
         Structural {
             decides: format!("it names a path in the `{field}` of a step of `{target}`"),
-            site: Some(Site::Rule(target.trim().to_string())),
+            computes: false,
         }
     }
 
     /// The output names files given to `what`, which owlmake builds with an
     /// engine of its own.
     pub(crate) fn engine(what: &str) -> Structural {
-        Structural { decides: format!("it names files of {what}"), site: Some(Site::Engine(what.to_string())) }
+        Structural { decides: format!("it names files of {what}"), computes: false }
     }
 
     /// The value is a whole word of the command line a step of `target` is
@@ -118,14 +100,14 @@ impl Structural {
     pub(crate) fn step_words(target: &str) -> Structural {
         Structural {
             decides: format!("it is a word of a step of `{target}`"),
-            site: Some(Site::Rule(target.trim().to_string())),
+            computes: false,
         }
     }
 
     /// The value stands in the recipe of `what`, which is built by an engine
     /// of owlmake's own and not by steps a plan states.
     pub(crate) fn engine_recipe(what: &str) -> Structural {
-        Structural { decides: format!("it stands in the recipe of {what}"), site: Some(Site::Engine(what.to_string())) }
+        Structural { decides: format!("it stands in the recipe of {what}"), computes: false }
     }
 
     /// The exit status says whether the build configuration is the one its
@@ -133,7 +115,7 @@ impl Structural {
     pub(crate) fn configuration_check() -> Structural {
         Structural {
             decides: "it checks the build configuration against the rules generated from it".to_string(),
-            site: Some(Site::Value("the build configuration".to_string())),
+            computes: false,
         }
     }
 
@@ -142,10 +124,6 @@ impl Structural {
         &self.decides
     }
 
-    /// Where the answer comes to stand, when it stands anywhere yet.
-    pub(crate) fn site(&self) -> Option<&Site> {
-        self.site.as_ref()
-    }
 }
 
 /// The patterns the listing `command` reads and the texts it leaves names
@@ -197,14 +175,6 @@ pub(crate) fn no_listing(command: &str, what: &str, why: &Structural) -> String 
          `| grep -v TEXT`, is answered while a plan is written, and {}",
         why.decides()
     )
-}
-
-/// The files there are of `pattern`'s names under `dir`, without the names
-/// that hold one of `excluding`: the one place a plan being written reads
-/// which files a directory holds.
-#[rustfmt::skip]
-pub(crate) fn files_of(pattern: &str, excluding: &[String], dir: Option<&Path>, _why: &Structural) -> crate::plan::Listing {
-    crate::plan::Listing::read(pattern, excluding, dir)
 }
 
 /// Whether the build configuration is the one its generated rules were written

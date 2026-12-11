@@ -1,0 +1,6 @@
+id: outside
+import_group:
+  products:
+    - id: ro
+    - id: genes
+      mirror_type: custom

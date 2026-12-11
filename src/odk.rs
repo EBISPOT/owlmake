@@ -125,10 +125,6 @@ pub struct OdkRepo {
     /// when this invocation started building: run once, and the same for every
     /// target and every phase of the run.
     pub captured: std::sync::Mutex<Option<std::sync::Arc<Vec<(String, String)>>>>,
-    /// Whether this invocation has compared the plan's listings
-    /// ([`crate::plan::Plan::listings`]) with the directory: done once, when
-    /// it starts building, before any step runs.
-    pub listings_compared: std::sync::Mutex<bool>,
     /// Targets whose build FAILED in this invocation.
     ///
     /// Distinct from "not built yet", and the distinction cannot be recovered
@@ -327,7 +323,6 @@ impl OdkRepo {
         Ok(OdkRepo {
             built: Default::default(),
             captured: Default::default(),
-            listings_compared: Default::default(),
             claims: Default::default(),
             failed: Default::default(),
             dir,
@@ -402,7 +397,6 @@ impl OdkRepo {
                 return Ok(OdkRepo {
                     built: Default::default(),
                     captured: Default::default(),
-            listings_compared: Default::default(),
             claims: Default::default(),
                     failed: Default::default(),
                     dir,
@@ -440,7 +434,6 @@ impl OdkRepo {
                 return Ok(OdkRepo {
                     built: Default::default(),
                     captured: Default::default(),
-            listings_compared: Default::default(),
             claims: Default::default(),
                     failed: Default::default(),
                     dir,
@@ -502,7 +495,6 @@ impl OdkRepo {
         Ok(OdkRepo {
             built: Default::default(),
             captured: Default::default(),
-            listings_compared: Default::default(),
             claims: Default::default(),
             failed: Default::default(),
             dir,
@@ -600,7 +592,6 @@ impl OdkRepo {
         Ok(OdkRepo {
             built: Default::default(),
             captured: Default::default(),
-            listings_compared: Default::default(),
             claims: Default::default(),
             failed: Default::default(),
             dir,
@@ -694,44 +685,22 @@ impl OdkRepo {
         // The base the file names, with nothing else stated, and the build the
         // repository has: the standard build for its options plus the rules it
         // wrote itself, or the whole of what its build file resolves to.
-        let resolve = |spec: &OwlmakeSpec| -> Result<(OdkRepo, crate::plan::Plan)> {
-            let repo = OdkRepo::from_file(spec.clone(), self.root.clone(), self.dir.clone())?;
-            let plan = repo.plan(&[])?;
-            Ok((repo, plan))
+        // Each plan here holds a stand-in where a listed name would be: the
+        // file states what is made from a pattern, never the names.
+        let resolve = |spec: &OwlmakeSpec| -> Result<crate::plan::Plan> {
+            OdkRepo::from_file(spec.clone(), self.root.clone(), self.dir.clone())?.symbolic_plan(&[])
         };
-        let mine;
-        let base;
-        let mut read_by = None;
-        let mine = if standard.is_some() {
-            let with_own_rules = Self::load_builtin(&self.dir, true)?;
-            mine = with_own_rules.plan(&[])?;
-            let (standard_alone, plan) = resolve(&spec)?;
-            base = plan;
-            read_by = Some((with_own_rules.make, standard_alone.make));
-            &mine
-        } else {
-            base = crate::plan::Plan::default();
-            full
+        let mine = match standard {
+            Some(_) => Self::load_builtin(&self.dir, true)?.symbolic_plan(&[])?,
+            None => self.symbolic_plan(&[])?,
         };
+        let base = match standard {
+            Some(_) => resolve(&spec)?,
+            None => crate::plan::Plan::default(),
+        };
+        let mine = &mine;
         spec.state_build(mine, &base);
-        // A pattern the standard build reads is read again at every build, and
-        // its rules follow the files there are. A target this file states was
-        // written from the names of today: where such a target took names from
-        // a pattern, or a conditional or a value of the repository's own did,
-        // the file states the pattern with those names.
-        if let Some((mine_read, base_read)) = &read_by {
-            let stated: Vec<String> = spec.targets.iter().map(|t| t.target.clone()).collect();
-            spec.state_fed_listings(mine, &|listing| {
-                let theirs = base_read.listing_sites(listing);
-                mine_read.listing_sites(listing).iter().any(|site| match site {
-                    gate::Site::Rule(targets) => targets.split_whitespace().any(|t| {
-                        stated.iter().any(|s| s == t || makefile::match_pattern(t, s).is_some())
-                    }),
-                    other => !theirs.contains(other),
-                })
-            });
-        }
-        let (_, derived) = resolve(&spec)?;
+        let derived = resolve(&spec)?;
         spec.state_rest(mine, &derived);
         Ok(spec)
     }
@@ -857,16 +826,117 @@ impl OdkRepo {
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
     }
 
+    /// The plan of this repository for an invocation: every path named.
+    ///
+    /// The rules are worked out with one stand-in name for all the files a
+    /// pattern will give ([`OdkRepo::symbolic_plan`]), and the names are read
+    /// off the tree here, once, whichever way the rules were obtained — a
+    /// build file, the built-in rules, the plan file alone.
     pub fn plan(&self, only: &[String]) -> Result<crate::plan::Plan> {
+        resolve(&self.symbolic_plan(only)?, &self.dir, &self.root)
+    }
+
+    /// The plan with a stand-in name wherever a name of a listed pattern would
+    /// be ([`crate::plan::listing`]): what a plan file is written from, and
+    /// what [`OdkRepo::plan`] reads the tree for.
+    pub(crate) fn symbolic_plan(&self, only: &[String]) -> Result<crate::plan::Plan> {
         let mut plan = planner::build(self, only)?;
         // The rules have been resolved with the file's targets, imports and
         // switches in them; what the file states beyond those is laid over the
         // result.
         if let Some(spec) = &self.spec {
             spec.overlay(&mut plan);
+            // A target the file states is a target of the plan. `only` narrows
+            // the plan to what the named artefacts need, so the whole plan is
+            // where every stated target has to stand.
+            if only.is_empty() {
+                let held: std::collections::HashSet<&str> = plan
+                    .artefacts
+                    .iter()
+                    .chain(plan.prerequisites.iter())
+                    .filter(|a| !a.missing_rule)
+                    .map(|a| a.target.as_str())
+                    .collect();
+                let unplaced: Vec<String> = spec
+                    .targets
+                    .iter()
+                    .filter(|t| !held.contains(t.target.as_str()))
+                    .map(|t| match plan.native_targets.contains(&t.target) {
+                        true => format!("`{}` (one of `native_targets`, which owlmake builds itself)", t.target),
+                        false => format!("`{}`", t.target),
+                    })
+                    .collect();
+                if !unplaced.is_empty() {
+                    bail!(
+                        "{} states {} under `targets` that the plan resolved from it does not hold: {}",
+                        crate::spec::PLAN_FILE,
+                        if unplaced.len() == 1 { "a target" } else { "targets" },
+                        unplaced.join(", ")
+                    );
+                }
+            }
         }
         Ok(plan)
     }
+}
+
+/// The plan `symbolic` with every path named: each element that holds a
+/// stand-in repeated for the names its pattern gives under `dir` now
+/// ([`crate::plan::listing::expand`]).
+///
+/// A plan is also refused here for what a plan file could not state of it —
+/// a name used in a way the file has no word for, a value that is no element
+/// of a list, a pattern outside the repository — so that a build with its
+/// build files in the tree and one from the plan file alone accept the same
+/// configurations.
+fn resolve(symbolic: &crate::plan::Plan, dir: &Path, root: &Path) -> Result<crate::plan::Plan> {
+    use crate::plan::listing;
+    let mut document = serde_json::to_value(OwlmakeSpec::from_plan(symbolic))?;
+    let mut as_a_file_states_it = document.clone();
+    listing::state(&mut as_a_file_states_it)?;
+    refuse_patterns_outside(&as_a_file_states_it, dir, root)?;
+    listing::expand(&mut document, Some(dir))?;
+    listing::holds_none(&document)?;
+    let spec: OwlmakeSpec = serde_json::from_value(document)?;
+    let mut plan = spec.into_stated_plan(dir);
+    plan.component_gaps = symbolic.component_gaps.clone();
+    Ok(plan)
+}
+
+/// Refuse a pattern that reads outside the repository: the plan would be made
+/// from the files of the machine it is resolved on.
+fn refuse_patterns_outside(document: &serde_json::Value, dir: &Path, root: &Path) -> Result<()> {
+    fn patterns(value: &serde_json::Value, out: &mut Vec<crate::plan::Each>) {
+        match value {
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    out.extend(crate::plan::listing::stated(item));
+                    patterns(item, out);
+                }
+            }
+            serde_json::Value::Object(fields) => fields.values().for_each(|v| patterns(v, out)),
+            _ => {}
+        }
+    }
+    let mut stated = Vec::new();
+    patterns(document, &mut stated);
+    let here = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let mut outside: Vec<String> = stated
+        .iter()
+        .filter(|each| !crate::spec::normalize(&here.join(&each.pattern)).starts_with(&root))
+        .map(|each| each.shown())
+        .collect();
+    outside.sort();
+    outside.dedup();
+    if !outside.is_empty() {
+        bail!(
+            "the build configuration takes file names from outside the repository: {}. A plan is made from \
+             the files a pattern names, and these would be the files of the machine it is resolved on",
+            outside.join(", ")
+        );
+    }
+    Ok(())
 }
 
 /// Scaffold a starter [`OwlmakeSpec`] for a new ontology `id`: the standard build

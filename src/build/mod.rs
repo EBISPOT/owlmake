@@ -101,9 +101,10 @@ pub struct Repo<'a> {
     pub captured: &'a std::sync::Mutex<Option<std::sync::Arc<Vec<(String, String)>>>>,
     /// The targets being built right now — see [`Claims`].
     pub claims: &'a Claims,
-    /// How many targets may be built at once. One builds them in plan order on
-    /// the calling thread; more builds every target whose prerequisites are
-    /// done, in plan order of readiness, on that many threads.
+    /// How many targets may be built at once. One builds them in sequence on
+    /// the calling thread — the goals in the order given, each after what it
+    /// needs; more builds every target whose prerequisites are done, in that
+    /// same order of readiness, on that many threads.
     pub jobs: usize,
     /// This run's `--assume-new` files (see [`ExecOpts::assume_new`]).
     pub assume_new: Vec<String>,
@@ -121,19 +122,10 @@ pub struct Repo<'a> {
 }
 
 impl<'a> Repo<'a> {
-    /// The executor's view of a repository for a run that is about to build
-    /// from `plan`: [`Repo::of_with`], once the plan's listings have been
-    /// compared with the directory ([`begin`]). Every entry point that builds
-    /// starts here, so no step runs before that comparison.
-    fn starting(repo: &'a OdkRepo, plan: &'a Plan, opts: &ExecOpts) -> Result<Repo<'a>> {
-        begin(repo, plan)?;
-        Ok(Repo::of_with(repo, plan, opts))
-    }
-
     /// The executor's view of an ingested repo: its directories, plus the plan
     /// generated from it, carrying this run's command-line variable
     /// assignments and `-B`. This constructor is the single seam between the
-    /// two, and [`Repo::starting`] its one caller.
+    /// two.
     fn of_with(repo: &'a OdkRepo, plan: &'a Plan, opts: &ExecOpts) -> Repo<'a> {
         Repo {
             dir: repo.dir.clone(),
@@ -578,7 +570,7 @@ pub struct ExecOpts {
     pub rebuild_imports: bool,
     /// The artefacts this run was asked for, in the order asked. They are built
     /// in that order, each after what it needs; what the plan holds beyond them
-    /// follows in the plan's own order.
+    /// follows by name.
     pub goals: Vec<String>,
 }
 
@@ -687,7 +679,7 @@ pub fn execute(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     // leave `-B` inert and make `MIR=false` unable to pin the mirrors — a
     // `MIR=false` build would then re-download every mirror and overwrite the
     // pinned copies with the result.
-    let repo = Repo::starting(repo, plan, opts)?;
+    let repo = Repo::of_with(repo, plan, opts);
     plan_captures(&repo)?;
     execute_plan(&repo, plan, opts)
 }
@@ -709,21 +701,21 @@ pub fn refresh_imports(
     // mirrors as refreshed by definition here. Without this the `IMP=false`
     // pinning below would skip the very target that was asked for, and the run
     // would report success having rebuilt nothing.
-    let mut r = Repo::starting(repo, plan, opts)?;
+    let mut r = Repo::of_with(repo, plan, opts);
     r.refresh_imports = !opts.imports_pinned;
     refresh_imports_planned(&r, plan, exclude_large)
 }
 
 /// Regenerate the DOSDP pattern products.
 pub fn regenerate_patterns(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result<bool> {
-    regenerate_patterns_planned(&Repo::starting(repo, plan, opts)?, plan)
+    regenerate_patterns_planned(&Repo::of_with(repo, plan, opts), plan)
 }
 
 /// Rebuild every individual import module from its recorded pipeline.
 pub fn build_all_imports(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     // As `refresh_imports`: naming `all_imports` is asking for the modules —
     // unless the same command line pinned them, which outranks the request.
-    let mut r = Repo::starting(repo, plan, opts)?;
+    let mut r = Repo::of_with(repo, plan, opts);
     r.refresh_imports = !opts.imports_pinned;
     build_all_imports_planned(&r, plan)
 }
@@ -735,7 +727,7 @@ pub fn build_all_imports(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result
 /// own `source` and `mirror_steps` — so without this the only way to ask for one
 /// is to ask for everything that reads it.
 pub fn refresh_one_mirror(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpts) -> Result<()> {
-    let r = Repo::starting(repo, plan, opts)?;
+    let r = Repo::of_with(repo, plan, opts);
     let Some(imp) = plan.imports.iter().find(|i| i.id == id) else {
         bail!("no import `{id}` in the plan");
     };
@@ -747,7 +739,7 @@ pub fn refresh_one_mirror(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpts
 /// same file; the product's steps are the plan's statement of how the module is
 /// built, so they are what runs (see `refresh_imports_planned`).
 pub fn build_import_module(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpts) -> Result<()> {
-    let r = Repo::starting(repo, plan, opts)?;
+    let r = Repo::of_with(repo, plan, opts);
     let Some(imp) = plan.imports.iter().find(|i| i.id == id) else {
         bail!("no import `{id}` in the plan");
     };
@@ -775,7 +767,7 @@ pub fn run_target_recipe(
     target: &str,
     opts: &ExecOpts,
 ) -> Result<()> {
-    let repo = Repo::starting(repo, plan, opts)?;
+    let repo = Repo::of_with(repo, plan, opts);
     plan_captures(&repo)?;
     run_target_recipe_planned(&repo, target)
 }
@@ -1230,36 +1222,78 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     Ok(())
 }
 
-/// The build order among `buildable` artefacts (plan indices, in build order)
-/// as a graph for the scheduler: an artefact depends on every earlier one that
-/// produces something it needs — as its target, or as a file its recipe writes
-/// beside its target — so the two are never built side by side.
-fn artefact_graph(plan: &Plan, buildable: &[usize]) -> schedule::Graph {
-    let names = |need: &str, target: &str| {
-        need == target || need.strip_suffix(target).is_some_and(|p| p.ends_with('/'))
-    };
-    let produces: Vec<Vec<String>> = buildable
+/// For each artefact of `plan`, the artefacts that make what it needs, in the
+/// order it lists its needs.
+///
+/// An artefact makes its target and every file its recipe writes beside it. A
+/// need is made by the artefacts that make exactly that path. Where none does,
+/// it is made by those making a path the need ends with after a separator — a
+/// need spelled from another directory — and never on a bare suffix, which
+/// would tie `imports/x.owl` to an unrelated `x.owl`. Several makers of one need
+/// stand by name. Nothing here reads where an artefact stands in the plan.
+///
+/// EVERY prerequisite counts, not just the pipeline input. `ensure_prerequisite`
+/// only knows about `plan.prerequisites`, so an artefact needed by another
+/// artefact has to be ordered ahead of it or it is never built in time:
+/// MONDO's `reports/mondo_release_diff_changed_terms.tsv` takes
+/// `reports/mondo_base_last_release-report.tsv` as its `$<` and
+/// `reports/mondo_obsoletioncandidates.tsv` — an artefact in its own right —
+/// only as a further prerequisite, so following `input` alone leaves the python
+/// script reading a file that does not exist yet.
+fn artefact_makers(plan: &Plan) -> Vec<Vec<usize>> {
+    let n = plan.artefacts.len();
+    let makes: Vec<Vec<String>> = plan
+        .artefacts
         .iter()
-        .map(|&i| {
-            let a = &plan.artefacts[i];
+        .map(|a| {
             let mut v = vec![a.target.clone()];
             v.extend(crate::plan::gaps::recipe_outputs(&a.steps));
             v
         })
         .collect();
+    let mut by_name: Vec<usize> = (0..n).collect();
+    by_name.sort_by(|&a, &b| plan.artefacts[a].target.cmp(&plan.artefacts[b].target));
+    let from_another_directory =
+        |need: &str, made: &str| need.strip_suffix(made).is_some_and(|dir| dir.ends_with('/'));
+    (0..n)
+        .map(|i| {
+            let a = &plan.artefacts[i];
+            let mut makers: Vec<usize> = Vec::new();
+            for need in a.needs.iter().chain(a.input.iter()) {
+                let making = |matches: &dyn Fn(&str) -> bool| -> Vec<usize> {
+                    by_name
+                        .iter()
+                        .copied()
+                        .filter(|&b| b != i && makes[b].iter().any(|made| matches(made)))
+                        .collect()
+                };
+                let mut found = making(&|made| made == need);
+                if found.is_empty() {
+                    found = making(&|made| from_another_directory(need, made));
+                }
+                for b in found {
+                    if !makers.contains(&b) {
+                        makers.push(b);
+                    }
+                }
+            }
+            makers
+        })
+        .collect()
+}
+
+/// The build order among `buildable` artefacts (plan indices, in build order)
+/// as a graph for the scheduler: an artefact depends on every other one that
+/// makes something it needs ([`artefact_makers`]), so the two are never built
+/// side by side.
+fn artefact_graph(plan: &Plan, buildable: &[usize]) -> schedule::Graph {
+    let makers = artefact_makers(plan);
     let deps = buildable
         .iter()
-        .enumerate()
-        .map(|(pos, &i)| {
-            let a = &plan.artefacts[i];
-            let mut v: Vec<usize> = (0..buildable.len())
-                .filter(|&other| other != pos)
-                .filter(|&other| {
-                    a.needs
-                        .iter()
-                        .chain(a.input.iter())
-                        .any(|need| produces[other].iter().any(|p| names(need, p)))
-                })
+        .map(|&i| {
+            let mut v: Vec<usize> = makers[i]
+                .iter()
+                .filter_map(|maker| buildable.iter().position(|b| b == maker))
                 .collect();
             v.sort_unstable();
             v
@@ -1268,47 +1302,33 @@ fn artefact_graph(plan: &Plan, buildable: &[usize]) -> schedule::Graph {
     schedule::Graph { names: buildable.iter().map(|&i| plan.artefacts[i].target.clone()).collect(), deps }
 }
 
-/// Topologically order artefact indices so every artefact is built after the
-/// artefacts that produce what it needs. Handles chains deeper than one
-/// (e.g. `mondo-international.owl ⟵ mondo.owl ⟵ reasoned.owl`) and inputs shared
-/// by several artefacts (`reasoned.owl` feeds both `mondo.owl` and
-/// `mondo-base.owl`).
-///
-/// EVERY prerequisite counts, not just the pipeline input. `ensure_prerequisite`
-/// only knows about `plan.prerequisites`, so an artefact needed by another
-/// artefact has to be ordered ahead of it here or it is never built in time:
-/// MONDO's `reports/mondo_release_diff_changed_terms.tsv` takes
-/// `reports/mondo_base_last_release-report.tsv` as its `$<` and
-/// `reports/mondo_obsoletioncandidates.tsv` — an artefact in its own right —
-/// only as a further prerequisite, so following `input` alone leaves the python
-/// script reading a file that does not exist yet.
-fn artefact_order(plan: &Plan, goals: &[String]) -> Vec<usize> {
-    let n = plan.artefacts.len();
-    // A prerequisite names an artefact when it IS that target, or ends with it
-    // after a path separator — never on a bare suffix, which would tie
-    // `imports/x.owl` to an unrelated `x.owl`.
-    let names = |need: &str, target: &str| {
-        need == target || need.strip_suffix(target).is_some_and(|p| p.ends_with('/'))
-    };
-    // deps[i] = every artefact producing something artefact i needs.
-    let deps: Vec<Vec<usize>> = (0..n)
-        .map(|i| {
+/// The sequence the artefacts of `plan` are built in, one at a time, for
+/// `goals`, by name: the goals in the order given, each after the artefacts
+/// that make what it needs, those in the order it lists them; then what no
+/// goal reaches, by name. It follows from the goals and from what each target
+/// says it needs, and from nothing else — two plans that list the same targets
+/// in another order build in the same sequence.
+pub fn artefact_sequence(plan: &Plan, goals: &[String]) -> Vec<String> {
+    let buildable: Vec<usize> = artefact_order(plan, goals)
+        .into_iter()
+        .filter(|&i| {
             let a = &plan.artefacts[i];
-            let mut v: Vec<usize> = a
-                .needs
-                .iter()
-                .chain(a.input.iter())
-                .filter_map(|need| {
-                    plan.artefacts
-                        .iter()
-                        .position(|b| b.target != a.target && names(need, &b.target))
-                })
-                .collect();
-            v.sort_unstable();
-            v.dedup();
-            v
+            !a.missing_rule && a.gaps.is_empty()
         })
         .collect();
+    let graph = artefact_graph(plan, &buildable);
+    schedule::one_at_a_time(&graph).into_iter().map(|pos| graph.names[pos].clone()).collect()
+}
+
+/// Order artefact indices so every artefact is built after the artefacts that
+/// make what it needs ([`artefact_makers`]): the goals in the order given, then
+/// what no goal reaches, by name. Handles chains deeper than one (e.g.
+/// `mondo-international.owl ⟵ mondo.owl ⟵ reasoned.owl`) and inputs shared by
+/// several artefacts (`reasoned.owl` feeds both `mondo.owl` and
+/// `mondo-base.owl`).
+fn artefact_order(plan: &Plan, goals: &[String]) -> Vec<usize> {
+    let n = plan.artefacts.len();
+    let deps = artefact_makers(plan);
 
     // The goals come first, in the order they were asked for: a target that
     // reads a file the plan builds without declaring it — an import module
@@ -1318,9 +1338,13 @@ fn artefact_order(plan: &Plan, goals: &[String]) -> Vec<usize> {
         .iter()
         .filter_map(|g| plan.artefacts.iter().position(|a| &a.target == g))
         .collect();
+    // What no goal reaches follows by name. Where a target stands in the plan
+    // decides nothing: the sequence is the goals', and each target's needs.
+    let mut by_name: Vec<usize> = (0..n).collect();
+    by_name.sort_by(|&a, &b| plan.artefacts[a].target.cmp(&plan.artefacts[b].target));
     let mut state = vec![0u8; n]; // 0=unvisited, 1=on-stack, 2=done
     let mut order = Vec::with_capacity(n);
-    for s in goal_positions.into_iter().chain(0..n) {
+    for s in goal_positions.into_iter().chain(by_name) {
         if state[s] == 2 {
             continue;
         }
@@ -3308,87 +3332,6 @@ fn run_shell_step(repo: &Repo, step: &Step) -> Result<()> {
     }
 }
 
-/// What an invocation does before it builds anything from `plan`: compare the
-/// plan's listings with the directory ([`listings_hold`]), once for the
-/// invocation however many targets and phases it goes on to build.
-pub fn begin(repo: &OdkRepo, plan: &Plan) -> Result<()> {
-    let mut compared = repo.listings_compared.lock().unwrap_or_else(|e| e.into_inner());
-    if !*compared {
-        listings_hold(plan, &repo.dir, &repo.root, None)?;
-        *compared = true;
-    }
-    Ok(())
-}
-
-/// Fail unless each pattern the plan took file names from still names the
-/// files the plan states for it.
-///
-/// A plan written from a pattern states the files the pattern named then: in
-/// prerequisites, in the paths of steps, in which rules exist. A build names
-/// no file the plan does not, so a file that has since appeared under the
-/// pattern would be left out, and one that has gone would be asked for; the
-/// build says which pattern and which file instead, and where the plan file
-/// states them.
-///
-/// The comparison is made when an invocation starts building ([`begin`]) and
-/// again before the steps of each target (`about_to_run`).
-fn listings_hold(plan: &Plan, dir: &Path, root: &Path, about_to_run: Option<&str>) -> Result<()> {
-    let file = [crate::spec::PLAN_FILE, crate::spec::PLAN_FILE_JSON]
-        .into_iter()
-        .find(|name| root.join(name).is_file());
-    // Every path of the message is written as the plan file writes it, which
-    // is where its reader will look for it.
-    // Both directories as the filesystem names them: one may have been
-    // given from where the build was started and the other found from it.
-    let (from, to) = (
-        std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()),
-        std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()),
-    );
-    let written = |path: &str| crate::spec::as_the_plan_file_writes(path, &from, &to);
-    let mut changed: Vec<String> = Vec::new();
-    for listing in &plan.listings {
-        let (new, gone) = listing.changes(Some(dir));
-        if new.is_empty() && gone.is_empty() {
-            continue;
-        }
-        let mut what: Vec<String> = new.iter().map(|n| format!("`{}` is new", written(n))).collect();
-        what.extend(gone.iter().map(|n| format!("`{}` is gone", written(n))));
-        let needing: Vec<String> = plan
-            .needing(listing)
-            .into_iter()
-            .map(|target| crate::spec::target_as_the_plan_file_writes(target, &from, &to))
-            .collect();
-        let written_from = match needing.as_slice() {
-            [] => String::new(),
-            targets => format!("; `needs` written from them: `{}`", targets.join("`, `")),
-        };
-        let stated = match file {
-            Some(file) => format!("`{file}` states them under `listings`{written_from}"),
-            None => format!("the plan states them{written_from}"),
-        };
-        let pattern = crate::plan::Listing { pattern: written(&listing.pattern), ..listing.clone() };
-        changed.push(format!("the files of {}: {}. {stated}", pattern.shown(), what.join(", ")));
-    }
-    if changed.is_empty() {
-        return Ok(());
-    }
-    // The comparison held when the invocation started, so a difference found
-    // before a target runs came about while the build ran.
-    let when = match about_to_run {
-        Some(target) => format!(
-            " They were when this build started: a step that ran since wrote or removed a file the plan \
-             does not say it does, or the directory was changed meanwhile. `{target}` was about to run."
-        ),
-        None => String::new(),
-    };
-    bail!(
-        "the plan was written from files that are no longer the ones there are.{when}\n  {}\n\
-         A build takes no file the plan does not name and does not go without one it names: say in the \
-         plan what is to be built from the files there are now.",
-        changed.join("\n  ")
-    )
-}
-
 /// What the plan's own captures printed for this run, each by its name: run
 /// in the order the plan lists them when the invocation starts building,
 /// whatever it builds, and held for the rest of it.
@@ -3434,11 +3377,6 @@ fn is_one_shell_word(text: &str) -> bool {
 /// — fails the target and is named.
 fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Option<Vec<Step>>> {
     use crate::plan::step::{bind_captures, capture_refs, Capture};
-    // The files the plan states because a pattern named them are compared
-    // with the directory again before each target's steps: a target built
-    // before this one may have written a file under a pattern, and this one
-    // would then run from a list that is no longer the directory's.
-    listings_hold(repo.plan, &repo.dir, &repo.root, Some(target))?;
     let own: Vec<&Capture> = steps
         .iter()
         .filter_map(|s| match s {
@@ -8669,5 +8607,88 @@ mod import_iri_tests {
         let manchester = "Ontology: <http://example.org/o>\nImport: <http://example.org/a.owl>\n\
             Import: <http://purl.obolibrary.org/obo/b.owl>\n";
         assert_eq!(import_iris(manchester), both);
+    }
+}
+
+#[cfg(test)]
+mod sequence_tests {
+    use super::artefact_sequence;
+    use crate::plan::{ArtefactPlan, Plan};
+
+    fn target(name: &str, needs: &[&str]) -> ArtefactPlan {
+        ArtefactPlan {
+            target: name.to_string(),
+            input: needs.first().map(|n| n.to_string()),
+            needs: needs.iter().map(|n| n.to_string()).collect(),
+            order_only: Vec::new(),
+            steps: Vec::new(),
+            gaps: Vec::new(),
+            missing_rule: false,
+            intermediate: false,
+            side_effect_only: false,
+            stdout_file: None,
+            branches: Vec::new(),
+        }
+    }
+
+    /// The sequence a build runs in follows from the goals and from what each
+    /// target needs, in the order it lists them. The same targets listed in
+    /// any other order build in the same sequence.
+    #[test]
+    fn the_sequence_follows_from_goals_and_needs_not_from_position() {
+        let targets = vec![
+            target("x.owl", &["x-full.owl"]),
+            target("x-full.owl", &["tmp/pre.owl", "tmp/extra.owl"]),
+            target("x-base.owl", &["tmp/pre.owl"]),
+            target("x.obo", &["x.owl"]),
+            target("x.json", &["x.owl"]),
+            // `zeta` lists `late` before `early`, so `late` is made first.
+            target("zeta.owl", &["tmp/late.owl", "tmp/early.owl"]),
+            target("tmp/pre.owl", &[]),
+            target("tmp/extra.owl", &[]),
+            target("tmp/early.owl", &[]),
+            target("tmp/late.owl", &[]),
+            // `tmp/pre.owl` is made by the target of that name, not by `pre.owl`,
+            // which a need spelled from another directory would mean.
+            target("pre.owl", &[]),
+            // Reached by no goal: follows the goals, by name.
+            target("unasked-b.owl", &[]),
+            target("unasked-a.owl", &["tmp/early.owl"]),
+        ];
+        let goals: Vec<String> =
+            ["x-base.owl", "x.json", "zeta.owl", "x.obo"].iter().map(|g| g.to_string()).collect();
+        let expected = [
+            "tmp/pre.owl",
+            "x-base.owl",
+            "tmp/extra.owl",
+            "x-full.owl",
+            "x.owl",
+            "x.json",
+            "tmp/late.owl",
+            "tmp/early.owl",
+            "zeta.owl",
+            "x.obo",
+            "pre.owl",
+            "unasked-a.owl",
+            "unasked-b.owl",
+        ];
+        let n = targets.len();
+        // Every rotation of the list, forwards and reversed.
+        for reversed in [false, true] {
+            for shift in 0..n {
+                let mut listed = targets.clone();
+                listed.rotate_left(shift);
+                if reversed {
+                    listed.reverse();
+                }
+                let plan = Plan { artefacts: listed, ..Plan::default() };
+                assert_eq!(
+                    artefact_sequence(&plan, &goals),
+                    expected,
+                    "listed from position {shift}{}",
+                    if reversed { ", reversed" } else { "" }
+                );
+            }
+        }
     }
 }

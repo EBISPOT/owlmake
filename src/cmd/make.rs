@@ -44,8 +44,9 @@ pub struct Args {
 
     /// `-j`/`--jobs`: build up to this many targets at once. A target starts
     /// once everything it needs is built, and targets that need nothing of each
-    /// other run side by side; with one job, targets are built one after another
-    /// in plan order.
+    /// other run side by side; with one job, targets are built one after another:
+    /// the goals in the order given, each after what it needs, in the order it
+    /// lists them.
     #[arg(short = 'j', long = "jobs", value_name = "N", default_value_t = 1)]
     pub jobs: usize,
 
@@ -727,12 +728,6 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         }
         return Ok(None);
     }
-
-    // From here the invocation builds. The files the plan states because a
-    // pattern named them are compared with the directory first: a build of
-    // any target would otherwise leave out a file that has appeared, or ask
-    // for one that has gone.
-    build::begin(&repo, &full_plan)?;
 
     // The resolved build-mode switches are NOT published to the process
     // environment. An environment variable that changes what a build produces is a
