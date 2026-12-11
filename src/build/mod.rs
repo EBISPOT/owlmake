@@ -3970,25 +3970,19 @@ fn run_shell_step_in_pipeline(
     crate::io::load(&path)
 }
 
-/// Evaluate a structured branch condition. Native file tests use `std::fs`
-/// (paths relative to the ontology dir); a non-native `Shell` test is evaluated
-/// by `sh` as a last resort.
-fn eval_condition(repo: &Repo, cond: &crate::plan::step::Condition) -> bool {
+/// Whether the condition of a branch holds. A file test reads the file system
+/// (paths relative to the ontology dir); any other test is a command line,
+/// run as a step's command lines are and decided by whether it succeeds.
+fn eval_condition(repo: &Repo, cond: &crate::plan::step::Condition) -> Result<bool> {
     use crate::plan::step::Condition;
     let p = |f: &str| repo.dir.join(f);
-    match cond {
+    Ok(match cond {
         Condition::FileExists(f) => p(f).exists(),
         Condition::FileNonEmpty(f) => std::fs::metadata(p(f)).map(|m| m.len() > 0).unwrap_or(false),
         Condition::FileMissing(f) => !p(f).exists(),
         Condition::DirExists(f) => p(f).is_dir(),
-        Condition::Shell(c) => std::process::Command::new("sh")
-            .arg("-c")
-            .arg(c)
-            .current_dir(&repo.dir)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false),
-    }
+        Condition::Shell(c) => recipe::shell_test(c, &repo.dir, repo.launcher(c)?, &repo.run_env)?,
+    })
 }
 
 /// Run a step pipeline over `model`, threading the model through each `Op` and
@@ -4149,7 +4143,7 @@ fn run_steps(
                 staged_by_shell = false;
             }
             Step::Branch { condition, then_steps, else_steps } => {
-                let body = if eval_condition(repo, condition) { then_steps } else { else_steps };
+                let body = if eval_condition(repo, condition)? { then_steps } else { else_steps };
                 model = run_steps(
                     repo,
                     body,
@@ -5613,7 +5607,7 @@ fn run_artefact_steps(
             // A branch: decide on the (natively-evaluated) condition and run the
             // matching body in the same model pipeline.
             Step::Branch { condition, then_steps, else_steps } => {
-                let body = if eval_condition(repo, condition) { then_steps } else { else_steps };
+                let body = if eval_condition(repo, condition)? { then_steps } else { else_steps };
                 model = run_steps(
                     repo,
                     body,

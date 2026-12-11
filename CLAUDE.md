@@ -346,6 +346,18 @@ The one boundary: a repo's **own** scripts (MONDO's Perl, EFO's Python) are repo
 content, not ODK tooling. They run; an interpreter is an ordinary environment
 dependency. owlmake names them in `requires` and otherwise leaves them alone.
 
+What such a script starts is still owlmake's. **A program called `robot` is
+owlmake's ontology command however a step reaches it, and one called `owltools`
+is owlmake's `owltools`**: bare or by a path (EFO commits `bin/robot` and
+`bin/owltools` and names them `../../bin/robot`, `../../bin/owltools`), as a
+command word, in an assignment ahead of a command (`ROBOT=$(ROBOT) python3 …`),
+in an assignment of the run, in the test of a branch, and through the launcher a
+repository holds, whose `java -jar robot.jar` or `java … owltools.cli.CommandLineInterface`
+is this binary. Every shell a step starts is made in one place
+(`build::recipe::step_shell`), which is what gives it owlmake's commands under
+those names. A route that reached the machine's ROBOT or OWLTools would be a
+build that needs them again and does not say so.
+
 ## A number is only as good as what it was measured over
 
 Parity work is measurement, and a measurement that is wrong in the safe-looking

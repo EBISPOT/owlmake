@@ -1276,20 +1276,41 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
     Ok(())
 }
 
-/// Run a command line through `sh -c`. The tools named directly in the line are
-/// rewritten to the explicit `exe`; in addition the bundled-tool shim directory
-/// is prepended to the shell's `PATH`, so that any *external* script the command
-/// invokes (e.g. `python3 build.py`, a project `*.sh`) which itself calls
-/// `robot`/`jq`/`sssom`/`sed`/`grep`/`comm` still resolves to the bundled
-/// engines — without requiring a system copy.
+/// The shell every command line of a step is given to: `sh -c` in `dir`, with
+/// the text it runs. The tools the line names are this binary
+/// ([`rewrite_tools`]), and so is a program called `robot` or `owltools` that
+/// an assignment ahead of a command names by a path
+/// ([`served_in_assignments`]). The shim
+/// directory is first on its `PATH`, so a script the line starts that calls a
+/// served tool by name reaches this binary too, and the run's assignments are in
+/// its environment ([`exported`]).
+///
+/// A recipe line, a captured command and a condition a shell decides all start
+/// here, so no command of a step reaches a program of the machine's under a
+/// name owlmake serves.
+fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(String, String)]) -> Result<(Command, String)> {
+    let shims = shim_dir(exe)?;
+    let rewritten = served_in_assignments(&rewrite_tools(sub, exe, robot_prefix), dir, &shims)?;
+    let mut cmd = Command::new("sh");
+    cmd.arg("-c").arg(&rewritten).current_dir(dir);
+    // The shim directory leads whichever `PATH` the shell is to have: the
+    // run's own assignment of it, or this process's.
+    let given = env.iter().rev().find(|(name, _)| name == "PATH").map(|(_, value)| std::ffi::OsString::from(value));
+    let mut path = std::ffi::OsString::from(&shims);
+    if let Some(existing) = given.or_else(|| std::env::var_os("PATH")).filter(|p| !p.is_empty()) {
+        path.push(":");
+        path.push(&existing);
+    }
+    cmd.envs(exported(env, dir, &shims));
+    cmd.env("PATH", path);
+    Ok((cmd, rewritten))
+}
+
+/// Run a command line of a step through the step's shell ([`step_shell`]).
 fn run_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(String, String)]) -> Result<()> {
     // The child inherits stderr; stop the stage spinner redrawing while it writes.
     let _quiet = crate::progress::Suspend::new();
-    let rewritten = rewrite_tools(sub, exe, robot_prefix);
-    let mut cmd = Command::new("sh");
-    cmd.arg("-c").arg(&rewritten).current_dir(dir);
-    prepend_tool_path(&mut cmd, exe);
-    cmd.envs(env.iter().map(|(k, v)| (k, v)));
+    let (mut cmd, rewritten) = step_shell(sub, dir, exe, robot_prefix, env)?;
     let status = cmd
         .status()
         .with_context(|| format!("spawning recipe command: {rewritten}"))?;
@@ -1299,19 +1320,23 @@ fn run_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(Stri
     Ok(())
 }
 
-/// What `sub` prints, run through `sh -c` as [`run_shell`] runs a recipe line,
-/// as the one line a command substitution gives the text around it: the
-/// newlines it ends with dropped, every other newline a space. A command that
-/// exits with a failure has still printed what it printed; that it failed is
-/// said, and the build goes on with the text.
+/// Whether the command line `test` succeeds, run through the step's shell
+/// ([`step_shell`]): the condition of a branch that a shell decides.
+pub fn shell_test(test: &str, dir: &Path, robot_prefix: &str, env: &[(String, String)]) -> Result<bool> {
+    let _quiet = crate::progress::Suspend::new();
+    let (mut cmd, rewritten) = step_shell(test, dir, &owlmake_exe(), robot_prefix, env)?;
+    let status = cmd.status().with_context(|| format!("spawning the test of a branch: {rewritten}"))?;
+    Ok(status.success())
+}
+
+/// What `sub` prints, run through the step's shell ([`step_shell`]), as the
+/// one line a command substitution gives the text around it: the newlines it
+/// ends with dropped, every other newline a space. A command that exits with a
+/// failure has still printed what it printed; that it failed is said, and the
+/// build goes on with the text.
 pub fn capture_command(sub: &str, dir: &Path, robot_prefix: &str, env: &[(String, String)]) -> Result<String> {
     let _quiet = crate::progress::Suspend::new();
-    let exe = owlmake_exe();
-    let rewritten = rewrite_tools(sub, &exe, robot_prefix);
-    let mut cmd = Command::new("sh");
-    cmd.arg("-c").arg(&rewritten).current_dir(dir);
-    prepend_tool_path(&mut cmd, &exe);
-    cmd.envs(env.iter().map(|(k, v)| (k, v)));
+    let (mut cmd, rewritten) = step_shell(sub, dir, &owlmake_exe(), robot_prefix, env)?;
     cmd.stdin(Stdio::null()).stderr(Stdio::inherit());
     let output = cmd.output().with_context(|| format!("spawning the command a step captures: {rewritten}"))?;
     if !output.status.success() {
@@ -1383,37 +1408,24 @@ fn signal_name(number: i32) -> Option<&'static str> {
 // Bundled-tool shims (for tools reached *inside* an external script).
 // ---------------------------------------------------------------------------
 
-/// Prepend the bundled-tool shim directory to `cmd`'s `PATH`, so a script the
-/// recipe shells out to which calls bare `robot`/`jq`/`sssom`/`sed`/`grep`/`comm`
-/// resolves to the owlmake binary `exe`. A no-op if the shim can't be installed (the command
-/// then falls back to whatever the inherited `PATH` provides).
-pub fn prepend_tool_path(cmd: &mut Command, exe: &Path) {
-    let Some(dir) = shim_dir(exe) else { return };
-    let existing = std::env::var_os("PATH").unwrap_or_default();
-    let mut path = std::ffi::OsString::from(dir);
-    if !existing.is_empty() {
-        path.push(":");
-        path.push(&existing);
-    }
-    cmd.env("PATH", path);
-}
-
-/// Directory of bundled-tool shims for `exe` under this run's emulation, created
-/// once per binary and emulation. (In a release there is only ever one `exe` —
-/// the running owlmake binary — but keying on it keeps the shims correct under
-/// tests, where the live process is the test harness rather than owlmake.)
-fn shim_dir(exe: &Path) -> Option<PathBuf> {
+/// The directory of shims for `exe` under this run's emulation, made once for
+/// each binary and emulation: a script for each tool owlmake serves, under the
+/// tool's name, that starts `exe`. A step's shell has it first on its `PATH`
+/// ([`step_shell`]). That it cannot be made is an error: without it a script a
+/// step starts would reach whatever the machine has under those names.
+fn shim_dir(exe: &Path) -> Result<PathBuf> {
     type Key = (PathBuf, Vec<String>);
     static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<Key, PathBuf>>> =
         OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
+    let mut cache = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
     let key = (exe.to_path_buf(), crate::build::emulation_args());
-    if let Some(d) = cache.lock().ok()?.get(&key) {
-        return Some(d.clone());
+    if let Some(d) = cache.get(&key) {
+        return Ok(d.clone());
     }
-    let dir = install_shims(&key.0, &key.1).ok()?;
-    cache.lock().ok()?.insert(key, dir.clone());
-    Some(dir)
+    let dir = install_shims(&key.0, &key.1)
+        .context("writing the directory owlmake serves its commands from, under the temporary directory")?;
+    cache.insert(key, dir.clone());
+    Ok(dir)
 }
 
 /// Write tiny `robot`/`jq`/`sssom`/`sed`/`grep`/`comm` shell scripts that re-exec
@@ -1430,7 +1442,45 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
         .join(format!("owlmake-shims-{}-{:x}", std::process::id(), h.finish()));
     std::fs::create_dir_all(&dir)?;
     let exe = format!("{exe:?}{}", emulation.iter().map(|a| format!(" {a}")).collect::<String>());
-    let shims: [(&str, String); 31] = [
+    // The launchers of the programs owlmake serves under any path, as they
+    // start `java`: the ontology command's (`java … -jar …/robot.jar ARGS`, or
+    // its main class on a class path) is this binary given ARGS, and the
+    // `owltools` launcher's (its main class on a class path) is this binary's
+    // `owltools`. A program of those names that a script reaches by a path no
+    // command line of a step names is such a launcher, and comes here. Any
+    // other use of `java` is the machine's: the first `java` on the `PATH`
+    // after this directory.
+    let java = format!(
+        "#!/bin/sh\n\
+         n=0\n\
+         value=\n\
+         for a in \"$@\"; do\n\
+         \x20 n=$((n + 1))\n\
+         \x20 if [ \"$value\" = jar ]; then\n\
+         \x20   case \"$a\" in robot.jar|*/robot.jar) shift \"$n\"; exec {exe} \"$@\";; esac\n\
+         \x20   break\n\
+         \x20 fi\n\
+         \x20 if [ -n \"$value\" ]; then value=; continue; fi\n\
+         \x20 case \"$a\" in\n\
+         \x20   -jar) value=jar;;\n\
+         \x20   -cp|-classpath|--class-path|-p|--module-path|--upgrade-module-path|--add-modules) value=path;;\n\
+         \x20   -*) ;;\n\
+         \x20   org.obolibrary.robot.CommandLineInterface) shift \"$n\"; exec {exe} \"$@\";;\n\
+         \x20   owltools.cli.CommandLineInterface) shift \"$n\"; exec {exe} owltools \"$@\";;\n\
+         \x20   *) break;;\n\
+         \x20 esac\n\
+         done\n\
+         set -f\n\
+         IFS=:\n\
+         for d in $PATH; do\n\
+         \x20 [ \"$d\" = {dir:?} ] && continue\n\
+         \x20 [ -f \"$d/java\" ] && [ -x \"$d/java\" ] && exec \"$d/java\" \"$@\"\n\
+         done\n\
+         echo \"java: command not found\" >&2\n\
+         exit 127\n"
+    );
+    let shims: [(&str, String); 32] = [
+        ("java", java),
         // A recipe's fetches, which owlmake makes itself.
         ("curl", format!("#!/bin/sh\nexec {exe} curl \"$@\"\n")),
         ("wget", format!("#!/bin/sh\nexec {exe} wget \"$@\"\n")),
@@ -1500,6 +1550,98 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
     Ok(dir)
 }
 
+/// The programs that are owlmake's own under any path, by file name, each
+/// with what this binary is given ahead of the program's arguments to be it:
+/// nothing for the ontology command, whose commands are this binary's.
+///
+/// A program of one of these names is owlmake's wherever a step names one:
+/// bare or by a path, as a command word, in an assignment ahead of a command,
+/// and in an assignment of the run that the processes of a step have in
+/// their environment.
+const SERVED_BY_PATH: [(&str, &str); 2] = [("robot", ""), ("owltools", " owltools")];
+
+/// The program of [`SERVED_BY_PATH`] that `word` names by a path, where the
+/// path is no directory of `dir`: such a word names a program, and the
+/// program is owlmake's.
+fn served_by_path(word: &str, dir: &Path) -> Option<&'static str> {
+    let name = word.rsplit('/').next()?;
+    let served = SERVED_BY_PATH.iter().map(|(served, _)| *served).find(|served| *served == name)?;
+    (word.contains('/') && !dir.join(word).is_dir()).then_some(served)
+}
+
+/// `text`, a command line, with each assignment ahead of a command
+/// (`NAME=value command …`) that names a program owlmake serves under any
+/// path ([`SERVED_BY_PATH`]) by a path naming the shim of that name in
+/// `shims`. What the command starts under the name the assignment gave it is
+/// then this binary.
+fn served_in_assignments(text: &str, dir: &Path, shims: &Path) -> Result<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let n = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let (tok, tail) = rest.split_at(n);
+        let at = text.len() - rest.len();
+        let value = tok.split_once('=').filter(|_| is_env_assignment_word(tok) && at_command_position(text, at));
+        match value {
+            Some((name, value)) => {
+                let quote = value.chars().next().filter(|c| matches!(c, '\'' | '"'));
+                let opened = &value[quote.map_or(0, char::len_utf8)..];
+                let (program, closed) = match quote {
+                    Some(q) if opened.ends_with(q) => opened.split_at(opened.len() - q.len_utf8()),
+                    _ => (opened, ""),
+                };
+                match served_by_path(program, dir) {
+                    Some(served) => {
+                        out.push_str(name);
+                        out.push('=');
+                        out.extend(quote);
+                        out.push_str(&shell_word(&shims.join(served))?);
+                        out.push_str(closed);
+                    }
+                    None => out.push_str(tok),
+                }
+            }
+            None => out.push_str(tok),
+        }
+        let m = tail.find(|c: char| !c.is_whitespace()).unwrap_or(tail.len());
+        out.push_str(&tail[..m]);
+        rest = &tail[m..];
+    }
+    Ok(out)
+}
+
+/// `path` as a word of a command line, where a shell reads it as it is
+/// written, quoted or not. A path a shell would read otherwise is refused.
+fn shell_word(path: &Path) -> Result<String> {
+    let text = path.display().to_string();
+    let plain = |c: char| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '+' | ':' | ',' | '@' | '%');
+    if !text.chars().all(plain) {
+        bail!(
+            "the directory owlmake serves its commands from, `{text}`, cannot be written in a command line: \
+             its path holds a character a shell reads. Set `TMPDIR` to a directory whose path has none."
+        );
+    }
+    Ok(text)
+}
+
+/// The run's assignments as a process a step starts has them in its
+/// environment: each as given, but that a value opening with a path to a
+/// program owlmake serves under any path ([`SERVED_BY_PATH`]) opens with the
+/// shim of that name in `shims`. A script that runs what the variable names
+/// then runs this binary.
+fn exported(env: &[(String, String)], dir: &Path, shims: &Path) -> Vec<(String, String)> {
+    env.iter()
+        .map(|(name, value)| {
+            let opens = value.trim_start();
+            let program = opens.split_whitespace().next().unwrap_or("");
+            match served_by_path(program, dir) {
+                Some(served) => (name.clone(), format!("{}{}", shims.join(served).display(), &opens[program.len()..])),
+                None => (name.clone(), value.clone()),
+            }
+        })
+        .collect()
+}
+
 /// Substitute the bundled tools into a shell command by explicit binary path:
 /// the launcher text at command position becomes `<exe>`, and bare `jq`/`sssom`
 /// words become `<exe> jq` / `<exe> sssom`. An explicit path rather than a `PATH`
@@ -1545,6 +1687,10 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
             // filename like `robot.owl` is left untouched.
             out = replace_command_word(&out, robot_prefix, &exe);
         }
+    }
+    // A program owlmake serves under any path, bare or by one.
+    for (served, given) in SERVED_BY_PATH {
+        out = replace_command_basename(&out, served, &format!("{exe}{given}"));
     }
     out = replace_command_word(&out, "jq", &format!("{exe} jq"));
     out = replace_command_word(&out, "kgx", &format!("{exe} kgx"));
@@ -1594,7 +1740,10 @@ fn replace_command_basename(s: &str, basename: &str, repl: &str) -> String {
         let n = rest.find(char::is_whitespace).unwrap_or(rest.len());
         let (tok, tail) = rest.split_at(n);
         let word = tok.trim_start_matches(['@', '+', '(']);
-        if word.rsplit('/').next() == Some(basename) && at_command_position(s, s.len() - rest.len()) {
+        if word.rsplit('/').next() == Some(basename)
+            && !is_env_assignment_word(word)
+            && at_command_position(s, s.len() - rest.len())
+        {
             out.push_str(&tok[..tok.len() - word.len()]);
             out.push_str(repl);
         } else {
@@ -1630,10 +1779,6 @@ fn at_command_position(s: &str, i: usize) -> bool {
     }
 }
 
-/// Replace `word` with `repl` only where it appears as a command name: at the
-/// start of the string or right after a `|`, `;`, `&`, `(` (optionally with
-/// whitespace), and followed by whitespace. This avoids rewriting `jq`/`sssom`
-/// when they occur inside an argument or path.
 /// Whether `tok` is a shell environment assignment `NAME=value` (`NAME` an
 /// identifier). Such tokens only appear at command position, so a following word
 /// is itself at command position.
@@ -1648,37 +1793,18 @@ fn is_env_assignment_word(tok: &str) -> bool {
     }
 }
 
+/// Replace `word` with `repl` only where it appears as a command name
+/// ([`at_command_position`]) and is followed by whitespace or ends the line. A
+/// `jq` or `sssom` inside an argument or a path is left as it is.
 fn replace_command_word(s: &str, word: &str, repl: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = String::with_capacity(s.len());
     let mut i = 0;
     while i < bytes.len() {
-        // At a command position?
-        let at_cmd_pos = {
-            // scan back over whitespace
-            let mut j = i;
-            while j > 0 && bytes[j - 1].is_ascii_whitespace() {
-                j -= 1;
-            }
-            if j == 0 || matches!(bytes[j - 1], b'|' | b';' | b'&' | b'(') {
-                true
-            } else {
-                // The word may follow one or more leading `NAME=value` environment
-                // assignments (`OWLTOOLS_MEMORY=20G owltools …`), which keep it at
-                // command position. Scan the preceding whitespace-delimited token
-                // and accept it if it is such an assignment.
-                let end = j;
-                let mut k = j;
-                while k > 0
-                    && !bytes[k - 1].is_ascii_whitespace()
-                    && !matches!(bytes[k - 1], b'|' | b';' | b'&' | b'(')
-                {
-                    k -= 1;
-                }
-                is_env_assignment_word(&s[k..end])
-            }
-        };
-        if at_cmd_pos && s[i..].starts_with(word) {
+        // A command name opens a word: what stands against an assignment's `=`
+        // is the value assigned.
+        let opens_word = i == 0 || bytes[i - 1].is_ascii_whitespace() || matches!(bytes[i - 1], b'|' | b';' | b'&' | b'(');
+        if opens_word && s[i..].starts_with(word) && at_command_position(s, i) {
             let after = i + word.len();
             let boundary = after >= bytes.len() || bytes[after].is_ascii_whitespace();
             if boundary {
@@ -1959,7 +2085,10 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         names.sort();
-        let missing: Vec<&String> = names.iter().filter(|n| !robot::BUNDLED.contains(&n.as_str())).collect();
+        // `java` is served for the ontology command's jar alone: any other use of
+        // it is the machine's, which a plan's `requires` asks for.
+        let missing: Vec<&String> =
+            names.iter().filter(|n| !robot::BUNDLED.contains(&n.as_str()) && n.as_str() != "java").collect();
         assert!(missing.is_empty(), "shimmed but not bundled: {missing:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2216,10 +2345,65 @@ mod tests {
         assert_eq!(r, "cp sed.txt grep.bak");
     }
 
+    /// A file called `robot` is the ontology command under any path, and one
+    /// called `owltools` is this binary's `owltools`: as a command word,
+    /// whatever the launcher is. An assignment ahead of a command is no
+    /// command word.
+    #[test]
+    fn a_command_called_robot_or_owltools_is_this_binary_under_any_path() {
+        let exe = Path::new("/opt/owlmake");
+        for (line, launcher, expected) in [
+            ("../../bin/robot merge -i a.owl -o b.owl", "robot", "/opt/owlmake merge -i a.owl -o b.owl"),
+            ("../../bin/robot merge -i a.owl -o b.owl", "../../bin/robot", "/opt/owlmake merge -i a.owl -o b.owl"),
+            ("cd x && /tools/robot convert -i robot.owl -o tmp/robot", "robot", "cd x && /opt/owlmake convert -i robot.owl -o tmp/robot"),
+            ("X=1 ./robot --version | cat", "robot", "X=1 /opt/owlmake --version | cat"),
+            ("ROBOT=../../bin/robot python3 x.py", "../../bin/robot", "ROBOT=../../bin/robot python3 x.py"),
+            ("ROBOT=robot python3 x.py", "robot", "ROBOT=robot python3 x.py"),
+            ("cp ../../bin/robot backup/robot", "robot", "cp ../../bin/robot backup/robot"),
+            ("../../bin/owltools a.owl -o b.owl", "robot", "/opt/owlmake owltools a.owl -o b.owl"),
+            ("OWLTOOLS_MEMORY=20G owltools a.owl -o b.owl", "robot", "OWLTOOLS_MEMORY=20G /opt/owlmake owltools a.owl -o b.owl"),
+            ("OWLTOOLS=../../bin/owltools sh x.sh", "robot", "OWLTOOLS=../../bin/owltools sh x.sh"),
+        ] {
+            assert_eq!(rewrite_tools(line, exe, launcher), expected, "{line}");
+        }
+    }
+
+    /// An assignment ahead of a command that names a program called `robot` or
+    /// `owltools` by a path names the shim of that name; a bare name, a
+    /// directory, an argument and a file of another name are left as they are.
+    #[test]
+    fn an_assignment_naming_a_served_program_by_a_path_names_its_shim() {
+        let dir = std::env::temp_dir().join(format!("owlmake_robot_named_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("reports/robot")).unwrap();
+        let shims = Path::new("/shims");
+        for (line, expected) in [
+            ("ROBOT=../../bin/robot python3 x.py", "ROBOT=/shims/robot python3 x.py"),
+            ("OWLTOOLS=../../bin/owltools sh x.sh", "OWLTOOLS=/shims/owltools sh x.sh"),
+            ("A=1 ROBOT=./robot sh x.sh; R=/tools/robot sh y.sh", "A=1 ROBOT=/shims/robot sh x.sh; R=/shims/robot sh y.sh"),
+            ("ROBOT=\"bin/robot\" sh x.sh", "ROBOT=\"/shims/robot\" sh x.sh"),
+            ("ROBOT='bin/robot --catalog c.xml' sh x.sh", "ROBOT='/shims/robot --catalog c.xml' sh x.sh"),
+            ("ROBOT=robot sh x.sh", "ROBOT=robot sh x.sh"),
+            ("OUT=reports/robot sh x.sh", "OUT=reports/robot sh x.sh"),
+            ("sh x.sh ROBOT=bin/robot", "sh x.sh ROBOT=bin/robot"),
+            ("ROBOT=bin/robot.jar sh x.sh", "ROBOT=bin/robot.jar sh x.sh"),
+        ] {
+            assert_eq!(served_in_assignments(line, &dir, shims).unwrap(), expected, "{line}");
+        }
+        let unwritable = served_in_assignments("ROBOT=bin/robot sh x.sh", &dir, Path::new("/my shims"));
+        assert!(format!("{:#}", unwritable.unwrap_err()).contains("cannot be written in a command line"));
+        let given = |value: &str| exported(&[("ROBOT".to_string(), value.to_string())], &dir, shims)[0].1.clone();
+        assert_eq!(given("../../bin/robot"), "/shims/robot");
+        assert_eq!(given("../../bin/owltools"), "/shims/owltools");
+        assert_eq!(given("bin/robot --catalog catalog-v001.xml"), "/shims/robot --catalog catalog-v001.xml");
+        assert_eq!(given("robot --catalog catalog-v001.xml"), "robot --catalog catalog-v001.xml");
+        assert_eq!(given("reports/robot"), "reports/robot");
+        assert_eq!(given("-Xmx6G"), "-Xmx6G");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn shim_dir_has_bundled_tools() {
-        let mut cmd = Command::new("sh");
-        prepend_tool_path(&mut cmd, &owlmake_exe());
+        let (cmd, _) = step_shell("true", Path::new("."), &owlmake_exe(), "robot", &[]).unwrap();
         let path = cmd
             .get_envs()
             .find(|(k, _)| *k == std::ffi::OsStr::new("PATH"))

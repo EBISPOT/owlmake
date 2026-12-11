@@ -305,6 +305,12 @@ fn make_own_plan(root: &Path, targets: &str, goals: &[&str]) -> (bool, String) {
 
 /// As [`make_own_plan`], the plan stating `fields` besides its targets.
 fn make_own_plan_stating(root: &Path, fields: &str, targets: &str, goals: &[&str]) -> (bool, String) {
+    make_own_plan_under(root, fields, targets, goals, &[])
+}
+
+/// As [`make_own_plan_stating`], the build run with each of `env` in its
+/// environment.
+fn make_own_plan_under(root: &Path, fields: &str, targets: &str, goals: &[&str], env: &[(&str, String)]) -> (bool, String) {
     std::fs::write(
         root.join("owlmake.yaml"),
         format!(
@@ -328,6 +334,7 @@ fn make_own_plan_stating(root: &Path, fields: &str, targets: &str, goals: &[&str
     let out = std::process::Command::new(BIN)
         .args(["make", "-B"])
         .args(goals)
+        .envs(env.iter().map(|(name, value)| (name, value)))
         .current_dir(root)
         .output()
         .expect("running om");
@@ -1286,6 +1293,96 @@ fn a_parameter_on_the_command_line_reaches_every_command_a_step_spawns() {
     assert!(!root.join("shell.txt").exists() && !root.join("jq.txt").exists(), "a refused run built");
     let (ok, err) = make_own_plan_stating(&root, "assigned:\n  ROBOT_ENV: null\n", targets, &goals);
     assert!(!ok && err.contains("a value it works out as it runs"), "{err}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A program called `robot` is owlmake's ontology command, and one called
+/// `owltools` is owlmake's `owltools`, however a step reaches one: named by a
+/// path as a command word, handed to a script by an assignment ahead of its
+/// command or by an assignment of the run, started by a script through the
+/// launcher a repository holds, and in the test of a branch. A file of that
+/// name in the repository is not what runs, and neither is the machine's
+/// `java` for what a launcher starts; any other use of `java` is the
+/// machine's.
+#[test]
+#[cfg(unix)]
+fn a_program_called_robot_or_owltools_is_owlmakes_own_however_a_step_reaches_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = workdir("robot-by-path");
+    let script = |path: &str, body: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    // A program of the repository's own under the name, which says that it ran.
+    script("tools/robot", "#!/bin/sh\necho \"tools/robot $*\" >> ran.log\nexit 1\n");
+    // The launcher a repository holds, and the jar it starts.
+    script("bin/robot", "#!/bin/sh\nexec java $ROBOT_JAVA_ARGS -jar \"$(dirname \"$0\")/robot.jar\" \"$@\"\n");
+    std::fs::write(root.join("bin/robot.jar"), "").unwrap();
+    // The machine's `java`, which says what it was given.
+    script("machine/java", "#!/bin/sh\necho \"java $*\" >> ran.log\n");
+    script("named.sh", "\"$ROBOT\" convert --input source.ofn --output \"$1\"\n");
+    script("held.sh", "bin/robot convert --input source.ofn --output \"$1\"\n");
+    // The same for `owltools`, whose launcher starts its main class on a class path.
+    script("tools/owltools", "#!/bin/sh\necho \"tools/owltools $*\" >> ran.log\nexit 1\n");
+    script(
+        "bin/owltools",
+        "#!/bin/sh\nJAVA=`command -v java`\n\
+         exec $JAVA -Xms2G -Xmx6G -Djava.awt.headless=true -classpath \"$0\" owltools.cli.CommandLineInterface \"$@\"\n",
+    );
+    script("ow-named.sh", "\"$OWLTOOLS\" source.ofn -o \"$1\"\n");
+    script("ow-held.sh", "bin/owltools source.ofn -o \"$1\"\n");
+    let path = format!("{}:{}", root.join("machine").display(), std::env::var("PATH").unwrap());
+    let env = [("PATH", path), ("ROBOT_JAVA_ARGS", "-Xmx1G".to_string())];
+    let convert = |to: &str| format!("convert --input source.ofn --output {to}");
+    let targets = format!(
+        "  - target: word.owl\n    steps:\n\
+         \x20     - op: shell\n        command: tools/robot {}\n\
+         \x20 - target: line.owl\n    steps:\n\
+         \x20     - op: shell\n        command: ROBOT=tools/robot sh named.sh line.owl\n\
+         \x20 - target: quoted.owl\n    steps:\n\
+         \x20     - op: shell\n        command: ROBOT=\"tools/robot\" sh named.sh quoted.owl\n\
+         \x20 - target: run.owl\n    steps:\n\
+         \x20     - op: shell\n        command: sh named.sh run.owl\n\
+         \x20 - target: held.owl\n    steps:\n\
+         \x20     - op: shell\n        command: sh held.sh held.owl\n\
+         \x20 - target: test.txt\n    steps:\n\
+         \x20     - op: branch\n        if:\n          condition: shell\n          command: tools/robot {}\n\
+         \x20       then:\n        - op: shell\n          command: echo held > test.txt\n\
+         \x20       else:\n        - op: shell\n          command: echo failed > test.txt\n\
+         \x20 - target: ow-word.owl\n    steps:\n\
+         \x20     - op: shell\n        command: tools/owltools source.ofn -o ow-word.owl\n\
+         \x20 - target: ow-line.owl\n    steps:\n\
+         \x20     - op: shell\n        command: OWLTOOLS=tools/owltools sh ow-named.sh ow-line.owl\n\
+         \x20 - target: ow-run.owl\n    steps:\n\
+         \x20     - op: shell\n        command: sh ow-named.sh ow-run.owl\n\
+         \x20 - target: ow-held.owl\n    steps:\n\
+         \x20     - op: shell\n        command: sh ow-held.sh ow-held.owl\n\
+         \x20 - target: other.txt\n    steps:\n\
+         \x20     - op: shell\n        command: java -Xmx1G -jar bin/other.jar a b && touch other.txt\n",
+        convert("word.owl"),
+        convert("test.owl"),
+    );
+    let goals =
+        ["word.owl", "line.owl", "quoted.owl", "held.owl", "test.txt", "ow-word.owl", "ow-line.owl", "ow-held.owl", "other.txt"];
+    let (ok, err) = make_own_plan_under(&root, "", &targets, &goals, &env);
+    assert!(ok, "the build failed:\n{err}");
+    let named = ["run.owl", "ow-run.owl", "ROBOT=tools/robot", "OWLTOOLS=tools/owltools"];
+    let (ok, err) = make_own_plan_under(&root, "", &targets, &named, &env);
+    assert!(ok, "the build under the run's assignments failed:\n{err}");
+    let written =
+        ["word.owl", "line.owl", "quoted.owl", "run.owl", "held.owl", "test.owl", "ow-word.owl", "ow-line.owl", "ow-run.owl", "ow-held.owl"];
+    for written in written {
+        let text = std::fs::read_to_string(root.join(written)).unwrap_or_default();
+        assert!(text.contains("http://example.org/source.owl"), "{written} is not what owlmake converts to:\n{text}");
+    }
+    assert_eq!(std::fs::read_to_string(root.join("test.txt")).unwrap().trim(), "held");
+    assert_eq!(
+        std::fs::read_to_string(root.join("ran.log")).unwrap_or_default(),
+        "java -Xmx1G -jar bin/other.jar a b\n",
+        "what ran besides owlmake"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

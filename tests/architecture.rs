@@ -732,7 +732,7 @@ fn ingest_starts_no_process() {
     rust_files(&src.join("odk"), &mut files);
     // How a process gets started: the standard library's, and the functions
     // the executor runs a step's command line with.
-    const STARTERS: [&str; 9] = [
+    const STARTERS: [&str; 11] = [
         "process::Command",
         "Command::new",
         "capture_command(",
@@ -741,6 +741,8 @@ fn ingest_starts_no_process() {
         "run_owlmake_args(",
         "run_tool(",
         "run_shell(",
+        "step_shell(",
+        "shell_test(",
         "libc::system",
     ];
     let mut offenders = Vec::new();
@@ -817,4 +819,37 @@ fn ingest_starts_no_process() {
              are read when the plan is resolved"
         );
     }
+}
+
+/// **A step's shell is started in one place.** A command line of a step — a
+/// recipe line, a captured command, the test of a branch — is run by `sh`, and
+/// the shell `build::recipe::step_shell` makes is the one that has owlmake's
+/// commands under the names a line and the scripts it starts call them by: the
+/// ontology command under any path, the shim directory first on its `PATH`,
+/// the run's assignments in its environment. A shell started anywhere else has
+/// the machine's programs under those names, and a build would run them.
+#[test]
+fn a_steps_shell_is_started_in_one_place() {
+    let src = src_root();
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let mut shells = Vec::new();
+    for file in &files {
+        let text = std::fs::read_to_string(file).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        for (n, line) in lines.iter().enumerate() {
+            let code = line.trim_start();
+            if code.starts_with("//") || !code.contains("Command::new(\"sh\")") {
+                continue;
+            }
+            let within = lines[..n].iter().rev().find(|l| l.contains("fn ")).copied().unwrap_or("").trim();
+            shells.push(format!("{}:{}: in `{within}`", file.strip_prefix(&src).unwrap().display(), n + 1));
+        }
+    }
+    assert!(
+        shells.len() == 1 && shells[0].starts_with("build/recipe.rs:") && shells[0].contains("in `fn step_shell("),
+        "a shell is started outside `build::recipe::step_shell`, where the programs a command line \
+         names are the machine's and not owlmake's:\n  {}",
+        shells.join("\n  ")
+    );
 }
