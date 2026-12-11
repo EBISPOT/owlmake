@@ -5185,7 +5185,14 @@ mod format_floor_tests {
         // A target one recipe makes together with others names the target whose
         // recipe that is (`made_by`). A target accepts no field it does not
         // know, so an older build refuses the file, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "RECOMPUTE";
+        //
+        // A conditional on a parameter is stated with every outcome: the cases
+        // of the parameter (`cases`, `assigned_given`), the branch of a target
+        // under them (`given`) and the default goal under them
+        // (`default_target_cases`). A parameter, a branch and the file itself
+        // accept no key they do not know, so an older build refuses the file,
+        // and the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "0b92105c68738aaa";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
