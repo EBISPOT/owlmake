@@ -727,11 +727,11 @@ impl MakeModel {
                             old.guards = rule.guards.clone();
                         }
                         if !rule.recipe.is_empty() {
-                            // Dot-targets (`.PHONY`, `.PRECIOUS`) are
+                            // `.PHONY`, `.PRECIOUS` and their kind are
                             // declarations, repeated freely throughout a
                             // Makefile; only a real target's recipe being
                             // replaced is worth reporting.
-                            if !old.recipe.is_empty() && !t.starts_with('.') {
+                            if !old.recipe.is_empty() && !declares_about_targets(t) {
                                 status!(
                                     "make: warning: overriding recipe for target `{t}`"
                                 );
@@ -1743,6 +1743,16 @@ fn patsubst_one(pat: &str, repl: &str, word: &str) -> String {
     } else {
         word.to_string()
     }
+}
+
+/// Whether `name` is a name that says something ABOUT targets — `.PHONY`,
+/// `.PRECIOUS`, `.INTERMEDIATE`, `.SECONDEXPANSION` — rather than naming one: a
+/// dot and then capitals. A path that begins with a dot is a target like any
+/// other: `../sparql/terms.sparql` and `./report.txt` are files a rule makes.
+pub(crate) fn declares_about_targets(name: &str) -> bool {
+    name.strip_prefix('.').is_some_and(|rest| {
+        !rest.is_empty() && rest.chars().all(|c| c.is_ascii_uppercase() || c == '_')
+    })
 }
 
 /// Match a `%` pattern against a word, returning the stem if it matches.

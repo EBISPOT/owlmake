@@ -1,0 +1,1 @@
+CONSTRUCT { ?s ?p ?o } WHERE { GRAPH <{{GRAPH}}> { ?s ?p ?o } }

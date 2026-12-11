@@ -2813,9 +2813,13 @@ fn plan_prerequisites(
     // executor has no second source to fall back on, by design.
     // `.PHONY`, `.PRECIOUS`, `.SECONDARY`, … declare things ABOUT targets; they
     // are not targets themselves, and recording one would produce a plan entry
-    // whose "prerequisites" were the phony list.
-    let mut others: Vec<&String> =
-        make.rules.keys().filter(|t| !t.starts_with('.')).collect();
+    // whose "prerequisites" were the phony list. A path that begins with a dot
+    // is a target: a rule for `../sparql/terms.sparql` is planned as any other.
+    let mut others: Vec<&String> = make
+        .rules
+        .keys()
+        .filter(|t| !super::makefile::declares_about_targets(t))
+        .collect();
     others.sort();
     for target in others {
         visit(

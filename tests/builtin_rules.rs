@@ -998,6 +998,74 @@ fn a_file_is_refused_for_what_its_base_cannot_honour() {
     }
 }
 
+/// A rule for a path that begins with a dot is a target of the plan, whether
+/// or not another target needs it: the query a mirror's own rule reads
+/// (`../sparql/construct-genes.sparql`), and a report nothing needs
+/// (`../../docs/outside-terms.md`). On every route — the generated Makefile, the
+/// built-in rules, and the file alone, where each can also be named.
+#[test]
+fn a_rule_for_a_path_outside_the_ontology_directory_is_a_target() {
+    const OUTSIDE: [&str; 2] = ["../sparql/construct-genes.sparql", "../../docs/outside-terms.md"];
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/own-outside");
+    let root = repository_for(&fixture, "outside");
+    let holds = |route: &str, repo: OdkRepo| {
+        let plan = repo.plan(&[]).expect("planning");
+        for target in OUTSIDE {
+            assert!(
+                plan.prerequisites.iter().chain(plan.artefacts.iter()).any(|a| a.target == target),
+                "{route}: the plan has no target `{target}`"
+            );
+        }
+    };
+    holds("the generated Makefile", OdkRepo::load(&root).expect("loading"));
+    holds("the built-in rules", OdkRepo::load_with_builtin_rules(&root).expect("loading"));
+    let spec = OdkRepo::spec_for(&root).expect("writing the file");
+    owlmake::spec::save(&spec, &root.join("owlmake.yaml")).expect("saving owlmake.yaml");
+    for entry in std::fs::read_dir(root.join("src/ontology")).unwrap().flatten() {
+        let n = entry.file_name().to_string_lossy().to_string();
+        if n == "Makefile" || n.ends_with(".Makefile") || n.ends_with("-odk.yaml") {
+            std::fs::remove_file(entry.path()).unwrap();
+        }
+    }
+    holds("owlmake.yaml alone", OdkRepo::load(&root).expect("loading from owlmake.yaml alone"));
+    let (out, listed) = om_in(&root, &["make", "--list-targets"]);
+    assert!(out.status.success(), "{listed}");
+    for target in OUTSIDE {
+        assert!(listed.lines().any(|l| l == target), "`{target}` is not listed from the file alone:\n{listed}");
+        let (out, said) = om_in(&root, &["make", "--plan-only", target]);
+        assert!(out.status.success(), "`{target}` cannot be named from the file alone:\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A target a file states is a target of the plan resolved from it, or the
+/// file is refused naming the target: here one the file also lists under
+/// `native_targets`, which owlmake builds itself and plans no rule for.
+#[test]
+fn a_stated_target_the_plan_cannot_hold_is_refused_by_name() {
+    let root = file_repo(
+        "unplaced",
+        &format!(
+            "{TINY_OPTIONS}native_targets:\n- src/ontology/tmp/made-natively.txt\n\
+             targets:\n- target: src/ontology/tmp/made-natively.txt\n\
+             \x20 steps:\n  - op: shell\n    command: echo made > tmp/made-natively.txt\n"
+        ),
+    );
+    let err = OdkRepo::load(&root)
+        .and_then(|repo| repo.plan(&[]))
+        .err()
+        .map(|e| format!("{e:#}"))
+        .unwrap_or_default();
+    assert!(
+        err.contains("`tmp/made-natively.txt`") && err.contains("targets"),
+        "a stated target the plan does not hold was not refused by name: {err:?}"
+    );
+    let (out, said) = om_in(&root, &["make", "--list-targets"]);
+    assert!(!out.status.success(), "the targets were listed without the stated one:\n{said}");
+    assert!(said.contains("tmp/made-natively.txt"), "the refusal does not name the target:\n{said}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Built on several threads, a release is the same bytes as built on one: the
 /// scheduler changes when a target runs, never what it writes. A named target's
 /// prerequisites are built side by side the same way, and an aggregate still
