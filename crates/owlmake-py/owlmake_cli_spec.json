@@ -1,6 +1,6 @@
 {
   "program": "owlmake",
-  "version": "0.4.27",
+  "version": "0.5.0",
   "about": "Self-contained OWL/OBO ontology build and QC toolkit",
   "commands": [
     {
