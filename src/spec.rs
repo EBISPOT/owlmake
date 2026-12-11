@@ -2327,7 +2327,9 @@ fn substitute(value: &mut serde_json::Value, from: &str, to: &str) {
 pub struct PlanListing {
     /// A path whose last part may hold `*`, `?` and `[…]`.
     pub pattern: String,
-    /// Texts a name must not hold: a name holding one of them is left out.
+    /// Texts a name must not hold: a name whose path holds one of them is
+    /// left out. A `.` in a text stands for any one character, and every
+    /// other character for itself.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excluding: Vec<String>,
     /// The files the pattern named, in byte order.
@@ -3373,6 +3375,13 @@ pub(crate) fn as_the_plan_file_writes(path: &str, dir: &Path, file_dir: &Path) -
     relative_to(&normalize(&dir.join(path)), file_dir).to_string_lossy().into_owned()
 }
 
+/// The name of a target, written from the build directory `dir`, as a plan
+/// file in `file_dir` writes it: a path where it looks like one, and the name
+/// as it is where it does not.
+pub(crate) fn target_as_the_plan_file_writes(target: &str, dir: &Path, file_dir: &Path) -> String {
+    rebase(target, dir, file_dir).unwrap_or_else(|| target.to_string())
+}
+
 /// `path` expressed relative to `base`, using `..` to climb where needed.
 fn relative_to(path: &Path, base: &Path) -> PathBuf {
     let (p, b) = (normalize(path), normalize(base));
@@ -4070,14 +4079,12 @@ impl OwlmakeSpec {
         if mine.default_target_cases != derived.default_target_cases {
             self.default_target_cases = mine.default_target_cases.iter().map(GoalCaseSpec::from_case).collect();
         }
+        // A group's members are rebuilt in the order it lists them, so the order
+        // is part of what is compared.
         let groups = |plan: &Plan| -> Vec<(String, String, Vec<String>, crate::plan::Freshness)> {
             plan.refresh_groups
                 .iter()
-                .map(|g| {
-                    let mut targets = g.targets.clone();
-                    targets.sort();
-                    (g.name.clone(), g.flag.clone(), targets, g.default)
-                })
+                .map(|g| (g.name.clone(), g.flag.clone(), g.targets.clone(), g.default))
                 .collect()
         };
         if groups(mine) != groups(derived) {
@@ -5077,7 +5084,7 @@ mod format_floor_tests {
         // A plan declares its `parameters`, and a step refers to one as
         // `{param:NAME}`. A file that states the key is refused by a build that
         // does not know it, as any unknown key is, loudly, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "293338c6be896d4e";
+        const PLAN_SCHEMA_DIGEST: &str = "1bcf611e5be39554";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

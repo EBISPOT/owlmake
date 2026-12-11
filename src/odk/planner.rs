@@ -608,6 +608,15 @@ fn build_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         }
     }
 
+    // What a bare build makes is decided over the release in the order the
+    // configuration lists its products, and is recorded as that list. The
+    // targets themselves then stand by name, as in every plan ([`by_name`]), so
+    // that each list derived from them below — the members of a switch group
+    // among them — is in an order that follows from the targets alone.
+    let default_targets = default_targets(repo, make, &artefacts, &prerequisites);
+    by_name(&mut artefacts);
+    by_name(&mut prerequisites);
+
     // Every variable the plan needed has now been expanded, so any Makefile
     // function this parser does not implement has been met by here. Such a
     // reference expands to the empty string, which is indistinguishable from an
@@ -680,7 +689,7 @@ fn build_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         // Every variable a conditional consulted, with the value that selected
         // the branch whose rules are recorded above.
         gating_flags: make.cond_vars.clone(),
-        default_targets: default_targets(repo, make, &artefacts, &prerequisites),
+        default_targets,
         default_target_cases: Vec::new(),
         phony: {
             // Sorted: a HashSet's iteration order is not stable, and this is
@@ -787,7 +796,7 @@ fn build_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // Planning the targets expanded their recipes, and may have met more that
     // no plan can state.
     refuse_uncarried(make)?;
-    plan.listings = recorded_listings(repo, make)?;
+    plan.listings = recorded_listings(repo, make, &plan)?;
     // A reference to what a file holds is read when a run starts. A file a
     // step of the build writes holds something else by the time the step that
     // refers to it runs, so such a reference would hand that step what the
@@ -1202,7 +1211,7 @@ fn inert_target(target: &str) -> bool {
 /// The listings the plan states: the patterns whose names came to stand in
 /// it. One that reads outside the repository is refused, by name: the plan
 /// would state the files of the machine it was written on.
-fn recorded_listings(repo: &OdkRepo, make: &MakeModel) -> Result<Vec<crate::plan::Listing>> {
+fn recorded_listings(repo: &OdkRepo, make: &MakeModel, plan: &Plan) -> Result<Vec<crate::plan::Listing>> {
     let listings = make.listings(&inert_target);
     // The root is the directory as the filesystem names it, so the build
     // directory is taken the same way before a pattern is followed from it.
@@ -1220,7 +1229,38 @@ fn recorded_listings(repo: &OdkRepo, make: &MakeModel) -> Result<Vec<crate::plan
             outside.join(", ")
         );
     }
+    // A target the build makes that a pattern would name once it is there,
+    // and does not name now: the plan was written before the target was
+    // built, and written after it would state another file.
+    let targets = plan
+        .artefacts
+        .iter()
+        .chain(plan.prerequisites.iter())
+        .map(|a| a.target.as_str())
+        .chain(plan.imports.iter().map(|i| i.output.as_str()))
+        .chain(plan.native_targets.iter().map(String::as_str));
+    let mut unbuilt: Vec<String> = Vec::new();
+    for target in targets {
+        for l in listings.iter().filter(|l| l.would_name(target) && !l.names.iter().any(|n| same_path(n, target))) {
+            unbuilt.push(format!("{} would name `{target}`, a target that is not built yet", l.shown()));
+        }
+    }
+    unbuilt.sort();
+    unbuilt.dedup();
+    if !unbuilt.is_empty() {
+        anyhow::bail!(
+            "the build configuration takes file names from a pattern over files its own build makes: {}. \
+             A plan states the files a pattern names, and this one would state another file once that \
+             target is built",
+            unbuilt.join("; ")
+        );
+    }
     Ok(listings)
+}
+
+/// Whether two paths from the build directory are one, with or without a `./`.
+fn same_path(a: &str, b: &str) -> bool {
+    a.strip_prefix("./").unwrap_or(a) == b.strip_prefix("./").unwrap_or(b)
 }
 
 fn drop_inert_targets(plan: &mut Plan) {
@@ -1385,13 +1425,13 @@ fn plan_rule(
         // The line as its commands are read: each command it holds for the
         // build to run stands as one word, and is written into the steps as
         // what the plan says of it once the line is read.
-        let read_line = |line: &str| reading_files_when_run(recorded_steps(line, robot_prefix), line);
-        // A parameter that is a whole word of a step owlmake runs itself is
-        // read at its default.
-        let held = make.word_parameters_fixed(&make.expand_with(line, &autos), target, &read_line, &|line| {
-            is_robot_line(line, robot_prefix)
-        });
-        let (parked, read) = make.park_line(&held, target, &read_line);
+        let (parked, read) = make.recipe_line(
+            line,
+            &autos,
+            target,
+            &|line| reading_files_when_run(recorded_steps(line, robot_prefix), line),
+            &|line| is_robot_line(line, robot_prefix),
+        );
         let expanded = parked.line.clone();
         // A line whose shell runs a command between backticks runs it when the
         // line runs, after the lines before it: the line is that shell's, whole.
@@ -1476,7 +1516,6 @@ fn plan_rule(
             }
         };
         line_steps.iter_mut().for_each(robot::require_backtick_tools);
-        make.refuse_computed_outside_names(target, &line_steps, &parked);
         // A `mint` line that names no `--id-ranges` takes the single
         // `*-idranges.owl` beside the edit file, which is how the recipe's ROBOT
         // resolves it. Resolve it HERE so the plan NAMES the file: leaving it
@@ -1716,7 +1755,7 @@ fn default_targets(
             let named: HashSet<String> = r
                 .recipe
                 .iter()
-                .flat_map(|l| make.expand_with(l, &Autos::default()).split_whitespace().map(str::to_string).collect::<Vec<_>>())
+                .flat_map(|l| make.line_words(l, &Autos::default(), t).split_whitespace().map(str::to_string).collect::<Vec<_>>())
                 .collect();
             r.targets.iter().filter(|o| o.as_str() != t && named.contains(o.as_str())).cloned().collect()
         };
@@ -2397,10 +2436,11 @@ fn cached_pattern_seed_query(repo: &OdkRepo) -> Option<String> {
         let d = alt.expand("$(TMPDIR)").trim().to_string();
         if d.is_empty() { "tmp".to_string() } else { d }
     };
-    let rule = alt.rules.get(&format!("{tmpdir}/all_pattern_terms.txt"))?;
+    let seed_terms = format!("{tmpdir}/all_pattern_terms.txt");
+    let rule = alt.rules.get(&seed_terms)?;
     // `$(ROBOT) query --use-graphs true -f csv -i $< --query $(SPARQLDIR)/terms.sparql $@`
     for line in &rule.recipe {
-        let expanded = alt.expand_with(line, &Autos::default());
+        let expanded = alt.line_words(line, &Autos::default(), &seed_terms);
         let toks: Vec<&str> = expanded.split_whitespace().collect();
         if let Some(i) = toks.iter().position(|t| *t == "--query" || *t == "-q") {
             if let Some(q) = toks.get(i + 1) {
@@ -2655,7 +2695,7 @@ fn dosdp_generate_options(
     rules.sort_by(|a, b| a.targets.cmp(&b.targets));
     for rule in rules {
         for line in &rule.recipe {
-            let expanded = make.expand_engine_line(line, &Autos::default(), "the pattern products");
+            let expanded = make.engine_words(line, &Autos::default(), "the pattern products");
             if !expanded.contains(" generate") || !expanded.contains("dosdp") {
                 continue;
             }
@@ -2849,7 +2889,7 @@ pub(crate) fn native_pattern_targets(
     let pattern_owl = format!("{patterndir}/pattern.owl");
     let built_by_dosdp = match make.rules.get(&pattern_owl) {
         None => true,
-        Some(r) => r.recipe.iter().any(|l| make.expand_with(l, &Autos::default()).contains("dosdp-tools")),
+        Some(r) => r.recipe.iter().any(|l| make.line_words(l, &Autos::default(), &pattern_owl).contains("dosdp-tools")),
     };
     if built_by_dosdp {
         add(pattern_owl);
@@ -3019,9 +3059,13 @@ fn plan_prerequisites(
     // executor has no second source to fall back on, by design.
     // `.PHONY`, `.PRECIOUS`, `.SECONDARY`, … declare things ABOUT targets; they
     // are not targets themselves, and recording one would produce a plan entry
-    // whose "prerequisites" were the phony list.
-    let mut others: Vec<&String> =
-        make.rules.keys().filter(|t| !t.starts_with('.')).collect();
+    // whose "prerequisites" were the phony list. A path that begins with a dot
+    // is a target: a rule for `../sparql/terms.sparql` is planned as any other.
+    let mut others: Vec<&String> = make
+        .rules
+        .keys()
+        .filter(|t| !super::makefile::declares_about_targets(t))
+        .collect();
     others.sort();
     for target in others {
         visit(
@@ -3099,7 +3143,7 @@ fn component_build_gaps(make: &super::makefile::MakeModel, robot_prefix: &str, f
                 autos.set(&name, &value);
                 continue;
             }
-            let expanded = super::makefile::park(&make.at_defaults(&make.expand_with(line, &autos))).line;
+            let expanded = make.line_words(line, &autos, &target);
             for step in reading_files_when_run(recorded_steps(&expanded, robot_prefix), &expanded) {
                 for g in step.gaps() {
                     if !gaps.contains(&g) {
@@ -3445,8 +3489,23 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         variables: std::collections::BTreeMap::new(),
         component_gaps: Vec::new(),
         prerequisites: Vec::new(),
-        artefacts,
+        artefacts: {
+            let mut artefacts = artefacts;
+            by_name(&mut artefacts);
+            artefacts
+        },
     }
+}
+
+/// Put a plan's targets in the order every plan lists them in: by name.
+///
+/// Where a target stands decides nothing a build does. A build runs the goals
+/// in the order given, each after what it needs, and looks every target up by
+/// its name. So the order is one that follows from the targets alone, and two
+/// resolutions of one build — from its configuration, from its file — list
+/// them alike.
+fn by_name(targets: &mut [ArtefactPlan]) {
+    targets.sort_by(|a, b| a.target.cmp(&b.target));
 }
 
 /// Makefile variables whose values are consumed at *execution* time and so must
@@ -3498,11 +3557,8 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
                 autos.set(&name, &value);
                 continue;
             }
-            let expanded = repo.make.expand_with(line, &autos);
-            let expanded = repo
-                .make
-                .settle_parameters(&expanded, &|| super::gate::Structural::engine_recipe(&format!("the mirror of `{id}`")));
-            let expanded = super::makefile::park(&expanded).line;
+            let expanded =
+                repo.make.fixed_line_words(line, &autos, &target, &format!("the mirror of `{id}`"));
             let toks: Vec<&str> = expanded.split_whitespace().collect();
             for (i, t) in toks.iter().enumerate() {
                 if (*t == "-I" || *t == "--input-iri") && i + 1 < toks.len() {
@@ -3597,7 +3653,7 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
                 autos.set(&name, &value);
                 continue;
             }
-            if repo.make.expand_with(line, &autos).trim().is_empty() {
+            if repo.make.line_words(line, &autos, &target).trim().is_empty() {
                 continue;
             }
             // Parse into OPS, like every other recipe: MONDO's mirror rules are a
@@ -4054,9 +4110,13 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 autos.set(&name, &value);
                 continue;
             }
-            let read_line = |line: &str| reading_files_when_run(recorded_steps(line, &robot_prefix), line);
-            let held = make.word_parameters_fixed(&make.expand_with(line, &autos), &target, &read_line, &|_| true);
-            let (parked, line_steps) = make.park_line(&held, &target, &read_line);
+            let (parked, line_steps) = make.recipe_line(
+                line,
+                &autos,
+                &target,
+                &|line| reading_files_when_run(recorded_steps(line, &robot_prefix), line),
+                &|_| true,
+            );
             if parked.runs_backticks() {
                 make.uncarried.borrow_mut().insert(format!(
                     "the backticks in the recipe of the import module `{}`, whose steps owlmake runs \
@@ -4066,10 +4126,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 continue;
             }
             match make.carry(&target, &line_steps, &parked, &mut captures) {
-                Ok(line_steps) => {
-                    make.refuse_computed_outside_names(&target, &line_steps, &parked);
-                    steps.extend(line_steps)
-                }
+                Ok(line_steps) => steps.extend(line_steps),
                 Err(e) => {
                     make.uncarried.borrow_mut().insert(format!("{e:#}"));
                 }

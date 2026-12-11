@@ -432,20 +432,31 @@ fn a_plan_alone_fails_by_name_when_a_listing_it_records_no_longer_holds() {
     assert!(seen.get("gone").is_some_and(|n| *n >= 2), "fixtures that lose a file: {seen:?}");
 }
 
+/// The Makefile of a fixture with its listing spelled the other way, when it
+/// has one: `as-wildcard/Makefile` or `as-ls/Makefile`.
+fn respelled(fixture: &Path) -> Option<PathBuf> {
+    ["as-wildcard", "as-ls"].iter().map(|d| fixture.join(d).join("Makefile")).find(|m| m.is_file())
+}
+
 /// A listing has two spellings, `$(shell ls PATTERN)` and `$(wildcard
-/// PATTERN)`, and one meaning. A fixture's `as-wildcard/Makefile` is its
-/// Makefile with the listing spelled the other way, and the plan written from
-/// it is the same plan, byte for byte: the record of the listing is the
-/// pattern and its names, whichever way it was spelled.
+/// PATTERN)`, and one meaning, wherever it stands: in a prerequisite list, in
+/// a conditional, under a function, bare in a recipe line. A fixture's
+/// `as-wildcard/Makefile` or `as-ls/Makefile` is its Makefile with the listing
+/// spelled the other way. The two plan alike: where the plan states the files
+/// (it records the listing) the two plan files are the same bytes; where the
+/// build lists them when the recipe runs, both capture the listing and
+/// neither records it, and the plan files differ in nothing but the command
+/// each spelling lists the same pattern with. And the other spelling, built
+/// from its plan alone after the world changed, writes what GNU Make writes.
 #[test]
 fn a_listing_plans_the_same_however_it_is_spelled() {
-    let mut seen = 0;
-    for fixture in fixtures().iter().filter(|f| f.join("as-wildcard/Makefile").is_file()) {
-        seen += 1;
-        let plan = |test: &str, wildcard: bool| {
+    let mut seen = (0, 0);
+    for fixture in fixtures().iter().filter(|f| respelled(f).is_some()) {
+        let other = respelled(fixture).unwrap();
+        let plan = |test: &str, respell: bool| {
             let dir = repository(fixture, test);
-            if wildcard {
-                std::fs::copy(fixture.join("as-wildcard/Makefile"), dir.join("Makefile")).unwrap();
+            if respell {
+                std::fs::copy(&other, dir.join("Makefile")).unwrap();
             }
             let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
             assert!(ok, "{} {test}: {stderr}", name(fixture));
@@ -453,14 +464,71 @@ fn a_listing_plans_the_same_however_it_is_spelled() {
             let _ = std::fs::remove_dir_all(&dir);
             text
         };
+        // The command a capture lists PATTERNS with, in either spelling.
+        let listed_alike = |plan: &str| -> String {
+            plan.lines()
+                .map(|line| {
+                    let Some((before, command)) = line.split_once("command: ") else { return line.to_string() };
+                    let patterns = command.strip_prefix("ls ").or_else(|| {
+                        command.strip_prefix("LC_ALL=C; for f in ")?.strip_suffix("; do [ -e \"$f\" ] && echo \"$f\"; done")
+                    });
+                    match patterns {
+                        Some(patterns) => format!("{before}command: (list {patterns})"),
+                        None => line.to_string(),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let (as_written, other_way) = (plan("spelled", false), plan("respelled", true));
+        let records = !recorded_listings(&as_written).is_empty();
         assert_eq!(
-            plan("spelled-ls", false),
-            plan("spelled-wildcard", true),
-            "{}: the two spellings of its listing plan differently",
+            records,
+            !recorded_listings(&other_way).is_empty(),
+            "{}: one spelling of its listing is recorded in the plan and the other is not",
             name(fixture)
         );
+        if records {
+            seen.0 += 1;
+            assert_eq!(as_written, other_way, "{}: the two spellings of its listing plan differently", name(fixture));
+        } else {
+            seen.1 += 1;
+            assert!(as_written.contains("op: capture"), "{}: neither recorded nor captured\n{as_written}", name(fixture));
+            assert_eq!(
+                listed_alike(&as_written),
+                listed_alike(&other_way),
+                "{}: the two spellings of its listing plan differently",
+                name(fixture)
+            );
+        }
+
+        // The other spelling, from its plan alone, after the world changed.
+        let expected = files(&fixture.join("expect"));
+        let mut build = vec!["make".to_string()];
+        build.extend(targets(fixture));
+        let build: Vec<&str> = build.iter().map(String::as_str).collect();
+        let dir = repository(fixture, "respelled-alone");
+        std::fs::copy(&other, dir.join("Makefile")).unwrap();
+        let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
+        assert!(ok, "{}: {stderr}", name(fixture));
+        std::fs::remove_file(dir.join("Makefile")).unwrap();
+        change_the_world(fixture, &dir);
+        let (ok, _, stderr) = om_under(&dir, &build, &Assigned::of(fixture, "build-args"));
+        assert!(ok, "{} respelled, from the plan alone: {stderr}", name(fixture));
+        let built = files(&dir);
+        for (file, bytes) in &expected {
+            assert_eq!(
+                built.get(file).map(|b| String::from_utf8_lossy(b).into_owned()),
+                Some(String::from_utf8_lossy(bytes).into_owned()),
+                "{}: `{file}` built from the other spelling's plan alone, against GNU Make ({})\n{stderr}",
+                name(fixture),
+                lines(fixture, "MAKE_VERSION").join(" ")
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
-    assert!(seen > 0, "no fixture spells its listing both ways");
+    assert!(seen.0 >= 4, "fixtures whose listing the plan states, spelled both ways: {}", seen.0);
+    assert!(seen.1 >= 2, "fixtures whose listing the build reads, spelled both ways: {}", seen.1);
 }
 
 /// The acceptance test with the world moved on: write the plan, take the
