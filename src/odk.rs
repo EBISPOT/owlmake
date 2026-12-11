@@ -915,7 +915,9 @@ impl OdkRepo {
                     .artefacts
                     .iter()
                     .chain(plan.prerequisites.iter())
-                    .filter(|a| !a.missing_rule)
+                    // A target with no rule of its own may have one under
+                    // another case of a parameter.
+                    .filter(|a| !a.missing_rule || !a.branches.is_empty())
                     .map(|a| a.target.as_str())
                     .collect();
                 let unplaced: Vec<String> = spec

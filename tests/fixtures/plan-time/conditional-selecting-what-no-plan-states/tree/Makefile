@@ -1,5 +1,5 @@
 ifdef DEEP
-FILES := $(shell cat list.txt)
+FILES := $(shell ls *.in | sort -r)
 out.txt: $(FILES)
 	cat $^ > $@
 else

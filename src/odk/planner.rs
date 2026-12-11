@@ -152,7 +152,7 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
             built.push(by_name);
         }
         let same = |target: &str, i: usize, j: usize| match (built[i].get(target), built[j].get(target)) {
-            (Some((_, a)), Some((_, b))) => a.0 == b.0,
+            (Some((_, a)), Some((_, b))) => a == b,
             (None, None) => true,
             _ => false,
         };
