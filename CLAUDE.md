@@ -462,6 +462,25 @@ untested — it may be passing because the bug is absent rather than because it
 can see the bug. Reintroduce the defect, watch the test name it, then put it
 back. That is what makes the guard evidence rather than decoration.
 
+### Running them
+
+The whole suite is slow to run locally, and CI runs all of it (`cargo test`) on
+every pull request and every push to dev. Run only what bears on your change:
+
+- **While you work**, run the tests for the code you touched, by name:
+  `cargo test --lib odk::makefile::` or
+  `cargo test --test recipe a_failed_command`. To see whether it compiles, use
+  `cargo build`, not a test run.
+- **To see a new test fail**, break the code, run that one test, put the code
+  back, and run it again. Only that test.
+- **Before you commit**, run the tests for the modules you changed and the one
+  or two files above that cover them, once.
+- **Never run plain `cargo test`** (every suite), and do not run anything again
+  after a change to comments, docs or a commit message.
+- **After that, leave it to CI.** If CI fails, run only the tests that failed.
+
+A change of a few lines needs a few seconds of tests, not a full run.
+
 ## There is nothing in the wild
 
 owlmake is an experiment. **There are no committed plans anywhere, no
