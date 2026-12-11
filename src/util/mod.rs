@@ -28,7 +28,6 @@ use std::ffi::OsString;
 
 pub mod grep;
 mod gzip;
-pub mod gzip_deflate;
 pub use gzip::gzip_main;
 
 /// Run the bundled `sed` (uutils' POSIX/GNU sed). `args` are the arguments

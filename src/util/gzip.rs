@@ -4,15 +4,17 @@
 //! Three parts: the command line ([`parse`]), the reader of gzip members
 //! ([`Run::expand`]), and the per-operand bookkeeping around both — which file
 //! is read, which is written, what happens to each afterwards
-//! ([`Run::file`], [`Run::stdin`]). Compression itself is
-//! [`gzip_deflate`](super::gzip_deflate).
+//! ([`Run::file`], [`Run::stdin`]). Deflating, inflating and the checksums
+//! are flate2's.
 
-use super::gzip_deflate;
 use std::io::{IsTerminal, Read, Write};
 
 const OK: i32 = 0;
 const ERROR: i32 = 1;
 const WARNING: i32 = 2;
+
+/// The compression level when none is given.
+const DEFAULT_LEVEL: u32 = 6;
 
 /// The window a member is expanded through: output leaves in pieces of this
 /// size, and at the end of each member.
@@ -188,7 +190,7 @@ fn parse(args: &[String]) -> Result<(Options, Vec<String>), i32> {
         verbose: false,
         quiet: false,
         synchronous: false,
-        level: gzip_deflate::DEFAULT_LEVEL,
+        level: DEFAULT_LEVEL,
         suffix: ".gz".to_string(),
     };
     let mut files = Vec::new();
@@ -445,7 +447,7 @@ impl Run<'_> {
                 Some(m) if o.name != Some(false) => header_time(&m),
                 _ => 0,
             };
-            let member = gzip_deflate::gzip_member(&data, mtime, None, o.level);
+            let member = member(&data, mtime, None, o.level);
             self.put(&mut sink, "stdout", &member)?;
             if o.verbose {
                 eprintln!("{}", ratio(data.len() as i64 - (member.len() as i64 - 18), data.len() as u64));
@@ -617,7 +619,7 @@ impl Run<'_> {
                 let named = o.name != Some(false);
                 let stored = base.as_deref().filter(|_| named).map(str::as_bytes);
                 let time = if named { header_time(&meta) } else { 0 };
-                let member = gzip_deflate::gzip_member(&data, time, stored, o.level);
+                let member = member(&data, time, stored, o.level);
                 let header = 10 + stored.map_or(0, |n| n.len() + 1);
                 report = ratio(data.len() as i64 - (member.len() - header - 8) as i64, data.len() as u64);
                 self.put(&mut sink, to, &member).map(|()| true)
@@ -883,13 +885,32 @@ fn header(d: &[u8]) -> Result<Header, HeaderError> {
         while byte(&mut at)? != 0 {}
     }
     if flags & HEADER_CRC != 0 {
-        let computed = gzip_deflate::crc32(&d[..at]) as u16;
+        let computed = crc32(&d[..at]) as u16;
         let stored = byte(&mut at)? as u16 | (byte(&mut at)? as u16) << 8;
         if stored != computed {
             return Err(HeaderError::Checksum { stored, computed });
         }
     }
     Ok(Header { body: at, name, mtime })
+}
+
+/// One member holding `data`: a header with MTIME `mtime`, the file name
+/// `name` when there is one, XFL for `level` and OS 3, then `data` deflated at
+/// `level`, then the trailer.
+fn member(data: &[u8], mtime: u32, name: Option<&[u8]>, level: u32) -> Vec<u8> {
+    let mut header = flate2::GzBuilder::new().mtime(mtime).operating_system(3);
+    if let Some(name) = name {
+        header = header.filename(name);
+    }
+    let mut encoder = header.write(Vec::with_capacity(data.len() / 3 + 64), flate2::Compression::new(level));
+    encoder.write_all(data).and_then(|()| encoder.finish()).expect("writing to memory does not fail")
+}
+
+/// The CRC-32 of `data`, as a member's trailer and its header checksum use it.
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = flate2::Crc::new();
+    crc.update(data);
+    crc.sum()
 }
 
 /// The length of the compressed-file suffix `path` ends in, if it ends in
@@ -1070,7 +1091,7 @@ mod tests {
         let mut h = vec![0x1f, 0x8b, 8, 0x1e, 5, 0, 0, 0, 0, 3];
         h.extend_from_slice(&[2, 0, b'x', b'y']);
         h.extend_from_slice(b"n.txt\0a comment\0");
-        let crc = super::gzip_deflate::crc32(&h) as u16;
+        let crc = super::crc32(&h) as u16;
         h.extend_from_slice(&crc.to_le_bytes());
         let body = h.len();
         h.push(3);
