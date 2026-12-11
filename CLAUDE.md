@@ -516,7 +516,7 @@ Two pieces of machinery survive this, for reasons that are not compatibility:
 - `PLAN_FORMAT_MIN_VERSION` and `spec::schema_digest` — the digest test exists so
   that a schema change is *noticed*, not so old plans keep loading. It caught a
   new `StepSpec` variant arriving on a merge, which is the job. Keep the floor
-  honest, but bumping it is rarely the right answer while everything is 0.1.0.
+  honest; "Versions" below says when it moves.
 - the `tests/architecture.rs` allow-lists — they guard invariants (the plan-flow
   boundary, determinism), not versions, and those matter regardless of who is
   downstream.
@@ -559,3 +559,28 @@ Unlike code comments, a commit message IS history, so it may name other tooling
 and say what the behaviour used to be. That is the one place the Comments rules
 above do not apply. Keep it proportionate: a one-line fix does not need ten
 paragraphs.
+
+### Versions
+
+Releases follow semantic versioning. While the major version is 0, the minor
+version is the one a breaking change moves.
+
+- **A release that breaks what the previous one accepted bumps the minor**
+  (0.5.3 → 0.6.0). Breaking means an `owlmake.yaml` the previous release wrote
+  is refused or read differently — a key removed, renamed or given another
+  meaning — or a command, an option, or a function of the Python or npm package
+  is removed or renamed.
+- **Everything else bumps the patch** (0.5.0 → 0.5.1): a new key, option or
+  command, and a fix, including one that changes the bytes a command writes so
+  that they match ROBOT or make.
+- **A minor release sets `PLAN_FORMAT_MIN_VERSION` to itself**, so an older
+  build given a newer plan names the version to move to. Within a minor
+  version the floor moves only as `plan_schema_is_pinned` asks: when an older
+  build would read a new plan wrongly and not say so.
+
+None of this limits what may change: plan fields are still renamed and deleted
+freely. The number has to say when one was. Do not choose 1.0.0 unless asked.
+
+A release is one commit, `Release X.Y.Z`, that bumps the version in
+`Cargo.toml`, `Cargo.lock` and the two spec files under `crates/owlmake-py`,
+and an annotated tag `vX.Y.Z` pushed once CI has passed on that commit.
