@@ -481,6 +481,13 @@ every pull request and every push to dev. Run only what bears on your change:
 
 A change of a few lines needs a few seconds of tests, not a full run.
 
+The same goes for builds. Use the debug build (`cargo build`, `target/debug/om`)
+for anything small. For a run over a real repository that needs an optimised
+binary, build `cargo build --profile fast` (`target/fast/om`): after a one-line
+change it rebuilds in about 20 seconds. Do not build `--release` locally. A
+release build compiles the whole crate again after any change, which takes
+about 11 minutes in CI. Releases are CI's job.
+
 ## There is nothing in the wild
 
 owlmake is an experiment. **There are no committed plans anywhere, no

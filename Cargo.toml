@@ -254,6 +254,15 @@ codegen-units = 1
 # Profiling build: identical codegen to release, plus line tables so
 # `perf record` resolves symbols in the saturation hot loop. Build with
 # `cargo build --profile profiling`.
+# Optimised like release, but compiled in parallel pieces and incrementally, so
+# a rebuild after a small change is quick. For local runs that need an
+# optimised binary (target/fast/om); releases are built with `release`.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 256
+incremental = true
+
 [profile.profiling]
 inherits = "release"
 debug = 1
