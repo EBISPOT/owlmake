@@ -1242,9 +1242,11 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         let sets_iri = |option: &str| {
             !o_is_output_dir && matches!(option, "--output-iri" | "-O" | "--ontology-iri" | "--version-iri" | "-V")
         };
-        // `convert` models its own `--output`; every other command's `-o` is a
-        // process boundary (see below).
-        let models_own_output = matches!(step, Step::Op(Op::Convert { .. }));
+        // `convert` models its own `--output`, and a command run from its own
+        // command line is given its `--output` and writes it, a report or a
+        // table that is no ontology; every other command's `-o` is a process
+        // boundary (see below).
+        let models_own_output = matches!(step, Step::Op(Op::Convert { .. }) | Step::OwlmakeCli { .. });
         // An option the command is given that neither its step nor the chain
         // reads is something the plan cannot do: it refuses the step by name.
         for ((option, values), read) in opts.iter().zip(&read) {
@@ -2629,6 +2631,26 @@ mod tests {
             steps.iter().any(|s| matches!(s, Step::Refused { message } if message.contains("with no `--format`"))),
             "{steps:?}"
         );
+    }
+
+    /// A command run from its own command line writes its own `--output`: the
+    /// plan has the command with that option, and no write of an ontology to
+    /// the report or table it names.
+    #[test]
+    fn a_command_run_from_its_command_line_writes_its_own_output() {
+        for line in [
+            "robot diff --left a.owl --right b.owl -o reports/diff.txt",
+            "robot report -i a.owl --fail-on None -o reports/report.tsv",
+        ] {
+            let steps = parse_command(line, "robot");
+            let given = steps.iter().find_map(|s| match s {
+                Step::OwlmakeCli { args, .. } => Some(args.clone()),
+                _ => None,
+            });
+            let args = given.unwrap_or_else(|| panic!("{line}: {steps:?}"));
+            assert!(args.iter().any(|a| a.starts_with("reports/")), "{line}: {args:?}");
+            assert!(!steps.iter().any(|s| matches!(s, Step::Op(Op::Write { .. }))), "{line}: {steps:?}");
+        }
     }
 
     /// A listing of paths it names is a step that runs, since it fails when one
