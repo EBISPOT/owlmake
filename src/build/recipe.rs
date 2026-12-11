@@ -31,9 +31,14 @@ use crate::odk::robot::{self, ShellSep};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum FileOp {
-    /// `cp [-r] SRC... DST`, or `rsync -R SRC... DST` (`relative`: each source's
-    /// own relative path is recreated under the destination, `a/b.owl` landing at
-    /// `DST/a/b.owl` rather than `DST/b.owl`).
+    /// `cp [-r] SRC... DST`, or `rsync [-r] [-R] SRC... DST` (`rsync`).
+    ///
+    /// `relative`: each source's own relative path is recreated under the
+    /// destination, `a/b.owl` landing at `DST/a/b.owl` rather than `DST/b.owl`.
+    ///
+    /// A source whose destination is the source itself is refused by `cp`, and
+    /// the copy fails once it has done every other source. `rsync` finds such a
+    /// destination up to date and leaves it.
     Copy {
         src: Vec<String>,
         dst: String,
@@ -41,8 +46,11 @@ pub enum FileOp {
         recursive: bool,
         #[serde(default)]
         relative: bool,
+        #[serde(default)]
+        rsync: bool,
     },
-    /// `mv SRC... DST`
+    /// `mv SRC... DST`. A source whose destination is the source itself is
+    /// refused, and the move fails once it has done every other source.
     Move { src: Vec<String>, dst: String },
     /// `rm [-r] [-f] PATH...`
     Remove {
@@ -384,7 +392,7 @@ impl FileOp {
                 }
                 let dst = operands.pop().unwrap();
                 if base == "cp" {
-                    Some(FileOp::Copy { src: operands, dst, recursive, relative: false })
+                    Some(FileOp::Copy { src: operands, dst, recursive, relative: false, rsync: false })
                 } else {
                     Some(FileOp::Move { src: operands, dst })
                 }
@@ -417,7 +425,7 @@ impl FileOp {
                     return None;
                 }
                 let dst = operands.pop().unwrap();
-                Some(FileOp::Copy { src: operands, dst, recursive, relative })
+                Some(FileOp::Copy { src: operands, dst, recursive, relative, rsync: true })
             }
             "rm" => {
                 let mut recursive = false;
@@ -546,14 +554,15 @@ impl FileOp {
     /// A short human-readable label for the plan view.
     pub fn label(&self) -> String {
         match self {
-            FileOp::Copy { src, dst, recursive, relative } => {
+            FileOp::Copy { src, dst, recursive, relative, rsync } => {
                 let flag = match (recursive, relative) {
                     (true, true) => " -rR",
                     (true, false) => " -r",
                     (false, true) => " -R",
                     (false, false) => "",
                 };
-                format!("cp{flag} {} → {dst}", src.join(" "))
+                let command = if *rsync { "rsync" } else { "cp" };
+                format!("{command}{flag} {} → {dst}", src.join(" "))
             }
             FileOp::Move { src, dst } => format!("mv {} → {dst}", src.join(" ")),
             FileOp::Remove { paths, .. } => format!("rm {}", paths.join(" ")),
@@ -679,41 +688,47 @@ impl FileOp {
                     t.write(&p(dst))?;
                 }
             }
-            FileOp::Copy { src, dst, recursive, relative } => {
-                let dst = p(dst);
-                for s in src {
+            FileOp::Copy { src, dst, recursive, relative, rsync } => {
+                let dest = p(dst);
+                let copied = src.iter().map(|s| -> Result<()> {
                     // A `cp` whose source is an image asset reads owlmake's bytes.
                     let from = materialise_served_asset(s, dir).unwrap_or_else(|| p(s));
                     if *recursive && from.is_dir() {
-                        copy_dir_recursive(&from, &dst.join(from.file_name().unwrap_or_default()))?;
-                    } else {
-                        // Relative mode recreates each source's own relative path
-                        // under the destination.
-                        let target = if *relative {
-                            let t = dst.join(s);
-                            if let Some(par) = t.parent() {
-                                std::fs::create_dir_all(par)?;
-                            }
-                            t
-                        } else if dst.is_dir() {
-                            dst.join(from.file_name().context("cp source has no file name")?)
-                        } else {
-                            dst.clone()
-                        };
-                        std::fs::copy(&from, &target)
-                            .with_context(|| format!("cp {} {}", from.display(), target.display()))?;
+                        let name = from.file_name().unwrap_or_default();
+                        let shown = Path::new(dst).join(name);
+                        return copy_dir_recursive(&from, &dest.join(name), (Path::new(s), &shown), *rsync);
                     }
-                }
+                    // Relative mode recreates each source's own relative path
+                    // under the destination.
+                    let (target, shown) = if *relative {
+                        let t = dest.join(s);
+                        if let Some(par) = t.parent() {
+                            std::fs::create_dir_all(par)?;
+                        }
+                        (t, Path::new(dst).join(s))
+                    } else if dest.is_dir() {
+                        let name = from.file_name().context("cp source has no file name")?;
+                        (dest.join(name), Path::new(dst).join(name))
+                    } else {
+                        (dest.clone(), PathBuf::from(dst))
+                    };
+                    copy_file(&from, &target, (Path::new(s), &shown), *rsync)
+                });
+                every_operand(copied)?;
             }
             FileOp::Move { src, dst } => {
-                let dst = p(dst);
-                for s in src {
+                let dest = p(dst);
+                let moved = src.iter().map(|s| -> Result<()> {
                     let from = p(s);
-                    let target = if dst.is_dir() {
-                        dst.join(from.file_name().context("mv source has no file name")?)
+                    let (target, shown) = if dest.is_dir() {
+                        let name = from.file_name().context("mv source has no file name")?;
+                        (dest.join(name), Path::new(dst).join(name))
                     } else {
-                        dst.clone()
+                        (dest.clone(), PathBuf::from(dst))
                     };
+                    if same_file(&from, &target) {
+                        return Err(same_file_refusal("mv", Path::new(s), &shown));
+                    }
                     // A `.ofn` RENAMED to something else stops being owlmake's own
                     // cache file and becomes a released artefact, so the `#…`
                     // marker lines the Functional writer uses to carry source
@@ -735,7 +750,7 @@ impl FileOp {
                                 format!("mv {} {}", from.display(), target.display())
                             })?;
                             std::fs::remove_file(&from).ok();
-                            continue;
+                            return Ok(());
                         }
                     }
                     // `rename` fails across filesystems; fall back to copy+remove.
@@ -744,7 +759,9 @@ impl FileOp {
                             .with_context(|| format!("mv {} {}", from.display(), target.display()))?;
                         std::fs::remove_file(&from).ok();
                     }
-                }
+                    Ok(())
+                });
+                every_operand(moved)?;
             }
             FileOp::Remove { paths, recursive, force } => {
                 for path in paths {
@@ -940,19 +957,78 @@ fn filetime_now(path: &Path) -> std::io::Result<()> {
     std::fs::OpenOptions::new().append(true).open(path).map(|_| ())
 }
 
-fn copy_dir_recursive(from: &Path, to: &Path) -> Result<()> {
+/// Copy the file `from` to `to`, which the recipe spells as `shown`.
+///
+/// A file is never copied onto itself: opening the destination for writing
+/// empties it before a byte of the source is read. `cp` refuses such a pair;
+/// `rsync` finds the destination up to date and leaves it.
+fn copy_file(from: &Path, to: &Path, shown: (&Path, &Path), rsync: bool) -> Result<()> {
+    if same_file(from, to) {
+        return if rsync { Ok(()) } else { Err(same_file_refusal("cp", shown.0, shown.1)) };
+    }
+    std::fs::copy(from, to).with_context(|| format!("cp {} {}", from.display(), to.display()))?;
+    Ok(())
+}
+
+/// Copy the directory `from` and everything under it to `to`, as
+/// [`copy_file`] copies each file.
+fn copy_dir_recursive(from: &Path, to: &Path, shown: (&Path, &Path), rsync: bool) -> Result<()> {
+    if same_file(from, to) {
+        return if rsync { Ok(()) } else { Err(same_file_refusal("cp", shown.0, shown.1)) };
+    }
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
-        let src = entry.path();
-        let dst = to.join(entry.file_name());
+        let name = entry.file_name();
+        let (src, dst) = (entry.path(), to.join(&name));
+        let (shown_src, shown_dst) = (shown.0.join(&name), shown.1.join(&name));
         if src.is_dir() {
-            copy_dir_recursive(&src, &dst)?;
+            copy_dir_recursive(&src, &dst, (&shown_src, &shown_dst), rsync)?;
         } else {
-            std::fs::copy(&src, &dst)?;
+            copy_file(&src, &dst, (&shown_src, &shown_dst), rsync)?;
         }
     }
     Ok(())
+}
+
+/// Whether `a` and `b` are one file, however each is spelled: one path written
+/// two ways, a symbolic link and the file it names, or two hard links. A path
+/// that does not exist is no file, and the same as none.
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (std::fs::metadata(a), std::fs::metadata(b)) {
+            (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        match (a.canonicalize(), b.canonicalize()) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+/// How `cp` and `mv` refuse a source whose destination is the source itself.
+fn same_file_refusal(command: &str, from: &Path, to: &Path) -> anyhow::Error {
+    anyhow::anyhow!("{command}: '{}' and '{}' are the same file", from.display(), to.display())
+}
+
+/// A command over several operands does every one it can: it goes on past an
+/// operand that fails, and then fails with what went wrong for each.
+fn every_operand(results: impl Iterator<Item = Result<()>>) -> Result<()> {
+    let mut failed: Vec<anyhow::Error> = results.filter_map(Result::err).collect();
+    match failed.len() {
+        0 => Ok(()),
+        1 => Err(failed.remove(0)),
+        _ => Err(anyhow::anyhow!(
+            "{}",
+            failed.iter().map(|e| format!("{e:#}")).collect::<Vec<_>>().join("\n")
+        )),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2295,6 +2371,37 @@ mod tests {
         // `rm -f` on a missing path is a no-op.
         FileOp::parse(&tok("rm -f gone.txt")).unwrap().run(&dir).unwrap();
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A source and destination that are one file — under two spellings, through
+    /// a hard link or a symbolic link — are refused by `cp` and `mv` and left by
+    /// `rsync`, and the file keeps its bytes.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_is_never_copied_onto_itself() {
+        let dir = std::env::temp_dir().join(format!("owlmake-onto-itself-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), "hello\n").unwrap();
+        std::fs::hard_link(dir.join("a.txt"), dir.join("hard.txt")).unwrap();
+        std::os::unix::fs::symlink("a.txt", dir.join("soft.txt")).unwrap();
+        let run = |line: &str| FileOp::parse(&tok(line)).unwrap().run(&dir);
+        for (line, says) in [
+            ("cp a.txt ./a.txt", "cp: 'a.txt' and './a.txt' are the same file"),
+            ("cp -a a.txt hard.txt", "cp: 'a.txt' and 'hard.txt' are the same file"),
+            ("cp a.txt soft.txt", "cp: 'a.txt' and 'soft.txt' are the same file"),
+            ("mv a.txt hard.txt", "mv: 'a.txt' and 'hard.txt' are the same file"),
+        ] {
+            let err = run(line).expect_err(line);
+            assert_eq!(format!("{err:#}"), says, "{line}");
+            assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "hello\n", "{line}");
+        }
+        assert!(matches!(FileOp::parse(&tok("rsync a.txt hard.txt")), Some(FileOp::Copy { rsync: true, .. })));
+        for line in ["rsync a.txt ./a.txt", "rsync a.txt hard.txt", "rsync -R a.txt ."] {
+            run(line).expect(line);
+            assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "hello\n", "{line}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1487,9 +1487,11 @@ pub enum StepSpec {
     /// The bundled SSSOM CLI (`owlmake sssom`) with its argument tokens
     /// (including the `sssom`/`sssom:<cmd>` launcher).
     Sssom { args: Vec<String> },
-    /// `cp [-r] SRC… DST` — a native file copy. `relative` is `rsync -R`'s
-    /// relative mode: each source's own relative path is recreated under the
-    /// destination.
+    /// `cp [-r] SRC… DST`, or `rsync [-r] [-R] SRC… DST` with `rsync` — a
+    /// native file copy. `relative` is `rsync -R`'s relative mode: each source's
+    /// own relative path is recreated under the destination. A source whose
+    /// destination is the source itself is refused by `cp` and left as it is by
+    /// `rsync`.
     CopyFile {
         src: Vec<String>,
         dst: String,
@@ -1497,6 +1499,8 @@ pub enum StepSpec {
         recursive: bool,
         #[serde(default, skip_serializing_if = "is_false")]
         relative: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        rsync: bool,
     },
     /// `mv SRC… DST` — a native file move.
     MoveFile { src: Vec<String>, dst: String },
@@ -2667,11 +2671,12 @@ impl StepSpec {
 
     fn from_file_op(op: &FileOp) -> Self {
         match op {
-            FileOp::Copy { src, dst, recursive, relative } => StepSpec::CopyFile {
+            FileOp::Copy { src, dst, recursive, relative, rsync } => StepSpec::CopyFile {
                 src: src.clone(),
                 dst: dst.clone(),
                 recursive: *recursive,
                 relative: *relative,
+                rsync: *rsync,
             },
             FileOp::Move { src, dst } => StepSpec::MoveFile { src: src.clone(), dst: dst.clone() },
             FileOp::Remove { paths, recursive, force } => StepSpec::RemoveFile {
@@ -3250,8 +3255,8 @@ impl StepSpec {
             StepSpec::Fallback { command, requires } => Step::Fallback { command, requires },
             StepSpec::Jq { args } => Step::Jq(args),
             StepSpec::Sssom { args } => Step::Sssom(args),
-            StepSpec::CopyFile { src, dst, recursive, relative } => {
-                Step::File(FileOp::Copy { src, dst, recursive, relative })
+            StepSpec::CopyFile { src, dst, recursive, relative, rsync } => {
+                Step::File(FileOp::Copy { src, dst, recursive, relative, rsync })
             }
             StepSpec::MoveFile { src, dst } => Step::File(FileOp::Move { src, dst }),
             StepSpec::RemoveFile { paths, recursive, force } => {
@@ -4837,6 +4842,7 @@ imports:
                 dst: "../..".into(),
                 recursive: false,
                 relative: false,
+                rsync: false,
             })],
             gaps: vec![],
             missing_rule: false,
@@ -5385,7 +5391,12 @@ mod format_floor_tests {
         // (`command_line_only`). A parameter accepts no key it does not know,
         // so an older build refuses a file that states one, and the floor
         // stays.
-        const PLAN_SCHEMA_DIGEST: &str = "dbe88bc65337839a";
+        //
+        // A `copy-file` step says when it is an `rsync` (`rsync`), which
+        // leaves a destination that is its own source where `cp` refuses it.
+        // The field is optional with a default, and an older build reading a
+        // step that states it runs the copy as its own `cp`, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "a3845d56e8bf7d3b";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
