@@ -1,0 +1,5 @@
+id: spelled
+use_dosdps: true
+import_group:
+  products:
+    - id: ro
