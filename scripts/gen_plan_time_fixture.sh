@@ -27,8 +27,8 @@
 #                line, `env NAME=value` in the environment; the plan must be the one
 #                written under none
 #   build-args   what the build runs under, in the same form: GNU Make is given the same
-#   refused-args `ARGS :: TEXT` a line: a build given ARGS (in that form) is refused, and
-#                the refusal names TEXT
+#   refused-args `ARGS :: TEXT` a line: a build given ARGS (in that form, ` ; ` between
+#                two) is refused, and the refusal names TEXT
 #
 # and this script writes, from GNU Make run over copies of it,
 #
@@ -36,6 +36,8 @@
 #   expect-unrelated/   every file `make <unrelated>` wrote in the tree
 #   expect-grown/       every file `make <targets>` wrote in tree + grown
 #   expect-gone/        every file `make <targets>` wrote in the tree without the files of `gone`
+#   make-refused        for each line of `refused-args`, what GNU Make does given the same:
+#                       its exit status and what it says
 #   MAKE_VERSION        the Make that wrote them
 #
 # tests/plan_time.rs holds owlmake to those files: built from the plan alone,
@@ -133,6 +135,25 @@ for name in "${names[@]}"; do
     if [ -d "$fixture/expect-$change" ]; then mv "$fixture/expect-$change" "$work/expect-$change.was"; fi
     mv "$work/expect-$change" "$fixture/expect-$change"
   done
+  if [ -f "$fixture/refused-args" ]; then
+    : > "$fixture/make-refused"
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      given="${line%% :: *}"
+      rargs=(); renvs=()
+      while IFS= read -r one; do
+        case "$one" in
+          "env "*) renvs+=("${one#env }") ;;
+          *) rargs+=("$one") ;;
+        esac
+      done < <(printf '%s\n' "$given" | sed 's/ ; /\n/g')
+      rm -rf "$work/refused"; cp -R "$work/before" "$work/refused"
+      status=0
+      # shellcheck disable=SC2086
+      said="$(cd "$work/refused" && env "${renvs[@]}" make -s $targets "${rargs[@]}" 2>&1 >/dev/null)" || status=$?
+      printf '%s :: exit %s :: %s\n' "$given" "$status" "$(printf '%s' "$said" | tr '\n' ' ')" >> "$fixture/make-refused"
+    done < "$fixture/refused-args"
+  fi
   make --version | head -1 > "$fixture/MAKE_VERSION"
   echo "$name: recorded $(cd "$fixture/expect" && find . -type f | wc -l) file(s) from $(head -1 "$fixture/MAKE_VERSION")"
 done

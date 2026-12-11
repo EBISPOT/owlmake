@@ -405,7 +405,7 @@ fn a_plan_is_bound_to_a_run_in_one_place() {
         let lines: Vec<&str> = text.lines().collect();
         for (n, line) in lines.iter().enumerate() {
             let code = line.split("//").next().unwrap_or("");
-            for binding in ["bind_version(", "bind_parameters(", "bind_run_version("] {
+            for binding in ["bind_version(", "bind_parameters(", "bind_cases(", "bind_run_version("] {
                 if code.contains(binding) && !code.contains(&format!("fn {binding}")) {
                     let within = lines[..n].iter().rev().find(|l| l.contains("fn ")).copied().unwrap_or("");
                     calls.push(format!("{rel}:{}: {binding}…) in `{}`", n + 1, within.trim()));
@@ -425,7 +425,7 @@ fn a_plan_is_bound_to_a_run_in_one_place() {
         "a plan is bound to a run outside `bind_run_inputs`:\n{}",
         elsewhere.iter().map(|c| c.as_str()).collect::<Vec<_>>().join("\n")
     );
-    assert_eq!(calls.len(), 3, "the bindings of a run, each made once:\n{}", calls.join("\n"));
+    assert_eq!(calls.len(), 4, "the bindings of a run, each made once:\n{}", calls.join("\n"));
 }
 
 /// **Honesty.** A QC check that cannot run must fail, never pass quietly. QC

@@ -36,7 +36,7 @@ pub use crate::spec::{save as save_spec, PlanFormat, PLAN_FILE, PLAN_FILE_JSON};
 pub use crate::spec::OwlmakeSpec;
 
 /// The subset of `<ont>-odk.yaml` we read. Unknown keys are ignored by serde.
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Deserialize)]
 pub struct OdkYaml {
     pub id: String,
     #[serde(default)]
@@ -57,7 +57,7 @@ pub struct OdkYaml {
     pub use_dosdps: bool,
 }
 
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Deserialize)]
 pub struct ImportGroup {
     #[serde(default)]
     pub use_base_merging: bool,
@@ -95,7 +95,7 @@ pub struct ImportProduct {
     pub is_large: bool,
 }
 
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Deserialize)]
 pub struct ComponentGroup {
     #[serde(default)]
     pub products: Vec<ComponentProduct>,
@@ -175,6 +175,10 @@ pub struct OdkRepo {
     /// [`OdkRepo::configuration_under`]) and the two models differ by the
     /// switch alone. Nothing a run assigns is among them.
     pub seeded_vars: Vec<(String, String)>,
+    /// The case each parameter named is taken to be of in this resolution of
+    /// the configuration ([`OdkRepo::assuming`]); none, for the repository as
+    /// a run that gives every parameter its default builds it.
+    pub assumed: Vec<(String, crate::plan::Case)>,
 }
 
 /// Resolve a repository's build configuration: the main file, then the override
@@ -189,9 +193,9 @@ fn parse_configuration(
     main_mk: &Path,
     dir: &Path,
     seeded: &[(String, String)],
-    flags: &[(&str, &str)],
+    under: makefile::Under,
 ) -> Result<makefile::MakeModel> {
-    let mut make = makefile::MakeModel::parse_file_with_flags(main_mk, seeded, flags)?;
+    let mut make = makefile::MakeModel::parse_file_with_flags(main_mk, seeded, under)?;
     // A recipe's shell — including the `$(shell …)`/backtick substitutions
     // evaluated for it — runs with the configuration's own directory as its
     // working directory; record it so relative paths resolve there rather than
@@ -219,12 +223,12 @@ fn configuration(
     standard: Option<&builtin::Config>,
     dir: &Path,
     seeded: &[(String, String)],
-    flags: &[(&str, &str)],
+    under: makefile::Under,
     own: OwnRules,
 ) -> Result<makefile::MakeModel> {
     let mut make = match standard {
-        Some(config) => builtin::model(config, dir, seeded, flags)?,
-        None => makefile::MakeModel::with_flags(dir, seeded, flags),
+        Some(config) => builtin::model(config, dir, seeded, under)?,
+        None => makefile::MakeModel::with_flags(dir, seeded, under),
     };
     match own {
         OwnRules::None => {}
@@ -321,7 +325,7 @@ impl OdkRepo {
             .with_context(|| format!("reading {}", yaml_path.display()))?
             .emulating(generated_by(&dir));
         let own = if own_rules { OwnRules::File } else { OwnRules::None };
-        let make = configuration(Some(&config), &dir, &[], &[], own)?;
+        let make = configuration(Some(&config), &dir, &[], makefile::Under::default(), own)?;
         let mut yaml = parse_odk_yaml(&text, &yaml_path)?;
         if yaml.release_artefacts.is_empty() {
             yaml.release_artefacts = vec!["base".to_string(), "full".to_string()];
@@ -340,6 +344,7 @@ impl OdkRepo {
             edit_file: None,
             seeded: false,
             seeded_vars: Vec::new(),
+            assumed: Vec::new(),
             spec: None,
             builtin: Some(config),
         })
@@ -415,6 +420,7 @@ impl OdkRepo {
                     edit_file: Some(edit),
                     seeded: false,
                     seeded_vars: Vec::new(),
+                    assumed: Vec::new(),
                     spec: None,
                     builtin: None,
                 });
@@ -453,6 +459,7 @@ impl OdkRepo {
                     edit_file: Some(seed),
                     seeded: true,
                     seeded_vars: Vec::new(),
+                    assumed: Vec::new(),
                     spec: None,
                     builtin: None,
                 });
@@ -462,7 +469,7 @@ impl OdkRepo {
                 dir.display()
             );
         }
-        let mut make = parse_configuration(&main_mk, &dir, &[], &[])?;
+        let mut make = parse_configuration(&main_mk, &dir, &[], makefile::Under::default())?;
         // Without an ODK configuration, `ONT` is the ontology's id only where the
         // configuration reads it. An `ONT` nothing reads changes nothing make
         // does, so it changes nothing the plan does: the build has no id, names
@@ -515,6 +522,7 @@ impl OdkRepo {
             edit_file: None,
             seeded: false,
             seeded_vars: Vec::new(),
+            assumed: Vec::new(),
             spec: None,
             builtin: None,
         })
@@ -566,7 +574,7 @@ impl OdkRepo {
         if let Some(edit) = &spec.edit_file {
             seeded.push(("SRC".to_string(), edit.clone()));
         }
-        let make = configuration(config.as_ref(), &dir, &seeded, &[], OwnRules::Stated(&spec))?;
+        let make = configuration(config.as_ref(), &dir, &seeded, makefile::Under::default(), OwnRules::Stated(&spec))?;
         // The same options, as the parts of the planner that read the
         // configuration directly hold them.
         let mut yaml: OdkYaml = match &config {
@@ -614,6 +622,7 @@ impl OdkRepo {
             edit_file: None,
             seeded: false,
             seeded_vars: seeded,
+            assumed: Vec::new(),
             spec: Some(spec),
             builtin: config,
         })
@@ -825,34 +834,68 @@ impl OdkRepo {
     /// own yields the same targets under either value: the file already carries
     /// both branches, which is the point of writing them down.
     pub fn configuration_under(&self, flag: &str, value: &str) -> Option<makefile::MakeModel> {
-        // A parameter the other branch reads is a parameter of this build.
-        let mut make = self.resolved_under(flag, value)?;
-        make.params = self.make.params.clone();
+        self.resolved(makefile::Under::flags(&[(flag, value)]))
+    }
+
+    /// This repository's configuration resolved with each parameter named in
+    /// `cases` taken to be of that case, wherever a conditional tests it.
+    ///
+    /// The plan is written with every parameter at its default; this is how it
+    /// also records what a conditional selects for a run that gives another
+    /// value. `None` as for [`OdkRepo::configuration_under`].
+    pub fn configuration_assuming(&self, cases: &[(String, crate::plan::Case)]) -> Option<makefile::MakeModel> {
+        self.resolved(makefile::Under { flags: &[], cases })
+    }
+
+    /// This repository as a run that gives each parameter named in `cases` a
+    /// value of that case builds it: the same files, the configuration
+    /// resolved under those cases.
+    pub fn assuming(&self, cases: &[(String, crate::plan::Case)]) -> Option<OdkRepo> {
+        Some(OdkRepo {
+            built: Default::default(),
+            captured: Default::default(),
+            failed: Default::default(),
+            claims: Default::default(),
+            listings_compared: Default::default(),
+            dir: self.dir.clone(),
+            root: self.root.clone(),
+            yaml: self.yaml.clone(),
+            make: self.configuration_assuming(cases)?,
+            edit_file: self.edit_file.clone(),
+            seeded: self.seeded,
+            spec: self.spec.clone(),
+            builtin: self.builtin.clone(),
+            seeded_vars: self.seeded_vars.clone(),
+            assumed: cases.to_vec(),
+        })
+    }
+
+    fn resolved(&self, under: makefile::Under) -> Option<makefile::MakeModel> {
+        // Another value of a switch is read under the cases this repository
+        // is itself resolved under.
+        let under = makefile::Under { flags: under.flags, cases: if under.cases.is_empty() { &self.assumed } else { under.cases } };
+        // A parameter another resolution reads is a parameter of this build,
+        // and a text one compares it with is one its values are told apart by.
+        let mut make = self.resolved_under(under)?;
+        make.share_parameters(&self.make, !under.cases.is_empty());
         Some(make)
     }
 
-    fn resolved_under(&self, flag: &str, value: &str) -> Option<makefile::MakeModel> {
+    fn resolved_under(&self, under: makefile::Under) -> Option<makefile::MakeModel> {
         // A repository keeps its own rules in one place or the other: its
         // `owlmake.yaml` once it has one, its `<id>.Makefile` until then.
         if let Some(spec) = &self.spec {
-            return configuration(
-                self.builtin.as_ref(),
-                &self.dir,
-                &self.seeded_vars,
-                &[(flag, value)],
-                OwnRules::Stated(spec),
-            )
-            .ok();
+            return configuration(self.builtin.as_ref(), &self.dir, &self.seeded_vars, under, OwnRules::Stated(spec))
+                .ok();
         }
         if let Some(config) = &self.builtin {
-            return configuration(Some(config), &self.dir, &self.seeded_vars, &[(flag, value)], OwnRules::File)
-                .ok();
+            return configuration(Some(config), &self.dir, &self.seeded_vars, under, OwnRules::File).ok();
         }
         let main_mk = self.dir.join("Makefile");
         if !main_mk.exists() {
             return None;
         }
-        parse_configuration(&main_mk, &self.dir, &self.seeded_vars, &[(flag, value)]).ok()
+        parse_configuration(&main_mk, &self.dir, &self.seeded_vars, under).ok()
     }
 
     /// Build the release plan, mapping every requested artefact and import.
@@ -884,7 +927,9 @@ impl OdkRepo {
                     .artefacts
                     .iter()
                     .chain(plan.prerequisites.iter())
-                    .filter(|a| !a.missing_rule)
+                    // A target with no rule of its own may have one under
+                    // another case of a parameter.
+                    .filter(|a| !a.missing_rule || !a.branches.is_empty())
                     .map(|a| a.target.as_str())
                     .collect();
                 let unplaced: Vec<String> = spec
