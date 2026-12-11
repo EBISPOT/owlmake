@@ -5,14 +5,11 @@
 #   scripts/gen_odk_fixture.sh <name> <config.yaml> [<own-rules.Makefile>]
 #
 # writes tests/fixtures/odk-<version>/<name>/{config.yaml,Makefile[,own.Makefile]}.
-# The release is 1.6.1, the one the built-in rules follow; ODK_FIXTURE_VERSION
-# names another (as its tag is spelled, without the `v`), for a Makefile the
-# built-in rules do not underlie and whose build is therefore all its own.
 # Needs `uv` and network access the first time (it fetches ODK's generator and
 # template at the pinned tag); the fixtures it writes are committed, so the test
 # itself needs neither.
 set -euo pipefail
-VERSION=${ODK_FIXTURE_VERSION:-1.6.1}
+VERSION=1.6.1
 name=$1; config=$2; own=${3:-}
 root=$(cd "$(dirname "$0")/.." && pwd)
 cache="${TMPDIR:-/tmp}/owlmake-odk-$VERSION"
