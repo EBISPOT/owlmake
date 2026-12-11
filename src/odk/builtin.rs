@@ -1213,7 +1213,7 @@ impl Build<'_> {
     fn var(&mut self, name: &str, value: impl Into<String>) {
         // What the run bound outranks the default.
         if !self.m.command_line_vars.contains(name) {
-            self.m.vars.insert(name.to_string(), value.into());
+            self.m.vars.insert(name.to_string(), super::makefile::Variable::recursive(value));
         }
     }
 
