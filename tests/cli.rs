@@ -4487,6 +4487,72 @@ fn an_rdfxml_documents_anonymous_individuals_are_named_as_robot_reads_them() {
     }
 }
 
+/// A document and the documents it imports are numbered from one count, an
+/// import where its importer names it: the importer's nodes after that
+/// statement come after the import's, and after those of what the import
+/// imports in turn, and a document named twice is numbered where it is first
+/// named. An anonymous individual of the importer takes the same name whether
+/// the imports are merged into it or left as imports, and whether the imports
+/// are found through the catalog beside it or one the command names. As ROBOT
+/// 1.9.10 reads `import-numbering/root.owl`, which imports `mid.owl` and then
+/// `leaf.owl`, and `root2.owl`, which imports them the other way round, where
+/// `mid.owl` imports `leaf.owl` after its first individual.
+#[test]
+fn an_import_is_numbered_where_its_importer_names_it() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/import-numbering");
+    let expected = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    let written = |args: &[&std::ffi::OsStr], out: &str| -> String {
+        let path = tmp(out);
+        let run = bin().args(args).arg("-o").arg(&path).output().unwrap();
+        assert!(run.status.success(), "{out}: {}", String::from_utf8_lossy(&run.stderr));
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        text
+    };
+    for root in ["root", "root2"] {
+        let input = dir.join(format!("{root}.owl"));
+        assert_eq!(
+            written(&["merge".as_ref(), "-i".as_ref(), input.as_os_str()], &format!("import-numbering-{root}-merge.ofn")),
+            expected(&format!("{root}.merge.robot.ofn")),
+            "{root} merged"
+        );
+        assert_eq!(
+            written(
+                &["convert".as_ref(), "-i".as_ref(), input.as_os_str(), "-f".as_ref(), "ofn".as_ref()],
+                &format!("import-numbering-{root}-convert.ofn")
+            ),
+            expected(&format!("{root}.convert.robot.ofn")),
+            "{root} converted"
+        );
+    }
+    let input = dir.join("root.owl");
+    assert_eq!(
+        written(&["merge".as_ref(), "-i".as_ref(), input.as_os_str()], "import-numbering-root-merge.owl"),
+        expected("root.merge.robot.owl"),
+        "root merged, as RDF/XML"
+    );
+
+    // The same documents with no catalog beside them, and one the command names.
+    let apart = tmp("import-numbering-apart");
+    let _ = std::fs::remove_dir_all(&apart);
+    std::fs::create_dir_all(apart.join("docs")).unwrap();
+    for doc in ["root.owl", "mid.owl", "leaf.owl"] {
+        std::fs::copy(dir.join(doc), apart.join("docs").join(doc)).unwrap();
+    }
+    let catalog = apart.join("named.xml");
+    std::fs::write(&catalog, expected("catalog-v001.xml").replace("uri=\"", "uri=\"docs/")).unwrap();
+    let input = apart.join("docs/root.owl");
+    assert_eq!(
+        written(
+            &["merge".as_ref(), "--catalog".as_ref(), catalog.as_os_str(), "-i".as_ref(), input.as_os_str()],
+            "import-numbering-root-named-catalog.ofn"
+        ),
+        expected("root.merge.robot.ofn"),
+        "root merged through a catalog the command names"
+    );
+    let _ = std::fs::remove_dir_all(&apart);
+}
+
 /// An annotation of the ontology takes the annotations of the first node that
 /// names it, in the order the reader reads them: an `owl:Annotation` node, or an
 /// `owl:Axiom` block naming the ontology as its source, with a literal typed

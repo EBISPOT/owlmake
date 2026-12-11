@@ -237,7 +237,14 @@ fn single_input(input: Option<&Path>, common: &CommonArgs) -> Result<(Model, Str
     }
     let path = input
         .context("missing input: provide --input/--input-iri or pipe from a previous command")?;
-    Ok((io::load_with(path, fmt)?, path.display().to_string()))
+    // A catalog the command names is where the document's imports are found
+    // as it names them. One that cannot be read is reported where an import
+    // is read through it, and a document that imports nothing never asks.
+    let model = match common.catalog.as_deref().and_then(|c| parse_catalog(c).ok()) {
+        Some(catalog) => io::imports::through(&catalog, || io::load_with(path, fmt))?,
+        None => io::load_with(path, fmt)?,
+    };
+    Ok((model, path.display().to_string()))
 }
 
 /// Resolve the working model for a command: use the model piped from the previous
@@ -685,7 +692,7 @@ pub(crate) fn for_each_import(
         };
         let (imported, from) = match path {
             Some(path) => {
-                let m = crate::io::load(&path)
+                let m = crate::io::load_import(&path)
                     .with_context(|| format!("loading import <{iri}> from {}", path.display()))?;
                 (m, path.display().to_string())
             }

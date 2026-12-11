@@ -1,0 +1,23 @@
+Prefix(:=<http://example.org/root2#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/root2>
+Import(<http://example.org/leaf>)
+Import(<http://example.org/mid>)
+
+Declaration(Class(<http://example.org/root#A>))
+
+
+
+ClassAssertion(<http://example.org/root#A> _:genid2147483649)
+ClassAssertion(<http://example.org/root#A> _:genid2147483659)
+ClassAssertion(<http://example.org/root#A> _:genid2147483661)
+AnnotationAssertion(rdfs:comment _:genid2147483649 "r0")
+AnnotationAssertion(rdfs:comment _:genid2147483659 "r1")
+AnnotationAssertion(rdfs:comment _:genid2147483661 "r2")
+)

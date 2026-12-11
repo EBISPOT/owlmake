@@ -15,6 +15,7 @@ use oxigraph::model::{BlankNode, Literal, NamedNode, NamedOrBlankNode, Triple};
 use order::Term;
 
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+const OWL_IMPORTS: &str = "http://www.w3.org/2002/07/owl#imports";
 
 /// A document read: its statements, in the order the parse made them, and
 /// what reading them names.
@@ -211,6 +212,15 @@ impl parse::Sink for Statements {
         let (pt, ot) = (self.order.synonym(pt), self.order.synonym(ot));
         self.statements.push((st, pt, Object::Node(ot)));
         self.order.resource(s, p, o);
+        // An imported document is numbered where its importer names it.
+        if p == OWL_IMPORTS && !o.starts_with("_:") {
+            let next = self.order.next();
+            let after = crate::io::imports::named(o, next);
+            if self.trace && after != next {
+                eprintln!("IMPORT {o} takes {next}..{after}");
+            }
+            self.order.go_on_from(after);
+        }
         Ok(())
     }
     fn literal(&mut self, s: &str, p: &str, v: &str, lang: Option<&str>, dt: Option<&str>) -> Result<()> {

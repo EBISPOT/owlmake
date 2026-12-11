@@ -88,6 +88,7 @@ pub mod manchester;
 pub mod manchester_parse;
 pub mod manchester_write;
 pub mod genid;
+pub(crate) mod imports;
 pub mod natural_order;
 pub mod obo;
 pub mod obograph;
@@ -242,13 +243,93 @@ fn read_ontology_bytes(path: &Path) -> Result<Vec<u8>> {
 }
 
 pub fn load(path: &Path) -> Result<Model> {
+    let _open = imports::alone(path);
+    read_document(path, None)
+}
+
+/// Read the document at `path` in `format`, or in the format its name and
+/// bytes settle, as the document being read ([`in_path`]).
+fn read_document(path: &Path, format: Option<Format>) -> Result<Model> {
     let bytes = read_ontology_bytes(path)?;
-    let fmt = document_format(path, &bytes)?;
-    IN_PATH.with(|c| *c.borrow_mut() = Some(path.to_path_buf()));
+    let fmt = match format {
+        Some(fmt) => fmt,
+        None => document_format(path, &bytes)?,
+    };
+    read_bytes(path, bytes, fmt)
+}
+
+/// Parse `bytes`, the document at `path`, as the document being read.
+fn read_bytes(path: &Path, bytes: Vec<u8>, fmt: Format) -> Result<Model> {
+    let outer = IN_PATH.with(|c| c.borrow_mut().replace(path.to_path_buf()));
     let r = parse_bytes(bytes, fmt, &display_name(path))
         .with_context(|| format!("parsing {}", path.display()));
-    IN_PATH.with(|c| *c.borrow_mut() = None);
+    IN_PATH.with(|c| *c.borrow_mut() = outer);
     r
+}
+
+/// Read the document at `path` as an import of a document read before it:
+/// under the numbers set aside for it where its importer named it
+/// ([`imports`]), with the run's count left where it stands. An import nothing
+/// was set aside for is numbered from the count, as any document is.
+pub(crate) fn load_import(path: &Path) -> Result<Model> {
+    let resume = anon_counter();
+    if let Some(block) = imports::set_aside_for(path) {
+        set_anon_counter(block.first);
+        let read = {
+            let _open = imports::under(path, &block);
+            read_document(path, None)
+        };
+        let taken = anon_counter().saturating_sub(block.first);
+        set_anon_counter(resume.max(block.first + block.count));
+        // A file that changed since its numbers were set aside may not fit
+        // them, and is read again with numbers of its own.
+        if read.is_err() || taken == block.count {
+            return read;
+        }
+        set_anon_counter(resume.max(block.first + block.count.max(taken)));
+    }
+    let _open = imports::following(path);
+    read_document(path, None)
+}
+
+/// How many numbers reading the document at `path` from `first` takes, those
+/// of what it imports with its own, and how far the count moves at each import
+/// it names. The run's own count stays where it is. None for a document that
+/// cannot be read.
+///
+/// What a file that names no import takes is the same wherever it is read
+/// from, so it is counted once for as long as the file is as it was.
+fn numbers_taken(path: &Path, first: u64) -> Option<(u64, Vec<u64>)> {
+    use std::sync::{LazyLock, Mutex};
+    type Stamp = (std::path::PathBuf, u64, std::time::SystemTime);
+    static COUNTED: LazyLock<Mutex<std::collections::HashMap<Stamp, u64>>> = LazyLock::new(Default::default);
+    let meta = std::fs::metadata(path).ok()?;
+    let stamp: Stamp = (path.canonicalize().ok()?, meta.len(), meta.modified().ok()?);
+    if let Some(&count) = COUNTED.lock().unwrap().get(&stamp) {
+        return Some((count, Vec::new()));
+    }
+    let bytes = read_ontology_bytes(path).ok()?;
+    let fmt = document_format(path, &bytes).ok()?;
+    let open = imports::alone(path);
+    let next = match fmt {
+        Format::RdfXml => rdfxml::read(&bytes, first, false, file_iri(path)).ok()?.next,
+        _ => {
+            let (resume, unlabelled) = (anon_counter(), unlabelled_nodes());
+            set_anon_counter(first);
+            let read = read_bytes(path, bytes, fmt);
+            let next = anon_counter();
+            set_anon_counter(resume);
+            set_unlabelled_nodes(unlabelled);
+            read.ok()?;
+            next
+        }
+    };
+    let moves = open.moves();
+    let count = next.checked_sub(first)?;
+    if moves.is_empty() {
+        COUNTED.lock().unwrap().insert(stamp, count);
+    }
+    Some((count, moves))
 }
 
 /// The format [`load`] reads the document at `path` in.
@@ -344,12 +425,8 @@ pub fn load_with(path: &Path, format: Option<&str>) -> Result<Model> {
     match format {
         Some(name) => {
             let fmt = Format::from_name(name)?;
-            let bytes = read_ontology_bytes(path)?;
-            IN_PATH.with(|c| *c.borrow_mut() = Some(path.to_path_buf()));
-            let r = parse_bytes(bytes, fmt, &display_name(path))
-                .with_context(|| format!("parsing {}", path.display()));
-            IN_PATH.with(|c| *c.borrow_mut() = None);
-            r
+            let _open = imports::alone(path);
+            read_document(path, Some(fmt))
         }
         None => load(path),
     }
@@ -1260,6 +1337,7 @@ pub fn reset_anon_counter() {
     }
     ANON_COUNTER.with(|c| c.set(2_147_483_648));
     UNLABELLED_NODES.with(|c| c.set(1));
+    imports::forget();
 }
 
 /// The number the next unlabelled blank node of a Turtle or N-Triples
@@ -2757,7 +2835,7 @@ thread_local! {
 
 thread_local! {
     /// The file currently being READ, so the Functional reader can look for its
-    /// companion. Set by [`parse_bytes`]; empty for input that has no path of
+    /// companion. Set by [`read_bytes`]; empty for input that has no path of
     /// its own (an IRI, a pipe).
     static IN_PATH: std::cell::RefCell<Option<std::path::PathBuf>> =
         const { std::cell::RefCell::new(None) };

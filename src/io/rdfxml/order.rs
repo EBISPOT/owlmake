@@ -35,9 +35,11 @@
 //! properties — so that is kept as the reader keeps it, including what it
 //! infers from where an IRI is used.
 //!
-//! The order is computed for one document alone: an imported document is not
-//! read in the middle of the one that imports it, and what it declares does not
-//! inform this one.
+//! The order is computed for one document alone. A document it imports is not
+//! read in the middle of it, and what that declares does not inform this one;
+//! the import's nodes take their numbers where this one names it
+//! ([`crate::io::imports`]), so the nodes after that statement are numbered
+//! after them.
 
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
@@ -844,6 +846,17 @@ impl Order {
         let n = self.next;
         self.next += 1;
         n
+    }
+
+    /// The number the next blank node takes.
+    pub(crate) fn next(&self) -> u64 {
+        self.next
+    }
+
+    /// Number the next blank node `next`: the numbers before it are those of
+    /// a document this one imports.
+    pub(crate) fn go_on_from(&mut self, next: u64) {
+        self.next = next;
     }
 
     pub(crate) fn resource(&mut self, s: &str, p: &str, o: &str) {

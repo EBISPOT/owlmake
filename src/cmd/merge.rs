@@ -218,12 +218,12 @@ impl Source {
         iri_catalog: &std::collections::BTreeMap<String, PathBuf>,
         catalog: Option<&std::path::Path>,
     ) -> anyhow::Result<Input> {
-        let doc = self.load(format, iri_catalog)?;
         let path = match self {
             Source::File(p) => Some(p.as_path()),
             Source::Iri(_) => None,
         };
         let (map, base) = crate::cmd::import_resolution(catalog, path)?;
+        let doc = io::imports::through(&map, || self.load(format, iri_catalog))?;
         let mut read = Vec::new();
         crate::cmd::for_each_import(
             crate::cmd::imports_of(&doc),
@@ -337,7 +337,7 @@ impl Input {
             let mut read = Vec::new();
             for source in sources {
                 let m = match &source.path {
-                    Some(p) => io::load(p)?,
+                    Some(p) => io::load_import(p)?,
                     None => io::load_iri(&source.iri, None)?,
                 };
                 read.push((source, m));

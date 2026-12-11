@@ -3163,6 +3163,16 @@ fn build_one_import(
     catalog: &BTreeMap<String, PathBuf>,
     work: &Path,
 ) -> Result<()> {
+    crate::io::imports::through(catalog, || build_import_module_steps(repo, plan, imp, catalog, work))
+}
+
+fn build_import_module_steps(
+    repo: &Repo,
+    plan: &Plan,
+    imp: &crate::plan::ImportPlan,
+    catalog: &BTreeMap<String, PathBuf>,
+    work: &Path,
+) -> Result<()> {
     use crate::plan::step::{Op, Step};
 
     let out = repo.dir.join(&imp.output);
@@ -5125,6 +5135,19 @@ fn run_artefact(
     out_dir: &Path,
     out: &Path,
 ) -> Result<()> {
+    // The plan's catalog is where every document these steps read finds its
+    // imports, when it names them as much as when they are read.
+    crate::io::imports::through(catalog, || run_artefact_steps(repo, a, catalog, work, out_dir, out))
+}
+
+fn run_artefact_steps(
+    repo: &Repo,
+    a: &crate::plan::ArtefactPlan,
+    catalog: &BTreeMap<String, PathBuf>,
+    work: &Path,
+    out_dir: &Path,
+    out: &Path,
+) -> Result<()> {
     // The commands whose output this target's steps take run first, now that
     // its prerequisites are made, and the steps run as they read with it.
     let captured;
@@ -6399,7 +6422,7 @@ pub(crate) fn load_closure(
         if crate::io::is_empty_ontology_file(&f) {
             continue;
         }
-        let imported = crate::io::load(&f)?;
+        let imported = crate::io::load_import(&f)?;
         // Where each document was read from, for a writer that renders each
         // ontology of the closure on its own.
         closure.import_sources.push(crate::model::ImportSource {
@@ -6968,7 +6991,7 @@ fn run_op(
                     import_closure_of_model(doc, &repo.dir, catalog, &mut seen)?
                         .into_iter()
                         .map(|f| {
-                            let m = crate::io::load(&f)?;
+                            let m = crate::io::load_import(&f)?;
                             let iri = crate::cmd::merge::ontology_iri(&m).unwrap_or_default();
                             Ok((crate::model::ImportSource { iri, path: Some(f), direct: false }, m))
                         })
@@ -7492,7 +7515,7 @@ fn run_op(
             maps.collect(&model);
             let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
             for f in import_closure_of_model(&model, &repo.dir, catalog, &mut seen)? {
-                if let Ok(imp) = crate::io::load(&f) {
+                if let Ok(imp) = crate::io::load_import(&f) {
                     maps.collect(&imp);
                 }
             }
@@ -7742,7 +7765,7 @@ fn closure_banner_docs(
     let mut docs = vec![crate::cmd::banner_doc_of(model, true)];
     let mut seen = std::collections::HashSet::new();
     for f in &import_closure_of_model(model, dir, catalog, &mut seen)? {
-        let m = crate::io::load(f).with_context(|| format!("loading import {}", f.display()))?;
+        let m = crate::io::load_import(f).with_context(|| format!("loading import {}", f.display()))?;
         docs.push(crate::cmd::banner_doc_of(&m, false));
     }
     Ok(docs)
@@ -7871,7 +7894,10 @@ pub(crate) fn merge_file_into_as(
     if crate::io::is_empty_ontology_file(path) {
         return Ok(());
     }
-    let other = crate::io::load(path)?;
+    let other = match role {
+        MergeRole::Import => crate::io::load_import(path)?,
+        MergeRole::Input => crate::io::load(path)?,
+    };
     merge_loaded_into_as(model, &other, role)
 }
 
