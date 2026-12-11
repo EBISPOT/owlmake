@@ -11539,6 +11539,91 @@ WHERE {{ ?c rdfs:label ?l BIND(REPLACE(STR(?l), "(^| )amount( |$)", "{replacemen
     assert!(!out.exists(), "a failed update wrote its output");
 }
 
+/// `query --update` that inserts `?y rdfs:subPropertyOf P` between two
+/// properties the ontology uses nowhere as properties makes both annotation
+/// properties, whatever else they are typed: an individual, a class, an
+/// annotation property. Only a type that makes one of them an object or a data
+/// property makes the other one too. pro_obo_slim's
+/// `inject-synonymtype-declaration.ru` is this update, over the values of
+/// `oboInOwl:hasSynonymType`. As ROBOT 1.8.1 updates each.
+#[test]
+fn an_update_inserting_a_sub_property_makes_annotation_properties_unless_one_is_typed_otherwise() {
+    const SUB: &str = "<http://purl.obolibrary.org/obo/pr#Gene-based>";
+    const SUP: &str = "<http://www.geneontology.org/formats/oboInOwl#SynonymTypeProperty>";
+    let update = tmp("synonym-type.ru");
+    std::fs::write(
+        &update,
+        format!(
+            r#"PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+INSERT {{ ?y rdfs:subPropertyOf {SUP} . }}
+WHERE {{
+  ?x <http://www.geneontology.org/formats/oboInOwl#hasSynonymType> ?y .
+  FILTER(isIRI(?y))
+}}"#
+        ),
+    )
+    .unwrap();
+    let cases = [
+        ("untyped", String::new(), "Annotation"),
+        ("sub-individual", format!("{SUB} a owl:NamedIndividual ."), "Annotation"),
+        ("sub-instance", format!("{SUB} a owl:NamedIndividual, <http://purl.obolibrary.org/obo/PR_1> ."), "Annotation"),
+        ("sub-class", format!("{SUB} a owl:Class ."), "Annotation"),
+        ("sub-annotation", format!("{SUB} a owl:AnnotationProperty ."), "Annotation"),
+        ("sup-class", format!("{SUP} a owl:Class ."), "Annotation"),
+        ("sup-thing", format!("{SUP} a owl:Thing ."), "Annotation"),
+        ("sup-annotation", format!("{SUP} a owl:AnnotationProperty ."), "Annotation"),
+        ("sup-object", format!("{SUP} a owl:ObjectProperty ."), "Object"),
+        ("sup-transitive", format!("{SUP} a owl:TransitiveProperty ."), "Object"),
+        ("sup-data", format!("{SUP} a owl:DatatypeProperty ."), "Data"),
+        ("sub-object", format!("{SUB} a owl:ObjectProperty ."), "Object"),
+        ("sub-class-sup-object", format!("{SUB} a owl:Class . {SUP} a owl:ObjectProperty ."), "Object"),
+    ];
+    for (name, typed, kind) in cases {
+        let input = tmp(&format!("synonym-type-{name}.ttl"));
+        std::fs::write(
+            &input,
+            format!(
+                r#"@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<http://example.org/t.owl> a owl:Ontology .
+<http://www.geneontology.org/formats/oboInOwl#hasSynonymType> a owl:AnnotationProperty .
+<http://purl.obolibrary.org/obo/PR_1> a owl:Class ;
+    <http://www.geneontology.org/formats/oboInOwl#hasSynonymType> {SUB} .
+{typed}
+"#
+            ),
+        )
+        .unwrap();
+        let out = tmp(&format!("synonym-type-{name}.ofn"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(&input)
+            .arg("--update")
+            .arg(&update)
+            .args(["convert", "-f", "ofn", "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let stated: Vec<&str> = written
+            .lines()
+            .filter(|l| l.starts_with("Sub") || (l.starts_with("Declaration(") && l.contains("Property(")))
+            .filter(|l| l.contains(SUB) || l.contains(SUP))
+            .collect();
+        let expected = [
+            format!("Declaration({kind}Property({SUB}))"),
+            format!("Declaration({kind}Property({SUP}))"),
+            format!("Sub{kind}PropertyOf({SUB} {SUP})"),
+        ];
+        assert_eq!(stated, expected, "{name}");
+        for f in [&input, &out] {
+            let _ = std::fs::remove_file(f);
+        }
+    }
+    let _ = std::fs::remove_file(&update);
+}
+
 /// `query`, `query --update` and `arq` read a `REGEX` or `REPLACE` pattern
 /// alike: a lookahead is evaluated, and the flag `x` fails the command, which
 /// writes nothing. As ROBOT 1.9.8 (Jena ARQ 3.17.0) runs them.

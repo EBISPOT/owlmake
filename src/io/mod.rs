@@ -1671,12 +1671,15 @@ pub(crate) fn model_from_statements(read: rdfxml::Read, syntax: &str) -> Result<
 /// The `rdfs:subPropertyOf` statements of a document between properties it
 /// gives no kind: each as (sub-property, super-property).
 ///
-/// A document gives a property a kind by typing it, by using it — as a
-/// predicate, in a restriction, an inverse, an equivalence, a disjointness, a
-/// chain, a domain or a range — or by relating it under `rdfs:subPropertyOf`,
-/// however many steps away, to a property that has one. Properties related only
-/// to each other have none, and a read that is not strict takes them for
-/// annotation properties ([`annotation_sub_properties`]).
+/// A document gives a property a kind by typing it an object or a data
+/// property, by using it — as a predicate, in a restriction, an inverse, an
+/// equivalence, a disjointness, a chain, a domain or a range — or by relating
+/// it under `rdfs:subPropertyOf`, however many steps away, to a property that
+/// has one. Any other type leaves a property as it was: one typed an annotation
+/// property, a class or an individual, or typed only `owl:FunctionalProperty`,
+/// which an object and a data property share. Properties related only to each
+/// other have no kind, and a read that is not strict takes them for annotation
+/// properties ([`annotation_sub_properties`]).
 fn kindless_sub_properties(statements: &[oxigraph::model::Triple]) -> Vec<(String, String)> {
     use oxigraph::model::{NamedOrBlankNode, Term};
     use std::collections::{HashMap, HashSet};
@@ -1689,6 +1692,17 @@ fn kindless_sub_properties(statements: &[oxigraph::model::Triple]) -> Vec<(Strin
         "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
         "http://www.w3.org/2000/01/rdf-schema#",
         "http://www.w3.org/2001/XMLSchema#",
+    ];
+    /// The types that make their subject an object or a data property.
+    const KIND: [&str; 8] = [
+        "http://www.w3.org/2002/07/owl#ObjectProperty",
+        "http://www.w3.org/2002/07/owl#DatatypeProperty",
+        "http://www.w3.org/2002/07/owl#TransitiveProperty",
+        "http://www.w3.org/2002/07/owl#SymmetricProperty",
+        "http://www.w3.org/2002/07/owl#AsymmetricProperty",
+        "http://www.w3.org/2002/07/owl#ReflexiveProperty",
+        "http://www.w3.org/2002/07/owl#IrreflexiveProperty",
+        "http://www.w3.org/2002/07/owl#InverseFunctionalProperty",
     ];
     /// The predicates whose subject is a property.
     const OF_A_PROPERTY: [&str; 6] = [
@@ -1740,7 +1754,9 @@ fn kindless_sub_properties(statements: &[oxigraph::model::Triple]) -> Vec<(Strin
             kinded.insert(p);
         }
         if let NamedOrBlankNode::NamedNode(s) = &t.subject {
-            if (p == RDF_TYPE || OF_A_PROPERTY.contains(&p)) && named.contains(s.as_str()) {
+            let typed = p == RDF_TYPE
+                && matches!(&t.object, Term::NamedNode(o) if KIND.contains(&o.as_str()));
+            if (typed || OF_A_PROPERTY.contains(&p)) && named.contains(s.as_str()) {
                 kinded.insert(s.as_str());
             }
         }
