@@ -1,0 +1,2 @@
+the conditional on `$(wildcard flag.txt)` tests it
+which rules and assignments there are would depend on the files there are

@@ -69,14 +69,25 @@ reads are violations.
 may read the **contents** of a path the plan names; it may never **discover** a
 path, or a set of paths.
 
+Where a build is given every file of a folder — the pattern tables, a directory
+of queries — the file states the **pattern** and what is made from each file it
+names (`each:` … `as:`), and the files are read when the plan is resolved: each
+time a build starts, and nowhere else but where a recipe lists files as it runs.
+That is the plan naming its paths. The executor still holds a plan with every
+path in it, and nothing but a stated pattern is read that way.
+
 **P2 — Graph vs data.** Anything that decides **which steps exist** is resolved
 at ingest and recorded. Anything that is merely **data a step consumes** is read
 at run time from a plan-named path. A useful sharpening: *if a curator can change
 it as part of ordinary curation, it is data.* Adding an `owl:imports` and its
 `catalog-v001.xml` line is curation — so the plan names the catalog file and
-execution reads it, rather than freezing the resolved map. Adding a DOSDP pattern
-to the build is not curation; that is a change to what the build does, and it is
-meant to show up as a plan diff in review.
+execution reads it, rather than freezing the resolved map. Adding a file to a
+folder the build takes every file of — a DOSDP table and its pattern, a query, a
+template — is curation too: the file states the folder's pattern, so the new
+file is in the next build with no plan rewritten. What is not curation is
+changing what is built from those files: another rule, another step, another
+folder. That is a change to what the build does, and it is meant to show up as
+a plan diff in review.
 
 **P3 — Run inputs.** A caller's choice for *this run* — which targets, which
 groups to rebuild, which release date, whether to re-fetch mirrors — is not plan
@@ -133,22 +144,31 @@ assignment once, when the build starts. The plan records the COMMAND — a
 `capture` step of the target, or the plan's `captures` — and never what it
 printed on the day the plan was written.
 
-There is no exception: ingest starts no process. Where the plan's SHAPE needs
-to know which files there are — a prerequisite list, the input paths of a step —
-a path listing (`ls PATTERN…`, with or without `| grep -v TEXT`) is read from the
-tree by owlmake itself, as `$(wildcard …)` is, and recorded in the plan
-(`listings`); the configuration file's digest is computed the same way. A listing
-a recipe line holds bare is not shape: the build reads it when the recipe runs,
-in either spelling. Any other command where a target's name, a prerequisite, a
-conditional or a step's path would depend on it refuses the plan by name (P5),
-as does a function over a listing whose result stands as text in a step and not
-where a step is given names. Do not add another kind of answer for one
-repository's command: report the line.
+There is no exception: ingest starts no process, and it does not read which
+files a pattern names either. Where the plan's SHAPE depends on which files
+there are — a prerequisite list, the input paths of a step, the targets of a
+rule — a path listing (`$(wildcard PATTERN…)`, or `ls PATTERN…` with or without
+`| grep -v TEXT`) is answered with the PATTERN. The file states it (`each:`)
+with what is made from each file it names, and the files are read when the plan
+is resolved, so a file that appears or goes is in the next build or out of it
+and the file is as it was written. The configuration file's digest is the one
+thing ingest reads off the tree. A listing a recipe line holds is read when the
+recipe runs, in either spelling, and so are the names a function made of one
+where they stand as text in a command.
+
+What a file cannot state that way refuses the plan by name (P5): a conditional
+on a listing, since which rules exist would depend on the files; a count of the
+names; a pattern outside the repository; a pattern that names a directory; two
+places among a target's prerequisites that may name one file. So does any other
+command where a target's name, a prerequisite, a conditional or a step's path
+would depend on it. Do not add another kind of answer for one repository's
+command: report the line.
 
 The test is the acceptance test with the world moved on: plan a repo, move the
-Makefile out, change what its commands read, build, and get what `make` gives for
-the changed tree. A plan that differs when only the contents of files and the
-clock differ holds a value that was read at ingest and kept.
+Makefile out, change what its commands read and which files its patterns name,
+build, and get what `make` gives for the changed tree. A plan that differs when
+only the files and the clock differ holds a value that was read at ingest and
+kept.
 
 ## What goes in `owlmake.yaml`
 
@@ -183,7 +203,10 @@ commit. An entry replaces the standard target of its name or adds one; `extends`
 makes it add its `needs` to the standard target instead; `when` names the rebuild
 switches it exists under. An import, a mirror or the pattern products built the
 repository's own way are recorded under `imports` and `dosdp`: owlmake builds
-those with its own engines, so they are not targets.
+those with its own engines, so they are not targets. Where any of these takes
+every file of a folder, it states the folder's pattern and what is made from a
+name — `each: ../patterns/data/default/*.tsv`, `as: '{each:path}'` — and never
+the names there were on the day it was written.
 
 There is ONE kind of file. Anything else it states — a `version`, an
 `ontology_iri`, `default_targets`, the output conventions it emulates — overrides
@@ -375,10 +398,10 @@ a permanent answer.
   run the same things again. This is the acceptance test; a green suite without
   it proves nothing.
 - `tests/plan_time.rs` — over every repository under
-  `tests/fixtures/plan-time`: writing a plan leaves the tree as it was and reads
-  only the listings it records; the plan is byte-identical after the contents of
-  files change; and the plan alone, built after they change, writes what GNU
-  Make writes (`scripts/gen_plan_time_fixture.sh` records that).
+  `tests/fixtures/plan-time`: writing a plan leaves the tree as it was; the plan
+  is byte-identical after the contents of files change and after files a pattern
+  names come and go; and the plan alone, built after they change, writes what
+  GNU Make writes (`scripts/gen_plan_time_fixture.sh` records that).
 - `tests/architecture.rs` — the Makefile/ODK-yaml name may appear only in
   `src/odk/`; nothing under `src/odk/` starts a process; an environment variable
   that changes output must be a plan field;

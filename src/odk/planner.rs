@@ -270,7 +270,17 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
 
 /// The plan of the repository's configuration as it is resolved: every
 /// parameter of the case the resolution takes it to be of.
+///
+/// It is spelled as a file states it, each reading of a pattern numbered by
+/// where it stands in its target and not by when the configuration came to
+/// read it: two resolutions of one configuration that build a target alike
+/// state it alike, and are compared as stated.
 fn build_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
+    crate::spec::spell_paths(&rules_as_resolved(repo, only)?, &repo.dir)
+}
+
+/// [`build_as_resolved`], as the rules give it.
+fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let make = &repo.make;
     let id = repo.yaml.id.clone();
     // Not the version itself — a REFERENCE to the plan's one `version` field, the
@@ -710,15 +720,14 @@ fn build_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         },
         transient_targets: transient_targets(make, &imports, &artefacts, &prerequisites),
         captures: make.plan_captures(),
-        // Stated once every recipe has been read ([`recorded_listings`]).
-        listings: Vec::new(),
         parameters: make.parameters(),
         // `$(SRC)` when the Makefile sets it, else the ODK `<id>-edit.*`
         // convention applied ONCE, here — not by the executor probing extensions
         // in order at build time.
         edit_file: {
+            // One file: a `$(SRC)` that lists the files of a pattern names no edit file.
             let src = make.expand("$(SRC)").trim().to_string();
-            if !src.is_empty() {
+            if !src.is_empty() && !crate::plan::listing::holds_stand_in(&src) {
                 Some(src)
             } else if repo.own_build() {
                 None
@@ -805,7 +814,6 @@ fn build_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // Planning the targets expanded their recipes, and may have met more that
     // no plan can state.
     refuse_uncarried(make)?;
-    plan.listings = recorded_listings(repo, make, &plan)?;
     // A reference to what a file holds is read when a run starts. A file a
     // step of the build writes holds something else by the time the step that
     // refers to it runs, so such a reference would hand that step what the
@@ -1217,61 +1225,6 @@ fn inert_target(target: &str) -> bool {
     SELF_MANAGEMENT.contains(&target) || target.ends_with(".jar")
 }
 
-/// The listings the plan states: the patterns whose names came to stand in
-/// it. One that reads outside the repository is refused, by name: the plan
-/// would state the files of the machine it was written on.
-fn recorded_listings(repo: &OdkRepo, make: &MakeModel, plan: &Plan) -> Result<Vec<crate::plan::Listing>> {
-    let listings = make.listings(&inert_target);
-    // The root is the directory as the filesystem names it, so the build
-    // directory is taken the same way before a pattern is followed from it.
-    let dir = std::fs::canonicalize(&repo.dir).unwrap_or_else(|_| repo.dir.clone());
-    let root = std::fs::canonicalize(&repo.root).unwrap_or_else(|_| repo.root.clone());
-    let outside: Vec<String> = listings
-        .iter()
-        .filter(|l| !crate::spec::normalize(&dir.join(&l.pattern)).starts_with(&root))
-        .map(|l| l.shown())
-        .collect();
-    if !outside.is_empty() {
-        anyhow::bail!(
-            "the build configuration takes file names from outside the repository: {}. A plan states the \
-             files a pattern names, and these would be the files of the machine it was written on",
-            outside.join(", ")
-        );
-    }
-    // A target the build makes that a pattern would name once it is there,
-    // and does not name now: the plan was written before the target was
-    // built, and written after it would state another file.
-    let targets = plan
-        .artefacts
-        .iter()
-        .chain(plan.prerequisites.iter())
-        .map(|a| a.target.as_str())
-        .chain(plan.imports.iter().map(|i| i.output.as_str()))
-        .chain(plan.native_targets.iter().map(String::as_str));
-    let mut unbuilt: Vec<String> = Vec::new();
-    for target in targets {
-        for l in listings.iter().filter(|l| l.would_name(target) && !l.names.iter().any(|n| same_path(n, target))) {
-            unbuilt.push(format!("{} would name `{target}`, a target that is not built yet", l.shown()));
-        }
-    }
-    unbuilt.sort();
-    unbuilt.dedup();
-    if !unbuilt.is_empty() {
-        anyhow::bail!(
-            "the build configuration takes file names from a pattern over files its own build makes: {}. \
-             A plan states the files a pattern names, and this one would state another file once that \
-             target is built",
-            unbuilt.join("; ")
-        );
-    }
-    Ok(listings)
-}
-
-/// Whether two paths from the build directory are one, with or without a `./`.
-fn same_path(a: &str, b: &str) -> bool {
-    a.strip_prefix("./").unwrap_or(a) == b.strip_prefix("./").unwrap_or(b)
-}
-
 fn drop_inert_targets(plan: &mut Plan) {
     let inert = |a: &ArtefactPlan| inert_target(&a.target);
     // The names themselves go too, whether or not this plan has the target: a
@@ -1407,7 +1360,7 @@ fn plan_rule(
     // one run's switches into a plan meant to be portable: planned under `MIR=false`,
     // MONDO's recipes would record the permanently-dead `[ false = true ]`, with
     // every fetch beneath it unreachable however the plan was later invoked.
-    let prereq_input = prereqs.first().cloned();
+    let prereq_input = prereqs.first().map(|first| super::makefile::first_prerequisite(first, target));
     // What the recipe's FIRST invocation opens its pipeline with, which is what
     // the pipeline actually reads. A rule's first prerequisite is a dependency
     // edge; only a recipe that spells `$<` also makes it the input.
@@ -1875,7 +1828,10 @@ fn default_targets(
             if covered.contains(m.as_str()) {
                 continue;
             }
-            status!("make: default goal `{goal}` names `{m}`, which the plan cannot build — skipped");
+            status!(
+                "make: default goal `{goal}` names `{}`, which the plan cannot build — skipped",
+                crate::plan::listing::shown(&m)
+            );
             continue;
         }
         if seen.insert(m.clone()) {
@@ -2518,17 +2474,17 @@ fn plan_dosdp(
     let rel = |p: &std::path::Path| -> String {
         p.strip_prefix(dir).unwrap_or(p).to_string_lossy().replace('\\', "/")
     };
+    // Which files there are is read when the plan is resolved: one stand-in
+    // name takes the place of the names each pattern will give.
+    let mut readings = 0usize;
+    let mut stand_in = |pattern: &str| {
+        readings += 1;
+        let reading = make.map_or(readings, |m| m.next_reading());
+        crate::plan::Each::of(pattern, &[]).stand_in(reading)
+    };
     // Every pattern file `prototype` reads from the directory.
-    let mut templates: Vec<String> = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(&tpl_dir) {
-        for e in rd.flatten() {
-            let p = e.path();
-            if p.is_file() && crate::dosdp::is_pattern_file_name(&p) {
-                templates.push(rel(&p));
-            }
-        }
-    }
-    templates.sort();
+    let templates: Vec<String> =
+        ["yaml", "yml"].iter().map(|ext| stand_in(&format!("{}/*.{ext}", rel(&tpl_dir)))).collect();
 
     // The data directories the generator is run over, in the order
     // `definitions.owl` merges them, each with the options of ITS invocation. A
@@ -2539,37 +2495,24 @@ fn plan_dosdp(
         .filter(|p: &Vec<(std::path::PathBuf, DosdpGenerateOptions)>| !p.is_empty())
         .unwrap_or_else(|| vec![(data_dir.clone(), DosdpGenerateOptions::standard())]);
 
+    // One module for each table of a data directory, under the table's name,
+    // from the template of that name.
     let mut patterns: Vec<DosdpPattern> = Vec::new();
     for (data_dir, opts) in &pipelines {
-        let mut batch: Vec<DosdpPattern> = Vec::new();
-        if let Ok(rd) = std::fs::read_dir(data_dir) {
-            for e in rd.flatten() {
-                let p = e.path();
-                if p.extension().and_then(|x| x.to_str()) != Some("tsv") {
-                    continue;
-                }
-                let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else { continue };
-                let tpl = tpl_dir.join(format!("{stem}.yaml"));
-                if tpl.is_file() {
-                    batch.push(DosdpPattern {
-                        name: stem.to_string(),
-                        template: rel(&tpl),
-                        data: rel(&p),
-                        restrict_axioms: opts.restrict_axioms.clone(),
-                        restrict_axioms_column: opts.restrict_axioms_column.clone(),
-                        add_axiom_source_annotation: opts.add_axiom_source_annotation,
-                        axiom_source_annotation_property: opts
-                            .axiom_source_annotation_property
-                            .clone(),
-                        generate_defined_class: opts.generate_defined_class,
-                        obo_prefixes: opts.obo_prefixes,
-                        prefixes: opts.prefixes.clone(),
-                    });
-                }
-            }
-        }
-        batch.sort_by(|a, b| a.name.cmp(&b.name));
-        patterns.extend(batch);
+        let data = stand_in(&format!("{}/*.tsv", rel(data_dir)));
+        let Some(name) = data.rsplit('/').next().and_then(|file| file.strip_suffix(".tsv")) else { continue };
+        patterns.push(DosdpPattern {
+            name: name.to_string(),
+            template: format!("{}/{name}.yaml", rel(&tpl_dir)),
+            data: data.clone(),
+            restrict_axioms: opts.restrict_axioms.clone(),
+            restrict_axioms_column: opts.restrict_axioms_column.clone(),
+            add_axiom_source_annotation: opts.add_axiom_source_annotation,
+            axiom_source_annotation_property: opts.axiom_source_annotation_property.clone(),
+            generate_defined_class: opts.generate_defined_class,
+            obo_prefixes: opts.obo_prefixes,
+            prefixes: opts.prefixes.clone(),
+        });
     }
 
     let output = rel(&root.join("definitions.owl"));
@@ -2613,9 +2556,8 @@ fn dosdp_pipelines(
             }
             // The options are the ones the rule that WRITES this module passes.
             let opts = make
-                .rules
-                .get(tok)
-                .map(|r| dosdp_generate_options(make, &[r]))
+                .rule_for(tok)
+                .map(|(r, _)| dosdp_generate_options(make, &[r]))
                 .unwrap_or_else(DosdpGenerateOptions::standard);
             out.push((data_dir, opts));
         }
@@ -2656,7 +2598,7 @@ fn dosdp_merge_steps(
         let mut steps: Vec<Step> = Vec::new();
         for line in &rule.recipe {
             steps.extend(m.engine_steps(line, &Autos::default(), "the pattern products", &|line| {
-                recorded_steps(line, &robot_prefix)
+                where_tables_are_listed(recorded_steps(line, &robot_prefix))
             }));
         }
         // The merge the recipe opens with, and the output bookkeeping it closes
@@ -3478,7 +3420,6 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // pattern, so none is a stage file the build throws away.
         transient_targets: Vec::new(),
         captures: Vec::new(),
-        listings: Vec::new(),
         parameters: Default::default(),
         // No Makefile means no DOSDP or mirror rules to have been superseded, so
         // nothing here is built by an engine rather than by a recorded rule.
@@ -3899,7 +3840,7 @@ fn fold_static_branches(steps: Vec<Step>) -> Vec<Step> {
     let mut out = Vec::with_capacity(steps.len());
     for step in steps {
         match step {
-            Step::Branch { condition, then_steps, else_steps } => match condition.static_value() {
+            Step::Branch { condition, then_steps, else_steps } => match decided(&condition) {
                 Some(true) => out.extend(fold_static_branches(then_steps)),
                 Some(false) => out.extend(fold_static_branches(else_steps)),
                 None => out.push(Step::Branch {
@@ -3909,6 +3850,38 @@ fn fold_static_branches(steps: Vec<Step>) -> Vec<Step> {
                 }),
             },
             s => out.push(s),
+        }
+    }
+    out
+}
+
+/// What a condition is decided as before its recipe runs: nothing where it
+/// tests what a command prints, which is read when the recipe runs.
+fn decided(condition: &crate::plan::step::Condition) -> Option<bool> {
+    match condition {
+        crate::plan::step::Condition::Shell(raw) if super::makefile::holds_command(raw) => None,
+        condition => condition.static_value(),
+    }
+}
+
+/// The steps of a `definitions.owl` recipe as the pattern engine takes them.
+/// The engine merges the modules there are and none where no table is there,
+/// so what the recipe does only where a listing names a file is what the
+/// engine is given to do.
+fn where_tables_are_listed(steps: Vec<Step>) -> Vec<Step> {
+    use crate::plan::listing;
+    use crate::plan::step::Condition;
+    let mut out = Vec::with_capacity(steps.len());
+    for step in steps {
+        match step {
+            Step::Branch { condition: Condition::Shell(raw), then_steps, else_steps } if listing::holds_stand_in(&raw) => {
+                match Condition::Shell(listing::where_named(&raw)).static_value() {
+                    Some(true) => out.extend(where_tables_are_listed(then_steps)),
+                    Some(false) => out.extend(where_tables_are_listed(else_steps)),
+                    None => out.push(Step::Branch { condition: Condition::Shell(raw), then_steps, else_steps }),
+                }
+            }
+            step => out.push(step),
         }
     }
     out
@@ -3970,7 +3943,8 @@ pub(crate) fn exec_variables(repo: &OdkRepo) -> std::collections::BTreeMap<Strin
     for name in EXEC_VARS {
         let v = repo.make.expand(&format!("$({name})"));
         let v = v.trim();
-        if !v.is_empty() {
+        // Each is one value: a variable that lists the files of a pattern is none of them.
+        if !v.is_empty() && !crate::plan::listing::holds_stand_in(v) {
             out.insert(name.to_string(), v.to_string());
         }
     }
@@ -4589,7 +4563,8 @@ pub(super) fn expanded_prereqs_opt(
     // Order-only prerequisites are dependencies too — they just don't feed
     // `$^`/`$<`. Callers that build the graph need both; callers that expand the
     // automatic variables use `rule.prereqs` directly.
-    rule.prereqs
+    let named: Vec<String> = rule
+        .prereqs
         .iter()
         .chain(rule.order_only.iter().filter(|_| order_only))
         .flat_map(|p| {
@@ -4603,10 +4578,26 @@ pub(super) fn expanded_prereqs_opt(
             repo.make
                 .expand_prerequisites(&p, &autos, target)
                 .split_whitespace()
-                .map(str::to_string)
+                // A target made from each name of a pattern is named as its
+                // own rule names it.
+                .map(|word| repo.make.ruled_name(word).unwrap_or_else(|| word.to_string()))
                 .collect::<Vec<_>>()
         })
-        .collect()
+        .collect();
+    if !named.iter().any(|word| crate::plan::listing::holds_stand_in(word)) {
+        return named;
+    }
+    // Where a prerequisite stands for the names of a listing, each file is
+    // named once, at the place that names it first, and the target never.
+    match crate::plan::listing::prerequisites(&named, target) {
+        Ok(named) => named,
+        // A target no plan keeps has its prerequisites stated by none.
+        Err(_) if inert_target(target) => named,
+        Err(e) => {
+            repo.make.refuse(e.to_string());
+            named
+        }
+    }
 }
 
 /// The release version a repo's version file holds right now, trimmed.

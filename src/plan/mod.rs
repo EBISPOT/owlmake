@@ -12,7 +12,7 @@ pub mod step;
 
 use std::fmt;
 
-pub use listing::Listing;
+pub use listing::Each;
 pub use step::{Op, Step};
 use step as robot;
 
@@ -696,12 +696,6 @@ pub struct Plan {
     /// A `NAME=value` for a name that is neither one of these nor a switch
     /// of the plan is refused.
     pub parameters: std::collections::BTreeMap<String, Parameter>,
-    /// What this plan states because a pattern matched it: each pattern a
-    /// part of the plan took file names from, with the names it gave. The
-    /// names are in the plan where they are used; this says that they came
-    /// from the directory, and which files of the directory they were. One
-    /// entry for a pattern, in the order of the patterns.
-    pub listings: Vec<Listing>,
     /// Gaps in the repo's own rules that *build* declared components (e.g.
     /// uPheno's `python3 upheno_build.py …`): steps owlmake can't reproduce.
     /// Empty when components are shipped pre-built (nothing to build).
@@ -1107,19 +1101,6 @@ fn op_label(s: &Step) -> Option<&'static str> {
     }
 }
 
-impl Plan {
-    /// The targets that need one of the files `listing` states, where the
-    /// plan says so in their prerequisites.
-    pub fn needing(&self, listing: &Listing) -> Vec<&str> {
-        self.artefacts
-            .iter()
-            .chain(self.prerequisites.iter())
-            .filter(|a| a.needs.iter().chain(a.order_only.iter()).any(|n| listing.names.contains(n)))
-            .map(|a| a.target.as_str())
-            .collect()
-    }
-}
-
 impl fmt::Display for Plan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "╔═ owlmake ODK release plan ═══════════════════════════════════════")?;
@@ -1234,22 +1215,6 @@ impl fmt::Display for Plan {
         needs.dedup();
         if !needs.is_empty() {
             writeln!(f, "║   ! needs on PATH: {}", needs.join(", "))?;
-        }
-        for listing in &self.listings {
-            let needed_by = self.needing(listing);
-            let feeds = match needed_by.as_slice() {
-                [] => String::new(),
-                [first, rest @ ..] if rest.len() > 2 => {
-                    format!(", needed by `{first}` and {} other target(s)", rest.len())
-                }
-                all => format!(", needed by `{}`", all.join("`, `")),
-            };
-            writeln!(
-                f,
-                "║   ! states the {} file(s) there are of {}{feeds}",
-                listing.names.len(),
-                listing.shown()
-            )?;
         }
         // Prerequisites are reported separately from the release path. One with
         // an unmappable step is not fatal *if* its output is already on disk —

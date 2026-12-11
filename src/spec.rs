@@ -286,11 +286,6 @@ pub struct OwlmakeSpec {
     /// it. Joined to the standard build's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub captures: Vec<PlanCapture>,
-    /// What the file states because a pattern matched it: each pattern, as
-    /// a path from the file's directory, with the files it named when the
-    /// file was written.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub listings: Vec<PlanListing>,
     /// The parameters of the build: what a run may set as `NAME=value`, on its
     /// command line or in its environment, each with what it is when the run
     /// does not (`default`). A step that reads one says `{param:NAME}`. One
@@ -527,8 +522,8 @@ pub struct DosdpSpec {
     /// — that the repo never asked for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<StepEntry>,
-    /// Every template in the pattern directory — each regular file whose name
-    /// ends `.yaml` or `.yml` in any case — a SUPERSET of `patterns`: the
+    /// Every template in the pattern directory — each file whose name ends
+    /// `.yaml` or `.yml` — a SUPERSET of `patterns`: the
     /// prototype `pattern.owl` renders them all, and `dosdp validate` covers
     /// templates that have no data table yet. Recorded separately so neither
     /// can silently cover a subset.
@@ -1690,7 +1685,6 @@ impl OwlmakeSpec {
             phony: plan.phony.clone(),
             transient_targets: plan.transient_targets.clone(),
             captures: plan.captures.iter().map(PlanCapture::from_plan).collect(),
-            listings: plan.listings.iter().map(PlanListing::from_plan).collect(),
             parameters: plan.parameters.clone(),
             native_targets: plan.native_targets.clone(),
             edit_file: plan.edit_file.clone(),
@@ -1759,7 +1753,7 @@ impl OwlmakeSpec {
     /// says it needs and no more: what the edit file's import closure adds is a
     /// fact about the checkout, for the resolution of a plan that is about to
     /// run.
-    fn into_stated_plan(self, dir: &Path) -> Plan {
+    pub(crate) fn into_stated_plan(self, dir: &Path) -> Plan {
         let merged_cached =
             self.use_base_merging && dir.join("imports/merged_import.owl").exists();
         let imports: Vec<ImportPlan> = self
@@ -1822,7 +1816,6 @@ impl OwlmakeSpec {
             phony: self.phony,
             transient_targets: self.transient_targets,
             captures: self.captures.into_iter().map(|c| (c.name, c.capture)).collect(),
-            listings: self.listings.into_iter().map(PlanListing::into_plan).collect(),
             parameters: self.parameters,
             native_targets: self.native_targets,
             edit_file: self.edit_file,
@@ -1912,14 +1905,6 @@ impl OwlmakeSpec {
         };
         join(&mut plan.phony, &self.phony);
         join(&mut plan.transient_targets, &self.transient_targets);
-        // The names the file states for a pattern are the ones its own
-        // targets were written from, so they stand in place of what the
-        // pattern gives the rules beneath.
-        for l in &self.listings {
-            plan.listings.retain(|theirs| !(theirs.pattern == l.pattern && theirs.excluding == l.excluding));
-            plan.listings.push(l.clone().into_plan());
-        }
-        plan.listings.sort();
         for c in &self.captures {
             if !plan.captures.iter().any(|(name, _)| *name == c.name) {
                 plan.captures.push((c.name.clone(), c.capture.clone()));
@@ -2332,30 +2317,6 @@ fn substitute(value: &mut serde_json::Value, from: &str, to: &str) {
     }
 }
 
-/// A pattern the file's targets took file names from.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct PlanListing {
-    /// A path whose last part may hold `*`, `?` and `[…]`.
-    pub pattern: String,
-    /// Texts a name must not hold: a name whose path holds one of them is
-    /// left out. A `.` in a text stands for any one character, and every
-    /// other character for itself.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub excluding: Vec<String>,
-    /// The files the pattern named, in byte order.
-    pub names: Vec<String>,
-}
-
-impl PlanListing {
-    fn from_plan(l: &crate::plan::Listing) -> PlanListing {
-        PlanListing { pattern: l.pattern.clone(), excluding: l.excluding.clone(), names: l.names.clone() }
-    }
-
-    fn into_plan(self) -> crate::plan::Listing {
-        crate::plan::Listing { pattern: self.pattern, excluding: self.excluding, names: self.names }
-    }
-}
-
 /// One of a plan's own captures: its name, and the command that is run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PlanCapture {
@@ -2404,7 +2365,7 @@ const DATA_FIELDS: [&str; 9] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `fallback` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 95] = [
+const STATED_FIELDS: [&str; 100] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -2413,6 +2374,7 @@ const STATED_FIELDS: [&str; 95] = [
     "annotation_files",
     "annotation_properties",
     "annotation_properties_file",
+    "as",
     "axiom_annotations",
     "axiom_generators",
     "axioms",
@@ -2426,10 +2388,13 @@ const STATED_FIELDS: [&str; 95] = [
     "datatype",
     "definition_prefix",
     "dst",
+    "each",
     "equivalent_classes_allowed",
+    "except",
     "exclude_tautologies",
     "exclude_term_files",
     "exclude_terms",
+    "excluding",
     "expand_term_files",
     "expand_terms",
     "fields",
@@ -2500,6 +2465,7 @@ const STATED_FIELDS: [&str; 95] = [
     "updates",
     "upper_term_files",
     "upper_terms",
+    "words",
 ];
 
 /// Whether `text` is the address of something fetched, as against a path.
@@ -2563,6 +2529,30 @@ pub(crate) fn rewrite_step_strings(
             Ok(entry.into_step())
         })
         .collect()
+}
+
+/// Every string of `steps`: the field that holds it, whether it is an element
+/// of a list the step states, and the string.
+pub(crate) fn step_texts(steps: &[Step]) -> Vec<(String, bool, String)> {
+    fn walk(value: &serde_json::Value, field: &str, element: bool, out: &mut Vec<(String, bool, String)>) {
+        match value {
+            serde_json::Value::String(s) => out.push((field.to_string(), element, s.clone())),
+            serde_json::Value::Array(a) => a.iter().for_each(|v| walk(v, field, true, out)),
+            serde_json::Value::Object(o) => {
+                for (key, v) in o.iter().filter(|(key, _)| key.as_str() != "op") {
+                    walk(v, key, false, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for step in steps {
+        if let Ok(value) = serde_json::to_value(StepEntry::from_step(step)) {
+            walk(&value, "", false, &mut out);
+        }
+    }
+    out
 }
 
 // --- Conversions: Step ↔ StepSpec ---------------------------------------------
@@ -3303,10 +3293,120 @@ impl AnnotationSpec {
 
 // --- Schema, validation, and file I/O -----------------------------------------
 
-/// The JSON Schema for `owlmake.json`, derived from [`OwlmakeSpec`].
+/// The JSON Schema for a plan file, derived from [`OwlmakeSpec`].
+///
+/// A file states a pattern where a build is given each file there is of one
+/// ([`crate::plan::listing`]): an element of any list may be `each:` a pattern
+/// with `as:` what is made for one name, and any text `each:` a pattern with
+/// `first: true` and `as:` the text made from the first of its names. The
+/// schema says so at every list and every text.
 pub fn schema_value() -> serde_json::Value {
     let root = schemars::schema_for!(OwlmakeSpec);
-    serde_json::to_value(root).expect("owlmake schema serializes")
+    let mut schema = serde_json::to_value(root).expect("owlmake schema serializes");
+    states_each(&mut schema);
+    let pattern = |of: &str| {
+        serde_json::json!({
+            "description": format!("A path from this file whose last part may hold `*`, `?` and `[…]`: {of}."),
+            "type": "string"
+        })
+    };
+    let left_out = serde_json::json!({
+        "excluding": {
+            "description": "Texts a name must not hold; a `.` stands for any one character.",
+            "type": "array",
+            "items": { "type": "string" }
+        },
+        "except": {
+            "description": "Names left out as they are written.",
+            "type": "array",
+            "items": { "type": "string" }
+        }
+    });
+    let made = "`{each:path}` is the name, `{each:file}` its last part, `{each:stem}` its last part without \
+                the extension the pattern ends in";
+    let mut each = serde_json::json!({
+        "description": "What is made for each file a pattern names when the plan is resolved, in the order of the names.",
+        "type": "object",
+        "required": ["each", "as"],
+        "additionalProperties": false,
+        "properties": {
+            "each": pattern("the files the element is repeated for"),
+            "as": { "description": format!("The element made for one name, or a list of them: {made}.") }
+        }
+    });
+    let mut first = serde_json::json!({
+        "description": "A text made from the first of the files a pattern names when the plan is resolved.",
+        "type": "object",
+        "required": ["each", "first", "as"],
+        "additionalProperties": false,
+        "properties": {
+            "each": pattern("the files the first is taken of"),
+            "first": { "const": true },
+            "as": { "description": format!("The text: {made}."), "type": "string" }
+        }
+    });
+    for definition in [&mut each, &mut first] {
+        let properties = definition["properties"].as_object_mut().expect("an object");
+        properties.extend(left_out.as_object().expect("an object").clone());
+    }
+    let definitions = schema
+        .as_object_mut()
+        .expect("the schema is an object")
+        .entry("definitions")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .expect("definitions are an object");
+    definitions.insert(EACH_OF.to_string(), each);
+    definitions.insert(FIRST_OF.to_string(), first);
+    schema
+}
+
+/// The schema's names for what a file states of a pattern's files: an element
+/// for each, and a text from the first.
+const EACH_OF: &str = "EachOf";
+const FIRST_OF: &str = "FirstOf";
+
+/// Let every list of `schema` hold an [`EACH_OF`] among its elements and every
+/// text be a [`FIRST_OF`]. What a recipe lists as it runs states its patterns
+/// in words of its own, and is left as it is.
+fn states_each(schema: &mut serde_json::Value) {
+    use serde_json::{json, Value};
+    let Some(node) = schema.as_object_mut() else { return };
+    for key in ["properties", "definitions"] {
+        if let Some(Value::Object(named)) = node.get_mut(key) {
+            for (name, inner) in named.iter_mut() {
+                if key == "definitions" && (name == "Capture" || name == "CaptureWord") {
+                    continue;
+                }
+                states_each(inner);
+            }
+        }
+    }
+    for key in ["anyOf", "oneOf", "allOf"] {
+        if let Some(Value::Array(alternatives)) = node.get_mut(key) {
+            alternatives.iter_mut().for_each(states_each);
+        }
+    }
+    for key in ["items", "additionalProperties"] {
+        if let Some(inner) = node.get_mut(key) {
+            states_each(inner);
+        }
+    }
+    let of_type = |node: &serde_json::Map<String, Value>, name: &str| match node.get("type") {
+        Some(Value::String(t)) => t == name,
+        Some(Value::Array(types)) => types.iter().any(|t| t == name),
+        _ => false,
+    };
+    if of_type(node, "array") {
+        if let Some(items) = node.get_mut("items") {
+            let element = items.take();
+            *items = json!({ "anyOf": [element, { "$ref": format!("#/definitions/{EACH_OF}") }] });
+        }
+    }
+    if of_type(node, "string") && !node.contains_key("enum") && !node.contains_key("const") {
+        let text = node.remove("type").expect("a type");
+        node.insert("anyOf".into(), json!([{ "type": text }, { "$ref": format!("#/definitions/{FIRST_OF}") }]));
+    }
 }
 
 /// A stable digest of the emitted plan schema, so a change to `OwlmakeSpec` or
@@ -3376,22 +3476,6 @@ pub(crate) fn normalize(p: &Path) -> PathBuf {
     out.iter().collect()
 }
 
-/// `path`, written from the build directory `dir`, as a plan file in
-/// `file_dir` writes it.
-pub(crate) fn as_the_plan_file_writes(path: &str, dir: &Path, file_dir: &Path) -> String {
-    if path.starts_with('/') {
-        return path.to_string();
-    }
-    relative_to(&normalize(&dir.join(path)), file_dir).to_string_lossy().into_owned()
-}
-
-/// The name of a target, written from the build directory `dir`, as a plan
-/// file in `file_dir` writes it: a path where it looks like one, and the name
-/// as it is where it does not.
-pub(crate) fn target_as_the_plan_file_writes(target: &str, dir: &Path, file_dir: &Path) -> String {
-    rebase(target, dir, file_dir).unwrap_or_else(|| target.to_string())
-}
-
 /// `path` expressed relative to `base`, using `..` to climb where needed.
 fn relative_to(path: &Path, base: &Path) -> PathBuf {
     let (p, b) = (normalize(path), normalize(base));
@@ -3432,7 +3516,7 @@ fn could_be_path(tok: &str) -> bool {
         && !tok.starts_with('-')
         && !tok.contains(':')
         && !tok.contains('*')
-        && (tok.contains('/') || PATH_SUFFIXES.iter().any(|s| tok.ends_with(s)))
+        && (tok.contains('/') || tok.contains(HELD_FILE) || PATH_SUFFIXES.iter().any(|s| tok.ends_with(s)))
 }
 
 /// A token made only of `.` and `..` components — `.`, `..`, `../..`. It cannot
@@ -3587,13 +3671,15 @@ fn rebase_in_string(s: &str, from: &Path, to: &Path) -> String {
 /// `requires` is here with them: it lists command words of that text, each as
 /// the command spells it, and the spelling says what kind of word it is —
 /// `./check.sh` is a script of the directory the step runs in, `check.sh` a
-/// program found on the search path.
+/// program found on the search path. So is `words`, the words a recipe lists
+/// as it runs: a pattern among them is listed from the directory the recipe
+/// runs in, and its names are words of that command line.
 ///
 /// `variables` is deliberately NOT here. A recorded variable's value is a path or
 /// a list of them (`SRC`, `ROBOT`, `MIRRORDIR`, `VQUERIES`) — that is why it is
 /// recorded at all — so it is rebased as every other declared path is.
 fn is_free_text_key(key: &str) -> bool {
-    matches!(key, "command" | "message" | "args" | "requires")
+    matches!(key, "command" | "message" | "args" | "requires" | "words")
 }
 
 /// Keys whose value is a LITERAL — an annotation's text, which may contain a `/`
@@ -3605,6 +3691,7 @@ fn is_literal_key(key: &str) -> bool {
         key,
         "value"
             | "name"
+            | "excluding"
             | "headers"
             | "annotations"
             | "language_annotations"
@@ -3625,21 +3712,66 @@ fn is_literal_key(key: &str) -> bool {
 /// without anyone remembering to list it, which is the direction the mistake
 /// should fall.
 fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
+    use crate::plan::listing::{FILE, STEM};
     match value {
-        serde_json::Value::String(s) => *s = rebase_in_string(s, from, to),
+        serde_json::Value::String(s) => {
+            // The last part of a listed name stands in a path as a name does.
+            let held = s.replace(FILE, HELD_FILE).replace(STEM, HELD_STEM);
+            *s = rebase_in_string(&held, from, to).replace(HELD_FILE, FILE).replace(HELD_STEM, STEM);
+        }
         serde_json::Value::Array(a) => {
             for v in a {
                 relocate(v, from, to);
             }
         }
         serde_json::Value::Object(o) => {
+            // What is made for each file a pattern names: the pattern, and a
+            // name it leaves out, are paths whatever characters they hold.
+            let states_each = o.contains_key("each") && o.contains_key("as");
             for (k, v) in o.iter_mut() {
-                if !is_free_text_key(k) && !is_literal_key(k) {
+                if states_each && matches!(k.as_str(), "each" | "except") {
+                    match v {
+                        serde_json::Value::String(pattern) => *pattern = rebase_pattern(pattern, from, to),
+                        serde_json::Value::Array(names) => {
+                            for name in names.iter_mut() {
+                                if let serde_json::Value::String(name) = name {
+                                    *name = rebase_pattern(name, from, to);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                } else if !is_free_text_key(k) && !is_literal_key(k) {
                     relocate(v, from, to);
                 }
             }
         }
         _ => {}
+    }
+}
+
+/// What stands for the words `{each:file}` and `{each:stem}` while the path
+/// that holds them is rebased: one character each, part of no path, so that
+/// the path is read as a path. A path with the first in it names a file
+/// ([`could_be_path`]).
+const HELD_FILE: &str = "\u{E010}";
+const HELD_STEM: &str = "\u{E011}";
+
+/// Rebase a pattern, or a name a pattern leaves out: the directory it is
+/// written in is a path, and its last part is kept as it is written.
+fn rebase_pattern(pattern: &str, from: &Path, to: &Path) -> String {
+    if pattern.starts_with('/') {
+        return pattern.to_string();
+    }
+    let (within, last) = match pattern.rfind('/') {
+        Some(i) => (&pattern[..i], &pattern[i + 1..]),
+        None => ("", pattern),
+    };
+    let dir = relative_to(&normalize(&from.join(within)), to).to_string_lossy().into_owned();
+    if dir.is_empty() || dir == "." {
+        last.to_string()
+    } else {
+        format!("{dir}/{last}")
     }
 }
 
@@ -3655,7 +3787,11 @@ fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
 /// requires — stays as written, here as in a file.
 pub fn spell_paths(plan: &Plan, dir: &Path) -> Result<Plan> {
     let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))?;
+    // A pattern is a path too, spelled with the rest: the plan is spelled as
+    // a file states it, each pattern once, and read back.
+    crate::plan::listing::state(&mut value)?;
     relocate_document(&mut value, dir, dir);
+    crate::plan::listing::read(&mut value);
     let spelled: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while its paths were spelled")?;
     Ok(spelled.into_stated_plan(dir))
@@ -3670,32 +3806,7 @@ fn relocate_document(value: &mut serde_json::Value, from: &Path, to: &Path) {
         if crate::odk::builtin::is_option(key) && !OwlmakeSpec::is_plan_key(key) {
             continue;
         }
-        if key == "listings" {
-            relocate_listings(v, from, to);
-            continue;
-        }
         relocate(v, from, to);
-    }
-}
-
-/// Rebase the patterns and names of a document's listings. Each is a path
-/// whatever it looks like — a pattern holds `*`, a name need have no suffix —
-/// and the texts a listing leaves names out by are not paths at all.
-fn relocate_listings(value: &mut serde_json::Value, from: &Path, to: &Path) {
-    let path = |s: &mut String| {
-        if !s.starts_with('/') {
-            *s = relative_to(&normalize(&from.join(s.as_str())), to).to_string_lossy().into_owned();
-        }
-    };
-    for listing in value.as_array_mut().into_iter().flatten() {
-        if let Some(serde_json::Value::String(pattern)) = listing.get_mut("pattern") {
-            path(pattern);
-        }
-        for name in listing.get_mut("names").and_then(|n| n.as_array_mut()).into_iter().flatten() {
-            if let serde_json::Value::String(name) = name {
-                path(name);
-            }
-        }
     }
 }
 
@@ -3750,7 +3861,13 @@ pub fn load(path: &Path) -> Result<OwlmakeSpec> {
     if let Some(req) = value.get("min_owlmake_version").and_then(serde_json::Value::as_str) {
         check_min_version(req, path)?;
     }
+    // An `each` states what is made from each file a pattern names, wherever
+    // an element of a list stands: the document is held to the schema as it
+    // is written, and again as the elements it states.
     validate(&value).with_context(|| format!("validating {}", path.display()))?;
+    let mut stated = value.clone();
+    crate::plan::listing::read(&mut stated);
+    validate(&stated).with_context(|| format!("validating {}", path.display()))?;
     // On disk every declared path is relative to this file; the build runs in the
     // ontology directory, so translate them to that base before anything reads
     // them.
@@ -3758,6 +3875,7 @@ pub fn load(path: &Path) -> Result<OwlmakeSpec> {
     if file_dir != exec {
         relocate_document(&mut value, &file_dir, &exec);
     }
+    crate::plan::listing::read(&mut value);
     let spec: OwlmakeSpec = serde_json::from_value(value)
         .with_context(|| format!("interpreting {}", path.display()))?;
     spec.check().with_context(|| format!("in {}", path.display()))?;
@@ -3978,21 +4096,6 @@ impl OwlmakeSpec {
     /// values and variables; and, for a build of the repository's own, its
     /// identity. What the graph derives from these is stated afterwards, by
     /// [`state_rest`](Self::state_rest).
-    /// State each listing of `mine` that `feeds_own` says a target this file
-    /// states took names from, and that the file does not state yet. The
-    /// base reads such a pattern too, and gives its own rules the files
-    /// there are on the day of a build; the names this file's targets were
-    /// written from are the ones of the day it was written, so it says which.
-    pub fn state_fed_listings(&mut self, mine: &Plan, feeds_own: &dyn Fn(&crate::plan::Listing) -> bool) {
-        for l in &mine.listings {
-            let stated = self.listings.iter().any(|s| s.pattern == l.pattern && s.excluding == l.excluding);
-            if !stated && feeds_own(l) {
-                self.listings.push(PlanListing::from_plan(l));
-            }
-        }
-        self.listings.sort_by(|a, b| (&a.pattern, &a.excluding).cmp(&(&b.pattern, &b.excluding)));
-    }
-
     pub fn state_build(&mut self, mine: &Plan, base: &Plan) {
         use std::collections::HashMap;
         let json = |v: &dyn erased::Json| v.json();
@@ -4063,9 +4166,6 @@ impl OwlmakeSpec {
             .filter(|(k, v)| base.gating_flags.get(*k) != Some(*v))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
-        self.listings =
-            mine.listings.iter().filter(|l| !base.listings.contains(l)).map(PlanListing::from_plan).collect();
-        self.listings.sort_by(|a, b| (&a.pattern, &a.excluding).cmp(&(&b.pattern, &b.excluding)));
         self.captures = mine
             .captures
             .iter()
@@ -4235,6 +4335,9 @@ fn version_key(v: &str) -> Option<Vec<u64>> {
 /// build's; going through this puts both sides in the one canonical form.
 pub fn to_value(spec: &OwlmakeSpec, path: &Path) -> Result<serde_json::Value> {
     let mut value = serde_json::to_value(spec)?;
+    // What is made from each file a pattern names is stated once, under the
+    // pattern, before its paths are written from the file's directory.
+    crate::plan::listing::state(&mut value)?;
     let (file_dir, exec) = exec_dir(path);
     if file_dir != exec {
         relocate_document(&mut value, &exec, &file_dir);
@@ -4516,35 +4619,6 @@ imports:
         assert!(!yaml.contains("may_fail"), "unexpected flag: {yaml}");
     }
 
-    /// A listing's pattern and names are paths whatever they look like — a
-    /// pattern holds `*`, a name need have no suffix — so each is written from
-    /// the plan file's directory and read back as it was; a text names are
-    /// left out by is no path, and an absolute pattern names no place in the
-    /// repository.
-    #[test]
-    fn a_listings_pattern_and_names_are_rebased_and_its_exclusions_are_not() {
-        let (base, onto) = (Path::new("/repo"), Path::new("/repo/src/ontology"));
-        let listing = serde_json::json!([
-            { "pattern": "bridge/to-*.owl", "excluding": ["emap.owl"], "names": ["bridge/to-a.owl"] },
-            { "pattern": "../patterns/[a-z]*.yaml", "names": ["../patterns/x.yaml"] },
-            { "pattern": "*", "names": ["flag", "README"] },
-            { "pattern": "/opt/tools/*.jar", "names": [] },
-        ]);
-        let mut saved = listing.clone();
-        relocate_listings(&mut saved, onto, base);
-        assert_eq!(
-            saved,
-            serde_json::json!([
-                { "pattern": "src/ontology/bridge/to-*.owl", "excluding": ["emap.owl"], "names": ["src/ontology/bridge/to-a.owl"] },
-                { "pattern": "src/patterns/[a-z]*.yaml", "names": ["src/patterns/x.yaml"] },
-                { "pattern": "src/ontology/*", "names": ["src/ontology/flag", "src/ontology/README"] },
-                { "pattern": "/opt/tools/*.jar", "names": [] },
-            ])
-        );
-        relocate_listings(&mut saved, base, onto);
-        assert_eq!(saved, listing);
-    }
-
     /// The spelling a plan gives a path is the spelling the path has after it
     /// is written to a file and read back, and spelling it again changes
     /// nothing: so a plan, its file and the plan read from the file agree.
@@ -4573,10 +4647,6 @@ imports:
             let read_back = rebase(&in_file, file_dir, exec).unwrap_or_else(|| in_file.clone());
             assert_eq!(read_back, once, "`{written}`, written as `{in_file}` and read back");
         }
-        // A listing's pattern and names are spelled the same way.
-        let mut listing = serde_json::json!([{ "pattern": "./parts/*.txt", "names": ["./parts/a.txt", "x/../b"] }]);
-        relocate_listings(&mut listing, exec, exec);
-        assert_eq!(listing, serde_json::json!([{ "pattern": "parts/*.txt", "names": ["parts/a.txt", "b"] }]));
     }
 
     /// A value naming both `X` and `X.tmp.obo` must rebase each exactly once: a
@@ -4602,6 +4672,37 @@ imports:
             rebase_in_string(sed, &onto, base),
             "sed -i 's/  */ /g' src/ontology/reports/mondo_release_diff.md"
         );
+    }
+
+    /// What is made for each file a pattern names is written from the file's
+    /// directory with the rest: the pattern and the names it leaves out by
+    /// their directory, and a text made from a name's last part as the path
+    /// it is.
+    #[test]
+    fn rebases_a_pattern_and_what_is_made_from_its_names() {
+        let base = Path::new("/repo");
+        let onto = base.join("src/ontology");
+        let held = serde_json::json!({
+            "needs": [
+                { "each": "../patterns/data/default/*.tsv", "except": ["../patterns/data/default/skip.tsv"], "as": "{each:path}" },
+                { "each": "../patterns/data/default/*.tsv", "as": "../patterns/dosdp-patterns/{each:stem}.yaml" },
+                { "each": "*.md", "excluding": ["draft"], "as": ["-i", "tmp/{each:file}"] },
+            ],
+            "input": { "each": "../../docs/*.md", "first": true, "as": "{each:path}" },
+        });
+        let written = serde_json::json!({
+            "needs": [
+                { "each": "src/patterns/data/default/*.tsv", "except": ["src/patterns/data/default/skip.tsv"], "as": "{each:path}" },
+                { "each": "src/patterns/data/default/*.tsv", "as": "src/patterns/dosdp-patterns/{each:stem}.yaml" },
+                { "each": "src/ontology/*.md", "excluding": ["draft"], "as": ["-i", "src/ontology/tmp/{each:file}"] },
+            ],
+            "input": { "each": "docs/*.md", "first": true, "as": "{each:path}" },
+        });
+        let mut saved = held.clone();
+        relocate(&mut saved, &onto, base);
+        assert_eq!(saved, written);
+        relocate(&mut saved, base, &onto);
+        assert_eq!(saved, held);
     }
 
     /// **The plan file is the contract, so every path in it is relative to the
@@ -4702,7 +4803,6 @@ imports:
             phony: vec!["release".into()],
             transient_targets: vec![],
             captures: vec![],
-            listings: vec![],
             parameters: Default::default(),
             native_targets: vec![],
             edit_file: Some("tiny-edit.owl".into()),
@@ -5192,7 +5292,14 @@ mod format_floor_tests {
         // (`default_target_cases`). A parameter, a branch and the file itself
         // accept no key they do not know, so an older build refuses the file,
         // and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "0b92105c68738aaa";
+        //
+        // What is made for each file a pattern names is stated with the
+        // pattern: an element of a list (`each`, `as`), one text made from the
+        // first of the names (`first`), and the words a capture gives in place
+        // of a command's output (`words`). A list of texts accepts no object,
+        // a text is none, and a capture without a command is refused, so an
+        // older build refuses the file, and the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "02b6e712bd4b0155";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -5296,7 +5403,6 @@ mod round_trip_tests {
             phony: vec!["qc".into()],
             transient_targets: vec![],
             captures: vec![],
-            listings: vec![],
             parameters: Default::default(),
             native_targets: vec![],
             edit_file: Some("tiny-edit.ofn".into()),
@@ -5585,7 +5691,6 @@ mod round_trip_tests {
             phony: vec![],
             transient_targets: vec![],
             captures: vec![],
-            listings: vec![],
             parameters: Default::default(),
             native_targets: vec![],
             edit_file: None,

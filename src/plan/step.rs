@@ -551,8 +551,15 @@ pub fn filter_step(spec: SelectionSpec) -> Step {
 /// ([`crate::plan::Plan::captures`]).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct Capture {
-    /// The command line, run by `sh` from the build directory.
+    /// The command line, run by `sh` from the build directory. Empty where
+    /// the capture states `words`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub command: String,
+    /// What the capture gives in place of a command's output: these words,
+    /// one blank between them, each file a pattern names read off the build
+    /// directory when the recipe is about to run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<CaptureWord>,
     /// The command words owlmake cannot vouch for, as a shell step names its
     /// own ([`Step::Shell`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -566,6 +573,70 @@ pub struct Capture {
     /// unquoted word: output that is not exactly one fails the step.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub word: bool,
+}
+
+/// A word of a [`Capture`] that states its words.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub enum CaptureWord {
+    /// The word as it is written.
+    Plain(String),
+    /// The words made for each file a pattern names, in byte order of the
+    /// names.
+    Each {
+        /// A path from the build directory whose last part may hold `*`, `?`
+        /// and `[…]`.
+        each: String,
+        /// Texts a name must not hold; a `.` stands for any one character.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        excluding: Vec<String>,
+        /// Names left out as they are written.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        except: Vec<String>,
+        /// The words made for one name: `{each:path}` is the name,
+        /// `{each:file}` its last part, `{each:stem}` its last part without
+        /// the extension the pattern ends in.
+        r#as: Vec<String>,
+    },
+}
+
+impl Capture {
+    /// What the capture gives where it states its words, read off `dir`.
+    pub fn listed(&self, dir: &std::path::Path) -> anyhow::Result<String> {
+        let mut out: Vec<String> = Vec::new();
+        for word in &self.words {
+            match word {
+                CaptureWord::Plain(text) => out.push(text.clone()),
+                CaptureWord::Each { each, excluding, except, r#as } => {
+                    let each = super::listing::Each {
+                        pattern: each.clone(),
+                        excluding: excluding.clone(),
+                        except: except.clone(),
+                    };
+                    for name in each.names_under(Some(dir))? {
+                        out.extend(r#as.iter().map(|text| super::listing::written_for(text, &each, &name)));
+                    }
+                }
+            }
+        }
+        Ok(out.join(" "))
+    }
+
+    /// The capture as a message names it.
+    pub fn shown(&self) -> String {
+        if self.words.is_empty() {
+            return self.command.clone();
+        }
+        let words: Vec<String> = self
+            .words
+            .iter()
+            .map(|word| match word {
+                CaptureWord::Plain(text) => text.clone(),
+                CaptureWord::Each { each, r#as, .. } => format!("<{} for each of {each}>", r#as.join(" ")),
+            })
+            .collect();
+        words.join(" ")
+    }
 }
 
 /// How a step refers to what the N-th command of the [`Step::Capture`] before
@@ -1111,6 +1182,13 @@ impl Condition {
         let Condition::Shell(raw) = self else { return None };
         fn atom(t: &str) -> Option<bool> {
             let t = t.trim();
+            // What is read when the recipe runs is not decided before it: the
+            // names of a listing, and whatever a reference stands for — a
+            // file's contents, what a command prints, a value the run gives,
+            // a variable of the shell.
+            if t.contains(['$', '`', '{']) || crate::plan::listing::holds_stand_in(t) {
+                return None;
+            }
             let inner = t
                 .strip_prefix('[')
                 .and_then(|s| s.strip_suffix(']'))
@@ -1122,16 +1200,9 @@ impl Condition {
                 _ => emptiness(inner),
             }
         }
-        // `[ "$(SOME_LIST)" ]`, `[ -n "…" ]`, `[ -z "…" ]`: a one-argument test,
-        // true exactly when the argument is non-empty. Once the variable has been
-        // expanded the answer is fixed, so the guard is as static as an `=` — and
-        // this is the shape ODK uses to skip a step whose input list is empty
-        // (`if [ "$(DOSDP_PATTERN_NAMES_DEFAULT)" ]; then …`). Anything still
-        // holding a `$` or a command substitution is not decided yet.
+        // `[ "TEXT" ]`, `[ -n "…" ]`, `[ -z "…" ]`: a one-argument test, true
+        // exactly when the argument is not empty.
         fn emptiness(inner: &str) -> Option<bool> {
-            if inner.contains(['$', '`']) {
-                return None; // still to be expanded — not decided
-            }
             let words = shell_words(inner)?;
             match words.as_slice() {
                 [] => Some(false),                   // `[ ]`
@@ -1172,19 +1243,22 @@ impl Condition {
                 out
             })
         }
-        // Only one operator kind per expression: mixing `&&` and `||` without
-        // parentheses is not something a recipe guard does, and guessing the
-        // precedence would be worse than declining to fold.
-        if raw.contains("&&") && raw.contains("||") {
-            return None;
+        // `&&` and `||` bind alike and from the left: `a || b && c` is
+        // `(a || b) && c`.
+        let (mut value, mut joined, mut rest) = (None, "", raw.as_str());
+        loop {
+            let next = [rest.find("&&"), rest.find("||")].into_iter().flatten().min();
+            let test = atom(&rest[..next.unwrap_or(rest.len())])?;
+            value = Some(match (value, joined) {
+                (None, _) => test,
+                (Some(so_far), "&&") => so_far && test,
+                (Some(so_far), _) => so_far || test,
+            });
+            match next {
+                Some(at) => (joined, rest) = (&rest[at..at + 2], &rest[at + 2..]),
+                None => return value,
+            }
         }
-        if raw.contains("&&") {
-            return raw.split("&&").map(atom).try_fold(true, |acc, v| Some(acc && v?));
-        }
-        if raw.contains("||") {
-            return raw.split("||").map(atom).try_fold(false, |acc, v| Some(acc || v?));
-        }
-        atom(raw)
     }
 
     /// Whether this condition can be evaluated natively (no shell subprocess).
@@ -1201,5 +1275,51 @@ impl Condition {
             Condition::DirExists(f) => format!("{f}/ exists"),
             Condition::Shell(c) => c.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Condition;
+
+    fn decided(test: &str) -> Option<bool> {
+        Condition::Shell(test.to_string()).static_value()
+    }
+
+    /// A test of literals is decided, `&&` and `||` binding alike and from
+    /// the left.
+    #[test]
+    fn a_test_of_literals_is_decided() {
+        assert_eq!(decided("[ true = true ]"), Some(true));
+        assert_eq!(decided("[ false = true ]"), Some(false));
+        assert_eq!(decided("[ a != b ]"), Some(true));
+        assert_eq!(decided("[ \"some names\" ]"), Some(true));
+        assert_eq!(decided("[ \"\" ]"), Some(false));
+        assert_eq!(decided("[ -z \"\" ]"), Some(true));
+        assert_eq!(decided("[ \"\" ] || [ \"x\" ] && [ true = true ]"), Some(true));
+        assert_eq!(decided("[ \"x\" ] || [ \"\" ] && [ false = true ]"), Some(false));
+        assert_eq!(decided("[ false = true ] && [ \"x\" ] || [ \"y\" ]"), Some(true));
+        assert_eq!(decided("[ -f made.txt ]"), None);
+    }
+
+    /// What is read when the recipe runs is decided then: a file's contents,
+    /// what a command prints, a value of the run, a variable of the shell,
+    /// the names of a listing.
+    #[test]
+    fn a_test_of_what_the_run_reads_is_not_decided() {
+        for test in [
+            "[ \"{file:flag.txt}\" = yes ]",
+            "[ \"{capture:1}\" ]",
+            "[ {param:WHO} = bob ]",
+            "[ \"{today}\" != 2020-01-01 ]",
+            "[ $X = true ]",
+            "[ \"`cat flag.txt`\" ]",
+            "[ true = true ] && [ \"{capture:1}\" ]",
+        ] {
+            assert_eq!(decided(test), None, "{test}");
+        }
+        let names = crate::plan::Each::of("parts/*.txt", &[]).stand_in(1);
+        assert_eq!(decided(&format!("[ \"{names}\" ]")), None);
+        assert_eq!(decided(&format!("[ \"{}\" ]", crate::plan::listing::where_named(&names))), Some(true));
     }
 }

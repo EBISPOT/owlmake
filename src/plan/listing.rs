@@ -1,50 +1,154 @@
-//! Which files there are of a pattern's names.
+//! Which files there are of a pattern's names, and what a plan makes of each.
 //!
-//! A plan that states files because a pattern matched them depends on the
-//! directory: on which files there are of that pattern's names. A [`Listing`]
-//! is that dependency, said once for a pattern however many places of the
-//! plan took names from it — the pattern, what is left out of its names, and
-//! the names it gave.
+//! A build may depend on the directory: on which files there are of a
+//! pattern's names. A plan file states such a pattern and, once, what is made
+//! from each name — an [`Each`] — and never the names. While a plan is being
+//! worked out, one STAND-IN name takes the place of all the names a pattern
+//! will give: the pattern's own literal text around a [`Mark`] that says which
+//! pattern it stands for. A prerequisite, a path of a step or a target made
+//! from a listed name holds the stand-in where the name would be.
 //!
-//! [`Listing::read`] is the one reader. Whatever writes a plan reads a
-//! pattern with it, and so does anything that asks afterwards whether the
-//! directory still holds what the plan states.
+//! A pattern may be read in several places of one configuration, and each
+//! READING is told from the others by a number in its mark. A target made
+//! from one reading and a prerequisite made from the same reading go
+//! together, name for name; a prerequisite made from another reading of the
+//! same pattern is all its names, whichever name the target has.
+//!
+//! [`expand`] is the one place a stand-in becomes names: it reads the
+//! directory ([`Each::names`], the one reader) and repeats, for each name,
+//! the element of the plan that holds the stand-in. It runs when a plan is
+//! resolved for an invocation, so a plan that is shown, listed or built names
+//! every path, and a file added under a pattern is in the next invocation's
+//! plan with no change to the plan file. [`state`] writes the elements that
+//! hold a stand-in as the plan file states them (`each: PATTERN`, `as:` the
+//! element with `{each:path}`, `{each:file}`, `{each:stem}` for the name),
+//! and [`read`] is its inverse.
 
 use std::path::{Path, PathBuf};
 
-/// The files a pattern named when a plan was written.
+use anyhow::{bail, Result};
+use serde_json::Value;
+
+/// A pattern whose names something is made from, and the names left out.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Listing {
+pub struct Each {
     /// A path from the build directory whose last part may hold `*`, `?` and
     /// `[…]`; a path with none of them names the one file, when it is there.
     pub pattern: String,
-    /// Texts a name must not hold: a name holding one of them is left out. A
-    /// `.` in a text stands for any one character.
+    /// Texts a name must not hold: a name whose path holds one of them is
+    /// left out. A `.` in a text stands for any one character.
     pub excluding: Vec<String>,
-    /// The names, in byte order.
-    pub names: Vec<String>,
+    /// Names left out as they are written.
+    pub except: Vec<String>,
 }
 
-impl Listing {
-    /// What `pattern` names under `dir` now, without the names that hold one
-    /// of `excluding`.
-    pub fn read(pattern: &str, excluding: &[String], dir: Option<&Path>) -> Listing {
-        let mut names = matching(pattern, dir);
-        names.retain(|name| !excluding.iter().any(|text| holds(name, text)));
-        Listing { pattern: pattern.to_string(), excluding: excluding.to_vec(), names }
+/// What stands in a text for the names of a pattern.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mark {
+    pub each: Each,
+    /// Which reading of the pattern this is.
+    pub reading: usize,
+    /// It stands for the first of the names alone, where one name is taken
+    /// of a list: one text, where there is such a name.
+    pub first: bool,
+    /// The words made for one name, where they are more than the word that
+    /// holds this mark: how many stand before that word and how many after.
+    pub before: usize,
+    pub after: usize,
+    /// Those words in their order, this one among them; a word that holds
+    /// the stand-in is written [`HELD_WORD`]. A step that keeps them together
+    /// is given them all for each name; one that took the name by itself, as
+    /// the value of the option before it, is given the name.
+    pub with: Vec<String>,
+}
+
+/// What [`Mark::with`] writes for a word that holds the stand-in.
+const HELD_WORD: &str = "\u{0}";
+
+/// What opens and closes a mark, parts its fields and the entries of a field,
+/// and where the characters of a field are written: nothing a path, a pattern
+/// or a command is made of, so that no reader of a name takes part of a mark
+/// for a separator, an extension or a wildcard.
+const OPEN: char = '\u{E000}';
+const CLOSE: char = '\u{E001}';
+const FIELD: char = '\u{E002}';
+const ENTRY: char = '\u{E003}';
+const WRITTEN_FROM: u32 = 0xE100;
+
+/// The name a plan file writes for a listed name, its last part, and its last
+/// part without the extension the pattern ends in.
+pub const PATH: &str = "{each:path}";
+pub const FILE: &str = "{each:file}";
+pub const STEM: &str = "{each:stem}";
+
+/// What a file name may stand straight after in a text, besides whitespace.
+const OPENS_A_WORD: [char; 10] = ['\'', '"', '(', ')', ';', ',', '<', '>', '|', '`'];
+
+fn written(text: &str) -> String {
+    text.chars().map(|c| char::from_u32(WRITTEN_FROM + c as u32).unwrap_or(c)).collect()
+}
+
+fn unwritten(text: &str) -> String {
+    text.chars().map(|c| char::from_u32((c as u32).wrapping_sub(WRITTEN_FROM)).unwrap_or(c)).collect()
+}
+
+impl Each {
+    pub fn of(pattern: &str, excluding: &[String]) -> Each {
+        Each { pattern: pattern.to_string(), excluding: excluding.to_vec(), except: Vec::new() }
     }
 
-    /// The names this listing gives under `dir` now that it does not state,
-    /// and the names it states that it no longer gives.
-    pub fn changes(&self, dir: Option<&Path>) -> (Vec<String>, Vec<String>) {
-        let now = Listing::read(&self.pattern, &self.excluding, dir).names;
-        let new = now.iter().filter(|n| !self.names.contains(n)).cloned().collect();
-        let gone = self.names.iter().filter(|n| !now.contains(n)).cloned().collect();
-        (new, gone)
+    /// The pattern's directory as it writes it, and the text of its last
+    /// part that every name opens with and closes with. A pattern that is one
+    /// plain path closes with that path's extension.
+    fn literal_parts(&self) -> (&str, &str, &str) {
+        let (within, last) = match self.pattern.rfind('/') {
+            Some(i) => (&self.pattern[..=i], &self.pattern[i + 1..]),
+            None => ("", self.pattern.as_str()),
+        };
+        let wild = |c: char| matches!(c, '*' | '?' | '[' | ']');
+        match (last.find(wild), last.rfind(wild)) {
+            (Some(first), Some(end)) => (within, &last[..first], &last[end + 1..]),
+            _ => match last.rfind('.') {
+                Some(dot) if dot > 0 => (within, &last[..dot], &last[dot..]),
+                _ => (within, last, ""),
+            },
+        }
     }
 
-    /// Whether a file at `path` would be one of this listing's names: the
-    /// pattern stands for it and it holds none of the excluded texts.
+    /// The part of the closing text that is left when a name loses its
+    /// extension, when the closing text holds the extension.
+    fn closing_stem(&self) -> Option<&str> {
+        let (_, _, closes) = self.literal_parts();
+        closes.rfind('.').map(|dot| &closes[..dot])
+    }
+
+    /// The name that stands for every name of this pattern while a plan is
+    /// worked out, as the `reading`-th reading of a pattern.
+    pub fn stand_in(&self, reading: usize) -> String {
+        let (within, opens, closes) = self.literal_parts();
+        let mark = Mark { each: self.clone(), reading, first: false, before: 0, after: 0, with: Vec::new() };
+        format!("{within}{opens}{}{closes}", mark.text())
+    }
+
+    /// The files there are of the pattern's names under `dir`, in byte order,
+    /// without the ones left out. A pattern gives a build files: a directory
+    /// among its names is refused.
+    pub fn names_under(&self, dir: Option<&Path>) -> Result<Vec<String>> {
+        let mut names = matching(&self.pattern, dir);
+        names.retain(|name| !self.excluding.iter().any(|text| holds(name, text)) && !self.except.contains(name));
+        let is_dir = |name: &String| dir.map_or_else(|| Path::new(name).is_dir(), |d| d.join(name).is_dir());
+        if let Some(directory) = names.iter().find(|name| is_dir(name)) {
+            bail!(
+                "`{directory}` is a directory, and {} gives a build the files it names: a step is given \
+                 a file for each of them",
+                self.shown()
+            );
+        }
+        Ok(names)
+    }
+
+    /// Whether a file at `path` would be one of this pattern's names: the
+    /// pattern stands for it and it is not left out.
     pub fn would_name(&self, path: &str) -> bool {
         let plain = |p: &str| p.strip_prefix("./").unwrap_or(p).to_string();
         let (path, pattern) = (plain(path), plain(&self.pattern));
@@ -58,14 +162,1006 @@ impl Listing {
             && !hidden
             && glob_matches(last.as_bytes(), name.as_bytes())
             && !self.excluding.iter().any(|text| holds(&path, text))
+            && !self.except.iter().any(|n| plain(n) == path)
     }
 
-    /// The listing as a message names it.
-    pub fn shown(&self) -> String {
-        match self.excluding.as_slice() {
-            [] => format!("`{}`", self.pattern),
-            texts => format!("`{}` without the names holding `{}`", self.pattern, texts.join("`, `")),
+    /// What stands between the opening and the closing text in `name`, one
+    /// of this pattern's names.
+    fn between<'n>(&self, name: &'n str) -> &'n str {
+        let (within, opens, closes) = self.literal_parts();
+        let from = (within.len() + opens.len()).min(name.len());
+        let to = name.len().saturating_sub(closes.len()).max(from);
+        &name[from..to]
+    }
+
+    /// The same names without `name` as well.
+    pub fn without(&self, name: &str) -> Each {
+        let mut out = self.clone();
+        if !out.except.iter().any(|n| n == name) {
+            out.except.push(name.to_string());
+            out.except.sort();
         }
+        out
+    }
+
+    /// The pattern as a message names it.
+    pub fn shown(&self) -> String {
+        let mut out = format!("`{}`", self.pattern);
+        if !self.excluding.is_empty() {
+            out.push_str(&format!(" without the names holding `{}`", self.excluding.join("`, `")));
+        }
+        if !self.except.is_empty() {
+            out.push_str(&format!(" except `{}`", self.except.join("`, `")));
+        }
+        out
+    }
+}
+
+impl Mark {
+    fn text(&self) -> String {
+        let entries = |texts: &[String]| texts.iter().map(|t| written(t)).collect::<Vec<_>>().join(&ENTRY.to_string());
+        let fields = [
+            written(&self.each.pattern),
+            entries(&self.each.excluding),
+            entries(&self.each.except),
+            written(&self.reading.to_string()),
+            written(if self.first { "first" } else { "" }),
+            written(&self.before.to_string()),
+            written(&self.after.to_string()),
+            entries(&self.with),
+        ];
+        format!("{OPEN}{}{CLOSE}", fields.join(&FIELD.to_string()))
+    }
+
+    /// Whether `other` is the same reading of the same pattern.
+    fn same_reading(&self, other: &Mark) -> bool {
+        self.reading == other.reading && self.each == other.each && self.first == other.first
+    }
+}
+
+/// Whether `text` holds a stand-in.
+pub fn holds_stand_in(text: &str) -> bool {
+    text.contains(OPEN)
+}
+
+/// The text before the first mark in `text`, the mark, and the text after it.
+fn next_mark(text: &str) -> Option<(&str, Mark, &str)> {
+    let open = text.find(OPEN)?;
+    let close = open + text[open..].find(CLOSE)?;
+    let body = &text[open + OPEN.len_utf8()..close];
+    let mut fields = body.split(FIELD);
+    let list = |field: Option<&str>| -> Vec<String> {
+        field.unwrap_or("").split(ENTRY).filter(|e| !e.is_empty()).map(unwritten).collect()
+    };
+    let pattern = unwritten(fields.next().unwrap_or(""));
+    let each = Each { pattern, excluding: list(fields.next()), except: list(fields.next()) };
+    let number = |field: Option<&str>| unwritten(field.unwrap_or("")).parse::<usize>().unwrap_or(0);
+    let reading = number(fields.next());
+    let first = unwritten(fields.next().unwrap_or("")) == "first";
+    let (before, after) = (number(fields.next()), number(fields.next()));
+    let with = list(fields.next());
+    Some((&text[..open], Mark { each, reading, first, before, after, with }, &text[close + CLOSE.len_utf8()..]))
+}
+
+/// The marks `text` holds, in the order it holds them.
+pub fn marks(text: &str) -> Vec<Mark> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some((_, mark, after)) = next_mark(rest) {
+        out.push(mark);
+        rest = after;
+    }
+    out
+}
+
+/// `text` with each mark it holds as `change` leaves it.
+pub fn remarked(text: &str, change: &mut dyn FnMut(&mut Mark)) -> String {
+    if !holds_stand_in(text) {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, mut mark, after)) = next_mark(rest) {
+        out.push_str(before);
+        change(&mut mark);
+        out.push_str(&mark.text());
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `text` with each reading it holds given a number `fresh` makes, one for
+/// each reading: the text as another place of a configuration takes it, where
+/// what it lists is listed again.
+pub fn read_again(text: &str, fresh: &mut dyn FnMut() -> usize) -> String {
+    let mut given: Vec<(usize, usize)> = Vec::new();
+    remarked(text, &mut |mark| {
+        let new = match given.iter().find(|(old, _)| *old == mark.reading) {
+            Some((_, new)) => *new,
+            None => {
+                let new = fresh();
+                given.push((mark.reading, new));
+                new
+            }
+        };
+        mark.reading = new;
+    })
+}
+
+/// `text` with every stand-in standing for the first of its names alone.
+pub fn first_of(text: &str) -> String {
+    remarked(text, &mut |mark| {
+        mark.first = true;
+        mark.before = 0;
+        mark.after = 0;
+        mark.with.clear();
+    })
+}
+
+/// `text` with the stand-ins that could name `name` leaving it out.
+pub fn leaving_out(text: &str, name: &str) -> String {
+    remarked(text, &mut |mark| {
+        if mark.each.would_name(name) {
+            mark.each = mark.each.without(name);
+        }
+    })
+}
+
+/// The words made for one name, each stand-in among them saying how many of
+/// the words stand before its own and how many after. An error where the
+/// words hold more than one reading, or a stand-in that already says so of
+/// other words.
+pub fn as_one_unit(words: &[&str]) -> Result<Vec<String>> {
+    let held: Vec<Mark> = words.iter().flat_map(|w| marks(w)).filter(|m| !m.first).collect();
+    let Some(one) = held.first() else { return Ok(words.iter().map(|w| w.to_string()).collect()) };
+    if held.iter().any(|m| !m.same_reading(one)) {
+        bail!("the words made for one name hold the names of another listing too: `{}`", shown(&words.join(" ")));
+    }
+    if held.iter().any(|m| m.before + m.after > 0) {
+        bail!("words made for one name are made again into several: `{}`", shown(&words.join(" ")));
+    }
+    let with: Vec<String> = words
+        .iter()
+        .map(|word| if marks(word).iter().any(|m| !m.first) { HELD_WORD.to_string() } else { word.to_string() })
+        .collect();
+    Ok(words
+        .iter()
+        .enumerate()
+        .map(|(n, word)| {
+            remarked(word, &mut |mark| {
+                if !mark.first {
+                    mark.before = n;
+                    mark.after = words.len() - 1 - n;
+                    mark.with = with.clone();
+                }
+            })
+        })
+        .collect())
+}
+
+/// Whether two words that each hold a stand-in could be one name: neither
+/// opens nor closes with text the other does not.
+fn could_name_one(a: &str, b: &str) -> bool {
+    let plain = |p: &str| p.strip_prefix("./").unwrap_or(p).to_string();
+    let ((a_opens, a_closes), (b_opens, b_closes)) = (literal_ends(a), literal_ends(b));
+    let (a_opens, b_opens) = (plain(a_opens), plain(b_opens));
+    (a_opens.starts_with(&b_opens) || b_opens.starts_with(&a_opens))
+        && (a_closes.ends_with(b_closes) || b_closes.ends_with(a_closes))
+}
+
+/// The prerequisites `words` of `target` as a build takes them: each file
+/// once, at the place it is first named, and never the target itself.
+///
+/// A stand-in leaves out the target and every file named before it, and a
+/// reading of a pattern already read is dropped. An error where which of two
+/// places names a file first depends on the files there are: a file named
+/// after a pattern that may name it, or two patterns that may name one file.
+pub fn prerequisites(words: &[String], target: &str) -> Result<Vec<String>> {
+    let own = marks(target);
+    let listed = |word: &str| -> Option<Mark> {
+        marks(word).into_iter().find(|m| !m.first && !own.iter().any(|o| o.same_reading(m)))
+    };
+    // Whether the word `made` is the names of `mark`'s pattern as they are,
+    // and whether some file of the pattern could make it the name `name`.
+    let names_of_pattern = |made: &str, mark: &Mark| unread(made) == mark.each.stand_in(0);
+    let could_be = |made: &str, mark: &Mark, name: &str| -> bool {
+        let plain = |p: &str| p.strip_prefix("./").unwrap_or(p).to_string();
+        let (opens, closes) = literal_ends(made);
+        let (opens, name) = (plain(opens), plain(name));
+        name.len() >= opens.len() + closes.len()
+            && name.starts_with(&opens)
+            && name.ends_with(closes)
+            && (!names_of_pattern(made, mark) || mark.each.would_name(&name))
+    };
+    let mut out: Vec<String> = Vec::new();
+    for word in words {
+        let Some(mark) = listed(word) else {
+            if out.contains(word) {
+                continue;
+            }
+            if let Some(before) = out.iter().find(|w| listed(w).is_some_and(|m| could_be(w, &m, word))) {
+                bail!(
+                    "`{}` is named after `{}`, which names it too when the file is there: where it stands \
+                     among the prerequisites of `{}` would depend on the files there are",
+                    shown(word),
+                    shown(before),
+                    shown(target)
+                );
+            }
+            out.push(word.clone());
+            continue;
+        };
+        // The target is no prerequisite of itself, and a name the list holds
+        // already stands where it stood: the pattern leaves each of them out.
+        let (mut word, mut mark) = (word.clone(), mark);
+        let named_before: Vec<&str> = out.iter().filter(|w| listed(w).is_none()).map(String::as_str).collect();
+        for name in std::iter::once(target).chain(named_before) {
+            if !could_be(&word, &mark, name) {
+                continue;
+            }
+            if !names_of_pattern(&word, &mark) || holds_stand_in(name) {
+                bail!(
+                    "`{}` among the prerequisites of `{}` may be `{}`, which is {}: whether it is would \
+                     depend on the files there are",
+                    shown(&word),
+                    shown(target),
+                    shown(name),
+                    if name == target { "the target" } else { "named before it" }
+                );
+            }
+            word = leaving_out(&word, name);
+            mark = listed(&word).unwrap_or(mark);
+        }
+        let mut repeated = false;
+        for before in &out {
+            if listed(before).is_none() {
+                continue;
+            }
+            let same = unread(before) == unread(&word);
+            repeated |= same;
+            if !same && could_name_one(before, &word) {
+                bail!(
+                    "`{}` and `{}` may name one file, and which names it first among the prerequisites \
+                     of `{}` would depend on the files there are",
+                    shown(before),
+                    shown(&word),
+                    shown(target)
+                );
+            }
+        }
+        if !repeated {
+            out.push(word);
+        }
+    }
+    Ok(out)
+}
+
+/// The text of `word` before its stand-in and after it, with the stand-in's
+/// mark, where `word` holds exactly one: what every name it stands for opens
+/// with and closes with.
+pub fn around(word: &str) -> Option<(&str, Mark, &str)> {
+    let (before, mark, after) = next_mark(word)?;
+    (!holds_stand_in(after)).then_some((before, mark, after))
+}
+
+/// The text of `word` before its first stand-in and after its last: what
+/// every name it stands for opens with and closes with.
+pub fn literal_ends(word: &str) -> (&str, &str) {
+    match (word.find(OPEN), word.rfind(CLOSE)) {
+        (Some(open), Some(close)) => (&word[..open], &word[close + CLOSE.len_utf8()..]),
+        _ => (word, ""),
+    }
+}
+
+/// Whether `word` holds a stand-in for each name of a pattern, as against
+/// one for the first of its names alone.
+pub fn stands_for_each(word: &str) -> bool {
+    marks(word).iter().any(|m| !m.first)
+}
+
+/// `text` as it reads where every pattern it holds a stand-in of names a
+/// file: each stand-in as the pattern, which is one word that is not empty.
+pub fn where_named(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, mark, after)) = next_mark(rest) {
+        out.push_str(before);
+        out.push_str(&mark.each.pattern);
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `text` as a message shows it: each stand-in as its pattern.
+pub fn shown(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, mark, after)) = next_mark(rest) {
+        out.push_str(before);
+        out.push_str(&format!("<{} of {}>", if mark.first { "the first" } else { "each" }, mark.each.pattern));
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `text` with the stand-ins of the reading `of` given the name `name`.
+fn named(text: &str, of: &Mark, name: &str) -> String {
+    if !holds_stand_in(text) {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, mark, after)) = next_mark(rest) {
+        out.push_str(before);
+        if mark.same_reading(of) {
+            out.push_str(of.each.between(name));
+        } else {
+            out.push_str(&mark.text());
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// What a target's steps take for the first of a pattern's names where the
+/// pattern names no file. The first of the names a prerequisite is made from
+/// is the target's first prerequisite, so with none of them it is the first
+/// prerequisite there is.
+#[derive(Default)]
+struct Prerequisites {
+    /// Each prerequisite made from the names of a pattern that names no
+    /// file, written as the first of them is, its readings aside.
+    of_no_name: Vec<String>,
+    /// The first prerequisite there is with every pattern read, the
+    /// order-only ones aside.
+    first: Option<String>,
+}
+
+impl Prerequisites {
+    /// The prerequisites of the target or branch `fields` states.
+    fn of(fields: &serde_json::Map<String, Value>, dir: Option<&Path>) -> Result<Prerequisites> {
+        let listed = |key: &str| -> Result<Vec<String>> {
+            let Some(mut list) = fields.get(key).cloned() else { return Ok(Vec::new()) };
+            expand_among(&mut list, dir, &Prerequisites::default())?;
+            let names = list.as_array().into_iter().flatten().filter_map(|n| n.as_str().map(str::to_string));
+            Ok(names.collect())
+        };
+        let order_only = listed("order_only")?;
+        let first = listed("needs")?.into_iter().find(|n| !order_only.contains(n));
+        let mut of_no_name = Vec::new();
+        for need in fields.get("needs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            let each: Vec<Mark> = marks(need).into_iter().filter(|m| !m.first).collect();
+            let mut none = !each.is_empty();
+            for mark in &each {
+                none = none && mark.each.names_under(dir)?.is_empty();
+            }
+            if none {
+                of_no_name.push(unread(&first_of(need)));
+            }
+        }
+        Ok(Prerequisites { of_no_name, first })
+    }
+
+    /// `text` where it holds, for `mark`, the first of the names of a
+    /// prerequisite made from none: that prerequisite as the text spells it.
+    fn made_of_no_name(&self, text: &str, mark: &Mark) -> Option<String> {
+        self.of_no_name
+            .iter()
+            .map(|made| remarked(made, &mut |m| m.reading = mark.reading))
+            .find(|made| text.contains(made.as_str()))
+    }
+}
+
+/// `text` with every reading it holds numbered alike.
+fn unread(text: &str) -> String {
+    remarked(text, &mut |mark| mark.reading = 0)
+}
+
+/// `text` with each stand-in for the first of a pattern's names given that
+/// name, and where the pattern names no file the first prerequisite `among`
+/// gives in place of the one made from it. An error where there is neither:
+/// the text is made from one.
+fn first_named(text: &str, dir: Option<&Path>, among: &Prerequisites) -> Result<String> {
+    let mut out = text.to_string();
+    while let Some(mark) = marks(&out).into_iter().find(|m| m.first) {
+        if let Some(name) = mark.each.names_under(dir)?.into_iter().next() {
+            out = named(&out, &mark, &name);
+            continue;
+        }
+        match (among.made_of_no_name(&out, &mark), &among.first) {
+            (Some(made), Some(first)) => out = out.replace(&made, first),
+            _ => bail!(
+                "`{}` is made from the first of the files {} names, and there is none",
+                shown(text),
+                mark.each.shown()
+            ),
+        }
+    }
+    Ok(out)
+}
+
+/// `text` with the stand-ins of the reading `of` written as the plan file
+/// writes a listed name: its path, its last part, or its last part without
+/// the extension the pattern ends in — whichever the text around it spells.
+/// An error where the text spells none of them, or holds one of those three
+/// words already.
+fn placeheld(text: &str, of: &Mark) -> Result<String> {
+    if !marks(text).iter().any(|m| m.same_reading(of)) {
+        return Ok(text.to_string());
+    }
+    if [PATH, FILE, STEM].iter().any(|word| text.contains(word)) {
+        bail!("`{}` holds a word a plan file writes for a listed name", shown(text));
+    }
+    let each = &of.each;
+    let (within, opens, closes) = each.literal_parts();
+    let whole = format!("{within}{opens}");
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, mark, after)) = next_mark(rest) {
+        if !mark.same_reading(of) {
+            out.push_str(before);
+            out.push_str(&mark.text());
+            rest = after;
+            continue;
+        }
+        // The whole name where it opens a word; where more of a path stands
+        // before it, the directory as it is written and the name's last part,
+        // so that the word is one path wherever the plan file is read from.
+        let opens_a_word = |at: usize| {
+            before[..at].chars().next_back().is_none_or(|c| c.is_whitespace() || OPENS_A_WORD.contains(&c))
+        };
+        let (cut, word, skip) = if before.ends_with(&whole)
+            && after.starts_with(closes)
+            && opens_a_word(before.len() - whole.len())
+        {
+            (whole.len(), PATH, closes.len())
+        } else if before.ends_with(opens) && after.starts_with(closes) {
+            (opens.len(), FILE, closes.len())
+        } else if let Some(stem) = each.closing_stem().filter(|stem| before.ends_with(opens) && after.starts_with(stem)) {
+            (opens.len(), STEM, stem.len())
+        } else {
+            bail!(
+                "`{}` is made from a name of {} in a way a plan file has no word for: it writes the whole \
+                 name, its last part, or its last part without the extension",
+                shown(text),
+                each.shown()
+            );
+        };
+        out.push_str(&before[..before.len() - cut]);
+        out.push_str(word);
+        rest = &after[skip..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+/// `text` as a plan file wrote it under `of`, with the stand-in for each of
+/// the three words.
+fn stood_in(text: &str, of: &Mark) -> String {
+    let (within, opens, closes) = of.each.literal_parts();
+    let mark = of.text();
+    let stem = of.each.closing_stem().unwrap_or(closes);
+    text.replace(PATH, &format!("{within}{opens}{mark}{closes}"))
+        .replace(FILE, &format!("{opens}{mark}{closes}"))
+        .replace(STEM, &format!("{opens}{mark}{stem}"))
+}
+
+/// One of a pattern's names as a text of a plan file writes it: `text` with
+/// the three words given `name`.
+pub fn written_for(text: &str, each: &Each, name: &str) -> String {
+    let of = Mark { each: each.clone(), reading: 0, first: false, before: 0, after: 0, with: Vec::new() };
+    named(&stood_in(text, &of), &of, name)
+}
+
+/// The words `words` as a plan file states them where they are what a build
+/// lists when a recipe runs: a word that holds no stand-in as it is, and the
+/// words made for each name of a pattern as that pattern and those words,
+/// with the three words for the name.
+///
+/// A stand-in of one of the readings `own` is no listing of the recipe's: it
+/// is part of the name of the target the recipe makes, and stays in the word.
+pub fn stated_words(words: &[String], own: &[Mark]) -> Result<Vec<(Option<Each>, Vec<String>)>> {
+    let items: Vec<Value> = words.iter().map(|w| Value::String(w.clone())).collect();
+    let spans: Vec<Option<Span>> = spans(&items)?
+        .into_iter()
+        .map(|span| span.filter(|span| !own.iter().any(|o| o.same_reading(&span.mark))))
+        .collect();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < items.len() {
+        match &spans[at] {
+            Some(span) => {
+                let unit = words[span.start..=span.end]
+                    .iter()
+                    .map(|w| placeheld(w, &span.mark))
+                    .collect::<Result<Vec<String>>>()?;
+                out.push((Some(span.mark.each.clone()), unit));
+                at = span.end + 1;
+            }
+            None => {
+                if let Some(mark) = marks(&words[at]).iter().find(|m| !own.iter().any(|o| o.same_reading(m))) {
+                    bail!(
+                        "`{}` takes the first of the names of {}, which a build cannot list for a recipe",
+                        shown(&words[at]),
+                        mark.each.shown()
+                    );
+                }
+                out.push((None, vec![words[at].clone()]));
+                at += 1;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The sequences of a plan document whose elements are what a build lists
+/// when a recipe runs: an `each` there is read then, and is none of the
+/// elements [`expand`], [`state`] and [`read`] work on.
+pub fn holds_capture_sources(key: &str) -> bool {
+    matches!(key, "commands" | "captures")
+}
+
+/// The marks `value` holds outside any sequence within it, other than those
+/// for the first of a pattern's names: the ones the value itself is made
+/// from, as against an element of a list it holds.
+fn own(value: &Value, out: &mut Vec<Mark>) {
+    match value {
+        Value::String(s) => out.extend(marks(s).into_iter().filter(|m| !m.first)),
+        Value::Object(fields) => {
+            for (key, v) in fields {
+                if !holds_capture_sources(key) {
+                    own(v, out)
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn each_string(value: &mut Value, change: &mut dyn FnMut(&str) -> Result<String>) -> Result<()> {
+    match value {
+        Value::String(s) => *s = change(s)?,
+        Value::Array(items) => items.iter_mut().try_for_each(|v| each_string(v, change))?,
+        Value::Object(fields) => fields.values_mut().try_for_each(|v| each_string(v, change))?,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// [`each_string`], leaving alone what an `each` within `value` states: the
+/// words written there for a name are that pattern's.
+fn each_string_of_its_own(value: &mut Value, change: &mut dyn FnMut(&str) -> Result<String>) -> Result<()> {
+    if stated(value).is_some() {
+        return Ok(());
+    }
+    match value {
+        Value::String(s) => *s = change(s)?,
+        Value::Array(items) => items.iter_mut().try_for_each(|v| each_string_of_its_own(v, change))?,
+        Value::Object(fields) => fields.values_mut().try_for_each(|v| each_string_of_its_own(v, change))?,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Whether `value` holds a stand-in of the reading `of` within an `each` it
+/// states.
+fn holds_within_a_stated_each(value: &Value, of: &Mark, within: bool) -> bool {
+    let within = within || stated(value).is_some();
+    match value {
+        Value::String(s) => within && marks(s).iter().any(|m| m.same_reading(of)),
+        Value::Array(items) => items.iter().any(|v| holds_within_a_stated_each(v, of, within)),
+        Value::Object(fields) => fields.values().any(|v| holds_within_a_stated_each(v, of, within)),
+        _ => false,
+    }
+}
+
+/// The elements of a sequence that are made for each name of one reading:
+/// the element that holds its stand-in, and the words before and after it
+/// that the stand-in says are made with it.
+#[derive(Clone)]
+struct Span {
+    start: usize,
+    end: usize,
+    mark: Mark,
+}
+
+/// For each element of `items`, the span it is part of, when it is part of
+/// one. An error where an element is made from two readings, or where the
+/// words a stand-in says are made with it are not there or are another
+/// reading's too.
+fn spans(items: &[Value]) -> Result<Vec<Option<Span>>> {
+    let mut out: Vec<Option<Span>> = vec![None; items.len()];
+    for (at, item) in items.iter().enumerate() {
+        let mut held = Vec::new();
+        own(item, &mut held);
+        let Some(mark) = held.first().cloned() else { continue };
+        if let Some(other) = held.iter().find(|m| !m.same_reading(&mark)) {
+            bail!(
+                "one element is made from the names of two listings, {} and {}: `{}`",
+                mark.each.shown(),
+                other.each.shown(),
+                shown(&item.to_string())
+            );
+        }
+        let (mut before, mut after) = match item {
+            Value::String(_) => (mark.before, mark.after),
+            _ => (0, 0),
+        };
+        if before + after > 0 {
+            // The words made with it stand around it as they were made, or
+            // none of them does: the step took the name by itself.
+            let there = |offset: usize| -> bool {
+                let Some(Value::String(word)) = (at + offset).checked_sub(before).and_then(|n| items.get(n)) else {
+                    return false;
+                };
+                match mark.with.get(offset).map(String::as_str) {
+                    Some(HELD_WORD) | None => marks(word).iter().any(|m| m.same_reading(&mark)),
+                    Some(made) => word == made,
+                }
+            };
+            let others: Vec<usize> = (0..=before + after).filter(|offset| *offset != before).collect();
+            match others.iter().filter(|offset| there(**offset)).count() {
+                0 => (before, after) = (0, 0),
+                n if n == others.len() => {}
+                _ => bail!(
+                    "the words made for each name of {} do not stand together where a step takes them: `{}`",
+                    mark.each.shown(),
+                    shown(&item.to_string())
+                ),
+            }
+        }
+        let span = Span { start: at - before, end: at + after, mark };
+        for covered in span.start..=span.end {
+            match &out[covered] {
+                Some(there) if there.start == span.start && there.end == span.end && there.mark.same_reading(&span.mark) => {}
+                Some(there) => bail!(
+                    "the words made for each name of {} and of {} run into one another: `{}`",
+                    there.mark.each.shown(),
+                    span.mark.each.shown(),
+                    shown(&items[covered].to_string())
+                ),
+                None => out[covered] = Some(span.clone()),
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A stand-in for each name of a pattern that is no part of an element of a
+/// sequence: nothing can be repeated for the pattern's names there.
+fn refuse_outside_a_sequence(key: &str, value: &Value) -> Result<()> {
+    if let Value::String(s) = value {
+        if let Some(mark) = marks(s).iter().find(|m| !m.first) {
+            bail!(
+                "`{key}` is made from the names of {}, and is one value: a plan repeats an element of a list \
+                 for each name, and this is none (`{}`)",
+                mark.each.shown(),
+                shown(s)
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Replace every element of `plan` that holds a stand-in by one element for
+/// each name its pattern gives under `dir`, in byte order of the names, and
+/// every stand-in for the first of a pattern's names by that name.
+pub fn expand(plan: &mut Value, dir: Option<&Path>) -> Result<()> {
+    expand_among(plan, dir, &Prerequisites::default())
+}
+
+/// [`expand`] within a target whose prerequisites are `among`.
+fn expand_among(plan: &mut Value, dir: Option<&Path>, among: &Prerequisites) -> Result<()> {
+    match plan {
+        Value::String(s) => *s = first_named(s, dir, among)?,
+        Value::Array(items) => {
+            let taken = std::mem::take(items);
+            let spans = spans(&taken)?;
+            let mut out = Vec::with_capacity(taken.len());
+            let mut at = 0;
+            while at < taken.len() {
+                match &spans[at] {
+                    Some(span) => {
+                        for name in span.mark.each.names_under(dir)? {
+                            for item in &taken[span.start..=span.end] {
+                                let mut instance = item.clone();
+                                each_string(&mut instance, &mut |s| Ok(named(s, &span.mark, &name)))?;
+                                expand_among(&mut instance, dir, among)?;
+                                out.push(instance);
+                            }
+                        }
+                        at = span.end + 1;
+                    }
+                    None => {
+                        let mut item = taken[at].clone();
+                        expand_among(&mut item, dir, among)?;
+                        out.push(item);
+                        at += 1;
+                    }
+                }
+            }
+            *items = out;
+        }
+        Value::Object(fields) => {
+            // A target and each of its branches has prerequisites of its own.
+            let own = match fields.contains_key("target") || fields.contains_key("needs") {
+                true => Some(Prerequisites::of(fields, dir)?),
+                false => None,
+            };
+            let among = own.as_ref().unwrap_or(among);
+            // A target with no prerequisite left has no input.
+            let no_input = among.first.is_none()
+                && fields.get("input").and_then(Value::as_str).is_some_and(|i| among.of_no_name.contains(&unread(i)));
+            if no_input {
+                fields.remove("input");
+            }
+            for (key, value) in fields.iter_mut() {
+                if holds_capture_sources(key) {
+                    continue;
+                }
+                refuse_outside_a_sequence(key, value)?;
+                match key == "branches" {
+                    true => expand_among(value, dir, &Prerequisites::default())?,
+                    false => expand_among(value, dir, among)?,
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The fields of an `each` a plan file states for `mark`'s pattern.
+fn stated_each(mark: &Mark) -> serde_json::Map<String, Value> {
+    let mut stated = serde_json::Map::new();
+    stated.insert("each".into(), mark.each.pattern.clone().into());
+    if !mark.each.excluding.is_empty() {
+        stated.insert("excluding".into(), mark.each.excluding.clone().into());
+    }
+    if !mark.each.except.is_empty() {
+        stated.insert("except".into(), mark.each.except.clone().into());
+    }
+    if mark.first {
+        stated.insert("first".into(), true.into());
+    }
+    stated
+}
+
+/// A text made from the first of a pattern's names, as a plan file states
+/// it: the pattern, and the text with the three words for that name.
+fn state_first(text: &str) -> Result<Option<Value>> {
+    let Some(mark) = marks(text).into_iter().find(|m| m.first) else { return Ok(None) };
+    if marks(text).iter().any(|m| !m.same_reading(&mark)) {
+        bail!("one text is made from the names of two listings: `{}`", shown(text));
+    }
+    let mut stated = stated_each(&mark);
+    stated.insert("as".into(), placeheld(text, &mark)?.into());
+    Ok(Some(Value::Object(stated)))
+}
+
+/// Write every element of `plan` that holds a stand-in as a plan file states
+/// it: `each:` the pattern, what it leaves out, and `as:` the element with
+/// the three words for the name — a sequence of words where several are made
+/// for one name.
+pub fn state(plan: &mut Value) -> Result<()> {
+    match plan {
+        Value::Array(items) => {
+            let taken = std::mem::take(items);
+            let spans = spans(&taken)?;
+            let mut out = Vec::with_capacity(taken.len());
+            let mut at = 0;
+            while at < taken.len() {
+                match &spans[at] {
+                    Some(span) => {
+                        let mut unit: Vec<Value> = taken[span.start..=span.end].to_vec();
+                        for element in unit.iter_mut() {
+                            if holds_within_a_stated_each(element, &span.mark, false) {
+                                bail!(
+                                    "what a recipe lists when it runs is made from a name of {} too: a plan \
+                                     file writes a listed name for one pattern at a time",
+                                    span.mark.each.shown()
+                                );
+                            }
+                            each_string_of_its_own(element, &mut |s| placeheld(s, &span.mark))?;
+                            state(element)?;
+                        }
+                        let mut stated = stated_each(&span.mark);
+                        let made = if unit.len() == 1 { unit.remove(0) } else { Value::Array(unit) };
+                        stated.insert("as".into(), made);
+                        out.push(Value::Object(stated));
+                        at = span.end + 1;
+                    }
+                    None => {
+                        let mut item = taken[at].clone();
+                        match &item {
+                            Value::String(s) => {
+                                if let Some(first) = state_first(s)? {
+                                    item = first;
+                                }
+                            }
+                            _ => state(&mut item)?,
+                        }
+                        out.push(item);
+                        at += 1;
+                    }
+                }
+            }
+            *items = out;
+        }
+        Value::Object(fields) => {
+            for (key, value) in fields.iter_mut() {
+                if holds_capture_sources(key) {
+                    continue;
+                }
+                refuse_outside_a_sequence(key, value)?;
+                match value {
+                    Value::String(s) => {
+                        if let Some(first) = state_first(s)? {
+                            *value = first;
+                        }
+                    }
+                    _ => state(value)?,
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The pattern an element of a plan file states, when the element is an
+/// `each`, and whether it states the first of the pattern's names alone.
+pub fn stated(item: &Value) -> Option<(Each, bool)> {
+    let fields = item.as_object()?;
+    let pattern = fields.get("each")?.as_str()?;
+    if !fields.contains_key("as")
+        || fields.keys().any(|k| !matches!(k.as_str(), "each" | "excluding" | "except" | "first" | "as"))
+    {
+        return None;
+    }
+    let list = |key: &str| -> Vec<String> {
+        fields
+            .get(key)
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .unwrap_or_default()
+    };
+    let first = fields.get("first").and_then(Value::as_bool).unwrap_or(false);
+    Some((Each { pattern: pattern.to_string(), excluding: list("excluding"), except: list("except") }, first))
+}
+
+/// The inverse of [`state`]: every `each` of a plan file as the element it
+/// states, holding the stand-in of its pattern where the file writes a word
+/// for the name.
+pub fn read(plan: &mut Value) {
+    let mut readings = 0;
+    read_from(plan, &mut readings);
+    canonical(plan);
+}
+
+fn read_from(plan: &mut Value, readings: &mut usize) {
+    // The element or text an `each` states, with its stand-ins.
+    let made = |item: &mut Value, each: Each, first: bool, readings: &mut usize| -> Vec<Value> {
+        *readings += 1;
+        let mut mark = Mark { each, reading: *readings, first, before: 0, after: 0, with: Vec::new() };
+        let mut element = item.get_mut("as").map(Value::take).unwrap_or(Value::Null);
+        read_from(&mut element, readings);
+        match element {
+            Value::Array(mut words) if !first => {
+                let count = words.len();
+                if count > 1 {
+                    mark.with = words
+                        .iter()
+                        .map(|word| match word {
+                            Value::String(text) if ![PATH, FILE, STEM].iter().any(|held| text.contains(held)) => {
+                                text.clone()
+                            }
+                            _ => HELD_WORD.to_string(),
+                        })
+                        .collect();
+                }
+                for (n, word) in words.iter_mut().enumerate() {
+                    mark.before = n;
+                    mark.after = count - 1 - n;
+                    let _ = each_string_of_its_own(word, &mut |s| Ok(stood_in(s, &mark)));
+                }
+                words
+            }
+            mut element => {
+                let _ = each_string_of_its_own(&mut element, &mut |s| Ok(stood_in(s, &mark)));
+                vec![element]
+            }
+        }
+    };
+    match plan {
+        Value::Array(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for mut item in std::mem::take(items) {
+                match stated(&item) {
+                    Some((each, first)) => out.extend(made(&mut item, each, first, readings)),
+                    None => {
+                        read_from(&mut item, readings);
+                        out.push(item);
+                    }
+                }
+            }
+            *items = out;
+        }
+        Value::Object(fields) => {
+            for (key, value) in fields.iter_mut() {
+                if holds_capture_sources(key) {
+                    continue;
+                }
+                match stated(value) {
+                    Some((each, true)) => {
+                        *value = made(value, each, true, readings).pop().unwrap_or(Value::Null);
+                    }
+                    _ => read_from(value, readings),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Number the readings of `plan` in the order it holds them, anew within
+/// each element of each of its top-level sequences: two plans that make the
+/// same thing of a pattern then write it alike, however many patterns were
+/// read before it.
+pub fn canonical(plan: &mut Value) {
+    fn renumber(value: &mut Value) {
+        // The readings a target's own name holds come first, so that a target
+        // has one name whatever else is stated of it.
+        let named: Vec<usize> = match value.get("target") {
+            Some(Value::String(target)) => marks(target).into_iter().map(|mark| mark.reading).collect(),
+            _ => Vec::new(),
+        };
+        let mut given: Vec<(usize, usize)> = Vec::new();
+        for reading in named {
+            if !given.iter().any(|(old, _)| *old == reading) {
+                given.push((reading, given.len() + 1));
+            }
+        }
+        let _ = each_string(value, &mut |s| {
+            Ok(remarked(s, &mut |mark| {
+                let new = match given.iter().find(|(old, _)| *old == mark.reading) {
+                    Some((_, new)) => *new,
+                    None => {
+                        given.push((mark.reading, given.len() + 1));
+                        given.len()
+                    }
+                };
+                mark.reading = new;
+            }))
+        });
+    }
+    match plan {
+        Value::Object(fields) => {
+            for value in fields.values_mut() {
+                match value {
+                    Value::Array(items) => items.iter_mut().for_each(renumber),
+                    other => renumber(other),
+                }
+            }
+        }
+        other => renumber(other),
+    }
+}
+
+/// Fail when `plan` holds a stand-in anywhere: a plan that is shown, listed
+/// or built names every path.
+pub fn holds_none(plan: &Value) -> Result<()> {
+    match plan {
+        Value::String(s) if holds_stand_in(s) => {
+            bail!("internal: a name was left standing for the names of a pattern: `{}`", shown(s))
+        }
+        Value::Array(items) => items.iter().try_for_each(holds_none),
+        Value::Object(fields) => fields.values().try_for_each(holds_none),
+        _ => Ok(()),
     }
 }
 
@@ -142,61 +1238,330 @@ fn glob_matches(pat: &[u8], name: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    fn scratch(name: &str, files: &[&str]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("owlmake_each_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for file in files {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        dir
+    }
 
     #[test]
     fn a_pattern_names_the_files_there_are_in_byte_order() {
-        let dir = std::env::temp_dir().join(format!("owlmake_listing_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let dir = dir.as_path();
-        std::fs::create_dir_all(dir.join("parts")).unwrap();
-        for name in ["parts/b.txt", "parts/a.txt", "parts/.hidden.txt", "parts/skip-me.txt", "parts/c.md", "top.txt"] {
-            std::fs::write(dir.join(name), "").unwrap();
+        let dir = scratch("names", &["parts/b.txt", "parts/a.txt", "parts/.hidden.txt", "parts/skip-me.txt", "parts/c.md", "top.txt"]);
+        let names = |pattern: &str, excluding: &[&str], except: &[&str]| {
+            let texts = |t: &[&str]| t.iter().map(|t| t.to_string()).collect::<Vec<String>>();
+            Each { pattern: pattern.to_string(), excluding: texts(excluding), except: texts(except) }.names_under(Some(&dir)).unwrap()
+        };
+        assert_eq!(names("parts/*.txt", &[], &[]), ["parts/a.txt", "parts/b.txt", "parts/skip-me.txt"]);
+        assert_eq!(names("parts/*.txt", &["skip"], &[]), ["parts/a.txt", "parts/b.txt"]);
+        assert_eq!(names("parts/*.txt", &["s.ip", "/b"], &[]), ["parts/a.txt"]);
+        assert_eq!(names("parts/*.txt", &[], &["parts/b.txt"]), ["parts/a.txt", "parts/skip-me.txt"]);
+        assert_eq!(names("parts/[ab].*", &[], &[]), ["parts/a.txt", "parts/b.txt"]);
+        assert_eq!(names("parts/.*.txt", &[], &[]), ["parts/.hidden.txt"]);
+        assert_eq!(names("*.txt", &[], &[]), ["top.txt"]);
+        assert_eq!(names("top.txt", &[], &[]), ["top.txt"]);
+        assert_eq!(names("none.txt", &[], &[]), Vec::<String>::new());
+        let each = Each::of("parts/*.txt", &["skip".to_string()]);
+        assert!(each.would_name("parts/new.txt") && each.would_name("./parts/new.txt"));
+        assert!(!each.would_name("parts/skip.txt") && !each.would_name("other/new.txt") && !each.would_name("parts/x.md"));
+        assert!(!each.without("parts/new.txt").would_name("parts/new.txt"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A stand-in is a name like any other to what works on names: it keeps
+    /// the pattern's directory and the text every name opens and closes with.
+    #[test]
+    fn a_stand_in_is_written_as_the_word_its_surroundings_spell() {
+        let each = Each::of("../sparql/qc/qc-*.sparql", &[]);
+        let name = each.stand_in(1);
+        let of = marks(&name).remove(0);
+        assert!(name.starts_with("../sparql/qc/qc-") && name.ends_with(".sparql"));
+        assert_eq!(placeheld(&name, &of).unwrap(), "{each:path}");
+        let file = name.rsplit('/').next().unwrap();
+        assert_eq!(placeheld(&format!("-s {file}"), &of).unwrap(), "-s {each:file}");
+        let stem = file.strip_suffix(".sparql").unwrap();
+        assert_eq!(placeheld(&format!("reports/x-{stem}.tsv"), &of).unwrap(), "reports/x-{each:stem}.tsv");
+        // What the wildcard matched, without the text the pattern opens with,
+        // is none of the three.
+        let matched = stem.strip_prefix("qc-").unwrap();
+        assert!(placeheld(matched, &of).is_err());
+        assert!(placeheld(&format!("{name} {{each:file}}"), &of).is_err());
+        // Another reading of the same pattern is left as it stands.
+        let other = each.stand_in(2);
+        assert_eq!(placeheld(&format!("{name} {other}"), &of).unwrap(), format!("{{each:path}} {other}"));
+        // And each word reads back as the same text.
+        for text in [name.clone(), format!("-s {file}"), format!("reports/x-{stem}.tsv {name}")] {
+            assert_eq!(stood_in(&placeheld(&text, &of).unwrap(), &of), text);
         }
-        let read = |pattern: &str, excluding: &[&str]| {
-            let excluding: Vec<String> = excluding.iter().map(|t| t.to_string()).collect();
-            Listing::read(pattern, &excluding, Some(dir)).names
-        };
-        assert_eq!(read("parts/*.txt", &[]), ["parts/a.txt", "parts/b.txt", "parts/skip-me.txt"]);
-        assert_eq!(read("parts/*.txt", &["skip"]), ["parts/a.txt", "parts/b.txt"]);
-        assert_eq!(read("parts/*.txt", &["s.ip", "/b"]), ["parts/a.txt"]);
-        assert_eq!(read("parts/[ab].*", &[]), ["parts/a.txt", "parts/b.txt"]);
-        assert_eq!(read("parts/.*.txt", &[]), ["parts/.hidden.txt"]);
-        assert_eq!(read("*.txt", &[]), ["top.txt"]);
-        assert_eq!(read("top.txt", &[]), ["top.txt"]);
-        assert_eq!(read("none.txt", &[]), Vec::<String>::new());
+        assert_eq!(written_for("-d ../m/{each:file} {each:stem}", &each, "../sparql/qc/qc-a.b.sparql"), "-d ../m/qc-a.b.sparql qc-a.b");
+        assert_eq!(shown(&name), "../sparql/qc/qc-<each of ../sparql/qc/qc-*.sparql>.sparql");
+    }
+
+    /// An element that holds a stand-in is repeated for each name; one whose
+    /// own text holds it is repeated whole, and its lists with it. A list
+    /// made from another reading of the same pattern is all the names,
+    /// whichever name the element has.
+    #[test]
+    fn an_element_is_repeated_for_each_name_and_stated_once() {
+        let dir = scratch("expand", &["t/a.tsv", "t/b.tsv", "b/to-x.owl", "b/to-emap.owl"]);
+        let tsv = Each::of("t/*.tsv", &[]);
+        let bridges = Each::of("b/to-*.owl", &["emap.owl".to_string()]);
+        let none = Each::of("none/*.txt", &[]);
+        let stem = |reading| tsv.stand_in(reading).replace("t/", "").replace(".tsv", "");
+        let mut symbolic = json!({
+            "targets": [
+                {
+                    "target": format!("t/{}.owl", stem(1)),
+                    "needs": [tsv.stand_in(1), "edit.owl", tsv.stand_in(2)],
+                    "steps": [{ "op": "merge", "inputs": [bridges.stand_in(3)] }],
+                },
+                { "target": "all", "needs": ["edit.owl", format!("t/{}.owl", stem(4)), none.stand_in(5)] },
+            ]
+        });
+        canonical(&mut symbolic);
+        let mut resolved = symbolic.clone();
+        expand(&mut resolved, Some(&dir)).unwrap();
+        holds_none(&resolved).unwrap();
+        assert_eq!(
+            resolved,
+            json!({
+                "targets": [
+                    { "target": "t/a.owl", "needs": ["t/a.tsv", "edit.owl", "t/a.tsv", "t/b.tsv"], "steps": [{ "op": "merge", "inputs": ["b/to-x.owl"] }] },
+                    { "target": "t/b.owl", "needs": ["t/b.tsv", "edit.owl", "t/a.tsv", "t/b.tsv"], "steps": [{ "op": "merge", "inputs": ["b/to-x.owl"] }] },
+                    { "target": "all", "needs": ["edit.owl", "t/a.owl", "t/b.owl"] },
+                ]
+            })
+        );
+        let mut file = symbolic.clone();
+        state(&mut file).unwrap();
+        assert_eq!(
+            file,
+            json!({
+                "targets": [
+                    { "each": "t/*.tsv", "as": {
+                        "target": "t/{each:stem}.owl",
+                        "needs": ["{each:path}", "edit.owl", { "each": "t/*.tsv", "as": "{each:path}" }],
+                        "steps": [{ "op": "merge", "inputs": [{ "each": "b/to-*.owl", "excluding": ["emap.owl"], "as": "{each:path}" }] }],
+                    } },
+                    { "target": "all", "needs": [
+                        "edit.owl",
+                        { "each": "t/*.tsv", "as": "t/{each:stem}.owl" },
+                        { "each": "none/*.txt", "as": "{each:path}" },
+                    ] },
+                ]
+            })
+        );
+        read(&mut file);
+        assert_eq!(file, symbolic);
+        // A value that is no element of a list cannot be repeated.
+        let mut alone = json!({ "edit_file": tsv.stand_in(1) });
+        assert!(expand(&mut alone.clone(), Some(&dir)).is_err());
+        assert!(state(&mut alone).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// Several words made for one name are repeated together, and the first
+    /// of a pattern's names is one text wherever it stands.
     #[test]
-    fn a_listing_says_whether_it_would_name_a_file_that_is_not_there() {
-        let listing = Listing {
-            pattern: "bridge/to-*.owl".to_string(),
-            excluding: vec!["emap.owl".to_string()],
-            names: vec![],
-        };
-        assert!(listing.would_name("bridge/to-mba.owl"));
-        assert!(listing.would_name("./bridge/to-mba.owl"));
-        assert!(!listing.would_name("bridge/to-emap.owl"));
-        assert!(!listing.would_name("bridge/sub/to-mba.owl"));
-        assert!(!listing.would_name("other/to-mba.owl"));
-        assert!(!listing.would_name("bridge/from-mba.owl"));
-        let one = Listing { pattern: "flag.txt".to_string(), excluding: vec![], names: vec![] };
-        assert!(one.would_name("flag.txt") && !one.would_name("flag.txt.bak"));
+    fn words_made_for_one_name_stay_together_and_a_first_name_is_one_text() {
+        let dir = scratch("units", &["q/a.sparql", "q/b.sparql"]);
+        let queries = Each::of("q/*.sparql", &[]);
+        let unit = as_one_unit(&["-s", &queries.stand_in(1)]).unwrap();
+        assert!(as_one_unit(&[&unit[0], &unit[1], "x"]).is_err());
+        let mut symbolic = json!({
+            "targets": [{
+                "target": "report",
+                "input": first_of(&queries.stand_in(2)),
+                "steps": [{ "op": "sssom", "args": ["run", unit[0], unit[1], "-o", "out"] }],
+            }]
+        });
+        canonical(&mut symbolic);
+        let mut resolved = symbolic.clone();
+        expand(&mut resolved, Some(&dir)).unwrap();
+        assert_eq!(
+            resolved,
+            json!({ "targets": [{
+                "target": "report",
+                "input": "q/a.sparql",
+                "steps": [{ "op": "sssom", "args": ["run", "-s", "q/a.sparql", "-s", "q/b.sparql", "-o", "out"] }],
+            }] })
+        );
+        let mut file = symbolic.clone();
+        state(&mut file).unwrap();
+        assert_eq!(
+            file,
+            json!({ "targets": [{
+                "target": "report",
+                "input": { "each": "q/*.sparql", "first": true, "as": "{each:path}" },
+                "steps": [{ "op": "sssom", "args": ["run", { "each": "q/*.sparql", "as": ["-s", "{each:path}"] }, "-o", "out"] }],
+            }] })
+        );
+        read(&mut file);
+        assert_eq!(file, symbolic);
+        // The words a build lists for a recipe are stated the same way.
+        let words: Vec<String> = ["-d", "fixed.tsv"].iter().map(|w| w.to_string()).chain(unit.iter().cloned()).collect();
+        assert_eq!(
+            stated_words(&words, &[]).unwrap(),
+            vec![
+                (None, vec!["-d".to_string()]),
+                (None, vec!["fixed.tsv".to_string()]),
+                (Some(queries.clone()), vec!["-s".to_string(), "{each:path}".to_string()]),
+            ]
+        );
+        // A pattern that names no file has no first name to give.
+        let mut none = json!({ "input": first_of(&Each::of("none/*.x", &[]).stand_in(1)) });
+        assert!(expand(&mut none, Some(&dir)).is_err());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// A target's prerequisites name each file once, where it is first
+    /// named, and a list whose order would depend on the files there are is
+    /// refused.
     #[test]
-    fn a_listing_says_which_names_are_new_and_which_are_gone() {
-        let dir = std::env::temp_dir().join(format!("owlmake_listing_changes_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let dir = dir.as_path();
-        std::fs::write(dir.join("a.txt"), "").unwrap();
-        std::fs::write(dir.join("b.txt"), "").unwrap();
-        let listing = Listing::read("*.txt", &[], Some(dir));
-        assert_eq!(listing.changes(Some(dir)), (vec![], vec![]));
-        std::fs::remove_file(dir.join("a.txt")).unwrap();
-        std::fs::write(dir.join("c.txt"), "").unwrap();
-        assert_eq!(listing.changes(Some(dir)), (vec!["c.txt".to_string()], vec!["a.txt".to_string()]));
+    fn prerequisites_name_each_file_once_or_are_refused() {
+        let tables = Each::of("data/*.tsv", &[]);
+        let words = |words: &[&str]| -> Vec<String> { words.iter().map(|w| w.to_string()).collect() };
+        let terms = |reading: usize| tables.stand_in(reading).replace(".tsv", ".txt");
+        // A file named before a pattern is left out of it, the target too,
+        // and a second reading of one pattern is the first.
+        assert_eq!(
+            prerequisites(&words(&["data/a.tsv", &tables.stand_in(1), &tables.stand_in(2), "seed.txt"]), "data/b.tsv").unwrap(),
+            words(&["data/a.tsv", &tables.without("data/b.tsv").without("data/a.tsv").stand_in(1), "seed.txt"])
+        );
+        // Words made from the names are other files than the names.
+        assert_eq!(
+            prerequisites(&words(&[&tables.stand_in(1), &terms(2)]), "all.txt").unwrap(),
+            words(&[&tables.stand_in(1), &terms(2)])
+        );
+        // A file named after a pattern that may name it.
+        assert!(prerequisites(&words(&[&tables.stand_in(1), "data/a.tsv"]), "all.txt").is_err());
+        assert!(prerequisites(&words(&[&tables.stand_in(1), "data/a.txt"]), "all.txt").is_ok());
+        // A word made from the names that may be the target, or a file named
+        // before it, has no name to leave out.
+        assert!(prerequisites(&words(&[&terms(1)]), "data/all.txt").is_err());
+        assert!(prerequisites(&words(&["data/a.txt", &terms(1)]), "all.txt").is_err());
+        // Two patterns that may name one file.
+        let all = Each::of("data/*", &[]);
+        assert!(prerequisites(&words(&[&tables.stand_in(1), &all.stand_in(2)]), "all.txt").is_err());
+        // A target made for each name takes its own name as one file.
+        let made = terms(1);
+        assert_eq!(
+            prerequisites(&words(&[&tables.stand_in(1), "seed.txt"]), &made).unwrap(),
+            words(&[&tables.stand_in(1), "seed.txt"])
+        );
+    }
+
+    /// The words made for one name stand together where a step is given
+    /// them, and a step given the name alone is given one word for it.
+    #[test]
+    fn a_step_is_given_the_words_of_a_name_or_the_name() {
+        let dir = scratch("with", &["q/a.sparql", "q/b.sparql"]);
+        let queries = Each::of("q/*.sparql", &[]);
+        let unit = as_one_unit(&["-s", &queries.stand_in(1), "--strict"]).unwrap();
+        let mut together = json!({ "args": ["run", unit[0], unit[1], unit[2], "-o", "out"] });
+        expand(&mut together, Some(&dir)).unwrap();
+        assert_eq!(
+            together,
+            json!({ "args": ["run", "-s", "q/a.sparql", "--strict", "-s", "q/b.sparql", "--strict", "-o", "out"] })
+        );
+        // The step took the name as the value of the option before it.
+        let mut alone = json!({ "queries": [unit[1]] });
+        expand(&mut alone, Some(&dir)).unwrap();
+        assert_eq!(alone, json!({ "queries": ["q/a.sparql", "q/b.sparql"] }));
+        // Some of the words and not the others is neither.
+        let mut apart = json!({ "args": [unit[0], unit[1], "-o", "out"] });
+        assert!(expand(&mut apart, Some(&dir)).is_err());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Where a target's first prerequisite is made from the names of a
+    /// pattern that names no file, the next prerequisite is the first.
+    #[test]
+    fn the_first_of_no_names_is_the_next_prerequisite() {
+        let dir = scratch("next", &["seed.txt"]);
+        let tables = Each::of("data/*.tsv", &[]);
+        let terms = |reading: usize| tables.stand_in(reading).replace(".tsv", ".txt");
+        let target = |needs: Value| {
+            json!({ "targets": [{
+                "target": "all.txt",
+                "input": first_of(&terms(1)),
+                "needs": needs,
+                "order_only": ["tmp"],
+                "steps": [{ "op": "shell", "command": format!("sort {} > all.txt", first_of(&terms(2))) }],
+            }] })
+        };
+        let resolved = |first: &str, needs: Value| {
+            json!({ "targets": [{
+                "target": "all.txt",
+                "input": first,
+                "needs": needs,
+                "order_only": ["tmp"],
+                "steps": [{ "op": "shell", "command": format!("sort {first} > all.txt") }],
+            }] })
+        };
+        let mut plan = target(json!([terms(3), "seed.txt", "tmp"]));
+        expand(&mut plan, Some(&dir)).unwrap();
+        assert_eq!(plan, resolved("seed.txt", json!(["seed.txt", "tmp"])));
+        // With a file there, the first of its names is.
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        std::fs::write(dir.join("data/a.tsv"), "").unwrap();
+        let mut plan = target(json!([terms(3), "seed.txt", "tmp"]));
+        expand(&mut plan, Some(&dir)).unwrap();
+        assert_eq!(plan, resolved("data/a.txt", json!(["data/a.txt", "seed.txt", "tmp"])));
+        std::fs::remove_file(dir.join("data/a.tsv")).unwrap();
+        // An order-only prerequisite is no input: the target has none, and a
+        // step made from one is refused.
+        let mut alone = json!({ "targets": [{
+            "target": "all.txt",
+            "input": first_of(&terms(1)),
+            "needs": [terms(3), "tmp"],
+            "order_only": ["tmp"],
+        }] });
+        expand(&mut alone, Some(&dir)).unwrap();
+        assert_eq!(alone, json!({ "targets": [{ "target": "all.txt", "needs": ["tmp"], "order_only": ["tmp"] }] }));
+        assert!(expand(&mut target(json!([terms(3), "tmp"])), Some(&dir)).is_err());
+        // A branch has prerequisites of its own, and none of its target's.
+        let mut branched = json!({ "targets": [{
+            "target": "all.txt",
+            "needs": [terms(3), "seed.txt"],
+            "branches": [
+                { "input": first_of(&terms(1)), "needs": [terms(4), "other.txt"] },
+                { "steps": [{ "op": "shell", "command": first_of(&terms(2)) }] },
+            ],
+        }] });
+        let mut first = branched.clone();
+        first["targets"][0]["branches"].as_array_mut().unwrap().truncate(1);
+        expand(&mut first, Some(&dir)).unwrap();
+        assert_eq!(first["targets"][0]["branches"][0], json!({ "input": "other.txt", "needs": ["other.txt"] }));
+        assert!(expand(&mut branched, Some(&dir)).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A text taken to another place lists again there, and readings are
+    /// numbered the same way in two plans that make the same of a pattern.
+    #[test]
+    fn a_reading_taken_elsewhere_is_another_reading() {
+        let each = Each::of("d/*.txt", &[]);
+        let text = format!("{} {}", each.stand_in(7), each.stand_in(7));
+        let mut next = 40;
+        let again = read_again(&text, &mut || {
+            next += 1;
+            next
+        });
+        let readings: Vec<usize> = marks(&again).iter().map(|m| m.reading).collect();
+        assert_eq!(readings, [41, 41]);
+        let mut a = json!({ "targets": [{ "needs": [each.stand_in(9)] }, { "needs": [each.stand_in(12), each.stand_in(3)] }] });
+        let mut b = json!({ "targets": [{ "needs": [each.stand_in(1)] }, { "needs": [each.stand_in(5), each.stand_in(6)] }] });
+        canonical(&mut a);
+        canonical(&mut b);
+        assert_eq!(a, b);
+        assert_eq!(leaving_out(&each.stand_in(1), "d/b.txt"), each.without("d/b.txt").stand_in(1));
+        assert_eq!(leaving_out(&each.stand_in(1), "e/b.txt"), each.stand_in(1));
     }
 }

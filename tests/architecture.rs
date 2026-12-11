@@ -96,26 +96,35 @@ fn nothing_downstream_of_ingest_sends_its_reader_to_a_makefile() {
     );
 }
 
-/// **Every reader of a recipe line goes through the one decision.** What a
-/// function made of a listing may stand in a plan only where a step is given
-/// names, and `Parked::misplaced` is where that is decided. A reader that took
-/// the expanded text of a line and read words out of it by itself would know
-/// nothing of the decision, nor of the listing the words came from. So the
+/// **The names of a listing reach a step only where the step is given
+/// names.** A plan repeats an element of a list for each file a pattern names;
+/// a text that holds several names is no value a step takes. A reader that
+/// took the expanded text of a recipe line and read words out of it by itself
+/// would know nothing of that, nor of the listing the words came from. So the
 /// model keeps the expanded text to itself: the functions that expand and
 /// park a line, and the ones that decide what a parameter in it becomes, are
-/// private to `src/odk/makefile.rs`, and each function it offers for reading
-/// a line judges what the line holds.
+/// private to `src/odk/makefile.rs`, and the steps read from a line reach a
+/// plan only past `names_outside_lists`.
 #[test]
 fn every_reader_of_a_recipe_line_goes_through_the_one_decision() {
     let text = std::fs::read_to_string(src_root().join("odk/makefile.rs")).unwrap();
-    let code = text.as_str();
+    // The model itself, without the modules of tests it is held to.
+    let mut model = String::new();
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("\n#[cfg(test)]\nmod ") {
+        model.push_str(&rest[..=at]);
+        let tests = &rest[at + 1..];
+        rest = &tests[tests.find("\n}\n").map_or(tests.len(), |end| end + 3)..];
+    }
+    model.push_str(rest);
+    let code = model.as_str();
     for private in [
         "fn expand_with(",
         "fn park(",
-        "fn park_with(",
         "fn park_line(",
-        "fn judge_computed(",
-        "fn misplaced(",
+        "fn names_outside_lists(",
+        "fn refuse_names_outside_lists(",
+        "fn listed_capture(",
         "fn word_parameters_fixed(",
         "fn settle_parameters(",
         "fn at_defaults(",
@@ -125,83 +134,143 @@ fn every_reader_of_a_recipe_line_goes_through_the_one_decision() {
         assert!(
             !declared[0].contains("pub"),
             "`{}` is open to the rest of ingest; a recipe line is read through `recipe_line`, `line_words`, \
-             `fixed_line_words`, `engine_words` or `engine_steps`, which judge what it holds and say what \
-             becomes of a parameter in it",
+             `fixed_line_words`, `engine_words` or `engine_steps`, which say what becomes of a listing and of \
+             a parameter in it",
             declared[0].trim()
         );
     }
-    // The body of each function of the model, by its name.
+    // The body of each function of the model, by its name: up to the first
+    // line that closes a function or a block of one.
     let mut bodies: Vec<(&str, &str)> = Vec::new();
     let mut rest = code;
     while let Some(at) = rest.find("fn ") {
         let from = &rest[at + 3..];
         let name = from.split(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap_or("");
-        let end = from.find("\n    }\n").or_else(|| from.find("\n}\n")).unwrap_or(from.len());
+        let end = [from.find("\n    }\n"), from.find("\n}\n")].into_iter().flatten().min().unwrap_or(from.len());
         bodies.push((name, &from[..end]));
         rest = &from[name.len()..];
     }
     let body = |name: &str| bodies.iter().find(|(n, _)| *n == name).map(|(_, b)| *b).unwrap_or_else(|| panic!("no `{name}`"));
-    let parks: Vec<&str> = bodies.iter().filter(|(_, b)| b.contains("self.park_line(")).map(|(n, _)| *n).collect();
+    let calling = |call: &str| -> Vec<&str> {
+        let mut names: Vec<&str> = bodies.iter().filter(|(_, b)| b.contains(call)).map(|(n, _)| *n).collect();
+        names.dedup();
+        names
+    };
+    // A line is parked by the readers the model offers, and by the reading
+    // that fixes a parameter standing as a word.
     assert_eq!(
-        parks,
-        ["recipe_line", "line_words", "fixed_line_words", "engine_words", "engine_steps"],
+        calling(" park("),
+        ["park_line", "line_words", "fixed_line_words", "engine_words", "engine_steps", "word_parameters_fixed"],
         "the functions that park a recipe line"
     );
-    for reader in ["line_words", "fixed_line_words", "engine_words", "engine_steps"] {
-        assert!(
-            body(reader).contains("judge_computed(") || body(reader).contains("refuse_computed_outside_names("),
-            "`{reader}` reads a recipe line without judging what a function made of a listing in it"
-        );
-    }
-    // The steps of `recipe_line` reach a plan through `carry` alone, which judges them.
-    assert!(body("carry").contains("self.judge_computed("), "`carry` judges the steps it writes");
-    assert!(body("refuse_computed_outside_names").contains("self.judge_computed("));
-    assert!(body("judge_computed").contains(".misplaced("), "`judge_computed` decides by `Parked::misplaced`");
-    let deciders: Vec<&str> = bodies.iter().filter(|(_, b)| b.contains(".misplaced(")).map(|(n, _)| *n).collect();
-    assert_eq!(deciders, ["park_line", "judge_computed"], "where `Parked::misplaced` is asked");
+    assert_eq!(calling("self.park_line("), ["recipe_line"], "the steps of a target are read by `recipe_line`");
+    // What was made of a listing becomes a command the build lists files with
+    // in one place, where the steps read from its words hold a name outside a list.
+    assert_eq!(calling("Listed::Command)"), ["park_line"], "where a listing is read as a command");
+    assert!(
+        body("park_line").contains(" names_outside_lists("),
+        "`park_line` reads a line again when its steps hold the names of a listing outside a list"
+    );
+    // The steps of `recipe_line` reach a plan through `carry` alone, and an
+    // engine's through `engine_steps`; each refuses names outside a list.
+    assert!(
+        body("carry").contains("self.refuse_names_outside_lists("),
+        "`carry` refuses the names of a listing where a step takes one value"
+    );
+    assert_eq!(
+        calling(" names_outside_lists("),
+        ["park_line", "refuse_names_outside_lists", "engine_steps"],
+        "where the steps read from a line are asked for names outside a list"
+    );
 }
 
-/// **No step of a build runs before the plan's listings are compared with the
-/// directory.** A plan states the files a pattern named when it was written; a
-/// build that started without reading the pattern again would leave out a file
-/// that has appeared, and say nothing. The executor's view of a repository is
-/// made in one place, `Repo::starting`, which compares first (`build::begin`);
-/// an entry point that made the view any other way would build unchecked.
+/// **The plan a build obeys names every file.** A plan file states a pattern
+/// where the build is given each file there is of it; the plan the executor
+/// holds has each such element repeated for the files there are, and no
+/// pattern left in it. That is done in one place, `odk::resolve`, which every
+/// plan handed out of ingest passes (`OdkRepo::plan`). Which files a pattern
+/// names is read there and where a recipe that lists files runs
+/// (`Capture::listed`), and nowhere else: nothing of ingest reads it, so a
+/// plan is written the same whatever files there are, and nothing of the
+/// executor finds a path the plan does not name.
 #[test]
-fn every_build_starts_by_comparing_the_plans_listings() {
+fn a_patterns_files_are_read_where_a_plan_is_resolved_and_where_a_recipe_lists_them() {
     let src = src_root();
     let mut files = Vec::new();
-    rust_files(&src.join("build"), &mut files);
-    rust_files(&src.join("cmd"), &mut files);
-    let mut made: Vec<String> = Vec::new();
-    for f in &files {
-        let rel = f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
-        let text = std::fs::read_to_string(f).unwrap();
-        for (n, line) in text.lines().enumerate() {
-            let code = line.split("//").next().unwrap_or("");
-            if code.contains("Repo::of_with(") || code.trim_end().ends_with(" Repo {") && !code.contains("struct") && !code.contains("impl") {
-                made.push(format!("{rel}:{}: {}", n + 1, line.trim()));
+    rust_files(&src, &mut files);
+    let rel = |f: &Path| f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+    let lines_with = |needle: &str| -> Vec<String> {
+        let mut out = Vec::new();
+        for f in &files {
+            let text = std::fs::read_to_string(f).unwrap();
+            for (n, line) in text.lines().enumerate() {
+                if !line.trim_start().starts_with("//") && line.contains(needle) {
+                    out.push(format!("{}:{}", rel(f), n + 1));
+                }
             }
         }
-    }
-    let build = std::fs::read_to_string(src.join("build/mod.rs")).unwrap();
-    let body = |opening: &str| -> &str {
-        let start = build.find(opening).unwrap_or_else(|| panic!("`{opening}` not found in src/build/mod.rs"));
-        let rest = &build[start..];
-        &rest[..rest.find("\n}\n").or_else(|| rest.find("\n    }\n")).unwrap_or(rest.len())]
+        out
     };
-    let starting = body("    fn starting(");
-    assert!(
-        starting.contains("begin(repo, plan)?;") && starting.find("begin(repo, plan)?;") < starting.find("Repo::of_with("),
-        "`Repo::starting` compares the plan's listings before it makes the executor's view:\n{starting}"
-    );
-    assert!(body("pub fn begin(").contains("listings_hold("), "`build::begin` compares the plan's listings");
+    let in_file = |sites: &[String]| -> Vec<String> {
+        let mut names: Vec<String> = sites.iter().map(|s| s.rsplit_once(':').unwrap().0.to_string()).collect();
+        names.sort();
+        names.dedup();
+        names
+    };
+    // The reader of a pattern's files, and who asks it.
+    let readers = lines_with(".names_under(");
     assert_eq!(
-        made.len(),
-        2,
-        "the executor's view of a repository is made by `Repo::of_with`, which only `Repo::starting` calls:\n{}",
-        made.join("\n")
+        in_file(&readers),
+        ["plan/listing.rs", "plan/step.rs"],
+        "which files a pattern names is read where a plan is resolved (`plan::listing::expand`) and where a \
+         recipe lists them (`Capture::listed`):\n{}",
+        readers.join("\n")
     );
+    // A plan with patterns in it stays inside ingest.
+    let symbolic = lines_with("symbolic_plan(");
+    assert_eq!(
+        in_file(&symbolic),
+        ["odk.rs"],
+        "a plan that still holds a pattern is ingest's own; the rest of owlmake asks `OdkRepo::plan`:\n{}",
+        symbolic.join("\n")
+    );
+    let unresolved: Vec<String> =
+        lines_with("planner::build(").into_iter().filter(|site| !site.starts_with("odk.rs:")).collect();
+    assert!(unresolved.is_empty(), "the planner's plan is resolved by `OdkRepo::plan`:\n{}", unresolved.join("\n"));
+    let odk = std::fs::read_to_string(src.join("odk.rs")).unwrap();
+    let body = |opening: &str| -> &str {
+        let start = odk.find(opening).unwrap_or_else(|| panic!("`{opening}` not found in src/odk.rs"));
+        let rest = &odk[start..];
+        &rest[..[rest.find("\n    }\n"), rest.find("\n}\n")].into_iter().flatten().min().unwrap_or(rest.len())]
+    };
+    assert!(
+        body("    pub fn plan(&self").contains("resolve(&self.symbolic_plan("),
+        "`OdkRepo::plan` resolves the plan the rules give"
+    );
+    let resolve = body("\nfn resolve(");
+    let (expands, checks) = (resolve.find("listing::expand("), resolve.find("listing::holds_none("));
+    assert!(
+        expands.is_some() && expands < checks,
+        "`odk::resolve` repeats each element for the files its pattern names, then requires that no \
+         pattern is left:\n{resolve}"
+    );
+    // The executor reads the plan it is handed: it states no pattern of its own.
+    let mut executor = Vec::new();
+    rust_files(&src.join("build"), &mut executor);
+    for f in &executor {
+        let text = std::fs::read_to_string(f).unwrap();
+        let own: Vec<&str> = text
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//") && (l.contains("listing::") || l.contains("Each::")))
+            .collect();
+        assert!(
+            own.is_empty(),
+            "{} reads a pattern by itself; a build is given names by the plan, and lists files where a \
+             recipe does through `Capture::listed`:\n  {}",
+            rel(f),
+            own.join("\n  ")
+        );
+    }
 }
 
 /// **Determinism.** Same plan plus same run inputs must give the same bytes.
@@ -647,14 +716,15 @@ fn sparql_reaches_the_engine_through_one_module() {
 /// configuration: a build from it runs each command when the build needs it,
 /// so ingest runs none. Where the plan's own shape depends on an answer (a
 /// target's name, a prerequisite list, a conditional, a path a step names),
-/// `src/odk/gate.rs` gives the only answers there are, by reading the
-/// repository itself — a directory listing, the digest of the configuration
-/// file — and asking takes a `gate::Structural`, which only the gate's own
-/// constructors make.
+/// `src/odk/gate.rs` gives the only answers there are — a listing of files
+/// read as the patterns it lists, the digest of the configuration file — and
+/// asking takes a `gate::Structural`, which only the gate's own constructors
+/// make.
 ///
 /// The type carries the reason. What it cannot carry is that nothing under
 /// `src/odk` starts a process, by `std::process` or through the executor's
-/// own runners, so that is checked here.
+/// own runners, nor reads which files a pattern names, so that is checked
+/// here.
 #[test]
 fn ingest_starts_no_process() {
     let src = src_root();
@@ -713,27 +783,27 @@ fn ingest_starts_no_process() {
             "{} makes a `gate::Structural` of its own; the gate's constructors are the reasons there are",
             file.display()
         );
-        // Which files a pattern names is read through the gate, with the
-        // reason, by the one reader a build reads a pattern with.
+        // Which files a pattern names is not read while a plan is written.
         let reads: Vec<&str> = text
             .lines()
-            .filter(|l| !l.trim_start().starts_with("//") && l.contains("Listing::read("))
+            .filter(|l| !l.trim_start().starts_with("//") && l.contains(".names_under("))
             .collect();
         assert!(
             reads.is_empty(),
-            "{} reads which files a pattern names by itself; a plan being written asks `gate::files_of`, \
-             with what the answer decides:\n  {}",
+            "{} reads which files a pattern names; a plan being written holds one stand-in for them              (`plan::listing`), and the files are read when the plan is resolved:
+  {}",
             file.display(),
-            reads.join("\n  ")
+            reads.join("
+  ")
         );
     }
-    // A directory read anywhere else under ingest finds files by a convention
-    // of the standard build — the edit file, the ID ranges beside it, the
-    // component files, the pattern tables, the mirror scripts, the workflow
-    // files — and is none of a configuration's listings. Each file has as many
-    // as it has: one more is a new way for a plan to take what a directory
-    // holds, and belongs in the gate.
-    const DIRECTORY_READS: [(&str, usize); 3] = [("odk.rs", 5), ("odk/planner.rs", 4), ("odk/workflows.rs", 2)];
+    // A directory read under ingest finds files by a convention of the
+    // standard build — the edit file, the ID ranges beside it, the component
+    // files, the mirror scripts, the workflow files — and is none of a
+    // configuration's listings. Each file has as many as it has: one more is a
+    // new way for a plan to take what a directory holds, and a plan takes that
+    // by stating the pattern.
+    const DIRECTORY_READS: [(&str, usize); 3] = [("odk.rs", 5), ("odk/planner.rs", 2), ("odk/workflows.rs", 2)];
     for file in &files {
         let text = std::fs::read_to_string(file).unwrap();
         let reads =
@@ -743,12 +813,8 @@ fn ingest_starts_no_process() {
         assert_eq!(
             reads, allowed,
             "{name} reads {reads} director(ies) itself, and {allowed} are the standard build's conventions. A \
-             plan that takes what a directory holds asks `gate::files_of`, so that the plan records the \
-             pattern and the names it gave"
+             plan that takes what a directory holds states the pattern (`plan::listing`), and the files \
+             are read when the plan is resolved"
         );
     }
-    assert!(
-        gate_text.contains("crate::plan::Listing::read("),
-        "the gate reads a pattern with the reader a build reads it with, `plan::Listing::read`"
-    );
 }

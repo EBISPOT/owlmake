@@ -407,24 +407,39 @@ fn file_alone_differences(root: &Path, name: &str, standard: Option<bool>) -> (u
     (lines, differences(&before, &after, ("with its build files", "from owlmake.yaml alone")))
 }
 
-/// A pattern the standard rules read is read again each time a file is
-/// resolved, and their targets follow the files there are. A target the file
-/// states was written from the names of one day, so where such a target took
-/// names from a pattern the file states the pattern with those names — also
-/// when the standard rules read the same pattern — and a pattern only the
-/// standard rules took names from is none of the file's.
+/// A pattern is read each time a file is resolved, and the targets follow the
+/// files there are — the standard rules' and a target of the file's own
+/// alike. So where a target of the repository's own takes names from a
+/// pattern, the file states the pattern and what is made of each name, and
+/// none of the names there were when it was written.
 #[test]
-fn a_file_states_the_pattern_a_target_of_its_own_took_names_from() {
+fn a_file_states_the_pattern_a_target_of_its_own_takes_names_from() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/own-listing");
     let root = repository_for(&fixture, "fed");
-    let resolved = OdkRepo::load_with_builtin_rules(&root).expect("loading").plan(&[]).expect("planning");
-    let read: Vec<&str> = resolved.listings.iter().map(|l| l.pattern.as_str()).collect();
-    assert_eq!(read, ["../patterns/data/default/*.tsv", "../patterns/dosdp-patterns/*.yaml"]);
-
     let spec = OdkRepo::spec_for(&root).expect("writing the file");
-    let stated: Vec<(&str, &[String])> = spec.listings.iter().map(|l| (l.pattern.as_str(), l.names.as_slice())).collect();
-    let names = ["../patterns/dosdp-patterns/location.yaml".to_string(), "../patterns/dosdp-patterns/part.yaml".to_string()];
-    assert_eq!(stated, [("../patterns/dosdp-patterns/*.yaml", names.as_slice())]);
+    let file = root.join("owlmake.yaml");
+    owlmake::spec::save(&spec, &file).expect("saving owlmake.yaml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("each: src/patterns/dosdp-patterns/*.yaml"), "the file states no pattern:\n{text}");
+    assert!(
+        !text.contains("location.yaml") && !text.contains("part.yaml"),
+        "the file names a pattern file there was when it was written:\n{text}"
+    );
+
+    // A pattern file that appears after the file was written is one of the target's.
+    std::fs::write(root.join("src/patterns/dosdp-patterns/whole.yaml"), "pattern_name: whole\n").unwrap();
+    remove_build_files(&root);
+    let plan = OdkRepo::load(&root).expect("loading from owlmake.yaml alone").plan(&[]).expect("planning");
+    let own = plan.prerequisites.iter().find(|t| t.target.ends_with("pattern-names.txt")).expect("the target");
+    let patterns: Vec<&str> = own.needs.iter().map(String::as_str).filter(|n| n.ends_with(".yaml")).collect();
+    assert_eq!(
+        patterns,
+        [
+            "../patterns/dosdp-patterns/location.yaml",
+            "../patterns/dosdp-patterns/part.yaml",
+            "../patterns/dosdp-patterns/whole.yaml"
+        ]
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

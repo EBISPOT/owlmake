@@ -1,7 +1,8 @@
 //! A plan stands in for the build configuration it was written from, so a
 //! build from the plan runs each command when the build needs it — and writing
-//! the plan runs none of them, except where the plan's own shape depends on
-//! the answer, which it then says.
+//! the plan runs none of them. Where the build depends on which files there
+//! are, the plan states the pattern and what is made from each file it names,
+//! and the files are read when the plan is resolved or the recipe runs.
 //!
 //! Nor does a plan hold anything of whoever asked for it: what a run assigns on
 //! its command line, or has in its environment, reaches the build that run
@@ -145,38 +146,31 @@ fn om_under(dir: &Path, args: &[&str], under: &Assigned) -> (bool, String, Strin
     )
 }
 
-/// The listings a plan file records, each as a fixture's `plan-lists` writes
-/// it: the pattern, then ` without TEXT` for each text it leaves names out by.
-fn recorded_listings(plan: &str) -> Vec<String> {
-    let plan: serde_yaml::Value = serde_yaml::from_str(plan).expect("the plan file is YAML");
-    let mut out: Vec<String> = plan
-        .get("listings")
-        .and_then(|l| l.as_sequence())
-        .into_iter()
-        .flatten()
-        .map(|l| {
-            let mut line = l["pattern"].as_str().expect("a listing's pattern").to_string();
-            assert!(l["names"].is_sequence(), "a listing states its names: {l:?}");
-            for text in l.get("excluding").and_then(|e| e.as_sequence()).into_iter().flatten() {
-                line.push_str(&format!(" without {}", text.as_str().unwrap()));
+/// The patterns a plan file states something for each file of (`each:`), each
+/// as a fixture's `plan-lists` writes it: the pattern, then ` without TEXT`
+/// for each text it leaves names out by.
+fn stated_patterns(plan: &str) -> Vec<String> {
+    fn walk(value: &serde_yaml::Value, out: &mut Vec<String>) {
+        match value {
+            serde_yaml::Value::Sequence(items) => items.iter().for_each(|v| walk(v, out)),
+            serde_yaml::Value::Mapping(fields) => {
+                if let (Some(pattern), true) = (value.get("each").and_then(|e| e.as_str()), value.get("as").is_some()) {
+                    let mut line = pattern.to_string();
+                    for text in value.get("excluding").and_then(|e| e.as_sequence()).into_iter().flatten() {
+                        line.push_str(&format!(" without {}", text.as_str().unwrap()));
+                    }
+                    out.push(line);
+                }
+                fields.iter().for_each(|(_, v)| walk(v, out));
             }
-            line
-        })
-        .collect();
+            _ => {}
+        }
+    }
+    let plan: serde_yaml::Value = serde_yaml::from_str(plan).expect("the plan file is YAML");
+    let mut out = Vec::new();
+    walk(&plan, &mut out);
     out.sort();
-    out
-}
-
-/// The listings a shown plan says it states files from, by their patterns.
-fn shown_listings(stdout: &str) -> Vec<String> {
-    let mut out: Vec<String> = stdout
-        .lines()
-        .filter_map(|l| {
-            let (_, rest) = l.split_once(" file(s) there are of `")?;
-            Some(rest.split_once('`')?.0.to_string())
-        })
-        .collect();
-    out.sort();
+    out.dedup();
     out
 }
 
@@ -191,12 +185,11 @@ fn is_refused(fixture: &Path) -> bool {
 
 /// Showing a plan, listing its targets and writing its file run no command at
 /// all: the tree is as it was, apart from the plan file where one was asked
-/// for. Where the plan's shape depends on a listing, owlmake reads the
-/// directory itself, the shown plan says so, and the plan file records it by
-/// its pattern and the names the pattern gave — the listings the fixture's
-/// `plan-lists` names, and no others, with nothing of how the configuration
-/// spelled them. Building an unrelated target writes exactly what GNU Make
-/// writes for it.
+/// for. Where the build depends on which files there are, the plan file
+/// states the pattern and what is made from each file it names — the patterns
+/// the fixture's `plan-lists` names, and no others, with nothing of how the
+/// configuration spelled them, and never a name the pattern gave. Building an
+/// unrelated target writes exactly what GNU Make writes for it.
 #[test]
 fn writing_a_plan_runs_only_what_its_shape_depends_on() {
     for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
@@ -212,7 +205,7 @@ fn writing_a_plan_runs_only_what_its_shape_depends_on() {
         ] {
             let dir = repository(fixture, label);
             let before = files(&dir);
-            let (ok, stdout, stderr) = om(&dir, &args);
+            let (ok, _, stderr) = om(&dir, &args);
             assert!(ok, "{} {label}: {stderr}", name(fixture));
             let changed: Vec<String> = written(&before, &files(&dir))
                 .into_keys()
@@ -224,24 +217,15 @@ fn writing_a_plan_runs_only_what_its_shape_depends_on() {
                 name(fixture)
             );
             assert!(!stderr.contains("make: ran `"), "{} {label}: a command was run\n{stderr}", name(fixture));
-            if label == "plan-only" {
-                let patterns: Vec<String> =
-                    expected.iter().map(|l| l.split(" without ").next().unwrap().to_string()).collect();
-                assert_eq!(
-                    shown_listings(&stdout),
-                    patterns,
-                    "{}: the listings the shown plan names, against the fixture's `plan-lists`\n{stdout}",
-                    name(fixture)
-                );
-            }
             if label == "regenerate" {
                 let plan = std::fs::read_to_string(dir.join("owlmake.yaml")).expect("the plan file");
                 assert_eq!(
-                    recorded_listings(&plan),
+                    stated_patterns(&plan),
                     expected,
-                    "{}: the listings the plan file records, against the fixture's `plan-lists`\n{plan}",
+                    "{}: the patterns the plan file states, against the fixture's `plan-lists`\n{plan}",
                     name(fixture)
                 );
+                assert!(!plan.contains("listings:"), "{}: the plan records names\n{plan}", name(fixture));
                 for held in lines(fixture, "plan-holds") {
                     assert!(plan.contains(held.as_str()), "{}: the plan does not hold `{held}`\n{plan}", name(fixture));
                 }
@@ -315,35 +299,6 @@ fn a_plan_does_not_change_when_only_data_does() {
     }
 }
 
-/// A listing is the one thing a plan reads off the repository, and the plan
-/// says which it read (`listings:`). So a file added where a recorded listing
-/// looks is a change to what the build does, and it shows as a change of the
-/// plan: a fixture's `grown/` adds such a file, and the plan written over it
-/// differs from the plan written before. A fixture whose plan records no
-/// listing has nothing a new file could change this way.
-#[test]
-fn a_plan_changes_when_a_listing_it_records_would() {
-    let mut seen = 0;
-    for fixture in fixtures().iter().filter(|f| f.join("grown").is_dir()) {
-        seen += 1;
-        let plan = |test: &str, grown: bool| {
-            let dir = repository(fixture, test);
-            if grown {
-                copy_tree(&fixture.join("grown"), &dir);
-            }
-            let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
-            assert!(ok, "{} {test}: {stderr}", name(fixture));
-            let text = std::fs::read_to_string(dir.join("owlmake.yaml")).expect("the plan file");
-            let _ = std::fs::remove_dir_all(&dir);
-            text
-        };
-        let (before, after) = (plan("listing-before", false), plan("listing-after", true));
-        assert!(before.contains("listings:"), "{}: the plan records no listing\n{before}", name(fixture));
-        assert_ne!(before, after, "{}: a file its listing matches was added and the plan is the same", name(fixture));
-    }
-    assert!(seen > 0, "no fixture grows");
-}
-
 /// The files a fixture's change of the tree adds (`grown/`) or takes away
 /// (`gone`), by their paths in the tree.
 fn changed_files(fixture: &Path, change: &str) -> Vec<String> {
@@ -364,16 +319,48 @@ fn change_the_tree(fixture: &Path, change: &str, dir: &Path) {
     }
 }
 
-/// A plan states the files a pattern named when it was written, and a build
-/// from the plan alone reads each pattern again before it runs a step. Where
-/// a file has appeared under one (`grown/`) or gone from under one (`gone`),
-/// the build fails: it names the pattern, the file, and the plan file that
-/// states the old names, writes nothing, and does not ask for the plan to be
-/// regenerated from a build configuration that is no longer there. With the
-/// Makefile still in the tree the plan is written afresh from the changed
-/// tree, and the build writes what GNU Make writes for it.
+/// A plan states a pattern and what is made from each file it names, and
+/// never the names. So a file added where a pattern looks (`grown/`), or
+/// taken away from there (`gone`), is no change to the plan: the plan file
+/// written over the changed tree is the one written before, byte for byte,
+/// and it names none of the files that came or went.
 #[test]
-fn a_plan_alone_fails_by_name_when_a_listing_it_records_no_longer_holds() {
+fn a_plan_does_not_change_when_files_come_and_go() {
+    let mut seen = 0;
+    for change in ["grown", "gone"] {
+        for fixture in fixtures().iter().filter(|f| f.join(change).exists()) {
+            seen += 1;
+            let label = format!("{} {change}", name(fixture));
+            let plan = |test: &str, changed: bool| {
+                let dir = repository(fixture, test);
+                if changed {
+                    change_the_tree(fixture, change, &dir);
+                }
+                let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
+                assert!(ok, "{label} {test}: {stderr}");
+                let text = std::fs::read_to_string(dir.join("owlmake.yaml")).expect("the plan file");
+                let _ = std::fs::remove_dir_all(&dir);
+                text
+            };
+            let (before, after) = (plan(&format!("{change}-before"), false), plan(&format!("{change}-after"), true));
+            assert_eq!(before, after, "{label}: the plan changed with the files there are");
+            assert!(before.contains("each:"), "{label}: the plan states no pattern\n{before}");
+            for file in changed_files(fixture, change) {
+                assert!(!before.contains(&file), "{label}: the plan names `{file}`\n{before}");
+            }
+        }
+    }
+    assert!(seen > 0, "no fixture's files come or go");
+}
+
+/// The acceptance test with the files moved on: write the plan, take the
+/// Makefile out of the tree, add a file where a pattern of the build looks
+/// (`grown/`) or take one away (`gone`), build — and get the files GNU Make
+/// writes for the changed tree, with no change to the plan file and no
+/// request to regenerate it. With the Makefile still in the tree the build
+/// writes the same.
+#[test]
+fn a_plan_alone_builds_what_make_builds_after_files_come_and_go() {
     let mut seen = BTreeMap::new();
     for change in ["grown", "gone"] {
         for fixture in fixtures().iter().filter(|f| f.join(change).exists()) {
@@ -382,49 +369,39 @@ fn a_plan_alone_fails_by_name_when_a_listing_it_records_no_longer_holds() {
             let mut build = vec!["make".to_string()];
             build.extend(targets(fixture));
             let build: Vec<&str> = build.iter().map(String::as_str).collect();
+            let expected = files(&fixture.join(format!("expect-{change}")));
+            assert!(!expected.is_empty(), "{label}: no recorded build; run scripts/gen_plan_time_fixture.sh");
+            let holds = |built: &BTreeMap<String, Vec<u8>>, how: &str, stderr: &str| {
+                for (file, bytes) in &expected {
+                    assert_eq!(
+                        built.get(file).map(|b| String::from_utf8_lossy(b).into_owned()),
+                        Some(String::from_utf8_lossy(bytes).into_owned()),
+                        "{label}: `{file}` built {how}, against GNU Make ({})\n{stderr}",
+                        lines(fixture, "MAKE_VERSION").join(" ")
+                    );
+                }
+            };
 
             // Planned before the change, built from the plan alone after it.
             let dir = repository(fixture, &format!("holds-{change}"));
             let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
             assert!(ok, "{label}: {stderr}");
             std::fs::remove_file(dir.join("Makefile")).unwrap();
+            let plan = std::fs::read(dir.join("owlmake.yaml")).unwrap();
             change_the_tree(fixture, change, &dir);
-            let before = files(&dir);
             let (ok, _, stderr) = om(&dir, &build);
-            assert!(!ok, "{label}: a build from the plan alone went ahead\n{stderr}");
-            let patterns: Vec<String> = lines(fixture, "plan-lists")
-                .iter()
-                .map(|l| l.split(" without ").next().unwrap().to_string())
-                .collect();
-            assert!(
-                patterns.iter().any(|p| stderr.contains(&format!("the files of `{p}`"))),
-                "{label}: the build names none of the patterns {patterns:?}\n{stderr}"
-            );
-            for file in changed_files(fixture, change) {
-                let said = format!("`{file}` is {}", if change == "gone" { "gone" } else { "new" });
-                assert!(stderr.contains(&said), "{label}: the build does not say {said}\n{stderr}");
-            }
-            assert!(stderr.contains("`owlmake.yaml` states them under `listings`"), "{label}: {stderr}");
+            assert!(ok, "{label} from the plan alone: {stderr}");
             assert!(!stderr.to_lowercase().contains("regenerat"), "{label}: asks for a regeneration\n{stderr}");
-            assert!(written(&before, &files(&dir)).is_empty(), "{label}: the failed build wrote files");
+            assert_eq!(plan, std::fs::read(dir.join("owlmake.yaml")).unwrap(), "{label}: the build changed the plan file");
+            holds(&files(&dir), "from the plan alone", &stderr);
             let _ = std::fs::remove_dir_all(&dir);
 
-            // With the Makefile, the plan is the changed tree's.
-            let expected = files(&fixture.join(format!("expect-{change}")));
-            assert!(!expected.is_empty(), "{label}: no recorded build; run scripts/gen_plan_time_fixture.sh");
+            // With the Makefile in the tree.
             let dir = repository(fixture, &format!("fresh-{change}"));
             change_the_tree(fixture, change, &dir);
             let (ok, _, stderr) = om(&dir, &build);
             assert!(ok, "{label} from a fresh plan: {stderr}");
-            let built = files(&dir);
-            for (file, bytes) in &expected {
-                assert_eq!(
-                    built.get(file).map(|b| String::from_utf8_lossy(b).into_owned()),
-                    Some(String::from_utf8_lossy(bytes).into_owned()),
-                    "{label}: `{file}` built from a fresh plan, against GNU Make ({})\n{stderr}",
-                    lines(fixture, "MAKE_VERSION").join(" ")
-                );
-            }
+            holds(&files(&dir), "from a fresh plan", &stderr);
             let _ = std::fs::remove_dir_all(&dir);
         }
     }
@@ -439,14 +416,14 @@ fn respelled(fixture: &Path) -> Option<PathBuf> {
 }
 
 /// A listing has two spellings, `$(shell ls PATTERN)` and `$(wildcard
-/// PATTERN)`, and one meaning, wherever it stands: in a prerequisite list, in
-/// a conditional, under a function, bare in a recipe line. A fixture's
+/// PATTERN)`, and one meaning, wherever it stands: in a prerequisite list,
+/// under a function, bare in a recipe line. A fixture's
 /// `as-wildcard/Makefile` or `as-ls/Makefile` is its Makefile with the listing
-/// spelled the other way. The two plan alike: where the plan states the files
-/// (it records the listing) the two plan files are the same bytes; where the
-/// build lists them when the recipe runs, both capture the listing and
-/// neither records it, and the plan files differ in nothing but the command
-/// each spelling lists the same pattern with. And the other spelling, built
+/// spelled the other way. The two plan alike: where the plan states the
+/// pattern (`each:`) the two plan files are the same bytes; where a recipe
+/// line holds the listing bare, both capture it as the command it is, and the
+/// plan files differ in nothing but the command each spelling lists the same
+/// pattern with. And the other spelling, built
 /// from its plan alone after the world changed, writes what GNU Make writes.
 #[test]
 fn a_listing_plans_the_same_however_it_is_spelled() {
@@ -481,11 +458,11 @@ fn a_listing_plans_the_same_however_it_is_spelled() {
                 .join("\n")
         };
         let (as_written, other_way) = (plan("spelled", false), plan("respelled", true));
-        let records = !recorded_listings(&as_written).is_empty();
+        let records = !stated_patterns(&as_written).is_empty();
         assert_eq!(
             records,
-            !recorded_listings(&other_way).is_empty(),
-            "{}: one spelling of its listing is recorded in the plan and the other is not",
+            !stated_patterns(&other_way).is_empty(),
+            "{}: one spelling of its listing is stated as a pattern in the plan and the other is not",
             name(fixture)
         );
         if records {
@@ -493,7 +470,7 @@ fn a_listing_plans_the_same_however_it_is_spelled() {
             assert_eq!(as_written, other_way, "{}: the two spellings of its listing plan differently", name(fixture));
         } else {
             seen.1 += 1;
-            assert!(as_written.contains("op: capture"), "{}: neither recorded nor captured\n{as_written}", name(fixture));
+            assert!(as_written.contains("op: capture"), "{}: neither stated nor captured\n{as_written}", name(fixture));
             assert_eq!(
                 listed_alike(&as_written),
                 listed_alike(&other_way),

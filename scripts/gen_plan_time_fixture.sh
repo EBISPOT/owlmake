@@ -10,12 +10,13 @@
 #                the build: what changed in the meantime
 #   targets      the targets to build, one a line (default: out.txt)
 #   unrelated    a target whose build must run nothing of the other recipes
-#   plan-lists   the listings a plan of the tree records, one a line: the pattern, then
+#   plan-lists   the patterns a plan of the tree states, one a line: the pattern, then
 #                ` without TEXT` for each text it leaves names out by
-#   grown/       files that a listing the plan records would match: the plan changes,
-#                and a build from the plan written before fails, naming them
-#   gone         files of the tree that a listing the plan records matches, one a line:
-#                with them removed a build from the plan written before fails, naming them
+#   grown/       files that a pattern the plan states would name: the plan stays as it
+#                was written, and a build from it is given them
+#   gone         files of the tree that a pattern the plan states names, one a line:
+#                with them removed the plan stays as it was written, and a build from
+#                it is given the files that are left
 #   as-wildcard/Makefile, as-ls/Makefile
 #                the tree's Makefile with its listing spelled the other way,
 #                `$(wildcard PATTERN)` or `$(shell ls PATTERN)`: the same build

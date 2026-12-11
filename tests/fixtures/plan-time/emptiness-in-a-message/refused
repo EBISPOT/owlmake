@@ -1,2 +1,0 @@
-what `$(foreach p,$(wildcard none/*.txt),<$(p)>)` makes of a listing
-it names no file now
