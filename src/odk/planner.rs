@@ -245,6 +245,7 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
             }
         }
         plan.parameters = make.parameters();
+        plan.assigned = make.assigned();
         // A variable some cases assign and others leave to the run is a
         // parameter under the others alone.
         for name in assigned.iter().flatten().cloned().collect::<std::collections::BTreeSet<String>>() {
@@ -273,6 +274,7 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
         return Ok(());
     }
     plan.parameters = make.parameters();
+    plan.assigned = make.assigned();
     Ok(())
 }
 
@@ -719,6 +721,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         // Every variable a conditional consulted, with the value that selected
         // the branch whose rules are recorded above.
         gating_flags: make.cond_vars.clone(),
+        assigned: Default::default(),
         default_targets,
         default_target_cases,
         phony: {
@@ -3465,6 +3468,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         refresh_groups: Vec::new(),
         // …and no conditionals either, so no switch can be assigned at all.
         gating_flags: std::collections::BTreeMap::new(),
+        assigned: Default::default(),
         default_targets: artefacts.iter().map(|a| a.target.clone()).collect(),
         default_target_cases: Vec::new(),
         phony: Vec::new(),

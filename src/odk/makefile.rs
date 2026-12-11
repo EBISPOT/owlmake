@@ -169,6 +169,11 @@ pub struct MakeModel {
     /// configuration, so a parameter only a branch another switch value
     /// selects reads is one of the build's.
     pub(super) params: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, crate::plan::Parameter>>>,
+    /// The variables the configuration assigns whose value a reading of it
+    /// took ([`MakeModel::assigned`]). Shared by every resolution of the one
+    /// configuration, as the parameters are: one only a branch another switch
+    /// value selects reads is read by the build.
+    reads: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
     /// The texts the conditionals compare each parameter with, by the
     /// parameter's name ([`MakeModel::compared`]): the cases its values fall
     /// in. Shared by every resolution of the one configuration, as the
@@ -1235,6 +1240,9 @@ impl MakeModel {
         }
         match self.vars.get(&name) {
             Some(raw) => {
+                if !self.reads.borrow().contains(&name) {
+                    self.reads.borrow_mut().insert(name.clone());
+                }
                 let value = self.expand_inner(raw, autos, depth + 1);
                 // Each reference to a variable is a place of its own: what the
                 // value lists, it lists again there.
@@ -4074,6 +4082,9 @@ impl MakeModel {
         }
         self.params = first.params.clone();
         self.tests = first.tests.clone();
+        // A variable only this resolution read is read by the build.
+        first.reads.borrow_mut().extend(self.reads.borrow().iter().cloned());
+        self.reads = first.reads.clone();
     }
 
     /// Whether the parameter `name` is the text `text`, as a conditional of
@@ -4120,6 +4131,50 @@ impl MakeModel {
     /// The parameters of the build this configuration describes.
     pub fn parameters(&self) -> std::collections::BTreeMap<String, crate::plan::Parameter> {
         self.params.borrow().clone()
+    }
+
+    /// The variables the configuration assigns that the build reads, each
+    /// with the value the plan is written under ([`crate::plan::Plan::assigned`]).
+    /// One the configuration assigns and nothing reads is none of the
+    /// build's: whatever a run names it as changes nothing.
+    ///
+    /// A switch, a parameter and an input of every run are declared as what
+    /// they are and are none of these. A value made of what a command prints,
+    /// of the files a pattern names, of the run's version or clock, of the
+    /// target being built, or of several lines, is none a command line spells.
+    pub fn assigned(&self) -> std::collections::BTreeMap<String, Option<String>> {
+        // Bound to text no file name holds, so a value made of the target
+        // being built shows that it is.
+        const BOUND: &str = "\u{f8ff}/\u{f8ff}";
+        let mut autos = Autos::default();
+        for automatic in ["@", "<", "^", "+", "?", "*", "|"] {
+            autos.set(automatic, BOUND);
+        }
+        let names: Vec<String> = self.reads.borrow().iter().cloned().collect();
+        let mut out = std::collections::BTreeMap::new();
+        for name in names {
+            let declared_otherwise = !crate::plan::is_parameter_name(&name)
+                || Self::is_run_input(&name)
+                || self.defaulted.contains(&name)
+                || self.cond_vars.contains_key(&name)
+                || self.params.borrow().contains_key(&name);
+            if declared_otherwise {
+                continue;
+            }
+            // One this resolution does not assign is read from the run here.
+            let Some(raw) = self.vars.get(&name) else { continue };
+            let value = Some(self.expand_inner(raw, &autos, 0)).filter(|value| {
+                use crate::plan::{step::CAPTURE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN, VERSION_CLOCK, VERSION_REF, VERSION_TODAY};
+                let references = [VERSION_REF, VERSION_TODAY, VERSION_CLOCK, BUILD_DIR_REF, PARAM_REF_OPEN, CAPTURE_REF_OPEN];
+                !holds_command(value)
+                    && !value.trim().contains('\n')
+                    && !crate::plan::listing::holds_stand_in(value)
+                    && !value.contains('\u{f8ff}')
+                    && !references.iter().any(|r| value.contains(r))
+            });
+            out.insert(name, value.map(|value| value.trim().to_string()));
+        }
+        out
     }
 
     /// The recipe line `expanded` of `target` with each parameter that is a

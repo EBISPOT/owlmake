@@ -617,6 +617,43 @@ pub fn bind_params(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -
     Ok(out)
 }
 
+/// The variable a build configuration names its ontology command by: the
+/// program its recipe lines open with, and the options every chain of
+/// commands opens with.
+pub const LAUNCHER: &str = "ROBOT";
+
+/// Whether `given` is the ontology command `planned` is, to every step of a
+/// plan whose catalog is `catalog` (relative to the directory the build runs
+/// in): the same program, by its file name, opening every chain with the
+/// same options once those that change nothing a step does are set aside.
+/// How much the command logs is one, and a catalog that is the plan's own is
+/// the other, since every ontology command of a plan resolves its imports by
+/// that file.
+pub fn same_launcher(planned: &str, given: &str, catalog: Option<&str>) -> bool {
+    const LOGGING: [&str; 6] = ["-v", "--verbose", "-vv", "--very-verbose", "-vvv", "--very-very-verbose"];
+    let plain = |text: &str| !text.contains(['\'', '"', '\\', '$', '`']);
+    let path = |text: &str| text.trim_start_matches("./").to_string();
+    let read = |text: &str| -> Option<(String, Vec<String>)> {
+        let mut words = text.split_whitespace();
+        let program = std::path::Path::new(words.next()?).file_name()?.to_string_lossy().to_string();
+        let mut options = Vec::new();
+        while let Some(word) = words.next() {
+            match word {
+                _ if LOGGING.contains(&word) => {}
+                "--catalog" => {
+                    let named = words.next()?;
+                    if catalog.map(path) != Some(path(named)) {
+                        options.extend([word.to_string(), path(named)]);
+                    }
+                }
+                _ => options.push(word.to_string()),
+            }
+        }
+        Some((program, options))
+    };
+    plain(planned) && plain(given) && read(planned).is_some_and(|planned| Some(planned) == read(given))
+}
+
 /// Whether `name` can be a parameter: a name a command line can assign.
 pub fn is_parameter_name(name: &str) -> bool {
     name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
@@ -812,6 +849,21 @@ pub struct Plan {
     /// plan names these, so without them a repo with no build configuration
     /// could not tell an unhonourable switch from a typo.
     pub gating_flags: std::collections::BTreeMap<String, String>,
+    /// The variables the build configuration assigns and the build reads,
+    /// each with the value this plan is written under.
+    ///
+    /// A command line may name any variable, and what it names replaces what
+    /// the configuration assigns. The plan holds each of these at one value,
+    /// so a run that names one gives that value, which changes nothing, or is
+    /// refused by name. `None` is a value no command line can spell: what a
+    /// command printed, the files a pattern names, the day of the build, the
+    /// target being built.
+    ///
+    /// This is also what tells a name the build never reads from one it
+    /// does: a run's `NAME=value` for a name that is no switch, no parameter,
+    /// no input of every run and none of these reaches no step's text, and
+    /// is given to the environment of each process a step starts.
+    pub assigned: std::collections::BTreeMap<String, Option<String>>,
     /// Targets declared `.PHONY` by the repo: they name no file and are always
     /// out of date. Carried so execution can apply the up-to-date rule to real
     /// file targets without ever treating a phony aggregate as satisfied.
@@ -1270,6 +1322,36 @@ impl fmt::Display for Plan {
 
 #[cfg(test)]
 mod tests {
+    /// A launcher is the same command to a plan's steps under another path to
+    /// the same program, other logging, and a catalog that is the plan's own;
+    /// another program, another catalog or another option is another command.
+    #[test]
+    fn a_launcher_is_compared_by_what_a_step_is_given() {
+        let own = Some("catalog-v001.xml");
+        for same in [
+            "robot",
+            "../../bin/robot",
+            "robot -vvv",
+            "robot --catalog catalog-v001.xml",
+            "robot --catalog ./catalog-v001.xml -v",
+        ] {
+            assert!(super::same_launcher("../../bin/robot", same, own), "{same}");
+        }
+        for other in [
+            "echo",
+            "robot --catalog other.xml",
+            "robot --prefix 'x: http://example.org/x#'",
+            "robot --strict",
+            "java -jar robot.jar",
+            "",
+        ] {
+            assert!(!super::same_launcher("../../bin/robot", other, own), "{other}");
+        }
+        assert!(!super::same_launcher("robot", "robot --catalog catalog-v001.xml", None));
+        assert!(super::same_launcher("robot --catalog catalog-v001.xml", "robot", own));
+        assert!(!super::same_launcher("robot --catalog other.xml", "robot", own));
+    }
+
     use super::*;
 
     /// A reference to the clock prints the time the run builds at in its own

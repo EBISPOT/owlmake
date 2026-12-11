@@ -11,6 +11,11 @@ acceptance test, and it is not met by a green test suite: delete the `Makefile`
 and the `<id>-odk.yaml`, run the build, run the QC, run the repo's own targets,
 and see them work.
 
+It is a drop-in replacement. A repository's workflows are not rewritten for it:
+each line that ran `make` runs `om make` with every target and every
+`NAME=value` it had. A line owlmake refuses where make ran is a defect in
+owlmake, and a measurement is taken with the lines as the workflows have them.
+
 Parity can't mean "shell out to ROBOT/dicer/dosdp-tools" — none of them will be there. It means owlmake's own commands must do everything ODK's recipes ask ROBOT to do.
 
 ## The rule
@@ -123,12 +128,24 @@ default. Ingest is never handed a caller's assignment or environment, so
 `--regenerate WHO=bob` and `--regenerate` write the same bytes. Where the plan's
 *shape* depends on such a variable — a target's name, a prerequisite, a
 conditional, a path — the plan is written under the default and says so
-(`fixed`), and a run that gives another value is refused by name. `NAME=value`
-for a name the plan declares nothing under is refused too, the same with the
-build configuration in the tree and without it: an assignment that is accepted
-and ignored is a silent skip. `tests/plan_time.rs` holds every fixture to this
-against GNU Make: planned under one caller's values, built from the plan alone
-under another's.
+(`fixed`), and a run that gives another value is refused by name.
+
+A command line belongs to the repository: its workflows keep the lines they
+have, with `om make` where `make` stood, so every `NAME=value` on one is taken
+as make takes it. A variable the build configuration assigns and the build
+reads is one the plan is written under. The plan states it with its value
+(`assigned`), and a run that names it gives that value, which changes nothing,
+or is refused by name — the same with the build configuration in the tree and
+without it. The ontology command (`ROBOT`) may also be named another way that is
+the same command to every step: another path to the same program, other
+logging, the plan's own catalog. A step whose text spells it as the plan wrote
+it is refused, by name, where it would run. Any other name is one the build
+never reads: it reaches no step's text, and it is in the environment of every
+process a step starts, which is where make puts it. The plan is what tells the
+two apart, so an assignment that should have changed the build is never
+accepted and ignored. `tests/plan_time.rs` holds every fixture to this against
+GNU Make: planned under one caller's values, built from the plan alone under
+another's.
 
 **P4 — Determinism.** Same plan plus same run inputs ⇒ same bytes. Anything else
 that changes output is a bug.

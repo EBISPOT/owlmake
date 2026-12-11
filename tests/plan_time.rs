@@ -599,9 +599,9 @@ fn candidate_variables(fixture: &Path) -> Vec<String> {
 /// configuration names set — on the command line and in the environment — to
 /// a text nothing else holds. What a fixture's own files assign is something
 /// the plan describes the build under — the other outcome of a conditional
-/// among them — so those runs are taken, not refused. A run that assigns a
-/// name the plan does not declare is refused once the plan is written; the
-/// file is what is held to.
+/// among them — so those runs are taken, not refused. A run that gives a
+/// variable the configuration assigns another value is refused once the plan
+/// is written; the file is what is held to.
 #[test]
 fn a_plan_holds_nothing_a_caller_set() {
     for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
@@ -649,11 +649,12 @@ fn a_plan_holds_nothing_a_caller_set() {
     }
 }
 
-/// An assignment a plan cannot honour is refused, by the name assigned: one to
-/// a name the plan declares nothing under, and one to a parameter the plan's
-/// shape was decided under — a conditional's test of such a parameter
-/// included, since no case of it can then be told from the plan. The refusal is the same with the build
-/// configuration in the tree and without it, and nothing is built.
+/// An assignment a plan cannot honour is refused, by the name assigned: one
+/// that gives a variable the configuration assigns another value, and one to
+/// a parameter the plan's shape was decided under — a conditional's test of
+/// such a parameter included, since no case of it can then be told from the
+/// plan. The refusal is the same with the build configuration in the tree and
+/// without it, and nothing is built.
 #[test]
 fn an_assignment_a_plan_cannot_honour_is_refused_by_name() {
     let mut seen = 0;

@@ -447,7 +447,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             continue;
         }
         let Some(planned) = full_plan.gating_flags.get(name) else {
-            refuse_undeclared(&full_plan, name, value)?;
+            take_assignment(&full_plan, name, value)?;
             continue;
         };
         if value.trim() == planned {
@@ -1375,29 +1375,43 @@ fn is_run_input(name: &str) -> bool {
     matches!(name, "TODAY" | "VERSION" | "CLOCK") || crate::odk::makefile::MakeModel::WORKFLOW_FLAGS.contains(&name)
 }
 
-/// Refuse `NAME=value` for a name the plan declares nothing under: it is no
-/// switch, no parameter and no input of every run, so no step would be given
-/// the value.
-fn refuse_undeclared(plan: &Plan, name: &str, value: &str) -> Result<()> {
+/// Take a run's `NAME=value` for a name that is no switch of the plan.
+///
+/// A parameter and an input of every run are given to the steps that read
+/// them. A variable the build configuration assigns is held by the plan at one
+/// value, so the run gives that value, which changes nothing, or is refused by
+/// name; the ontology command may be named another way that is the same
+/// command to every step ([`crate::plan::same_launcher`]). Any other name is
+/// one the build never reads: it reaches no step's text, and each process a
+/// step starts has it in its environment, as it has every assignment of the
+/// run.
+fn take_assignment(plan: &Plan, name: &str, value: &str) -> Result<()> {
     if is_run_input(name) || plan.parameters.contains_key(name) {
         return Ok(());
     }
-    let list = |names: Vec<&str>| if names.is_empty() { "(none)".to_string() } else { names.join(", ") };
-    let stated = if plan.variables.contains_key(name) {
-        format!(" The plan states `{name}` itself, under `variables`.")
-    } else {
-        String::new()
+    let Some(planned) = plan.assigned.get(name) else { return Ok(()) };
+    let written = match planned {
+        Some(planned) if planned.trim() == value.trim() => return Ok(()),
+        Some(planned)
+            if name == crate::plan::LAUNCHER
+                && crate::plan::same_launcher(planned, value, plan.catalog_file.as_deref()) =>
+        {
+            return Ok(());
+        }
+        Some(planned) if planned.is_empty() => "no value".to_string(),
+        Some(planned) => format!("the value `{planned}`"),
+        None => "a value it works out as it runs".to_string(),
     };
     bail!(
-        "`{name}={value}` names nothing this build takes from a run: the plan declares no parameter \
-         and no switch `{name}`, so no step would be given the value.{stated}\n\
-         Parameters: {}\n\
-         Switches: {}\n\
-         Every build also takes TODAY, VERSION and CLOCK.\n\
-         A value meant for the environment of a script the build runs goes in the environment: \
-         `{name}=… om make …`.",
-        list(plan.parameters.keys().map(String::as_str).collect()),
-        list(plan.refresh_groups.iter().map(|g| g.flag.as_str()).filter(|f| !f.is_empty()).collect()),
+        "`{name}={value}` asks for a build this plan does not describe: the build gives `{name}` \
+         {written}, and the plan is written under that. A run may name `{name}` with that value \
+         and no other.{}",
+        if name == crate::plan::LAUNCHER {
+            " The ontology command may also be named with other logging options, or with the \
+             plan's own catalog."
+        } else {
+            ""
+        },
     )
 }
 

@@ -1250,10 +1250,11 @@ fn a_planned_query_reads_its_input_with_its_imports_closure() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A parameter the plan declares, given to `om make` as `NAME=value`, is in
-/// the environment of every command a plan's step spawns: the shell a shell
-/// step runs, and the owlmake command a step runs in its place. A name the
-/// plan declares nothing under is refused, and nothing runs.
+/// What `om make` is given as `NAME=value` is in the environment of every
+/// command a plan's step spawns — the shell a shell step runs, and the
+/// owlmake command a step runs in its place — whether the plan declares a
+/// parameter of that name or nothing under it. A variable the plan is
+/// written under is given its own value or is refused, and nothing runs.
 #[test]
 fn a_parameter_on_the_command_line_reaches_every_command_a_step_spawns() {
     let root = workdir("run-env");
@@ -1262,15 +1263,29 @@ fn a_parameter_on_the_command_line_reaches_every_command_a_step_spawns() {
          \x20 - target: jq.txt\n    steps:\n\
          \x20     - op: shell\n        command: \"jq -n -r '$ENV.ROBOT_ENV' > jq.txt\"\n";
     let goals = ["shell.txt", "jq.txt", "ROBOT_ENV=ROBOT_JAVA_ARGS=-Xmx6G"];
-    let (ok, err) = make_own_plan(&root, targets, &goals);
-    assert!(!ok && err.contains("`ROBOT_ENV=ROBOT_JAVA_ARGS=-Xmx6G` names nothing this build takes"), "{err}");
-    assert!(!root.join("shell.txt").exists() && !root.join("jq.txt").exists(), "a refused run built");
-
-    let (ok, err) = make_own_plan_stating(&root, "parameters:\n  ROBOT_ENV: {}\n", targets, &goals);
-    assert!(ok, "the build failed:\n{err}");
     let read = |f: &str| std::fs::read_to_string(root.join(f)).unwrap().trim().to_string();
-    assert_eq!(read("shell.txt"), "robot_env=ROBOT_JAVA_ARGS=-Xmx6G");
-    assert_eq!(read("jq.txt"), "ROBOT_JAVA_ARGS=-Xmx6G");
+    for stated in ["", "parameters:\n  ROBOT_ENV: {}\n", "assigned:\n  ROBOT_ENV: ROBOT_JAVA_ARGS=-Xmx6G\n"] {
+        for file in ["shell.txt", "jq.txt"] {
+            let _ = std::fs::remove_file(root.join(file));
+        }
+        let (ok, err) = make_own_plan_stating(&root, stated, targets, &goals);
+        assert!(ok, "{stated:?}: the build failed:\n{err}");
+        assert_eq!(read("shell.txt"), "robot_env=ROBOT_JAVA_ARGS=-Xmx6G", "{stated:?}");
+        assert_eq!(read("jq.txt"), "ROBOT_JAVA_ARGS=-Xmx6G", "{stated:?}");
+    }
+
+    for file in ["shell.txt", "jq.txt"] {
+        std::fs::remove_file(root.join(file)).unwrap();
+    }
+    let (ok, err) = make_own_plan_stating(&root, "assigned:\n  ROBOT_ENV: ROBOT_JAVA_ARGS=-Xmx2G\n", targets, &goals);
+    assert!(
+        !ok && err.contains("`ROBOT_ENV=ROBOT_JAVA_ARGS=-Xmx6G` asks for a build this plan does not describe")
+            && err.contains("the value `ROBOT_JAVA_ARGS=-Xmx2G`"),
+        "{err}"
+    );
+    assert!(!root.join("shell.txt").exists() && !root.join("jq.txt").exists(), "a refused run built");
+    let (ok, err) = make_own_plan_stating(&root, "assigned:\n  ROBOT_ENV: null\n", targets, &goals);
+    assert!(!ok && err.contains("a value it works out as it runs"), "{err}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

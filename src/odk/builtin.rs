@@ -1164,6 +1164,25 @@ pub fn differences_from_generated(
     theirs.values_mut().for_each(set_aside);
     theirs.values_mut().for_each(where_to_state);
     ours.values_mut().for_each(where_to_state);
+    // The variables each assigns. The standard build's are its own: where the
+    // generated file computes a list in a variable, the rules may state the
+    // list. So a variable both name is compared, by the words of its value.
+    {
+        let named = |side: &std::collections::BTreeMap<String, serde_json::Value>| -> std::collections::BTreeSet<String> {
+            side.get("field assigned").and_then(|v| v.as_object()).map(|o| o.keys().cloned().collect()).unwrap_or_default()
+        };
+        let both: std::collections::BTreeSet<String> = named(&theirs).intersection(&named(&ours)).cloned().collect();
+        for side in [&mut theirs, &mut ours] {
+            if let Some(serde_json::Value::Object(assigned)) = side.get_mut("field assigned") {
+                assigned.retain(|name, _| both.contains(name));
+                for value in assigned.values_mut() {
+                    if let serde_json::Value::String(text) = value {
+                        *text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    }
+                }
+            }
+        }
+    }
     if let (Some(serde_json::Value::Object(flags)), Some(serde_json::Value::Object(switches))) =
         (theirs.get_mut("field gating_flags"), ours.get("field gating_flags"))
     {

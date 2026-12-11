@@ -261,6 +261,46 @@ impl<'a> Repo<'a> {
         self.plan.variables.get(name).map(String::as_str).unwrap_or("").trim()
     }
 
+    /// What this run names the ontology command as, where that is another
+    /// way than the plan is written under and `text`, a text of a step, spells
+    /// the plan's: the step holds that text, and cannot be given the run's.
+    fn renamed_launcher_in(&self, text: &str) -> Option<&str> {
+        use crate::plan::LAUNCHER;
+        let planned = self.plan.assigned.get(LAUNCHER).and_then(|v| v.as_deref()).unwrap_or("").trim();
+        let given = self.run_env.iter().rev().find(|(name, _)| name == LAUNCHER).map(|(_, value)| value.trim())?;
+        if given == planned {
+            return None;
+        }
+        let program = |text: &str| text.split_whitespace().next().unwrap_or("").to_string();
+        let spelled = [program(planned), program(self.var(LAUNCHER))];
+        text.split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&' | '(' | ')' | '=' | '`' | '\'' | '"'))
+            .any(|word| !word.is_empty() && spelled.iter().any(|s| s == word))
+            .then_some(given)
+    }
+
+    /// The ontology command as the plan names it, for running `command`, a
+    /// step that is a command line: refused where the run names the command
+    /// another way and `command` spells the plan's.
+    fn launcher(&self, command: &str) -> Result<&str> {
+        self.as_the_launcher_is_planned(command)?;
+        Ok(self.var(crate::plan::LAUNCHER))
+    }
+
+    /// Refuse `text`, a text of a step about to run, where it spells the
+    /// ontology command as the plan is written and the run names it another
+    /// way.
+    fn as_the_launcher_is_planned(&self, text: &str) -> Result<()> {
+        if let Some(given) = self.renamed_launcher_in(text) {
+            bail!(
+                "`{}={given}`: this step names the ontology command as the plan is written, `{}`, \
+                 and cannot be given the run's:\n  {text}",
+                crate::plan::LAUNCHER,
+                self.plan.assigned.get(crate::plan::LAUNCHER).and_then(|v| v.as_deref()).unwrap_or("").trim(),
+            );
+        }
+        Ok(())
+    }
+
     /// The scratch directory the plan's `TMPDIR` names, resolved under the
     /// ontology directory. `tmp` is the value assumed when the plan carries no
     /// `TMPDIR`, and it is the ONLY case in which the recorded value is not used:
@@ -2556,6 +2596,9 @@ fn run_target_recipe_inner(
     // target's capture step has run (`steps_with_captures`).
     if !a.steps.is_empty() {
         status!("make: running target `{target}`");
+        for (_, _, text) in crate::spec::step_texts(&a.steps) {
+            repo.as_the_launcher_is_planned(&text).with_context(|| format!("running target `{target}`"))?;
+        }
         let catalog = load_catalog_planned(repo);
         let work = made_work_dir(&repo.dir)?;
         let out = repo.dir.join(target);
@@ -3428,6 +3471,7 @@ fn run_shell_step(repo: &Repo, step: &Step) -> Result<()> {
     match step {
         Step::Shell { command: cmd, .. } => {
             let cmd = &resolve_published_targets(repo, cmd);
+            repo.launcher(cmd)?;
             recipe::run_step_command(cmd, &repo.dir, &robot_prefix, &repo.run_env)
                 .with_context(|| format!("step: {cmd}"))
         }
@@ -3458,14 +3502,13 @@ fn plan_captures(repo: &Repo) -> Result<std::sync::Arc<Vec<(String, String)>>> {
     if let Some(values) = held.as_ref() {
         return Ok(values.clone());
     }
-    let robot_prefix = repo.var("ROBOT").to_string();
     let mut values: Vec<(String, String)> = Vec::new();
     for (name, capture) in &repo.plan.captures {
         let command = crate::plan::step::bind_captures(&capture.command, &|n| {
             values.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone())
         });
         let printed = match capture.words.is_empty() {
-            true => recipe::capture_command(&command, &repo.dir, &robot_prefix, &repo.run_env)
+            true => recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
                 .with_context(|| format!("capture `{name}`"))?,
             false => capture.listed(&repo.dir).with_context(|| format!("capture `{name}`"))?,
         };
@@ -3516,7 +3559,6 @@ fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Opti
         return Ok(None);
     }
     let named = plan_captures(repo)?;
-    let robot_prefix = repo.var("ROBOT").to_string();
     let mut printed: Vec<String> = Vec::with_capacity(own.len());
     for capture in &own {
         let command = bind_captures(&capture.command, &|n| match n.parse::<usize>() {
@@ -3524,7 +3566,7 @@ fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Opti
             Err(_) => named.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()),
         });
         let text = match capture.words.is_empty() {
-            true => recipe::capture_command(&command, &repo.dir, &robot_prefix, &repo.run_env)
+            true => recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
                 .with_context(|| format!("target `{target}`: capturing what `{command}` prints"))?,
             // The files a pattern names, read now: the recipe is about to run.
             false => capture.listed(&repo.dir).with_context(|| format!("target `{target}`"))?,
@@ -4023,7 +4065,7 @@ fn run_steps(
                 // The fallback IS the error path, so its own exit status decides the
                 // outcome: a `|| { cat $@ && exit 1; }` re-raises, while a
                 // `|| <recovery>` that succeeds means the recipe line succeeded.
-                recipe::run_step_command(command, &repo.dir, repo.var("ROBOT"), &repo.run_env)
+                recipe::run_step_command(command, &repo.dir, repo.launcher(command)?, &repo.run_env)
                     .map_err(|_| head_err)?;
                 spare
             }

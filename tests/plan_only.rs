@@ -1701,9 +1701,9 @@ fn a_build_runs_in_the_sequence_of_its_goals_and_needs() {
 /// Makefile that never reads it, on the command line or in the Makefile's own
 /// assignment, it changes nothing the plan does: the plan is the same file
 /// byte for byte, and a bare build makes the default goal alone, as make does.
-/// On the command line it is a name the plan declares nothing under, so the
-/// run that gave it is refused once its plan is written. A Makefile that reads
-/// it still names its products after it.
+/// On the command line it is a name the build never reads, so the run that
+/// gave it is taken and builds what a run without it builds. A Makefile that
+/// reads it still names its products after it.
 #[test]
 fn an_ont_the_makefile_never_reads_changes_nothing() {
     let root = scratch("unread_ont");
@@ -1727,12 +1727,7 @@ fn an_ont_the_makefile_never_reads_changes_nothing() {
         write(&root.join("Makefile"), makefile);
         let _ = std::fs::remove_file(root.join("owlmake.yaml"));
         let out = om(&[&["--plan-only", "--regenerate"], args].concat());
-        assert_eq!(
-            out.status.success(),
-            args.is_empty(),
-            "{args:?}: a plan declares nothing under `ONT`, so only a run that assigns it is refused:\n{}",
-            err(&out)
-        );
+        assert!(out.status.success(), "{args:?}: the plan was not written:\n{}", err(&out));
         std::fs::read_to_string(root.join("owlmake.yaml")).unwrap()
     };
 
@@ -1744,18 +1739,15 @@ fn an_ont_the_makefile_never_reads_changes_nothing() {
     assert_eq!(plan_with(&assigned, &[]), without, "an `ONT` the Makefile sets and never reads changed the plan");
 
     // A bare build makes the default goal, `prep.owl`, and nothing else.
-    let out = om(&["ONT=slim"]);
-    assert!(
-        !out.status.success() && err(&out).contains("`ONT=slim` names nothing this build takes"),
-        "an assignment the plan declares nothing under was taken:\n{}",
-        err(&out)
-    );
-    let out = om(&[]);
-    assert!(
-        out.status.success() && root.join("prep.owl").is_file() && !root.join("slim.owl").exists(),
-        "a bare build did not make the default goal alone:\n{}",
-        err(&out)
-    );
+    for args in [&["ONT=slim"][..], &[]] {
+        let _ = std::fs::remove_file(root.join("prep.owl"));
+        let out = om(args);
+        assert!(
+            out.status.success() && root.join("prep.owl").is_file() && !root.join("slim.owl").exists(),
+            "{args:?}: a bare build did not make the default goal alone:\n{}",
+            err(&out)
+        );
+    }
 
     // Read, `ONT` names the product.
     let read = format!("ONT = slim\nROBOT = robot\n\n{}", rules.replace("slim.owl", "$(ONT).owl"));
@@ -1763,6 +1755,89 @@ fn an_ont_the_makefile_never_reads_changes_nothing() {
     assert!(plan.lines().any(|l| l == "id: slim"), "{plan}");
     let product = plan.split("- target: ").find(|t| t.starts_with("slim.owl\n")).unwrap_or_default();
     assert!(product.contains("artefact: true"), "the product named after `ONT` is not released:\n{plan}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A run names the ontology command its own way, as a workflow line does
+/// (`ROBOT="robot --catalog catalog-v001.xml"`). Named by another path, with
+/// other logging or with the plan's own catalog it is the same command to
+/// every step, and the run builds what a run without it builds; another
+/// program, or another catalog, is refused by name. A step that is a command
+/// line spelling the command as the plan wrote it cannot be given the run's,
+/// and fails by name where it would run. The same from the file alone, which
+/// states the variable with the value the Makefile gives it.
+#[test]
+fn a_run_names_the_ontology_command_another_way() {
+    let root = scratch("launcher");
+    write(
+        &root.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    write(
+        &root.join("catalog-v001.xml"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n\
+         <catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"></catalog>\n",
+    );
+    write(
+        &root.join("Makefile"),
+        "ROBOT = ../bin/robot\n\
+         \n\
+         merged.owl: source.ofn\n\
+         \t$(ROBOT) merge -i $< -o $@\n\
+         \n\
+         said.txt:\n\
+         \techo $(ROBOT) > $@\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(plan.contains("assigned:\n  ROBOT: ../bin/robot\n"), "the plan does not state the variable:\n{plan}");
+
+    let run = |what: &str| {
+        for same in ["ROBOT=../bin/robot", "ROBOT=robot --catalog catalog-v001.xml", "ROBOT=robot -vvv"] {
+            let _ = std::fs::remove_file(root.join("merged.owl"));
+            let out = om(&["merged.owl", same]);
+            assert!(
+                out.status.success() && root.join("merged.owl").is_file(),
+                "{what}, `{same}`: the build failed:\n{}",
+                err(&out)
+            );
+        }
+        for other in ["ROBOT=echo", "ROBOT=robot --catalog other.xml", "ROBOT=robot --strict"] {
+            let _ = std::fs::remove_file(root.join("merged.owl"));
+            let out = om(&["merged.owl", other]);
+            assert!(
+                !out.status.success()
+                    && err(&out).contains(&format!("`{other}` asks for a build this plan does not describe"))
+                    && !root.join("merged.owl").exists(),
+                "{what}, `{other}`: taken:\n{}",
+                err(&out)
+            );
+        }
+        let _ = std::fs::remove_file(root.join("said.txt"));
+        let out = om(&["said.txt", "ROBOT=robot --catalog catalog-v001.xml"]);
+        assert!(
+            !out.status.success()
+                && err(&out).contains("this step names the ontology command as the plan is written")
+                && !root.join("said.txt").exists(),
+            "{what}: a step that spells the command ran under another:\n{}",
+            err(&out)
+        );
+        let out = om(&["said.txt", "ROBOT=../bin/robot"]);
+        assert!(out.status.success(), "{what}: the build failed under the variable's own value:\n{}", err(&out));
+        assert_eq!(std::fs::read_to_string(root.join("said.txt")).unwrap(), "../bin/robot\n", "{what}");
+    };
+    run("with the Makefile");
+    std::fs::rename(root.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    run("from the file alone");
+    assert_eq!(std::fs::read_to_string(root.join("owlmake.yaml")).unwrap(), plan, "the plan file was rewritten");
 
     let _ = std::fs::remove_dir_all(&root);
 }
