@@ -16,6 +16,9 @@
 #                and a build from the plan written before fails, naming them
 #   gone         files of the tree that a listing the plan records matches, one a line:
 #                with them removed a build from the plan written before fails, naming them
+#   as-wildcard/Makefile, as-ls/Makefile
+#                the tree's Makefile with its listing spelled the other way,
+#                `$(wildcard PATTERN)` or `$(shell ls PATTERN)`: the same build
 #   plan-holds   text the plan file must hold, one a line
 #   build-says   text a build from the plan alone must say on stderr, one a line
 #   no-build     the tree cannot be built here (it fetches); only its plan is held to the tests
@@ -90,6 +93,19 @@ for name in "${names[@]}"; do
   written "$work/before" "$work/after" "$work/expect"
   if [ -d "$fixture/expect" ]; then mv "$fixture/expect" "$work/expect.was"; fi
   mv "$work/expect" "$fixture/expect"
+
+  # The other spelling of a listing is the same build to GNU Make.
+  for spelled in as-wildcard as-ls; do
+    [ -f "$fixture/$spelled/Makefile" ] || continue
+    cp -R "$work/before" "$work/$spelled-after"
+    cp "$fixture/$spelled/Makefile" "$work/$spelled-after/Makefile"
+    # shellcheck disable=SC2086
+    (cd "$work/$spelled-after" && env "${envs[@]}" make -s $targets "${args[@]}" 2>/dev/null)
+    (cd "$fixture/expect" && find . -type f | sort) | while read -r f; do
+      cmp -s "$fixture/expect/$f" "$work/$spelled-after/$f" || {
+        echo "$name: GNU Make builds $f differently from $spelled/Makefile" >&2; exit 1; }
+    done
+  done
 
   if [ -f "$fixture/unrelated" ]; then
     cp -R "$fixture/tree" "$work/u-before"
