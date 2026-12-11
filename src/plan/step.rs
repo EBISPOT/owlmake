@@ -576,7 +576,7 @@ pub struct Capture {
 }
 
 /// A word of a [`Capture`] that states its words.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum CaptureWord {
     /// The word as it is written.
@@ -600,26 +600,30 @@ pub enum CaptureWord {
     },
 }
 
-impl Capture {
-    /// What the capture gives where it states its words, read off `dir`.
-    pub fn listed(&self, dir: &std::path::Path) -> anyhow::Result<String> {
-        let mut out: Vec<String> = Vec::new();
-        for word in &self.words {
-            match word {
-                CaptureWord::Plain(text) => out.push(text.clone()),
-                CaptureWord::Each { each, excluding, except, r#as } => {
-                    let each = super::listing::Each {
-                        pattern: each.clone(),
-                        excluding: excluding.clone(),
-                        except: except.clone(),
-                    };
-                    for name in each.names_under(Some(dir))? {
-                        out.extend(r#as.iter().map(|text| super::listing::written_for(text, &each, &name)));
-                    }
+/// What `words` give, read off `dir`: each plain word as it is written, and
+/// for each file a pattern names the words made for it, one blank between
+/// them.
+pub fn listed_words(words: &[CaptureWord], dir: &std::path::Path) -> anyhow::Result<String> {
+    let mut out: Vec<String> = Vec::new();
+    for word in words {
+        match word {
+            CaptureWord::Plain(text) => out.push(text.clone()),
+            CaptureWord::Each { each, excluding, except, r#as } => {
+                let each =
+                    super::listing::Each { pattern: each.clone(), excluding: excluding.clone(), except: except.clone() };
+                for name in each.names_under(Some(dir))? {
+                    out.extend(r#as.iter().map(|text| super::listing::written_for(text, &each, &name)));
                 }
             }
         }
-        Ok(out.join(" "))
+    }
+    Ok(out.join(" "))
+}
+
+impl Capture {
+    /// What the capture gives where it states its words, read off `dir`.
+    pub fn listed(&self, dir: &std::path::Path) -> anyhow::Result<String> {
+        listed_words(&self.words, dir)
     }
 
     /// The capture as a message names it.
@@ -627,16 +631,20 @@ impl Capture {
         if self.words.is_empty() {
             return self.command.clone();
         }
-        let words: Vec<String> = self
-            .words
-            .iter()
-            .map(|word| match word {
-                CaptureWord::Plain(text) => text.clone(),
-                CaptureWord::Each { each, r#as, .. } => format!("<{} for each of {each}>", r#as.join(" ")),
-            })
-            .collect();
-        words.join(" ")
+        shown_words(&self.words)
     }
+}
+
+/// `words` as a message names them.
+pub fn shown_words(words: &[CaptureWord]) -> String {
+    let words: Vec<String> = words
+        .iter()
+        .map(|word| match word {
+            CaptureWord::Plain(text) => text.clone(),
+            CaptureWord::Each { each, r#as, .. } => format!("<{} for each of {each}>", r#as.join(" ")),
+        })
+        .collect();
+    words.join(" ")
 }
 
 /// How a step refers to what the N-th command of the [`Step::Capture`] before

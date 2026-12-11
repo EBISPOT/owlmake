@@ -336,9 +336,10 @@ impl MakeModel {
     ///
     /// Called once the whole configuration is parsed (the override file may
     /// redefine `VERSION`). `version_default` is what a run that says nothing
-    /// gets; afterwards `$(VERSION)` and `$(TODAY)` both expand to
-    /// [`VERSION_REF`], so the version reaches the plan as a reference to one
-    /// field rather than as a date frozen into every string built from it.
+    /// gets; afterwards `$(VERSION)` expands to [`VERSION_REF`] and `$(TODAY)`
+    /// to [`VERSION_TODAY`], the day the build runs whatever version it
+    /// stamps, so each reaches the plan as a reference rather than as a date
+    /// frozen into every string built from it.
     ///
     /// A configuration whose version calls `date` itself resolves to a reference
     /// to the clock ([`clock_ref`]); one that reads it out of a file names the
@@ -347,6 +348,7 @@ impl MakeModel {
     /// while the plan was written.
     ///
     /// [`VERSION_REF`]: crate::plan::VERSION_REF
+    /// [`VERSION_TODAY`]: crate::plan::VERSION_TODAY
     /// [`clock_ref`]: crate::plan::clock_ref
     pub fn bind_release_version(&mut self) {
         // Probe first: bind `TODAY` to a string nothing else can produce and
@@ -384,8 +386,8 @@ impl MakeModel {
         } else {
             configured.replace(PROBE, crate::plan::VERSION_TODAY)
         };
-        for name in ["VERSION", "TODAY"] {
-            self.vars.insert(name.to_string(), Variable::recursive(crate::plan::VERSION_REF));
+        for (name, reference) in [("VERSION", crate::plan::VERSION_REF), ("TODAY", crate::plan::VERSION_TODAY)] {
+            self.vars.insert(name.to_string(), Variable::recursive(reference));
             self.command_line_vars.insert(name.to_string());
         }
     }
@@ -854,6 +856,9 @@ impl MakeModel {
         match self.assumed.get(&name) {
             Some(crate::plan::Case::Is(value)) => *value == text,
             Some(crate::plan::Case::Other) => false,
+            // A value a recipe gives is resolved as the value itself, never
+            // taken as a case of one.
+            Some(crate::plan::Case::Given(_)) => false,
             None => default == text,
         }
     }
@@ -4321,6 +4326,13 @@ impl MakeModel {
         self.reads = first.reads.clone();
     }
 
+    /// Count the variables this resolution reads as read by `first`, and
+    /// share them from now on.
+    pub(super) fn share_reads(&mut self, first: &MakeModel) {
+        first.reads.borrow_mut().extend(self.reads.borrow().iter().cloned());
+        self.reads = first.reads.clone();
+    }
+
     /// Whether the parameter `name` is the text `text`, as a conditional of
     /// the configuration asks it ([`MakeModel::compared`]).
     pub(super) fn parameter_is(&self, name: &str, text: &str) -> bool {
@@ -4468,8 +4480,10 @@ impl MakeModel {
             // One this resolution does not assign is read from the run here.
             let Some(var) = self.vars.get(&name) else { continue };
             let value = Some(self.value_of(var, &autos, 0)).filter(|value| {
-                use crate::plan::{step::CAPTURE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN, VERSION_CLOCK, VERSION_REF, VERSION_TODAY};
-                let references = [VERSION_REF, VERSION_TODAY, VERSION_CLOCK, BUILD_DIR_REF, PARAM_REF_OPEN, CAPTURE_REF_OPEN];
+                use crate::plan::{step::CAPTURE_REF_OPEN, BUILD_DIR_REF, CLOCK_REF_OPEN, PARAM_REF_OPEN, VERSION_CLOCK};
+                // The release version and the day of the build stay as
+                // references: a run compares a value with them as it stamps them.
+                let references = [VERSION_CLOCK, CLOCK_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN, CAPTURE_REF_OPEN];
                 !holds_command(value)
                     && !value.trim().contains('\n')
                     && !crate::plan::listing::holds_stand_in(value)

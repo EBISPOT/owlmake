@@ -879,6 +879,40 @@ impl OdkRepo {
         })
     }
 
+    /// This repository as a make started with `assignments` on its command
+    /// line builds it: the same files, the configuration resolved with each
+    /// assignment in force from the start and over every one it makes itself.
+    pub fn giving(&self, assignments: &[(String, String)]) -> Option<OdkRepo> {
+        let mut seeded_vars = self.seeded_vars.clone();
+        seeded_vars.retain(|(name, _)| !assignments.iter().any(|(n, _)| n == name));
+        seeded_vars.extend(assignments.iter().cloned());
+        let mut repo = OdkRepo {
+            built: Default::default(),
+            captured: Default::default(),
+            failed: Default::default(),
+            claims: Default::default(),
+            dir: self.dir.clone(),
+            root: self.root.clone(),
+            yaml: self.yaml.clone(),
+            make: Default::default(),
+            edit_file: self.edit_file.clone(),
+            seeded: self.seeded,
+            spec: self.spec.clone(),
+            builtin: self.builtin.clone(),
+            seeded_vars,
+            assumed: self.assumed.clone(),
+        };
+        let branched_on = self.make.branched_on();
+        repo.make = repo.resolved_under(makefile::Under {
+            flags: &[],
+            cases: &self.assumed,
+            branched_on: Some(&branched_on),
+        })?;
+        // A variable only this resolution reads is read by the build.
+        repo.make.share_reads(&self.make);
+        Some(repo)
+    }
+
     fn resolved(&self, under: makefile::Under) -> Option<makefile::MakeModel> {
         // Another value of a switch is read under the cases this repository
         // is itself resolved under.

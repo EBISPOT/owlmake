@@ -118,14 +118,19 @@ pub enum BranchOf {
     Parameters(Vec<(String, Case)>),
 }
 
-/// One of the cases the conditionals of a configuration tell a parameter's
-/// values apart by ([`Parameter::cases`]).
+/// One of the cases a parameter's values are told apart by: the texts the
+/// conditionals of a configuration compare it with ([`Parameter::cases`]), and
+/// the values the build's own recipes give it ([`Parameter::given`]).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Case {
     /// The value is exactly this text, which a conditional compares it with.
     Is(String),
     /// The value is none of the texts the conditionals compare it with.
     Other,
+    /// The value is what these words give when the run reads them: one of
+    /// the values a recipe of the build gives the variable where it starts a
+    /// make of its own (`$(MAKE) TARGET NAME=VALUE`).
+    Given(Vec<step::CaptureWord>),
 }
 
 impl Case {
@@ -394,7 +399,7 @@ pub fn clock_ref(format: &str) -> String {
 }
 
 /// How a `{clock:FORMAT}` reference opens.
-const CLOCK_REF_OPEN: &str = "{clock:";
+pub const CLOCK_REF_OPEN: &str = "{clock:";
 
 /// The format of a day: `2026-10-07`.
 const DAY_FORMAT: &str = "%Y-%m-%d";
@@ -558,6 +563,40 @@ pub struct Parameter {
     /// variable the configuration assigns is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assigned_given: Vec<Vec<Given>>,
+    /// The values the build's own recipes give the variable where they start
+    /// a make (`$(MAKE) TARGET NAME=VALUE`), each as the words it is made of:
+    /// a word as it is written, or the words made for each file a pattern
+    /// names, read when the run starts. The plan describes the build under
+    /// each, and each target that differs says how it is built under it
+    /// ([`Case::Given`]); a run that gives one of them, word for word, builds
+    /// it so, as a [`fixed`](Parameter::fixed) parameter's default does.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub given: Vec<GivenValue>,
+}
+
+/// A value the build's own recipes give a parameter ([`Parameter::given`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GivenValue {
+    /// The words the value is made of, as a recipe line lists them.
+    pub words: Vec<step::CaptureWord>,
+}
+
+impl Parameter {
+    /// The case of `value`, a value a run gives this parameter: one of the
+    /// values the build's own recipes give it, as the files of `dir` and
+    /// `dated` make it, else the case of the texts the conditionals compare
+    /// it with. `dated` puts the release version and the day the run stamps
+    /// in place of the references to them.
+    pub fn case_of(&self, value: &str, dir: &std::path::Path, dated: &dyn Fn(&str) -> String) -> anyhow::Result<Case> {
+        let words = |text: &str| text.split_whitespace().map(str::to_string).collect::<Vec<String>>();
+        for given in &self.given {
+            if words(&dated(&step::listed_words(&given.words, dir)?)) == words(value) {
+                return Ok(Case::Given(given.words.clone()));
+            }
+        }
+        Ok(Case::of(value, &self.cases))
+    }
 }
 
 /// One parameter's case, in what selects a branch of the plan.
@@ -565,28 +604,43 @@ pub struct Parameter {
 #[serde(deny_unknown_fields)]
 pub struct Given {
     pub parameter: String,
-    /// The text the run's value is, one of the parameter's `cases`. Absent:
-    /// any value that is none of them.
+    /// The text the run's value is, one of the parameter's `cases`. Absent,
+    /// with no `words`: any value that is none of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    /// The words the run's value is made of, one of the values the build's
+    /// own recipes give the parameter ([`Parameter::given`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<Vec<step::CaptureWord>>,
 }
 
 impl Given {
     pub fn of(cases: &[(String, Case)]) -> Vec<Given> {
         cases
             .iter()
-            .map(|(name, case)| Given {
-                parameter: name.clone(),
-                value: match case {
-                    Case::Is(text) => Some(text.clone()),
-                    Case::Other => None,
-                },
+            .map(|(name, case)| {
+                let (value, words) = match case {
+                    Case::Is(text) => (Some(text.clone()), None),
+                    Case::Other => (None, None),
+                    Case::Given(words) => (None, Some(words.clone())),
+                };
+                Given { parameter: name.clone(), value, words }
             })
             .collect()
     }
 
     pub fn cases(given: Vec<Given>) -> Vec<(String, Case)> {
-        given.into_iter().map(|g| (g.parameter, g.value.map(Case::Is).unwrap_or(Case::Other))).collect()
+        given
+            .into_iter()
+            .map(|g| {
+                let case = match (g.value, g.words) {
+                    (_, Some(words)) => Case::Given(words),
+                    (Some(text), None) => Case::Is(text),
+                    (None, None) => Case::Other,
+                };
+                (g.parameter, case)
+            })
+            .collect()
     }
 }
 
@@ -678,17 +732,6 @@ pub const BUILD_DIR_REF: &str = "{curdir}";
 /// `BRI=true` means wherever the question is asked.
 pub fn is_on(value: &str) -> bool {
     matches!(value.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")
-}
-
-/// The release version this run stamps: what the caller asked for, else the
-/// plan's default — and [`VERSION_TODAY`] resolves to today's date, which is
-/// what a repo that releases under the build date means by it.
-pub fn release_version(plan_default: &str, requested: Option<&str>) -> String {
-    match requested {
-        Some(v) => v.to_string(),
-        None if plan_default == VERSION_TODAY => today(),
-        None => plan_default.to_string(),
-    }
 }
 
 /// Today's date in the local time zone, `YYYY-MM-DD`.

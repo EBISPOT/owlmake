@@ -571,8 +571,10 @@ fn unread(text: &str) -> String {
 
 /// `text` with each stand-in for the first of a pattern's names given that
 /// name, and where the pattern names no file the first prerequisite `among`
-/// gives in place of the one made from it. An error where there is neither:
-/// the text is made from one.
+/// gives in place of the one made from it, or nothing where the target has
+/// no prerequisite left, as its first prerequisite is then nothing. An error
+/// where the text is made from the first name of another listing that names
+/// none.
 fn first_named(text: &str, dir: Option<&Path>, among: &Prerequisites) -> Result<String> {
     let mut out = text.to_string();
     while let Some(mark) = marks(&out).into_iter().find(|m| m.first) {
@@ -582,6 +584,7 @@ fn first_named(text: &str, dir: Option<&Path>, among: &Prerequisites) -> Result<
         }
         match (among.made_of_no_name(&out, &mark), &among.first) {
             (Some(made), Some(first)) => out = out.replace(&made, first),
+            (Some(made), None) => out = out.replace(&made, ""),
             _ => bail!(
                 "`{}` is made from the first of the files {} names, and there is none",
                 shown(text),
@@ -658,6 +661,14 @@ fn stood_in(text: &str, of: &Mark) -> String {
         .replace(STEM, &format!("{opens}{mark}{stem}"))
 }
 
+/// `text`, a word a plan file writes for each name of `each`, with a stand-in
+/// of the `reading`-th reading of the pattern for the name: the word as a
+/// plan that is being worked out holds it, for every name at once.
+pub fn standing_in(text: &str, each: &Each, reading: usize) -> String {
+    let of = Mark { each: each.clone(), reading, first: false, before: 0, after: 0, with: Vec::new() };
+    stood_in(text, &of)
+}
+
 /// One of a pattern's names as a text of a plan file writes it: `text` with
 /// the three words given `name`.
 pub fn written_for(text: &str, each: &Each, name: &str) -> String {
@@ -707,10 +718,11 @@ pub fn stated_words(words: &[String], own: &[Mark]) -> Result<Vec<(Option<Each>,
 }
 
 /// The sequences of a plan document whose elements are what a build lists
-/// when a recipe runs: an `each` there is read then, and is none of the
-/// elements [`expand`], [`state`] and [`read`] work on.
+/// when a recipe runs, or when a run compares the value it gives a parameter
+/// with one the build's recipes give it: an `each` there is read then, and is
+/// none of the elements [`expand`], [`state`] and [`read`] work on.
 pub fn holds_capture_sources(key: &str) -> bool {
-    matches!(key, "commands" | "captures")
+    matches!(key, "commands" | "captures" | "words")
 }
 
 /// The marks `value` holds outside any sequence within it, other than those
@@ -1524,7 +1536,7 @@ mod tests {
         assert_eq!(plan, resolved("data/a.txt", json!(["data/a.txt", "seed.txt", "tmp"])));
         std::fs::remove_file(dir.join("data/a.tsv")).unwrap();
         // An order-only prerequisite is no input: the target has none, and a
-        // step made from one is refused.
+        // step's text made from one is made from nothing.
         let mut alone = json!({ "targets": [{
             "target": "all.txt",
             "input": first_of(&terms(1)),
@@ -1533,7 +1545,17 @@ mod tests {
         }] });
         expand(&mut alone, Some(&dir)).unwrap();
         assert_eq!(alone, json!({ "targets": [{ "target": "all.txt", "needs": ["tmp"], "order_only": ["tmp"] }] }));
-        assert!(expand(&mut target(json!([terms(3), "tmp"])), Some(&dir)).is_err());
+        let mut nothing = target(json!([terms(3), "tmp"]));
+        expand(&mut nothing, Some(&dir)).unwrap();
+        assert_eq!(
+            nothing,
+            json!({ "targets": [{
+                "target": "all.txt",
+                "needs": ["tmp"],
+                "order_only": ["tmp"],
+                "steps": [{ "op": "shell", "command": "sort  > all.txt" }],
+            }] })
+        );
         // A branch has prerequisites of its own, and none of its target's.
         let mut branched = json!({ "targets": [{
             "target": "all.txt",

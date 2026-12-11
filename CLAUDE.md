@@ -117,7 +117,9 @@ build configuration under a fixed configuration, never under the caller's.
 
 A date is a run input. The plan may carry a default version, but the version must
 be read at run time from one field — never pre-expanded into every version IRI,
-which fixes one release forever.
+which fixes one release forever. `$(VERSION)` is the version a run stamps and
+`$(TODAY)` the day it runs, two references: `VERSION=` gives the first, `TODAY=`
+the second, and the second is the first too only where the version is the day.
 
 A variable the build configuration reads and leaves to its caller is a run input
 too: one it never assigns, or assigns only as a default (`NAME ?= VALUE`). Make
@@ -163,6 +165,17 @@ it — the flags, then each assignment — and `om make` takes what it finds the
 as its own: the assignments, which its own command line overrides, and `-B` and
 `-k`. A switch, a parameter or a branched-on variable that a workflow line sets
 therefore reaches every `$(MAKE)` beneath it.
+
+The values a recipe gives where it starts a make of its own —
+`$(MAKE) prepare CLEANFILES=b.tmp`, ODK's `$(MAKE) validate-tsv TSV="$^"` — are
+known when the plan is written, so they are declared parameter space, like the
+other value of a switch. Ingest resolves the configuration again with each on the
+command line; a target that comes out differently is a branch of that value, and
+the variable is a parameter whose values are its default and these (`given`).
+A value is recorded as the words the recipe writes: a pattern as the pattern,
+the version and the day as references, each read when a run compares a value
+with it. The make the recipe starts selects the branch; a value no recipe gives
+stays refused by name.
 
 **P4 — Determinism.** Same plan plus same run inputs ⇒ same bytes. Anything else
 that changes output is a bug.

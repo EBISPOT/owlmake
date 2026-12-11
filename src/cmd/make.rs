@@ -460,7 +460,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             continue;
         }
         let Some(planned) = full_plan.gating_flags.get(name) else {
-            take_assignment(&full_plan, name, value)?;
+            take_assignment(&full_plan, name, value, &|text| dated(&repo, &full_plan, &make_vars, text))?;
             continue;
         };
         if value.trim() == planned {
@@ -1125,10 +1125,10 @@ fn obtain_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite, run: 
 /// plan reaches a build with a reference nothing gave a value. A parameter's
 /// value comes first, since its default may be the day or the time of the build.
 fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
-    let values = run_parameters(&plan, &run.all)?;
+    let (values, cases) = run_parameters(&plan, &run.all, &repo.dir, &|text| dated(repo, &plan, run, text))?;
     // Which recipe a target has is settled by the case of each value before
     // the value itself is given to the steps of that recipe.
-    let plan = spec::bind_cases(plan, &values);
+    let plan = spec::bind_cases(plan, &cases);
     let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
     bind_run_version(repo, &plan, run.version.as_deref(), run.today.as_deref(), run.clock.as_deref())
 }
@@ -1146,6 +1146,20 @@ fn bind_run_version(
     today: Option<&str>,
     clock: Option<&str>,
 ) -> Result<Plan> {
+    spec::bind_version(plan, &run_version(repo, plan, requested), today, clock, &repo.dir)
+}
+
+/// `text` as this run stamps it: the release version and the day of the build
+/// in place of each reference to them.
+fn dated(repo: &OdkRepo, plan: &Plan, run: &MakeVars, text: &str) -> String {
+    let today = run.today.clone().unwrap_or_else(crate::plan::today);
+    let version = run_version(repo, plan, run.version.as_deref()).replace(crate::plan::VERSION_TODAY, &today);
+    text.replace(crate::plan::VERSION_REF, &version).replace(crate::plan::VERSION_TODAY, &today)
+}
+
+/// The release version this run stamps, as a run asks for it or as the plan
+/// says to find it.
+fn run_version(repo: &OdkRepo, plan: &Plan, requested: Option<&str>) -> String {
     // A plan that names a version FILE is asking for the version the file holds
     // on the day of the build, not the one it held when the plan was written —
     // bumping it is ordinary curation, and it must not require regenerating the
@@ -1158,11 +1172,7 @@ fn bind_run_version(
             (!v.is_empty()).then_some(v)
         },
     );
-    let version = match from_file {
-        Some(v) => v,
-        None => crate::plan::release_version(&plan.version, requested),
-    };
-    spec::bind_version(plan, &version, today, clock, &repo.dir)
+    from_file.or_else(|| requested.map(str::to_string)).unwrap_or_else(|| plan.version.clone())
 }
 
 /// Generate the plan from the repo's build configuration and return the full
@@ -1393,17 +1403,19 @@ fn is_run_input(name: &str) -> bool {
 /// A parameter and an input of every run are given to the steps that read
 /// them. A variable the build configuration assigns is held by the plan at one
 /// value, so the run gives that value, which changes nothing, or is refused by
-/// name; the ontology command may be named another way that is the same
+/// name; a value made of the release version or the day of the build is that
+/// value as this run stamps them (`dated`); the ontology command may be named another way that is the same
 /// command to every step ([`crate::plan::same_launcher`]). Any other name is
 /// one the build never reads: it reaches no step's text, and each process a
 /// step starts has it in its environment, as it has every assignment of the
 /// run.
-fn take_assignment(plan: &Plan, name: &str, value: &str) -> Result<()> {
+fn take_assignment(plan: &Plan, name: &str, value: &str, dated: &dyn Fn(&str) -> String) -> Result<()> {
     if is_run_input(name) || plan.parameters.contains_key(name) {
         return Ok(());
     }
     let Some(planned) = plan.assigned.get(name) else { return Ok(()) };
-    let written = match planned {
+    let planned = planned.as_deref().map(dated);
+    let written = match &planned {
         Some(planned) if planned.trim() == value.trim() => return Ok(()),
         Some(planned)
             if name == crate::plan::LAUNCHER
@@ -1433,10 +1445,21 @@ fn take_assignment(plan: &Plan, name: &str, value: &str) -> Result<()> {
 /// parameter's default. A parameter the build gives its default itself takes
 /// no value from the environment ([`crate::plan::Parameter::command_line_only`]).
 ///
+/// Each value's case is the one it falls in among the parameter's
+/// ([`crate::plan::Parameter::case_of`]): a value a recipe of the build gives
+/// the parameter is read as those words list the files of `dir` now.
+///
 /// A parameter the plan's shape was decided under describes the build under
-/// its default alone, so a run that gives it another value is refused.
-fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(String, String)>> {
+/// its default, and under each value the build's own recipes give it, alone,
+/// so a run that gives it another value is refused.
+fn run_parameters(
+    plan: &Plan,
+    assigned: &[(String, String)],
+    dir: &Path,
+    dated: &dyn Fn(&str) -> String,
+) -> Result<(Vec<(String, String)>, Vec<(String, crate::plan::Case)>)> {
     let mut values = Vec::with_capacity(plan.parameters.len());
+    let mut cases = Vec::with_capacity(plan.parameters.len());
     for (name, parameter) in &plan.parameters {
         let named = assigned.iter().rev().find(|(n, _)| n == name).map(|(_, v)| (v.clone(), "the command line"));
         let in_environment = || match parameter.command_line_only {
@@ -1444,26 +1467,40 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
             false => parameter_in_environment(name).map(|v| (v, "the environment")),
         };
         let (value, from) = named.or_else(in_environment).unwrap_or_else(|| (parameter.default.clone(), "the plan"));
-        if parameter.fixed {
-            if value.trim() != parameter.default.trim() {
-                bail!(
-                    "`{name}={value}`, from {from}, asks for a build this plan does not describe: the plan \
-                     was written with `{name}` {}, and part of its shape was decided under that.",
-                    if parameter.default.is_empty() {
-                        "unset".to_string()
-                    } else {
-                        format!("as `{}`", parameter.default)
-                    },
-                );
-            }
+        // A run that names no value builds as the plan is written.
+        let case = match from {
+            "the plan" => crate::plan::Case::of(&value, &parameter.cases),
+            _ => parameter.case_of(&value, dir, dated)?,
+        };
+        let given = matches!(case, crate::plan::Case::Given(_));
+        if parameter.fixed && !given && value.trim() != parameter.default.trim() {
+            let written = if parameter.default.is_empty() {
+                "unset".to_string()
+            } else {
+                format!("as `{}`", dated(&parameter.default))
+            };
+            let recipes = parameter
+                .given
+                .iter()
+                .map(|g| format!("`{name}={}`", dated(&crate::plan::step::shown_words(&g.words))))
+                .collect::<Vec<_>>();
+            bail!(
+                "`{name}={value}`, from {from}, asks for a build this plan does not describe: the plan \
+                 was written with `{name}` {written}{}, and part of its shape was decided under that.",
+                if recipes.is_empty() {
+                    String::new()
+                } else {
+                    format!(" and under {}, as the build's own recipes give it", recipes.join(", "))
+                },
+            );
         }
         values.push((name.clone(), value));
+        cases.push((name.clone(), case));
     }
     // A variable the configuration assigns under the cases of this run is no
     // parameter of it, and a value the run names for it is no step's to take.
     let case = |name: &str| -> Option<crate::plan::Case> {
-        let value = &values.iter().find(|(n, _)| n == name)?.1;
-        Some(crate::plan::Case::of(value, &plan.parameters.get(name)?.cases))
+        cases.iter().find(|(n, _)| n == name).map(|(_, c)| c.clone())
     };
     for (name, parameter) in &plan.parameters {
         let Some((_, value)) = assigned.iter().rev().find(|(n, _)| n == name) else { continue };
@@ -1482,6 +1519,9 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
                                 crate::plan::Case::Is(text) if text.is_empty() => format!("`{n}` unset"),
                                 crate::plan::Case::Is(text) => format!("`{n}={text}`"),
                                 crate::plan::Case::Other => format!("`{n}` as this run gives it"),
+                                crate::plan::Case::Given(words) => {
+                                    format!("`{n}={}`", crate::plan::step::shown_words(words))
+                                }
                             })
                             .collect::<Vec<_>>()
                             .join(", ")
@@ -1490,7 +1530,7 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
             }
         }
     }
-    Ok(values)
+    Ok((values, cases))
 }
 
 /// What the environment of this run holds for the parameter `name` the plan
@@ -1656,15 +1696,15 @@ struct MakeVars {
     /// mid-build.
     mir: Option<bool>,
     patterns: Option<PatternsMode>,
-    /// The release version this run stamps (`TODAY=`/`VERSION=`). The plan
-    /// carries a default and refers to it from every string that needs it, so a
-    /// caller can release the SAME plan under any date.
+    /// The release version this run stamps (`VERSION=`). The plan carries a
+    /// default and refers to it from every string that needs it, so a caller
+    /// can release the SAME plan under any version.
     version: Option<String>,
     /// The CALENDAR DATE this run stamps (`TODAY=`), which is a different fact
-    /// from the release version even though ODK's `TODAY=` supplies both. A repo
-    /// can release version `3.93.0` on any day, and `VERSION=3.93.0` says nothing
-    /// about the date — so only `TODAY=` sets this, and a run that names neither
-    /// falls back to the clock.
+    /// from the release version: a repo can release version `3.93.0` on any
+    /// day, and `VERSION=3.93.0` says nothing about the date. A run that names
+    /// none falls back to the clock. A plan whose version is the day
+    /// (`{today}`) stamps this as its version too.
     today: Option<String>,
     clock: Option<String>,
     /// The assignments placed in the environment of every command a step
@@ -1733,16 +1773,17 @@ fn apply_make_var(vars: &mut MakeVars, name: &str, value: &str) {
             vars.patterns =
                 Some(if truthy { PatternsMode::Regenerate } else { PatternsMode::Cached })
         }
-        // The release version. It is not a build-configuration read: the plan
-        // states it in one field and refers to it everywhere else, and this
-        // replaces the field's default for this run.
-        "TODAY" | "VERSION" => {
+        // The release version and the day of the build. Neither is a
+        // build-configuration read: the plan refers to each by one reference,
+        // and `VERSION=` replaces the version's default for this run. `TODAY=`
+        // is the day, which is the version too wherever the plan's version is
+        // the day.
+        "VERSION" => {
             vars.version = Some(value.trim().to_string());
-            // `TODAY=` is the run's calendar date as well as its version;
-            // `VERSION=` is only the version and leaves the date to the clock.
-            if name == "TODAY" {
-                vars.today = Some(value.trim().to_string());
-            }
+            vars.env.push((name.to_string(), value.to_string()));
+        }
+        "TODAY" => {
+            vars.today = Some(value.trim().to_string());
             vars.env.push((name.to_string(), value.to_string()));
         }
         // The calendar day for the recipes that read the clock itself rather
