@@ -9651,6 +9651,38 @@ fn query_sorts_terms_by_value_within_a_kind_and_as_written_across_kinds() {
     }
 }
 
+/// A CONSTRUCT whose block opens with a path to a fixed node (`?sub
+/// rdfs:subClassOf* <C>`) takes its solutions in the order that path is walked
+/// back from the node, whichever variable the template's subject is, and
+/// `--format ttl` writes the subjects in the order the graph built that way
+/// holds them. The fixture is 20 human proteins of PRO with their ancestors,
+/// and the expected file is ROBOT 1.9.10's (ODK v1.6.1), the same three times
+/// over.
+#[test]
+fn query_writes_a_constructed_graph_as_turtle_in_the_order_its_leading_path_is_walked() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-order");
+    let out = tmp("construct-path.ttl");
+    let run = bin()
+        .args(["query", "--format", "ttl", "--input"])
+        .arg(fixtures.join("construct-path.ofn"))
+        .arg("--query")
+        .arg(fixtures.join("construct-path.sparql"))
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let (got, want) = (
+        std::fs::read_to_string(&out).unwrap(),
+        std::fs::read_to_string(fixtures.join("construct-path.robot.ttl")).unwrap(),
+    );
+    let _ = std::fs::remove_file(&out);
+    let subjects = |text: &str| -> Vec<String> {
+        text.lines().filter(|l| l.starts_with("PR:")).map(|l| l.split_whitespace().next().unwrap().to_string()).collect()
+    };
+    assert_eq!(subjects(&got), subjects(&want), "the subjects are written in another order");
+    assert_eq!(got, want);
+}
+
 /// Numbers sort by value among themselves and as written against a string, so
 /// over values of several kinds the comparison is no total order: `2` comes
 /// before `10`, `10` before `"1x"`, and `"1x"` before `2`. Such a query is
