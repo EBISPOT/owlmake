@@ -4376,9 +4376,9 @@ impl MakeModel {
                     && !self.command_line_vars.contains(*name)
                     && !self.cond_vars.contains_key(*name)
                     && !reads.contains(*name)
-                    && !value.contains(['$', '`', '\n'])
+                    && !value.value.contains(['$', '`', '\n'])
             })
-            .map(|(name, value)| (name.clone(), value.trim().to_string()))
+            .map(|(name, value)| (name.clone(), value.value.trim().to_string()))
             .collect()
     }
 
@@ -4391,7 +4391,7 @@ impl MakeModel {
                 .vars
                 .iter()
                 .filter(|(name, _)| !found.contains(*name) && !names.contains_key(*name))
-                .filter(|(_, value)| references(value).any(|r| names.contains_key(r) || found.contains(r)))
+                .filter(|(_, value)| references(&value.value).any(|r| names.contains_key(r) || found.contains(r)))
                 .map(|(name, _)| name.clone())
                 .collect();
             if more.is_empty() {
@@ -4406,7 +4406,7 @@ impl MakeModel {
     /// stand. The resolution is good for nothing else afterwards.
     pub fn mark(&mut self, names: &std::collections::BTreeMap<String, String>, mark: &dyn Fn(&str) -> String) {
         for name in names.keys() {
-            self.vars.insert(name.clone(), mark(name));
+            self.vars.insert(name.clone(), Variable::recursive(mark(name)));
         }
     }
 
