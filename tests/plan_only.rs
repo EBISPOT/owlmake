@@ -1970,6 +1970,102 @@ fn a_default_goal_inside_a_switch_is_the_goal_under_that_value_alone() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A rule that runs every query of a folder and merges what each one writes,
+/// and a check over every query of another folder but one, are stated with the
+/// folders' patterns: a pair of a query and the file it writes for each name,
+/// the first of the written files as what the merge opens over, and the name
+/// left out. A rule that makes one file for each query states each file's own
+/// intermediate as what its merge opens over. The plan is as it was written
+/// after a query is added and another removed, and a build from it alone
+/// writes for the files there are what ROBOT 1.9.10 writes
+/// (`tests/fixtures/listed-queries/robot`) and runs a check added to the
+/// folder.
+#[test]
+fn a_plan_only_repo_runs_the_queries_a_folder_holds() {
+    fn copy_tree(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            match entry.file_type().unwrap().is_dir() {
+                true => copy_tree(&entry.path(), &target),
+                false => {
+                    std::fs::copy(entry.path(), &target).unwrap();
+                }
+            }
+        }
+    }
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/listed-queries");
+    let root = scratch("listed_queries");
+    copy_tree(&fixture.join("src"), &root.join("src"));
+    let ont = root.join("src/ontology");
+    for dir in ["tmp", "reports", "parts"] {
+        std::fs::create_dir_all(ont.join(dir)).unwrap();
+    }
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    for stated in [
+        "    - each: src/sparql/tags/*-tags.sparql\n      as:\n        query: '{each:path}'\n        output: src/ontology/tmp/{each:stem}.ttl\n",
+        "      first: true\n      as: src/ontology/tmp/{each:stem}.ttl\n",
+        "      except:\n      - ../sparql/qc/qc-skip.sparql\n",
+        // A target made for each file opens over its own file, not the first
+        // of them all.
+        "    - op: boundary\n      input: src/ontology/tmp/{each:stem}.part.ttl\n",
+    ] {
+        assert!(plan.contains(stated), "the plan does not state\n{stated}\n{plan}");
+    }
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+
+    let out = om(&["all_parts"]);
+    assert!(out.status.success(), "the build of a file for each query failed:\n{}", err(&out));
+    for name in ["a-tags.owl", "b-tags.owl"] {
+        assert_eq!(
+            std::fs::read_to_string(ont.join("parts").join(name)).unwrap(),
+            std::fs::read_to_string(fixture.join("robot/parts").join(name)).unwrap(),
+            "parts/{name}, against robot/parts"
+        );
+    }
+
+    let written = |robot: &str, names: &[&str]| {
+        for name in names {
+            assert_eq!(
+                std::fs::read_to_string(ont.join("tmp").join(name)).unwrap(),
+                std::fs::read_to_string(fixture.join("robot").join(robot).join(name)).unwrap(),
+                "tmp/{name}, against robot/{robot}"
+            );
+        }
+    };
+    let out = om(&["tmp/tags.ttl", "qc.txt"]);
+    assert!(out.status.success(), "the build failed from the file alone:\n{}", err(&out));
+    written("ab", &["a-tags.ttl", "b-tags.ttl", "tags.ttl"]);
+    assert!(ont.join("qc.txt").exists(), "the check over every query but the one left out did not pass");
+
+    // One query goes and another comes.
+    std::fs::remove_file(root.join("src/sparql/tags/a-tags.sparql")).unwrap();
+    std::fs::copy(fixture.join("added/c-tags.sparql"), root.join("src/sparql/tags/c-tags.sparql")).unwrap();
+    std::fs::remove_file(ont.join("tmp/tags.ttl")).unwrap();
+    let out = om(&["tmp/tags.ttl"]);
+    assert!(out.status.success(), "the build failed after the folder changed:\n{}", err(&out));
+    written("bc", &["b-tags.ttl", "c-tags.ttl", "tags.ttl"]);
+
+    // A check that comes to the folder is run, and this one finds rows.
+    std::fs::copy(fixture.join("added/qc-every.sparql"), root.join("src/sparql/qc/qc-every.sparql")).unwrap();
+    std::fs::remove_file(ont.join("qc.txt")).unwrap();
+    let out = om(&["qc.txt"]);
+    assert!(
+        !out.status.success() && !ont.join("qc.txt").exists(),
+        "a check added to the folder was not run:\n{}",
+        err(&out)
+    );
+    assert_eq!(std::fs::read_to_string(root.join("owlmake.yaml")).unwrap(), plan, "the plan file was rewritten");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A recipe that lists the files it is about to publish stops at the listing
 /// when one of them is not there: the listing is a step of the plan, and what
 /// follows it does not run. The same from the file alone.

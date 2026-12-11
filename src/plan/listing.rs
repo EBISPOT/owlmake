@@ -174,6 +174,14 @@ impl Each {
         &name[from..to]
     }
 
+    /// The name of this pattern that holds `between` where the pattern is
+    /// wild: the pattern's directory and the text every name opens and closes
+    /// with, around it.
+    pub fn name_holding(&self, between: &str) -> String {
+        let (within, opens, closes) = self.literal_parts();
+        format!("{within}{opens}{between}{closes}")
+    }
+
     /// The same names without `name` as well.
     pub fn without(&self, name: &str) -> Each {
         let mut out = self.clone();

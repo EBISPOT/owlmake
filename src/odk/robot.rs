@@ -1388,8 +1388,9 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
     let val2 = |a: &str, b: &str| -> Option<String> { take(&[a, b]).first().and_then(|v| v.first().cloned()) };
     let all = |key: &str| -> Vec<String> { take(&[key]).into_iter().filter_map(|v| v.first().cloned()).collect() };
     let boolv = |key: &str| -> Option<bool> { val(key).map(|s| s == "true") };
-    // The message of the first switch the command reads that is neither `true`
-    // nor `false`: the command fails on it.
+    // The message of the first thing the command cannot be run with: a switch
+    // it reads that is neither `true` nor `false`, on which it fails, or what
+    // a step has no way to state.
     let refusal: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
     // Switch `long`, read where the command reads it: its value, `None` when
     // it is not given or is refused. The step reads it when `used`, and one it
@@ -1771,7 +1772,19 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 let fmt_opt = val2("--format", "-f");
                 let listed: Vec<String> = take(&["--queries", "-Q"]).into_iter().flatten().cloned().collect();
                 for q in listed {
-                    let kind = sparql_query_kind(&q);
+                    // A query a listing names is read when it runs, and what
+                    // form it has decides the extension of the file it writes
+                    // unless the command gives the format. With the format
+                    // given, the pair is one any form of query runs as.
+                    let of_a_listing = crate::plan::listing::holds_stand_in(&q);
+                    if of_a_listing && fmt_opt.is_none() {
+                        refusal.borrow_mut().get_or_insert(format!(
+                            "query: `--queries {}` with no `--format`: the extension of the file each query \
+                             writes depends on what the query file holds, and a plan names the file",
+                            crate::plan::listing::shown(&q)
+                        ));
+                    }
+                    let kind = if of_a_listing { QueryKind::Table } else { sparql_query_kind(&q) };
                     let fmt = fmt_opt.clone().unwrap_or_else(|| kind.default_format().to_string());
                     let stem = Path::new(&q)
                         .file_stem()
@@ -2584,6 +2597,38 @@ mod tests {
         );
         let steps = parse_command("[ -s reports/x.tsv ] && echo found", "robot");
         assert!(matches!(steps.first(), Some(Step::Shell { command, .. }) if command == "[ -s reports/x.tsv ]"), "{steps:?}");
+    }
+
+    /// Queries a listing names are read when they run. With the format given,
+    /// each is paired with the file it writes, whatever form the query has;
+    /// with none, the file's extension depends on the form, and the command
+    /// is refused.
+    #[test]
+    fn listed_queries_are_paired_with_what_they_write_where_the_format_is_given() {
+        let listed = crate::plan::listing::Each::of("q/*-tags.sparql", &[]).stand_in(0);
+        let steps = parse_command(&format!("robot query -i x.owl -f ttl --queries {listed} --output-dir tmp/"), "robot");
+        let pairs = steps.iter().find_map(|s| match s {
+            Step::Op(Op::Query { selects, constructs, .. }) => Some((selects.clone(), constructs.clone())),
+            _ => None,
+        });
+        let (selects, constructs) = pairs.unwrap_or_else(|| panic!("{steps:?}"));
+        assert!(constructs.is_empty(), "{constructs:?}");
+        let shown: Vec<(String, String)> = selects
+            .iter()
+            .map(|(q, o)| (crate::plan::listing::shown(q), crate::plan::listing::shown(o)))
+            .collect();
+        assert_eq!(
+            shown,
+            [(
+                "q/<each of q/*-tags.sparql>-tags.sparql".to_string(),
+                "tmp/<each of q/*-tags.sparql>-tags.ttl".to_string()
+            )]
+        );
+        let steps = parse_command(&format!("robot query -i x.owl --queries {listed} --output-dir tmp/"), "robot");
+        assert!(
+            steps.iter().any(|s| matches!(s, Step::Refused { message } if message.contains("with no `--format`"))),
+            "{steps:?}"
+        );
     }
 
     /// A listing of paths it names is a step that runs, since it fails when one

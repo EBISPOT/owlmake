@@ -1536,13 +1536,21 @@ impl MakeModel {
                             if !matches!(f, Fit::Undecided) {
                                 continue;
                             }
-                            let whole = listing::around(&word).is_some_and(|(_, mark, _)| {
-                                !mark.first && word == mark.each.stand_in(mark.reading)
-                            });
-                            if !keep_if_match && whole && !p.contains('%') && !listing::holds_stand_in(p) {
-                                word = listing::leaving_out(&word, p);
-                            } else {
-                                self.refuse_of_listing(&call, "whether a name is kept depends on the name");
+                            // The one name whose word is `p`: the word is
+                            // made of the same text around every name, so
+                            // what `p` holds between that text is what the
+                            // name holds where the pattern is wild.
+                            let named = listing::around(&word).filter(|(_, mark, _)| !mark.first).and_then(
+                                |(opens, mark, closes)| {
+                                    let between = p.strip_prefix(opens)?.strip_suffix(closes)?;
+                                    Some(mark.each.name_holding(between))
+                                },
+                            );
+                            match named {
+                                Some(name) if !keep_if_match && !p.contains('%') && !listing::holds_stand_in(p) => {
+                                    word = listing::leaving_out(&word, &name);
+                                }
+                                _ => self.refuse_of_listing(&call, "whether a name is kept depends on the name"),
                             }
                         }
                         if !keep_if_match {

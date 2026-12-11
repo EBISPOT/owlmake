@@ -2572,15 +2572,18 @@ pub(crate) fn rewrite_step_strings(
 }
 
 /// Every string of `steps`: the field that holds it, whether it is an element
-/// of a list the step states, and the string.
+/// of a list the step states or a field of such an element (a query and the
+/// file it writes, one pair of a list of them), and the string. A step is
+/// itself an element of a list of steps, and its own fields are not.
 pub(crate) fn step_texts(steps: &[Step]) -> Vec<(String, bool, String)> {
     fn walk(value: &serde_json::Value, field: &str, element: bool, out: &mut Vec<(String, bool, String)>) {
         match value {
             serde_json::Value::String(s) => out.push((field.to_string(), element, s.clone())),
             serde_json::Value::Array(a) => a.iter().for_each(|v| walk(v, field, true, out)),
             serde_json::Value::Object(o) => {
+                let of_an_element = element && !o.contains_key("op");
                 for (key, v) in o.iter().filter(|(key, _)| key.as_str() != "op") {
-                    walk(v, key, false, out);
+                    walk(v, key, of_an_element, out);
                 }
             }
             _ => {}

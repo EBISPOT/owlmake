@@ -1480,6 +1480,9 @@ fn plan_rule(
         //    its input explicitly.
         if !shell_line && command_lines > 0 && !line_steps.is_empty() && is_robot_line(&expanded, robot_prefix) {
             if let Some(opens_with) = first_robot_input(&expanded, robot_prefix) {
+                // Where the line opens over the names of a listing, it opens
+                // over the first of them and reads the others as its inputs.
+                let opens_with = super::makefile::first_prerequisite(&opens_with, target);
                 line_steps.insert(0, Step::Boundary { input: Some(opens_with) });
             }
         }
