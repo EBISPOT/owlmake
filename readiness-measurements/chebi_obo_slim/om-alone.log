@@ -1,0 +1,18 @@
+[01:05:57] make: building from the plan file /home/user/m/chebi/om-alone/owlmake.yaml (no ODK layout found)
+[01:05:57] make: `mirror/chebi.owl.gz` pinned (MIR=false)
+[01:05:57] make: running target `mirror/chebi.owl`
+[01:05:58] parse chebi.owl.gz: [----------------------------]   0%  0/896 MB  0s
+[01:07:19] parse chebi.owl.gz: 896 MB, done in 81s
+[01:08:07] write chebi.owl: 896 MB in 46s
+[01:08:49] write chebi.owl.ofn: 473 MB in 37s
+[01:08:51] make: running target `chebi_slim.owl`
+[01:08:51] parse chebi.owl: [----------------------------]   0%  0/896 MB  0s
+[01:10:12] parse chebi.owl: 896 MB, done in 81s
+[01:10:16] normalize: declared 3 subset + 3 synonym-type property(ies)
+[01:10:25] normalize: declared 3 subset + 3 synonym-type property(ies)
+[01:10:27] convert: clean-obo dropped 0 axiom(s)
+[01:10:32] write chebi_slim.obo: 40 MB in 5s
+[01:10:37] write chebi_slim.owl: 137 MB in 5s
+[01:10:42] write chebi_slim.owl.ofn: 137 MB in 5s
+[01:10:43] make: `chebi_slim.obo` is up to date
+TM rc=0 wall=285.5s maxrss=8916MB user=257.2s

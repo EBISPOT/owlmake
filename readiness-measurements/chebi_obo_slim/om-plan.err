@@ -1,0 +1,6 @@
+[01:00:16] plan: recording the build as the repository's own: it has no configuration
+[01:00:16] make: regenerated /home/user/m/chebi/om-plan/owlmake.yaml from the build config
+[01:00:16] make: (run `owlmake schema` for the JSON Schema to validate it against)
+[01:00:16] make: `clean` would run as a non-artefact target
+[01:00:16] make: `mirror/chebi.owl.gz` would run as a non-artefact target
+TM rc=0 wall=0.0s maxrss=32MB user=0.0s

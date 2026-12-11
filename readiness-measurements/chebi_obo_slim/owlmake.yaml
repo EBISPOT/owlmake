@@ -1,0 +1,175 @@
+min_owlmake_version: 0.4.27
+use_builtin_rules: false
+version: '{today}'
+ontology_iri: http://purl.obolibrary.org/obo/chebi/obophenotype.owl
+reasoner: ELK
+default_targets:
+- clean
+- mirror/chebi.owl.gz
+phony:
+- all
+- clean
+- public_release
+parameters:
+  GHVERSION: {}
+gating_flags:
+  MIR: 'true'
+targets:
+- target: '&'
+  input: mirror/chebi.owl
+  needs:
+  - mirror/chebi.owl
+  - seed.txt
+  steps:
+  - op: annotate
+    remove_annotations: true
+  - op: normalize
+    subset_decls: true
+    synonym_decls: true
+    add_source: true
+  - op: extract
+    method: BOT
+    term_files:
+    - seed.txt
+    copy_ontology_annotations: true
+    individuals: include
+    force: true
+  - op: normalize
+    subset_decls: true
+    synonym_decls: true
+    add_source: false
+  - op: annotate
+    ontology_iri: http://purl.obolibrary.org/obo/chebi/obophenotype/chebi_slim.owl
+    version_iri: http://purl.obolibrary.org/obo/chebi/obophenotype/releases/{version}/chebi_slim.owl
+    annotations:
+    - property: owl:versionInfo
+      value: '{version}'
+  - op: convert
+    format: ofn
+    output: chebi_slim.owl
+  - op: convert
+    format: obo
+    clean_obo: strict drop-untranslatable-axioms
+    output: chebi_slim.obo
+    check: false
+  side_effect_only: true
+- target: all
+  input: chebi_slim.owl
+  needs:
+  - chebi_slim.owl
+  - chebi_slim.obo
+  steps: []
+- target: chebi_slim.obo
+  input: mirror/chebi.owl
+  needs:
+  - mirror/chebi.owl
+  - seed.txt
+  steps:
+  - op: annotate
+    remove_annotations: true
+  - op: normalize
+    subset_decls: true
+    synonym_decls: true
+    add_source: true
+  - op: extract
+    method: BOT
+    term_files:
+    - seed.txt
+    copy_ontology_annotations: true
+    individuals: include
+    force: true
+  - op: normalize
+    subset_decls: true
+    synonym_decls: true
+    add_source: false
+  - op: annotate
+    ontology_iri: http://purl.obolibrary.org/obo/chebi/obophenotype/chebi_slim.owl
+    version_iri: http://purl.obolibrary.org/obo/chebi/obophenotype/releases/{version}/chebi_slim.owl
+    annotations:
+    - property: owl:versionInfo
+      value: '{version}'
+  - op: convert
+    format: ofn
+    output: chebi_slim.owl
+  - op: convert
+    format: obo
+    clean_obo: strict drop-untranslatable-axioms
+    check: false
+  when:
+  - imports
+- target: chebi_slim.owl
+  input: mirror/chebi.owl
+  needs:
+  - mirror/chebi.owl
+  - seed.txt
+  steps:
+  - op: annotate
+    remove_annotations: true
+  - op: normalize
+    subset_decls: true
+    synonym_decls: true
+    add_source: true
+  - op: extract
+    method: BOT
+    term_files:
+    - seed.txt
+    copy_ontology_annotations: true
+    individuals: include
+    force: true
+  - op: normalize
+    subset_decls: true
+    synonym_decls: true
+    add_source: false
+  - op: annotate
+    ontology_iri: http://purl.obolibrary.org/obo/chebi/obophenotype/chebi_slim.owl
+    version_iri: http://purl.obolibrary.org/obo/chebi/obophenotype/releases/{version}/chebi_slim.owl
+    annotations:
+    - property: owl:versionInfo
+      value: '{version}'
+  - op: convert
+    format: ofn
+    output: chebi_slim.owl
+  - op: convert
+    format: obo
+    clean_obo: strict drop-untranslatable-axioms
+    output: chebi_slim.obo
+    check: false
+  when:
+  - imports
+- target: clean
+  steps:
+  - op: remove-file
+    paths:
+    - mirror/chebi.owl.gz
+    - mirror/chebi.owl
+    force: true
+- target: mirror/chebi.owl
+  input: mirror/chebi.owl.gz
+  needs:
+  - mirror/chebi.owl.gz
+  steps:
+  - op: convert
+  when:
+  - imports
+- target: mirror/chebi.owl.gz
+  input: clean
+  needs:
+  - clean
+  steps:
+  - op: fetch
+    url: http://purl.obolibrary.org/obo/chebi.owl.gz
+    dst: mirror/chebi.owl.gz
+  when:
+  - mirrors
+- target: public_release
+  steps:
+  - op: shell
+    command: test {param:GHVERSION}
+  - op: shell
+    command: gh auth login
+    requires:
+    - gh
+  - op: shell
+    command: gh release create {param:GHVERSION} --title "{version}" --draft chebi_slim.owl chebi_slim.obo --generate-notes
+    requires:
+    - gh
