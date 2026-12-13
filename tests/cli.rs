@@ -4061,9 +4061,10 @@ fn export_quotes_cells_holding_quotes_delimiters_and_line_breaks() {
 }
 
 /// What ROBOT 1.9.11 refuses, `export` refuses, writing nothing: no header, a
-/// column that names nothing, an unknown entity format, selection, output format
-/// or tag, two format tags, an `--include` that names no kind, a sort column
-/// some rows have no value in, and a sort position that names no column.
+/// column that names nothing (`Relations` among them, without `--relations`),
+/// an unknown entity format, selection, output format or tag, two format tags,
+/// an `--include` that names no kind, a sort column some rows have no value in,
+/// and a sort position that names no column.
 #[test]
 fn export_refuses_what_robot_refuses() {
     let src = robot_fixture("export-terms.ofn");
@@ -4071,6 +4072,7 @@ fn export_refuses_what_robot_refuses() {
         (vec![], "--header is a required option"),
         (vec!["-c", "ID|no such column"], "unable to find property for column header 'no such column'"),
         (vec!["-c", "ID|Definition"], "unable to find property for column header 'Definition'"),
+        (vec!["-c", "ID|Relations"], "unable to find property for column header 'Relations'"),
         (vec!["-c", "ID", "-E", "CURIE"], "'CURIE' is not a valid entity rendering format"),
         (vec!["-c", "ID", "-l", "ALL"], "'ALL' is not a valid entity selection"),
         (vec!["-c", "ID", "-f", "yaml"], "--format yaml must be one of"),
@@ -4091,6 +4093,34 @@ fn export_refuses_what_robot_refuses() {
         assert!(stderr.contains(says), "{args:?}: {stderr}");
         assert!(!out.exists(), "{args:?} wrote {}", out.display());
     }
+}
+
+/// With `--relations`, a `Relations` column lists each class's `some`
+/// restrictions on a named object property, taken from the conjuncts of its
+/// anonymous superclasses and equivalents. A relation stated both ways is
+/// listed once (EX_6), one inside an intersection counts and one inside a
+/// union does not (EX_3), and a relation of a class to itself is listed as
+/// stated (EX_4). `only`, cardinality, `value` and inverse restrictions are no
+/// relations (EX_1), nor is a general axiom's (EX_5). `NAMED` keeps relations to
+/// a named class and `ANON` those to an expression, and properties and
+/// individuals have no value in the column.
+#[test]
+fn export_relations_lists_the_some_restrictions_of_superclasses_and_equivalents() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/export-relations");
+    let out = tmp("export-relations.tsv");
+    let run = bin()
+        .args(["export", "-i"])
+        .arg(fixtures.join("relations.ofn"))
+        .args(["--relations", "-n", "classes properties individuals"])
+        .args(["-c", "ID|Relations|Relations [NAMED]|Relations [ANON]|Relations [IRI NAMED]"])
+        .arg("--export")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let written = std::fs::read_to_string(&out).unwrap();
+    let _ = std::fs::remove_file(&out);
+    assert_eq!(written, std::fs::read_to_string(fixtures.join("relations.tsv")).unwrap());
 }
 
 /// Manchester syntax keeps what an ontology says about its terms — every
