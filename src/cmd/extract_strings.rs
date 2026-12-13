@@ -85,6 +85,15 @@ pub struct Args {
     /// (`label`, `exact`, `related`, `broad`, `narrow`), synonym type and language.
     #[arg(long = "names", value_name = "FILE")]
     pub names: Option<PathBuf>,
+    /// Also write the facts file to this path: what the ontology states about
+    /// each entity besides declaring it, and about itself, as JSON Lines, one
+    /// fact a line (`{iri, section, property, value, lang, kind}`, and the
+    /// annotations of the axiom it comes from as its `qualifiers`):
+    /// annotations, superclasses and types that are expressions, equivalents,
+    /// disjoints, domains, ranges, inverses, characteristics and chains of
+    /// properties, and what individuals are related to.
+    #[arg(long = "facts", value_name = "FILE")]
+    pub facts: Option<PathBuf>,
     #[command(flatten)]
     pub common: crate::cmd::CommonArgs,
 }
@@ -212,6 +221,10 @@ pub fn step(
         let names_written = write_names(&ents, &args.ontology_id, &base_iris, &mut w)?;
         w.flush()?;
         status!("extract-strings: {names_written} names");
+    }
+    if let Some(path) = args.facts.as_deref() {
+        let facts_written = crate::cmd::entity_facts::write(&model, path)?;
+        status!("extract-strings: {facts_written} facts");
     }
     Ok(Some(model))
 }

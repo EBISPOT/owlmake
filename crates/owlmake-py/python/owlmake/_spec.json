@@ -9732,6 +9732,25 @@
           "help": "Also write the names table to this file: every label and every synonym of every scope of each defining entity, one row per name, with its scope (`label`, `exact`, `related`, `broad`, `narrow`), synonym type and language"
         },
         {
+          "id": "facts",
+          "longs": [
+            "facts"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Also write the facts file to this path: what the ontology states about each entity besides declaring it, and about itself, as JSON Lines, one fact a line (`{iri, section, property, value, lang, kind}`, and the annotations of the axiom it comes from as its `qualifiers`): annotations, superclasses and types that are expressions, equivalents, disjoints, domains, ranges, inverses, characteristics and chains of properties, and what individuals are related to"
+        },
+        {
           "id": "input_iri",
           "longs": [
             "input-iri"
