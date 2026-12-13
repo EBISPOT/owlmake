@@ -3718,7 +3718,7 @@ def _chain_rename(self, *, input: Optional[StrOrPath] = None, output: Optional[S
 Chain.rename = _chain_rename
 
 
-def export(*, input: Optional[StrOrPath] = None, export: Optional[StrOrPath] = None, header: Optional[StrOrPath] = None, sort: Optional[StrOrPath] = None, include: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, split: Optional[StrOrPath] = None, entity_format: Optional[StrOrPath] = None, entity_select: Optional[StrOrPath] = None, standalone: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def export(*, input: Optional[StrOrPath] = None, export: Optional[StrOrPath] = None, header: Optional[StrOrPath] = None, sort: Optional[StrOrPath] = None, include: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, split: Optional[StrOrPath] = None, entity_format: Optional[StrOrPath] = None, entity_select: Optional[StrOrPath] = None, relations: bool = False, standalone: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Export ontology entities as a table: TSV, CSV, HTML, JSON or an Excel workbook
 
     Flags:
@@ -3731,6 +3731,7 @@ def export(*, input: Optional[StrOrPath] = None, export: Optional[StrOrPath] = N
     split: (--split / -S) The separator between the values of one cell. Default: `|`
     entity_format: (--entity-format / -E) How a column with no tag renders entities: `NAME` (label, quoted inside expressions, else CURIE), `LABEL`, `ID` (CURIE) or `IRI`. Default: `NAME`
     entity_select: (--entity-select / -l) Which values a column with no tag holds: `ANY`, `NAMED` or `ANON`/`ANONYMOUS`. Default: `ANY`
+    relations: (--relations) Read a `Relations` header as the column of each class's relations: the `some` restrictions on a named object property among the conjuncts of its anonymous superclasses and equivalents. Without it, `Relations` is read as any other header
     standalone: (--standalone) For HTML: `true` or `yes` writes a whole page with its stylesheet link; anything else writes the table alone. Default: `true`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -3754,6 +3755,7 @@ def export(*, input: Optional[StrOrPath] = None, export: Optional[StrOrPath] = N
         "split": split,
         "entity_format": entity_format,
         "entity_select": entity_select,
+        "relations": relations,
         "standalone": standalone,
         "input_iri": input_iri,
         "input_format": input_format,
@@ -3769,7 +3771,7 @@ def export(*, input: Optional[StrOrPath] = None, export: Optional[StrOrPath] = N
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_export(self, *, input: Optional[StrOrPath] = None, export: Optional[StrOrPath] = None, header: Optional[StrOrPath] = None, sort: Optional[StrOrPath] = None, include: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, split: Optional[StrOrPath] = None, entity_format: Optional[StrOrPath] = None, entity_select: Optional[StrOrPath] = None, standalone: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_export(self, *, input: Optional[StrOrPath] = None, export: Optional[StrOrPath] = None, header: Optional[StrOrPath] = None, sort: Optional[StrOrPath] = None, include: Optional[StrOrPath] = None, format: Optional[StrOrPath] = None, split: Optional[StrOrPath] = None, entity_format: Optional[StrOrPath] = None, entity_select: Optional[StrOrPath] = None, relations: bool = False, standalone: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Export ontology entities as a table: TSV, CSV, HTML, JSON or an Excel workbook
 
     Flags:
@@ -3782,6 +3784,7 @@ def _chain_export(self, *, input: Optional[StrOrPath] = None, export: Optional[S
     split: (--split / -S) The separator between the values of one cell. Default: `|`
     entity_format: (--entity-format / -E) How a column with no tag renders entities: `NAME` (label, quoted inside expressions, else CURIE), `LABEL`, `ID` (CURIE) or `IRI`. Default: `NAME`
     entity_select: (--entity-select / -l) Which values a column with no tag holds: `ANY`, `NAMED` or `ANON`/`ANONYMOUS`. Default: `ANY`
+    relations: (--relations) Read a `Relations` header as the column of each class's relations: the `some` restrictions on a named object property among the conjuncts of its anonymous superclasses and equivalents. Without it, `Relations` is read as any other header
     standalone: (--standalone) For HTML: `true` or `yes` writes a whole page with its stylesheet link; anything else writes the table alone. Default: `true`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
@@ -3805,6 +3808,7 @@ def _chain_export(self, *, input: Optional[StrOrPath] = None, export: Optional[S
         "split": split,
         "entity_format": entity_format,
         "entity_select": entity_select,
+        "relations": relations,
         "standalone": standalone,
         "input_iri": input_iri,
         "input_format": input_format,
