@@ -1,0 +1,8 @@
+ID	Type	SubClass Of
+IAO:0000115	Annotation property	
+RO:1	Object property	
+obo:EX_1	Class	obo:EX_4|organ
+obo:EX_100	heart	
+obo:EX_2	Class	
+obo:EX_4	Class	
+rdfs:label	Annotation property	

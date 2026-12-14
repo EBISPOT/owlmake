@@ -4123,6 +4123,41 @@ fn export_relations_lists_the_some_restrictions_of_superclasses_and_equivalents(
     assert_eq!(written, std::fs::read_to_string(fixtures.join("relations.tsv")).unwrap());
 }
 
+/// With `--declared`, an entity gets a row only where the document or its
+/// imports declare it. The header's `owl:versionInfo`, the undeclared
+/// `rdfs:comment` and IAO_0000233 of annotations, a class only named in an
+/// axiom (EX_3), a property only used (RO_2, EX_50) and an individual only
+/// asserted to be of a class (EX_101) or related to (EX_102) get none; the
+/// class only the import declares (EX_4) and the declared `rdfs:label` keep
+/// theirs. Without the flag every entity the document uses has a row, and the
+/// rows the flag keeps are the same, in the same order.
+#[test]
+fn export_declared_gives_rows_only_to_what_the_document_or_its_imports_declare() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/export-declared");
+    let export = |flags: &[&str], name: &str| {
+        let out = tmp(name);
+        let run = bin()
+            .args(["export", "-i"])
+            .arg(fixtures.join("declared.ofn"))
+            .args(["-n", "classes properties individuals", "-c", "ID|Type|SubClass Of"])
+            .args(flags)
+            .arg("--export")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        written
+    };
+    let declared = export(&["--declared"], "export-declared.tsv");
+    let used = export(&[], "export-used.tsv");
+    assert_eq!(declared, std::fs::read_to_string(fixtures.join("declared.tsv")).unwrap());
+    assert_eq!(used, std::fs::read_to_string(fixtures.join("used.tsv")).unwrap());
+    let kept: Vec<&str> = used.lines().filter(|row| declared.lines().any(|d| d == *row)).collect();
+    assert_eq!(kept, declared.lines().collect::<Vec<_>>());
+}
+
 /// Manchester syntax keeps what an ontology says about its terms — every
 /// annotation assertion, the annotations on them, annotation property frames,
 /// IRI and typed values, the ontology IRI — and reads all of it back. As ROBOT

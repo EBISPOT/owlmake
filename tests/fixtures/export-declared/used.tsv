@@ -1,0 +1,16 @@
+ID	Type	SubClass Of
+IAO:0000115	Annotation property	
+IAO:0000233	Annotation property	
+RO:1	Object property	
+RO:2	Object property	
+obo:EX_1	Class	obo:EX_4|organ
+obo:EX_100	heart	
+obo:EX_101	heart	
+obo:EX_102	Named individual	
+obo:EX_2	Class	
+obo:EX_3	Class	RO:2 some heart|heart
+obo:EX_4	Class	
+obo:EX_50	Data property	
+owl:versionInfo	Annotation property	
+rdfs:comment	Annotation property	
+rdfs:label	Annotation property	
