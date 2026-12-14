@@ -11583,7 +11583,10 @@ fn extract_strings_names_lists_every_scope_and_leaves_the_strings_alone() {
 /// disjoint unions, a property's domain, range, inverse, characteristics, chain
 /// and inverse superproperty, and what an individual is or is not related to,
 /// an inverse assertion as a fact of the individual it goes from. A fact from
-/// an annotated axiom has the axiom's annotations as its qualifiers. The
+/// an annotated axiom has the axiom's annotations as its qualifiers, and a
+/// named parent whose axiom is annotated is a fact, of each kind of parent.
+/// A typed literal has its datatype, a fact's or a qualifier's, but one of
+/// `xsd:string`, and a disjointness of three members has their number. The
 /// ontology has its annotations, version and imports; what the import states
 /// is left out, and the strings table is the same bytes as without the option.
 #[test]
@@ -11622,6 +11625,8 @@ fn extract_strings_facts_lists_what_the_document_states_about_each_entity() {
              Declaration(AnnotationProperty(obo:EX_ap))\n\
              Declaration(NamedIndividual(obo:EX_10))\n\
              Declaration(NamedIndividual(obo:EX_11))\n\
+             Declaration(ObjectProperty(obo:RO_3))\n\
+             Declaration(DataProperty(obo:EX_dp2))\n\
              AnnotationAssertion(rdfs:label obo:EX_1 \"one\"@en)\n\
              AnnotationAssertion(oio:hasDbXref obo:EX_1 \"MESH:D1\")\n\
              AnnotationAssertion(obo:IAO_0100001 obo:EX_2 obo:EX_1)\n\
@@ -11649,6 +11654,15 @@ fn extract_strings_facts_lists_what_the_document_states_about_each_entity() {
              NegativeObjectPropertyAssertion(obo:RO_2 obo:EX_10 obo:EX_11)\n\
              DifferentIndividuals(obo:EX_10 obo:EX_11)\n\
              SubClassOf(ObjectSomeValuesFrom(obo:RO_1 obo:EX_1) obo:EX_4)\n\
+             AnnotationAssertion(<http://www.w3.org/2002/07/owl#deprecated> obo:EX_2 \"true\"^^xsd:boolean)\n\
+             AnnotationAssertion(rdfs:comment obo:EX_3 \"plain\"^^xsd:string)\n\
+             AnnotationAssertion(Annotation(obo:EX_ap \"1\"^^xsd:integer) rdfs:comment obo:EX_4 \"four\")\n\
+             DisjointClasses(obo:EX_1 obo:EX_3 ObjectSomeValuesFrom(obo:RO_1 obo:EX_2))\n\
+             SubClassOf(Annotation(oio:source \"EX:s\") obo:EX_3 obo:EX_4)\n\
+             SubObjectPropertyOf(Annotation(oio:source \"EX:s\") obo:RO_3 obo:RO_1)\n\
+             SubDataPropertyOf(Annotation(oio:source \"EX:s\") obo:EX_dp2 obo:EX_dp)\n\
+             SubAnnotationPropertyOf(Annotation(oio:source \"EX:s\") obo:EX_ap rdfs:comment)\n\
+             ClassAssertion(Annotation(oio:source \"EX:s\") obo:EX_2 obo:EX_11)\n\
              )\n"
         ),
     )
@@ -11671,51 +11685,70 @@ fn extract_strings_facts_lists_what_the_document_states_about_each_entity() {
             .replace("oio:", "http://www.geneontology.org/formats/oboInOwl#")
     };
     let xsd = "http://www.w3.org/2001/XMLSchema#";
-    // A fact is its six fields, and its qualifiers as `property|value|lang|kind`
-    // joined by `;`.
-    let expected: Vec<[String; 7]> = [
-        ["obo:EX_1", "annotation", "obo:IAO_0000115", "The first.", "en", "literal", "oio:hasDbXref|PMID:1||literal;oio:hasDbXref|PMID:2||literal"],
-        ["obo:EX_1", "annotation", "oio:hasDbXref", "MESH:D1", "", "literal", ""],
-        ["obo:EX_1", "annotation", "http://www.w3.org/2000/01/rdf-schema#label", "one", "en", "literal", ""],
-        ["obo:EX_1", "disjoint", "", "obo:EX_2", "", "iri", ""],
-        ["obo:EX_1", "subclass", "", "obo:RO_1 only obo:EX_3", "", "expression", "oio:source|https://example.org/s||iri"],
-        ["obo:EX_10", "different", "", "obo:EX_11", "", "iri", ""],
-        ["obo:EX_10", "fact", "obo:EX_dp", "3", "", "literal", ""],
-        ["obo:EX_10", "fact", "obo:RO_1", "obo:EX_11", "", "iri", ""],
-        ["obo:EX_10", "negative_fact", "obo:RO_2", "obo:EX_11", "", "iri", ""],
-        ["obo:EX_10", "type", "", "obo:RO_1 some obo:EX_3", "", "expression", ""],
-        ["obo:EX_11", "different", "", "obo:EX_10", "", "iri", ""],
-        ["obo:EX_11", "fact", "obo:RO_2", "obo:EX_10", "", "iri", ""],
-        ["obo:EX_2", "annotation", "obo:IAO_0100001", "obo:EX_1", "", "iri", ""],
-        ["obo:EX_2", "disjoint", "", "obo:EX_1", "", "iri", ""],
-        ["obo:EX_2", "equivalent", "", "obo:EX_4", "", "iri", ""],
-        ["obo:EX_3", "equivalent", "", "obo:EX_4 and (obo:RO_1 some obo:EX_1)", "", "expression", ""],
-        ["obo:EX_4", "disjoint_union", "", "obo:EX_1 or obo:EX_3", "", "expression", ""],
-        ["obo:EX_4", "equivalent", "", "obo:EX_2", "", "iri", ""],
-        ["obo:EX_ap", "range", "", &format!("{xsd}string"), "", "iri", ""],
-        ["obo:EX_dp", "characteristic", "", "functional", "", "keyword", ""],
-        ["obo:EX_dp", "range", "", &format!("{xsd}integer"), "", "iri", ""],
-        ["obo:RO_1", "chain", "", "obo:RO_1 o obo:RO_2", "", "expression", ""],
-        ["obo:RO_1", "characteristic", "", "transitive", "", "keyword", ""],
-        ["obo:RO_1", "domain", "", "obo:EX_4", "", "iri", ""],
-        ["obo:RO_1", "inverse", "", "obo:RO_2", "", "iri", ""],
-        ["obo:RO_1", "range", "", "obo:EX_1 or obo:EX_3", "", "expression", ""],
-        ["obo:RO_2", "inverse", "", "obo:RO_1", "", "iri", ""],
-        ["obo:RO_2", "subproperty", "", "inverse (obo:RO_1)", "", "expression", ""],
-        ["obo:ex.owl", "import", "", &import, "", "iri", ""],
-        ["obo:ex.owl", "ontology", "http://purl.org/dc/terms/license", "https://creativecommons.org/licenses/by/4.0/", "", "iri", ""],
-        ["obo:ex.owl", "ontology", "http://purl.org/dc/terms/title", "Example", "en", "literal", ""],
-        ["obo:ex.owl", "version", "", "obo:ex/releases/1/ex.owl", "", "iri", ""],
+    let (rdfs, owl) = ("http://www.w3.org/2000/01/rdf-schema#", "http://www.w3.org/2002/07/owl#");
+    // A fact is its fields, `members` as text, and its qualifiers as
+    // `property|value|lang|datatype|kind` joined by `;`.
+    let expected: Vec<[String; 9]> = [
+        ["obo:EX_1", "annotation", "obo:IAO_0000115", "The first.", "en", "", "literal", "", "oio:hasDbXref|PMID:1|||literal;oio:hasDbXref|PMID:2|||literal"],
+        ["obo:EX_1", "annotation", "oio:hasDbXref", "MESH:D1", "", "", "literal", "", ""],
+        ["obo:EX_1", "annotation", &format!("{rdfs}label"), "one", "en", "", "literal", "", ""],
+        ["obo:EX_1", "disjoint", "", "obo:EX_2", "", "", "iri", "", ""],
+        ["obo:EX_1", "disjoint", "", "obo:EX_3", "", "", "iri", "3", ""],
+        ["obo:EX_1", "disjoint", "", "obo:RO_1 some obo:EX_2", "", "", "expression", "3", ""],
+        ["obo:EX_1", "subclass", "", "obo:RO_1 only obo:EX_3", "", "", "expression", "", "oio:source|https://example.org/s|||iri"],
+        ["obo:EX_10", "different", "", "obo:EX_11", "", "", "iri", "", ""],
+        ["obo:EX_10", "fact", "obo:EX_dp", "3", "", &format!("{xsd}integer"), "literal", "", ""],
+        ["obo:EX_10", "fact", "obo:RO_1", "obo:EX_11", "", "", "iri", "", ""],
+        ["obo:EX_10", "negative_fact", "obo:RO_2", "obo:EX_11", "", "", "iri", "", ""],
+        ["obo:EX_10", "type", "", "obo:RO_1 some obo:EX_3", "", "", "expression", "", ""],
+        ["obo:EX_11", "different", "", "obo:EX_10", "", "", "iri", "", ""],
+        ["obo:EX_11", "fact", "obo:RO_2", "obo:EX_10", "", "", "iri", "", ""],
+        ["obo:EX_11", "parent", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "obo:EX_2", "", "", "iri", "", "oio:source|EX:s|||literal"],
+        ["obo:EX_2", "annotation", "obo:IAO_0100001", "obo:EX_1", "", "", "iri", "", ""],
+        ["obo:EX_2", "annotation", &format!("{owl}deprecated"), "true", "", &format!("{xsd}boolean"), "literal", "", ""],
+        ["obo:EX_2", "disjoint", "", "obo:EX_1", "", "", "iri", "", ""],
+        ["obo:EX_2", "equivalent", "", "obo:EX_4", "", "", "iri", "", ""],
+        ["obo:EX_3", "annotation", &format!("{rdfs}comment"), "plain", "", "", "literal", "", ""],
+        ["obo:EX_3", "disjoint", "", "obo:EX_1", "", "", "iri", "3", ""],
+        ["obo:EX_3", "disjoint", "", "obo:RO_1 some obo:EX_2", "", "", "expression", "3", ""],
+        ["obo:EX_3", "equivalent", "", "obo:EX_4 and (obo:RO_1 some obo:EX_1)", "", "", "expression", "", ""],
+        ["obo:EX_3", "parent", &format!("{rdfs}subClassOf"), "obo:EX_4", "", "", "iri", "", "oio:source|EX:s|||literal"],
+        ["obo:EX_4", "annotation", &format!("{rdfs}comment"), "four", "", "", "literal", "", &format!("obo:EX_ap|1||{xsd}integer|literal")],
+        ["obo:EX_4", "disjoint_union", "", "obo:EX_1 or obo:EX_3", "", "", "expression", "", ""],
+        ["obo:EX_4", "equivalent", "", "obo:EX_2", "", "", "iri", "", ""],
+        ["obo:EX_ap", "parent", &format!("{rdfs}subPropertyOf"), &format!("{rdfs}comment"), "", "", "iri", "", "oio:source|EX:s|||literal"],
+        ["obo:EX_ap", "range", "", &format!("{xsd}string"), "", "", "iri", "", ""],
+        ["obo:EX_dp", "characteristic", "", "functional", "", "", "keyword", "", ""],
+        ["obo:EX_dp", "range", "", &format!("{xsd}integer"), "", "", "iri", "", ""],
+        ["obo:EX_dp2", "parent", &format!("{rdfs}subPropertyOf"), "obo:EX_dp", "", "", "iri", "", "oio:source|EX:s|||literal"],
+        ["obo:RO_1", "chain", "", "obo:RO_1 o obo:RO_2", "", "", "expression", "", ""],
+        ["obo:RO_1", "characteristic", "", "transitive", "", "", "keyword", "", ""],
+        ["obo:RO_1", "domain", "", "obo:EX_4", "", "", "iri", "", ""],
+        ["obo:RO_1", "inverse", "", "obo:RO_2", "", "", "iri", "", ""],
+        ["obo:RO_1", "range", "", "obo:EX_1 or obo:EX_3", "", "", "expression", "", ""],
+        ["obo:RO_2", "inverse", "", "obo:RO_1", "", "", "iri", "", ""],
+        ["obo:RO_2", "subproperty", "", "inverse (obo:RO_1)", "", "", "expression", "", ""],
+        ["obo:RO_3", "parent", &format!("{rdfs}subPropertyOf"), "obo:RO_1", "", "", "iri", "", "oio:source|EX:s|||literal"],
+        ["obo:ex.owl", "import", "", &import, "", "", "iri", "", ""],
+        ["obo:ex.owl", "ontology", "http://purl.org/dc/terms/license", "https://creativecommons.org/licenses/by/4.0/", "", "", "iri", "", ""],
+        ["obo:ex.owl", "ontology", "http://purl.org/dc/terms/title", "Example", "en", "", "literal", "", ""],
+        ["obo:ex.owl", "version", "", "obo:ex/releases/1/ex.owl", "", "", "iri", "", ""],
     ]
     .iter()
     .map(|fact| fact.map(|field| if field == import { field.to_string() } else { obo(field) }))
     .collect();
-    let written: Vec<[String; 7]> = std::fs::read_to_string(&facts)
+    let written: Vec<[String; 9]> = std::fs::read_to_string(&facts)
         .unwrap()
         .lines()
         .map(|line| {
             let fact: serde_json::Value = serde_json::from_str(line).unwrap();
             let field = |v: &serde_json::Value, k: &str| v[k].as_str().unwrap().to_string();
+            // A literal of no datatype has no datatype key, not an empty one.
+            let datatype = |v: &serde_json::Value| match v.get("datatype") {
+                None => String::new(),
+                Some(d) if d.as_str() == Some("") => "\"\"".to_string(),
+                Some(d) => d.as_str().unwrap().to_string(),
+            };
             // An unannotated fact has no qualifiers key, not an empty list.
             let qualifiers = match fact.get("qualifiers") {
                 None => String::new(),
@@ -11724,13 +11757,15 @@ fn extract_strings_facts_lists_what_the_document_states_about_each_entity() {
                     .as_array()
                     .unwrap()
                     .iter()
-                    .map(|q| ["property", "value", "lang", "kind"].map(|k| field(q, k)).join("|"))
+                    .map(|q| [field(q, "property"), field(q, "value"), field(q, "lang"), datatype(q), field(q, "kind")].join("|"))
                     .collect::<Vec<_>>()
                     .join(";"),
             };
             let [iri, section, property, value, lang, kind] =
                 ["iri", "section", "property", "value", "lang", "kind"].map(|k| field(&fact, k));
-            [iri, section, property, value, lang, kind, qualifiers]
+            // Two members or none: no key, not 0.
+            let members = fact.get("members").map(|m| m.to_string()).unwrap_or_default();
+            [iri, section, property, value, lang, datatype(&fact), kind, members, qualifiers]
         })
         .collect();
     assert_eq!(written, expected);

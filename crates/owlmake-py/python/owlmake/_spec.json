@@ -9748,7 +9748,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Also write the facts file to this path: what the ontology states about each entity besides declaring it, and about itself, as JSON Lines, one fact a line (`{iri, section, property, value, lang, kind}`, and the annotations of the axiom it comes from as its `qualifiers`): annotations, superclasses and types that are expressions, equivalents, disjoints, domains, ranges, inverses, characteristics and chains of properties, and what individuals are related to"
+          "help": "Also write the facts file to this path: what the ontology states about each entity besides declaring it, and about itself, as JSON Lines, one fact a line (`{iri, section, property, value, lang, kind}`; a typed literal's `datatype`, the number of `members` of an axiom of more than two, and the annotations of the axiom it comes from as its `qualifiers`): annotations, superclasses and types that are expressions, named parents whose axioms are annotated, equivalents, disjoints, domains, ranges, inverses, characteristics and chains of properties, and what individuals are related to"
         },
         {
           "id": "input_iri",
