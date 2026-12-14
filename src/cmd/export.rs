@@ -7,6 +7,12 @@
 //! bottom entities and every datatype. A property row is an object, data or
 //! annotation property the document uses, declared or not.
 //!
+//! With `--declared`, an entity gets a row only where the document or its
+//! imports declare it: one the document uses undeclared, such as the
+//! `owl:versionInfo` of its header, a class it only names in an axiom or an
+//! individual it only asserts to be of a class, gets none. The other rows are
+//! those the export has without it, in the same order.
+//!
 //! A column is resolved from its header. The keywords are `ID`/`CURIE` (the
 //! entity's CURIE), `IRI`, `LABEL`, `SYNONYMS`, `SubClasses`, and — in their
 //! spaced, unspaced, camel-case and lower-case spellings — `SubClass Of`,
@@ -177,6 +183,11 @@ pub struct Args {
     /// read as any other header.
     #[arg(long)]
     pub relations: bool,
+    /// Give a row only to an entity the document or its imports declare,
+    /// leaving out those the document uses undeclared (the `owl:versionInfo`
+    /// of its header). Without it, every entity the document uses gets one.
+    #[arg(long)]
+    pub declared: bool,
     /// For HTML: `true` or `yes` writes a whole page with its stylesheet link;
     /// anything else writes the table alone. Default: `true`.
     #[arg(long, value_name = "BOOL")]
@@ -223,7 +234,8 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let columns =
         ctx.columns(&names, &entity_format, &entity_select, &java_split(java_trim(&sort), '|'), args.relations)?;
 
-    let entities = ctx.entities(args.include.as_deref().unwrap_or("classes individuals"))?;
+    let declared = args.declared.then(|| crate::io::entities::declared(&model));
+    let entities = ctx.entities(args.include.as_deref().unwrap_or("classes individuals"), declared.as_ref())?;
     let mut rows = Vec::with_capacity(entities.len());
     for (kind, iri) in &entities {
         rows.push(ctx.row(&columns, *kind, iri, html)?);
@@ -895,8 +907,9 @@ impl<'m> Ctx<'m> {
 
     // --- rows ----------------------------------------------------------------
 
-    /// The entities that get a row, in the order they are held before sorting.
-    fn entities(&self, include: &str) -> Result<Vec<(Kind, String)>> {
+    /// The entities that get a row, in the order they are held before sorting:
+    /// of those `declared` holds, where it is given.
+    fn entities(&self, include: &str, declared: Option<&HashSet<(Kind, String)>>) -> Result<Vec<(Kind, String)>> {
         let kinds: Vec<&str> = if include.contains(' ') {
             include.split(' ').collect()
         } else if include.contains(',') {
@@ -940,6 +953,9 @@ impl<'m> Ctx<'m> {
             .collect();
         let held = entities.len();
         hash_set_order(&mut entities, held, self.signature_size);
+        if let Some(declared) = declared {
+            entities.retain(|entity| declared.contains(entity));
+        }
         Ok(entities)
     }
 

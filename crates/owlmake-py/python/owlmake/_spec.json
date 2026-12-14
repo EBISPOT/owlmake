@@ -15363,6 +15363,28 @@
           "help": "Read a `Relations` header as the column of each class's relations: the `some` restrictions on a named object property among the conjuncts of its anonymous superclasses and equivalents. Without it, `Relations` is read as any other header"
         },
         {
+          "id": "declared",
+          "longs": [
+            "declared"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "DECLARED"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Give a row only to an entity the document or its imports declare, leaving out those the document uses undeclared (the `owl:versionInfo` of its header). Without it, every entity the document uses gets one"
+        },
+        {
           "id": "standalone",
           "longs": [
             "standalone"
