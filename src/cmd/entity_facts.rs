@@ -5,7 +5,11 @@
 //! `{"iri", "section", "property", "value", "lang", "kind"}`, and
 //! `"qualifiers"` where the axiom the fact comes from is annotated: those
 //! annotations, each `{"property", "value", "lang", "kind"}`, sorted (the
-//! references of a definition, say, or the source of a cross-reference).
+//! references of a definition, say, or the source of a cross-reference). A
+//! literal's datatype is its `"datatype"`, a fact's or a qualifier's, where
+//! it has one other than `xsd:string` (which OWL holds a plain literal to
+//! have); a fact of an axiom of more than two members has their number in
+//! `"members"`.
 //!
 //! * `annotation` — an annotation assertion on the entity: `property` is the
 //!   annotation property, and `value` a literal's text (`kind` `literal`, with
@@ -13,8 +17,9 @@
 //! * `subclass` — a superclass of a class that is an expression;
 //!   `equivalent` and `disjoint` — each other member of an equivalence or a
 //!   disjointness the entity is a member of, of classes, properties or
-//!   datatypes; `disjoint_union` — the classes a class is the disjoint union
-//!   of, as one union.
+//!   datatypes (an `AllDisjointClasses` of three or more has `members`);
+//!   `disjoint_union` — the classes a class is the disjoint union of, as one
+//!   union.
 //! * `domain`, `range` and `inverse` of a property; `characteristic` — one of
 //!   `functional`, `inverse functional`, `transitive`, `symmetric`,
 //!   `asymmetric`, `reflexive` and `irreflexive` (`kind` `keyword`); `chain` —
@@ -27,8 +32,13 @@
 //! * `ontology` — an annotation of the ontology itself, whose IRI the line
 //!   has; `version` — its version IRI; `import` — what it imports.
 //!
-//! A named superclass, superproperty or type is not a fact here: it is a
-//! parent. An expression is Manchester syntax on one line, each entity by its
+//! * `parent` — a named superclass, superproperty or type whose axiom is
+//!   annotated, `property` saying which (`rdfs:subClassOf`,
+//!   `rdfs:subPropertyOf`, `rdf:type`), with the annotations as its
+//!   qualifiers.
+//!
+//! Any other named superclass, superproperty or type is not a fact here: it
+//! is a parent, as the hierarchy has it. An expression is Manchester syntax on one line, each entity by its
 //! IRI (`kind` `expression`); a lone entity is its IRI (`kind` `iri`). Facts
 //! about an anonymous individual and general class axioms are left out, and
 //! so is what an import brings.
@@ -61,7 +71,11 @@ struct Fact {
     property: String,
     value: String,
     lang: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    datatype: String,
     kind: &'static str,
+    #[serde(skip_serializing_if = "is_zero")]
+    members: usize,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     qualifiers: Vec<Qualifier>,
 }
@@ -72,8 +86,19 @@ struct Qualifier {
     property: String,
     value: String,
     lang: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    datatype: String,
     kind: &'static str,
 }
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+const RDFS_SUBCLASS_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
+const RDFS_SUBPROPERTY_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subPropertyOf";
 
 /// Entities named by their IRIs, bare, inside an expression.
 struct Iris;
@@ -93,20 +118,47 @@ struct Facts {
     order: NaturalOrder,
     /// The annotations of the axiom being read, which each of its facts gets.
     qualifiers: Vec<Qualifier>,
+    /// How many members the axiom being read has, where it has more than two.
+    members: usize,
     out: Vec<Fact>,
 }
 
 impl Facts {
     fn push(&mut self, iri: &str, section: &'static str, property: &str, value: String, lang: &str, kind: &'static str) {
+        self.push_typed(iri, section, property, value, lang, "", kind);
+    }
+
+    /// A fact whose value may be a literal of a datatype.
+    #[allow(clippy::too_many_arguments)]
+    fn push_typed(
+        &mut self,
+        iri: &str,
+        section: &'static str,
+        property: &str,
+        value: String,
+        lang: &str,
+        datatype: &str,
+        kind: &'static str,
+    ) {
         self.out.push(Fact {
             iri: iri.to_string(),
             section,
             property: property.to_string(),
             value,
             lang: lang.to_string(),
+            datatype: datatype.to_string(),
             kind,
+            members: self.members,
             qualifiers: self.qualifiers.clone(),
         });
+    }
+
+    /// A named parent whose axiom is annotated; the others are the
+    /// hierarchy's.
+    fn parent(&mut self, iri: &str, property: &str, parent: &str) {
+        if !self.qualifiers.is_empty() {
+            self.push(iri, "parent", property, parent.to_string(), "", "iri");
+        }
     }
 
     /// An object on one line, runs of spaces made one.
@@ -147,10 +199,10 @@ impl Facts {
         }
     }
 
-    /// A literal as a fact's value, with its language tag.
+    /// A literal as a fact's value, with its language tag or datatype.
     fn literal(&mut self, iri: &str, section: &'static str, property: &str, l: &Literal<RcStr>) {
-        let (value, lang) = literal_parts(l);
-        self.push(iri, section, property, value, lang, "literal");
+        let (value, lang, datatype) = literal_parts(l);
+        self.push_typed(iri, section, property, value, lang, datatype, "literal");
     }
 
     /// An annotation's value on `iri`: a literal or an IRI; an anonymous
@@ -163,8 +215,10 @@ impl Facts {
         }
     }
 
-    /// Each named member of `members` gets every other member.
+    /// Each named member of `members` gets every other member; of more than
+    /// two, with their number.
     fn among<T>(&mut self, members: &[T], named: impl Fn(&T) -> Option<String>, mut value: impl FnMut(&mut Self, &str, &T)) {
+        self.members = if members.len() > 2 { members.len() } else { 0 };
         for (i, member) in members.iter().enumerate() {
             let Some(iri) = named(member) else { continue };
             for (j, other) in members.iter().enumerate() {
@@ -173,15 +227,20 @@ impl Facts {
                 }
             }
         }
+        self.members = 0;
     }
 }
 
-/// A literal's text and language tag.
-fn literal_parts(l: &Literal<RcStr>) -> (String, &str) {
+/// A literal's text, language tag and datatype: none of a plain literal, as
+/// of one of `xsd:string`, which OWL holds to be the same.
+fn literal_parts(l: &Literal<RcStr>) -> (String, &str, &str) {
     match l {
-        Literal::Simple { literal } => (literal.clone(), ""),
-        Literal::Language { literal, lang } => (literal.clone(), lang.as_str()),
-        Literal::Datatype { literal, .. } => (literal.clone(), ""),
+        Literal::Simple { literal } => (literal.clone(), "", ""),
+        Literal::Language { literal, lang } => (literal.clone(), lang.as_str(), ""),
+        Literal::Datatype { literal, datatype_iri } => {
+            let datatype: &str = datatype_iri.as_ref();
+            (literal.clone(), "", if datatype == XSD_STRING { "" } else { datatype })
+        }
     }
 }
 
@@ -190,15 +249,15 @@ fn qualifiers(ann: &BTreeSet<Annotation<RcStr>>) -> Vec<Qualifier> {
     let mut out: Vec<Qualifier> = ann
         .iter()
         .filter_map(|a| {
-            let (value, lang, kind) = match &a.av {
+            let (value, lang, datatype, kind) = match &a.av {
                 AnnotationValue::Literal(l) => {
-                    let (value, lang) = literal_parts(l);
-                    (value, lang.to_string(), "literal")
+                    let (value, lang, datatype) = literal_parts(l);
+                    (value, lang.to_string(), datatype.to_string(), "literal")
                 }
-                AnnotationValue::IRI(v) => (v.to_string(), String::new(), "iri"),
+                AnnotationValue::IRI(v) => (v.to_string(), String::new(), String::new(), "iri"),
                 AnnotationValue::AnonymousIndividual(_) => return None,
             };
-            Some(Qualifier { property: a.ap.0.to_string(), value, lang, kind })
+            Some(Qualifier { property: a.ap.0.to_string(), value, lang, datatype, kind })
         })
         .collect();
     out.sort();
@@ -243,7 +302,7 @@ pub(crate) fn write(model: &Model, path: &Path) -> Result<usize> {
 
 /// The root document's facts, sorted, each once.
 fn gather(model: &Model) -> Vec<Fact> {
-    let mut f = Facts { order: model.natural_order(), qualifiers: Vec::new(), out: Vec::new() };
+    let mut f = Facts { order: model.natural_order(), qualifiers: Vec::new(), members: 0, out: Vec::new() };
     let root = || model.ont.iter().filter(|ac| !model.imported_components.contains(*ac));
     let ontology = root()
         .find_map(|ac| match &ac.component {
@@ -271,11 +330,11 @@ fn gather(model: &Model) -> Vec<Fact> {
                 f.push(&ontology, "import", "", i.0.to_string(), "", "iri");
             }
             // Classes
-            Component::SubClassOf(sc) => {
-                if let (CE::Class(sub), false) = (&sc.sub, matches!(sc.sup, CE::Class(_))) {
-                    f.class(sub.0.as_ref(), "subclass", &sc.sup);
-                }
-            }
+            Component::SubClassOf(sc) => match (&sc.sub, &sc.sup) {
+                (CE::Class(sub), CE::Class(sup)) => f.parent(sub.0.as_ref(), RDFS_SUBCLASS_OF, sup.0.as_ref()),
+                (CE::Class(sub), sup) => f.class(sub.0.as_ref(), "subclass", sup),
+                _ => {}
+            },
             Component::EquivalentClasses(e) => {
                 f.among(&e.0, named_class, |f, iri, other| f.class(iri, "equivalent", other));
             }
@@ -292,6 +351,10 @@ fn gather(model: &Model) -> Vec<Fact> {
                     let links: Vec<String> = chain.iter().map(|o| f.text(Object::Ope(o))).collect();
                     f.push(p.0.as_ref(), "chain", "", links.join(" o "), "", "expression");
                 }
+                (
+                    SubObjectPropertyExpression::ObjectPropertyExpression(OPE::ObjectProperty(p)),
+                    OPE::ObjectProperty(sup),
+                ) => f.parent(p.0.as_ref(), RDFS_SUBPROPERTY_OF, sup.0.as_ref()),
                 (
                     SubObjectPropertyExpression::ObjectPropertyExpression(OPE::ObjectProperty(p)),
                     sup @ OPE::InverseObjectProperty(_),
@@ -336,6 +399,7 @@ fn gather(model: &Model) -> Vec<Fact> {
                     f.push(iri, "disjoint", "", other.0.to_string(), "", "iri")
                 });
             }
+            Component::SubDataPropertyOf(sp) => f.parent(sp.sub.0.as_ref(), RDFS_SUBPROPERTY_OF, sp.sup.0.as_ref()),
             Component::DataPropertyDomain(d) => f.class(d.dp.0.as_ref(), "domain", &d.ce),
             Component::DataPropertyRange(r) => f.range(r.dp.0.as_ref(), "range", &r.dr),
             Component::FunctionalDataProperty(c) => {
@@ -343,6 +407,9 @@ fn gather(model: &Model) -> Vec<Fact> {
             }
             Component::DatatypeDefinition(d) => f.range(d.kind.0.as_ref(), "equivalent", &d.range),
             // Annotation properties
+            Component::SubAnnotationPropertyOf(sp) => {
+                f.parent(sp.sub.0.as_ref(), RDFS_SUBPROPERTY_OF, sp.sup.0.as_ref())
+            }
             Component::AnnotationPropertyDomain(d) => {
                 f.push(d.ap.0.as_ref(), "domain", "", d.iri.to_string(), "", "iri");
             }
@@ -350,11 +417,11 @@ fn gather(model: &Model) -> Vec<Fact> {
                 f.push(r.ap.0.as_ref(), "range", "", r.iri.to_string(), "", "iri");
             }
             // Individuals
-            Component::ClassAssertion(ca) => {
-                if let (Some(i), false) = (named_individual(&ca.i), matches!(ca.ce, CE::Class(_))) {
-                    f.class(&i, "type", &ca.ce);
-                }
-            }
+            Component::ClassAssertion(ca) => match (named_individual(&ca.i), &ca.ce) {
+                (Some(i), CE::Class(c)) => f.parent(&i, RDF_TYPE, c.0.as_ref()),
+                (Some(i), ce) => f.class(&i, "type", ce),
+                _ => {}
+            },
             Component::SameIndividual(s) => {
                 f.among(&s.0, named_individual, |f, iri, other| individual(f, iri, "same", "", other));
             }
