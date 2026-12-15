@@ -96,6 +96,19 @@ pub struct Args {
     /// properties, and what individuals are related to.
     #[arg(long = "facts", value_name = "FILE")]
     pub facts: Option<PathBuf>,
+    /// Write expression-valued facts as JSON trees: an operator and its
+    /// ordered arguments, with IRI, literal, anonymous individual and
+    /// cardinality leaves. The default writes one-line Manchester text.
+    #[arg(long, requires = "facts")]
+    pub structured_expressions: bool,
+    /// Write an empty facts file when the root document declares more than
+    /// this many distinct entity IRIs. Strings and names are still written.
+    #[arg(long, requires = "facts", value_name = "COUNT")]
+    pub facts_max_entities: Option<usize>,
+    /// Record the number of distinct entity IRIs the root document declares
+    /// and whether the limit skipped its facts as JSON {declared_entities, skipped}.
+    #[arg(long, requires = "facts", value_name = "FILE")]
+    pub facts_status: Option<PathBuf>,
     #[command(flatten)]
     pub common: crate::cmd::CommonArgs,
 }
@@ -224,8 +237,11 @@ pub fn step(
         w.flush()?;
         status!("extract-strings: {names_written} names");
     }
+    drop(ents);
     if let Some(path) = args.facts.as_deref() {
-        let facts_written = crate::cmd::entity_facts::write(&model, path)?;
+        let facts_written = crate::cmd::entity_facts::write(
+            &model, path, args.structured_expressions, args.facts_max_entities, args.facts_status.as_deref(),
+        )?;
         status!("extract-strings: {facts_written} facts");
     }
     Ok(Some(model))

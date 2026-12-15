@@ -39,7 +39,8 @@
 //!
 //! Any other named superclass, superproperty or type is not a fact here: it
 //! is a parent, as the hierarchy has it. An expression is Manchester syntax on one line, each entity by its
-//! IRI (`kind` `expression`); a lone entity is its IRI (`kind` `iri`). Facts
+//! IRI (`kind` `expression`), or with `--structured-expressions`, its JSON tree.
+//! A lone entity is its IRI (`kind` `iri`). Facts
 //! about an anonymous individual and general class axioms are left out, and
 //! so is what an import brings.
 //! Lines are sorted, by IRI, section, property and value first, each fact
@@ -49,7 +50,7 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use anyhow::Result;
 use horned_owl::model::{
@@ -62,6 +63,23 @@ use crate::io::manchester_write::{object_text, Layout, Names, Object};
 use crate::io::natural_order::NaturalOrder;
 use crate::model::Model;
 
+mod expression;
+
+/// String-valued facts retain their lexical form. A structured expression
+/// is carried as an object in the same JSON Lines value field.
+#[derive(Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(untagged)]
+enum FactValue {
+    Text(String),
+    Expression(Box<expression::Node>),
+}
+
+impl From<String> for FactValue {
+    fn from(text: String) -> Self {
+        Self::Text(text)
+    }
+}
+
 /// One line of the facts file. The derived order is the order lines are
 /// written in.
 #[derive(Serialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -69,7 +87,7 @@ struct Fact {
     iri: String,
     section: &'static str,
     property: String,
-    value: String,
+    value: FactValue,
     lang: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     datatype: String,
@@ -115,6 +133,7 @@ impl Names for Iris {
 
 /// What the facts are gathered into, and how an object is written.
 struct Facts {
+    structured: bool,
     order: NaturalOrder,
     /// The annotations of the axiom being read, which each of its facts gets.
     qualifiers: Vec<Qualifier>,
@@ -124,7 +143,9 @@ struct Facts {
 }
 
 impl Facts {
-    fn push(&mut self, iri: &str, section: &'static str, property: &str, value: String, lang: &str, kind: &'static str) {
+    fn push(
+        &mut self, iri: &str, section: &'static str, property: &str, value: impl Into<FactValue>, lang: &str, kind: &'static str,
+    ) {
         self.push_typed(iri, section, property, value, lang, "", kind);
     }
 
@@ -135,7 +156,7 @@ impl Facts {
         iri: &str,
         section: &'static str,
         property: &str,
-        value: String,
+        value: impl Into<FactValue>,
         lang: &str,
         datatype: &str,
         kind: &'static str,
@@ -144,7 +165,7 @@ impl Facts {
             iri: iri.to_string(),
             section,
             property: property.to_string(),
-            value,
+            value: value.into(),
             lang: lang.to_string(),
             datatype: datatype.to_string(),
             kind,
@@ -166,13 +187,27 @@ impl Facts {
         one_line(&object_text(object, self.order, &Iris, Layout::OneLine)).trim().to_string()
     }
 
+    fn expression(
+        &mut self,
+        iri: &str,
+        section: &'static str,
+        text: impl FnOnce(&Self) -> String,
+        tree: impl FnOnce(NaturalOrder) -> expression::Node,
+    ) {
+        let value = if self.structured {
+            FactValue::Expression(Box::new(tree(self.order)))
+        } else {
+            FactValue::Text(text(self))
+        };
+        self.push(iri, section, "", value, "", "expression");
+    }
+
     /// A class expression as a fact's value: its IRI where it is a class.
     fn class(&mut self, iri: &str, section: &'static str, ce: &CE<RcStr>) {
         match ce {
             CE::Class(c) => self.push(iri, section, "", c.0.to_string(), "", "iri"),
             _ => {
-                let text = self.text(Object::Ce(ce));
-                self.push(iri, section, "", text, "", "expression");
+                self.expression(iri, section, |f| f.text(Object::Ce(ce)), |order| expression::class(ce, order));
             }
         }
     }
@@ -182,8 +217,7 @@ impl Facts {
         match ope {
             OPE::ObjectProperty(p) => self.push(iri, section, "", p.0.to_string(), "", "iri"),
             OPE::InverseObjectProperty(_) => {
-                let text = self.text(Object::Ope(ope));
-                self.push(iri, section, "", text, "", "expression");
+                self.expression(iri, section, |f| f.text(Object::Ope(ope)), |_| expression::property(ope));
             }
         }
     }
@@ -193,8 +227,7 @@ impl Facts {
         match dr {
             DR::Datatype(d) => self.push(iri, section, "", d.0.to_string(), "", "iri"),
             _ => {
-                let text = self.text(Object::Dr(dr));
-                self.push(iri, section, "", text, "", "expression");
+                self.expression(iri, section, |f| f.text(Object::Dr(dr)), |order| expression::range(dr, order));
             }
         }
     }
@@ -288,21 +321,49 @@ fn named_individual(i: &Individual<RcStr>) -> Option<String> {
     }
 }
 
-/// Write the facts the root document states to `path`; how many lines.
-pub(crate) fn write(model: &Model, path: &Path) -> Result<usize> {
-    let facts = gather(model);
+#[derive(Serialize)]
+struct Status {
+    declared_entities: usize,
+    skipped: bool,
+}
+
+/// Write the root document's facts and return the number of lines written.
+pub(crate) fn write(
+    model: &Model,
+    path: &Path,
+    structured: bool,
+    max_entities: Option<usize>,
+    status_path: Option<&Path>,
+) -> Result<usize> {
+    let status = (max_entities.is_some() || status_path.is_some()).then(|| {
+        let declared_entities = model.ont.iter()
+            .filter(|ac| !model.imported_components.contains(*ac))
+            .filter_map(|ac| crate::io::entities::declaration(&ac.component).map(|(_, iri)| iri))
+            .collect::<HashSet<_>>()
+            .len();
+        Status { declared_entities, skipped: max_entities.is_some_and(|max| declared_entities > max) }
+    });
+    let facts = if let Some(s) = status.as_ref().filter(|s| s.skipped) {
+        status!("extract-strings: skipping facts for {} declared entities", s.declared_entities);
+        Vec::new()
+    } else {
+        gather(model, structured)
+    };
     let mut w = BufWriter::new(File::create(path)?);
     for fact in &facts {
         serde_json::to_writer(&mut w, fact)?;
         w.write_all(b"\n")?;
     }
     w.flush()?;
+    if let (Some(path), Some(status)) = (status_path, status) {
+        serde_json::to_writer(File::create(path)?, &status)?;
+    }
     Ok(facts.len())
 }
 
 /// The root document's facts, sorted, each once.
-fn gather(model: &Model) -> Vec<Fact> {
-    let mut f = Facts { order: model.natural_order(), qualifiers: Vec::new(), members: 0, out: Vec::new() };
+fn gather(model: &Model, structured: bool) -> Vec<Fact> {
+    let mut f = Facts { structured, order: model.natural_order(), qualifiers: Vec::new(), members: 0, out: Vec::new() };
     let root = || model.ont.iter().filter(|ac| !model.imported_components.contains(*ac));
     let ontology = root()
         .find_map(|ac| match &ac.component {
@@ -348,8 +409,11 @@ fn gather(model: &Model) -> Vec<Fact> {
             // Object properties
             Component::SubObjectPropertyOf(sp) => match (&sp.sub, &sp.sup) {
                 (SubObjectPropertyExpression::ObjectPropertyChain(chain), OPE::ObjectProperty(p)) => {
-                    let links: Vec<String> = chain.iter().map(|o| f.text(Object::Ope(o))).collect();
-                    f.push(p.0.as_ref(), "chain", "", links.join(" o "), "", "expression");
+                    f.expression(
+                        p.0.as_ref(), "chain",
+                        |f| chain.iter().map(|o| f.text(Object::Ope(o))).collect::<Vec<_>>().join(" o "),
+                        |_| expression::chain(chain),
+                    );
                 }
                 (
                     SubObjectPropertyExpression::ObjectPropertyExpression(OPE::ObjectProperty(p)),
