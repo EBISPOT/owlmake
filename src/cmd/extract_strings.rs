@@ -105,9 +105,11 @@ pub struct Args {
     /// this many distinct entity IRIs. Strings and names are still written.
     #[arg(long, requires = "facts", value_name = "COUNT")]
     pub facts_max_entities: Option<usize>,
-    /// Record the number of distinct entity IRIs the root document declares
-    /// and whether the limit skipped its facts as JSON {declared_entities, skipped}.
-    #[arg(long, requires = "facts", value_name = "FILE")]
+    /// Write the parsed release (version IRI or versionInfo, otherwise null),
+    /// the number of distinct entity IRIs the root document declares, and
+    /// whether the limit skipped its facts as JSON {release, declared_entities,
+    /// skipped}. May be used without --facts.
+    #[arg(long, value_name = "FILE")]
     pub facts_status: Option<PathBuf>,
     #[command(flatten)]
     pub common: crate::cmd::CommonArgs,
@@ -238,10 +240,9 @@ pub fn step(
         status!("extract-strings: {names_written} names");
     }
     drop(ents);
-    if let Some(path) = args.facts.as_deref() {
-        let facts_written = crate::cmd::entity_facts::write(
-            &model, path, args.structured_expressions, args.facts_max_entities, args.facts_status.as_deref(),
-        )?;
+    if let Some(facts_written) = crate::cmd::entity_facts::write(
+        &model, args.facts.as_deref(), args.structured_expressions, args.facts_max_entities, args.facts_status.as_deref(),
+    )? {
         status!("extract-strings: {facts_written} facts");
     }
     Ok(Some(model))

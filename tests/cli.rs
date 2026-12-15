@@ -11788,8 +11788,9 @@ fn extract_strings_facts_structured_expressions_and_size_limit() {
     std::fs::write(&import, "Ontology(<urn:import> Declaration(Class(<urn:imported>)))").unwrap();
     std::fs::write(&src, format!(
         r#"Prefix(xsd:=<{xsd}>)
-           Ontology(<urn:root>
+           Ontology(<urn:root> <urn:version:3>
              Import(<file://{}>)
+             Annotation(<http://www.w3.org/2002/07/owl#versionInfo> "3")
              Declaration(Class(<urn:A>))
              Declaration(NamedIndividual(<urn:A>))
              Declaration(DataProperty(<urn:d>))
@@ -11812,7 +11813,7 @@ fn extract_strings_facts_structured_expressions_and_size_limit() {
         (status, data, output.stdout)
     };
     let (at_limit, rows, strings) = run("3");
-    assert_eq!(at_limit, json!({"declared_entities": 3, "skipped": false}));
+    assert_eq!(at_limit, json!({"declared_entities": 3, "skipped": false, "release":"urn:version:3"}));
     let values: Vec<_> = rows.iter().filter(|row| row["kind"] == "expression")
         .map(|row| row["value"].clone()).collect();
     let p = json!({"iri":"urn:p"});
@@ -11832,12 +11833,37 @@ fn extract_strings_facts_structured_expressions_and_size_limit() {
     }
     assert_eq!(values.len(), 4);
     let (above_limit, empty, same_strings) = run("2");
-    assert_eq!(above_limit, json!({"declared_entities": 3, "skipped": true}));
+    assert_eq!(above_limit, json!({"declared_entities": 3, "skipped": true, "release":"urn:version:3"}));
     assert!(empty.is_empty());
     assert_eq!(strings, same_strings);
     for file in [src, import, facts, status] {
         std::fs::remove_file(file).unwrap();
     }
+}
+
+/// A facts status alone supplies the parsed release across input syntaxes:
+/// a header annotation, an OBO data-version, or an unversioned ontology.
+#[test]
+fn extract_strings_facts_status_without_facts() {
+    use serde_json::{json, Value};
+    let status = tmp("metadata-status.json");
+    for (file, source, release) in [
+        ("status-version.ofn", r#"Ontology(<urn:x> Annotation(<http://www.w3.org/2002/07/owl#versionInfo> "1.2"))"#, json!("1.2")),
+        ("status-none.ofn", "Ontology(<urn:x>)", Value::Null),
+        ("status-version.obo", "format-version: 1.2\ndata-version: releases/2026-11-14\nontology: exo\n", json!("http://purl.obolibrary.org/obo/exo/releases/2026-11-14/exo.owl")),
+    ] {
+        let src = tmp(file);
+        std::fs::write(&src, source).unwrap();
+        let output = bin().args(["extract-strings", "-i"]).arg(&src)
+            .args(["--ontology-id", "ex", "--base-iri", "urn:", "--facts-status"]).arg(&status)
+            .output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let metadata: Value = serde_json::from_slice(&std::fs::read(&status).unwrap()).unwrap();
+        assert_eq!(metadata["release"], release);
+        assert_eq!(metadata["skipped"], false);
+        std::fs::remove_file(src).unwrap();
+    }
+    std::fs::remove_file(status).unwrap();
 }
 
 /// `query --update` reads a `REPLACE` replacement as every query does: OBA's

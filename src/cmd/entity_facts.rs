@@ -325,24 +325,58 @@ fn named_individual(i: &Individual<RcStr>) -> Option<String> {
 struct Status {
     declared_entities: usize,
     skipped: bool,
+    release: Option<String>,
 }
 
-/// Write the root document's facts and return the number of lines written.
+impl Status {
+    /// Count declared IRIs in the root document. The version IRI identifies
+    /// its release, or its first versionInfo value in lexical order.
+    fn of(model: &Model, max_entities: Option<usize>) -> Self {
+        let mut declared = HashSet::new();
+        let mut version_iri = None;
+        let mut version_info: Option<&str> = None;
+        for ac in model.ont.iter().filter(|ac| !model.imported_components.contains(*ac)) {
+            if let Some((_, iri)) = crate::io::entities::declaration(&ac.component) {
+                declared.insert(iri);
+            }
+            match &ac.component {
+                Component::OntologyID(id) => version_iri = id.viri.as_ref().map(|v| v.as_ref()),
+                Component::OntologyAnnotation(a) if a.0.ap.0.as_ref() == "http://www.w3.org/2002/07/owl#versionInfo" => {
+                    let value = match &a.0.av {
+                        AnnotationValue::Literal(literal) => literal.literal().as_str(),
+                        AnnotationValue::IRI(iri) => iri.as_ref(),
+                        AnnotationValue::AnonymousIndividual(_) => continue,
+                    };
+                    if !value.is_empty() && version_info.is_none_or(|old| value < old) {
+                        version_info = Some(value);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let declared_entities = declared.len();
+        Self {
+            declared_entities,
+            skipped: max_entities.is_some_and(|max| declared_entities > max),
+            release: version_iri.or(version_info).map(str::to_owned),
+        }
+    }
+}
+
+/// Write the status before collecting facts, so the root's metadata is
+/// available even when its facts file could not be written.
 pub(crate) fn write(
     model: &Model,
-    path: &Path,
+    path: Option<&Path>,
     structured: bool,
     max_entities: Option<usize>,
     status_path: Option<&Path>,
-) -> Result<usize> {
-    let status = (max_entities.is_some() || status_path.is_some()).then(|| {
-        let declared_entities = model.ont.iter()
-            .filter(|ac| !model.imported_components.contains(*ac))
-            .filter_map(|ac| crate::io::entities::declaration(&ac.component).map(|(_, iri)| iri))
-            .collect::<HashSet<_>>()
-            .len();
-        Status { declared_entities, skipped: max_entities.is_some_and(|max| declared_entities > max) }
-    });
+) -> Result<Option<usize>> {
+    let status = (max_entities.is_some() || status_path.is_some()).then(|| Status::of(model, max_entities));
+    if let (Some(path), Some(status)) = (status_path, &status) {
+        serde_json::to_writer(File::create(path)?, status)?;
+    }
+    let Some(path) = path else { return Ok(None) };
     let facts = if let Some(s) = status.as_ref().filter(|s| s.skipped) {
         status!("extract-strings: skipping facts for {} declared entities", s.declared_entities);
         Vec::new()
@@ -355,10 +389,7 @@ pub(crate) fn write(
         w.write_all(b"\n")?;
     }
     w.flush()?;
-    if let (Some(path), Some(status)) = (status_path, status) {
-        serde_json::to_writer(File::create(path)?, &status)?;
-    }
-    Ok(facts.len())
+    Ok(Some(facts.len()))
 }
 
 /// The root document's facts, sorted, each once.

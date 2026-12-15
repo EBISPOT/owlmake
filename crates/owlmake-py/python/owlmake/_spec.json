@@ -9808,7 +9808,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Record the number of distinct entity IRIs the root document declares and whether the limit skipped its facts as JSON {declared_entities, skipped}"
+          "help": "Write the parsed release (version IRI or versionInfo, otherwise null), the number of distinct entity IRIs the root document declares, and whether the limit skipped its facts as JSON {release, declared_entities, skipped}. May be used without --facts"
         },
         {
           "id": "input_iri",
