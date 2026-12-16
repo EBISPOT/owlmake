@@ -5510,6 +5510,54 @@ fn obo_refuses_what_robot_refuses() {
     }
 }
 
+/// `om convert --check false` of `tests/fixtures/obo-from-owl/<src>` to OBO
+/// under ODK 1.6.1, whose ROBOT is 1.9.10; the text written.
+fn convert_obo_from_owl_fixture(src: &str) -> String {
+    let path = tmp(&format!("{src}.obo-from-owl.obo"));
+    let run = bin()
+        .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1", "convert", "-i"])
+        .arg(obo_from_owl_fixture(src))
+        .args(["--check", "false", "-f", "obo", "-o"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{src}: {}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+    text
+}
+
+fn obo_from_owl_fixture(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/obo-from-owl").join(name)
+}
+
+/// A conjunction nested in a class's intersection definition is an
+/// `intersection_of:` clause only when it has two members. They are taken in
+/// canonical order, and each existential, universal, minimum and maximum among
+/// them names the relation and filler in turn, so the last one names both,
+/// while each adds its own qualifier. Two named classes, three members, or a
+/// last member whose filler is not a named class leave the definition with no
+/// spelling: it goes to `owl-axioms:` with no clause written, or, when an
+/// earlier definition already gave the class its clauses, with the rest of its
+/// clauses written. The clause's own qualifiers come in the order they are
+/// added, before the axiom's annotations. The expected file is ROBOT 1.9.10's
+/// (ODK v1.6.1), the same twice.
+#[test]
+fn nested_conjunctions_in_a_definition_are_written_as_robot_writes_them_in_obo() {
+    let written = convert_obo_from_owl_fixture("nested-definitions.ofn");
+    let expected = std::fs::read_to_string(obo_from_owl_fixture("nested-definitions.robot.obo")).unwrap();
+    let frame = |text: &str, id: &str| -> Vec<String> {
+        let start = format!("id: {id}\n");
+        let Some(at) = text.find(&start) else { return Vec::new() };
+        text[at..].lines().take_while(|l| !l.is_empty()).map(str::to_string).collect()
+    };
+    for n in 1..=13 {
+        let id = format!("X:{n:07}");
+        assert_eq!(frame(&written, &id), frame(&expected, &id), "the frame of {id}");
+    }
+    assert_eq!(written, expected);
+}
+
 /// Each OBO clause read as ROBOT 1.9.11 reads it. An unquoted value — a name, a
 /// comment, a created_by, a [Term]'s subset, a custom tag, a header tag — runs
 /// to the first `!` or `{` no backslash escapes, with its escapes resolved and

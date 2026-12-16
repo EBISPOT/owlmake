@@ -3259,33 +3259,7 @@ fn subclassof_untranslatable(sub: &CE<RcStr>, sup: &CE<RcStr>) -> bool {
     }
 }
 
-fn ec_operand_bad(op: &CE<RcStr>) -> bool {
-    match op {
-        CE::Class(_) => false,
-        CE::ObjectSomeValuesFrom { bce, .. }
-        | CE::ObjectMinCardinality { bce, .. }
-        | CE::ObjectExactCardinality { bce, .. }
-        | CE::ObjectMaxCardinality { bce, .. } => !ce_named_class(bce),
-        CE::ObjectAllValuesFrom { bce, .. } => match bce.as_ref() {
-            CE::Class(_) => false,
-            CE::ObjectComplementOf(inner) => !ce_named_class(inner),
-            _ => true,
-        },
-        // A nested `ObjectIntersectionOf` (all-some / min-max combination) resolves
-        // as long as one operand is a restriction with a named filler — that
-        // operand is kept and the rest dropped.
-        CE::ObjectIntersectionOf(inner) if inner.len() == 2 => !inner.iter().any(|o| match o {
-            CE::ObjectMinCardinality { bce, .. }
-            | CE::ObjectMaxCardinality { bce, .. }
-            | CE::ObjectAllValuesFrom { bce, .. }
-            | CE::ObjectSomeValuesFrom { bce, .. } => ce_named_class(bce),
-            _ => false,
-        }),
-        _ => true,
-    }
-}
-
-fn ec_untranslatable(ops: &[CE<RcStr>]) -> bool {
+fn ec_untranslatable(ops: &[CE<RcStr>], order: NaturalOrder) -> bool {
     if ops.len() != 2 {
         return true;
     }
@@ -3305,7 +3279,7 @@ fn ec_untranslatable(ops: &[CE<RcStr>]) -> bool {
     match ce2 {
         CE::Class(_) => false,
         CE::ObjectUnionOf(list) => list.iter().any(|o| !ce_named_class(o)),
-        CE::ObjectIntersectionOf(list) => list.iter().any(ec_operand_bad),
+        CE::ObjectIntersectionOf(list) => list.iter().any(|op| definition_operand(op, order).is_none()),
         // `NamedClass ≡ ObjectOneOf(individuals)` (an enumeration — IAO_0000078 ≡
         // {IAO_0000002 … IAO_0000428}) has no OBO spelling, so it is parked in
         // `owl-axioms:` together with the class's Declaration and one for every
@@ -3687,6 +3661,7 @@ fn collect_untranslatable_opt(
         .collect();
     let instances = instance_frames();
     let translated = translated_subjects(model);
+    let order = model.natural_order();
     let mut out = Vec::new();
     for ac in model.ont.iter() {
         let unt = match &ac.component {
@@ -3748,11 +3723,11 @@ fn collect_untranslatable_opt(
             Component::EquivalentClasses(ax) => {
                 if view_rel {
                     match &rewrite_logical_definition_view(ac).component {
-                        Component::EquivalentClasses(r) => ec_untranslatable(&r.0),
-                        _ => ec_untranslatable(&ax.0),
+                        Component::EquivalentClasses(r) => ec_untranslatable(&r.0, order),
+                        _ => ec_untranslatable(&ax.0, order),
                     }
                 } else {
-                    ec_untranslatable(&ax.0)
+                    ec_untranslatable(&ax.0, order)
                 }
             }
             Component::DisjointClasses(ax) => {
@@ -5357,114 +5332,144 @@ fn is_top_or_bottom_property(iri: &str) -> bool {
         || iri == "http://www.w3.org/2002/07/owl#bottomObjectProperty"
 }
 
-/// An `intersection_of` operand → its OBO tokens (`[genus]` or `[rel filler]`).
-/// The canonical class-expression sort key: the expression's type index first,
-/// then the *raw* IRIs of the property and filler. Used to pick which operand of a
-/// nested `ObjectIntersectionOf` survives (the last one), which must not depend on
-/// shorthand rendering.
-pub(crate) fn owlapi_ce_sort_key(ce: &CE<RcStr>) -> (u8, String, String) {
-    let ope_iri = |ope: &OPE<RcStr>| match ope {
-        OPE::ObjectProperty(r) => r.0.as_ref().to_string(),
-        OPE::InverseObjectProperty(r) => r.0.as_ref().to_string(),
-    };
-    let bce_iri = |bce: &CE<RcStr>| match bce {
-        CE::Class(t) => t.0.as_ref().to_string(),
-        _ => String::new(),
-    };
-    match ce {
-        CE::Class(c) => (10, c.0.as_ref().to_string(), String::new()),
-        CE::ObjectIntersectionOf(_) => (31, String::new(), String::new()),
-        CE::ObjectSomeValuesFrom { ope, bce } => (34, ope_iri(ope), bce_iri(bce)),
-        CE::ObjectAllValuesFrom { ope, bce } => (35, ope_iri(ope), bce_iri(bce)),
-        CE::ObjectMinCardinality { ope, bce, .. } => (37, ope_iri(ope), bce_iri(bce)),
-        CE::ObjectExactCardinality { ope, bce, .. } => (38, ope_iri(ope), bce_iri(bce)),
-        CE::ObjectMaxCardinality { ope, bce, .. } => (39, ope_iri(ope), bce_iri(bce)),
-        _ => (99, String::new(), String::new()),
-    }
+/// One operand of a class's intersection definition as an `intersection_of:`
+/// clause: the relation it names, when it names one, its filler class, and the
+/// qualifiers the clause carries of its own, in the order they are added.
+struct DefinitionOperand<'a> {
+    relation: Option<&'a OPE<RcStr>>,
+    filler: &'a str,
+    quals: Vec<(&'static str, String)>,
 }
 
-fn ce_to_inter_tokens(ctx: &Ctx, ce: &CE<RcStr>) -> Option<(Vec<String>, Vec<(String, String)>)> {
+/// One operand of `EquivalentClasses(C, ObjectIntersectionOf(…))` as an
+/// `intersection_of:` clause, or `None` when it has no spelling, which leaves
+/// the whole axiom untranslatable.
+///
+/// - A named class is the genus.
+/// - An existential and a cardinality name their relation and filler, and a
+///   cardinality adds its bound: UBERON's `zygapophysis ≡ skeletal joint and
+///   connects exactly 2 vertebral centrum` is `intersection_of: RO:0002176
+///   UBERON:0001075 {cardinality="2"}`. A universal over a named class adds
+///   `all_only`, and a universal over the complement of a named class is that
+///   class with `cardinality="0"`.
+/// - A conjunction of exactly two members takes them in canonical order. Each
+///   existential, universal, minimum and maximum names the relation and the
+///   filler in turn, so the last of them names both, and each adds its own
+///   qualifier: `all_some`, `all_only` or its bound. A member of any other
+///   kind, an exact cardinality among them, is passed over. MBA:10688's
+///   `(paraflocculus and part_of some Mus musculus)` is `part_of Mus musculus
+///   {all_some="true"}`; OBI:0000182's `(has_specified_input some (device and
+///   …)) and has_specified_input some NMR instrument` keeps the second, whose
+///   relation sorts last; two named classes give nothing.
+///
+/// A filler that is not a named class in the end gives `None`. The clause's
+/// qualifiers come in one order: `cardinality`, `minCardinality`,
+/// `maxCardinality`, `all_some`, `all_only`.
+fn definition_operand(ce: &CE<RcStr>, order: NaturalOrder) -> Option<DefinitionOperand<'_>> {
+    fn named(ce: &CE<RcStr>) -> Option<&str> {
+        match ce {
+            CE::Class(c) => Some(c.0.as_ref()),
+            _ => None,
+        }
+    }
+    let mut relation = None;
+    let mut filler = named(ce);
+    let (mut exact, mut min, mut max) = (None, None, None);
+    let (mut all_some, mut all_only) = (false, false);
     match ce {
-        CE::Class(c) => Some((vec![ctx.id(c.0.as_ref())], Vec::new())),
-        CE::ObjectSomeValuesFrom { ope, bce } => match bce.as_ref() {
-            CE::Class(t) => Some((relation_and(ctx, ope, t.0.as_ref()), Vec::new())),
-            _ => None,
-        },
-        // A cardinality restriction is the same `REL FILLER` clause carrying the
-        // bound as a qualifier — UBERON's `zygapophysis ≡ skeletal joint and
-        // connects exactly 2 vertebral centrum` is
-        // `intersection_of: RO:0002176 UBERON:0001075 {cardinality="2"}`.
-        // A universal restriction is the same `REL FILLER` clause flagged
-        // `all_only` — OBI:0002076 `≡ material entity and has member only
-        // specimen` is `intersection_of: RO:0002351 OBI:0100051
-        // {all_only="true"}`. (A universal inside a SUPERCLASS conjunction is
-        // rendered unqualified instead; that path is handled separately.)
-        // A universal over a complement is the operand's class with
-        // `{cardinality="0"}`.
-        CE::ObjectAllValuesFrom { ope, bce } => match bce.as_ref() {
-            CE::Class(t) => Some((
-                relation_and(ctx, ope, t.0.as_ref()),
-                vec![("all_only".to_string(), "true".to_string())],
-            )),
-            CE::ObjectComplementOf(inner) => match inner.as_ref() {
-                CE::Class(t) => Some((
-                    relation_and(ctx, ope, t.0.as_ref()),
-                    vec![("cardinality".to_string(), "0".to_string())],
-                )),
-                _ => None,
-            },
-            _ => None,
-        },
+        CE::ObjectSomeValuesFrom { ope, bce } => {
+            relation = Some(ope);
+            filler = named(bce);
+        }
         CE::ObjectExactCardinality { n, ope, bce } => {
-            card_tokens(ctx, ope, bce, "cardinality", *n)
+            relation = Some(ope);
+            filler = named(bce);
+            exact = Some(*n);
         }
         CE::ObjectMinCardinality { n, ope, bce } => {
-            card_tokens(ctx, ope, bce, "minCardinality", *n)
+            relation = Some(ope);
+            filler = named(bce);
+            min = Some(*n);
         }
         CE::ObjectMaxCardinality { n, ope, bce } => {
-            card_tokens(ctx, ope, bce, "maxCardinality", *n)
+            relation = Some(ope);
+            filler = named(bce);
+            max = Some(*n);
         }
-        // A conjunction nested inside a conjunction has no OBO spelling. Exactly one
-        // of its operands survives — the last in canonical order, which puts a named
-        // class before a restriction and then orders by the rendered tokens — and it
-        // is flagged `all_some="true"`; the rest are dropped. MBA:10688's
-        // `(paraflocculus and part_of some Mus musculus) and part_of some
-        // paraflocculus` comes out as the `part_of Mus musculus` line alone, without
-        // the named operand. CL has 15 such terms; treating the nested conjunction
-        // as untranslatable instead loses their whole definition, genus included.
-        CE::ObjectIntersectionOf(inner) => {
-            let mut lines: Vec<(Vec<String>, Vec<(String, String)>, (u8, String, String))> = inner
-                .iter()
-                .filter_map(|p| ce_to_inter_tokens(ctx, p).map(|(t, q)| (t, q, owlapi_ce_sort_key(p))))
-                .collect();
-            if lines.len() != inner.len() {
-                return None;
+        CE::ObjectAllValuesFrom { ope, bce } => match bce.as_ref() {
+            CE::Class(c) => {
+                relation = Some(ope);
+                filler = Some(c.0.as_ref());
+                all_only = true;
             }
-            // Order canonically — class-expression type, then the
-            // *raw* IRIs of property and filler — and keep the last. This is not the
-            // *rendered* token order: `has_part` (BFO:0000051's shorthand) sorts
-            // after `RO:0000053`, but BFO_0000051 sorts before RO_0000053, so
-            // CL:0008008's `has characteristic striated` (not `has_part sarcomere`)
-            // is the surviving operand.
-            lines.sort_by(|a, b| a.2.cmp(&b.2));
-            let (toks, mut q, _) = lines.pop()?;
-            q.push(("all_some".to_string(), "true".to_string()));
-            Some((toks, q))
+            CE::ObjectComplementOf(inner) => {
+                relation = Some(ope);
+                filler = named(inner);
+                exact = Some(0);
+            }
+            _ => {}
+        },
+        CE::ObjectIntersectionOf(members) => {
+            let members = crate::io::natural_order::sorted_set(members, |a, b| order.ce(a, b));
+            if members.len() == 2 {
+                for member in members {
+                    match member {
+                        CE::ObjectMinCardinality { n, ope, bce } => {
+                            relation = Some(ope);
+                            filler = named(bce);
+                            min = Some(*n);
+                        }
+                        CE::ObjectMaxCardinality { n, ope, bce } => {
+                            relation = Some(ope);
+                            filler = named(bce);
+                            max = Some(*n);
+                        }
+                        CE::ObjectAllValuesFrom { ope, bce } => {
+                            relation = Some(ope);
+                            filler = named(bce);
+                            all_only = true;
+                        }
+                        CE::ObjectSomeValuesFrom { ope, bce } => {
+                            relation = Some(ope);
+                            filler = named(bce);
+                            all_some = true;
+                        }
+                        _ => {}
+                    }
+                }
+            }
         }
-        _ => None,
+        _ => {}
     }
+    let filler = filler?;
+    let mut quals = Vec::new();
+    if let Some(n) = exact {
+        quals.push(("cardinality", n.to_string()));
+    }
+    if let Some(n) = min {
+        quals.push(("minCardinality", n.to_string()));
+    }
+    if let Some(n) = max {
+        quals.push(("maxCardinality", n.to_string()));
+    }
+    if all_some {
+        quals.push(("all_some", "true".to_string()));
+    }
+    if all_only {
+        quals.push(("all_only", "true".to_string()));
+    }
+    Some(DefinitionOperand { relation, filler, quals })
 }
 
-/// Shared shape of the three cardinality restrictions.
-fn card_tokens(
-    ctx: &Ctx,
-    ope: &OPE<RcStr>,
-    bce: &CE<RcStr>,
-    qual: &str,
-    n: u32,
-) -> Option<(Vec<String>, Vec<(String, String)>)> {
-    let CE::Class(t) = bce else { return None };
-    Some((relation_and(ctx, ope, t.0.as_ref()), vec![(qual.to_string(), n.to_string())]))
+/// An `intersection_of` operand as its OBO tokens (`[genus]` or `[rel
+/// filler]`) and its own qualifiers; see [`definition_operand`].
+fn ce_to_inter_tokens(ctx: &Ctx, ce: &CE<RcStr>) -> Option<(Vec<String>, Vec<(String, String)>)> {
+    let op = definition_operand(ce, ctx.order)?;
+    let toks = match op.relation {
+        Some(ope) => relation_and(ctx, ope, op.filler),
+        None => vec![ctx.id(op.filler)],
+    };
+    Some((toks, op.quals.into_iter().map(|(k, v)| (k.to_string(), v)).collect()))
 }
 
 /// A restriction's clause tokens: its relation and then its filler. An inverse
@@ -7042,7 +7047,11 @@ fn write_stanza<W: Write>(
             sd.intersection_of.iter().collect();
         write_sorted(writer, "intersection_of", ii.into_iter().map(|(toks, extra, anns)| {
             let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
-            let quals = quals_relationship(&dbxrefs, &quals, extra);
+            // The clause's own qualifiers in the order they were added, then the
+            // axiom's annotations.
+            let mut extra = extra.clone();
+            extra.extend(quals_with_xrefs(&dbxrefs, &quals));
+            let quals = extra;
             let refs: Vec<&str> = toks.iter().map(|s| s.as_str()).collect();
             let value = toks.join(" ");
             (
