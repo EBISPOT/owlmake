@@ -4585,7 +4585,7 @@ fn header_annotation_clause(
         return HeaderDate::read(&val).map(|date| HeaderClause::new(tag, &date.sort_text(), None, date.obo()));
     }
     let (dbxrefs, syn_type, mut pieces) = ax_ann_pieces(ctx, quals);
-    let bracket = |xrefs: &[(String, bool)]| {
+    let bracket = |xrefs: &[DbXref]| {
         if xrefs.is_empty() {
             String::new()
         } else {
@@ -4605,7 +4605,7 @@ fn header_annotation_clause(
             let scope = (tag != "synonym").then(|| tag.to_string());
             if let Some(scope) = &scope {
                 values.push(scope.clone());
-                values.extend(syn_type.map(|t| escape_name(&t)));
+                values.extend(syn_type.map(|t| escape_name(&t.2)));
             }
             let text = format!("{}{}{}", values.join(" "), bracket(&dbxrefs), render_quals(&quals_with_xrefs_hashset(&[], &pieces)));
             HeaderClause::new("synonym", &val, scope.as_ref(), text)
@@ -5659,28 +5659,120 @@ fn record_annotation(
     }
 }
 
-/// The OBO id of an IRI-valued `hasDbXref` inside a
-/// `{xref="…"}` QUALIFIER. (A `def:`/`synonym:` bracket keeps the IRI whole:
-/// ECTO's `def: "…" [https://en.wikipedia.org/wiki/Drop_%28liquid%29]`.)
-///
-/// Take the part after the last `/`; if that carries a `#`, the fragment is the
-/// id; else if it splits on exactly one `_`, the two halves become `PREFIX:LOCAL`;
-/// otherwise there is no id and the FULL IRI stands. That is what makes ECTO's
-/// `ecto.obo` read
-/// `{xref="Properties"}` for `…/wiki/Clay#Properties`,
-/// `{xref="Shortwave:radiation"}` for `…/wiki/Shortwave_radiation`, and
-/// `{xref="https://orcid.org/0000-0003-4808-4736"}` — unshortened — for an ORCID,
-/// whose last segment has neither.
-fn xref_identifier(iri: &str) -> String {
-    let last = iri.rsplit('/').next().unwrap_or(iri);
-    if let Some((_, frag)) = last.split_once('#') {
-        return frag.to_string();
+/// An IRI as the value of a `{key="…"}` qualifier or as a synonym's type: a
+/// CURIE in a prefix the document declares, for an IRI outside the obo PURL
+/// space (`vocab:ManualMappingCuration` where the header binds `vocab:` to
+/// `https://w3id.org/semapv/vocab/`), and otherwise the identifier
+/// [`iri_identifier`] gives it.
+fn qualifier_iri_value(ctx: &Ctx, iri: &str) -> String {
+    if !iri.starts_with(OBO_BASE) {
+        if let Some(curie) = ctx.declared_curie(iri) {
+            return curie;
+        }
     }
-    let parts: Vec<&str> = last.split('_').collect();
-    if parts.len() == 2 && !parts[0].is_empty() && !parts[1].is_empty() {
+    iri_identifier(iri)
+}
+
+/// The OBO identifier of an IRI by the rows of OBO 1.4's table 5.9.2, with no
+/// declared prefix: an `{xref="…"}` qualifier's ECTO `Properties` for
+/// `…/wiki/Clay#Properties`, ENVO's `Arete:(landform)` for
+/// `…/wiki/Arete_%28landform%29`, an ORCID IRI whole.
+///
+/// The id is the text after the IRI's last `/`. Parts are split as Java's
+/// `String.split` splits, dropping empty trailing parts.
+///
+/// - With `#_` in it, the first two parts around `#_`, joined by `:`
+///   (`…/ubprop#_upper` → `ubprop:upper`).
+/// - Else with `#`, the second part around `#`, after `owl:`, `rdf:` or
+///   `rdfs:` when the first part is that name (`…/x#y_z` → `y_z`).
+/// - Else in two parts around `_`, the first, `:` and the second URL-decoded
+///   (`A_b+c` → `A:b c`). A second part that is not a URL encoding is kept as
+///   it is.
+/// - Else in more than two parts around `_` with the last all digits, the
+///   parts joined by `_`, the last by `:` (`NCBITaxon_Union_0000030` →
+///   `NCBITaxon_Union:0000030`).
+/// - Else the IRI itself.
+fn iri_identifier(iri: &str) -> String {
+    let id = match iri.rfind('/') {
+        Some(i) => &iri[i + 1..],
+        None => iri,
+    };
+    let parts = java_split(id, "#_");
+    if parts.len() > 1 {
         return format!("{}:{}", parts[0], parts[1]);
     }
+    let parts = java_split(id, "#");
+    if parts.len() > 1 {
+        let prefix = if matches!(parts[0], "owl" | "rdf" | "rdfs") { format!("{}:", parts[0]) } else { String::new() };
+        return format!("{prefix}{}", parts[1]);
+    }
+    let parts = java_split(id, "_");
+    if parts.len() == 2 && !id.contains('#') {
+        let local = java_url_decode(parts[1]).unwrap_or_else(|| parts[1].to_string());
+        return format!("{}:{local}", parts[0]);
+    }
+    if parts.len() > 2 && !id.contains('#') && parts[parts.len() - 1].bytes().all(|b| b.is_ascii_digit()) {
+        let (last, rest) = parts.split_last().expect("more than two parts");
+        return format!("{}:{last}", rest.join("_"));
+    }
     iri.to_string()
+}
+
+/// `s` split around `sep` as Java's `String.split` splits it: a text with no
+/// `sep` is one part, and empty parts at the end are dropped.
+fn java_split<'a>(s: &'a str, sep: &str) -> Vec<&'a str> {
+    let mut parts: Vec<&str> = s.split(sep).collect();
+    if parts.len() > 1 {
+        while parts.last() == Some(&"") {
+            parts.pop();
+        }
+    }
+    parts
+}
+
+/// `s` URL-decoded as Java's `URLDecoder` decodes UTF-8: `+` is a space, and
+/// each run of `%XY` escapes is a run of bytes read as UTF-8, a malformed
+/// sequence as U+FFFD. `None` for a `%` not followed by two characters that
+/// read as a byte, which `URLDecoder` refuses.
+fn java_url_decode(s: &str) -> Option<String> {
+    if !s.contains(['+', '%']) {
+        return Some(s.to_string());
+    }
+    // `Integer.parseInt(two chars, 16)`: two hex digits, or a sign and one,
+    // and not below zero.
+    let byte = |a: char, b: char| -> Option<u8> {
+        let digit = |c: char| c.to_digit(16);
+        match a {
+            '+' => digit(b).map(|d| d as u8),
+            '-' => (digit(b)? == 0).then_some(0),
+            _ => Some((digit(a)? * 16 + digit(b)?) as u8),
+        }
+    };
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '+' => {
+                out.push(' ');
+                i += 1;
+            }
+            '%' => {
+                let mut bytes = Vec::new();
+                while i < chars.len() && chars[i] == '%' {
+                    let (a, b) = (chars.get(i + 1)?, chars.get(i + 2)?);
+                    bytes.push(byte(*a, *b)?);
+                    i += 3;
+                }
+                out.push_str(&String::from_utf8_lossy(&bytes));
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    Some(out)
 }
 
 /// The part of an `xref:` clause's axiom annotations that distinguishes it from
@@ -5702,36 +5794,6 @@ fn xref_dedup_anns(anns: &BTreeSet<Annotation<RcStr>>) -> BTreeSet<Annotation<Rc
 }
 
 /// Render an annotation value: (obo-text, is_iri, datatype-curie).
-/// An IRI annotation VALUE outside the obo PURL space, as an OBO clause value.
-///
-/// Three cases, in order: a non-empty FRAGMENT wins
-/// (`…/issues/225#issuecomment-218584934` → `issuecomment-218584934`); else a last
-/// path segment shaped like an OBO id becomes one
-/// (`http://www.ebi.ac.uk/efo/EFO_0008992` → `EFO:0008992`); else the IRI is
-/// written verbatim (`https://w3id.org/semapv/vocab/ManualMappingCuration`,
-/// `https://ror.org/03cpe7c52`).
-///
-/// Deliberately pure string work: asking the render context to shorten an IRI
-/// REGISTERS a generated prefix, which then earns an `idspace:` line the reference
-/// does not write.
-fn obo_iri_value(iri: &str) -> String {
-    if let Some((_, frag)) = iri.rsplit_once('#') {
-        if !frag.is_empty() {
-            return frag.to_string();
-        }
-    }
-    let last = iri.rsplit('/').next().unwrap_or(iri);
-    if let Some((pfx, local)) = last.split_once('_') {
-        let prefix_ok = !pfx.is_empty()
-            && pfx.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-            && pfx.chars().all(|c| c.is_ascii_alphanumeric());
-        if prefix_ok && !local.is_empty() && !local.contains('_') {
-            return format!("{pfx}:{local}");
-        }
-    }
-    iri.to_string()
-}
-
 fn ann_value_ctx(ctx: &Ctx, av: &AnnotationValue<RcStr>) -> (String, bool, Option<String>) {
     match av {
         AnnotationValue::Literal(lit) => match lit {
@@ -5809,49 +5871,40 @@ fn qualifier_key_tag(p: &str) -> Option<&'static str> {
 fn ax_ann_pieces(
     ctx: &Ctx,
     anns: &BTreeSet<Annotation<RcStr>>,
-) -> (Vec<(String, bool)>, Option<String>, Vec<Qual>) {
+) -> (Vec<DbXref>, Option<Qual>, Vec<Qual>) {
     // Each dbxref keeps its value-is-IRI flag: a `hasDbXref` whose value is an IRI
     // (`<https://doi.org/…>`) hashes as an IRI in the `{xref=…}` block order, a
     // literal (`"PMID:…"`) as a literal — CL:4033035's mixed pair depends on it.
-    let mut dbxrefs: Vec<(String, bool)> = Vec::new();
+    let mut dbxrefs: Vec<DbXref> = Vec::new();
     let mut syn_type = None;
     // (annotation property IRI, rendered qualifier name, value, value-is-IRI).
     // The IRI and is-IRI flag feed the hash used to reorder the block.
     let mut quals: Vec<Qual> = Vec::new();
-    for a in anns {
+    // The annotations in the natural order, which is the order they are added
+    // to a clause or to the hash set some clauses pass them through.
+    let mut ordered: Vec<&Annotation<RcStr>> = anns.iter().collect();
+    ordered.sort_by(|a, b| ctx.order.annotation(a, b));
+    for (rank, a) in ordered.into_iter().enumerate() {
         let p = a.ap.0.as_ref();
-        // An IRI value that is NOT an OBO PURL is written verbatim, and asking the
-        // context to shorten it would REGISTER a generated prefix — which then earns
-        // an `idspace:` line the reference does not have (`vocab` for
-        // `https://w3id.org/semapv/vocab/`). So the shortening is only attempted for
-        // the obo PURL space, where the result is a real OBO id.
         let (val, is_iri, _dt) = match &a.av {
-            AnnotationValue::IRI(i) if !i.as_ref().starts_with(OBO_BASE) => {
-                // Outside the obo PURL space the value is a CURIE against whichever
-                // namespace the document DECLARES — `vocab:ManualMappingCuration`
-                // where the header binds `vocab:` to `https://w3id.org/semapv/vocab/`.
-                // With no declared namespace covering it the IRI reduces to its
-                // FRAGMENT when it has one (`…/issues/225#issuecomment-218584934` →
-                // `issuecomment-218584934`) and is written verbatim when it has none.
-                let v = ctx
-                    .declared_curie(i.as_ref())
-                    .unwrap_or_else(|| obo_iri_value(i.as_ref()));
-                (v, true, None)
-            }
+            AnnotationValue::IRI(i) => (qualifier_iri_value(ctx, i.as_ref()), true, None),
             _ => ann_value_ctx(ctx, &a.av),
         };
         match p {
             _ if p == format!("{OIO}hasDbXref") => {
-                // The raw IRI. A `def:`/`synonym:` bracket keeps it verbatim; only
-                // the `{xref="…"}` QUALIFIER form is reduced to an OBO id — see
-                // `xref_identifier`.
-                let xv = match &a.av {
+                // A `def:`/`synonym:` bracket keeps an IRI whole (ECTO's `def: "…"
+                // [https://en.wikipedia.org/wiki/Drop_%28liquid%29]`); an
+                // `{xref="…"}` qualifier spells it as any qualifier does.
+                let raw = match &a.av {
                     AnnotationValue::IRI(i) => i.as_ref().to_string(),
-                    _ => val,
+                    _ => val.clone(),
                 };
-                dbxrefs.push((xv, is_iri));
+                dbxrefs.push((raw, is_iri, val, rank));
             }
-            _ if p == format!("{OIO}hasSynonymType") => syn_type = Some(val),
+            _ if p == format!("{OIO}hasSynonymType") => {
+                let (raw, dtf, langf, _) = av_lit_parts(&a.av);
+                syn_type = Some((p.to_string(), "has_synonym_type".to_string(), val, is_iri, dtf, langf, raw, rank));
+            }
             // `oboInOwl:all_only` is an internal marker for an all-some
             // (`∀R.F ⊓ ∃R.F`) translation, not an OBO qualifier — it is never
             // written out as `{all_only="true"}`, so skip it.
@@ -5879,17 +5932,16 @@ fn ax_ann_pieces(
                     ctx.curie(p)
                 };
                 let (raw, dtf, langf, _) = av_lit_parts(&a.av);
-                quals.push((p.to_string(), key, val, is_iri, dtf, langf, raw));
+                quals.push((p.to_string(), key, val, is_iri, dtf, langf, raw, rank));
             }
         }
     }
     dbxrefs.sort_by(|a, b| fold(&a.0).cmp(&fold(&b.0)));
     // Default (`property_value`, `relationship`, `is_a`, `intersection_of`) order:
-    // these qualifiers come straight from the axiom's *sorted* annotation stream,
-    // so ascending by property IRI then value. The xref/comment/def/synonym/subset
-    // tags override this with `owlapi_hashset_order`, because their qualifiers pass
-    // through a hash set on the way out.
-    quals.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+    // these qualifiers come straight from the axiom's sorted annotations, as
+    // `quals` holds them. The xref/comment/def/synonym/subset tags override this
+    // with `owlapi_hashset_order`, because their qualifiers pass through a hash
+    // set on the way out.
     (dbxrefs, syn_type, quals)
 }
 
@@ -5905,11 +5957,18 @@ fn ax_ann_pieces(
 /// them just before rendering. The RAW value is kept alongside the rendered one
 /// because the hash is over the full IRI, not the CURIE the qualifier prints
 /// (`https://w3id.org/semapv/vocab/LexicalMatching`, not `vocab:LexicalMatching`).
-type Qual = (String, String, String, bool, Option<String>, Option<String>, String);
+/// The last field is the annotation's place among the axiom's annotations in
+/// the natural order.
+type Qual = (String, String, String, bool, Option<String>, Option<String>, String, usize);
+
+/// One `hasDbXref` of an axiom: its value as written (an IRI whole), whether
+/// that is an IRI, the value as an `{xref="…"}` qualifier spells it, and the
+/// annotation's place among the axiom's annotations in the natural order.
+type DbXref = (String, bool, String, usize);
 
 /// Drop the hash-only fields, leaving what `render_quals` prints.
 fn plain(quals: &[Qual]) -> Vec<(String, String)> {
-    quals.iter().map(|(_, k, v, _, _, _, _)| (k.clone(), v.clone())).collect()
+    quals.iter().map(|(_, k, v, ..)| (k.clone(), v.clone())).collect()
 }
 
 // --- Qualifier block ordering --------------------------------------------------
@@ -6335,11 +6394,11 @@ fn owlapi_hashset_order(quals: Vec<Qual>) -> Vec<Qual> {
         quals.into_iter().partition(|q| q.0.starts_with('\u{FFFF}'));
     synthetic.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.2.cmp(&b.2)));
 
-    // Insertion order into the set is the list's own order, and that list is the
-    // axiom's annotations sorted canonically — for a qualifier, property IRI then
-    // value.
+    // Insertion order into the set is the axiom's annotations in the natural
+    // order: property, then value, an IRI value by the IRI it is rather than by
+    // its spelling.
     let mut items: Vec<Qual> = real;
-    items.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+    items.sort_by_key(|q| q.7);
 
     // A set built from a collection pre-sizes to hold it at load factor
     // 0.75, minimum table 16, rounded up to a power of two.
@@ -6362,28 +6421,22 @@ fn owlapi_hashset_order(quals: Vec<Qual>) -> Vec<Qual> {
 /// Merge the leftover `hasDbXref` annotations in as `xref="…"` qualifiers. They
 /// take their place by that property's IRI like any other, rather than being
 /// appended and the whole block re-sorted by rendered name.
-fn quals_with_xrefs(dbxrefs: &[(String, bool)], quals: &[Qual]) -> Vec<(String, String)> {
+fn quals_with_xrefs(dbxrefs: &[DbXref], quals: &[Qual]) -> Vec<(String, String)> {
     let mut out: Vec<Qual> = quals.to_vec();
-    for (x, is_iri) in dbxrefs {
-        // A `{xref="…"}` qualifier carries the OBO IDENTIFIER of an IRI value, not
-        // the IRI — unlike the `def:`/`synonym:` bracket, which keeps it whole.
-        let x = if *is_iri { xref_identifier(x) } else { x.clone() };
-        out.push((format!("{OIO}hasDbXref"), "xref".to_string(), x.clone(), *is_iri, None, None, x));
+    for (raw, is_iri, spelled, rank) in dbxrefs {
+        out.push((format!("{OIO}hasDbXref"), "xref".to_string(), spelled.clone(), *is_iri, None, None, raw.clone(), *rank));
     }
-    out.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+    out.sort_by_key(|q| q.7);
     plain(&out)
 }
 
 /// Like [`quals_with_xrefs`], but ordering the `{…}` block by hash bucket rather
 /// than by name. Used by the tags whose qualifiers pass through a hash set on the
 /// way out: `xref`, `comment`, `def`, `synonym`, `subset`.
-fn quals_with_xrefs_hashset(dbxrefs: &[(String, bool)], quals: &[Qual]) -> Vec<(String, String)> {
+fn quals_with_xrefs_hashset(dbxrefs: &[DbXref], quals: &[Qual]) -> Vec<(String, String)> {
     let mut out: Vec<Qual> = quals.to_vec();
-    for (x, is_iri) in dbxrefs {
-        // A `{xref="…"}` qualifier carries the OBO IDENTIFIER of an IRI value, not
-        // the IRI — unlike the `def:`/`synonym:` bracket, which keeps it whole.
-        let x = if *is_iri { xref_identifier(x) } else { x.clone() };
-        out.push((format!("{OIO}hasDbXref"), "xref".to_string(), x.clone(), *is_iri, None, None, x));
+    for (raw, is_iri, spelled, rank) in dbxrefs {
+        out.push((format!("{OIO}hasDbXref"), "xref".to_string(), spelled.clone(), *is_iri, None, None, raw.clone(), *rank));
     }
     plain(&owlapi_hashset_order(out))
 }
@@ -6423,7 +6476,7 @@ fn qualifier_value_hashset_order(pairs: &[(String, String)]) -> Vec<(String, Str
 /// (`quals`), leftover `hasDbXref` (`xref="…"`), and synthesised clause quals
 /// (`extra`: `gci_relation`/`gci_filler`/`cardinality`/`all_only`) — and order
 /// them with [`qualifier_value_hashset_order`].
-fn quals_relationship(dbxrefs: &[(String, bool)], quals: &[Qual], extra: &[(String, String)]) -> Vec<(String, String)> {
+fn quals_relationship(dbxrefs: &[DbXref], quals: &[Qual], extra: &[(String, String)]) -> Vec<(String, String)> {
     if extra.is_empty() {
         // No synthesised qualifier: the plain relationship/is_a path sorts
         // the axiom-annotation qualifiers (by property IRI, then value).
@@ -6465,13 +6518,13 @@ fn render_quals(quals: &[(String, String)]) -> String {
     format!(" {{{}}}", inner.join(", "))
 }
 
-fn render_bracket(dbxrefs: &[(String, bool)]) -> String {
+fn render_bracket(dbxrefs: &[DbXref]) -> String {
     // Within a `[id, id, …]` list `,` separates ids, `]` ends the list, `"` begins
     // a per-id description and `:` splits idspace from local id, so a literal one
     // inside an id must be escaped — e.g. a URL
     // `…/cerebral_aneurysm_85\,P08772/` and the DOI `doi:10.1023/a\:1018564904170`.
     // Otherwise the round-trip re-parse would split the id on the comma.
-    let escaped: Vec<String> = dbxrefs.iter().map(|(x, _)| escape_xref(x)).collect();
+    let escaped: Vec<String> = dbxrefs.iter().map(|(x, ..)| escape_xref(x)).collect();
     format!("[{}]", escaped.join(", "))
 }
 
@@ -6707,9 +6760,7 @@ fn write_stanza<W: Write>(
             let (dbxrefs, syn_type, mut quals) = ax_ann_pieces(ctx, anns);
             // On a `name:` clause, a `hasSynonymType` annotation is a qualifier
             // `{has_synonym_type="…"}`, not the type token a synonym clause uses.
-            if let Some(st) = syn_type {
-                quals.push((format!("{OIO}hasSynonymType"), "has_synonym_type".to_string(), st.clone(), false, None, None, st));
-            }
+            quals.extend(syn_type);
             let coll = axiom_annotations_hash(anns, ctx.order);
             // The literal's LANGUAGE TAG is part of the axiom hash, so it has to be
             // recovered here — `sd.name`/`sd.extra_names` carry only the text.
@@ -6805,7 +6856,7 @@ fn write_stanza<W: Write>(
     }).collect())?;
     write_sorted_dedup(writer, "synonym", sd.synonyms.iter().filter(|(_, t, _, _)| !t.is_empty()).map(|(scope, text, lang, anns)| {
         let (dbxrefs, syn_type, quals) = ax_ann_pieces(ctx, anns);
-        let type_tok = syn_type.map(|t| format!("{t} ")).unwrap_or_default();
+        let type_tok = syn_type.map(|t| format!("{} ", t.2)).unwrap_or_default();
         // The sort key is the *unquoted* text: `"interstitial cell"` comes
         // before `"interstitial cell of Leydig"`, which comparing the rendered
         // (quoted) lines would reverse. Same-text/same-scope synonyms that differ
@@ -6884,7 +6935,7 @@ fn write_stanza<W: Write>(
         // spelled the same way (`xref: BAMS:1028 "MB"`), not a `{name="…"}` qualifier.
         let label_raw = quals
             .iter()
-            .position(|(_, k, _, _, _, _, _)| k == "name")
+            .position(|(_, k, ..)| k == "name")
             .map(|i| quals.remove(i).2)
             // An EMPTY description is no description: `xref: WB:rynl`, not
             // `xref: WB:rynl ""`. The qualifier is still consumed above, so it

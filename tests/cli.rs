@@ -5558,6 +5558,49 @@ fn nested_conjunctions_in_a_definition_are_written_as_robot_writes_them_in_obo()
     assert_eq!(written, expected);
 }
 
+/// An IRI as a qualifier's value is a CURIE in a prefix the document declares,
+/// outside the obo PURL space, and otherwise the OBO identifier of table 5.9.2:
+/// after the last `/`, the parts around `#_` or `#`, the two parts around one
+/// `_` with the second URL-decoded (`Arete_%28landform%29` is
+/// `Arete:(landform)`, `+` a space, a broken UTF-8 escape U+FFFD), several
+/// parts with a numeric last one, or the IRI itself. A block's qualifiers are
+/// ordered by the IRIs, not by their spellings. A definition's or synonym's
+/// bracket keeps the IRI whole. The expected file is ROBOT 1.9.10's (ODK
+/// v1.6.1), the same twice.
+#[test]
+fn iris_in_qualifiers_are_written_as_robot_writes_them_in_obo() {
+    let written = convert_obo_from_owl_fixture("qualifier-iris.ofn");
+    let expected = std::fs::read_to_string(obo_from_owl_fixture("qualifier-iris.robot.obo")).unwrap();
+    for (got, want) in written.lines().zip(expected.lines()) {
+        assert_eq!(got, want);
+    }
+    assert_eq!(written, expected);
+}
+
+/// A `%` in a qualifier's IRI that starts no escape leaves the text after the
+/// `_` as written, where ROBOT 1.9.10 stops with "unknown format: obo".
+#[test]
+fn a_qualifier_iri_whose_percent_starts_no_escape_is_written_as_it_is() {
+    let src = tmp("bad-escape.ofn");
+    std::fs::write(
+        &src,
+        "Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n\
+         Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Prefix(oboInOwl:=<http://www.geneontology.org/formats/oboInOwl#>)\n\
+         Ontology(<http://purl.obolibrary.org/obo/x.owl>\n\
+         Declaration(Class(obo:X_0000001))\n\
+         AnnotationAssertion(Annotation(oboInOwl:hasDbXref <http://example.org/A_b%zz>) rdfs:comment obo:X_0000001 \"ridge\")\n\
+         )\n",
+    )
+    .unwrap();
+    let out = tmp("bad-escape.obo");
+    let run = bin().args(["convert", "-i"]).arg(&src).args(["-f", "obo", "-o"]).arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&out).unwrap();
+    let _ = (std::fs::remove_file(&src), std::fs::remove_file(&out));
+    assert!(text.contains("comment: ridge {xref=\"A:b%zz\"}\n"), "{text}");
+}
+
 /// Each OBO clause read as ROBOT 1.9.11 reads it. An unquoted value — a name, a
 /// comment, a created_by, a [Term]'s subset, a custom tag, a header tag — runs
 /// to the first `!` or `{` no backslash escapes, with its escapes resolved and
