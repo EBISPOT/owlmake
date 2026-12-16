@@ -5577,6 +5577,22 @@ fn iris_in_qualifiers_are_written_as_robot_writes_them_in_obo() {
     assert_eq!(written, expected);
 }
 
+/// An xref id escapes a backslash, a newline, `,` and each `:` after the one
+/// ending its idspace (all of them when it begins with `:`). In a definition's
+/// or synonym's bracket list it escapes `[` and `]` as well, as ENVO's
+/// `[DOI:10.1641/0006-3568(2001)051\[0933\:TEOTWA\]2.0.CO;2]`; on an `xref:`
+/// clause it does not. A quote, a tab and a brace are written as they are. The
+/// expected file is ROBOT 1.9.10's (ODK v1.6.1), the same twice.
+#[test]
+fn xref_ids_are_escaped_as_robot_escapes_them_in_obo() {
+    let written = convert_obo_from_owl_fixture("xref-escapes.ofn");
+    let expected = std::fs::read_to_string(obo_from_owl_fixture("xref-escapes.robot.obo")).unwrap();
+    for (got, want) in written.lines().zip(expected.lines()) {
+        assert_eq!(got, want);
+    }
+    assert_eq!(written, expected);
+}
+
 /// A `%` in a qualifier's IRI that starts no escape leaves the text after the
 /// `_` as written, where ROBOT 1.9.10 stops with "unknown format: obo".
 #[test]

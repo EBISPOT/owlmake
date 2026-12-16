@@ -6519,12 +6519,12 @@ fn render_quals(quals: &[(String, String)]) -> String {
 }
 
 fn render_bracket(dbxrefs: &[DbXref]) -> String {
-    // Within a `[id, id, …]` list `,` separates ids, `]` ends the list, `"` begins
-    // a per-id description and `:` splits idspace from local id, so a literal one
-    // inside an id must be escaped — e.g. a URL
-    // `…/cerebral_aneurysm_85\,P08772/` and the DOI `doi:10.1023/a\:1018564904170`.
-    // Otherwise the round-trip re-parse would split the id on the comma.
-    let escaped: Vec<String> = dbxrefs.iter().map(|(x, ..)| escape_xref(x)).collect();
+    // Within a `[id, id, …]` list `,` separates ids, `]` ends the list and `:`
+    // splits idspace from local id, so a literal one inside an id must be
+    // escaped — e.g. a URL `…/cerebral_aneurysm_85\,P08772/` and the DOI
+    // `doi:10.1023/a\:1018564904170`. Otherwise the round-trip re-parse would
+    // split the id on the comma.
+    let escaped: Vec<String> = dbxrefs.iter().map(|(x, ..)| escape_xref(x, true)).collect();
     format!("[{}]", escaped.join(", "))
 }
 
@@ -6968,7 +6968,7 @@ fn write_stanza<W: Write>(
         let cmp = format!("{id_part} {}", label_raw.as_deref().unwrap_or("null"));
         (
             format!("{}\u{0}{}\u{1}{bucket:020}", fold(&cmp), cmp),
-            format!("{}{desc_tok}{}", escape_xref(xid), render_quals(&quals)),
+            format!("{}{desc_tok}{}", escape_xref(xid, false), render_quals(&quals)),
         )
     }).collect())?;
     // `builtin:` follows `xref:` in a [Term], and `holds_over_chain:` follows
@@ -7525,7 +7525,12 @@ fn xref_id_desc(x: &str) -> (&str, Option<&str>) {
 /// to split off, so the whole value is escaped and the colon becomes `\:`. HPO's
 /// `hp-full.obo` has one such xref — a bare `:` — which must come out as `[\:]`,
 /// not `[:]`.
-fn escape_xref(s: &str) -> String {
+///
+/// Each half escapes a backslash, a newline, `,` and `:`. In a bracket list
+/// (`in_list`), which `]` ends, `[` and `]` are escaped too: ENVO's
+/// `[DOI:10.1641/0006-3568(2001)051\[0933\:TEOTWA\]2.0.CO;2]`. A quote, a tab
+/// and a brace are written as they are.
+fn escape_xref(s: &str, in_list: bool) -> String {
     let mut out = String::with_capacity(s.len());
     // The separator is the first colon at a position > 0. A value that BEGINS with
     // a colon has no prefix, so no colon in it is a separator and all are escaped.
@@ -7536,12 +7541,15 @@ fn escape_xref(s: &str) -> String {
                 separator_taken = true;
                 out.push(':');
             }
-            '\\' | ':' | ',' | ']' | '"' => {
+            '\\' | ':' | ',' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '[' | ']' if in_list => {
                 out.push('\\');
                 out.push(c);
             }
             '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
             _ => out.push(c),
         }
     }
