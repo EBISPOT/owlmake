@@ -1940,8 +1940,15 @@ impl OwlmakeSpec {
         for (name, value) in &self.gating_flags {
             plan.gating_flags.insert(name.clone(), value.clone());
         }
+        // What the file says of a variable replaces what the standard build
+        // says of it: one it states assigned is no parameter, and one it
+        // states a parameter is no variable the plan is written under.
         for (name, value) in &self.assigned {
+            plan.parameters.remove(name);
             plan.assigned.insert(name.clone(), value.clone());
+        }
+        for name in self.parameters.keys() {
+            plan.assigned.remove(name);
         }
         for (name, value) in &self.variables {
             plan.variables.insert(name.clone(), value.clone());
@@ -5527,7 +5534,12 @@ mod format_floor_tests {
         // A dosdp module says what it is made from besides its template and
         // its table (`needs`). A module accepts no key it does not know, so an
         // older build refuses a file that states one, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "c8d2aed8141b0611";
+        //
+        // A parameter the build assigns itself (`command_line_only`) is also
+        // one only its recipes read, where every reading can be handed a run's
+        // value. Only the descriptions change: an older build reads such a
+        // parameter as this one does, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "57c03f3589e530c4";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

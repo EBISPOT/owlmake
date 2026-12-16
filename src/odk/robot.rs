@@ -950,7 +950,7 @@ fn parse_owltools(toks: &[String], sub: &str) -> Vec<Step> {
 /// A leading shell environment assignment token, `NAME=value` where `NAME` is a
 /// valid identifier (so a real command word like `x=y` never matches unless it
 /// precedes the command — callers only test the leading run).
-fn is_env_assignment(t: &str) -> bool {
+pub(crate) fn is_env_assignment(t: &str) -> bool {
     match t.split_once('=') {
         Some((name, _)) => {
             !name.is_empty()

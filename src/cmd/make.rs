@@ -1391,7 +1391,8 @@ fn is_run_input(name: &str) -> bool {
 /// Take a run's `NAME=value` for a name that is no switch of the plan.
 ///
 /// A parameter and an input of every run are given to the steps that read
-/// them. A variable the build configuration assigns is held by the plan at one
+/// them, a variable the build configuration assigns and only its recipes read
+/// among them. Any other variable it assigns is held by the plan at one
 /// value, so the run gives that value, which changes nothing, or is refused by
 /// name; the ontology command may be named another way that is the same
 /// command to every step ([`crate::plan::same_launcher`]). Any other name is

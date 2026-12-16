@@ -308,6 +308,10 @@ fn a_makefile_of_odk_1_6_keeps_the_standard_build_and_states_the_release() {
         let version_of = |route: &str, repo: OdkRepo| {
             let plan = repo.plan(&[]).expect("planning");
             assert_eq!(plan.emulate_odk_version, Some((1, 6, 0)), "{name}, {route}: the release");
+            // As a run that names no parameter builds it.
+            let defaults: Vec<(String, String)> =
+                plan.parameters.iter().map(|(name, p)| (name.clone(), p.default.clone())).collect();
+            let plan = owlmake::spec::bind_parameters(plan, &defaults, &root).expect("binding the parameters");
             let file = serde_json::to_value(owlmake::spec::OwlmakeSpec::from_plan(&plan)).unwrap();
             let steps = file["targets"]
                 .as_array()
