@@ -593,8 +593,9 @@ fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
 ///
 /// A prerequisite that is absent cannot make the target stale — it is not newer
 /// than anything. Absence means the file genuinely does not exist, not that it is
-/// still to be built: the prerequisites passed here are committed source files
-/// (the plan's DOSDP template yamls), which no rule produces.
+/// still to be built: the prerequisites passed here are source files no rule
+/// produces (the plan's DOSDP templates and tables), and files the caller has
+/// already brought up to date.
 fn is_newer_than_all(target: &Path, prereqs: &[PathBuf]) -> bool {
     let Ok(t) = std::fs::metadata(target).and_then(|m| m.modified()) else { return false };
     !prereqs.iter().any(|p| {
@@ -846,10 +847,12 @@ pub fn execute(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
 // that builds its `Repo` with `of` silently discards them — `om make -B <target>`
 // would go through `run_target_recipe` and report the target up to date.
 
-/// Rebuild every import module from upstream (the `refresh-imports` target).
+/// Rebuild every import module from upstream: `target` is the refresh target
+/// asked for (`refresh-imports`, or one of the names beside it).
 pub fn refresh_imports(
     repo: &OdkRepo,
     plan: &Plan,
+    target: &str,
     exclude_large: bool,
     opts: &ExecOpts,
 ) -> Result<()> {
@@ -860,7 +863,58 @@ pub fn refresh_imports(
     // would report success having rebuilt nothing.
     let mut r = Repo::of_with(repo, plan, opts);
     r.refresh_imports = !opts.imports_pinned;
+    // The target's recipe is a make of its own: it assigns the switches the
+    // imports are rebuilt under, and may name goals ahead of `all_imports`.
+    if let Some((given, ahead)) = refresh_make(&r, target) {
+        // The patterns are as that make is told: the standard recipe says
+        // `PAT=false`, so the seed's pattern terms are read out of the
+        // definitions as they stand and nothing is generated on the way.
+        if let Some(value) = given.iter().rev().find_map(|a| a.strip_prefix("PAT=")) {
+            r.regenerate_patterns = crate::plan::is_on(value);
+        }
+        // The goals ahead of the imports come first: the standard
+        // `refresh-imports` is `clean`, then `all_imports`. The import modules
+        // are then rebuilt in a tree that holds nothing an earlier build left in the
+        // scratch and mirror directories, and everything made from those files —
+        // the preprocessed edit file, and with it the pattern modules — is out
+        // of date for the builds that follow.
+        //
+        // A run that pins the mirrors or the modules keeps the files it pinned:
+        // the pin outranks the recipe here as it does for the rebuild itself.
+        if !ahead.is_empty() && !opts.mirrors_pinned && !opts.imports_pinned {
+            let mut argv = vec!["make".to_string()];
+            argv.extend(given);
+            argv.extend(ahead);
+            status!("make: {}", argv.join(" "));
+            recipe::run_owlmake_args(&argv, &r.dir, &r.run_env)
+                .with_context(|| format!("running what `{target}` builds ahead of the imports"))?;
+        }
+    }
     refresh_imports_planned(&r, plan, exclude_large)
+}
+
+/// The make a refresh target's recipe starts to build `all_imports`: what it
+/// is given besides goals — its assignments and options — and the goals it
+/// names ahead of `all_imports`. `None` where the recipe starts no such make.
+fn refresh_make(repo: &Repo, target: &str) -> Option<(Vec<String>, Vec<String>)> {
+    let entry = [target.to_string(), target.replace('-', "_"), target.replace('_', "-")]
+        .iter()
+        .find_map(|name| repo.target(name))?;
+    entry.steps.iter().find_map(|step| {
+        let Step::OwlmakeCli { name, args } = step.effective() else { return None };
+        if name != "make" {
+            return None;
+        }
+        // A goal is a word that is neither an assignment nor an option, nor the
+        // value of an option written apart from it.
+        let takes_value = |a: &str| matches!(a, "-W" | "-C" | "-j" | "-o" | "-f" | "-I");
+        let is_goal =
+            |i: usize| !args[i].starts_with('-') && !args[i].contains('=') && !(i > 0 && takes_value(&args[i - 1]));
+        let imports = (0..args.len()).find(|&i| is_goal(i) && args[i] == "all_imports")?;
+        let given = (0..args.len()).filter(|&i| !is_goal(i)).map(|i| args[i].clone()).collect();
+        let ahead = (0..imports).filter(|&i| is_goal(i)).map(|i| args[i].clone()).collect();
+        Some((given, ahead))
+    })
 }
 
 /// Regenerate the DOSDP pattern products.
@@ -1760,25 +1814,52 @@ fn regenerate_patterns_planned(repo: &Repo, plan: &Plan) -> Result<bool> {
     }
     let names: Vec<String> = dosdp.patterns.iter().map(|p| p.name.clone()).collect();
 
+    // What a module is made from besides its template and its table is brought
+    // up to date first, each by the plan's own rule for it: the test below then
+    // compares each module with everything the plan says it is made from.
+    let mut needs: Vec<&str> = Vec::new();
+    for need in dosdp.patterns.iter().flat_map(|p| p.needs.iter()) {
+        if !needs.contains(&need.as_str()) {
+            needs.push(need);
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    for need in &needs {
+        // An `--assume-new` file is treated as just modified: the modules are
+        // generated again, and the file itself is neither rebuilt nor touched.
+        if assumed_new(repo, need) {
+            continue;
+        }
+        if repo.target(need).is_some() {
+            run_target_recipe_inner(repo, need, &mut seen)
+                .with_context(|| format!("building `{need}`, which the pattern modules are made from"))?;
+        } else if !repo.dir.join(need).exists() {
+            bail!("no rule to make target `{need}`, needed by the pattern modules");
+        }
+    }
+
     // `definitions.owl`'s prerequisites are the per-pattern modules beside each
-    // data table, and each module's are its template and that table. owlmake
-    // writes the modules below, so the rule carries its own up-to-date answer on
-    // disk: a fresh clone has no module and regenerates, while a second request
-    // inside one build finds every module older than the `definitions.owl` just
-    // written and leaves it alone.
+    // data table, and each module's are its template, that table and what the
+    // plan says it needs besides. owlmake writes the modules below, so the rule
+    // carries its own up-to-date answer on disk: a fresh clone has no module and
+    // regenerates; so does a tree whose edit file changed, or whose `clean` took
+    // away what is built from it, since the ontology the modules need is then
+    // made again and is newer than they are. A second request inside one build
+    // finds every module newer than what it needs and older than the
+    // `definitions.owl` just written, and leaves it alone.
     //
-    // Both halves matter. A build reaches the patterns twice — once for the
-    // import seed, once for the release — and regenerating the second time reads
-    // an import closure the first pass did not have, so a filler whose label
-    // lives in the refreshed import resolves where it did not before. The
-    // release is built from the first file and the published asset is the
-    // second, which is a release that does not match its own inputs.
+    // That last half matters as much. A build reaches the patterns twice — once
+    // for the import seed, once for the release — and a module does not need
+    // the import closure: regenerating the second time would read labels the
+    // first pass did not have, and the release would be built from the first
+    // file and publish the second.
     let out = repo.dir.join(&dosdp.output);
     let modules: Vec<PathBuf> =
         dosdp.patterns.iter().map(|p| repo.dir.join(&p.data).with_extension("ofn")).collect();
     let modules_current = modules.iter().zip(&dosdp.patterns).all(|(m, p)| {
-        m.exists()
-            && is_newer_than_all(m, &[repo.dir.join(&p.template), repo.dir.join(&p.data)])
+        let mut made_from = vec![repo.dir.join(&p.template), repo.dir.join(&p.data)];
+        made_from.extend(p.needs.iter().map(|n| repo.target_file(n).unwrap_or_else(|| repo.dir.join(n))));
+        m.exists() && !p.needs.iter().any(|n| assumed_new(repo, n)) && is_newer_than_all(m, &made_from)
     });
     if !repo.always_make && modules_current && is_newer_than_all(&out, &modules) {
         status!("make: `{}` is up to date", out.display());

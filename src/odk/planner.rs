@@ -2641,6 +2641,7 @@ fn plan_dosdp(
             generate_defined_class: opts.generate_defined_class,
             obo_prefixes: opts.obo_prefixes,
             prefixes: opts.prefixes.clone(),
+            needs: opts.needs.clone(),
         });
     }
 
@@ -2683,15 +2684,44 @@ fn dosdp_pipelines(
             if out.iter().any(|(d, _)| d == &data_dir) {
                 continue;
             }
-            // The options are the ones the rule that WRITES this module passes.
+            // The options are the ones the rule that WRITES this module passes,
+            // and what the module needs is what that rule lists besides the
+            // tables of its directory and the templates.
             let opts = make
                 .rule_for(tok)
-                .map(|(r, _)| dosdp_generate_options(make, &[r]))
+                .map(|(r, _)| DosdpGenerateOptions {
+                    needs: module_needs(make, r, &format!("{}/", parent.display()), pattern_dir),
+                    ..dosdp_generate_options(make, &[r])
+                })
                 .unwrap_or_else(DosdpGenerateOptions::standard);
             out.push((data_dir, opts));
         }
     }
     out
+}
+
+/// What the rule that writes a pattern module lists besides the tables of its
+/// data directory and the templates: the plan names those already, a table and
+/// a template to each module. What is left is what else a module is made from —
+/// in the standard build, the preprocessed edit file.
+fn module_needs(
+    make: &super::makefile::MakeModel,
+    rule: &super::makefile::Rule,
+    data_dir: &str,
+    pattern_dir: &str,
+) -> Vec<String> {
+    let templates = format!("{pattern_dir}/dosdp-patterns/");
+    let mut needs: Vec<String> = Vec::new();
+    for pre in &rule.prereqs {
+        for tok in make.expand(pre).split_whitespace() {
+            let table = tok.starts_with(data_dir) && tok.ends_with(".tsv");
+            if table || tok.starts_with(&templates) || needs.iter().any(|n| n == tok) {
+                continue;
+            }
+            needs.push(tok.to_string());
+        }
+    }
+    needs
 }
 
 /// What the repo does to the merged per-pattern products, recorded from its
@@ -2775,6 +2805,8 @@ struct DosdpGenerateOptions {
     generate_defined_class: bool,
     obo_prefixes: bool,
     prefixes: Option<String>,
+    /// What the rule lists besides its tables and the templates ([`module_needs`]).
+    needs: Vec<String>,
 }
 
 impl DosdpGenerateOptions {

@@ -589,6 +589,14 @@ pub struct DosdpPattern {
     /// `--prefixes`: the YAML file of CURIE prefixes the invocation reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefixes: Option<String>,
+    /// What the module's rule makes it from besides its template and its
+    /// table — in the standard build, the preprocessed edit file
+    /// (`tmp/<id>-preprocess.owl`). Each is brought up to date before the
+    /// modules are looked at, and a module older than one of them is generated
+    /// again: a module made before the edit file last changed, or before a
+    /// `clean` removed what is built from it, is not current.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
 }
 
 /// One release artefact and its build pipeline.
@@ -5515,7 +5523,11 @@ mod format_floor_tests {
         // A target with no steps writes no `steps`. The field was optional
         // already, and an older build reads a target without it as one with
         // no steps, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a8aea65435708ef4";
+        //
+        // A dosdp module says what it is made from besides its template and
+        // its table (`needs`). A module accepts no key it does not know, so an
+        // older build refuses a file that states one, and the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "c8d2aed8141b0611";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

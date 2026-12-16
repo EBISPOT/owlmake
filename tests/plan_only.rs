@@ -3262,6 +3262,175 @@ fn a_plan_only_repo_remakes_a_mirror_input_from_its_edited_source() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// A repository of the standard build, stated by its `owlmake.yaml` alone, with
+/// one design pattern whose one row names a class of the import:
+/// `UBERON:0000955`, which the committed import module does not hold and the
+/// ontology at the address `upstream` labels "brain" ([`UPSTREAM_UBERON`]).
+fn pattern_fixture(root: &Path, upstream: &str) {
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("cl-edit.owl"),
+        "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://purl.obolibrary.org/obo/cl.owl>\n\
+         Import(<http://purl.obolibrary.org/obo/cl/imports/uberon_import.owl>)\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/CL_0000000>))\n\
+         AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/CL_0000000> \"cell\")\n\
+         )\n",
+    );
+    write(
+        &ont.join("catalog-v001.xml"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n\
+         <catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+         <uri name=\"http://purl.obolibrary.org/obo/cl/imports/uberon_import.owl\" uri=\"imports/uberon_import.owl\"/>\n\
+         </catalog>\n",
+    );
+    write(&ont.join("imports/uberon_terms.txt"), "http://purl.obolibrary.org/obo/UBERON_0000955\n");
+    write(
+        &ont.join("imports/uberon_import.owl"),
+        "Ontology(<http://purl.obolibrary.org/obo/cl/imports/uberon_import.owl>\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/UBERON_0001062>))\n\
+         )\n",
+    );
+    write(
+        &root.join("src/patterns/dosdp-patterns/part_of_x.yaml"),
+        "pattern_name: part_of_x\n\
+         pattern_iri: http://purl.obolibrary.org/obo/cl/patterns/part_of_x.yaml\n\
+         classes:\n\
+         \x20 cell: CL:0000000\n\
+         relations:\n\
+         \x20 part_of: BFO:0000050\n\
+         vars:\n\
+         \x20 part: \"'cell'\"\n\
+         name:\n\
+         \x20 text: \"%s cell\"\n\
+         \x20 vars: [part]\n\
+         equivalentTo:\n\
+         \x20 text: \"'cell' and ('part_of' some %s)\"\n\
+         \x20 vars: [part]\n",
+    );
+    write(
+        &root.join("src/patterns/data/default/part_of_x.tsv"),
+        "defined_class\tpart\nCL:1000001\tUBERON:0000955\n",
+    );
+    write(
+        &root.join("src/sparql/terms.sparql"),
+        "SELECT DISTINCT ?term\n\
+         WHERE {\n\
+         \x20 { ?s1 ?p1 ?term . }\n\
+         \x20 UNION\n\
+         \x20 { ?term ?p2 ?o2 . }\n\
+         \x20 FILTER(isIRI(?term))\n\
+         }\n",
+    );
+    write(
+        &root.join("owlmake.yaml"),
+        &format!(
+            "id: cl\n\
+             export_formats: [owl]\n\
+             use_dosdps: true\n\
+             import_group:\n\
+             \x20 products:\n\
+             \x20 - {{id: uberon, mirror_from: \"{upstream}\"}}\n"
+        ),
+    );
+}
+
+/// What the import of [`pattern_fixture`] is cut from, as its source publishes it.
+const UPSTREAM_UBERON: &str = "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+     Ontology(<http://purl.obolibrary.org/obo/uberon.owl>\n\
+     Declaration(Class(<http://purl.obolibrary.org/obo/UBERON_0000955>))\n\
+     AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/UBERON_0000955> \"brain\")\n\
+     )\n";
+
+/// Serve `body` for every `GET` on a local port, and return the port.
+fn serve(body: &'static str) -> u16 {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
+                    break;
+                }
+            }
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    port
+}
+
+/// **The acceptance test applied to the pattern modules.**
+///
+/// `definitions.owl` is made from the pattern modules, and a module from its
+/// template, its table and the preprocessed edit file — which is made from the
+/// edit file, and which `clean` removes. `refresh-imports` is `clean`, then the
+/// imports. So the definitions are generated again after the imports were
+/// refreshed, and read the labels the refreshed import brought; again after
+/// the edit file changed; and not when nothing they are made from changed.
+#[test]
+fn definitions_are_generated_again_after_the_imports_are_refreshed() {
+    let root = scratch("patterns_after_refresh");
+    let ont = root.join("src/ontology");
+    let definitions = root.join("src/patterns/definitions.owl");
+    pattern_fixture(&root, &format!("http://127.0.0.1:{}/uberon.owl", serve(UPSTREAM_UBERON)));
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        assert!(out.status.success(), "`om make {}` failed:\n{}", args.join(" "), String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stderr).to_string()
+    };
+    let label = || {
+        let text = std::fs::read_to_string(&definitions).unwrap();
+        text.lines()
+            .find(|l| l.contains("rdfs:label") && l.contains("CL_1000001"))
+            .unwrap_or_else(|| panic!("the pattern's class has no label:\n{text}"))
+            .to_string()
+    };
+    let made = || std::fs::metadata(&definitions).unwrap().modified().unwrap();
+
+    // The committed import does not hold the row's class, so the label has its
+    // IRI where its name would stand.
+    om(&["../patterns/definitions.owl"]);
+    assert!(label().contains("UBERON_0000955 cell"), "{}", label());
+    assert!(ont.join("tmp/cl-preprocess.owl").is_file(), "what the modules are made from was not built");
+
+    // Nothing changed: the definitions stand.
+    let first = made();
+    let said = om(&["../patterns/definitions.owl"]);
+    assert_eq!(made(), first, "generated again though nothing changed:\n{said}");
+
+    // The imports are refreshed, and the definitions requested again.
+    om(&["refresh-imports"]);
+    let import = std::fs::read_to_string(ont.join("imports/uberon_import.owl")).unwrap();
+    assert!(import.contains("brain"), "the refreshed import holds no label:\n{import}");
+    let said = om(&["../patterns/definitions.owl"]);
+    assert!(
+        label().contains("\"brain cell\""),
+        "after `refresh-imports` the definitions were not generated again: {}\n{said}",
+        label()
+    );
+
+    // Requested once more, they stand again.
+    let refreshed = made();
+    let said = om(&["../patterns/definitions.owl"]);
+    assert_eq!(made(), refreshed, "generated again though nothing changed since the refresh:\n{said}");
+
+    // The edit file changes, and the definitions are requested again.
+    let edit = std::fs::read_to_string(ont.join("cl-edit.owl")).unwrap();
+    std::fs::write(ont.join("cl-edit.owl"), edit).unwrap();
+    let said = om(&["../patterns/definitions.owl"]);
+    assert!(made() > refreshed, "after the edit file changed the definitions were not generated again:\n{said}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A plan that lists no imports has no import module. Asking for the imports to
 /// be rebuilt — by a switch, by a flag, or by naming one of the targets that
 /// refresh them — succeeds and writes nothing under `imports/` or `mirror/`.
@@ -3295,6 +3464,11 @@ fn a_plan_with_no_imports_writes_no_import_module() {
     ] {
         let out = bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
         assert!(out.status.success(), "{args:?} failed:\n{}", String::from_utf8_lossy(&out.stderr));
+        // A run that names the release product builds it. One that refreshes the
+        // imports cleans first, and the product is among what `clean` removes.
+        if args[0] == "tiny.owl" {
+            assert!(ont.join("tiny.owl").is_file(), "{args:?} did not build the release product");
+        }
         for dir in ["imports", "mirror"] {
             assert!(
                 !ont.join(dir).exists(),
@@ -3304,7 +3478,7 @@ fn a_plan_with_no_imports_writes_no_import_module() {
             );
         }
     }
-    assert!(ont.join("tiny.owl").is_file(), "the release product was not built");
+    assert!(!ont.join("tiny.owl").exists(), "`refresh-imports` left the release product its `clean` removes");
 
     let _ = std::fs::remove_dir_all(&root);
 }
