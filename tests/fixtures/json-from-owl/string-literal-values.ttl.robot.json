@@ -1,0 +1,16 @@
+{
+  "graphs" : [ {
+    "id" : "http://example.org/o",
+    "nodes" : [ {
+      "id" : "http://example.org/A",
+      "type" : "CLASS",
+      "meta" : {
+        "subsets" : [ "uk.ac.manchester.cs.owl.owlapi.OWLLiteralImplString@9a68fce3", "uk.ac.manchester.cs.owl.owlapi.OWLLiteralImplString@a9dbfce3" ]
+      }
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#inSubset",
+      "type" : "PROPERTY",
+      "propertyType" : "ANNOTATION"
+    } ]
+  } ]
+}

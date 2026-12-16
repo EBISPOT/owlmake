@@ -284,6 +284,9 @@ struct GraphBuilder {
     domain_range: Vec<DomainRangeAxiom>,
     domain_range_of: HashMap<String, usize>,
     property_chains: Vec<PropertyChainAxiom>,
+    /// The document types its untyped literals `xsd:string`
+    /// (`Model::plain_literals_typed`).
+    plain_literals_typed: bool,
 }
 
 impl GraphBuilder {
@@ -401,7 +404,30 @@ fn value_text(av: &AnnotationValue<RcStr>) -> String {
 /// An annotation value as a subset or a synonym type names it: an IRI or an
 /// anonymous individual's node id as it stands, a literal quoted, with its
 /// language or, unless it is a plain literal, its datatype.
-fn value_rendering(av: &AnnotationValue<RcStr>) -> String {
+/// A node's subset and a synonym's type as they are written: the text of the
+/// value as an object. A literal held as an `xsd:string` — one typed so, or an
+/// untyped one where the document types its untyped literals (`plain_typed`) —
+/// has no rendering of its own, and is its class name and hash:
+/// `uk.ac.manchester.cs.owl.owlapi.OWLLiteralImplString@a9dbfce3` for "slim".
+/// Any other value is its [`value_rendering`].
+fn value_object_text(av: &AnnotationValue<RcStr>, plain_typed: bool) -> String {
+    if let AnnotationValue::Literal(l) = av {
+        let held_as_string = match l {
+            Literal::Datatype { datatype_iri, .. } => datatype_iri.as_ref() == XSD_STRING_IRI,
+            Literal::Simple { .. } => plain_typed,
+            Literal::Language { .. } => false,
+        };
+        if held_as_string {
+            let hash = crate::owlapi_hash::literal_parts_hash(l.literal(), Some(XSD_STRING_IRI), None);
+            return format!("uk.ac.manchester.cs.owl.owlapi.OWLLiteralImplString@{hash:x}");
+        }
+    }
+    value_rendering(av, plain_typed)
+}
+
+const XSD_STRING_IRI: &str = "http://www.w3.org/2001/XMLSchema#string";
+
+fn value_rendering(av: &AnnotationValue<RcStr>, plain_typed: bool) -> String {
     let quoted = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
     let datatype = |iri: &str| -> String {
         for (prefix, ns) in [
@@ -420,11 +446,10 @@ fn value_rendering(av: &AnnotationValue<RcStr>) -> String {
     match av {
         AnnotationValue::Literal(Literal::Language { literal, lang }) => format!("{}@{lang}", quoted(literal)),
         AnnotationValue::Literal(Literal::Simple { literal }) => {
-            let dt = crate::io::owlrdf::plain_datatype();
-            if dt == RDF_PLAIN_LITERAL {
-                quoted(literal)
+            if plain_typed {
+                format!("{}^^{}", quoted(literal), datatype(XSD_STRING_IRI))
             } else {
-                format!("{}^^{}", quoted(literal), datatype(dt))
+                quoted(literal)
             }
         }
         AnnotationValue::Literal(Literal::Datatype { literal, datatype_iri }) => {
@@ -533,14 +558,17 @@ fn annotate(g: &mut GraphBuilder, subject: &str, ann: &Annotation<RcStr>, axiom:
         _ if is_deprecation(ann) => g.meta(subject).deprecated = true,
         (RDFS_COMMENT, Some(v)) => g.meta(subject).comments.push(v),
         (OIO_ID, _) => {}
-        (IN_SUBSET, _) => g.meta(subject).subsets.push(value_rendering(&ann.av)),
+        (IN_SUBSET, _) => {
+            let subset = value_object_text(&ann.av, g.plain_literals_typed);
+            g.meta(subject).subsets.push(subset);
+        }
         (p, Some(v)) if synonym_pred(p).is_some() => {
             // Of several synonym types, the last in annotation order is the one
             // the synonym has.
             let synonym_type = sorted_annotations(&axiom.ann)
                 .into_iter()
                 .rfind(|a| a.ap.0.as_ref() == HAS_SYNONYM_TYPE)
-                .map(|a| value_rendering(&a.av))
+                .map(|a| value_object_text(&a.av, g.plain_literals_typed))
                 .unwrap_or_default();
             let synonym = Synonym {
                 synonym_type,
@@ -624,7 +652,7 @@ fn generate_graph(model: &Model) -> Graph {
     }
     axioms.sort_by(|a, b| crate::io::genid::cmp_annotated_axiom(a, b));
 
-    let mut g = GraphBuilder::default();
+    let mut g = GraphBuilder { plain_literals_typed: model.plain_literals_typed, ..GraphBuilder::default() };
     for ac in axioms {
         let meta = annotations_meta(&ac.ann);
         match &ac.component {

@@ -8569,6 +8569,35 @@ fn a_graph_is_written_for_each_ontology_of_the_imports_closure() {
     }
 }
 
+/// A node's subset and a synonym's type are the text of their value as an
+/// object: a literal tagged or typed other than `xsd:string` its rendering, and
+/// one held as an `xsd:string` — typed so, or untyped in a Turtle document — its
+/// class name and hash, `uk.ac.manchester.cs.owl.owlapi.OWLLiteralImplString@…`.
+/// A subset among an axiom's annotations is the literal's text. The expected
+/// files are ROBOT 1.9.10's (ODK v1.6.1), each the same twice.
+#[test]
+fn a_string_literal_subset_or_synonym_type_is_written_as_robot_writes_it_in_json() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/json-from-owl");
+    for src in ["string-literal-values.ofn", "string-literal-values.ttl"] {
+        let path = tmp(&format!("{src}.json"));
+        let run = bin()
+            .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1", "convert", "-i"])
+            .arg(fixtures.join(src))
+            .arg("-o")
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{src}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let expected = std::fs::read_to_string(fixtures.join(format!("{src}.robot.json"))).unwrap();
+        for (got, want) in written.lines().zip(expected.lines()) {
+            assert_eq!(got, want, "{src}");
+        }
+        assert_eq!(written, expected, "{src}");
+    }
+}
+
 /// What no graph can hold is refused, as ROBOT 1.9.11 fails to convert it: an
 /// axiom annotated with an anonymous individual, an ontology annotation whose
 /// value is one, and a domain or range of an inverse property.
