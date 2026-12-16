@@ -851,7 +851,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         match kind {
             Kind::Artefact | Kind::Release => Ok(()), // phase 2 / spliced above
             Kind::RefreshImports { exclude_large } => {
-                build::refresh_imports(repo, plan, *exclude_large, &run_opts)
+                build::refresh_imports(repo, plan, t, *exclude_large, &run_opts)
             }
             Kind::AllImports => build::build_all_imports(repo, plan, &run_opts),
             #[cfg(not(target_arch = "wasm32"))]
