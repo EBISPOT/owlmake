@@ -9985,6 +9985,31 @@ fn a_query_joins_through_a_node_several_statements_name() {
     }
 }
 
+/// The list of an annotated property chain is one node in the graph a query
+/// reads: the object of the `owl:propertyChainAxiom` statement and the
+/// `owl:annotatedTarget` of each of its reifications, twins included, though an
+/// RDF/XML file writes it in both places. As ROBOT 1.9.10 (ODK v1.6.1) answers,
+/// the same twice.
+#[test]
+fn a_query_reads_an_annotated_chains_list_as_one_node() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-graph");
+    for name in ["chain-targets", "graph-size"] {
+        let out = tmp(&format!("annotated-chains.{name}.csv"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("annotated-chains.ofn"))
+            .arg("--query")
+            .arg(fixtures.join(format!("{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let answer = std::fs::read_to_string(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        assert_eq!(answer, std::fs::read_to_string(fixtures.join(format!("{name}.robot.csv"))).unwrap(), "{name}");
+    }
+}
+
 /// A query reads the ontology's RDF rendering, the document a file of it holds.
 /// The rendering types an entity the ontology names without declaring unless
 /// an ontology it imports has it: `:q`, declared nowhere, is an object
