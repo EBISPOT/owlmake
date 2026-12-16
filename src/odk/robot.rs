@@ -3650,6 +3650,7 @@ mod requires_tests {
             "wget -O - \"http://x/fbbt.sssom.tsv\" | sssom-cli --prefix-map-from-input --output fbbt.sssom.tsv",
             "curl -L https://x/hgnc_gene.nt.gz | gzip -d > mirror/hgnc_gene.nt.tmp",
             "wget https://x/mim2gene_medgen",
+            "wget ftp://ftp.ncbi.nih.gov/gene/DATA/mim2gene_medgen && touch mim2gene_medgen",
             "curl -X POST --data-binary @blazegraph/dataloader.txt --header 'Content-Type:text/plain' http://localhost:8889/bigdata/dataloader",
             "curl -s https://api.github.com/repos/${GITHUB_REPO}/releases/tags/${TAGNAME} > tmp/release_get.txt",
         ] {
@@ -3665,8 +3666,8 @@ mod requires_tests {
             ("curl".to_string(), vec!["-T".to_string(), "x.owl".to_string()])
         );
         assert_eq!(
-            refused("wget ftp://ftp.example.org/pub/x.obo -O x.obo"),
-            ("wget".to_string(), vec!["ftp://ftp.example.org/pub/x.obo".to_string()])
+            refused("wget ftp://ftp.example.org/pub/ -O index.html"),
+            ("wget".to_string(), vec!["ftp://ftp.example.org/pub/".to_string()])
         );
         // In the body of a conditional, the refusal is the body's step.
         let steps = parse_command("if [ -s list.txt ]; then wget -N -i list.txt -P tmp; fi", "robot");

@@ -1365,7 +1365,7 @@ fn julian_from_fixed_day(fixed: i64) -> (i64, i64, i64) {
 
 /// The days from 1970-01-01 to the given date of the proleptic Gregorian
 /// calendar (`month` 1 to 12).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
