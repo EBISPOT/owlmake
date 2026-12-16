@@ -210,22 +210,39 @@ fn query_two_arg_form_and_single_form() {
 
 /// Exercises the richer template DSL: TYPE handling, Manchester cells that
 /// reference entities by rdfs:label across rows, an axiom annotation (`>A`), a
-/// property characteristic, and a SPLIT column.
+/// property characteristic, and a SPLIT column. A template string the language
+/// does not have — `SC` with no expression — refuses the table.
 #[test]
 fn template_manchester_and_dsl() {
     let tmpl = tmp("dsl.tsv");
     // row1 = human headers, row2 = template strings, row3+ = data.
-    std::fs::write(
-        &tmpl,
-        "Class\tLabel\tType\tParent\tDef\tSource\tChar\tSyn\n\
-         ID\tLABEL\tTYPE\tSC\tA obo:IAO_0000115\t>A dc:source\tCHARACTERISTIC\tA oboInOwl:hasExactSynonym SPLIT=|\n\
-         EX:partof\tpart of\tobject property\t\t\t\ttransitive\t\n\
-         EX:ns\tnervous system\tclass\t\t\t\t\t\n\
-         EX:neuron\tneuron\tclass\t'part of' some 'nervous system'\ta neuron\tPMID:1\t\tnerve cell|neurocyte\n",
-    )
-    .unwrap();
-
+    let table = |parent: &str| {
+        format!(
+            "Class\tLabel\tType\tParent\tDef\tSource\tChar\tSyn\n\
+             ID\tLABEL\tTYPE\t{parent}\tA obo:IAO_0000115\t>A dc:source\tCHARACTERISTIC\tA oboInOwl:hasExactSynonym SPLIT=|\n\
+             EX:partof\tpart of\tobject property\t\t\t\ttransitive\t\n\
+             EX:ns\tnervous system\tclass\t\t\t\t\t\n\
+             EX:neuron\tneuron\tclass\t'part of' some 'nervous system'\ta neuron\tPMID:1\t\tnerve cell|neurocyte\n"
+        )
+    };
+    std::fs::write(&tmpl, table("SC")).unwrap();
     let owl = tmp("dsl.ofn");
+    let run = bin()
+        .args(["template", "--prefix", "EX: http://purl.obolibrary.org/obo/EX_", "--template"])
+        .arg(&tmpl)
+        .arg("-o")
+        .arg(&owl)
+        .args(["--format", "ofn"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        !run.status.success()
+            && said.contains("UNKNOWN TEMPLATE ERROR could not interpret template string \"SC\" for column 3 (\"Parent\")"),
+        "{said}"
+    );
+
+    std::fs::write(&tmpl, table("SC %")).unwrap();
     let status = bin()
         .args(["template", "--prefix", "EX: http://purl.obolibrary.org/obo/EX_", "--template"])
         .arg(&tmpl)
@@ -370,6 +387,102 @@ fn template_individual_types_and_property_assertions() {
 
     let _ = std::fs::remove_file(&tmpl);
     let _ = std::fs::remove_file(&owl);
+}
+
+/// A row typed `owl:DataProperty` makes a data property under its parent, a row
+/// typed `owl:AnnotationProperty` an annotation property under its parent, a
+/// data property named by its label makes a data restriction, and an `SP` cell
+/// holding a bare IRI names the IRI before its `#`, which starts a comment. The
+/// wide table covers every kind of row with every kind of column: class,
+/// property and individual types, domains, ranges, characteristics, data ranges
+/// and literals, annotation pairs, and annotations on axioms and on those
+/// annotations. Each expected file is what ROBOT 1.9.11 writes over
+/// `template-property-rows.ofn`; ROBOT 1.9.10 (ODK v1.6.1) and 1.9.8 (ODK v1.6)
+/// write the same bytes.
+#[test]
+fn template_builds_property_rows_and_data_restrictions_as_robot_does() {
+    let tables = [
+        ("dp", "a row typed owl:DataProperty must make a data property under its parent"),
+        ("ap", "a row typed owl:AnnotationProperty must make an annotation property under its parent"),
+        ("label", "a data property named by its label must make a data restriction"),
+        ("iri", "a bare IRI in an SP cell must name the IRI before its '#'"),
+        ("more", "every kind of row and column must come out as ROBOT writes it"),
+    ];
+    for (table, rule) in tables {
+        let out = tmp(&format!("template-property-rows-{table}.ofn"));
+        let run = bin()
+            .args(["template", "-i"])
+            .arg(robot_fixture("template-property-rows.ofn"))
+            .arg("-t")
+            .arg(robot_fixture(&format!("template-property-rows-{table}.tsv")))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{rule} ({table}): {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            fixture_text(&format!("template-property-rows.{table}.robot.ofn")),
+            "{rule} ({table})"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// A quote inside a name is part of the name: `o'neil` names the class labelled
+/// so in a cell of its own, in an expression, in a `CI` cell and as an
+/// individual's type; `pat o'neil` names its class in a cell of its own and as
+/// a type; `r's` and `r\'s` name the object property labelled `r's`. A `*`
+/// starts a comment as a `#` does, and a literal takes its datatype after white
+/// space. The expected file is what ROBOT 1.9.10 (ODK v1.6.1) writes over
+/// `template-quotes.ofn`, the same three times; ROBOT 1.9.8 (ODK v1.6) writes
+/// the same bytes. Filled into an expression, a quoted name ends at its second
+/// quote, so `pat o'neil` leaves `neil'` over, and a `$` in a cell names no
+/// part of the template: both refuse the row, as they do in ROBOT.
+#[test]
+fn template_reads_quotes_inside_names_as_robot_does() {
+    let rule = "a quote inside a name must be part of the name";
+    let out = tmp("template-quotes.ofn");
+    let run = bin()
+        .args(["template", "-i"])
+        .arg(robot_fixture("template-quotes.ofn"))
+        .arg("-t")
+        .arg(robot_fixture("template-quotes.tsv"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{rule}: {}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("template-quotes.robot.ofn"), "{rule}");
+    let _ = std::fs::remove_file(&out);
+
+    let refused = [
+        ("pat o'neil", "the expression ('pee' some 'pat o'neil') cannot be parsed"),
+        ("a$b", "the value (a$b) cannot fill the template"),
+    ];
+    for (value, why) in refused {
+        let table = tmp("template-quotes-refused.tsv");
+        std::fs::write(
+            &table,
+            format!(
+                "ID\tLABEL\tSC 'pee' some %\nID\tLABEL\tSC 'pee' some %\nhttp://example.org/x#T9\tt nine\t{value}\n"
+            ),
+        )
+        .unwrap();
+        let run = bin()
+            .args(["template", "-i"])
+            .arg(robot_fixture("template-quotes.ofn"))
+            .arg("-t")
+            .arg(&table)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success() && said.contains(why), "{value} must refuse the row with \"{why}\":\n{said}");
+        let _ = std::fs::remove_file(&table);
+        let _ = std::fs::remove_file(&out);
+    }
 }
 
 #[test]
