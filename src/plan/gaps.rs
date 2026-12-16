@@ -44,8 +44,7 @@ pub fn term_file_gaps(dir: &Path, steps: &[Step], planned: &HashSet<String>) -> 
 pub fn step_outputs(steps: &[Step]) -> HashSet<String> {
     let mut out = HashSet::new();
     fn walk(steps: &[Step], out: &mut HashSet<String>) {
-        for s in steps {
-            let s = s.effective();
+        for s in Step::flattened(steps) {
             if let Step::Branch { then_steps, else_steps, .. } = s {
                 walk(then_steps, out);
                 walk(else_steps, out);
@@ -85,8 +84,7 @@ pub fn step_term_files(steps: &[Step]) -> Vec<String> {
 }
 
 fn collect_term_files(steps: &[Step], out: &mut Vec<String>) {
-    for s in steps {
-        let s = s.effective();
+    for s in Step::flattened(steps) {
         match s {
             Step::Branch { then_steps, else_steps, .. } => {
                 collect_term_files(then_steps, out);
@@ -130,8 +128,8 @@ pub fn recipe_outputs(steps: &[crate::plan::step::Step]) -> Vec<String> {
     use crate::build::recipe::FileOp;
     use crate::plan::step::Step;
     let mut out = Vec::new();
-    for step in steps {
-        match step.effective() {
+    for step in Step::flattened(steps) {
+        match step {
             Step::Shell { command, .. } | Step::Fallback { command, .. } => {
                 out.extend(redirect_targets(command));
             }

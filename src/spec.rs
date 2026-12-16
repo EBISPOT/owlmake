@@ -401,7 +401,7 @@ pub struct ImportSpec {
     /// source paths (e.g. `iri_dependencies/<id>_terms.txt`), so the build never
     /// re-guesses where the term list lives.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub steps: Vec<StepEntry>,
+    pub steps: Vec<StepSpec>,
     /// The import product declaration this module came from — mirror URL/type,
     /// base-IRI flags, `is_large`. A `--imports fresh` run reads these, so
     /// recording them keeps that path working from the plan alone.
@@ -412,7 +412,7 @@ pub struct ImportSpec {
     /// plan-only fresh-import run has no way to produce `mirror/<id>.owl`. A
     /// mirror rule threads no model, so these are whole-command shell steps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub mirror_steps: Vec<StepEntry>,
+    pub mirror_steps: Vec<StepSpec>,
     /// Appends this entry's `steps` to the end of the standard mirror→module
     /// pipeline for this import, which otherwise stands: the source, the output
     /// and the standard steps are derived as usual and need not be stated. This
@@ -530,7 +530,7 @@ pub struct DosdpSpec {
     /// edit merge, an `oba.owl`, `oba-base.owl`, `oba-full.owl` and `oba-basic.owl`
     /// — that the repo never asked for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub steps: Vec<StepEntry>,
+    pub steps: Vec<StepSpec>,
     /// Every template in the pattern directory — each file whose name ends
     /// `.yaml` or `.yml` — a SUPERSET of `patterns`: the
     /// prototype `pattern.owl` renders them all, and `dosdp validate` covers
@@ -625,7 +625,7 @@ pub struct ArtefactSpec {
     /// Ordered operations applied to the input. None for a target that only groups
     /// others, or that `extends` a standard one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub steps: Vec<StepEntry>,
+    pub steps: Vec<StepSpec>,
     /// Set when ingest found no rule for this target. It blocks the release, so
     /// it is recorded: without it the artefact loads as one with no steps and
     /// silently builds nothing instead of reporting "no rule found".
@@ -685,10 +685,10 @@ impl ImportSpec {
             id: i.id.clone(),
             source: i.source.clone(),
             output: i.output.clone(),
-            steps: i.steps.iter().map(StepEntry::from_step).collect(),
+            steps: i.steps.iter().map(StepSpec::from_step).collect(),
             extends: false,
             product: i.product.clone(),
-            mirror_steps: i.mirror_steps.iter().map(StepEntry::from_step).collect(),
+            mirror_steps: i.mirror_steps.iter().map(StepSpec::from_step).collect(),
             mirror_inputs: i.mirror_inputs.clone(),
         }
     }
@@ -707,11 +707,11 @@ impl ImportSpec {
             id: self.id,
             source: self.source,
             output: self.output,
-            steps: self.steps.into_iter().map(StepEntry::into_step).collect(),
+            steps: self.steps.into_iter().map(StepSpec::into_step).collect(),
             cached: false,
             gaps: Vec::new(),
             product: self.product,
-            mirror_steps: self.mirror_steps.into_iter().map(StepEntry::into_step).collect(),
+            mirror_steps: self.mirror_steps.into_iter().map(StepSpec::into_step).collect(),
             mirror_inputs: self.mirror_inputs,
         };
         let (cached, gaps) = crate::plan::gaps::import_state(dir, &plan, merged_cached);
@@ -742,7 +742,7 @@ impl ArtefactSpec {
 
     /// The target as the planner and executor hold it.
     pub fn into_plan(self) -> ArtefactPlan {
-        let steps: Vec<Step> = self.steps.into_iter().map(StepEntry::into_step).collect();
+        let steps: Vec<Step> = self.steps.into_iter().map(StepSpec::into_step).collect();
         let gaps = steps.iter().flat_map(|s| s.gaps()).collect();
         ArtefactPlan {
             target: self.target,
@@ -766,7 +766,7 @@ impl ArtefactSpec {
             input: a.input.clone(),
             needs: a.needs.clone(),
             order_only: a.order_only.clone(),
-            steps: a.steps.iter().map(StepEntry::from_step).collect(),
+            steps: a.steps.iter().map(StepSpec::from_step).collect(),
             missing_rule: a.missing_rule,
             side_effect_only: a.side_effect_only,
             stdout_file: a.stdout_file.clone(),
@@ -787,7 +787,7 @@ impl ArtefactSpec {
 /// structural equality has to be maintained alongside the serializer to say so.
 pub(crate) fn steps_differ(a: &[Step], b: &[Step]) -> bool {
     let text = |v: &[Step]| {
-        serde_json::to_string(&v.iter().map(StepEntry::from_step).collect::<Vec<_>>()).ok()
+        serde_json::to_string(&v.iter().map(StepSpec::from_step).collect::<Vec<_>>()).ok()
     };
     text(a) != text(b)
 }
@@ -807,7 +807,7 @@ impl BranchSpec {
             input: self.input,
             needs: self.needs,
             order_only: self.order_only,
-            steps: self.steps.into_iter().map(StepEntry::into_step).collect(),
+            steps: self.steps.into_iter().map(StepSpec::into_step).collect(),
             missing_rule: self.missing_rule,
             side_effect_only: self.side_effect_only,
             stdout_file: self.stdout_file,
@@ -830,7 +830,7 @@ impl BranchSpec {
             input: b.input.clone(),
             needs: b.needs.clone(),
             order_only: b.order_only.clone(),
-            steps: b.steps.iter().map(StepEntry::from_step).collect(),
+            steps: b.steps.iter().map(StepSpec::from_step).collect(),
             missing_rule: b.missing_rule,
             side_effect_only: b.side_effect_only,
             stdout_file: b.stdout_file.clone(),
@@ -864,7 +864,7 @@ pub struct BranchSpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub order_only: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub steps: Vec<StepEntry>,
+    pub steps: Vec<StepSpec>,
     /// No rule builds the target under this branch.
     #[serde(default, skip_serializing_if = "is_false")]
     pub missing_rule: bool,
@@ -923,38 +923,6 @@ impl GoalCaseSpec {
 
 /// One parameter's case, in what selects a branch. See [`crate::plan::Given`].
 pub type GivenSpec = crate::plan::Given;
-
-/// A step as a plan writes it: the operation, plus the per-step settings that
-/// apply whatever the operation is.
-///
-/// Flattened, so a step stays one mapping — `op: query` with `may_fail: true`
-/// beside it, not an operation nested inside a wrapper.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct StepEntry {
-    #[serde(flatten)]
-    pub spec: StepSpec,
-    /// The step's failure is not the build's. A recipe writes this `cmd || true`;
-    /// see [`crate::plan::step::Step::MayFail`] for why it is a property of the
-    /// one step rather than of the steps around it.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub may_fail: bool,
-}
-
-impl StepEntry {
-    pub fn from_step(s: &Step) -> Self {
-        match s {
-            Step::MayFail(inner) => {
-                StepEntry { spec: StepSpec::from_step(inner), may_fail: true }
-            }
-            other => StepEntry { spec: StepSpec::from_step(other), may_fail: false },
-        }
-    }
-
-    pub fn into_step(self) -> Step {
-        let step = self.spec.into_step();
-        if self.may_fail { Step::MayFail(Box::new(step)) } else { step }
-    }
-}
 
 /// One step of an artefact's pipeline. Most variants are owlmake's own ops,
 /// applied to the model in memory; `shell`/`fallback` carry a command line run
@@ -1492,6 +1460,10 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         requires: Vec<String>,
     },
+    /// One command whose failure is not the build's — a recipe's `cmd || true`
+    /// — as the steps it is made of. They run in order, and the first that
+    /// fails ends the command. See [`crate::plan::step::Step::MayFail`].
+    MayFail { steps: Vec<StepSpec> },
     /// The bundled jq engine (`owlmake jq`) with its argument tokens.
     Jq { args: Vec<String> },
     /// The bundled SSSOM CLI (`owlmake sssom`) with its argument tokens
@@ -1628,9 +1600,9 @@ pub enum StepSpec {
         #[serde(rename = "if")]
         r#if: ConditionSpec,
         #[serde(default, rename = "then", skip_serializing_if = "Vec::is_empty")]
-        then_steps: Vec<StepEntry>,
+        then_steps: Vec<StepSpec>,
         #[serde(default, rename = "else", skip_serializing_if = "Vec::is_empty")]
-        else_steps: Vec<StepEntry>,
+        else_steps: Vec<StepSpec>,
     },
     /// An ontology subcommand a recipe names that owlmake does not implement (a
     /// coverage gap).
@@ -2568,8 +2540,10 @@ pub(crate) fn rewrite_step_strings(
                         "op" => continue,
                         "if" => StepText::ShellLine,
                         "command" if shell => StepText::ShellLine,
-                        // The steps of a branch are steps in their own right.
+                        // The steps of a branch, and of a command that may
+                        // fail, are steps in their own right.
                         "then" | "else" => StepText::Other,
+                        "steps" if op.as_deref() == Some("may-fail") => StepText::Other,
                         _ if text == StepText::ShellLine => StepText::ShellLine,
                         // An input that is an address names no file of the build.
                         "input" if v.as_str().is_some_and(is_address) => StepText::Data,
@@ -2587,12 +2561,12 @@ pub(crate) fn rewrite_step_strings(
     steps
         .iter()
         .map(|step| {
-            let mut value = serde_json::to_value(StepEntry::from_step(step))
+            let mut value = serde_json::to_value(StepSpec::from_step(step))
                 .context("internal: a step did not serialize while its text was rewritten")?;
             walk(&mut value, "", StepText::Other, write)?;
-            let entry: StepEntry = serde_json::from_value(value)
+            let spec: StepSpec = serde_json::from_value(value)
                 .context("internal: a step did not read back after its text was rewritten")?;
-            Ok(entry.into_step())
+            Ok(spec.into_step())
         })
         .collect()
 }
@@ -2617,7 +2591,7 @@ pub(crate) fn step_texts(steps: &[Step]) -> Vec<(String, bool, String)> {
     }
     let mut out = Vec::new();
     for step in steps {
-        if let Ok(value) = serde_json::to_value(StepEntry::from_step(step)) {
+        if let Ok(value) = serde_json::to_value(StepSpec::from_step(step)) {
             walk(&value, "", false, &mut out);
         }
     }
@@ -2632,10 +2606,7 @@ impl StepSpec {
             // An Op or a Partial both serialize by their operation; partial-ness
             // (the coverage gaps) is re-derived on load from the op's options.
             Step::Op(op) | Step::Partial { op, .. } => Self::from_op(op),
-            // `may_fail` is a field of the step's own mapping, so it is written by
-            // [`StepEntry`] — the only thing that builds one of these — and what
-            // remains here is the operation it applies to.
-            Step::MayFail(inner) => Self::from_step(inner),
+            Step::MayFail(cmd) => StepSpec::MayFail { steps: cmd.iter().map(StepSpec::from_step).collect() },
             Step::Boundary { input } => StepSpec::Boundary { input: input.clone() },
             // `Inert` never reaches a plan (the planner drops it); mapped for
             // exhaustiveness only.
@@ -2652,8 +2623,8 @@ impl StepSpec {
 
             Step::Branch { condition, then_steps, else_steps } => StepSpec::Branch {
                 r#if: ConditionSpec::from_condition(condition),
-                then_steps: then_steps.iter().map(StepEntry::from_step).collect(),
-                else_steps: else_steps.iter().map(StepEntry::from_step).collect(),
+                then_steps: then_steps.iter().map(StepSpec::from_step).collect(),
+                else_steps: else_steps.iter().map(StepSpec::from_step).collect(),
             },
             Step::UnsupportedSubcommand(c) => StepSpec::UnsupportedSubcommand { command: c.clone() },
             Step::UnsupportedOptions { command, options } => {
@@ -3263,6 +3234,7 @@ impl StepSpec {
             }
             StepSpec::Shell { command, requires } => Step::Shell { command, requires },
             StepSpec::Fallback { command, requires } => Step::Fallback { command, requires },
+            StepSpec::MayFail { steps } => Step::MayFail(steps.into_iter().map(StepSpec::into_step).collect()),
             StepSpec::Jq { args } => Step::Jq(args),
             StepSpec::Sssom { args } => Step::Sssom(args),
             StepSpec::CopyFile { src, dst, recursive, relative, rsync } => {
@@ -3329,8 +3301,8 @@ impl StepSpec {
 
             StepSpec::Branch { r#if, then_steps, else_steps } => Step::Branch {
                 condition: r#if.into_condition(),
-                then_steps: then_steps.into_iter().map(StepEntry::into_step).collect(),
-                else_steps: else_steps.into_iter().map(StepEntry::into_step).collect(),
+                then_steps: then_steps.into_iter().map(StepSpec::into_step).collect(),
+                else_steps: else_steps.into_iter().map(StepSpec::into_step).collect(),
             },
             StepSpec::UnsupportedSubcommand { command } => Step::UnsupportedSubcommand(command),
             StepSpec::UnsupportedOptions { command, options } => Step::UnsupportedOptions { command, options },
@@ -4667,28 +4639,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// `may_fail` is a field of the step, beside its `op` — not a wrapper around
-    /// it — and it survives a round trip through the plan file.
+    /// A command that may fail is one step, holding the steps it is made of in
+    /// order, and it survives a round trip through the plan file.
     #[test]
-    fn may_fail_is_written_beside_the_op_it_applies_to() {
-        let step = Step::MayFail(Box::new(Step::Op(crate::plan::step::Op::Query {
-            updates: vec![],
-            selects: vec![("q.sparql".into(), "out.tsv".into())],
-            constructs: vec![],
-            format: None,
-            use_graphs: false,
-            tdb: false,
-        })));
+    fn a_command_that_may_fail_is_written_with_the_steps_it_is_made_of() {
+        use crate::plan::step::Op;
+        let step = Step::MayFail(vec![
+            Step::Boundary { input: Some("a.owl".into()) },
+            Step::Op(Op::Merge {
+                inputs: vec!["a.owl".into(), "b.owl".into()],
+                collapse_import_closure: None,
+                include_annotations: false,
+                annotate_defined_by: false,
+                annotate_derived_from: false,
+            }),
+            Step::Op(Op::Write { path: "out.owl".into() }),
+        ]);
 
-        let yaml = serde_yaml::to_string(&StepEntry::from_step(&step)).unwrap();
-        assert!(yaml.contains("op: query"), "the operation is still named: {yaml}");
-        assert!(yaml.contains("may_fail: true"), "the tolerance is a field: {yaml}");
+        let yaml = serde_yaml::to_string(&StepSpec::from_step(&step)).unwrap();
+        assert!(yaml.contains("op: may-fail"), "the command is one step that may fail: {yaml}");
+        for op in ["op: boundary", "op: merge", "op: write"] {
+            assert!(yaml.contains(op), "`{op}` is not among the command's steps: {yaml}");
+        }
 
-        let back: StepEntry = serde_yaml::from_str(&yaml).unwrap();
+        let back: StepSpec = serde_yaml::from_str(&yaml).unwrap();
         assert!(
-            matches!(back.into_step(), Step::MayFail(inner)
-                if matches!(*inner, Step::Op(crate::plan::step::Op::Query { .. }))),
-            "a plan that says may_fail reads back as a step that may fail"
+            matches!(back.into_step(), Step::MayFail(cmd) if matches!(
+                cmd.as_slice(),
+                [Step::Boundary { .. }, Step::Op(Op::Merge { .. }), Step::Op(Op::Write { .. })]
+            )),
+            "a plan that says may-fail reads back as one command of the same steps"
         );
     }
 
@@ -4739,15 +4719,6 @@ imports:
         own_build.reasoner = "elk".into();
         let err = own_build.check().unwrap_err().to_string();
         assert!(err.contains("no standard"), "{err}");
-    }
-
-    /// An ordinary step writes no `may_fail` at all — the flag is the exception,
-    /// so every other step in a plan is unchanged by its existence.
-    #[test]
-    fn an_ordinary_step_writes_no_may_fail() {
-        let step = Step::Op(crate::plan::step::Op::Relax { include_subclass_of: false });
-        let yaml = serde_yaml::to_string(&StepEntry::from_step(&step)).unwrap();
-        assert!(!yaml.contains("may_fail"), "unexpected flag: {yaml}");
     }
 
     /// The spelling a plan gives a path is the spelling the path has after it
@@ -5175,7 +5146,7 @@ mod step_text_tests {
                 _ => {}
             }
         }
-        let schema = serde_json::to_value(schemars::schema_for!(StepEntry)).unwrap();
+        let schema = serde_json::to_value(schemars::schema_for!(StepSpec)).unwrap();
         let mut out = std::collections::BTreeSet::new();
         walk(&schema, &schema, &mut out);
         out
@@ -5527,7 +5498,14 @@ mod format_floor_tests {
         // A dosdp module says what it is made from besides its template and
         // its table (`needs`). A module accepts no key it does not know, so an
         // older build refuses a file that states one, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "c8d2aed8141b0611";
+        //
+        // A command a recipe lets fail (`cmd || true`) is one step, `may-fail`,
+        // holding the steps it is made of; the steps no longer carry a
+        // `may_fail` flag each. The first of them to fail ends the command, so
+        // which steps are one command has to be stated, and a flag on each
+        // could not state it. An older build refuses a `may-fail` step as an
+        // operation it does not know, loudly, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "6cf6bfaa7f6395e2";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

@@ -202,7 +202,7 @@ pub(super) fn require_backtick_tools(step: &mut Step) {
                 inside = !inside;
             }
         }
-        Step::MayFail(inner) => require_backtick_tools(inner),
+        Step::MayFail(cmd) => cmd.iter_mut().for_each(require_backtick_tools),
         Step::Branch { then_steps, else_steps, .. } => {
             then_steps.iter_mut().chain(else_steps).for_each(require_backtick_tools);
         }
@@ -367,7 +367,7 @@ fn runs_without_a_shell(s: &Step) -> bool {
         // shell.
         Step::Refused { .. } | Step::UnsupportedOptions { .. } => true,
         Step::Capture { .. } => false,
-        Step::MayFail(inner) => runs_without_a_shell(inner),
+        Step::MayFail(cmd) => cmd.iter().all(runs_without_a_shell),
         // `Shell`/`Fallback` are command lines by definition; an unsupported
         // subcommand is one owlmake has no implementation for, and `Branch`/`Oort`
         // are replayed rather than threaded. `Inert` alone is not work to keep.
@@ -444,7 +444,8 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
         }
         // `cmd || true` says cmd MAY FAIL. Dropping the `true` would not express
         // that — it would leave `cmd` an ordinary step whose failure aborts the
-        // recipe — so the tolerance is recorded as `may_fail` on the step itself.
+        // recipe — so the command is recorded as one that may fail, its steps
+        // held together: the first of them that fails ends the command.
         //
         // Tolerating a failure says nothing about what the command IS, so the
         // command is still parsed. A plan is the whole build once the recipe it
@@ -460,9 +461,22 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
         let tolerated = matches!(seq[idx].1, Some(ShellSep::Or))
             && matches!(seq.get(idx + 1), Some((next, _)) if next.trim() == "true" || next.trim() == ":");
         if tolerated {
-            let parsed = parse_command(sub, robot_prefix);
+            let mut parsed = parse_command(sub, robot_prefix);
             if !parsed.is_empty() && parsed.iter().all(runs_without_a_shell) {
-                steps.extend(parsed.into_iter().map(|s| Step::MayFail(Box::new(s))));
+                // A robot invocation after another on the line opens over its
+                // own input, as an untolerated one does (below) — inside the
+                // command, since reading its input is the first thing it does.
+                let toks = tokenize(sub);
+                let skip = toks.iter().take_while(|t| is_env_assignment(t)).count();
+                if skip < toks.len() && is_robot(&toks[skip..], robot_prefix) {
+                    if saw_robot_part {
+                        if let Some(input) = super::planner::first_robot_input(sub, robot_prefix) {
+                            parsed.insert(0, Step::Boundary { input: Some(input) });
+                        }
+                    }
+                    saw_robot_part = true;
+                }
+                steps.push(Step::MayFail(parsed));
             } else {
                 steps.push(shell_step(format!("{sub} || true")));
             }
@@ -3340,15 +3354,15 @@ mod tests {
              2>/dev/null || true",
             "bin/robot",
         );
-        let inner = steps
+        let cmd = steps
             .iter()
             .find_map(|s| match s {
-                Step::MayFail(inner) => Some(inner.as_ref()),
+                Step::MayFail(cmd) => Some(cmd.as_slice()),
                 _ => None,
             })
             .expect("the tolerated command is a step that may fail");
-        match inner {
-            Step::Op(Op::Query { selects, .. }) => assert_eq!(
+        match cmd {
+            [Step::Op(Op::Query { selects, .. })] => assert_eq!(
                 selects,
                 &[(
                     "../sparql/hgnc_terms.sparql".to_string(),
@@ -3360,6 +3374,48 @@ mod tests {
         assert!(
             !steps.iter().any(|s| matches!(s, Step::Shell { .. })),
             "nothing is left for a shell — and so nothing names a robot binary"
+        );
+    }
+
+    /// A tolerated command is one step that holds everything the command does:
+    /// `merge … -o $@ || true` is a merge and a write of the target, and a
+    /// merge that fails ends the command before the write.
+    #[test]
+    fn a_tolerated_command_is_one_step_holding_all_it_does() {
+        let steps = parse_command("robot merge -i a.owl -i missing.owl -o c20.owl || true", "robot");
+        let [Step::MayFail(cmd)] = steps.as_slice() else {
+            panic!("the command is not one step that may fail: {steps:?}")
+        };
+        assert!(
+            matches!(
+                cmd.as_slice(),
+                [Step::Op(Op::Merge { inputs, .. }), Step::Op(Op::Write { path })]
+                    if inputs == &["a.owl", "missing.owl"] && path == "c20.owl"
+            ),
+            "the command's merge and write are not its steps: {cmd:?}"
+        );
+    }
+
+    /// A tolerated robot command after another on the line opens over its own
+    /// input, and reading it is the command's first step: a missing input is
+    /// the tolerated command's failure, not the line's.
+    #[test]
+    fn a_later_tolerated_command_of_a_line_reads_its_own_input() {
+        let steps = parse_command(
+            "robot convert -i a.owl -o t.owl && robot convert -i missing.owl -o x.owl || true",
+            "robot",
+        );
+        let [Step::Op(Op::Convert { output: Some(first), .. }), Step::MayFail(cmd)] = steps.as_slice() else {
+            panic!("expected the first command and then one that may fail: {steps:?}")
+        };
+        assert_eq!(first, "t.owl");
+        assert!(
+            matches!(
+                cmd.as_slice(),
+                [Step::Boundary { input: Some(input) }, Step::Op(Op::Convert { output: Some(out), .. })]
+                    if input == "missing.owl" && out == "x.owl"
+            ),
+            "the tolerated command does not open over its own input: {cmd:?}"
         );
     }
 

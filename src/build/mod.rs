@@ -150,6 +150,10 @@ pub struct Repo<'a> {
     pub captured: &'a std::sync::Mutex<Option<std::sync::Arc<Vec<(String, String)>>>>,
     /// The targets being built right now — see [`Claims`].
     pub claims: &'a Claims,
+    /// The targets a command the recipe lets fail (`cmd || true`) would have
+    /// written, had it not failed first. Such a target is absent after its
+    /// recipe, as the recipe allows; see [`surface_produced`].
+    pub unwritten: std::sync::Mutex<std::collections::HashSet<String>>,
     /// How many targets may be built at once. One builds them in sequence on
     /// the calling thread — the goals in the order given, each after what it
     /// needs; more builds every target whose prerequisites are done, in that
@@ -198,6 +202,7 @@ impl<'a> Repo<'a> {
             failed: &repo.failed,
             captured: &repo.captured,
             claims: &repo.claims,
+            unwritten: Default::default(),
             jobs: opts.jobs.max(1),
             assume_new: opts.assume_new.clone(),
             output_dir: opts.output_dir.clone(),
@@ -900,8 +905,8 @@ fn refresh_make(repo: &Repo, target: &str) -> Option<(Vec<String>, Vec<String>)>
     let entry = [target.to_string(), target.replace('-', "_"), target.replace('_', "-")]
         .iter()
         .find_map(|name| repo.target(name))?;
-    entry.steps.iter().find_map(|step| {
-        let Step::OwlmakeCli { name, args } = step.effective() else { return None };
+    Step::flattened(&entry.steps).find_map(|step| {
+        let Step::OwlmakeCli { name, args } = step else { return None };
         if name != "make" {
             return None;
         }
@@ -1982,7 +1987,7 @@ fn regenerate_patterns_planned(repo: &Repo, plan: &Plan) -> Result<bool> {
     // pipeline, `dosdp.steps`. The two IRI stamps are in there; so is any
     // post-processing the repo adds, such as OBA's `query --update`.
     let steps: Vec<crate::plan::step::Step> =
-        dosdp.steps.iter().cloned().map(crate::spec::StepEntry::into_step).collect();
+        dosdp.steps.iter().cloned().map(crate::spec::StepSpec::into_step).collect();
     let work = made_work_dir(&repo.dir).unwrap_or_else(|_| work_dir(&repo.dir));
     let mut defs = run_steps(repo, &steps, defs, &catalog, &work, Some(&dosdp.output), true, true, None)?;
     // `definitions.owl` declares only the default prefixes (`:` bound to the
@@ -2043,8 +2048,8 @@ fn pattern_seed_planned(repo: &Repo, plan: &Plan) -> Result<()> {
 fn staged_writes(steps: &[crate::plan::step::Step]) -> Vec<String> {
     use crate::plan::step::{Op, Step};
     let mut out = Vec::new();
-    for step in steps {
-        match step.effective() {
+    for step in Step::flattened(steps) {
+        match step {
             Step::Branch { then_steps, else_steps, .. } => {
                 out.extend(staged_writes(then_steps));
                 out.extend(staged_writes(else_steps));
@@ -4016,8 +4021,11 @@ fn read_operands(cmd: &str) -> impl Iterator<Item = &str> + '_ {
 }
 
 /// Whether `steps` read the model they are handed: an op, a command step that
-/// threads it, or a branch or tolerated step holding one, before the next
-/// invocation boundary (whose steps start from a model of their own).
+/// threads it, or a branch or tolerated command holding one, before the next
+/// invocation boundary (whose steps start from a model of their own). A
+/// tolerated command that opens an invocation of its own reads nothing it is
+/// handed, but the steps after it may: a failed command leaves the model as it
+/// was before it.
 fn model_read_by(steps: &[Step]) -> bool {
     for step in steps {
         match step {
@@ -4028,8 +4036,8 @@ fn model_read_by(steps: &[Step]) -> bool {
                     return true;
                 }
             }
-            Step::MayFail(inner) => {
-                if model_read_by(std::slice::from_ref(inner.as_ref())) {
+            Step::MayFail(cmd) => {
+                if model_read_by(cmd) {
                     return true;
                 }
             }
@@ -4316,7 +4324,7 @@ fn run_steps(
                 if let Some(t) = target {
                     dump_step(t, &model);
                 }
-                write_step_output(repo, op, &mut model, target)?;
+                write_step_output(repo, op, &mut model, target, writes_model_after)?;
                 model_on_disk = false;
                 staged_by_shell = false;
             }
@@ -4334,26 +4342,36 @@ fn run_steps(
                     pipe.as_deref(),
                 )?;
             }
-            // `cmd || true`. The model is kept aside so a failed step leaves the
+            // `cmd || true`: one command, which the first of its steps to fail
+            // ends. The model is kept aside so a failed command leaves the
             // pipeline exactly as it was rather than half-applied, and the failure
             // is REPORTED: the recipe tolerates it, which is not a reason for the
             // build to be quiet about having done less than it says.
-            Step::MayFail(inner) => {
+            //
+            // The command writes each file it names itself, its target included:
+            // no closing write stands in for its own (see `step_writes_target`),
+            // so a file the command did not reach is not written. A target it
+            // names is then absent, as the recipe allows, and is recorded so.
+            Step::MayFail(cmd) => {
                 let spare = model.clone();
                 model = match run_steps(
                     repo,
-                    std::slice::from_ref(inner.as_ref()),
+                    cmd,
                     model,
                     catalog,
                     work,
                     target,
-                    writes_model_after,
+                    false,
                     model_read_after || model_read_by(&steps[step_ix + 1..]),
                     pipe.as_deref(),
                 ) {
                     Ok(m) => m,
                     Err(e) => {
-                        status!("(tolerated) {}: {e:#}", inner.label());
+                        let what: Vec<String> = cmd.iter().map(Step::label).collect();
+                        status!("(tolerated) {}: {e:#}", what.join(", "));
+                        if let Some(t) = target.filter(|t| command_writes(cmd, t)) {
+                            repo.unwritten.lock().unwrap().insert(t.to_string());
+                        }
                         spare
                     }
                 };
@@ -5232,6 +5250,17 @@ fn strip_import_annotation_properties(
 /// template output it was built from, losing all 20,047 constructed triples and
 /// with them every `gwas_trait` assertion in `components/gwas_import.owl`.
 fn step_writes_target(steps: &[Step], target: &str) -> bool {
+    // A command the recipe lets fail (`cmd || true`) writes each file it names
+    // itself, so that a command that fails writes none it did not reach (see
+    // `Step::MayFail`). Where it is the recipe's last command to work on an
+    // ontology and it names the target, the target is its own write; a closing
+    // write in its place would make the target from the model as it was before
+    // the command, when the command fails.
+    if let Some(Step::MayFail(cmd)) = steps.iter().rev().find(|s| works_on_model(s)) {
+        if command_writes(cmd, target) {
+            return true;
+        }
+    }
     let written = step_built_paths(steps);
     steps.iter().any(|s| match s {
         Step::Op(Op::Query { constructs, selects, .. })
@@ -5293,13 +5322,37 @@ fn step_writes_target(steps: &[Step], target: &str) -> bool {
     })
 }
 
+/// Whether the steps of one command write `target`: a write or a convert that
+/// names it, or a step [`step_writes_target`] reads the target off.
+fn command_writes(cmd: &[Step], target: &str) -> bool {
+    step_writes_target(cmd, target)
+        || cmd.iter().any(|s| match s {
+            Step::Op(Op::Write { path }) | Step::Partial { op: Op::Write { path }, .. } => same_path(path, target),
+            Step::Op(Op::Convert { output: Some(path), .. })
+            | Step::Partial { op: Op::Convert { output: Some(path), .. }, .. } => same_path(path, target),
+            _ => false,
+        })
+}
+
+/// Whether a step works on an ontology in memory: an op, a command that threads
+/// the model, the start of a new invocation, or a branch or a command the recipe
+/// lets fail that holds one of them.
+fn works_on_model(step: &Step) -> bool {
+    match step {
+        Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. } | Step::Boundary { .. } => true,
+        Step::MayFail(cmd) => cmd.iter().any(works_on_model),
+        Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(works_on_model),
+        _ => false,
+    }
+}
+
 /// The paths this recipe's steps write by building something, as against by
 /// moving or copying a file that already exists. What a later `mv`/`cp` onto the
 /// target would be moving, if the recipe made it.
 fn step_built_paths(steps: &[Step]) -> Vec<String> {
     let mut out = Vec::new();
-    for s in steps {
-        match s.effective() {
+    for s in Step::flattened(steps) {
+        match s {
             Step::Op(Op::Write { path, .. }) | Step::Partial { op: Op::Write { path, .. }, .. } => {
                 out.push(path.clone());
             }
@@ -5417,6 +5470,7 @@ fn run_artefact_steps(
     // and `build/efo-base.owl` a 995-byte header, both logged `✓ done`. A
     // release that ships a well-formed empty product is worse than one that
     // stops, and `make` does not build a target whose prerequisite failed.
+    let mut first_command_fails = false;
     if input_path.is_none() {
         if let Some(i) = a.input.as_deref() {
             let names_ontology = crate::io::Format::from_path(Path::new(i)).is_ok();
@@ -5444,19 +5498,41 @@ fn run_artefact_steps(
             // fails with the file named and nothing is written. A phony name is
             // not a file, and a recipe that makes the input itself reads it at
             // the invocation boundary after the step that writes it.
-            if !self_input
-                && !not_built_this_run
-                && !buildable
-                && !repo.plan.is_phony(i)
-                && opens_on_input(&a.steps, i)
-            {
+            let absent = !self_input && !not_built_this_run && !buildable && !repo.plan.is_phony(i);
+            if absent && opens_on_input(&a.steps, i) {
                 bail!(
                     "input `{i}` of `{}` does not exist, and no rule builds it",
                     a.target
                 );
             }
+            // Where the command that opens on it is one the recipe lets fail
+            // (`cmd || true`), it is that command that fails, for want of the
+            // file, and the recipe goes on without it: nothing the command
+            // would have done is done, and a target it would have written is
+            // not written.
+            if let Some(Step::MayFail(cmd)) = a.steps.first().filter(|_| absent) {
+                if opens_on_input(cmd, i) {
+                    let what: Vec<String> = cmd.iter().map(Step::label).collect();
+                    status!(
+                        "(tolerated) {}: input `{i}` of `{}` does not exist, and no rule builds it",
+                        what.join(", "),
+                        a.target
+                    );
+                    if command_writes(cmd, &a.target) {
+                        repo.unwritten.lock().unwrap().insert(a.target.clone());
+                    }
+                    first_command_fails = true;
+                }
+            }
         }
     }
+    let after_first;
+    let a = if first_command_fails {
+        after_first = crate::plan::ArtefactPlan { steps: a.steps[1..].to_vec(), ..a.clone() };
+        &after_first
+    } else {
+        a
+    };
     let input_is_ontology =
         input_path.as_deref().is_some_and(|p| crate::io::Format::from_path(p).is_ok());
     let target_is_ontology = crate::io::Format::from_path(Path::new(&a.target)).is_ok();
@@ -5869,7 +5945,7 @@ fn run_artefact_steps(
             model.banner_docs = docs;
         }
         dump_step(&a.target, &model);
-        write_step_output(repo, op, &mut model, Some(&a.target))?;
+        write_step_output(repo, op, &mut model, Some(&a.target), true)?;
         model_on_disk = false;
         staged_by_shell = false;
         if exclude_external && matches!(op, Op::Reduce { .. }) {
@@ -6137,6 +6213,12 @@ fn surface_produced(repo: &Repo, target: &str, steps: &[Step], out: &Path) -> Re
         // post-condition on a recipe: a rule whose commands create nothing is
         // simply always out of date, so an absent target is not a failure.
         if crate::plan::steps_write_nothing(target, steps) {
+            return Ok(());
+        }
+        // Nor is one whose command failed where the recipe lets it fail
+        // (`cmd || true`) before it wrote the target: the recipe asked for
+        // nothing more, and the failure is reported where it happened.
+        if repo.unwritten.lock().unwrap().contains(target) {
             return Ok(());
         }
         bail!("steps completed but did not produce {}", produced.display());
@@ -7000,22 +7082,29 @@ fn is_planned_target(path: &str) -> bool {
 /// exits 2 on a file that was never written, failing the release build at
 /// `mondo.obo` and again at `subsets/mondo-rare.obo`.
 ///
-/// The artefact's own write still happens at the end of the pipeline, so a step
-/// naming the target itself is left to it — writing here as well would serialize
-/// the model twice, and the pipeline's final write is the one that carries the
-/// artefact's format and its `write_owlrdf` handling.
+/// Where the artefact's own write happens at the end of the pipeline
+/// (`closing_write_follows`), a step naming the target itself is left to it —
+/// writing here as well would serialize the model twice, and the pipeline's final
+/// write is the one that carries the artefact's format and its `write_owlrdf`
+/// handling. Where none follows, the step is the target's write: a command the
+/// recipe lets fail writes its target itself (see [`Step::MayFail`]). A phony
+/// target names no file, and is never written.
 fn write_step_output(
     repo: &Repo,
     op: &Op,
     model: &mut crate::model::Model,
     target: Option<&str>,
+    closing_write_follows: bool,
 ) -> Result<()> {
     let Op::Convert { format, output: Some(path), .. } = op else {
         return Ok(());
     };
     let same_file = |a: &str, b: &str| Path::new(a).file_name() == Path::new(b).file_name();
-    if target.is_some_and(|t| same_file(t, path)) || is_planned_target(path) {
-        return Ok(());
+    match target.filter(|t| same_file(t, path)) {
+        Some(t) if closing_write_follows || repo.plan.is_phony(t) => return Ok(()),
+        Some(_) => {}
+        None if is_planned_target(path) => return Ok(()),
+        None => {}
     }
     write_part_way(repo, model, path, format.as_deref())
 }
@@ -7931,7 +8020,7 @@ fn writes_functional_syntax(target: &str, steps: &[Step]) -> bool {
 /// a command's `-o` part way through a chain, or a convert step's own output?
 fn stages_functional_syntax(steps: &[Step]) -> bool {
     use crate::io::Format;
-    steps.iter().any(|step| match step.effective() {
+    Step::flattened(steps).any(|step| match step {
         Step::Branch { then_steps, else_steps, .. } => {
             stages_functional_syntax(then_steps) || stages_functional_syntax(else_steps)
         }

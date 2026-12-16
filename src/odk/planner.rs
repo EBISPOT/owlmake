@@ -460,7 +460,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             let mut steps = import_pipeline(repo, p, &obobase);
             // One that only `extends` appends its steps to that standard pipeline.
             if let Some(own) = repo.own_imports().iter().find(|i| i.id == p.id && i.extends) {
-                steps.extend(own.steps.clone().into_iter().map(crate::spec::StepEntry::into_step));
+                steps.extend(own.steps.clone().into_iter().map(crate::spec::StepSpec::into_step));
             }
             imports.push(ImportPlan {
                 id: p.id.clone(),
@@ -1560,7 +1560,7 @@ fn plan_rule(
                 // Where the line opens over the names of a listing, it opens
                 // over the first of them and reads the others as its inputs.
                 let opens_with = super::makefile::first_prerequisite(&opens_with, target);
-                line_steps.insert(0, Step::Boundary { input: Some(opens_with) });
+                first_command(&mut line_steps).insert(0, Step::Boundary { input: Some(opens_with) });
             }
         }
         // A line that opens over a REMOTE ontology is a boundary on ANY line,
@@ -1572,8 +1572,9 @@ fn plan_rule(
             if let Some(iri) = first_robot_iri_input(&expanded, robot_prefix) {
                 let opens_with_iri = first_robot_input_of_any_kind(&expanded, robot_prefix)
                     .is_some_and(|v| v == iri);
-                if opens_with_iri && !matches!(line_steps.first(), Some(Step::Boundary { .. })) {
-                    line_steps.insert(0, Step::Boundary { input: Some(iri) });
+                let opening = first_command(&mut line_steps);
+                if opens_with_iri && !matches!(opening.first(), Some(Step::Boundary { .. })) {
+                    opening.insert(0, Step::Boundary { input: Some(iri) });
                 }
             }
         }
@@ -2797,7 +2798,7 @@ fn dosdp_merge_steps(
     pattern_dir: &str,
     ontbase: &str,
     version: &str,
-) -> Vec<crate::spec::StepEntry> {
+) -> Vec<crate::spec::StepSpec> {
     use crate::plan::step::{AnnotateSpec, Op, Step};
     let recorded = make.and_then(|m| {
         let rule = m.rules.get(&format!("{pattern_dir}/definitions.owl"))?;
@@ -2840,7 +2841,7 @@ fn dosdp_merge_steps(
             })),
         ]
     });
-    steps.iter().map(crate::spec::StepEntry::from_step).collect()
+    steps.iter().map(crate::spec::StepSpec::from_step).collect()
 }
 
 /// The pattern-generator options a repo's own `generate` rule passes, read off
@@ -4548,6 +4549,18 @@ fn resolve_seed_paths(make: &super::makefile::MakeModel, repo: &OdkRepo, steps: 
 
 // --- Human stage descriptions -------------------------------------------------
 
+/// The steps of a line's first command, which its input opens: the command
+/// the recipe lets fail where the line opens with one (`cmd || true`). Reading
+/// the input is the first thing that command does, so a missing input is the
+/// command's failure, which the recipe tolerates.
+fn first_command(line_steps: &mut Vec<Step>) -> &mut Vec<Step> {
+    if matches!(line_steps.first(), Some(Step::MayFail(_))) {
+        let Some(Step::MayFail(cmd)) = line_steps.first_mut() else { unreachable!() };
+        return cmd;
+    }
+    line_steps
+}
+
 /// Drop the write a rule's own final `-o $@` implies: the pipeline's closing
 /// write already performs it.
 ///
@@ -4561,7 +4574,7 @@ fn drop_target_write(steps: &mut Vec<Step>, target: &str) {
     let same_file = |p: &str| std::path::Path::new(p).file_name().map(|s| s.to_os_string()) == name;
     let read_back_after: Vec<bool> = (0..steps.len())
         .map(|i| {
-            steps[i + 1..].iter().any(|s| {
+            Step::flattened(&steps[i + 1..]).any(|s| {
                 matches!(s, Step::Boundary { input: Some(f) } if same_file(f))
             })
         })
@@ -4722,9 +4735,10 @@ fn reading_files_when_run(steps: Vec<Step>, line: &str) -> Vec<Step> {
     fn read(steps: &[Step]) -> usize {
         steps
             .iter()
-            .map(|s| match s.effective() {
+            .map(|s| match s {
                 Step::File(FileOp::Fetch { form, .. }) => form.iter().filter(|f| f.join_lines).count(),
                 Step::Branch { then_steps, else_steps, .. } => read(then_steps) + read(else_steps),
+                Step::MayFail(cmd) => read(cmd),
                 _ => 0,
             })
             .sum()
