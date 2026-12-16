@@ -1,0 +1,93 @@
+format-version: 1.2
+idspace: oboInOwl http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_0000002>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_0000003>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_0000007>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_0000010>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_0000011>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_0000020>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_0000021>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_0000022>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_0000023>))\nDeclaration(ObjectProperty(<http://purl.obolibrary.org/obo/X_1000001>))\nDeclaration(ObjectProperty(<http://purl.obolibrary.org/obo/X_1000002>))\nDeclaration(ObjectProperty(<http://purl.obolibrary.org/obo/X_1000003>))\n\n############################\n#   Classes\n############################\n\n# Class: <http://purl.obolibrary.org/obo/X_0000002> (<http://purl.obolibrary.org/obo/X_0000002>)\n\nEquivalentClasses(<http://purl.obolibrary.org/obo/X_0000002> ObjectIntersectionOf(<http://purl.obolibrary.org/obo/X_0000020> ObjectIntersectionOf(ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/X_1000001> <http://purl.obolibrary.org/obo/X_0000023>) ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/X_1000002> ObjectIntersectionOf(<http://purl.obolibrary.org/obo/X_0000021> <http://purl.obolibrary.org/obo/X_0000022>))) ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/X_1000003> <http://purl.obolibrary.org/obo/X_0000021>)))\n\n# Class: <http://purl.obolibrary.org/obo/X_0000003> (<http://purl.obolibrary.org/obo/X_0000003>)\n\nEquivalentClasses(<http://purl.obolibrary.org/obo/X_0000003> ObjectIntersectionOf(<http://purl.obolibrary.org/obo/X_0000020> ObjectIntersectionOf(<http://purl.obolibrary.org/obo/X_0000021> <http://purl.obolibrary.org/obo/X_0000022>)))\n\n# Class: <http://purl.obolibrary.org/obo/X_0000007> (<http://purl.obolibrary.org/obo/X_0000007>)\n\nEquivalentClasses(<http://purl.obolibrary.org/obo/X_0000007> ObjectIntersectionOf(<http://purl.obolibrary.org/obo/X_0000020> ObjectIntersectionOf(<http://purl.obolibrary.org/obo/X_0000021> <http://purl.obolibrary.org/obo/X_0000022> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/X_1000001> <http://purl.obolibrary.org/obo/X_0000022>))))\n\n# Class: <http://purl.obolibrary.org/obo/X_0000010> (<http://purl.obolibrary.org/obo/X_0000010>)\n\nEquivalentClasses(<http://purl.obolibrary.org/obo/X_0000010> ObjectIntersectionOf(<http://purl.obolibrary.org/obo/X_0000020> ObjectIntersectionOf(ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/X_1000001> <http://purl.obolibrary.org/obo/X_0000022>) ObjectAllValuesFrom(<http://purl.obolibrary.org/obo/X_1000002> ObjectComplementOf(<http://purl.obolibrary.org/obo/X_0000023>)))))\n\n# Class: <http://purl.obolibrary.org/obo/X_0000011> (<http://purl.obolibrary.org/obo/X_0000011>)\n\nEquivalentClasses(<http://purl.obolibrary.org/obo/X_0000011> ObjectIntersectionOf(<http://purl.obolibrary.org/obo/X_0000021> ObjectIntersectionOf(<http://purl.obolibrary.org/obo/X_0000022> <http://purl.obolibrary.org/obo/X_0000023>) ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/X_1000002> <http://purl.obolibrary.org/obo/X_0000023>)))\n\n\n)
+
+[Term]
+id: X:0000001
+intersection_of: X:0000020 ! genus
+intersection_of: X:1000002 X:0000023 {all_some="true"} ! p2 c23
+intersection_of: X:1000003 X:0000021 ! p3 c21
+
+[Term]
+id: X:0000002
+
+[Term]
+id: X:0000003
+
+[Term]
+id: X:0000004
+intersection_of: X:0000020 ! genus
+intersection_of: X:1000001 X:0000022 {all_some="true"} ! p1 c22
+
+[Term]
+id: X:0000005
+intersection_of: X:0000020 ! genus
+intersection_of: X:1000001 X:0000022 {minCardinality="1", maxCardinality="2"} ! p1 c22
+
+[Term]
+id: X:0000006
+intersection_of: X:0000020 ! genus
+intersection_of: X:1000001 X:0000022 {all_some="true", all_only="true"} ! p1 c22
+
+[Term]
+id: X:0000007
+
+[Term]
+id: X:0000008
+intersection_of: X:0000020 ! genus
+intersection_of: X:1000002 X:0000023 {all_some="true"} ! p2 c23
+
+[Term]
+id: X:0000009
+intersection_of: X:0000020 ! genus
+intersection_of: X:1000001 X:0000022 {minCardinality="1", all_some="true"} ! p1 c22
+
+[Term]
+id: X:0000010
+
+[Term]
+id: X:0000011
+intersection_of: X:0000020 ! genus
+intersection_of: X:0000021 ! c21
+intersection_of: X:1000001 X:0000022 ! p1 c22
+intersection_of: X:1000002 X:0000023 ! p2 c23
+
+[Term]
+id: X:0000012
+intersection_of: X:0000020 {xref="PMID:1"} ! genus
+intersection_of: X:1000001 X:0000022 {all_some="true", xref="PMID:1"} ! p1 c22
+
+[Term]
+id: X:0000013
+intersection_of: X:0000020 ! genus
+intersection_of: X:1000001 X:0000023 {all_some="true"} ! p1 c23
+
+[Term]
+id: X:0000020
+name: genus
+
+[Term]
+id: X:0000021
+name: c21
+
+[Term]
+id: X:0000022
+name: c22
+
+[Term]
+id: X:0000023
+name: c23
+
+[Typedef]
+id: X:1000001
+name: p1
+
+[Typedef]
+id: X:1000002
+name: p2
+
+[Typedef]
+id: X:1000003
+name: p3
+

@@ -450,11 +450,30 @@ impl Reasoner {
         out
     }
 
-    /// Inferred *direct* class assertions: for every asserted individual (treated
-    /// as a singleton nominal), the most-specific named classes it is entailed to
-    /// be an instance of — its direct types. Returns (individual_iri, class_iri)
-    /// pairs.
+    /// Inferred *direct* class assertions, as `reason` writes them: for every
+    /// asserted individual (treated as a singleton nominal), the most-specific
+    /// named classes it is entailed to be an instance of — its direct types.
+    /// A class equivalent to the individual's own nominal stands in the
+    /// individual's node rather than above it, so the direct types are the
+    /// classes above that node: `D ≡ {P}` and `D ⊑ E` give `P` the type `E`.
+    /// Returns (individual_iri, class_iri) pairs.
     pub fn class_assertions(&self) -> Vec<(String, String)> {
+        self.direct_types(false)
+    }
+
+    /// Every individual's most-specific named types, a class equivalent to its
+    /// nominal among them: the instances a class query asks for.
+    pub fn instance_types(&self) -> Vec<(String, String)> {
+        self.direct_types(true)
+    }
+
+    /// The (individual_iri, class_iri) pairs of [`class_assertions`] and
+    /// [`instance_types`]; `with_own_node` keeps the classes equivalent to the
+    /// individual's nominal.
+    ///
+    /// [`class_assertions`]: Self::class_assertions
+    /// [`instance_types`]: Self::instance_types
+    fn direct_types(&self, with_own_node: bool) -> Vec<(String, String)> {
         let mut out = Vec::new();
         for &i in &self.individuals {
             let ind_iri = match &self.class_iri[i as usize] {
@@ -462,11 +481,12 @@ impl Reasoner {
                 None => continue,
             };
             // Named-class subsumers of the nominal (its inferred types), excluding
-            // ⊤/⊥ and itself.
+            // ⊤/⊥ and itself, and, unless asked for, the classes equivalent to it.
             let types: Vec<CId> = self.state.s[i as usize]
                 .iter()
                 .copied()
                 .filter(|&d| d != TOP && d != BOT && d != i && self.is_named[d as usize])
+                .filter(|&d| with_own_node || !self.state.s[d as usize].contains(&i))
                 .collect();
             // Keep only the most-specific (direct) types: drop D if some other type
             // E is a *strict* subclass of D (E ⊑ D and not D ⊑ E). The strictness

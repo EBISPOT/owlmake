@@ -1,0 +1,17 @@
+format-version: 1.2
+idspace: oboInOwl http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Term]
+id: X:0000001
+def: "a definition" [B:x\\y\,z, DOI:10.1641/0006-3568(2001)051\[0933\:TEOTWA\]2.0.CO;2, Q:a"b, T:a	b{c}d, URL:http\://worldwildlife.org/biomes]
+synonym: "syn" EXACT [S:"q" {r}, S:\[1\]]
+xref: \:lead\:colon[x]
+xref: X:[1]\,2\:3
+xref: Y:a"b	c{d}
+
+[Term]
+id: X:0000002
+def: "second" [noprefix\[a\]]
+xref: Z\\w
+
