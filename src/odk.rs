@@ -661,6 +661,17 @@ impl OdkRepo {
     }
 
     fn load_from_spec(spec_path: &Path) -> Result<OdkRepo> {
+        status!(
+            "make: building from the plan file {} (no ODK layout found)",
+            spec_path.display()
+        );
+        Self::from_plan_file(spec_path)
+    }
+
+    /// The repository built from the plan file at `spec_path`, resolved from
+    /// that file and nothing else: the same repository whether or not a build
+    /// configuration is still in the tree beside it.
+    pub fn from_plan_file(spec_path: &Path) -> Result<OdkRepo> {
         let parsed = crate::spec::load(spec_path)?;
         // `owlmake.yaml` is written at the repo ROOT, but every path inside it is
         // relative to the ONTOLOGY DIRECTORY — `src/ontology` in an ODK layout — so
@@ -677,10 +688,6 @@ impl OdkRepo {
             let nested = root.join("src/ontology");
             if nested.is_dir() { nested } else { root.clone() }
         };
-        status!(
-            "make: building from the plan file {} (no ODK layout found)",
-            spec_path.display()
-        );
         Self::from_file(parsed, root, dir)
     }
 
@@ -826,9 +833,8 @@ impl OdkRepo {
         Some(options)
     }
 
-    /// Whether this repository is built from its `owlmake.yaml` rather
-    /// than from a build configuration that is still in the tree. Such a file is
-    /// read and never rewritten.
+    /// Whether this repository is resolved from its `owlmake.yaml` rather than
+    /// from its build configuration. Such a file is read and never rewritten.
     pub fn built_from_file(&self) -> bool {
         self.spec.is_some()
     }

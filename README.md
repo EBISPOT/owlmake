@@ -23,7 +23,7 @@ mv om-macos-arm64 ~/.local/bin/om
 
 ### To build ontologies
 
-From the repository of the ontology you want to build, run `om`. Targets will be discovered from the existing ODK setup (yaml/makefiles) and the build executed; nothing is written into the repository but what the build produces. To write the build down as `owlmake.yaml`, the file a repository builds from once its ODK setup is deleted, run `om make --regenerate` (with `--plan-only`, without building). For example, to build the [Ontology of Biological Attributes (OBA)](https://github.com/obophenotype/bio-attribute-ontology):
+From the repository of the ontology you want to build, run `om`. Targets will be discovered from the existing ODK setup (yaml/makefiles) and the build executed; nothing is written into the repository but what the build produces. To write the build down as `owlmake.yaml`, run `om make --regenerate` (with `--plan-only`, without building). A repository that keeps that file builds from it: while the ODK setup is still there, each build first checks that the file is what the setup generates and fails if it is not, and once the setup is deleted the file is all there is. For example, to build the [Ontology of Biological Attributes (OBA)](https://github.com/obophenotype/bio-attribute-ontology):
 
 ```
 git clone https://github.com/obophenotype/bio-attribute-ontology
