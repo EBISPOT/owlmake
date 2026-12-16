@@ -3013,6 +3013,94 @@ fn a_plan_only_repo_fetches_as_its_curl_and_wget_lines_do() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// **The acceptance test applied to a recipe's `touch`.**
+///
+/// `touch` of a file that is there dates it now, so what is made from the file
+/// is remade. A goal that touches a prerequisite of a later goal has that goal
+/// remade: `restamp all` copies the touched `stamp` onto `out.txt`, which was
+/// newer than `stamp` before. MONDO's `wget URL -O $@ && touch $@` dates its
+/// download now, not as the server dated it, so what is made from it is
+/// remade, where what is made from a download wget dated alone is left. A
+/// second build finds every target up to date. GNU Make 4.3 (odkfull v1.6.1)
+/// builds the same.
+#[test]
+fn a_plan_only_repo_remakes_what_is_made_from_a_file_a_recipe_touches() {
+    let root = scratch("touch");
+    let (port, _) = serve_endpoint();
+    let u = format!("http://127.0.0.1:{port}");
+    write(
+        &root.join("Makefile"),
+        &[
+            "all: out.txt from-touched.txt from-wget.txt".to_string(),
+            "stamp:".into(),
+            "\ttouch $@".into(),
+            "out.txt: stamp".into(),
+            "\tcp stamp $@".into(),
+            "restamp:".into(),
+            "\ttouch stamp".into(),
+            "m-touched.ttl:".into(),
+            format!("\twget -q {u}/m.ttl -O $@ && touch $@"),
+            "m-wget.ttl:".into(),
+            format!("\twget -q {u}/m.ttl -O $@"),
+            "from-touched.txt: m-touched.ttl".into(),
+            "\tcp $< $@".into(),
+            "from-wget.txt: m-wget.ttl".into(),
+            "\tcp $< $@".into(),
+            "".into(),
+        ]
+        .join("\n"),
+    );
+    write(&root.join("stamp"), "s\n");
+    age(&root.join("stamp"), 2 * 86_400);
+    write(&root.join("out.txt"), "old\n");
+    age(&root.join("out.txt"), 86_400);
+    for made in ["from-touched.txt", "from-wget.txt"] {
+        write(&root.join(made), "old\n");
+        age(&root.join(made), 60);
+    }
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let log = |out: &std::process::Output| {
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    };
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "{}", log(&out));
+
+    // ---- move the build file OUT OF THE TREE ------------------------------
+    let stash = scratch("touch_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    let out = om(&["restamp", "all"]);
+    assert!(out.status.success(), "{}", log(&out));
+    let text = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    assert_eq!(
+        text("out.txt"),
+        "s\n",
+        "`out.txt` was left as made before the `stamp` that `restamp` touched:\n{}",
+        log(&out)
+    );
+    assert_eq!(
+        text("from-touched.txt"),
+        ENDPOINT_ANSWER,
+        "what is made from a download `touch` dated now was left:\n{}",
+        log(&out)
+    );
+    assert_eq!(text("from-wget.txt"), "old\n", "what is made from a download the server dated was remade");
+
+    let out = om(&["all"]);
+    assert!(out.status.success(), "{}", log(&out));
+    for target in ["out.txt", "from-touched.txt", "from-wget.txt"] {
+        assert!(
+            log(&out).contains(&format!("`{target}` is up to date")),
+            "a second build remade `{target}`:\n{}",
+            log(&out)
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
 /// A recipe that copies or moves a file onto its target makes the target those
 /// bytes, whatever the file's name says it holds: the file is not parsed and
 /// nothing is written in its place. The same holds for every ontology

@@ -817,19 +817,11 @@ impl FileOp {
                 status!("fetched {url} → {dst} ({} bytes)", bytes.len());
             }
             FileOp::Touch { paths } => {
-                for path in paths {
+                let touched = paths.iter().map(|path| {
                     let path = p(path);
-                    if path.exists() {
-                        // Bump mtime; ignore failures (we don't depend on it).
-                        let _ = filetime_now(&path);
-                    } else {
-                        std::fs::OpenOptions::new()
-                            .create(true)
-                            .append(true)
-                            .open(&path)
-                            .with_context(|| format!("touch {}", path.display()))?;
-                    }
-                }
+                    touch(&path).with_context(|| format!("touch {}", path.display()))
+                });
+                every_operand(touched)?;
             }
             FileOp::Concat { src, dst, append } => {
                 let mut buf = Vec::new();
@@ -935,9 +927,7 @@ pub(super) fn set_file_mtime(path: &Path, secs: i64) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
-        // `utimensat(AT_FDCWD, path, times, 0)` via libc is not available here, so
-        // use the portable `filetime`-free route: open and set via `File::set_times`
-        // (stable since 1.75).
+        // A time that is given is set through `File::set_times`.
         let f = std::fs::OpenOptions::new().write(true).open(path)?;
         let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs.max(0) as u64);
         let _ = path.as_os_str().as_bytes();
@@ -951,10 +941,52 @@ pub(super) fn set_file_mtime(path: &Path, secs: i64) -> std::io::Result<()> {
     }
 }
 
-fn filetime_now(path: &Path) -> std::io::Result<()> {
-    // Re-opening for append with no write leaves contents intact; good enough to
-    // mark the file present. (We don't rely on the exact mtime anywhere.)
-    std::fs::OpenOptions::new().append(true).open(path).map(|_| ())
+/// `touch PATH`: the path is dated now, and a file that is not there is made,
+/// empty. A target is remade when a file it is made from is newer than it, so
+/// a target made from a file a recipe touches is remade.
+fn touch(path: &Path) -> std::io::Result<()> {
+    match date_now(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::OpenOptions::new().create(true).append(true).open(path).map(drop)
+        }
+        dated => dated,
+    }
+}
+
+/// Set both times of `path`, the file's or the directory's, to now.
+///
+/// "Now" is the time the system dates the files it writes with, so a file
+/// written after this one is never dated before it. The time a program reads
+/// from the clock is finer than that, and ahead of it: a file given that time
+/// is dated after a file written an instant later, so a target made from it
+/// at once would be older than it, and made again by the next build.
+#[cfg(unix)]
+fn date_now(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+    // SAFETY: `path` is a NUL-terminated string that outlives the call, and
+    // `times` is null, which dates the file now.
+    if unsafe { libc::utimensat(libc::AT_FDCWD, path.as_ptr(), std::ptr::null(), 0) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// Set both times of `path`, the file's or the directory's, to now.
+#[cfg(not(unix))]
+fn date_now(path: &Path) -> std::io::Result<()> {
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true);
+    // A directory is opened to be dated only with backup semantics.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        open.custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+    }
+    let now = std::time::SystemTime::now();
+    open.open(path)?.set_times(std::fs::FileTimes::new().set_accessed(now).set_modified(now))
 }
 
 /// Copy the file `from` to `to`, which the recipe spells as `shown`.

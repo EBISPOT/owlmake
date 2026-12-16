@@ -89,6 +89,47 @@ fn sequencing_and_ignore_errors() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `touch` of a file that is there dates it now, as it dates a file it makes.
+/// A file written right after it, as a target made from it is, is dated no
+/// earlier than it. MONDO's `wget URL -O $@ && touch $@` re-dates a download
+/// the server dated. A directory is dated now too.
+#[test]
+fn touch_dates_a_file_that_is_there_now() {
+    use std::time::{Duration, SystemTime};
+    let dir = workdir("touch-dates");
+    let day_ago = SystemTime::now() - Duration::from_secs(86_400);
+    let date = |path: &Path| {
+        let times = std::fs::FileTimes::new().set_accessed(day_ago).set_modified(day_ago);
+        std::fs::File::open(path).unwrap().set_times(times).unwrap();
+    };
+    let dated = |name: &str| std::fs::metadata(dir.join(name)).unwrap().modified().unwrap();
+    let recent = day_ago + Duration::from_secs(3_600);
+    // Twenty times over. A file dated by a finer clock than the system's is
+    // dated after the next file written only while both fall within one tick
+    // of the system's clock, and a single try can fall across a tick.
+    for i in 0..20 {
+        let (stamp, made) = (format!("stamp{i}"), format!("made{i}"));
+        std::fs::write(dir.join(&stamp), "s\n").unwrap();
+        date(&dir.join(&stamp));
+        run(&format!("touch {stamp}"), &dir);
+        std::fs::write(dir.join(&made), "m\n").unwrap();
+        assert!(dated(&stamp) > recent, "`touch {stamp}` left the file it touched dated a day ago");
+        assert!(
+            dated(&made) >= dated(&stamp),
+            "`{made}`, written after `touch {stamp}`, is dated before it: {:?} < {:?}",
+            dated(&made),
+            dated(&stamp)
+        );
+        assert_eq!(std::fs::read_to_string(dir.join(&stamp)).unwrap(), "s\n", "`touch` changed what the file holds");
+    }
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    date(&dir.join("sub"));
+    run("touch sub", &dir);
+    assert!(dated("sub") > recent, "`touch sub` left the directory dated a day ago");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A line's parts share one shell, as make runs them: a `cd` reaches every
 /// part after it, and so do a variable set or exported, and the status `$?`
 /// reads.
