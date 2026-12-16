@@ -419,12 +419,14 @@ pub fn import_module_for<'p>(plan: &'p Plan, target: &str) -> Option<&'p crate::
 
 /// A target that is built only while the import modules are being rebuilt — the
 /// merged import and every per-product module, in the plan's own spelling.
+///
+/// A member is matched by its path, written from the ontology directory or from
+/// the repository root. Two files of one name in two directories are two
+/// targets: EFO's `qc/uberon_terms.txt` is made from the UBERON mirror and is in
+/// the group, and `imports/uberon_terms.txt` is made from a committed term list
+/// and is not.
 fn is_import_target(repo: &Repo, target: &str) -> bool {
-    let same = |a: &str| {
-        a == target
-            || Path::new(a).file_name() == Path::new(target).file_name()
-                && Path::new(a).file_name().is_some()
-    };
+    let same = |a: &str| names_one_file(repo, a, target);
     repo.plan.merged_import.as_deref().is_some_and(same)
         || repo.plan.imports.iter().any(|i| same(&i.output))
         // …and whatever else the plan's `imports` group names. `is_mirror_target`
@@ -1623,12 +1625,13 @@ fn prepare_imports(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     }
 }
 
-/// Rebuild the `imports` group from the PLAN.
+/// Rebuild the import modules from the PLAN.
 ///
-/// Each member is built the way the plan says to build it: an entry that is one
-/// of the plan's import products runs that product's recorded pipeline
-/// (`ImportPlan::steps`, via [`build_one_import`]); anything else in the group is
-/// an ordinary planned target and is replayed as one. Only when the plan records
+/// Each module runs its product's recorded pipeline (`ImportPlan::steps`, via
+/// [`build_one_import`]), after what it is made from, in the order the plan
+/// lists its imports. The `imports` group's other members are rebuilt where the
+/// build reaches them, as every target is ([`is_import_target`]): one that
+/// nothing this run builds needs is not built at all. Only when the plan records
 /// no import pipeline at all does the synthesized builder run.
 fn rebuild_imports_from_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     // A repo whose own rules build the import chain: replay them.
@@ -1645,82 +1648,40 @@ fn rebuild_imports_from_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Resul
         return build_imports_fresh(repo, plan, false, opts.refresh_mirrors);
     }
 
-    let catalog = load_catalog_planned(repo);
-    let work = made_work_dir(&opts.output_dir)?;
-
-    let group = imports_rebuild_order(plan);
     // With a MERGED import configured, the per-import modules are not inputs to
     // anything: `imports/merged_import.owl` is extracted from the merged MIRROR
     // over the whole seed, and HPO says so directly — `IMPORT_ROOTS =
     // $(IMPORTDIR)/merged_import`. Rebuilding them anyway reaches HPO's bespoke
     // `imports/nbo_import.owl` rule, whose `imports/nbo_terms_combined.txt`
     // prerequisite does not exist and has no rule — nothing builds that module,
-    // because nothing consumes it. Refresh them only when they are the product.
-    // Matched on the file NAME: the plan spells the merged import repo-relative
-    // while the refresh group carries the normalised path, so comparing the two
-    // verbatim would skip every target, the wanted one included.
-    let merged_name = plan
-        .merged_import
-        .as_deref()
-        .and_then(|m| Path::new(m).file_name().map(|s| s.to_os_string()));
-    let mut seen = std::collections::HashSet::new();
-    for target in &group {
-        if merged_name.is_some()
-            && Path::new(target).file_name().map(|s| s.to_os_string()) != merged_name
-        {
+    // because nothing consumes it. The merged module is the group's product, and
+    // it is no product's output: it is the whole merged pipeline (merge every
+    // mirror, drop the excluded IRIs, extract the ⊥-module over the union seed).
+    if let Some(merged) = plan.merged_import.as_deref() {
+        let in_group = plan
+            .refresh_groups
+            .iter()
+            .filter(|g| g.name == "imports")
+            .any(|g| g.targets.iter().any(|t| names_one_file(repo, t, merged)));
+        if in_group {
+            return build_imports_fresh(repo, plan, false, opts.refresh_mirrors);
+        }
+        return Ok(());
+    }
+
+    let catalog = load_catalog_planned(repo);
+    let work = made_work_dir(&opts.output_dir)?;
+    for imp in plan.imports.iter().filter(|i| !i.is_mirror_only()) {
+        // A module this run has built already — a target before the release read
+        // it through the edit file's imports — is built once.
+        if memo_has(repo, &imp.output) {
             continue;
         }
-        match plan.imports.iter().find(|i| &i.output == target) {
-            // The merged module is no product's output — it is the whole merged
-            // pipeline (merge every mirror, drop the excluded IRIs, extract the
-            // ⊥-module over the union seed). Without this arm the filtered group
-            // matches nothing that can be built and `--rebuild imports` leaves
-            // `imports/merged_import.owl` exactly as it found it.
-            None if merged_name.is_some() => {
-                return build_imports_fresh(repo, plan, false, opts.refresh_mirrors)
-            }
-            Some(imp) => build_one_import(repo, plan, imp, &catalog, &work)
-                .with_context(|| format!("rebuilding import module `{}`", imp.id))?,
-            // A group member the plan builds as an ordinary target (EFO records
-            // fourteen of these).
-            None if repo.target(target).is_some() => {
-                run_target_recipe_inner(repo, target, &mut seen)?
-            }
-            None => {}
-        }
-    }
-    // Products the group did not name (a plan that records no `refresh_groups`,
-    // or an import with no rule of its own) still have to be built — except under
-    // base merging, where the group names the merged module alone precisely
-    // because no per-product module is ever written.
-    for imp in plan.imports.iter().filter(|i| !i.is_mirror_only()) {
-        if merged_name.is_none() && !group.contains(&imp.output) {
-            build_one_import(repo, plan, imp, &catalog, &work)
-                .with_context(|| format!("rebuilding import module `{}`", imp.id))?;
-        }
+        build_one_import(repo, plan, imp, &catalog, &work)
+            .with_context(|| format!("rebuilding import module `{}`", imp.id))?;
+        repo.built.lock().unwrap().insert(imp.output.clone());
     }
     Ok(())
-}
-
-/// The members of the `imports` group in the order a rebuild of the group
-/// builds them: the import modules in the order the plan lists its imports,
-/// then the group's other members by name. Each is built after what it needs,
-/// and where a member stands in the group's list decides nothing.
-fn imports_rebuild_order(plan: &Plan) -> Vec<String> {
-    let Some(group) = plan.refresh_groups.iter().find(|g| g.name == "imports") else {
-        return Vec::new();
-    };
-    let mut order: Vec<String> = plan
-        .imports
-        .iter()
-        .map(|i| i.output.clone())
-        .filter(|output| group.targets.contains(output))
-        .collect();
-    let mut others: Vec<String> = group.targets.iter().filter(|t| !order.contains(t)).cloned().collect();
-    others.sort();
-    others.dedup();
-    order.extend(others);
-    order
 }
 
 /// `refresh-imports` (and `refresh-imports-excluding-large`): rebuild the import
@@ -2341,6 +2302,23 @@ fn same_target(a: &str, b: &str, dir_rel: &str) -> bool {
     a == format!("{dir_rel}/{b}") || b == format!("{dir_rel}/{a}")
 }
 
+/// Whether `a` and `b` name one file of this repository, each written from the
+/// ontology directory or from the repository root ([`same_target`]).
+fn names_one_file(repo: &Repo, a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    // The ontology directory may be given as `.`, and the root is found from
+    // where it really is, so the one is located in the other by their real paths.
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let dir_rel = real(&repo.dir)
+        .strip_prefix(real(&repo.root))
+        .ok()
+        .map(|d| d.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    same_target(a, b, &dir_rel)
+}
+
 /// Whether this run `--assume-new`s the file `name` names (either spelling —
 /// plan-relative or build-directory-relative).
 fn assumed_new(repo: &Repo, name: &str) -> bool {
@@ -2356,6 +2334,62 @@ fn assumed_new(repo: &Repo, name: &str) -> bool {
     repo.assume_new.iter().any(|w| same_target(w, name, &dir_rel))
 }
 
+/// Whether an import module on disk is older than one of its pipeline's
+/// inputs — what its rule is made from ([`module_made_from`]), and the term
+/// files its steps read — or an input is not there yet, which the module's own
+/// build makes.
+fn import_module_is_stale(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str) -> bool {
+    let Ok(out) = std::fs::metadata(repo.dir.join(name)).and_then(|m| m.modified()) else {
+        return true;
+    };
+    let mut inputs = module_made_from(repo, imp, name);
+    inputs.extend(crate::plan::gaps::step_term_files(&imp.steps));
+    inputs.iter().any(|p| {
+        let p = repo.target_file(p).unwrap_or_else(|| repo.dir.join(p));
+        std::fs::metadata(&p).and_then(|m| m.modified()).map_or(true, |t| t > out)
+    })
+}
+
+/// Whether `name` is a file the import's own pipeline writes on its way to the
+/// module: EFO's `imports/uberon_bot.owl`, the ⊥-module the pipeline extracts
+/// from the mirror and then filters into `imports/uberon_import.owl`.
+fn written_by_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str) -> bool {
+    imp.steps.iter().any(|s| matches!(s.effective(), Step::Op(Op::Write { path }) if names_one_file(repo, path, name)))
+}
+
+/// What the import module `name` is made from, as its rule names it, in the
+/// order the rule names it. A file the module's own pipeline writes
+/// ([`written_by_pipeline`]) is part of the module's build rather than an input
+/// to it, and stands for what its own rule is made from: EFO's
+/// `imports/uberon_import.owl` is made from `imports/uberon_bot.owl`, which the
+/// pipeline extracts from `mirror/uberon.owl` and `imports/uberon_terms.txt`, so
+/// the module is made from those two and the edit file.
+fn module_made_from(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str) -> Vec<String> {
+    fn walk(
+        repo: &Repo,
+        imp: &crate::plan::ImportPlan,
+        target: &str,
+        seen: &mut std::collections::HashSet<String>,
+        out: &mut Vec<String>,
+    ) {
+        let Some(rule) = repo.target(target) else { return };
+        for pre in &rule.needs {
+            if !seen.insert(pre.clone()) {
+                continue;
+            }
+            if written_by_pipeline(repo, imp, pre) {
+                walk(repo, imp, pre, seen, out);
+            } else {
+                out.push(pre.clone());
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::from([name.to_string()]);
+    walk(repo, imp, name, &mut seen, &mut out);
+    out
+}
+
 /// Bring the import module `name` into being for a build that reads it, and say
 /// whether this call built it.
 ///
@@ -2368,21 +2402,6 @@ fn assumed_new(repo: &Repo, name: &str) -> bool {
 ///
 /// The release's import stages and a target's prerequisite walk both ask this
 /// one question, so both give the same answer for an absent module.
-/// Whether an import module on disk is older than one of its pipeline's
-/// inputs — the prerequisites its rule names, and the term files its steps
-/// read — or an input is not there yet, which the module's own build makes.
-fn import_module_is_stale(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str) -> bool {
-    let Ok(out) = std::fs::metadata(repo.dir.join(name)).and_then(|m| m.modified()) else {
-        return true;
-    };
-    let mut inputs: Vec<String> = repo.target(name).map(|a| a.needs.clone()).unwrap_or_default();
-    inputs.extend(crate::plan::gaps::step_term_files(&imp.steps));
-    inputs.iter().any(|p| {
-        let p = repo.target_file(p).unwrap_or_else(|| repo.dir.join(p));
-        std::fs::metadata(&p).and_then(|m| m.modified()).map_or(true, |t| t > out)
-    })
-}
-
 fn ensure_import_module(
     repo: &Repo,
     imp: &crate::plan::ImportPlan,
@@ -2407,7 +2426,7 @@ fn ensure_import_module(
     // looked at, where it is looked at: a module that stands whatever its age
     // is made from nothing this run.
     if !present || repo.refresh_imports || follows_its_rule {
-        import_rule_prerequisites(repo, name, seen)?;
+        import_rule_prerequisites(repo, imp, name, seen)?;
     }
     if present && !repo.refresh_imports && !(follows_its_rule && import_module_is_stale(repo, imp, name)) {
         return Ok(false);
@@ -2443,22 +2462,23 @@ fn ensure_import_module(
     Ok(true)
 }
 
-/// Bring up to date what the rule of the import module `target` names and the
-/// plan builds by a recipe of its own, before the module is looked at: a seed
-/// list the rule is made from is made again when its sources are newer,
-/// whether or not the module's pipeline reads that list itself. The module's
-/// mirror and any other module are their own pipelines' to make, and a run
-/// that pins the imports makes none of this.
+/// Bring up to date what the import module `target` is made from
+/// ([`module_made_from`]) and the plan builds by a recipe of its own, before the
+/// module is looked at: a seed list the rule is made from is made again when its
+/// sources are newer, whether or not the module's pipeline reads that list
+/// itself. The module's mirror and any other module are their own pipelines' to
+/// make, a file the module's own pipeline writes is made by that pipeline, once,
+/// and a run that pins the imports makes none of this.
 fn import_rule_prerequisites(
     repo: &Repo,
+    imp: &crate::plan::ImportPlan,
     target: &str,
     seen: &mut std::collections::HashSet<String>,
 ) -> Result<()> {
     if repo.imports_pinned {
         return Ok(());
     }
-    let Some(rule) = repo.target(target) else { return Ok(()) };
-    for pre in &rule.needs {
+    for pre in &module_made_from(repo, imp, target) {
         let built_by_recipe = repo.target(pre).is_some_and(|a| !a.steps.is_empty() && !a.missing_rule);
         if !built_by_recipe
             || import_module_for(repo.plan, pre).is_some()
@@ -3403,10 +3423,17 @@ fn build_import_module_steps(
 
     let src_path = ensure_mirror(repo, imp, repo.refresh_mirrors)?;
 
+    // What the module is made from comes before it, after its mirror, however
+    // the module is reached: EFO's absent `imports/hancestro_terms.txt` is made
+    // before `imports/hancestro_import.owl`, though the module's pipeline reads
+    // the lists that term list is made from.
+    let mut seen = std::collections::HashSet::new();
+    import_rule_prerequisites(repo, imp, &imp.output, &mut seen)
+        .with_context(|| format!("import `{}`: building what it is made from", imp.id))?;
+
     // A term file the pipeline reads may be one the plan builds — the seed queried
     // from the merged edit file — rather than a committed list. Bring each of
     // those up to date before anything is extracted against it.
-    let mut seen = std::collections::HashSet::new();
     for term_file in imp.seed_term_files() {
         if repo.target(&term_file).is_some() {
             run_target_recipe_inner(repo, &term_file, &mut seen)
@@ -8973,63 +9000,8 @@ mod import_iri_tests {
 
 #[cfg(test)]
 mod sequence_tests {
-    use super::{artefact_sequence, imports_rebuild_order};
-    use crate::plan::{ArtefactPlan, Freshness, ImportPlan, Plan, RefreshGroup};
-
-    /// A rebuild of the `imports` group builds the import modules in the order
-    /// the plan lists its imports and the group's other members by name,
-    /// however the group lists its members.
-    #[test]
-    fn an_imports_group_is_rebuilt_in_one_order_however_it_lists_its_members() {
-        let import = |id: &str| ImportPlan {
-            id: id.to_string(),
-            source: format!("http://example.org/{id}.owl"),
-            output: format!("imports/{id}_import.owl"),
-            steps: Vec::new(),
-            cached: false,
-            gaps: Vec::new(),
-            product: None,
-            mirror_steps: Vec::new(),
-            mirror_inputs: Vec::new(),
-        };
-        let members = [
-            "imports/uberon_bot.owl",
-            "imports/ro_import.owl",
-            "qc/terms.txt",
-            "imports/go_import.owl",
-            "build/obsoletes.tsv",
-            "imports/cl_bot.owl",
-        ];
-        let expected = [
-            "imports/go_import.owl",
-            "imports/ro_import.owl",
-            "build/obsoletes.tsv",
-            "imports/cl_bot.owl",
-            "imports/uberon_bot.owl",
-            "qc/terms.txt",
-        ];
-        for reversed in [false, true] {
-            for shift in 0..members.len() {
-                let mut listed: Vec<String> = members.iter().map(|m| m.to_string()).collect();
-                listed.rotate_left(shift);
-                if reversed {
-                    listed.reverse();
-                }
-                let plan = Plan {
-                    // `zz` is an import the group does not hold.
-                    imports: vec![import("go"), import("zz"), import("ro")],
-                    refresh_groups: vec![RefreshGroup {
-                        name: "imports".to_string(),
-                        flag: "IMP".to_string(),
-                        targets: listed,
-                        default: Freshness::Keep,
-                    }],
-                    ..Plan::default()
-                };
-                assert_eq!(imports_rebuild_order(&plan), expected, "listed from position {shift}, reversed: {reversed}");
-            }
-        }
-    }
+    use super::artefact_sequence;
+    use crate::plan::{ArtefactPlan, Plan};
 
     fn target(name: &str, needs: &[&str]) -> ArtefactPlan {
         ArtefactPlan {

@@ -1006,16 +1006,26 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan) {
     // prerequisite from the repository root.
     let canon_dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     let dir_rel = |p: &std::path::Path| -> Option<String> {
-        let p = p.canonicalize().ok()?;
-        p.strip_prefix(&canon_dir).ok().map(|r| r.to_string_lossy().into_owned())
+        match p.canonicalize() {
+            Ok(real) => real.strip_prefix(&canon_dir).ok().map(|r| r.to_string_lossy().into_owned()),
+            // A module that is not on disk yet is in the closure all the same —
+            // EFO gitignores `imports/mondo_import.owl` — at the path the catalog
+            // gives it under this directory.
+            Err(_) => p.strip_prefix(dir).ok().and_then(path_below),
+        }
     };
-    // (the import's output, the prerequisite that names it)
-    let modules: Vec<(String, String)> = crate::build::import_iris(&text)
+    // (the import's output, the prerequisite that names it), in the order the
+    // plan lists its imports, which is the order the build configuration builds
+    // the modules in (EFO's `all_imports`, ODK's `IMPORT_FILES`). The order the
+    // edit file declares them in is how it was last saved, and says nothing
+    // about the build.
+    let mut modules: Vec<(String, String)> = crate::build::import_iris(&text)
         .iter()
         .filter_map(|iri| crate::cmd::catalog_resolve(&catalog, iri))
         .filter_map(|p| Some((dir_rel(&p)?, p.display().to_string())))
         .filter(|(out, _)| plan.imports.iter().any(|i| !i.is_mirror_only() && i.output == *out))
         .collect();
+    modules.sort_by_key(|(out, _)| plan.imports.iter().position(|i| i.output == *out));
     if modules.is_empty() {
         if dbg {
             eprintln!("[closure-needs] no plan-built module in the closure");
@@ -1110,6 +1120,24 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan) {
             eprintln!("[closure-needs] {} needs {:?}", a.target, a.needs);
         }
     }
+}
+
+/// `p`, a path relative to a directory, written as a path below that directory
+/// (`./imports/x.owl` → `imports/x.owl`); `None` for one that leaves it.
+fn path_below(p: &Path) -> Option<String> {
+    use std::path::Component;
+    let mut parts: Vec<String> = Vec::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::Normal(s) => parts.push(s.to_string_lossy().into_owned()),
+            Component::ParentDir => {
+                parts.pop()?;
+            }
+            Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 /// The release products a build configuration names by convention, in the order
