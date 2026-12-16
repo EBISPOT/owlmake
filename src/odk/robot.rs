@@ -61,17 +61,11 @@ const RUNNABLE_SHELL: &[&str] = &[
     "if", "then", "else", "elif", "fi", "for", "while", "do", "done", "case", "esac",
 ];
 
-/// Does this command produce a FILE rather than terminal output? A text utility
-/// that prints has no build effect; the same utility with a `>` redirect is how
-/// a recipe writes its target. `tee` writes one either way.
-fn writes_a_file(toks: &[String]) -> bool {
-    toks.iter().any(|t| t == ">" || t == ">>") || toks[0] == "tee"
-}
-
 /// Is this `ls` of paths the command names? It answers with its exit status
-/// whether each is there, where a bare `ls` only prints.
+/// whether each is there, where a bare `ls` only prints. `toks` are the words
+/// of a command with no redirection.
 fn lists_named_paths(toks: &[String]) -> bool {
-    toks[0] == "ls" && toks[1..].iter().any(|t| !t.starts_with('-')) && !writes_a_file(toks)
+    toks[0] == "ls" && toks[1..].iter().any(|t| !t.starts_with('-'))
 }
 
 /// The make command word, however the recipe spells it (`$(MAKE)` expands to
@@ -154,13 +148,18 @@ pub(crate) const BUNDLED: &[&str] = &[
 fn unvouched_tools(line: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for seg in split_commands(line) {
-        let toks = tokenize(&seg);
-        let Some(word) = toks.iter().find(|t| !is_env_assignment(t)) else { continue };
+        // The command word is the first word that is no assignment; a
+        // redirection, wherever it stands, is no word of the command.
+        let words = SimpleCommand::read_loosely(&seg).words;
+        let Some(word) = words.iter().find(|t| !is_env_assignment(t)) else { continue };
         // `!` negates a command in POSIX sh (`! grep -q x file`), so it is trimmed
         // off the command word rather than reported as a tool the machine needs.
         let word = word.trim_start_matches(['@', '+', '-', '(', '!']);
         let base = word.rsplit('/').next().unwrap_or(word);
+        // A word that opens with an expansion names its program only when the
+        // line runs.
         if base.is_empty()
+            || word.starts_with(['$', '`'])
             || base.starts_with('$')
             || BUNDLED.contains(&base)
             || BENIGN_SHELL.contains(&base)
@@ -275,13 +274,27 @@ pub(super) fn unvouched_tools_nested(line: &str) -> Vec<String> {
 /// newline. Quoted text is one word whatever it contains: a regex argument
 /// `"(is_a|intersection_of):"` is an argument, not two commands, and splitting
 /// inside it would read `intersection_of` as a program and swallow the rest of
-/// the line into the unbalanced quote that follows.
+/// the line into the unbalanced quote that follows. A `&` right after an
+/// unquoted `<` or `>`, and a `|` right after a `>`, are part of a redirection
+/// (`2>&1`, `>&2`, `>|`), which separates nothing.
 fn split_commands(line: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut quote: Option<char> = None;
     let mut chars = line.chars().peekable();
+    // The unquoted `<` or `>` just read, if the character before is one.
+    let mut after_operator: Option<char> = None;
     while let Some(c) = chars.next() {
+        let operator = std::mem::take(&mut after_operator);
+        if quote.is_none() && matches!(c, '<' | '>') {
+            after_operator = Some(c);
+            cur.push(c);
+            continue;
+        }
+        if quote.is_none() && (c == '&' && operator.is_some() || c == '|' && operator == Some('>')) {
+            cur.push(c);
+            continue;
+        }
         match quote {
             Some(q) => {
                 if c == q {
@@ -486,8 +499,20 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
             steps.extend(parse_command(sub, robot_prefix));
             continue;
         }
-        let toks = tokenize(sub);
-        if toks.is_empty() {
+        // The command's words, and its redirections wherever they stand among
+        // them. What is no simple command to the shell — a subshell, a job put
+        // in the background, a redirection `sh` refuses — is the shell's to run.
+        let Some(command) = SimpleCommand::read(sub) else {
+            steps.push(shell_step(sub.to_string()));
+            continue;
+        };
+        let redirected = !command.redirections.is_empty();
+        if command.words.is_empty() {
+            // Nothing but redirections, `> $@`: the files they open are the
+            // whole of what the command does.
+            if redirected {
+                steps.push(shell_step(sub.to_string()));
+            }
             continue;
         }
         // Strip a leading run of `VAR=value` environment assignments (e.g.
@@ -495,6 +520,7 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
         // follows is what gets classified. The original `sub` string is kept for
         // any RunShell/Shell step that needs to be replayed verbatim.
         let toks: Vec<String> = {
+            let toks = command.words;
             let skip = toks
                 .iter()
                 .take_while(|t| is_env_assignment(t))
@@ -543,15 +569,23 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
                 saw_robot_part = true;
                 steps.extend(chain);
             }
+        } else if let Some(op) = FileOp::of_command(&toks, &command.redirections) {
+            // cp/mv/rm/mkdir/touch → a native, declarative file operation.
+            steps.push(Step::File(op));
+        } else if redirected {
+            // A redirection none of owlmake's own steps takes is the shell's to
+            // apply, so the command runs as written: `echo hi > $@ 2>/dev/null`,
+            // `sort < in.txt > $@`, `jq . in.json > $@`. A text utility that
+            // would print and nothing else does work here: MONDO's
+            // `tmp/omim-genes.tsv` ends `tail -n +2 $@ > output_file && mv
+            // output_file $@`, and the `tail` is what drops the header row.
+            steps.push(shell_step(sub.to_string()));
         } else if toks[0] == "owltools" || toks[0].ends_with("/owltools") {
             steps.extend(parse_owltools(&toks, sub));
         } else if toks[0] == "babelon" || toks[0].ends_with("/babelon") {
             steps.push(parse_babelon(&toks, sub));
         } else if toks[0] == "ontology-release-runner" || toks[0].ends_with("/ontology-release-runner") {
             steps.push(parse_oort(&toks));
-        } else if let Some(op) = FileOp::parse(&toks) {
-            // cp/mv/rm/mkdir/touch → a native, declarative file operation.
-            steps.push(Step::File(op));
         } else if toks[0] == "jq" || toks[0].ends_with("/jq") {
             steps.push(Step::Jq(toks[1..].to_vec()));
         } else if toks[0] == "dosdp-tools" || toks[0].ends_with("/dosdp-tools") {
@@ -598,16 +632,11 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
             // recipe that lists what it is about to publish stops before it
             // publishes.
             steps.push(shell_step(sub.to_string()));
-        } else if BENIGN_SHELL.contains(&toks[0].as_str()) && !writes_a_file(&toks) {
+        } else if BENIGN_SHELL.contains(&toks[0].as_str()) && toks[0] != "tee" {
+            // A text utility that only prints has no build effect. The same
+            // utility with a redirection runs (above), and `tee` writes a file
+            // whatever it is given.
             steps.push(Step::Inert(sub.to_string()));
-        } else if BENIGN_SHELL.contains(&toks[0].as_str()) {
-            // …but the same utility with a REDIRECT builds a file, and a plan that
-            // calls that benign claims work it does not do. MONDO's
-            // `tmp/omim-genes.tsv` ends `tail -n +2 $@ > output_file && mv
-            // output_file $@`: recorded as an inert `tail` plus the `mv`, the
-            // header row survived, and `grep -Ff` then matched every line of
-            // `mondo-edit.obo` containing the word `gene`.
-            steps.push(shell_step(sub.to_string()));
         } else if RUNNABLE_SHELL.contains(&toks[0].as_str()) {
             steps.push(shell_step(sub.to_string()));
         } else if is_python(&toks[0]) {
@@ -2206,8 +2235,9 @@ impl ShellScan {
                 }
                 ' ' | '\t' | '\n' | ';' | '&' | '|' | '(' | ')' | '<' | '>' => {
                     // A redirection with a descriptor is one word: `2>&1`, `2>/dev/null`.
+                    // A `&` before a `>` ends the command before it, which runs in
+                    // the background: `sh` reads `cmd &> file` as `cmd &` and `> file`.
                     let redirect = matches!(c, '<' | '>')
-                        || c == '&' && matches!(chars.get(i + 1), Some('>'))
                         || c == '&' && matches!(i.checked_sub(1).map(|p| chars[p]), Some('<' | '>'));
                     if redirect {
                         // `cmd>out`: the redirection starts a word of its own.
@@ -2256,7 +2286,7 @@ impl ShellScan {
         // redirections and the reserved words that lead into a command.
         let is_redirection = |w: &str| {
             let w = w.trim_start_matches(|c: char| c.is_ascii_digit());
-            w.starts_with('<') || w.starts_with('>') || w.starts_with("&>")
+            w.starts_with('<') || w.starts_with('>')
         };
         let mut at_command = true;
         let mut only_assignments = false;
@@ -2501,51 +2531,253 @@ pub(crate) fn chain_stdout_file(cmd: &str, robot_prefix: &str) -> Option<String>
     if crate::build::recipe::has_pipe(cmd) || split_shell_seq(cmd).len() != 1 {
         return None;
     }
-    let toks = tokenize_quoted(cmd.trim().trim_start_matches(['@', '+']).trim());
-    let mut dst: Option<String> = None;
-    let mut cut = toks.len();
-    for (i, (t, quoted)) in toks.iter().enumerate() {
-        // A `>` inside quotes is an argument — `--select "<http://…/BFO_*>"` —
-        // not a redirection.
-        if *quoted {
-            continue;
-        }
-        if (t == ">" || t == ">>") && i + 1 < toks.len() {
-            dst = Some(toks[i + 1].0.clone());
-            cut = i;
-        } else if let Some(rest) = t.strip_prefix(">>").or_else(|| t.strip_prefix('>')) {
-            if !rest.is_empty() {
-                dst = Some(rest.to_string());
-                cut = i;
-            }
-        }
-    }
-    let dst = dst?;
-    let head: Vec<String> = toks[..cut].iter().map(|(t, _)| t.clone()).collect();
-    if head.is_empty() || !is_robot(&head, robot_prefix) || head.iter().any(|t| t.starts_with("sssom:")) {
+    let command = SimpleCommand::read_loosely(cmd.trim().trim_start_matches(['@', '+']).trim());
+    let (dst, _) = command.stdout_file()?;
+    let words = &command.words;
+    if words.is_empty() || !is_robot(words, robot_prefix) || words.iter().any(|t| t.starts_with("sssom:")) {
         return None;
     }
-    Some(dst)
+    Some(dst.to_string())
 }
 
 /// The words of a command line as the program it runs is given them: the
 /// shell takes the redirections (`2>/dev/null`, `2>&1`, `> $@`) for itself.
 fn program_words(cmd: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut target = false;
-    for (word, quoted) in tokenize_quoted(cmd) {
-        if std::mem::take(&mut target) {
-            continue;
-        }
-        let operator = word.trim_start_matches(|c: char| c.is_ascii_digit());
-        if !quoted && (operator.starts_with(['<', '>']) || operator.starts_with("&>")) {
-            // A bare operator takes the next word as its target.
-            target = operator.trim_start_matches(['<', '>', '&', '|']).is_empty();
-            continue;
-        }
-        words.push(word);
+    SimpleCommand::read_loosely(cmd).words
+}
+
+/// What a redirection does with the descriptor it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RedirectOp {
+    /// `<`: the descriptor reads the file.
+    Read,
+    /// `>` and `>|`: the descriptor writes the file, emptied first.
+    Write,
+    /// `>>`: the descriptor writes at the end of the file.
+    Append,
+    /// `<>`: the descriptor reads and writes the file.
+    ReadWrite,
+    /// `<&` and `>&`: the descriptor is a copy of the one the word names, or is
+    /// closed where the word is `-`.
+    Duplicate,
+    /// `<<` and `<<-`: the descriptor reads the lines that follow the command,
+    /// up to the word.
+    HereDocument,
+}
+
+/// One redirection of a command, `[N]OP WORD`, as the shell reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Redirection {
+    /// The descriptor redirected: the digit written just before the operator,
+    /// else standard input (0) for an operator that starts with `<` and
+    /// standard output (1) for one that starts with `>`.
+    pub fd: u32,
+    pub op: RedirectOp,
+    /// The word after the operator, quotes removed: the file, or for
+    /// [`RedirectOp::Duplicate`] the descriptor copied or `-`.
+    pub target: String,
+}
+
+/// A simple command as the shell reads it: its words, and its redirections
+/// wherever they stand among the words.
+///
+/// `echo hi > out.txt 2>/dev/null` is the words `echo hi`, with standard
+/// output written to `out.txt` and standard error to `/dev/null`;
+/// `sort < in.txt > out.txt` is the word `sort` reading `in.txt`;
+/// `> out.txt echo hi` is `echo hi` again. An operator in quotes is part of a
+/// word (`echo ">"`), and a descriptor is one digit right before its operator,
+/// so `a2>out` is the word `a2` with its output written to `out`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SimpleCommand {
+    /// The words, quotes removed: the assignments that open the command, its
+    /// command word and its arguments.
+    pub words: Vec<String>,
+    /// The redirections, in the order the shell applies them.
+    pub redirections: Vec<Redirection>,
+}
+
+impl SimpleCommand {
+    /// `text` as one simple command, or `None` when it is something else to
+    /// the shell: it holds an unquoted `;`, `&`, `|`, `(` or `)` that is no
+    /// part of a redirection, a here-document, or a redirection `sh` refuses
+    /// as a syntax error — an operator with no word after it, a `>&` whose
+    /// word is neither one digit nor `-`. `&>` is `&`, which ends a command,
+    /// and then `>`.
+    pub(crate) fn read(text: &str) -> Option<SimpleCommand> {
+        read_simple_command(text, true)
     }
-    words
+
+    /// The words and redirections of `text`, read as [`SimpleCommand::read`]
+    /// reads them, whatever `text` holds: a character no simple command holds
+    /// is taken as part of a word, and a redirection `sh` refuses is left out.
+    pub(crate) fn read_loosely(text: &str) -> SimpleCommand {
+        read_simple_command(text, false).unwrap_or_default()
+    }
+
+    /// The file standard output is written to, and whether it is appended to:
+    /// what the last redirection of standard output names, when that
+    /// redirection writes a file.
+    pub(crate) fn stdout_file(&self) -> Option<(&str, bool)> {
+        let last = self.redirections.iter().rev().find(|r| r.fd == 1)?;
+        match last.op {
+            RedirectOp::Write => Some((&last.target, false)),
+            RedirectOp::Append => Some((&last.target, true)),
+            _ => None,
+        }
+    }
+}
+
+/// The reading behind [`SimpleCommand::read`] (`strict`) and
+/// [`SimpleCommand::read_loosely`].
+fn read_simple_command(text: &str, strict: bool) -> Option<SimpleCommand> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut command = SimpleCommand::default();
+    // A redirection whose operator has been read, waiting for its word.
+    let mut waiting: Option<(u32, RedirectOp)> = None;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_whitespace() {
+            i += 1;
+            continue;
+        }
+        let (fd, at) = if matches!(c, '<' | '>') {
+            (None, i)
+        } else {
+            let (word, plain, end) = shell_word(&chars, i, strict)?;
+            let digit = word.len() == 1 && word.as_bytes()[0].is_ascii_digit();
+            if !(plain && digit && matches!(chars.get(end), Some('<' | '>'))) {
+                match waiting.take() {
+                    Some((_, RedirectOp::Duplicate)) if !(digit || word == "-") => {
+                        if strict {
+                            return None;
+                        }
+                    }
+                    Some((fd, op)) => command.redirections.push(Redirection { fd, op, target: word }),
+                    None => command.words.push(word),
+                }
+                i = end;
+                continue;
+            }
+            (word.parse::<u32>().ok(), end)
+        };
+        // An operator where a redirection's word should be leaves that
+        // redirection without one.
+        if waiting.is_some() && strict {
+            return None;
+        }
+        let (op, len, default_fd) = match (chars[at], chars.get(at + 1)) {
+            ('<', Some('<')) => (RedirectOp::HereDocument, if chars.get(at + 2) == Some(&'-') { 3 } else { 2 }, 0),
+            ('<', Some('&')) => (RedirectOp::Duplicate, 2, 0),
+            ('<', Some('>')) => (RedirectOp::ReadWrite, 2, 0),
+            ('<', _) => (RedirectOp::Read, 1, 0),
+            ('>', Some('>')) => (RedirectOp::Append, 2, 1),
+            ('>', Some('&')) => (RedirectOp::Duplicate, 2, 1),
+            ('>', Some('|')) => (RedirectOp::Write, 2, 1),
+            _ => (RedirectOp::Write, 1, 1),
+        };
+        // A here-document's lines follow the command, and a recipe line has
+        // none to give it.
+        if op == RedirectOp::HereDocument && strict {
+            return None;
+        }
+        waiting = Some((fd.unwrap_or(default_fd), op));
+        i = at + len;
+    }
+    if waiting.is_some() && strict {
+        return None;
+    }
+    Some(command)
+}
+
+/// The word that starts at `chars[i]`: its text with the quotes removed,
+/// whether none of it was quoted, and where it ends — at an unquoted blank,
+/// `<` or `>`. Quotes and backslashes are read as [`tokenize_quoted`] reads
+/// them, and a `$(…)`, `${…}` or backquoted command is part of the word, kept
+/// as it is written. With `strict`, `None` at an unquoted `;`, `&`, `|`, `(`
+/// or `)`, which no word of a simple command holds; otherwise each is a
+/// character of the word.
+fn shell_word(chars: &[char], mut i: usize, strict: bool) -> Option<(String, bool, usize)> {
+    let mut word = String::new();
+    let mut plain = true;
+    while i < chars.len() {
+        let c = chars[i];
+        match c {
+            c if c.is_whitespace() => break,
+            '<' | '>' => break,
+            ';' | '&' | '|' | '(' | ')' if strict => return None,
+            '\'' => {
+                plain = false;
+                i += 1;
+                while i < chars.len() && chars[i] != '\'' {
+                    word.push(chars[i]);
+                    i += 1;
+                }
+                i += 1;
+            }
+            '"' => {
+                plain = false;
+                i += 1;
+                while i < chars.len() && chars[i] != '"' {
+                    if chars[i] == '\\' && matches!(chars.get(i + 1), Some('"' | '\\' | '$' | '`')) {
+                        i += 1;
+                    }
+                    word.push(chars[i]);
+                    i += 1;
+                }
+                i += 1;
+            }
+            '\\' => {
+                plain = false;
+                if let Some(&n) = chars.get(i + 1) {
+                    word.push(n);
+                }
+                i += 2;
+            }
+            '$' if matches!(chars.get(i + 1), Some('(' | '{')) => {
+                plain = false;
+                let (open, close) = if chars[i + 1] == '(' { ('(', ')') } else { ('{', '}') };
+                word.push('$');
+                i += 1;
+                let mut depth = 0;
+                while i < chars.len() {
+                    let c = chars[i];
+                    word.push(c);
+                    i += 1;
+                    if c == open {
+                        depth += 1;
+                    } else if c == close {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                }
+            }
+            '`' => {
+                plain = false;
+                word.push('`');
+                i += 1;
+                while i < chars.len() && chars[i] != '`' {
+                    if chars[i] == '\\' && i + 1 < chars.len() {
+                        word.push('\\');
+                        i += 1;
+                    }
+                    word.push(chars[i]);
+                    i += 1;
+                }
+                if i < chars.len() {
+                    word.push('`');
+                    i += 1;
+                }
+            }
+            _ => {
+                word.push(c);
+                i += 1;
+            }
+        }
+    }
+    Some((word, plain, i))
 }
 
 /// Quote-aware whitespace tokenizer.
@@ -3627,5 +3859,164 @@ mod requires_tests {
         let steps = parse_command("if [ -s list.txt ]; then wget -N -i list.txt -P tmp; fi", "robot");
         let gaps: Vec<String> = steps.iter().flat_map(Step::unrunnable_gaps).collect();
         assert_eq!(gaps, ["unsupported option `wget -N`"], "{steps:?}");
+    }
+}
+
+#[cfg(test)]
+mod redirection_tests {
+    use super::*;
+
+    fn redirect(fd: u32, op: RedirectOp, target: &str) -> Redirection {
+        Redirection { fd, op, target: target.to_string() }
+    }
+
+    fn read(text: &str) -> (Vec<String>, Vec<Redirection>) {
+        let command = SimpleCommand::read(text).unwrap_or_else(|| panic!("`{text}` is a simple command"));
+        (command.words, command.redirections)
+    }
+
+    /// A command's redirections are read as `sh` reads them, wherever they
+    /// stand, and none of them is a word of the command.
+    #[test]
+    fn a_simple_command_is_read_as_the_shell_reads_it() {
+        use RedirectOp::*;
+        let cases: Vec<(&str, Vec<&str>, Vec<Redirection>)> = vec![
+            (
+                "echo hi > out.txt 2>/dev/null",
+                vec!["echo", "hi"],
+                vec![redirect(1, Write, "out.txt"), redirect(2, Write, "/dev/null")],
+            ),
+            (
+                "sort < in.txt > out.txt 2>&1",
+                vec!["sort"],
+                vec![redirect(0, Read, "in.txt"), redirect(1, Write, "out.txt"), redirect(2, Duplicate, "1")],
+            ),
+            ("> out.txt echo hi", vec!["echo", "hi"], vec![redirect(1, Write, "out.txt")]),
+            ("echo hi>out.txt", vec!["echo", "hi"], vec![redirect(1, Write, "out.txt")]),
+            ("echo hi 1>>out.txt", vec!["echo", "hi"], vec![redirect(1, Append, "out.txt")]),
+            ("echo hi >| out.txt", vec!["echo", "hi"], vec![redirect(1, Write, "out.txt")]),
+            ("cat 0<>rw.txt", vec!["cat"], vec![redirect(0, ReadWrite, "rw.txt")]),
+            ("echo note >&2", vec!["echo", "note"], vec![redirect(1, Duplicate, "2")]),
+            ("echo hi 2>&-", vec!["echo", "hi"], vec![redirect(2, Duplicate, "-")]),
+            // A descriptor is one unquoted digit right before its operator.
+            ("echo a2>out.txt", vec!["echo", "a2"], vec![redirect(1, Write, "out.txt")]),
+            ("echo hi 10>out.txt", vec!["echo", "hi", "10"], vec![redirect(1, Write, "out.txt")]),
+            ("echo '2'>out.txt", vec!["echo", "2"], vec![redirect(1, Write, "out.txt")]),
+            // An operator in quotes, or after a backslash, is text.
+            ("echo \">\" x '2>/dev/null' > q.txt", vec!["echo", ">", "x", "2>/dev/null"], vec![redirect(1, Write, "q.txt")]),
+            ("echo hi >\"q r.txt\"", vec!["echo", "hi"], vec![redirect(1, Write, "q r.txt")]),
+            ("echo hi>\\>w", vec!["echo", "hi"], vec![redirect(1, Write, ">w")]),
+            ("robot remove --select \"<http://x/BFO_*>\"", vec!["robot", "remove", "--select", "<http://x/BFO_*>"], vec![]),
+        ];
+        for (text, words, redirections) in cases {
+            assert_eq!(read(text), (words.iter().map(|w| w.to_string()).collect(), redirections), "{text}");
+        }
+    }
+
+    /// What `sh` reads as something other than one simple command — `&>` is
+    /// `&`, which ends a command, then `>` — or refuses as a syntax error is
+    /// not read as one.
+    #[test]
+    fn what_is_no_simple_command_is_not_read_as_one() {
+        for text in [
+            "echo hi &> out.txt",
+            "echo hi >& out.txt",
+            "echo hi 2>&x",
+            "echo hi 2>&1>out.txt",
+            "echo hi >",
+            "cat <<EOF",
+            "sort in.txt | uniq > out.txt",
+            "(cd sub && touch x)",
+        ] {
+            assert_eq!(SimpleCommand::read(text), None, "{text}");
+        }
+    }
+
+    fn one_step(line: &str) -> Step {
+        match parse_command(line, "robot").as_slice() {
+            [step] => step.clone(),
+            other => panic!("{line}: expected one step, got {other:?}"),
+        }
+    }
+
+    fn print(message: &str, dst: &str, append: bool) -> Step {
+        Step::File(FileOp::Print { message: message.into(), dst: Some(dst.into()), append, newline: true })
+    }
+
+    /// A line's redirections are taken off its words before the line is read
+    /// as one of owlmake's own steps. A step that does what every redirection
+    /// says takes the line; otherwise the line is the shell's to run, as
+    /// written.
+    #[test]
+    fn a_redirection_is_never_an_argument_of_a_step() {
+        for line in [
+            "echo hi > b.txt 2>/dev/null",
+            "echo hi 2>&1 > b.txt",
+            "echo hi > b.txt 2> b.err",
+            "echo note >&2",
+            "sort < in.txt > c.txt 2>&1",
+            "sort < in.txt > c.txt",
+            "sort in.txt >> c.txt",
+            "sort -o c.txt in.txt > d.txt",
+            "cat < in.txt > c.txt",
+            "cat in.txt > c.txt 2>/dev/null",
+            "cp in.txt c.txt 2>/dev/null",
+            "mv in.txt c.txt 2>/dev/null",
+            "rm -f c.txt 2>/dev/null",
+            "mkdir -p made 2>/dev/null",
+            "touch c.txt 2>/dev/null",
+            "head -n 1 in.txt >c.txt",
+            "uniq in.txt 1> c.txt",
+            "jq . in.json > j.json",
+            "echo hi &> b.txt",
+            "> b.txt",
+        ] {
+            let step = one_step(line);
+            assert!(
+                matches!(&step, Step::Shell { command, requires } if command == line && requires.is_empty()),
+                "{line}: {step:?}"
+            );
+        }
+        for (line, step) in [
+            ("echo hi >b.txt", print("hi", "b.txt", false)),
+            ("echo hi>b.txt", print("hi", "b.txt", false)),
+            ("echo hi 1> b.txt", print("hi", "b.txt", false)),
+            ("echo hi 1>>b.txt", print("hi", "b.txt", true)),
+            ("> b.txt echo hi", print("hi", "b.txt", false)),
+            ("echo hi >| b.txt", print("hi", "b.txt", false)),
+            ("echo a2>b.txt", print("a2", "b.txt", false)),
+            ("echo \">\" x \"2>/dev/null\" '<' > q.txt", print("> x 2>/dev/null <", "q.txt", false)),
+        ] {
+            assert_eq!(format!("{:?}", one_step(line)), format!("{step:?}"), "{line}");
+        }
+        assert!(matches!(
+            one_step("sort in.txt >c.txt"),
+            Step::File(FileOp::Sort { input: Some(i), output, unique: false }) if i == "in.txt" && output == "c.txt"
+        ));
+        assert!(matches!(
+            one_step("cat in.txt >c.txt"),
+            Step::File(FileOp::Concat { src, dst, append: false }) if src == ["in.txt"] && dst == "c.txt"
+        ));
+    }
+
+    /// The descriptor of `2>&1` or `>&2` is no program, and a redirection
+    /// before the command word is no program either.
+    #[test]
+    fn a_descriptor_is_no_program() {
+        let requires = |line: &str| match parse_command(line, "robot").as_slice() {
+            [Step::Shell { requires, .. }] | [Step::Fallback { requires, .. }] => requires.clone(),
+            other => panic!("{line}: expected one shell step, got {other:?}"),
+        };
+        let none: [&str; 0] = [];
+        assert_eq!(requires("ls nosuch > a.txt 2>&1 || true"), none);
+        // UBERON's own recipes.
+        assert_eq!(
+            requires("((../scripts/obo-map-ids.pl --use-consider uberon.obo uberon.obo) > /dev/null) 2>&1 > map.txt"),
+            ["../scripts/obo-map-ids.pl"]
+        );
+        assert_eq!(requires("{ echo \"ERROR: Normalization would add changes.\" >&2; exit 1; }"), none);
+        assert_eq!(requires("echo hi 1>&2 >| out.txt 2>&-"), none);
+        assert_eq!(requires("2>/dev/null git log > log.txt"), ["git"]);
+        assert_eq!(requires("> log.txt git log"), ["git"]);
     }
 }

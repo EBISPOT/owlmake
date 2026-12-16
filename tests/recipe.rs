@@ -89,6 +89,36 @@ fn sequencing_and_ignore_errors() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A line's redirections do what they do in `sh`, whichever of owlmake's own
+/// commands the line runs. `2>&1` after `> FILE` puts standard error into the
+/// file standard output is open on, after what standard output wrote there;
+/// `2> FILE` makes the file however little the command says; `>&2` sends the
+/// output to standard error and makes no file.
+#[test]
+fn a_lines_redirections_are_applied_as_the_shell_applies_them() {
+    let dir = workdir("redirections");
+    std::fs::write(dir.join("in.json"), "{\"a\":1}\n").unwrap();
+    std::fs::write(dir.join("in.txt"), "b\na\n").unwrap();
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+
+    run("jq . in.json nosuch.json > both.txt 2>&1 || true", &dir);
+    let both = read("both.txt");
+    assert!(
+        both.starts_with("{\n  \"a\": 1\n}\n") && both.contains("nosuch.json"),
+        "standard output and then standard error, in one file: {both:?}"
+    );
+
+    run("echo hi > out.txt 2> err.log", &dir);
+    assert_eq!((read("out.txt").as_str(), read("err.log").as_str()), ("hi\n", ""));
+
+    run("echo note >&2", &dir);
+    assert!(!dir.join("&2").exists(), "`>&2` wrote a file named `&2`");
+
+    run("sort < in.txt > sorted.txt 2>&1", &dir);
+    assert_eq!(read("sorted.txt"), "a\nb\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A line's parts share one shell, as make runs them: a `cd` reaches every
 /// part after it, and so do a variable set or exported, and the status `$?`
 /// reads.
