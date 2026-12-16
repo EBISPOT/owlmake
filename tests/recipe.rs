@@ -272,6 +272,44 @@ fn a_file_copied_or_moved_onto_itself_is_refused_and_kept() {
     }
 }
 
+/// `robot unmerge` that opens its command subtracts every other ontology it is
+/// given from its first input, and one later in the command subtracts every
+/// ontology it is given. An ontology to subtract that does not exist fails the
+/// target, and nothing is written. As GNU Make 4.3 builds the same rules with
+/// ROBOT 1.9.10.
+#[test]
+fn an_unmerge_keeps_its_first_input_and_subtracts_the_others() {
+    let dir = workdir("unmerge-inputs");
+    let sub = |class: &str| format!("SubClassOf(<http://example.org/{class}> <http://example.org/A>)");
+    let ontology = |name: &str, classes: &[&str]| {
+        let axioms: Vec<String> = classes.iter().map(|c| sub(c)).collect();
+        format!("Ontology(<http://example.org/{name}>\n{}\n)\n", axioms.join("\n"))
+    };
+    std::fs::write(dir.join("a.ofn"), ontology("a", &["B", "C", "D"])).unwrap();
+    std::fs::write(dir.join("b.ofn"), ontology("b", &["C"])).unwrap();
+    std::fs::write(dir.join("c.ofn"), ontology("c", &["D"])).unwrap();
+    let makefile = "ab.ofn: a.ofn b.ofn\n\trobot unmerge -i a.ofn -i b.ofn -o $@\n\n\
+                    abc.ofn: a.ofn b.ofn c.ofn\n\trobot unmerge -i a.ofn -i b.ofn -i c.ofn -o $@\n\n\
+                    chain.ofn: a.ofn b.ofn c.ofn\n\trobot merge -i a.ofn unmerge -i b.ofn -i c.ofn -o $@\n\n\
+                    absent.ofn: a.ofn\n\trobot unmerge -i a.ofn -i missing.ofn -o $@\n";
+    for (target, kept) in [("ab.ofn", &["B", "D"][..]), ("abc.ofn", &["B"]), ("chain.ofn", &["B"])] {
+        let (ok, err) = make_from_makefile(&dir, makefile, &[target]);
+        assert!(ok, "{target}: the build failed:\n{err}");
+        let written = std::fs::read_to_string(dir.join(target)).unwrap();
+        for class in ["B", "C", "D"] {
+            assert_eq!(
+                written.contains(&sub(class)),
+                kept.contains(&class),
+                "{target}: whether a.ofn's axiom on {class} is kept, of {kept:?}:\n{written}"
+            );
+        }
+    }
+    let (ok, err) = make_from_makefile(&dir, makefile, &["absent.ofn"]);
+    assert!(!ok && err.contains("missing.ofn"), "absent.ofn: the build succeeded: {ok}\n{err}");
+    assert!(!dir.join("absent.ofn").exists(), "absent.ofn was written");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A release artefact the build has published at the repository root is one
 /// file under two names, where make has two files. A recipe that copies it from
 /// the ontology directory to the root (`cp`, `rsync -R`) therefore copies it
