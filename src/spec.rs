@@ -346,6 +346,15 @@ pub struct OwlmakeSpec {
     /// Joined to the standard build's, the stated value winning.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub assigned: std::collections::BTreeMap<String, Option<String>>,
+    /// Other values of `assigned` variables that the build itself gives them:
+    /// each entry is what a make one of its recipes starts is given
+    /// (`$(MAKE) check TSV=data.tsv`), with what the make running the recipe
+    /// was given. The file describes the build under each, and a target that
+    /// comes out differently says so with a branch whose `assigned` is the
+    /// entry. A run that gives exactly an entry's values builds under it.
+    /// Stated, it replaces the entries the build derives from its recipes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recipe_assignments: Vec<std::collections::BTreeMap<String, String>>,
     /// Build variables the executor reads at build time rather than at plan time
     /// — `SRC`, `OTHER_SRC`, `ROBOT`, `OBOBASE`, `ODK_VERSION_MAKEFILE`. They are
     /// recorded so a plan-only repo builds exactly what the plan was generated
@@ -792,16 +801,42 @@ pub(crate) fn steps_differ(a: &[Step], b: &[Step]) -> bool {
     text(a) != text(b)
 }
 
+/// What selects a branch or a goal, from the fields a file states it with: the
+/// group and value of a switch, the values a recipe gives (`assigned`), or the
+/// cases of parameters (`given`).
+fn branch_of(
+    group: Option<String>,
+    value: Option<String>,
+    assigned: std::collections::BTreeMap<String, String>,
+    given: Vec<GivenSpec>,
+) -> crate::plan::BranchOf {
+    use crate::plan::BranchOf;
+    match group {
+        Some(group) => BranchOf::Switch { flag: crate::odk::planner::switch_flag(&group), value: value.unwrap_or_default() },
+        None if !assigned.is_empty() => BranchOf::Assigned(assigned),
+        None => BranchOf::Parameters(GivenSpec::cases(given)),
+    }
+}
+
+/// The fields a file states what selects a branch or a goal with: see
+/// [`branch_of`].
+#[allow(clippy::type_complexity)]
+fn branch_fields(
+    of: &crate::plan::BranchOf,
+) -> (Option<String>, Option<String>, std::collections::BTreeMap<String, String>, Vec<GivenSpec>) {
+    use crate::plan::BranchOf;
+    match of {
+        BranchOf::Switch { flag, value } => {
+            (Some(crate::odk::planner::switch_group_name(flag)), Some(value.clone()), Default::default(), Vec::new())
+        }
+        BranchOf::Assigned(values) => (None, None, values.clone(), Vec::new()),
+        BranchOf::Parameters(cases) => (None, None, Default::default(), GivenSpec::of(cases)),
+    }
+}
+
 impl BranchSpec {
     fn into_branch(self) -> crate::plan::Branch {
-        use crate::plan::BranchOf;
-        let of = match self.group {
-            Some(group) => BranchOf::Switch {
-                flag: crate::odk::planner::switch_flag(&group),
-                value: self.value.unwrap_or_default(),
-            },
-            None => BranchOf::Parameters(GivenSpec::cases(self.given)),
-        };
+        let of = branch_of(self.group, self.value, self.assigned, self.given);
         crate::plan::Branch {
             of,
             input: self.input,
@@ -816,16 +851,11 @@ impl BranchSpec {
     }
 
     fn from_branch(b: &crate::plan::Branch) -> BranchSpec {
-        use crate::plan::BranchOf;
-        let (group, value, given) = match &b.of {
-            BranchOf::Switch { flag, value } => {
-                (Some(crate::odk::planner::switch_group_name(flag)), Some(value.clone()), Vec::new())
-            }
-            BranchOf::Parameters(cases) => (None, None, GivenSpec::of(cases)),
-        };
+        let (group, value, assigned, given) = branch_fields(&b.of);
         BranchSpec {
             group,
             value,
+            assigned,
             given,
             input: b.input.clone(),
             needs: b.needs.clone(),
@@ -840,9 +870,10 @@ impl BranchSpec {
 }
 
 /// What a target is built by where a run does not take the entry's own
-/// recipe: under the other value of a switch (`group` and `value`), or under
-/// other cases of the parameters it depends on (`given`). The rest is the
-/// target as that run builds it, whole. See [`crate::plan::Branch`].
+/// recipe: under the other value of a switch (`group` and `value`), under
+/// values a recipe of the build gives variables it assigns (`assigned`), or
+/// under other cases of the parameters it depends on (`given`). The rest is
+/// the target as that run builds it, whole. See [`crate::plan::Branch`].
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BranchSpec {
@@ -853,6 +884,10 @@ pub struct BranchSpec {
     /// The value of that group's switch which selects it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    /// The entry of `recipe_assignments` which selects it: a run that gives
+    /// exactly these values builds the target this way.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub assigned: std::collections::BTreeMap<String, String>,
     /// The case of each parameter the target depends on which selects it: a
     /// run whose values are of exactly these cases builds the target this way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -877,7 +912,8 @@ pub struct BranchSpec {
 }
 
 /// What a bare build makes for a run other than the default one: under the
-/// other value of a switch (`group` and `value`), or under one choice of
+/// other value of a switch (`group` and `value`), under values a recipe of the
+/// build gives variables it assigns (`assigned`), or under one choice of
 /// parameter cases (`given`). See [`crate::plan::GoalCase`].
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -889,6 +925,9 @@ pub struct GoalCaseSpec {
     /// The value of that group's switch which selects them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    /// The entry of `recipe_assignments` which selects them.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub assigned: std::collections::BTreeMap<String, String>,
     /// The case of each parameter the answer depends on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<GivenSpec>,
@@ -898,26 +937,12 @@ pub struct GoalCaseSpec {
 
 impl GoalCaseSpec {
     fn from_case(case: &crate::plan::GoalCase) -> GoalCaseSpec {
-        use crate::plan::BranchOf;
-        let (group, value, given) = match &case.of {
-            BranchOf::Switch { flag, value } => {
-                (Some(crate::odk::planner::switch_group_name(flag)), Some(value.clone()), Vec::new())
-            }
-            BranchOf::Parameters(cases) => (None, None, GivenSpec::of(cases)),
-        };
-        GoalCaseSpec { group, value, given, targets: case.targets.clone() }
+        let (group, value, assigned, given) = branch_fields(&case.of);
+        GoalCaseSpec { group, value, assigned, given, targets: case.targets.clone() }
     }
 
     fn into_case(self) -> crate::plan::GoalCase {
-        use crate::plan::BranchOf;
-        let of = match self.group {
-            Some(group) => BranchOf::Switch {
-                flag: crate::odk::planner::switch_flag(&group),
-                value: self.value.unwrap_or_default(),
-            },
-            None => BranchOf::Parameters(GivenSpec::cases(self.given)),
-        };
-        crate::plan::GoalCase { of, targets: self.targets }
+        crate::plan::GoalCase { of: branch_of(self.group, self.value, self.assigned, self.given), targets: self.targets }
     }
 }
 
@@ -1747,6 +1772,7 @@ impl OwlmakeSpec {
             refresh_groups: Some(plan.refresh_groups.clone()),
             gating_flags: plan.gating_flags.clone(),
             assigned: plan.assigned.clone(),
+            recipe_assignments: plan.recipe_assignments.clone(),
             // The FORMAT floor, not the generator's version. Stamping
             // `CARGO_PKG_VERSION` would make every plan claim a minimum it does
             // not have, so a plan generated by 0.9.3 would refuse to load on 0.9.2
@@ -1879,6 +1905,7 @@ impl OwlmakeSpec {
             refresh_groups: self.refresh_groups.unwrap_or_default(),
             gating_flags: self.gating_flags,
             assigned: self.assigned,
+            recipe_assignments: self.recipe_assignments,
             id: self.id,
             version: self.version,
             version_file: self.version_file,
@@ -1942,6 +1969,9 @@ impl OwlmakeSpec {
         }
         for (name, value) in &self.assigned {
             plan.assigned.insert(name.clone(), value.clone());
+        }
+        if !self.recipe_assignments.is_empty() {
+            plan.recipe_assignments = self.recipe_assignments.clone();
         }
         for (name, value) in &self.variables {
             plan.variables.insert(name.clone(), value.clone());
@@ -2348,6 +2378,30 @@ pub fn bind_cases(mut plan: Plan, values: &[(String, String)]) -> Plan {
         g.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case)))
     });
     if let Some(goal) = goal {
+        plan.default_targets = goal.targets;
+    }
+    plan
+}
+
+/// Select, for each target, the recipe of the build under `run`, the entry of
+/// [`Plan::recipe_assignments`] whose values this run gives, or of the build
+/// the plan is written under where `run` is none.
+///
+/// A target that comes out differently under an entry carries it as a branch;
+/// this swaps in the branch of `run`, and drops every other.
+pub fn bind_assignments(mut plan: Plan, run: Option<&std::collections::BTreeMap<String, String>>) -> Plan {
+    let selects = |of: Option<&std::collections::BTreeMap<String, String>>| of.is_some() && of == run;
+    for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()) {
+        let chosen = a.branches.iter().find(|b| selects(b.assigned())).cloned();
+        a.branches.retain(|b| b.assigned().is_none());
+        if let Some(b) = chosen {
+            a.take(b);
+        }
+    }
+    let (of_values, others): (Vec<_>, Vec<_>) =
+        std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.of.assigned().is_some());
+    plan.default_target_cases = others;
+    if let Some(goal) = of_values.into_iter().find(|g| selects(g.of.assigned())) {
         plan.default_targets = goal.targets;
     }
     plan
@@ -3786,11 +3840,13 @@ fn is_free_text_key(key: &str) -> bool {
 /// Keys whose value is a LITERAL — an annotation's text, which may contain a `/`
 /// or end in something that looks like a file suffix and is neither. A request
 /// header (`Accept: text/turtle`) is one too, and so is a name: a form field's,
-/// a pattern's, a refresh group's.
+/// a pattern's, a refresh group's; and the values a branch is selected by,
+/// which a command line gives in the configuration's own words.
 fn is_literal_key(key: &str) -> bool {
     matches!(
         key,
         "value"
+            | "assigned"
             | "name"
             | "excluding"
             | "headers"
@@ -3909,7 +3965,7 @@ fn relocate_document(value: &mut serde_json::Value, from: &Path, to: &Path) {
         }
         // A variable's value is the text the build configuration gives it,
         // which a command line gives in the same words.
-        if key == "assigned" {
+        if key == "assigned" || key == "recipe_assignments" {
             continue;
         }
         relocate(v, from, to);
@@ -4217,7 +4273,14 @@ impl OwlmakeSpec {
     pub fn state_build(&mut self, mine: &Plan, base: &Plan) {
         use std::collections::HashMap;
         let json = |v: &dyn erased::Json| v.json();
-        let same = |a: &ArtefactSpec, b: &ArtefactSpec| json(a) == json(b);
+        // A branch for values a recipe gives is derived wherever the target is
+        // planned from rules, so two targets that differ in those alone are
+        // the same; a target stated whole keeps its own.
+        let unvalued = |t: &ArtefactSpec| ArtefactSpec {
+            branches: t.branches.iter().filter(|b| b.assigned.is_empty()).cloned().collect(),
+            ..t.clone()
+        };
+        let same = |a: &ArtefactSpec, b: &ArtefactSpec| json(&unvalued(a)) == json(&unvalued(b));
         let base_targets: HashMap<&str, ArtefactSpec> = base
             .prerequisites
             .iter()
@@ -4361,6 +4424,11 @@ impl OwlmakeSpec {
     pub fn state_rest(&mut self, mine: &Plan, derived: &Plan) {
         if mine.default_targets != derived.default_targets {
             self.default_targets = Some(mine.default_targets.clone());
+        }
+        // The values a recipe gives are derived only from rules that read the
+        // variables: a build stated whole states them.
+        if mine.recipe_assignments != derived.recipe_assignments {
+            self.recipe_assignments = mine.recipe_assignments.clone();
         }
         if mine.default_target_cases != derived.default_target_cases {
             self.default_target_cases = mine.default_target_cases.iter().map(GoalCaseSpec::from_case).collect();
@@ -4947,6 +5015,7 @@ imports:
             refresh_groups: vec![],
             gating_flags: Default::default(),
             assigned: Default::default(),
+            recipe_assignments: Vec::new(),
         };
 
         let path = base.join("owlmake.yaml");
@@ -5527,7 +5596,7 @@ mod format_floor_tests {
         // A dosdp module says what it is made from besides its template and
         // its table (`needs`). A module accepts no key it does not know, so an
         // older build refuses a file that states one, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "c8d2aed8141b0611";
+        const PLAN_SCHEMA_DIGEST: &str = "ac2a0371a3392bb2";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -5621,6 +5690,15 @@ mod round_trip_tests {
                             &ArtefactSpec::named("tiny.owl").into_plan(),
                         )
                     },
+                    crate::plan::Branch {
+                        needs: vec!["data.tsv".into()],
+                        ..crate::plan::Branch::of(
+                            crate::plan::BranchOf::Assigned(
+                                [("TSV".to_string(), "data.tsv".to_string())].into_iter().collect(),
+                            ),
+                            &ArtefactSpec::named("tiny.owl").into_plan(),
+                        )
+                    },
                 ],
             }],
             default_targets: vec!["tiny.owl".into(), "qc".into()],
@@ -5635,6 +5713,12 @@ mod round_trip_tests {
                         crate::plan::Case::Is("fast".into()),
                     )]),
                     targets: vec!["qc".into()],
+                },
+                crate::plan::GoalCase {
+                    of: crate::plan::BranchOf::Assigned(
+                        [("TSV".to_string(), "data.tsv".to_string())].into_iter().collect(),
+                    ),
+                    targets: vec!["tmp/seed.txt".into()],
                 },
             ],
             phony: vec!["qc".into()],
@@ -5664,9 +5748,11 @@ mod round_trip_tests {
             assigned: [
                 ("SRC".to_string(), Some("x-edit.owl".to_string())),
                 ("FILES".to_string(), None),
+                ("TSV".to_string(), Some(String::new())),
             ]
             .into_iter()
             .collect(),
+            recipe_assignments: vec![[("TSV".to_string(), "data.tsv".to_string())].into_iter().collect()],
         };
 
         let back = OwlmakeSpec::from_plan(&plan).into_plan(std::path::Path::new("."));
@@ -5701,13 +5787,14 @@ mod round_trip_tests {
         assert_eq!(back.xml_entities, plan.xml_entities, "xml_entities was dropped");
         assert_eq!(
             back.artefacts[0].branches.len(),
-            2,
+            3,
             "branches was dropped — flipping a switch would then leave the target with no \
              recipe at all, which is the fault the field exists to prevent"
         );
         for (was, is) in plan.artefacts[0].branches.iter().zip(&back.artefacts[0].branches) {
             assert_eq!(was.of, is.of, "what selects a branch changed");
             assert_eq!(was.missing_rule, is.missing_rule, "a branch with no rule gained one");
+            assert_eq!(was.needs, is.needs, "what a branch needs changed");
         }
         assert_eq!(back.default_target_cases, plan.default_target_cases, "default_target_cases was dropped");
         assert_eq!(
@@ -5724,6 +5811,11 @@ mod round_trip_tests {
             back.parameters, plan.parameters,
             "a parameter was dropped or changed: one only a command line gives would then be \
              read from the environment"
+        );
+        assert_eq!(
+            back.recipe_assignments, plan.recipe_assignments,
+            "recipe_assignments was dropped: a make a recipe starts with the values it gives \
+             would then be refused"
         );
     }
 
@@ -5961,6 +6053,7 @@ mod round_trip_tests {
             refresh_groups: vec![],
             gating_flags: Default::default(),
             assigned: Default::default(),
+            recipe_assignments: Vec::new(),
         });
         let _: Plan = spec.into_plan(std::path::Path::new("/nonexistent"));
     }

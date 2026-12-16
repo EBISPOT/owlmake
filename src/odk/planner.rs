@@ -28,6 +28,7 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         None => {
             let mut plan = build_as_resolved(repo, only)?;
             record_parameter_cases(repo, only, &mut plan)?;
+            record_recipe_assignments(repo, only, &mut plan)?;
             plan
         }
     };
@@ -276,6 +277,322 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
     plan.parameters = make.parameters();
     plan.assigned = make.assigned();
     Ok(())
+}
+
+/// The most sets of values a plan describes the build under for the makes its
+/// recipes start, besides the values the configuration assigns.
+const MOST_RECIPE_ASSIGNMENTS: usize = 16;
+
+/// Values of variables the configuration assigns, by name.
+type Values = std::collections::BTreeMap<String, String>;
+
+/// Record how each target is built under the values the build's own recipes
+/// give variables the configuration assigns, when a recipe starts a make
+/// (`$(MAKE) check TSV=data.tsv`).
+///
+/// That make reads the configuration with those values in place of what it
+/// assigns, as it does for any command line, and with what the make that ran
+/// the recipe was given besides. The values are written in the recipe, so
+/// the configuration is resolved again under each set of them and planned
+/// whole, as it is under the other value of a switch. A target that comes out
+/// differently carries the set as a branch ([`crate::plan::BranchOf::Assigned`]),
+/// one that exists under the set only is a target with no rule otherwise, and
+/// each set planned is one of [`Plan::recipe_assignments`].
+///
+/// A run may build any target, so every make a step of the plan starts is
+/// followed. A make given a set builds the goals it names, or what a bare
+/// build makes, and what those need; the makes their steps start are given
+/// the set too, with their own values over it, and are followed in turn.
+///
+/// A set is left out where the plan cannot say what the build under it is: a
+/// value worked out as the build runs (what a command prints or a shell
+/// expands, a parameter, the files a pattern names, the directory), something
+/// other than a target that differs, a target that also differs by a switch
+/// or a parameter, a configuration that cannot be planned under the set, or
+/// more sets than [`MOST_RECIPE_ASSIGNMENTS`]. A run that gives such a set is
+/// refused by name, as it is for any value the configuration does not give.
+fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Result<()> {
+    use crate::plan::{Branch, BranchOf, GoalCase};
+    let assigned = plan.assigned.clone();
+    let catalog = plan.catalog_file.clone();
+    // Whether `value` is what the configuration itself gives `name`.
+    let own = |name: &str, value: &str| match assigned.get(name) {
+        Some(Some(own)) if own.trim() == value.trim() => true,
+        Some(Some(own)) if name == crate::plan::LAUNCHER => {
+            crate::plan::same_launcher(own, value, catalog.as_deref())
+        }
+        _ => false,
+    };
+    // What a make started with `args` by a make given `under` is given of
+    // the variables the configuration assigns, where it differs from what
+    // they are assigned, and the goals it names.
+    let started = |args: &[String], under: &Values| -> (Values, Vec<String>) {
+        let mut values = under.clone();
+        for (name, value) in args.iter().filter_map(|a| command_line_assignment(a)) {
+            if !assigned.contains_key(name) {
+                continue;
+            }
+            match own(name, value) {
+                true => values.remove(name),
+                false => values.insert(name.to_string(), value.trim().to_string()),
+            };
+        }
+        (values, make_goals(args))
+    };
+    // A run may build any target, so every make a step of the plan starts is
+    // one the build starts.
+    let mut queue: Vec<(Values, Vec<String>)> = Vec::new();
+    for args in started_makes(plan, None) {
+        let make = started(args, &Values::new());
+        if !make.0.is_empty() && !queue.contains(&make) {
+            queue.push(make);
+        }
+    }
+    // Each set planned, with the build under it and the goals of that build
+    // a make given the set has been followed into.
+    let mut planned: Vec<(Values, Plan, Vec<String>)> = Vec::new();
+    let mut unplanned: Vec<Values> = Vec::new();
+    let mut branches: Vec<(String, Branch)> = Vec::new();
+    let mut goals: Vec<GoalCase> = Vec::new();
+    let mut at = 0;
+    while at < queue.len() {
+        let (values, named) = queue[at].clone();
+        at += 1;
+        if unplanned.contains(&values) {
+            continue;
+        }
+        let index = match planned.iter().position(|(v, _, _)| *v == values) {
+            Some(index) => index,
+            None => {
+                let alt_plan = match planned.len() < MOST_RECIPE_ASSIGNMENTS && values.values().all(|v| written_out(v)) {
+                    true => plan_given(repo, only, &values),
+                    false => None,
+                };
+                let of = BranchOf::Assigned(values.clone());
+                let differ = match &alt_plan {
+                    Some(alt_plan) => recipe_assignment_branches(plan, alt_plan, &of)?,
+                    None => None,
+                };
+                let (Some(alt_plan), Some((differ, goal))) = (alt_plan, differ) else {
+                    unplanned.push(values);
+                    continue;
+                };
+                branches.extend(differ);
+                goals.extend(goal);
+                planned.push((values.clone(), alt_plan, Vec::new()));
+                planned.len() - 1
+            }
+        };
+        // The make builds the goals it names, or what a bare build makes, and
+        // what those need; the makes their steps start are followed in turn.
+        let (_, alt_plan, followed) = &mut planned[index];
+        let named = if named.is_empty() { alt_plan.default_targets.clone() } else { named };
+        let new: Vec<String> = named.into_iter().filter(|goal| !followed.contains(goal)).collect();
+        if new.is_empty() {
+            continue;
+        }
+        followed.extend(new.iter().cloned());
+        let more: Vec<(Values, Vec<String>)> =
+            started_makes(alt_plan, Some(&new)).into_iter().map(|args| started(args, &values)).collect();
+        for make in more {
+            if !make.0.is_empty() && !queue.contains(&make) {
+                queue.push(make);
+            }
+        }
+    }
+    for (target, branch) in branches {
+        match plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).find(|a| a.target == target) {
+            Some(a) => a.branches.push(branch),
+            None => plan.prerequisites.push(ArtefactPlan {
+                missing_rule: true,
+                branches: vec![branch],
+                ..crate::spec::ArtefactSpec::named(&target).into_plan()
+            }),
+        }
+    }
+    plan.default_target_cases.extend(goals);
+    let mut declared: Vec<Values> = planned.into_iter().map(|(values, _, _)| values).collect();
+    declared.sort();
+    plan.recipe_assignments = declared;
+    Ok(())
+}
+
+/// The build a make given `values` makes: the configuration resolved under
+/// them and planned whole, every parameter's cases with it. `None` where it
+/// cannot be planned.
+fn plan_given(repo: &OdkRepo, only: &[String], values: &Values) -> Option<Plan> {
+    let given: Vec<(String, String)> = values.iter().map(|(n, v)| (n.clone(), v.clone())).collect();
+    let alt = repo.given(&given)?;
+    let mut alt_plan = build_as_resolved(&alt, only).ok()?;
+    record_parameter_cases(&alt, only, &mut alt_plan).ok()?;
+    Some(alt_plan)
+}
+
+/// How the build under one set of values a recipe gives (`of`) differs from
+/// the build `plan` describes, given `alt`, the configuration planned under
+/// them: a branch for each target that comes out differently, and what a bare
+/// build makes where that differs. `None` where something besides the
+/// targets differs, or a target that differs also differs by a switch or a
+/// parameter, so that one branch cannot say how it is built.
+#[allow(clippy::type_complexity)]
+fn recipe_assignment_branches(
+    plan: &Plan,
+    alt: &Plan,
+    of: &crate::plan::BranchOf,
+) -> Result<Option<(Vec<(String, crate::plan::Branch)>, Option<crate::plan::GoalCase>)>> {
+    use crate::plan::Branch;
+    // What a plan says besides its targets, its default goal and the values
+    // of the variables the configuration assigns.
+    let rest = |plan: &Plan| -> Result<serde_json::Value> {
+        let mut value = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan))?;
+        let artefacts: Vec<&str> = plan.artefacts.iter().map(|a| a.target.as_str()).collect();
+        if let Some(fields) = value.as_object_mut() {
+            for key in ["targets", "assigned", "recipe_assignments", "default_targets"] {
+                fields.remove(key);
+            }
+            fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
+        }
+        Ok(value)
+    };
+    if rest(plan)? != rest(alt)? {
+        return Ok(None);
+    }
+    // A target as a plan file writes it, without the branches of sets like
+    // this one.
+    let written = |a: &ArtefactPlan| -> Result<String> {
+        let mut alone = a.clone();
+        alone.branches.retain(|b| b.assigned().is_none());
+        Ok(serde_json::to_string(&crate::spec::ArtefactSpec::from_plan(&alone))?)
+    };
+    let others = |a: &ArtefactPlan| a.branches.iter().any(|b| b.assigned().is_none());
+    let find = |p: &'_ Plan, target: &str| -> Option<ArtefactPlan> {
+        p.prerequisites.iter().chain(p.artefacts.iter()).find(|a| a.target == target).cloned()
+    };
+    let mut names: Vec<&str> = Vec::new();
+    for a in plan.prerequisites.iter().chain(&plan.artefacts).chain(&alt.prerequisites).chain(&alt.artefacts) {
+        if !names.contains(&a.target.as_str()) {
+            names.push(&a.target);
+        }
+    }
+    let mut out = Vec::new();
+    for target in names {
+        let branch = match (find(plan, target), find(alt, target)) {
+            (Some(mine), Some(theirs)) => {
+                if written(&mine)? == written(&theirs)? {
+                    continue;
+                }
+                if others(&mine) || others(&theirs) {
+                    return Ok(None);
+                }
+                Branch::of(of.clone(), &theirs)
+            }
+            (Some(mine), None) => {
+                if others(&mine) {
+                    return Ok(None);
+                }
+                Branch { missing_rule: true, ..Branch::of(of.clone(), &crate::spec::ArtefactSpec::named(target).into_plan()) }
+            }
+            (None, Some(theirs)) => {
+                if others(&theirs) {
+                    return Ok(None);
+                }
+                Branch::of(of.clone(), &theirs)
+            }
+            (None, None) => continue,
+        };
+        out.push((target.to_string(), branch));
+    }
+    let goal = (alt.default_targets != plan.default_targets)
+        .then(|| crate::plan::GoalCase { of: of.clone(), targets: alt.default_targets.clone() });
+    Ok(Some((out, goal)))
+}
+
+/// The arguments of every make a step of `plan` starts, in the order the
+/// plan lists its targets and their steps: what it is given besides the
+/// command word. With `goals`, only the steps of those targets and of what
+/// they need, where the plan names every one of them. A make that reads
+/// another build (`-C DIR`, `-f FILE`) is none of this configuration's, and
+/// is left out.
+fn started_makes<'a>(plan: &'a Plan, goals: Option<&[String]>) -> Vec<&'a [String]> {
+    fn walk<'a>(steps: &'a [Step], out: &mut Vec<&'a [String]>) {
+        for step in steps {
+            match step.effective() {
+                Step::OwlmakeCli { name, args } if name == "make" => {
+                    let elsewhere = args.iter().any(|a| {
+                        ["-C", "-f", "--directory", "--file", "--makefile"]
+                            .iter()
+                            .any(|o| a == o || (a.starts_with(o) && (o.len() == 2 || a[o.len()..].starts_with('='))))
+                    });
+                    if !elsewhere {
+                        out.push(args);
+                    }
+                }
+                Step::Branch { then_steps, else_steps, .. } => {
+                    walk(then_steps, out);
+                    walk(else_steps, out);
+                }
+                _ => {}
+            }
+        }
+    }
+    let all: Vec<&ArtefactPlan> = plan.prerequisites.iter().chain(plan.artefacts.iter()).collect();
+    let find = |target: &str| all.iter().copied().find(|a| a.target == target);
+    let built: Vec<&ArtefactPlan> = match goals {
+        Some(goals) if goals.iter().all(|g| find(g).is_some()) => {
+            let mut reached: Vec<&str> = Vec::new();
+            let mut stack: Vec<&str> = goals.iter().map(String::as_str).collect();
+            while let Some(target) = stack.pop() {
+                if reached.contains(&target) {
+                    continue;
+                }
+                reached.push(target);
+                let Some(a) = find(target) else { continue };
+                let needs = a.needs.iter().chain(&a.order_only).chain(&a.made_by);
+                let of_branches = a.branches.iter().flat_map(|b| b.needs.iter().chain(&b.order_only));
+                stack.extend(needs.chain(of_branches).map(String::as_str));
+            }
+            all.iter().copied().filter(|a| reached.contains(&a.target.as_str())).collect()
+        }
+        _ => all,
+    };
+    let mut out = Vec::new();
+    for a in built {
+        walk(&a.steps, &mut out);
+        for b in &a.branches {
+            walk(&b.steps, &mut out);
+        }
+    }
+    out
+}
+
+/// The goals a make's command line names: its words that are neither an
+/// assignment nor an option, nor the value of an option written apart from
+/// it.
+fn make_goals(args: &[String]) -> Vec<String> {
+    let takes_value = |a: &str| matches!(a, "-W" | "-C" | "-j" | "-o" | "-f" | "-I");
+    (0..args.len())
+        .filter(|&i| !args[i].starts_with('-') && !args[i].contains('=') && !(i > 0 && takes_value(&args[i - 1])))
+        .map(|i| args[i].clone())
+        .collect()
+}
+
+/// The variable and value a word of a make's command line assigns, when it is
+/// an assignment: `NAME=value`.
+fn command_line_assignment(word: &str) -> Option<(&str, &str)> {
+    let (name, value) = word.split_once('=')?;
+    crate::plan::is_parameter_name(name).then_some((name, value))
+}
+
+/// Whether `value`, as a plan holds it, is written out in full where the plan
+/// is written: it refers to nothing a run works out but the release version,
+/// and holds nothing a shell would read as more than text.
+fn written_out(value: &str) -> bool {
+    use crate::plan::{step::CAPTURE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN, VERSION_CLOCK};
+    let opens = [CAPTURE_REF_OPEN, PARAM_REF_OPEN, BUILD_DIR_REF, VERSION_CLOCK, "{clock:", "{file:", "{each:"];
+    !opens.iter().any(|o| value.contains(o))
+        && !crate::plan::listing::holds_stand_in(value)
+        && !super::makefile::holds_command(value)
+        && !value.contains(['$', '`', '\\', '\'', '"', '\n'])
 }
 
 /// The variables `make` assigns that one of its recipes branches on: each
@@ -796,6 +1113,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         // the branch whose rules are recorded above.
         gating_flags: make.cond_vars.clone(),
         assigned: Default::default(),
+        recipe_assignments: Vec::new(),
         default_targets,
         default_target_cases,
         phony: {
@@ -3626,6 +3944,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // …and no conditionals either, so no switch can be assigned at all.
         gating_flags: std::collections::BTreeMap::new(),
         assigned: Default::default(),
+        recipe_assignments: Vec::new(),
         default_targets: artefacts.iter().map(|a| a.target.clone()).collect(),
         default_target_cases: Vec::new(),
         phony: Vec::new(),

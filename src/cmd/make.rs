@@ -455,12 +455,14 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // the recorded branch anyway would be a build quietly doing something other
     // than what was asked. A switch the plan DECLARES as a refresh group is a
     // run input and is resolved below, whichever value it is given.
+    //
+    // Any other name was taken when the plan was bound for this run
+    // ([`bind_assigned`]).
     for (name, value) in &make_vars.all {
         if full_plan.refresh_groups.iter().any(|g| &g.flag == name) {
             continue;
         }
         let Some(planned) = full_plan.gating_flags.get(name) else {
-            take_assignment(&full_plan, name, value)?;
             continue;
         };
         if value.trim() == planned {
@@ -1130,7 +1132,10 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     // the value itself is given to the steps of that recipe.
     let plan = spec::bind_cases(plan, &values);
     let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
-    bind_run_version(repo, &plan, run.version.as_deref(), run.today.as_deref(), run.clock.as_deref())
+    let plan = bind_run_version(repo, &plan, run.version.as_deref(), run.today.as_deref(), run.clock.as_deref())?;
+    // The values a recipe gives may be made of the version, which is now the
+    // run's.
+    bind_assigned(plan, &run.all)
 }
 
 /// Resolve this run's release version against the plan's default and bind it in.
@@ -1388,37 +1393,104 @@ fn is_run_input(name: &str) -> bool {
     matches!(name, "TODAY" | "VERSION" | "CLOCK") || crate::odk::makefile::MakeModel::WORKFLOW_FLAGS.contains(&name)
 }
 
-/// Take a run's `NAME=value` for a name that is no switch of the plan.
+/// What a run gives the variables the configuration assigns, where it differs
+/// from the value the plan is written under, by name. The last assignment of a
+/// name is the one the run takes: its own command line's, after what the make
+/// that started it handed down.
+///
+/// The ontology command may be named another way that is the same command to
+/// every step ([`crate::plan::same_launcher`]), which differs from nothing.
+fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collections::BTreeMap<String, String> {
+    let mut last: std::collections::BTreeMap<&str, &str> = std::collections::BTreeMap::new();
+    for (name, value) in given {
+        last.insert(name, value);
+    }
+    let mut out = std::collections::BTreeMap::new();
+    for (name, value) in last {
+        if is_run_input(name) || plan.parameters.contains_key(name) {
+            continue;
+        }
+        let Some(planned) = plan.assigned.get(name) else { continue };
+        let same = match planned {
+            Some(planned) if planned.trim() == value.trim() => true,
+            Some(planned) if name == crate::plan::LAUNCHER => {
+                crate::plan::same_launcher(planned, value, plan.catalog_file.as_deref())
+            }
+            _ => false,
+        };
+        if !same {
+            out.insert(name.to_string(), value.trim().to_string());
+        }
+    }
+    out
+}
+
+/// `plan` as a run builds it under what the run gives the variables the
+/// configuration assigns.
 ///
 /// A parameter and an input of every run are given to the steps that read
-/// them. A variable the build configuration assigns is held by the plan at one
-/// value, so the run gives that value, which changes nothing, or is refused by
-/// name; the ontology command may be named another way that is the same
-/// command to every step ([`crate::plan::same_launcher`]). Any other name is
-/// one the build never reads: it reaches no step's text, and each process a
-/// step starts has it in its environment, as it has every assignment of the
-/// run.
-fn take_assignment(plan: &Plan, name: &str, value: &str) -> Result<()> {
-    if is_run_input(name) || plan.parameters.contains_key(name) {
-        return Ok(());
+/// them, and a name the build never reads reaches no step's text: each
+/// process a step starts has it in its environment, as it has every
+/// assignment of the run. A variable the configuration assigns is held by the
+/// plan at one value, so a run that gives it that value changes nothing. Its
+/// other values the plan describes are those a recipe of the build gives a
+/// make it starts ([`Plan::recipe_assignments`]): a run whose differing
+/// values are exactly one such entry builds under it, and any other is
+/// refused by name.
+fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
+    let differing = differing_assignments(&plan, given);
+    if differing.is_empty() {
+        return Ok(spec::bind_assignments(plan, None));
     }
-    let Some(planned) = plan.assigned.get(name) else { return Ok(()) };
-    let written = match planned {
-        Some(planned) if planned.trim() == value.trim() => return Ok(()),
-        Some(planned)
-            if name == crate::plan::LAUNCHER
-                && crate::plan::same_launcher(planned, value, plan.catalog_file.as_deref()) =>
-        {
-            return Ok(());
+    if let Some(entry) = plan.recipe_assignments.iter().find(|entry| **entry == differing).cloned() {
+        let mut plan = spec::bind_assignments(plan, Some(&entry));
+        // The build is now the one under those values.
+        for (name, value) in entry {
+            plan.assigned.insert(name, Some(value));
         }
+        return Ok(plan);
+    }
+    // Named by the first value no entry gives that variable, or else the first.
+    let given_by_recipes = |name: &str| -> Vec<String> {
+        let mut values: Vec<String> =
+            plan.recipe_assignments.iter().filter_map(|entry| entry.get(name).cloned()).collect();
+        values.sort();
+        values.dedup();
+        values
+    };
+    let (name, value) = differing
+        .iter()
+        .find(|(name, value)| !given_by_recipes(name).contains(value))
+        .or_else(|| differing.iter().next())
+        .map(|(n, v)| (n.as_str(), v.as_str()))
+        .expect("a differing value");
+    let written = match plan.assigned.get(name).cloned().flatten() {
         Some(planned) if planned.is_empty() => "no value".to_string(),
         Some(planned) => format!("the value `{planned}`"),
         None => "a value it works out as it runs".to_string(),
     };
+    let others = given_by_recipes(name);
+    let besides = match (others.is_empty(), others.contains(&value.to_string())) {
+        (true, _) => String::new(),
+        (false, false) => format!(
+            ", and under {} that a recipe of the build gives it",
+            others.iter().map(|v| format!("`{v}`")).collect::<Vec<_>>().join(", ")
+        ),
+        (false, true) => format!(
+            ", and under `{value}` only with what a recipe of the build gives the other variables beside it: {}",
+            plan.recipe_assignments
+                .iter()
+                .filter(|entry| entry.get(name).map(String::as_str) == Some(value))
+                .map(|entry| entry.iter().map(|(n, v)| format!("`{n}={v}`")).collect::<Vec<_>>().join(" "))
+                .collect::<Vec<_>>()
+                .join("; ")
+        ),
+    };
     bail!(
         "`{name}={value}` asks for a build this plan does not describe: the build gives `{name}` \
-         {written}, and the plan is written under that. A run may name `{name}` with that value \
+         {written}, and the plan is written under that{besides}. A run may name `{name}` with {} \
          and no other.{}",
+        if others.is_empty() { "that value" } else { "those values" },
         if name == crate::plan::LAUNCHER {
             " The ontology command may also be named with other logging options, or with the \
              plan's own catalog."

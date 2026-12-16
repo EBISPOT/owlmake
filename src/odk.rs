@@ -897,21 +897,55 @@ impl OdkRepo {
         Some(make)
     }
 
+    /// This repository as a make given `values` on its command line builds it
+    /// (`$(MAKE) check TSV=data.tsv`): the same files, the configuration
+    /// resolved with each value in place of what the configuration assigns the
+    /// variable. Every later resolution of it, under another value of a switch
+    /// or another case of a parameter, is made with them too. `None` as for
+    /// [`OdkRepo::configuration_under`].
+    pub fn given(&self, values: &[(String, String)]) -> Option<OdkRepo> {
+        let mut seeded_vars = self.seeded_vars.clone();
+        seeded_vars.extend(values.iter().cloned());
+        let branched_on = self.make.branched_on();
+        let under = makefile::Under { flags: &[], cases: &self.assumed, branched_on: Some(&branched_on) };
+        Some(OdkRepo {
+            built: Default::default(),
+            captured: Default::default(),
+            failed: Default::default(),
+            claims: Default::default(),
+            dir: self.dir.clone(),
+            root: self.root.clone(),
+            yaml: self.yaml.clone(),
+            make: self.resolved_with(&seeded_vars, under)?,
+            edit_file: self.edit_file.clone(),
+            seeded: self.seeded,
+            spec: self.spec.clone(),
+            builtin: self.builtin.clone(),
+            seeded_vars,
+            assumed: self.assumed.clone(),
+        })
+    }
+
     fn resolved_under(&self, under: makefile::Under) -> Option<makefile::MakeModel> {
+        self.resolved_with(&self.seeded_vars, under)
+    }
+
+    /// The configuration resolved under `under`, with `seeded` bound before
+    /// anything is read, as a command line binds them.
+    fn resolved_with(&self, seeded: &[(String, String)], under: makefile::Under) -> Option<makefile::MakeModel> {
         // A repository keeps its own rules in one place or the other: its
         // `owlmake.yaml` once it has one, its `<id>.Makefile` until then.
         if let Some(spec) = &self.spec {
-            return configuration(self.builtin.as_ref(), &self.dir, &self.seeded_vars, under, OwnRules::Stated(spec))
-                .ok();
+            return configuration(self.builtin.as_ref(), &self.dir, seeded, under, OwnRules::Stated(spec)).ok();
         }
         if let Some(config) = &self.builtin {
-            return configuration(Some(config), &self.dir, &self.seeded_vars, under, OwnRules::File).ok();
+            return configuration(Some(config), &self.dir, seeded, under, OwnRules::File).ok();
         }
         let main_mk = self.dir.join("Makefile");
         if !main_mk.exists() {
             return None;
         }
-        parse_configuration(&main_mk, &self.dir, &self.seeded_vars, under).ok()
+        parse_configuration(&main_mk, &self.dir, seeded, under).ok()
     }
 
     /// Build the release plan, mapping every requested artefact and import.
