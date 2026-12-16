@@ -440,7 +440,8 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let repo = OdkRepo::load(&args.repo)?;
     let plan_format = spec::PlanFormat::parse(&args.plan_format)?;
     let plan_write = if args.regenerate { PlanWrite::Regenerate } else { PlanWrite::Check };
-    let full_plan = obtain_plan(&repo, plan_format, plan_write, &make_vars)?;
+    let goals: Vec<String> = targets.iter().chain(args.artefacts.iter()).cloned().collect();
+    let full_plan = obtain_plan(&repo, plan_format, plan_write, &make_vars, &goals)?;
     // The plan's recorded `emulate_robot_version` selects the two version-dependent byte
     // behaviours — whether OBO Graphs JSON nests axiom-annotation `meta`, and
     // whether a SPARQL update inherits the document's prefixes — and its
@@ -603,6 +604,9 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             .chain(pattern_product_targets(&full_plan))
             .chain(full_plan.merged_import.clone())
             .chain(mirror_targets(&full_plan))
+            // A pattern target is a target for every name of its shape, and so
+            // is no one file.
+            .chain(full_plan.pattern_targets.iter().filter(|_| !args.list_files).map(|p| p.target.clone()))
             .collect();
         names.sort();
         names.dedup();
@@ -1108,14 +1112,41 @@ enum PlanWrite {
 /// generated from the repo's build configuration, and written to the plan file
 /// only under [`PlanWrite::Regenerate`].
 ///
-/// The plan that comes back is this run's ([`bind_run_inputs`]).
-fn obtain_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite, run: &MakeVars) -> Result<Plan> {
-    let plan = if repo.built_from_file() {
+/// The plan that comes back is this run's ([`bind_run_inputs`]), with a target
+/// for each of `goals` that only a pattern target builds ([`add_pattern_goals`]).
+fn obtain_plan(
+    repo: &OdkRepo,
+    format: spec::PlanFormat,
+    write: PlanWrite,
+    run: &MakeVars,
+    goals: &[String],
+) -> Result<Plan> {
+    let mut plan = if repo.built_from_file() {
         repo.plan(&[])?
     } else {
         regen_plan(repo, format, write)?
     };
+    add_pattern_goals(repo, &mut plan, goals)?;
     bind_run_inputs(repo, plan, run)
+}
+
+/// Add to `plan` what builds each of `goals` that it names nowhere else and
+/// that is of the shape of one of its pattern targets: the target made for the
+/// name, and the intermediates it is built from ([`crate::plan::stems`]).
+///
+/// Done before the run's inputs are bound, so each target made here is bound
+/// as every other target is.
+fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Result<()> {
+    for goal in goals {
+        // `test` on a plan whose QC target is `qc` names that one.
+        if goal == "test" && !plan_target(plan, "test") && plan_target(plan, "qc") {
+            continue;
+        }
+        if matches!(classify(plan, goal), Kind::Unknown) {
+            crate::plan::stems::add_targets_for(plan, goal, &repo.dir)?;
+        }
+    }
+    Ok(())
 }
 
 /// `plan` as this run builds it: each target is built as the cases of the
@@ -1861,6 +1892,7 @@ fn known_targets(plan: &Plan) -> String {
         .map(|a| a.target.clone())
         .chain(pattern_product_targets(plan))
         .chain(plan.merged_import.clone())
+        .chain(plan.pattern_targets.iter().map(|p| p.target.clone()))
         .collect();
     names.sort();
     names.dedup();

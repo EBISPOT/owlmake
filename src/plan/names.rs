@@ -79,7 +79,13 @@ pub fn state(elements: &mut Vec<Value>, named_by: &str) {
     let shapes: Vec<Option<String>> = elements
         .iter()
         .map(|element| {
-            let plain = element.get(named_by).is_some_and(Value::is_string) && !states_a_form(element);
+            // A pattern target is one for every name of its shape, and is
+            // stated on its own, where the build defines it.
+            let pattern = element
+                .get(named_by)
+                .and_then(Value::as_str)
+                .is_some_and(crate::plan::stems::holds_stem);
+            let plain = element.get(named_by).is_some_and(Value::is_string) && !states_a_form(element) && !pattern;
             plain.then(|| shape(element))
         })
         .collect();

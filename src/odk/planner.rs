@@ -68,11 +68,16 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
     let rest = |plan: &Plan| -> Result<serde_json::Value> {
         let mut value = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan))?;
         let artefacts: Vec<&str> = plan.artefacts.iter().map(|a| a.target.as_str()).collect();
+        // A pattern target is told apart by no case: one that a case changes
+        // holds the parameter to its default.
+        let patterns: Vec<crate::spec::ArtefactSpec> =
+            plan.pattern_targets.iter().map(crate::spec::ArtefactSpec::from_plan).collect();
         if let Some(fields) = value.as_object_mut() {
             fields.remove("targets");
             fields.remove("parameters");
             fields.remove("default_targets");
             fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
+            fields.insert("pattern targets".to_string(), serde_json::to_value(patterns)?);
         }
         Ok(value)
     };
@@ -661,7 +666,16 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         artefacts.retain(|a| keep.contains(&a.target));
     }
 
-    let mut prerequisites = plan_prerequisites(repo, make, &robot_prefix, &artefacts, &imports, merged_import.as_deref());
+    let (mut prerequisites, goals) =
+        plan_prerequisites(repo, make, &robot_prefix, &artefacts, &imports, merged_import.as_deref());
+
+    // Each pattern rule as a target for every name of its shape, named with the
+    // mark where its `%` stands and planned beside the others — its branches,
+    // its switch and whether the build keeps what it makes are found as theirs
+    // are — so that a name nothing here asks for is one a run can still build.
+    let patterned = pattern_targets(repo, make, &robot_prefix);
+    let first_pattern = prerequisites.len();
+    prerequisites.extend(patterned.iter().filter(|(_, refused)| !refused).map(|(t, _)| t.clone()));
 
     // Term-file gaps, once, over the finished target set — the loader's formula
     // exactly (`crate::plan::gaps`), so the two paths cannot disagree about what
@@ -675,6 +689,10 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // builds it by. Done here, over the finished target set, because a branch is
     // only worth recording for a target the plan actually has.
     let under_other_values = attach_branches(repo, make, &robot_prefix, &mut artefacts, &mut prerequisites);
+    let pattern_targets: Vec<ArtefactPlan> = {
+        let mut planned = prerequisites.split_off(first_pattern).into_iter();
+        patterned.into_iter().filter_map(|(t, refused)| if refused { Some(t) } else { planned.next() }).collect()
+    };
     {
         let mut planned: std::collections::HashSet<String> = artefacts
             .iter()
@@ -783,6 +801,10 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         v
     };
 
+    // The switches that cover a pattern target, and whether the build keeps
+    // what it makes on the way to something else, are found as for the targets
+    // made from it.
+    let with_patterns: Vec<ArtefactPlan> = prerequisites.iter().chain(&pattern_targets).cloned().collect();
     let mut plan = Plan {
         // What the repo itself states. A repo running the image's own tool names
         // its ODK release and nothing else; one shipping its own names the tool.
@@ -791,7 +813,14 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         // What a bare `owlmake` builds: the repo's default goal, RESOLVED to the
         // targets it names — because after the Makefile is deleted nothing else
         // knows that EFO's `all` meant "…and then run the QC".
-        refresh_groups: refresh_groups(make, &imports, merged_import.as_deref(), &artefacts, &prerequisites),
+        refresh_groups: {
+            let mut groups =
+                refresh_groups(make, &imports, merged_import.as_deref(), &artefacts, &with_patterns);
+            for g in &mut groups {
+                g.targets.iter_mut().for_each(|t| *t = crate::plan::stems::spelled(t));
+            }
+            groups
+        },
         // Every variable a conditional consulted, with the value that selected
         // the branch whose rules are recorded above.
         gating_flags: make.cond_vars.clone(),
@@ -806,7 +835,15 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             v.sort();
             v
         },
-        transient_targets: transient_targets(make, &imports, &artefacts, &prerequisites),
+        transient_targets: transient_targets(make, &imports, &artefacts, &with_patterns)
+            .iter()
+            .filter(|t| !goals.contains(*t))
+            .map(|t| crate::plan::stems::spelled(t))
+            .collect(),
+        pattern_targets: pattern_targets
+            .iter()
+            .map(crate::plan::stems::spelled_target)
+            .collect::<Result<_>>()?,
         captures: make.plan_captures(),
         parameters: make.parameters(),
         // `$(SRC)` when the Makefile sets it, else the ODK `<id>-edit.*`
@@ -1322,6 +1359,7 @@ fn drop_inert_targets(plan: &mut Plan) {
         .prerequisites
         .iter()
         .chain(plan.artefacts.iter())
+        .chain(plan.pattern_targets.iter())
         .filter(|a| inert(a))
         .map(|a| a.target.clone())
         .chain(SELF_MANAGEMENT.iter().map(|n| n.to_string()))
@@ -1329,7 +1367,8 @@ fn drop_inert_targets(plan: &mut Plan) {
     let keep = |t: &String| !dropped.contains(t);
     plan.prerequisites.retain(|a| keep(&a.target));
     plan.artefacts.retain(|a| keep(&a.target));
-    for a in plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()) {
+    plan.pattern_targets.retain(|a| keep(&a.target));
+    for a in plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
         a.needs.retain(keep);
         a.order_only.retain(keep);
         // The input is the first prerequisite; with that one gone, the next is.
@@ -1386,6 +1425,93 @@ fn plan_rule(
     target: &str,
     on_release_path: bool,
 ) -> Option<ArtefactPlan> {
+    plan_rule_by(repo, make, robot_prefix, target, on_release_path, None)
+}
+
+/// One target for each target of each pattern rule the configuration defines,
+/// in the order it defines them, a later rule for one pattern in place of an
+/// earlier one: named with [`crate::plan::stems::MARK`] where the rule's `%`
+/// stands, and planned as any other target is, with the mark as its stem.
+///
+/// The target a run makes for a name is this one with the name's text in
+/// place of the mark ([`crate::plan::stems::made_for`]). Where that would not
+/// be what the rule builds for the name — the text names a variable, a
+/// function reads what it holds, the rule is one no plan states — the target
+/// refuses to run, and says why; each such one is returned with `true`. A
+/// run that names a target of its shape is refused by name, and the plan
+/// stands.
+fn pattern_targets(
+    repo: &OdkRepo,
+    make: &super::makefile::MakeModel,
+    robot_prefix: &str,
+) -> Vec<(ArtefactPlan, bool)> {
+    use crate::plan::stems::MARK;
+    let mut out: Vec<(ArtefactPlan, bool)> = Vec::new();
+    for rule in &make.pattern_rules {
+        // A pattern rule with no recipe builds nothing, unless it is a pattern
+        // target the repository's file states.
+        if rule.recipe.is_empty() && repo.own_pattern_target(rule).is_none() {
+            continue;
+        }
+        for pattern in rule.targets.iter().filter(|t| t.contains('%')) {
+            let target = pattern.replacen('%', MARK, 1);
+            // What planning it asks for that no plan states is this target's
+            // to refuse, not the plan's.
+            let refused_before = make.uncarried.borrow().clone();
+            let unknown_before = make.unknown_functions.borrow().clone();
+            make.stem_uses.borrow_mut().clear();
+            let planned =
+                plan_rule_by(repo, make, robot_prefix, &target, false, Some((rule, Some(MARK.to_string()))));
+            let mut why: Vec<String> =
+                make.stem_uses.take().into_iter().map(|what| format!("the part of the name that `%` stands for {what}")).collect();
+            why.extend(make.uncarried.borrow().difference(&refused_before).cloned());
+            why.extend(
+                make.unknown_functions
+                    .borrow()
+                    .difference(&unknown_before)
+                    .map(|f| format!("it calls `{f}`, a function owlmake does not implement")),
+            );
+            *make.uncarried.borrow_mut() = refused_before;
+            *make.unknown_functions.borrow_mut() = unknown_before;
+            let Some(mut planned) = planned else { continue };
+            // Whether a target made from it is an intermediate is the run's to
+            // say: a name the run asks for is a goal.
+            planned.intermediate = false;
+            let refused = !why.is_empty();
+            if refused {
+                // Said in the rule's own terms, which no name of its shape
+                // changes: `%` in the pattern, and `$*` for the text it
+                // stands for.
+                planned = ArtefactPlan {
+                    steps: vec![Step::Refused {
+                        message: format!(
+                            "the rule for `{pattern}` cannot be stated once for every name of its shape, so no \
+                             name of that shape is built from it: {}",
+                            why.join("; ").replace(MARK, "$*")
+                        ),
+                    }],
+                    gaps: Vec::new(),
+                    ..crate::spec::ArtefactSpec::named(&target).into_plan()
+                };
+            }
+            out.retain(|(t, _)| t.target != target);
+            out.push((planned, refused));
+        }
+    }
+    out
+}
+
+/// [`plan_rule`], by `by` — a rule and the stem it matches `target` with —
+/// where it is given, and otherwise by the rule the configuration has for
+/// `target`.
+fn plan_rule_by(
+    repo: &OdkRepo,
+    make: &super::makefile::MakeModel,
+    robot_prefix: &str,
+    target: &str,
+    _on_release_path: bool,
+    by: Option<(&super::makefile::Rule, Option<String>)>,
+) -> Option<ArtefactPlan> {
     // A target the repository records as resolved is taken as written: its steps
     // are already what a recipe would have been planned into. One that only
     // extends the standard target is planned from the standard rule, which its
@@ -1393,7 +1519,17 @@ fn plan_rule(
     if let Some(own) = repo.own_targets().iter().find(|t| t.target == target && !t.extends) {
         return Some(own.clone().into_plan());
     }
-    let (rule, stem) = make.rule_for(target)?;
+    let (rule, stem) = match by {
+        Some((rule, stem)) => (rule, stem),
+        None => make.rule_for(target)?,
+    };
+    // A name of the shape of a pattern target the repository records is that
+    // target made for the name's text.
+    if let Some(stem) = stem.as_deref() {
+        if let Some(own) = repo.own_pattern_target(rule) {
+            return crate::plan::stems::made_for(&own.clone().into_plan(), stem).ok();
+        }
+    }
     // A target a grouped rule makes beside its first is that first target's to
     // write: the rule's recipe is planned once, under the first, and this one
     // needs it and has no steps of its own.
@@ -3108,12 +3244,15 @@ fn plan_prerequisites(
     artefacts: &[ArtefactPlan],
     imports: &[ImportPlan],
     merged_import: Option<&str>,
-) -> Vec<ArtefactPlan> {
+) -> (Vec<ArtefactPlan>, std::collections::HashSet<String>) {
     use std::collections::HashSet;
 
     let is_artefact: HashSet<&str> = artefacts.iter().map(|a| a.target.as_str()).collect();
     let mut planned: HashSet<String> = HashSet::new();
     let mut out: Vec<ArtefactPlan> = Vec::new();
+    // The targets a recipe of nothing but recursive makes runs, each a goal of
+    // the build it starts.
+    let mut goals: HashSet<String> = HashSet::new();
     // A pathological or cyclic graph must not spin: bound total work, and bound
     // recursion depth.
     let mut budget = 4000usize;
@@ -3142,6 +3281,7 @@ fn plan_prerequisites(
         planned: &mut HashSet<String>,
         out: &mut Vec<ArtefactPlan>,
         budget: &mut usize,
+        goals: &mut HashSet<String>,
     ) {
         // Served natively from the ImportPlan — see the note where `native` is built.
         if native.contains(target) {
@@ -3164,7 +3304,7 @@ fn plan_prerequisites(
         let Some((rule, stem)) = make.rule_for(target) else { return };
         let prereqs = expanded_prereqs(repo, rule, stem.as_deref(), target);
         for pre in &prereqs {
-            visit(repo, make, robot_prefix, pre, depth - 1, is_artefact, native, planned, out, budget);
+            visit(repo, make, robot_prefix, pre, depth - 1, is_artefact, native, planned, out, budget, goals);
         }
         // A rule with no recipe still gets an entry. It contributes nothing to
         // RUN — `qc: sparql_test all_reports …` is pure grouping, and its
@@ -3180,6 +3320,12 @@ fn plan_prerequisites(
             );
         }
         if let Some(p) = planned_ok {
+            // A recipe of nothing but recursive makes needs what they build
+            // (`plan_rule`), and each is a goal of the build that runs it.
+            for goal in p.needs.iter().filter(|n| !prereqs.contains(n)) {
+                goals.insert(goal.clone());
+                visit(repo, make, robot_prefix, goal, depth - 1, is_artefact, native, planned, out, budget, goals);
+            }
             out.push(p);
         }
     }
@@ -3224,6 +3370,7 @@ fn plan_prerequisites(
             &mut planned,
             &mut out,
             &mut budget,
+            &mut goals,
         );
     }
 
@@ -3254,9 +3401,14 @@ fn plan_prerequisites(
             &mut planned,
             &mut out,
             &mut budget,
+            &mut goals,
         );
     }
-    out
+    // A goal is no intermediate, whatever rule makes it.
+    for p in out.iter_mut().filter(|p| goals.contains(&p.target)) {
+        p.intermediate = false;
+    }
+    (out, goals)
 }
 
 /// Inspect the Makefile rule that builds a declared `component` (and its
@@ -3632,6 +3784,8 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // A spec repo states its targets outright; none is reached only through a
         // pattern, so none is a stage file the build throws away.
         transient_targets: Vec::new(),
+        // …and no rule for a name of a shape.
+        pattern_targets: Vec::new(),
         captures: Vec::new(),
         parameters: Default::default(),
         // No Makefile means no DOSDP or mirror rules to have been superseded, so

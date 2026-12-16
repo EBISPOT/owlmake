@@ -1719,6 +1719,8 @@ impl OwlmakeSpec {
             artefact: true,
             ..ArtefactSpec::from_plan(a)
         }));
+        // A pattern target is a target, told from the others by its name.
+        targets.extend(plan.pattern_targets.iter().map(ArtefactSpec::from_plan));
         OwlmakeSpec {
             // No per-repo `$schema` pointer: the schema is the same for every
             // `owlmake.yaml` and is emitted on demand by `owlmake schema`. Users
@@ -1822,10 +1824,14 @@ impl OwlmakeSpec {
         // leave a stale output standing and the build calling it up to date.
         let (mut prerequisites, mut artefacts): (Vec<ArtefactPlan>, Vec<ArtefactPlan>) =
             (Vec::new(), Vec::new());
+        let mut pattern_targets: Vec<ArtefactPlan> = Vec::new();
         for t in self.targets {
             let is_artefact = t.artefact;
+            let is_pattern = crate::plan::stems::holds_stem(&t.target);
             let planned = t.into_plan();
-            if is_artefact {
+            if is_pattern {
+                pattern_targets.push(planned);
+            } else if is_artefact {
                 artefacts.push(planned);
             } else {
                 prerequisites.push(planned);
@@ -1896,6 +1902,7 @@ impl OwlmakeSpec {
             component_gaps: self.component_gaps,
             prerequisites,
             artefacts,
+            pattern_targets,
         }
     }
 
@@ -2129,7 +2136,7 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
             line(text).map(Some)
         })
     };
-    for a in bound.artefacts.iter_mut().chain(bound.prerequisites.iter_mut()) {
+    for a in bound.artefacts.iter_mut().chain(bound.prerequisites.iter_mut()).chain(bound.pattern_targets.iter_mut()) {
         a.steps = steps(&a.target, &a.steps)?;
         for branch in a.branches.iter_mut() {
             branch.steps = steps(&a.target, &branch.steps)?;
@@ -2289,7 +2296,7 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, String)]) -> Plan {
             .cloned()
     };
     let mut taken: Vec<(String, String)> = Vec::new();
-    for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()) {
+    for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
         let chosen = chosen(&a.branches);
         a.branches.retain(|b| b.switch().is_none());
         let Some(b) = chosen else { continue };
@@ -2328,7 +2335,7 @@ pub fn bind_cases(mut plan: Plan, values: &[(String, String)]) -> Plan {
         .iter()
         .filter_map(|(name, value)| Some((name.as_str(), Case::of(value, &plan.parameters.get(name)?.cases))))
         .collect();
-    for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()) {
+    for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
         let chosen = a
             .branches
             .iter()
@@ -4000,8 +4007,16 @@ impl OwlmakeSpec {
     /// not release artefacts, then those that are, each by name. Where a file
     /// states a target decides nothing, so two files that state the same
     /// targets are read alike.
+    ///
+    /// The pattern targets come last, in the order the file states them: of
+    /// two that a name fits with stems of one length, the one stated first is
+    /// used ([`crate::plan::stems`]).
     fn targets_by_name(&mut self) {
-        self.targets.sort_by(|a, b| (a.artefact, &a.target).cmp(&(b.artefact, &b.target)));
+        use crate::plan::stems::holds_stem;
+        self.targets.sort_by(|a, b| match (holds_stem(&a.target), holds_stem(&b.target)) {
+            (false, false) => (a.artefact, &a.target).cmp(&(b.artefact, &b.target)),
+            (a_pattern, b_pattern) => a_pattern.cmp(&b_pattern),
+        });
     }
 
     /// A file stating `options` — the repository's options for the standard
@@ -4103,6 +4118,26 @@ impl OwlmakeSpec {
                          `{name}`: there is no standard build to derive it from"
                     );
                 }
+            }
+        }
+        // A pattern target names every target of one shape, so it is no one
+        // release artefact, and no one standard target it could add to.
+        for t in self.targets.iter().filter(|t| crate::plan::stems::holds_stem(&t.target)) {
+            if let Some(field) = [("artefact", t.artefact), ("extends", t.extends)].iter().find(|(_, says)| *says) {
+                bail!(
+                    "target `{}` says `{}`, and a target whose name holds `{}` is one for every name \
+                     of its shape: it is neither one release artefact nor one standard target to add to",
+                    t.target,
+                    field.0,
+                    crate::plan::stems::STEM
+                );
+            }
+            if t.target.matches(crate::plan::stems::STEM).count() > 1 {
+                bail!(
+                    "target `{}` holds `{}` more than once: it stands for one text in a name",
+                    t.target,
+                    crate::plan::stems::STEM
+                );
             }
         }
         for i in &self.imports {
@@ -4273,6 +4308,15 @@ impl OwlmakeSpec {
             own.artefact = artefact;
             own.when = switches(&t.target);
             self.targets.push(own);
+        }
+        // A pattern target the base does not have, or has built otherwise, is
+        // stated whole: it is no one target that another's prerequisites join.
+        for t in &mine.pattern_targets {
+            let own = ArtefactSpec::from_plan(t);
+            if base.pattern_targets.iter().any(|b| b.target == t.target && same(&ArtefactSpec::from_plan(b), &own)) {
+                continue;
+            }
+            self.targets.push(ArtefactSpec { when: switches(&t.target), ..own });
         }
         self.phony = mine.phony.iter().filter(|p| !base.phony.contains(p)).cloned().collect();
         // What its own rules decide beyond their targets: the switches they test,
@@ -4741,6 +4785,27 @@ imports:
         assert!(err.contains("no standard"), "{err}");
     }
 
+    /// A pattern target is one for every name of its shape: `check` refuses
+    /// one that says it is a release artefact, or that it adds to a standard
+    /// target, and one whose name holds the stem twice.
+    #[test]
+    fn a_pattern_target_is_no_one_target() {
+        let yaml = |targets: &str| -> OwlmakeSpec {
+            serde_yaml::from_str(&format!("id: tiny\ntargets:\n{targets}")).unwrap()
+        };
+        let plain = yaml("- target: diffr-{stem}\n  steps:\n  - {op: shell, command: 'diff {stem}'}\n");
+        plain.check().expect("a pattern target with steps is well-formed");
+        for (says, refused) in [
+            ("  artefact: true\n", "says `artefact`"),
+            ("  extends: true\n", "says `extends`"),
+        ] {
+            let err = yaml(&format!("- target: diffr-{{stem}}\n{says}")).check().unwrap_err().to_string();
+            assert!(err.contains(refused), "{err}");
+        }
+        let err = yaml("- target: d-{stem}-{stem}\n").check().unwrap_err().to_string();
+        assert!(err.contains("more than once"), "{err}");
+    }
+
     /// An ordinary step writes no `may_fail` at all — the flag is the exception,
     /// so every other step in a plan is unchanged by its existence.
     #[test]
@@ -4929,6 +4994,7 @@ imports:
                 .collect(),
             component_gaps: vec![],
             prerequisites: vec![release],
+            pattern_targets: vec![],
             artefacts: vec![artefact],
             default_targets: vec!["build/tiny.owl".into(), "release".into()],
             default_target_cases: vec![],
@@ -5623,6 +5689,12 @@ mod round_trip_tests {
                     },
                 ],
             }],
+            pattern_targets: vec![ArtefactPlan {
+                target: "diffr-{stem}".into(),
+                needs: vec!["tmp/left-{stem}".into()],
+                steps: vec![Step::Shell { command: "diff tmp/left-{stem} {stem} > diff_{stem}.txt".into(), requires: vec![] }],
+                ..ArtefactSpec::named("diffr-{stem}").into_plan()
+            }],
             default_targets: vec!["tiny.owl".into(), "qc".into()],
             default_target_cases: vec![
                 crate::plan::GoalCase {
@@ -5680,6 +5752,12 @@ mod round_trip_tests {
         assert_eq!(back.artefacts[0].target, "tiny.owl");
         assert_eq!(back.prerequisites.len(), 1, "the prerequisite was not read back as one");
         assert_eq!(back.prerequisites[0].target, "tmp/seed.txt");
+        assert_eq!(
+            back.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),
+            plan.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),
+            "a pattern target was dropped, or read back as a target of one name: a name of its shape \
+             could then not be built once the plan is all there is"
+        );
         assert_eq!(back.version, plan.version);
         assert_eq!(back.ontology_iri, plan.ontology_iri);
         assert_eq!(back.reasoner, plan.reasoner);
@@ -5943,6 +6021,7 @@ mod round_trip_tests {
             variables: Default::default(),
             component_gaps: vec![],
             prerequisites: vec![],
+            pattern_targets: vec![],
             artefacts: vec![],
             default_targets: vec![],
             default_target_cases: vec![],

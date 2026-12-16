@@ -307,6 +307,35 @@ fn configuration_under(
                 // did.
                 let guards: Vec<String> = t.when.iter().map(|g| planner::switch_flag(g)).collect();
                 make.switch_vars.extend(guards.iter().cloned());
+                // A pattern target is a pattern rule, with `%` where its text
+                // stands, and it replaces the rule the standard build has for
+                // the same pattern.
+                if crate::plan::stems::holds_stem(&t.target) {
+                    let pattern = |text: &String| text.replacen(crate::plan::stems::STEM, "%", 1);
+                    let target = pattern(&t.target);
+                    // What a build makes from it on the way to something else
+                    // stays, unless the file says it goes.
+                    if !spec.transient_targets.contains(&t.target) {
+                        make.add_rule(makefile::Rule {
+                            targets: vec![".PRECIOUS".to_string()],
+                            prereqs: vec![target.clone()],
+                            order_only: Vec::new(),
+                            recipe: Vec::new(),
+                            guards: Vec::new(),
+                            grouped: false,
+                        });
+                    }
+                    make.pattern_rules.retain(|r| !r.targets.contains(&target));
+                    make.add_rule(makefile::Rule {
+                        targets: vec![target],
+                        prereqs: t.needs.iter().filter(|n| !t.order_only.contains(n)).map(pattern).collect(),
+                        order_only: t.order_only.iter().map(pattern).collect(),
+                        recipe: Vec::new(),
+                        guards,
+                        grouped: false,
+                    });
+                    continue;
+                }
                 let needs: Vec<String> =
                     t.needs.iter().filter(|n| !t.order_only.contains(n)).cloned().collect();
                 let rule = makefile::Rule {
@@ -690,6 +719,20 @@ impl OdkRepo {
         self.spec.as_ref().map(|s| s.targets.as_slice()).unwrap_or(&[])
     }
 
+    /// The pattern target its file states that `rule` stands for: the rule
+    /// [`configuration`] made of it, whose target is the stated name with `%`
+    /// where [`crate::plan::stems::STEM`] stands. A rule the configuration
+    /// gives a recipe is its own.
+    pub(crate) fn own_pattern_target(&self, rule: &makefile::Rule) -> Option<&crate::spec::ArtefactSpec> {
+        use crate::plan::stems::{holds_stem, STEM};
+        if !rule.recipe.is_empty() {
+            return None;
+        }
+        self.own_targets()
+            .iter()
+            .find(|t| holds_stem(&t.target) && rule.targets.iter().any(|p| p.replacen('%', STEM, 1) == t.target))
+    }
+
     /// The imports its file states, each taken as written.
     pub(crate) fn own_imports(&self) -> &[crate::spec::ImportSpec] {
         self.spec.as_ref().map(|s| s.imports.as_slice()).unwrap_or(&[])
@@ -956,6 +999,7 @@ impl OdkRepo {
                     .artefacts
                     .iter()
                     .chain(plan.prerequisites.iter())
+                    .chain(plan.pattern_targets.iter())
                     // A target with no rule of its own may have one under
                     // another case of a parameter.
                     .filter(|a| !a.missing_rule || !a.branches.is_empty())
