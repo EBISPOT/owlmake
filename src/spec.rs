@@ -4354,7 +4354,8 @@ impl OwlmakeSpec {
 
     /// State in this file what `mine` says that `derived` — the plan this file
     /// resolves to as it stands — does not: what a bare build makes, the switches
-    /// the plan exposes, the natively built paths, the component gaps, and the
+    /// the plan exposes, the natively built paths, the component gaps, the
+    /// variables the build reads that no rule of the file reads, and the
     /// settings no rule decides. Each is written only where the derivation falls
     /// short, so the file carries what the repository decided and nothing that
     /// follows from it.
@@ -4388,6 +4389,14 @@ impl OwlmakeSpec {
             .filter(|g| !derived.component_gaps.contains(g))
             .cloned()
             .collect();
+        // A variable the build reads only in standard targets this file states
+        // its own way is read by no rule the file resolves to, so it is stated
+        // here with the value the build is written under.
+        for (name, value) in &mine.assigned {
+            if derived.assigned.get(name) != Some(value) {
+                self.assigned.insert(name.clone(), value.clone());
+            }
+        }
         if mine.version != derived.version {
             self.version = mine.version.clone();
         }
