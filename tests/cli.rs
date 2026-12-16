@@ -2568,6 +2568,43 @@ fn an_ofn_cache_keeps_its_state_in_a_companion() {
     );
 }
 
+/// The prefixes `--add-prefixes` adds are the document's own once it is
+/// written: a cache written with them, read back by a command of its own, has
+/// an OBO `idspace:` line for each and shortens with them, as ROBOT 1.9.8 does
+/// for the same commands (`tests/fixtures/add-prefixes-chain`).
+#[test]
+fn an_ofn_cache_reads_back_with_the_prefixes_added_when_it_was_written() {
+    let dir = tmp("ofn_added_prefixes");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("tmp")).unwrap();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/add-prefixes-chain");
+    let run = |args: &[&str]| {
+        let out = bin().args(args).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "{args:?} failed:\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    let input = fixture.join("in.owl");
+    let context = fixture.join("prefixes.jsonld");
+    run(&["convert", "-i", input.to_str().unwrap(), "--add-prefixes", context.to_str().unwrap(), "-f", "ofn", "-o", "tmp/x.owl.ofn"]);
+    assert!(
+        dir.join("tmp/.omcache/x.owl.ofn.omcache").exists(),
+        "the cache should have a companion, or this test reads nothing of it"
+    );
+    run(&["convert", "-i", "tmp/x.owl.ofn", "--check", "false", "-f", "obo", "-o", "x.obo"]);
+
+    let obo = std::fs::read_to_string(dir.join("x.obo")).unwrap();
+    assert!(
+        obo.contains("idspace: OMIM https://omim.org/entry/") && obo.contains("skos:exactMatch OMIM:100100"),
+        "the cache declares `OMIM`, added when it was written, but read back it has no `idspace: OMIM` \
+         line or does not shorten with it:\n{obo}"
+    );
+    assert_eq!(
+        obo,
+        std::fs::read_to_string(fixture.join("robot-1.9.8/converted.obo")).unwrap(),
+        "x.obo is not what ROBOT writes"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A `SELECT` with an `ORDER BY` comes out in the order it asks for, in memory as
 /// on disk, as ROBOT 1.9.11 returns it.
 #[test]
