@@ -5290,6 +5290,36 @@ fn a_data_property_atom_takes_an_individual_as_its_subject() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// Under the EL reasoners an individual's direct types are the classes above
+/// its own node, and a class equivalent to the individual's nominal is in that
+/// node: `D ≡ {P}` and `D ⊑ E` give `P` the type `E`, two classes equivalent
+/// to `{Q}` give `Q` the type above them, and one with nothing above it gives
+/// `owl:Thing`. As ROBOT 1.9.10 (ODK v1.6.1) writes `reason --axiom-generators
+/// "SubClass ClassAssertion"` under ELK and emr, the same twice each.
+#[test]
+fn an_individuals_direct_types_under_el_are_above_the_classes_equal_to_its_nominal() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/el-nominals");
+    for reasoner in ["elk", "emr"] {
+        let out = tmp(&format!("nominal-classes.{reasoner}.ofn"));
+        let run = bin()
+            .args(["reason", "--reasoner", reasoner, "--axiom-generators", "SubClass ClassAssertion", "-i"])
+            .arg(fixtures.join("nominal-classes.ofn"))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{reasoner}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        let expected = std::fs::read_to_string(fixtures.join(format!("nominal-classes.{reasoner}.robot.ofn"))).unwrap();
+        let assertions = |text: &str| -> Vec<String> {
+            text.lines().filter(|l| l.starts_with("ClassAssertion(")).map(str::to_string).collect()
+        };
+        assert_eq!(assertions(&written), assertions(&expected), "{reasoner}");
+        assert_eq!(written, expected, "{reasoner}");
+    }
+}
+
 /// A key on an anonymous class expression is a statement of the expression's
 /// own node: on a union, an intersection, a complement, a one-of or a
 /// restriction, of no properties or several, annotated or not, beside a

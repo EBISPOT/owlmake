@@ -574,7 +574,7 @@ pub fn dl_query(model: &Model, expression: &str, kind: &str, reasoner: &str) -> 
         }
     }
     let mut instances: Vec<String> = r
-        .class_assertions()
+        .instance_types()
         .into_iter()
         .filter(|(_, c)| q_and_subs.contains(c.as_str()))
         .map(|(i, _)| i)
