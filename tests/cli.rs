@@ -5608,6 +5608,21 @@ fn created_by_and_creation_date_clauses_are_ordered_as_robot_orders_them() {
     assert_eq!(written, expected);
 }
 
+/// Characteristic, domain and range axioms of one property that differ only
+/// in their annotations are each a clause, and clauses of one value come in
+/// the order of their axioms' hash set: by bucket, in a table sized by how many
+/// axioms of that kind the ontology holds. The expected file is ROBOT 1.9.10's
+/// (ODK v1.6.1), the same in six runs.
+#[test]
+fn twin_property_axioms_are_written_in_robots_order_in_obo() {
+    let written = convert_obo_from_owl_fixture("twin-property-axioms.ofn");
+    let expected = std::fs::read_to_string(obo_from_owl_fixture("twin-property-axioms.robot.obo")).unwrap();
+    for (got, want) in written.lines().zip(expected.lines()) {
+        assert_eq!(got, want);
+    }
+    assert_eq!(written, expected);
+}
+
 /// A `%` in a qualifier's IRI that starts no escape leaves the text after the
 /// `_` as written, where ROBOT 1.9.10 stops with "unknown format: obo".
 #[test]

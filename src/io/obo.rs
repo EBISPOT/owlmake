@@ -3162,14 +3162,16 @@ struct SubjData {
     union_of: Vec<String>,
     equivalent_to: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
     disjoint_from: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
-    // Typedef-only property axioms.
-    domain: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
-    range: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
+    // Typedef-only property axioms, each with its axiom's hash, whose bucket
+    // breaks ties between clauses of one value.
+    domain: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
+    range: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
     inverse_of: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
     /// The characteristic axioms on a named property, by the tag each is written
-    /// as (`is_transitive`, `is_functional`, …): one annotation set per axiom,
-    /// each axiom its own clause carrying its annotations as qualifiers.
-    characteristics: BTreeMap<&'static str, Vec<BTreeSet<Annotation<RcStr>>>>,
+    /// as (`is_transitive`, `is_functional`, …): one annotation set and axiom
+    /// hash per axiom, each axiom its own clause carrying its annotations as
+    /// qualifiers.
+    characteristics: BTreeMap<&'static str, Vec<(BTreeSet<Annotation<RcStr>>, i32)>>,
     // `oboInOwl:is_transitive` on a Typedef: its value is the
     // `is_transitive:` tag (true *or* false), not a `property_value:`. The axiom
     // (`TransitiveObjectProperty`) covers the true case; this carries an explicit
@@ -3884,8 +3886,8 @@ fn check_frame_structure<'a>(
         };
         let id = sd.id.as_deref().unwrap_or(subj);
         let typedef_counts = [
-            ("domain", distinct(sd.domain.iter().map(|(v, a)| (v, a)).chain(tag_values("domain")))),
-            ("range", distinct(sd.range.iter().map(|(v, a)| (v, a)).chain(tag_values("range")))),
+            ("domain", distinct(sd.domain.iter().map(|(v, a, _)| (v, a)).chain(tag_values("domain")))),
+            ("range", distinct(sd.range.iter().map(|(v, a, _)| (v, a)).chain(tag_values("range")))),
         ];
         if let Some((tag, _)) = typedef_counts.iter().find(|(_, n)| typedef && *n > 1) {
             anyhow::bail!(
@@ -3960,6 +3962,9 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     // this total) fixes the bucket order that breaks `is_a:`/`relationship:` clause
     // ties (see `crate::owlapi_hash::axiom_hash`).
     let mut subclass_count: usize = 0;
+    // So does each kind of property axiom a [Typedef] writes a clause for, by the
+    // tag that clause is written as.
+    let mut property_counts: HashMap<&'static str, usize> = HashMap::new();
     // Axioms are consumed one type at a time out of a per-type hash table, so
     // EquivalentClasses axioms arrive in hash-bucket order — which decides which
     // definition reaches a frame FIRST, and therefore whether a later one with an
@@ -3991,7 +3996,11 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
                 }
             }
             Component::SubClassOf(_) => subclass_count += 1,
-            _ => {}
+            c => {
+                if let Some(tag) = property_axiom_tag(c) {
+                    *property_counts.entry(tag).or_insert(0) += 1;
+                }
+            }
         }
     }
     // When the ontology declares `logical-definition-view-relation`, EVERY
@@ -4041,6 +4050,8 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         }
     }
     let subclass_cap = owlapi_set_cap(subclass_count);
+    let property_caps: HashMap<&'static str, usize> =
+        property_counts.into_iter().map(|(tag, n)| (tag, owlapi_set_cap(n))).collect();
     AA_ALL_CAP.with(|c| c.set(owlapi_set_cap(aa_counts.values().sum())));
     // The header's clauses as the ontology adds them: its imports, its id and
     // version, then its annotations in the ontology's order — by property, then
@@ -4197,7 +4208,7 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             Some(sd) if has_content(sd) || sd.framed => {
                 writeln!(body, "[Term]")?;
                 let cap = owlapi_set_cap(aa_counts.get(&class).copied().unwrap_or(0));
-                write_stanza(&mut body, &ctx, &labels, &class, Some(sd), Stanza2::Term, cap, subclass_cap)?;
+                write_stanza(&mut body, &ctx, &labels, &class, Some(sd), Stanza2::Term, cap, subclass_cap, &property_caps)?;
                 writeln!(body)?;
             }
             _ => {}
@@ -4247,14 +4258,14 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         if j - i == 1 {
             let (_, prop, kind) = &typedefs[i];
             let cap = owlapi_set_cap(aa_counts.get(prop).copied().unwrap_or(0));
-            write_stanza(&mut body, &ctx, &labels, prop, data.get(prop), *kind, cap, subclass_cap)?;
+            write_stanza(&mut body, &ctx, &labels, prop, data.get(prop), *kind, cap, subclass_cap, &property_caps)?;
         } else {
             let mut tags: Vec<String> = Vec::new();
             let mut by_tag: HashMap<String, Vec<String>> = HashMap::new();
             for (_, prop, kind) in &typedefs[i..j] {
                 let mut buf: Vec<u8> = Vec::new();
                 let cap = owlapi_set_cap(aa_counts.get(prop).copied().unwrap_or(0));
-                write_stanza(&mut buf, &ctx, &labels, prop, data.get(prop), *kind, cap, subclass_cap)?;
+                write_stanza(&mut buf, &ctx, &labels, prop, data.get(prop), *kind, cap, subclass_cap, &property_caps)?;
                 for line in String::from_utf8_lossy(&buf).lines() {
                     let tag = line.split_once(':').map(|(t, _)| t.to_string()).unwrap_or_default();
                     if !by_tag.contains_key(&tag) {
@@ -4293,7 +4304,7 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             Some(sd) if instance_has_content(sd) => {
                 writeln!(body, "[Instance]")?;
                 let cap = owlapi_set_cap(aa_counts.get(individual).copied().unwrap_or(0));
-                write_stanza(&mut body, &ctx, &labels, individual, Some(sd), Stanza2::Instance, cap, subclass_cap)?;
+                write_stanza(&mut body, &ctx, &labels, individual, Some(sd), Stanza2::Instance, cap, subclass_cap, &property_caps)?;
                 writeln!(body)?;
             }
             _ => {}
@@ -5245,13 +5256,13 @@ fn record_ac(
                 e.header_def_anns = axanns.clone();
             }
         }
-        Component::TransitiveObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_transitive", axanns),
-        Component::SymmetricObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_symmetric", axanns),
-        Component::ReflexiveObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_reflexive", axanns),
-        Component::AsymmetricObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_asymmetric", axanns),
-        Component::FunctionalObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_functional", axanns),
+        Component::TransitiveObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_transitive", ac, ctx),
+        Component::SymmetricObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_symmetric", ac, ctx),
+        Component::ReflexiveObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_reflexive", ac, ctx),
+        Component::AsymmetricObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_asymmetric", ac, ctx),
+        Component::FunctionalObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_functional", ac, ctx),
         Component::InverseFunctionalObjectProperty(p) => {
-            characteristic(obj_props, data, &p.0, "is_inverse_functional", axanns)
+            characteristic(obj_props, data, &p.0, "is_inverse_functional", ac, ctx)
         }
         // A domain or range that is a named class is that clause. One that is
         // owl:Thing or owl:Nothing still starts the property's frame, while the
@@ -5261,7 +5272,8 @@ fn record_ac(
             if let (OPE::ObjectProperty(p), CE::Class(c)) = (&pd.ope, &pd.ce) {
                 let e = typedef_frame(obj_props, data, p.0.as_ref());
                 if !ce_is_top_or_bottom(&pd.ce) {
-                    e.domain.push((ctx.id(c.0.as_ref()), axanns.clone()));
+                    let hash = crate::owlapi_hash::axiom_hash(comp, axanns, ctx.order).unwrap_or_default();
+                    e.domain.push((ctx.id(c.0.as_ref()), axanns.clone(), hash));
                 }
             }
         }
@@ -5269,7 +5281,8 @@ fn record_ac(
             if let (OPE::ObjectProperty(p), CE::Class(c)) = (&pr.ope, &pr.ce) {
                 let e = typedef_frame(obj_props, data, p.0.as_ref());
                 if !ce_is_top_or_bottom(&pr.ce) {
-                    e.range.push((ctx.id(c.0.as_ref()), axanns.clone()));
+                    let hash = crate::owlapi_hash::axiom_hash(comp, axanns, ctx.order).unwrap_or_default();
+                    e.range.push((ctx.id(c.0.as_ref()), axanns.clone(), hash));
                 }
             }
         }
@@ -5318,12 +5331,30 @@ fn characteristic(
     data: &mut BTreeMap<String, SubjData>,
     ope: &OPE<RcStr>,
     tag: &'static str,
-    axanns: &BTreeSet<Annotation<RcStr>>,
+    ac: &horned_owl::model::AnnotatedComponent<RcStr>,
+    ctx: &Ctx,
 ) {
     if let OPE::ObjectProperty(p) = ope {
         let e = typedef_frame(obj_props, data, p.0.as_ref());
-        e.characteristics.entry(tag).or_default().push(axanns.clone());
+        let hash = crate::owlapi_hash::axiom_hash(&ac.component, &ac.ann, ctx.order).unwrap_or_default();
+        e.characteristics.entry(tag).or_default().push((ac.ann.clone(), hash));
     }
+}
+
+/// The tag of the [Typedef] clause an axiom of this kind is written as, for
+/// the kinds whose clauses of one value are ordered by their axioms' set.
+fn property_axiom_tag(c: &Component<RcStr>) -> Option<&'static str> {
+    Some(match c {
+        Component::ObjectPropertyDomain(_) => "domain",
+        Component::ObjectPropertyRange(_) => "range",
+        Component::TransitiveObjectProperty(_) => "is_transitive",
+        Component::SymmetricObjectProperty(_) => "is_symmetric",
+        Component::ReflexiveObjectProperty(_) => "is_reflexive",
+        Component::AsymmetricObjectProperty(_) => "is_asymmetric",
+        Component::FunctionalObjectProperty(_) => "is_functional",
+        Component::InverseFunctionalObjectProperty(_) => "is_inverse_functional",
+        _ => return None,
+    })
 }
 
 /// owl:topObjectProperty or owl:bottomObjectProperty.
@@ -6697,6 +6728,7 @@ fn write_stanza<W: Write>(
     kind: Stanza2,
     aa_cap: usize,
     subclass_cap: usize,
+    property_caps: &HashMap<&'static str, usize>,
 ) -> Result<()> {
     let mut frame: Vec<u8> = Vec::new();
     let writer = &mut frame;
@@ -7174,16 +7206,20 @@ fn write_stanza<W: Write>(
         write_sorted(writer, "property_value", property_values)?;
         // Each relational tag's clauses come from the property's axioms and from
         // annotations of a property with that tag (`tag_value_clauses`).
-        write_sorted(writer, "domain", sd.domain.iter().map(|(d, anns)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
-            let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(d), format!("{d}{}{}", render_quals(&quals), label_comment(labels, &[d])))
-        }).chain(tag_value_clauses(ctx, labels, sd, "domain")).collect())?;
-        write_sorted(writer, "range", sd.range.iter().map(|(r, anns)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
-            let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(r), format!("{r}{}{}", render_quals(&quals), label_comment(labels, &[r])))
-        }).chain(tag_value_clauses(ctx, labels, sd, "range")).collect())?;
+        // Clauses of one value, from axioms that differ in their annotations,
+        // come in the order of their axioms' set: by bucket.
+        for (tag, clauses) in [("domain", &sd.domain), ("range", &sd.range)] {
+            let cap = property_caps.get(tag).copied().unwrap_or(16);
+            write_sorted(writer, tag, clauses.iter().map(|(v, anns, hash)| {
+                let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+                let quals = quals_with_xrefs(&dbxrefs, &quals);
+                let bucket = owlapi_aa_bucket(*hash, cap);
+                (
+                    format!("{}\u{0}{v}\u{1}{bucket:020}", fold(v)),
+                    format!("{v}{}{}", render_quals(&quals), label_comment(labels, &[v])),
+                )
+            }).chain(tag_value_clauses(ctx, labels, sd, tag)).collect())?;
+        }
         if let Some(v) = sd.bool_tags.get("builtin") {
             writeln!(writer, "builtin: {v}")?;
         }
@@ -7225,11 +7261,11 @@ fn write_stanza<W: Write>(
                 writeln!(writer, "{tag}: {v}")?;
             }
         }
-        write_sorted(writer, "is_reflexive", characteristic_lines(ctx, sd, "is_reflexive"))?;
-        write_sorted(writer, "is_symmetric", characteristic_lines(ctx, sd, "is_symmetric"))?;
-        write_sorted(writer, "is_transitive", characteristic_lines(ctx, sd, "is_transitive"))?;
-        write_sorted(writer, "is_functional", characteristic_lines(ctx, sd, "is_functional"))?;
-        write_sorted(writer, "is_inverse_functional", characteristic_lines(ctx, sd, "is_inverse_functional"))?;
+        write_sorted(writer, "is_reflexive", characteristic_lines(ctx, sd, "is_reflexive", property_caps))?;
+        write_sorted(writer, "is_symmetric", characteristic_lines(ctx, sd, "is_symmetric", property_caps))?;
+        write_sorted(writer, "is_transitive", characteristic_lines(ctx, sd, "is_transitive", property_caps))?;
+        write_sorted(writer, "is_functional", characteristic_lines(ctx, sd, "is_functional", property_caps))?;
+        write_sorted(writer, "is_inverse_functional", characteristic_lines(ctx, sd, "is_inverse_functional", property_caps))?;
         write_sorted(writer, "is_a", sd.sub_property_of.iter().map(|(sp, anns)| {
             let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs(&dbxrefs, &quals);
@@ -7347,7 +7383,7 @@ fn write_stanza<W: Write>(
     // typedef tags, in the order a hash set of the frame's tag names iterates
     // them.
     if typedef {
-        write_sorted(writer, "is_asymmetric", characteristic_lines(ctx, sd, "is_asymmetric"))?;
+        write_sorted(writer, "is_asymmetric", characteristic_lines(ctx, sd, "is_asymmetric", property_caps))?;
     } else {
         let mut last: Vec<(&str, Vec<(String, String)>)> = std::iter::once(("disjoint_over", disjoint_over_clauses(ctx, labels, sd)))
             .chain(
@@ -7402,16 +7438,23 @@ fn disjoint_over_clauses(ctx: &Ctx, labels: &HashMap<String, String>, sd: &SubjD
 }
 
 /// The `TAG:` clauses of a characteristic: `true` for each axiom stating it,
-/// qualified by that axiom's annotations, or else the value an annotation
-/// states.
-fn characteristic_lines(ctx: &Ctx, sd: &SubjData, tag: &'static str) -> Vec<(String, String)> {
+/// qualified by that axiom's annotations, in the order of the axioms' set (by
+/// bucket), or else the value an annotation states.
+fn characteristic_lines(
+    ctx: &Ctx,
+    sd: &SubjData,
+    tag: &'static str,
+    property_caps: &HashMap<&'static str, usize>,
+) -> Vec<(String, String)> {
+    let cap = property_caps.get(tag).copied().unwrap_or(16);
     match sd.characteristics.get(tag) {
         Some(axioms) => axioms
             .iter()
-            .map(|anns| {
+            .map(|(anns, hash)| {
                 let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
                 let quals = quals_with_xrefs(&dbxrefs, &quals);
-                ("true".to_string(), format!("true{}", render_quals(&quals)))
+                let bucket = owlapi_aa_bucket(*hash, cap);
+                (format!("true\u{1}{bucket:020}"), format!("true{}", render_quals(&quals)))
             })
             .collect(),
         None => {
