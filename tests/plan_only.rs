@@ -3372,9 +3372,11 @@ fn serve(body: &'static str) -> u16 {
 /// `definitions.owl` is made from the pattern modules, and a module from its
 /// template, its table and the preprocessed edit file — which is made from the
 /// edit file, and which `clean` removes. `refresh-imports` is `clean`, then the
-/// imports. So the definitions are generated again after the imports were
-/// refreshed, and read the labels the refreshed import brought; again after
-/// the edit file changed; and not when nothing they are made from changed.
+/// imports, with patterns kept, so the modules stay. The definitions are
+/// generated again after the imports were refreshed, and read the labels the
+/// refreshed import brought; again after the edit file changed; and not when
+/// nothing they are made from changed. A request for them writes what they are
+/// made from and none of the files the import seed is made from.
 #[test]
 fn definitions_are_generated_again_after_the_imports_are_refreshed() {
     let root = scratch("patterns_after_refresh");
@@ -3400,6 +3402,16 @@ fn definitions_are_generated_again_after_the_imports_are_refreshed() {
     om(&["../patterns/definitions.owl"]);
     assert!(label().contains("UBERON_0000955 cell"), "{}", label());
     assert!(ont.join("tmp/cl-preprocess.owl").is_file(), "what the modules are made from was not built");
+    let module = root.join("src/patterns/data/default/part_of_x.ofn");
+    assert!(module.is_file(), "the pattern module was not written");
+    for unasked in [
+        "src/patterns/data/default/part_of_x.txt",
+        "src/patterns/pattern.owl",
+        "src/ontology/tmp/pattern_owl_seed.txt",
+        "src/ontology/tmp/all_pattern_terms.txt",
+    ] {
+        assert!(!root.join(unasked).exists(), "a request for the definitions wrote `{unasked}`");
+    }
 
     // Nothing changed: the definitions stand.
     let first = made();
@@ -3410,6 +3422,7 @@ fn definitions_are_generated_again_after_the_imports_are_refreshed() {
     om(&["refresh-imports"]);
     let import = std::fs::read_to_string(ont.join("imports/uberon_import.owl")).unwrap();
     assert!(import.contains("brain"), "the refreshed import holds no label:\n{import}");
+    assert!(module.is_file(), "`refresh-imports` removed the pattern module");
     let said = om(&["../patterns/definitions.owl"]);
     assert!(
         label().contains("\"brain cell\""),
@@ -3427,6 +3440,35 @@ fn definitions_are_generated_again_after_the_imports_are_refreshed() {
     std::fs::write(ont.join("cl-edit.owl"), edit).unwrap();
     let said = om(&["../patterns/definitions.owl"]);
     assert!(made() > refreshed, "after the edit file changed the definitions were not generated again:\n{said}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `pattern_clean` removes `all_pattern_terms.txt` and the pattern modules
+/// with their term files. The lists that name the modules exist only while
+/// patterns are generated, so with patterns kept (`PAT=false`) it removes
+/// `all_pattern_terms.txt` alone and the modules stay.
+#[test]
+fn pattern_clean_leaves_the_modules_when_patterns_are_kept() {
+    let root = scratch("pattern_clean");
+    let ont = root.join("src/ontology");
+    pattern_fixture(&root, "http://127.0.0.1:9/uberon.owl");
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        assert!(out.status.success(), "`om make {}` failed:\n{}", args.join(" "), String::from_utf8_lossy(&out.stderr));
+    };
+    let module = root.join("src/patterns/data/default/part_of_x.ofn");
+    let terms = root.join("src/patterns/all_pattern_terms.txt");
+    om(&["../patterns/definitions.owl"]);
+    assert!(module.is_file(), "the pattern module was not written");
+
+    std::fs::write(&terms, "http://purl.obolibrary.org/obo/UBERON_0000955\n").unwrap();
+    om(&["PAT=false", "pattern_clean"]);
+    assert!(module.is_file(), "`pattern_clean` with patterns kept removed the pattern module");
+    assert!(!terms.exists(), "`pattern_clean` with patterns kept left `all_pattern_terms.txt`");
+
+    om(&["pattern_clean"]);
+    assert!(!module.exists(), "`pattern_clean` with patterns generated left the pattern module");
 
     let _ = std::fs::remove_dir_all(&root);
 }

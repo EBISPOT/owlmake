@@ -859,7 +859,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             #[cfg(target_arch = "wasm32")]
             Kind::UpdateRepo => bail!("`update_repo` rewrites a repository's files, which the wasm build has none of"),
             Kind::Patterns => {
-                if !build::regenerate_patterns(repo, plan, &run_opts)? {
+                if !build::build_pattern_product(repo, plan, t, &run_opts)? {
                     status!("make: no DOSDP patterns configured");
                 }
                 Ok(())
