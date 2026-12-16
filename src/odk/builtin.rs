@@ -2509,7 +2509,23 @@ fn patterns(b: &mut Build, c: &Config) {
     );
     b.phony("pattern_clean", "", "", &["rm -f $(PATTERN_CLEAN_FILES)"], &[]);
 
-    // The per-pipeline file lists are read off the data directory.
+    if !b.switch("PAT") {
+        // Generation is off, but the committed definitions still name terms the
+        // imports have to bring in.
+        b.rule(
+            "$(TMPDIR)/all_pattern_terms.txt",
+            "$(PATTERNDIR)/definitions.owl",
+            "",
+            &["$(ROBOT) query --use-graphs true -f csv -i $< --query $(SPARQLDIR)/terms.sparql $@"],
+            &["PAT"],
+        );
+        b.rule("dosdp_validation", "", "", &[], &["PAT"]);
+        return;
+    }
+    // The per-pipeline file lists, read off the data directory, exist only while
+    // patterns are generated. With `PAT` off they are undefined, so
+    // `pattern_clean` removes `all_pattern_terms.txt` alone and the pattern
+    // modules stay, and `validate-all-tsv` checks no table.
     for (dir, v, _) in &pipelines {
         b.var(&format!("DOSDP_TSV_FILES_{v}"), format!("$(wildcard $(PATTERNDIR)/data/{dir}/*.tsv)"));
         b.var(
@@ -2526,20 +2542,6 @@ fn patterns(b: &mut Build, c: &Config) {
                 format!("$(foreach name, $(DOSDP_PATTERN_NAMES_{v}), $(PATTERNDIR)/{under}/$(name).{ext})"),
             );
         }
-    }
-
-    if !b.switch("PAT") {
-        // Generation is off, but the committed definitions still name terms the
-        // imports have to bring in.
-        b.rule(
-            "$(TMPDIR)/all_pattern_terms.txt",
-            "$(PATTERNDIR)/definitions.owl",
-            "",
-            &["$(ROBOT) query --use-graphs true -f csv -i $< --query $(SPARQLDIR)/terms.sparql $@"],
-            &["PAT"],
-        );
-        b.rule("dosdp_validation", "", "", &[], &["PAT"]);
-        return;
     }
     let g = &["PAT"];
     b.m.phony.insert("patterns".to_string());

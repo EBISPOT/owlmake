@@ -2317,8 +2317,8 @@ fn refresh_groups(
     groups
 }
 
-/// Record, for every target whose recipe is guarded by a switch, what the OTHER
-/// branch of that conditional says.
+/// Record, for every target that is built differently under the other value of
+/// a switch, how that value builds it.
 ///
 /// A conditional is resolved once, so the plan holds the rules of the branch
 /// taken. That is only half the configuration, and the missing half is not
@@ -2338,10 +2338,20 @@ fn refresh_groups(
 /// other branch defines a recipe, and nothing where it defines no rule — the
 /// refresh group already says the file stands.
 ///
+/// A rule outside the conditional can change with the switch too: its recipe
+/// or its prerequisites may name a variable that only the conditional defines.
+/// `pattern_clean` removes `$(PATTERN_CLEAN_FILES)`, which lists the pattern
+/// modules only while `PAT` is on, so under `PAT=false` it removes
+/// `all_pattern_terms.txt` alone. So a target is read under the other value
+/// when the switch guards its rule, and when its rule names a variable the
+/// switch changes ([`changed_variables`]); no other rule can come out
+/// differently.
+///
 /// The other branch is read by resolving the SAME configuration again with the
 /// switch bound to its other value, so the two models differ by that binding and
-/// by nothing else. A recipe identical in both branches is not a branch at all
-/// (the rule simply sits inside the conditional), so it is not recorded.
+/// by nothing else. A target built the same way under both values has no branch
+/// (a rule that sits inside the conditional with nothing that varies), so none
+/// is recorded.
 ///
 /// Returns each such resolution with the switch and the value it was read
 /// under, for what else of the plan depends on the switch ([`switch_goals`]).
@@ -2369,11 +2379,15 @@ fn attach_branches(
         let configured = make.cond_vars.get(&flag).map(String::as_str).unwrap_or("");
         let other = if crate::plan::is_on(configured) { "false" } else { "true" };
         let Some(alt) = repo.configuration_under(&flag, other) else { continue };
+        let changed = changed_variables(make, &alt, &flag);
         for a in artefacts.iter_mut().chain(prerequisites.iter_mut()) {
-            let guarded = make
-                .rule_for(&a.target)
-                .is_some_and(|(r, _)| r.guards.iter().any(|g| *g == flag));
-            if !guarded {
+            let Some((rule, _)) = make.rule_for(&a.target) else { continue };
+            let names_changed = rule.prereqs.iter().chain(&rule.order_only).chain(&rule.recipe).any(|text| {
+                // A name computed from another (`$($(v)_FILES)`) could be any
+                // variable at all.
+                text.contains("$($") || text.contains("${$") || super::makefile::references(text).any(|r| changed.contains(r))
+            });
+            if !rule.guards.iter().any(|g| *g == flag) && !names_changed {
                 continue;
             }
             // `plan_rule` is the same seam ingest used for the branch that was
@@ -2395,6 +2409,43 @@ fn attach_branches(
         read.push((flag, other.to_string(), alt));
     }
     read
+}
+
+/// The variables a switch changes: those `make` and `alt` (the configuration
+/// resolved again under the switch's other value) define differently or only
+/// one of them defines, the switch itself, and every variable whose definition
+/// names one of these.
+fn changed_variables(
+    make: &super::makefile::MakeModel,
+    alt: &super::makefile::MakeModel,
+    flag: &str,
+) -> std::collections::HashSet<String> {
+    let mut changed: std::collections::HashSet<String> = make
+        .vars
+        .keys()
+        .chain(alt.vars.keys())
+        .filter(|name| make.vars.get(*name) != alt.vars.get(*name))
+        .cloned()
+        .collect();
+    changed.insert(flag.to_string());
+    loop {
+        let before = changed.len();
+        for (name, var) in make.vars.iter().chain(alt.vars.iter()) {
+            if changed.contains(name) {
+                continue;
+            }
+            let value = &var.value;
+            if value.contains("$($")
+                || value.contains("${$")
+                || super::makefile::references(value).any(|r| changed.contains(r))
+            {
+                changed.insert(name.clone());
+            }
+        }
+        if changed.len() == before {
+            return changed;
+        }
+    }
 }
 
 /// What a bare build makes under the other value of each switch, where that is
