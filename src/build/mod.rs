@@ -4358,22 +4358,15 @@ fn run_steps(
                     }
                 };
             }
-            // Side-effect file ops (append/sort/print) genuinely mutate the
-            // filesystem later steps read, so run them; output-bookkeeping ops
-            // (cp/mv of the target) are no-ops here — the model write handles them.
-            //
-            // A `cp`/`mv` that does NOT name this target is neither: it is work the
-            // rule asked for and nothing else performs. EFO's
-            // `release: … ; cp $^ $(RELEASEDIR)` publishes the four artefacts to
-            // the repository root; falling off the end of this match would drop
-            // it, and the build would produce every artefact and ship none of them.
-            Step::File(op) if !op.is_side_effect() && !names_target(op, target) => {
+            // A file operation runs where it stands (see `runs_in_place`). A
+            // `cp`/`mv` onto this target is output bookkeeping, which the model
+            // write after these steps handles unless a shell step staged the file
+            // or no model is written.
+            Step::File(op) if runs_in_place(op, target) => {
                 run_file_op(repo, op)?;
             }
             Step::File(op) => {
-                if op.is_side_effect() {
-                    run_file_op(repo, op)?;
-                } else if let Some(dst) =
+                if let Some(dst) =
                     staged_target(repo, op, target).filter(|_| staged_by_shell || !writes_model_after)
                 {
                     // A `cp`/`mv` onto the target is output bookkeeping the final
@@ -5758,12 +5751,13 @@ fn run_artefact_steps(
                 staged_by_shell = false;
                 continue;
             }
-            // benign (echo/cat) or a file op — the in-memory pipeline writes the
-            // output itself, so output-bookkeeping ops are no-ops here; only
-            // genuine side-effect file ops (append/sort/print) actually run.
             Step::Inert(_) => continue,
+            // A file operation runs where it stands, as in `run_steps`. A
+            // `cp`/`mv` onto the target is output bookkeeping, which the model
+            // write at the end handles unless a shell step staged the file or
+            // no model is written.
             Step::File(op) => {
-                if op.is_side_effect() {
+                if runs_in_place(op, Some(&a.target)) {
                     run_file_op(repo, op)?;
                 } else if let Some(dst) =
                     staged_target(repo, op, Some(&a.target)).filter(|_| staged_by_shell || !model_written)
@@ -6846,6 +6840,21 @@ fn names_target(op: &recipe::FileOp, target: Option<&str>) -> bool {
         _ => return true,
     };
     target.is_some_and(|t| Path::new(t).file_name() == Path::new(dst).file_name())
+}
+
+/// Whether a file operation in a step pipeline runs where it stands: every one
+/// but a `cp`/`mv` onto the rule's own target, which is output bookkeeping the
+/// pipeline's closing write may stand in for ([`staged_target`]). Both step
+/// loops ask this, so a step runs in one exactly when it runs in the other.
+///
+/// A side effect (`rm`, `mkdir`, `touch`, `cat … >`, a fetch) changes files later
+/// steps read. A `cp`/`mv` to any other file is work the rule asks for and
+/// nothing else does: EFO's `release: … ; cp $^ $(RELEASEDIR)` publishes the
+/// four artefacts to the repository root, and a rule that keeps a copy of a file
+/// as it goes (`cp x.owl tmp/side.owl`) leaves it for the steps after it and for
+/// the next build.
+fn runs_in_place(op: &recipe::FileOp, target: Option<&str>) -> bool {
+    op.is_side_effect() || !names_target(op, target)
 }
 
 /// The format the recipe states for the file it is building, which WINS over the

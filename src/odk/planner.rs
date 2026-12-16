@@ -4551,18 +4551,31 @@ fn resolve_seed_paths(make: &super::makefile::MakeModel, repo: &OdkRepo, steps: 
 /// Drop the write a rule's own final `-o $@` implies: the pipeline's closing
 /// write already performs it.
 ///
-/// Unless a LATER invocation reads the file back. A target-named write followed
-/// by a boundary over the same file is load-bearing (MONDO's
-/// `subsets/mondo-rare.owl` is `extract … --output $@ && robot annotate
-/// --input $@ …`): the write must happen where the recipe puts it, or the
-/// boundary has nothing to open.
+/// Unless a LATER step reads the file back. A target-named write followed by a
+/// boundary over the same file is load-bearing (MONDO's `subsets/mondo-rare.owl`
+/// is `extract … --output $@ && robot annotate --input $@ …`): the write must
+/// happen where the recipe puts it, or the boundary has nothing to open. So is
+/// one followed by a `cp`/`mv` of the file (`-o $@` and then `cp $@
+/// tmp/side.owl`), tolerated or in a branch as much as on its own: without the
+/// write, the copy takes whatever an earlier build left at the target, or finds
+/// nothing there.
 fn drop_target_write(steps: &mut Vec<Step>, target: &str) {
+    use crate::build::recipe::FileOp;
     let name = std::path::Path::new(target).file_name().map(|s| s.to_os_string());
     let same_file = |p: &str| std::path::Path::new(p).file_name().map(|s| s.to_os_string()) == name;
+    fn copies(step: &Step, same_file: &dyn Fn(&str) -> bool) -> bool {
+        match step.effective() {
+            Step::File(FileOp::Copy { src, .. } | FileOp::Move { src, .. }) => src.iter().any(|s| same_file(s)),
+            Step::Branch { then_steps, else_steps, .. } => {
+                then_steps.iter().chain(else_steps).any(|s| copies(s, same_file))
+            }
+            _ => false,
+        }
+    }
     let read_back_after: Vec<bool> = (0..steps.len())
         .map(|i| {
             steps[i + 1..].iter().any(|s| {
-                matches!(s, Step::Boundary { input: Some(f) } if same_file(f))
+                matches!(s, Step::Boundary { input: Some(f) } if same_file(f)) || copies(s, &same_file)
             })
         })
         .collect();
