@@ -7304,16 +7304,17 @@ fn write_stanza<W: Write>(
         let quals = quals_with_xrefs_hashset(&dbxrefs, &quals);
         (fold(c), format!("{c}{}", render_quals(&quals)))
     }).collect())?;
-    // The clauses of a repeated tag sort by value, so a term with several
-    // `created_by:` annotations (EFO_0000001 has three editors; EFO_0004017 two)
-    // emits them in string order — not the source/parse order.
-    let mut created_by: Vec<&(String, BTreeSet<Annotation<RcStr>>)> = sd.created_by.iter().collect();
-    created_by.sort_by(|(a, _), (b, _)| a.cmp(b));
-    for (cb, anns) in created_by {
-        writeln!(writer, "created_by: {}{}", escape_name(cb), clause_quals(ctx, anns))?;
-    }
-    for (cd, anns) in &sd.creation_date {
-        writeln!(writer, "creation_date: {}{}", escape_name(cd), clause_quals(ctx, anns))?;
+    // The clauses of a repeated tag sort by value, case-insensitively and then
+    // case-sensitively, and clauses of one value stay in the order they were
+    // added: a term with several `created_by:` annotations (EFO_0000001 has
+    // three editors; EFO_0004017 two) emits them in string order, and ENVO's
+    // ENVO:01001538 its two `creation_date:`s in time order.
+    for (tag, values) in [("created_by", &sd.created_by), ("creation_date", &sd.creation_date)] {
+        let mut values: Vec<&(String, BTreeSet<Annotation<RcStr>>)> = values.iter().collect();
+        values.sort_by(|(a, _), (b, _)| clause_value_cmp(a, b));
+        for (value, anns) in values {
+            writeln!(writer, "{tag}: {}{}", escape_name(value), clause_quals(ctx, anns))?;
+        }
     }
     if let Some(sh) = &sd.shorthand {
         let _ = sh; // shorthand is reconstructed from the id+xref; not re-emitted

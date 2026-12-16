@@ -5593,6 +5593,21 @@ fn xref_ids_are_escaped_as_robot_escapes_them_in_obo() {
     assert_eq!(written, expected);
 }
 
+/// A term's `created_by:` and `creation_date:` clauses are written in the
+/// order of their values, case-insensitively and then case-sensitively, so
+/// ENVO:01001538's two creation dates come out in time order; clauses of one
+/// value keep the order they were added in. The expected file is ROBOT
+/// 1.9.10's (ODK v1.6.1), the same twice.
+#[test]
+fn created_by_and_creation_date_clauses_are_ordered_as_robot_orders_them() {
+    let written = convert_obo_from_owl_fixture("clause-order.ofn");
+    let expected = std::fs::read_to_string(obo_from_owl_fixture("clause-order.robot.obo")).unwrap();
+    for (got, want) in written.lines().zip(expected.lines()) {
+        assert_eq!(got, want);
+    }
+    assert_eq!(written, expected);
+}
+
 /// A `%` in a qualifier's IRI that starts no escape leaves the text after the
 /// `_` as written, where ROBOT 1.9.10 stops with "unknown format: obo".
 #[test]
