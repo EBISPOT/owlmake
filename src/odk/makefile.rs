@@ -3919,6 +3919,30 @@ mod tests {
         assert_eq!(candidates, ["QUICK", "SHOWN"]);
     }
 
+    /// A simply expanded variable holding plain text is one of them, and the
+    /// variable its assignment read is not. Its value as it stands refers to
+    /// nothing, whatever it spells.
+    #[test]
+    fn a_simply_expanded_variable_is_a_branch_candidate_and_refers_to_nothing() {
+        let mut m = MakeModel::default();
+        m.ingest(
+            "QUICK = false\n\
+             TAKEN = on\n\
+             ONCE := $(TAKEN)\n\
+             SPELLED := $$(QUICK)\n\
+             LATER = $(QUICK)\n\
+             out.txt:\n\
+             \ttouch $@\n",
+        )
+        .unwrap();
+        let candidates = m.branch_candidates();
+        assert_eq!(candidates.keys().collect::<Vec<_>>(), ["ONCE", "QUICK"]);
+        assert_eq!(candidates["ONCE"], "on");
+        assert_eq!(m.vars["SPELLED"].value, "$(QUICK)");
+        let through: Vec<String> = m.referring_to(&candidates).into_iter().collect();
+        assert_eq!(through, ["LATER"]);
+    }
+
     /// An assignment carrying `export`/`override` modifiers must still define the
     /// variable. The ODK exports its plugin directory this way
     /// (`export ROBOT_PLUGINS_DIRECTORY=$(TMPDIR)/plugins`); ignore the line and
@@ -4376,14 +4400,15 @@ impl MakeModel {
                     && !self.command_line_vars.contains(*name)
                     && !self.cond_vars.contains_key(*name)
                     && !reads.contains(*name)
-                    && !value.contains(['$', '`', '\n'])
+                    && !value.value.contains(['$', '`', '\n'])
             })
-            .map(|(name, value)| (name.clone(), value.trim().to_string()))
+            .map(|(name, value)| (name.clone(), value.value.trim().to_string()))
             .collect()
     }
 
     /// The variables whose value, as it is written, refers to one of `names`,
-    /// itself or through other variables.
+    /// itself or through other variables. A simply expanded variable holds its
+    /// value as it stands, which refers to nothing.
     pub fn referring_to(&self, names: &std::collections::BTreeMap<String, String>) -> std::collections::HashSet<String> {
         let mut found = std::collections::HashSet::new();
         loop {
@@ -4391,7 +4416,9 @@ impl MakeModel {
                 .vars
                 .iter()
                 .filter(|(name, _)| !found.contains(*name) && !names.contains_key(*name))
-                .filter(|(_, value)| references(value).any(|r| names.contains_key(r) || found.contains(r)))
+                .filter(|(_, value)| {
+                    !value.simple && references(&value.value).any(|r| names.contains_key(r) || found.contains(r))
+                })
                 .map(|(name, _)| name.clone())
                 .collect();
             if more.is_empty() {
@@ -4406,7 +4433,7 @@ impl MakeModel {
     /// stand. The resolution is good for nothing else afterwards.
     pub fn mark(&mut self, names: &std::collections::BTreeMap<String, String>, mark: &dyn Fn(&str) -> String) {
         for name in names.keys() {
-            self.vars.insert(name.clone(), mark(name));
+            self.vars.insert(name.clone(), Variable::recursive(mark(name)));
         }
     }
 

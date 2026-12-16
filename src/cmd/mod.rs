@@ -1138,6 +1138,7 @@ pub mod diff;
 pub mod dosdp;
 pub mod expand;
 pub mod explain;
+pub(crate) mod entity_facts;
 pub mod export;
 pub mod export_prefixes;
 pub mod extract;

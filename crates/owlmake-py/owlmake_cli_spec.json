@@ -1,6 +1,6 @@
 {
   "program": "owlmake",
-  "version": "0.4.27",
+  "version": "0.5.0",
   "about": "Self-contained OWL/OBO ontology build and QC toolkit",
   "commands": [
     {
@@ -9732,6 +9732,25 @@
           "help": "Also write the names table to this file: every label and every synonym of every scope of each defining entity, one row per name, with its scope (`label`, `exact`, `related`, `broad`, `narrow`), synonym type and language"
         },
         {
+          "id": "facts",
+          "longs": [
+            "facts"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "FILE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Also write the facts file to this path: what the ontology states about each entity besides declaring it, and about itself, as JSON Lines, one fact a line (`{iri, section, property, value, lang, kind}`; a typed literal's `datatype`, the number of `members` of an axiom of more than two, and the annotations of the axiom it comes from as its `qualifiers`): annotations, superclasses and types that are expressions, named parents whose axioms are annotated, equivalents, disjoints, domains, ranges, inverses, characteristics and chains of properties, and what individuals are related to"
+        },
+        {
           "id": "input_iri",
           "longs": [
             "input-iri"
@@ -15320,6 +15339,50 @@
           "defaults": [],
           "hidden": false,
           "help": "Which values a column with no tag holds: `ANY`, `NAMED` or `ANON`/`ANONYMOUS`. Default: `ANY`"
+        },
+        {
+          "id": "relations",
+          "longs": [
+            "relations"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "RELATIONS"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Read a `Relations` header as the column of each class's relations: the `some` restrictions on a named object property among the conjuncts of its anonymous superclasses and equivalents. Without it, `Relations` is read as any other header"
+        },
+        {
+          "id": "declared",
+          "longs": [
+            "declared"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "DECLARED"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Give a row only to an entity the document or its imports declare, leaving out those the document uses undeclared (the `owl:versionInfo` of its header). Without it, every entity the document uses gets one"
         },
         {
           "id": "standalone",

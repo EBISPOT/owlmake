@@ -17,6 +17,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+mod yaml;
+
 use crate::plan::{ArtefactPlan, ImportPlan, Plan};
 use crate::build::recipe::FileOp;
 use crate::plan::step::{self as step, AnnotateSpec, Op, SelectionSpec, Step};
@@ -614,7 +616,7 @@ pub struct ArtefactSpec {
     pub order_only: Vec<String>,
     /// Ordered operations applied to the input. None for a target that only groups
     /// others, or that `extends` a standard one.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<StepEntry>,
     /// Set when ingest found no rule for this target. It blocks the release, so
     /// it is recorded: without it the artefact loads as one with no steps and
@@ -1487,9 +1489,11 @@ pub enum StepSpec {
     /// The bundled SSSOM CLI (`owlmake sssom`) with its argument tokens
     /// (including the `sssom`/`sssom:<cmd>` launcher).
     Sssom { args: Vec<String> },
-    /// `cp [-r] SRC… DST` — a native file copy. `relative` is `rsync -R`'s
-    /// relative mode: each source's own relative path is recreated under the
-    /// destination.
+    /// `cp [-r] SRC… DST`, or `rsync [-r] [-R] SRC… DST` with `rsync` — a
+    /// native file copy. `relative` is `rsync -R`'s relative mode: each source's
+    /// own relative path is recreated under the destination. A source whose
+    /// destination is the source itself is refused by `cp` and left as it is by
+    /// `rsync`.
     CopyFile {
         src: Vec<String>,
         dst: String,
@@ -1497,6 +1501,8 @@ pub enum StepSpec {
         recursive: bool,
         #[serde(default, skip_serializing_if = "is_false")]
         relative: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        rsync: bool,
     },
     /// `mv SRC… DST` — a native file move.
     MoveFile { src: Vec<String>, dst: String },
@@ -2667,11 +2673,12 @@ impl StepSpec {
 
     fn from_file_op(op: &FileOp) -> Self {
         match op {
-            FileOp::Copy { src, dst, recursive, relative } => StepSpec::CopyFile {
+            FileOp::Copy { src, dst, recursive, relative, rsync } => StepSpec::CopyFile {
                 src: src.clone(),
                 dst: dst.clone(),
                 recursive: *recursive,
                 relative: *relative,
+                rsync: *rsync,
             },
             FileOp::Move { src, dst } => StepSpec::MoveFile { src: src.clone(), dst: dst.clone() },
             FileOp::Remove { paths, recursive, force } => StepSpec::RemoveFile {
@@ -3250,8 +3257,8 @@ impl StepSpec {
             StepSpec::Fallback { command, requires } => Step::Fallback { command, requires },
             StepSpec::Jq { args } => Step::Jq(args),
             StepSpec::Sssom { args } => Step::Sssom(args),
-            StepSpec::CopyFile { src, dst, recursive, relative } => {
-                Step::File(FileOp::Copy { src, dst, recursive, relative })
+            StepSpec::CopyFile { src, dst, recursive, relative, rsync } => {
+                Step::File(FileOp::Copy { src, dst, recursive, relative, rsync })
             }
             StepSpec::MoveFile { src, dst } => Step::File(FileOp::Move { src, dst }),
             StepSpec::RemoveFile { paths, recursive, force } => {
@@ -3355,6 +3362,10 @@ impl AnnotationSpec {
 /// with `as:` what is made for one name, and any text `each:` a pattern with
 /// `first: true` and `as:` the text made from the first of its names. The
 /// schema says so at every list and every text.
+///
+/// A file also states once what it makes for each of several names of its own
+/// ([`crate::plan::names`]): an element of any list may be `each:` the names
+/// with `as:` the element made for one.
 pub fn schema_value() -> serde_json::Value {
     let root = schemars::schema_for!(OwlmakeSpec);
     let mut schema = serde_json::to_value(root).expect("owlmake schema serializes");
@@ -3404,6 +3415,26 @@ pub fn schema_value() -> serde_json::Value {
         let properties = definition["properties"].as_object_mut().expect("an object");
         properties.extend(left_out.as_object().expect("an object").clone());
     }
+    let each_name = serde_json::json!({
+        "description": "What is made for each of the names, in their order.",
+        "type": "object",
+        "required": ["each", "as"],
+        "additionalProperties": false,
+        "properties": {
+            "each": {
+                "description": "The names the element is repeated for.",
+                "type": "array",
+                "items": { "type": "string" },
+                "minItems": 1
+            },
+            "as": {
+                "description": format!(
+                    "The element made for one name: `{}` is the name.",
+                    crate::plan::names::NAME
+                )
+            }
+        }
+    });
     let definitions = schema
         .as_object_mut()
         .expect("the schema is an object")
@@ -3413,6 +3444,7 @@ pub fn schema_value() -> serde_json::Value {
         .expect("definitions are an object");
     definitions.insert(EACH_OF.to_string(), each);
     definitions.insert(FIRST_OF.to_string(), first);
+    definitions.insert(EACH_NAME.to_string(), each_name);
     schema
 }
 
@@ -3420,10 +3452,12 @@ pub fn schema_value() -> serde_json::Value {
 /// for each, and a text from the first.
 const EACH_OF: &str = "EachOf";
 const FIRST_OF: &str = "FirstOf";
+/// The schema's name for an element stated once for several names.
+const EACH_NAME: &str = "EachName";
 
-/// Let every list of `schema` hold an [`EACH_OF`] among its elements and every
-/// text be a [`FIRST_OF`]. What a recipe lists as it runs states its patterns
-/// in words of its own, and is left as it is.
+/// Let every list of `schema` hold an [`EACH_OF`] or an [`EACH_NAME`] among its
+/// elements and every text be a [`FIRST_OF`]. What a recipe lists as it runs
+/// states its patterns in words of its own, and is left as it is.
 fn states_each(schema: &mut serde_json::Value) {
     use serde_json::{json, Value};
     let Some(node) = schema.as_object_mut() else { return };
@@ -3455,7 +3489,11 @@ fn states_each(schema: &mut serde_json::Value) {
     if of_type(node, "array") {
         if let Some(items) = node.get_mut("items") {
             let element = items.take();
-            *items = json!({ "anyOf": [element, { "$ref": format!("#/definitions/{EACH_OF}") }] });
+            *items = json!({ "anyOf": [
+                element,
+                { "$ref": format!("#/definitions/{EACH_OF}") },
+                { "$ref": format!("#/definitions/{EACH_NAME}") }
+            ] });
         }
     }
     if of_type(node, "string") && !node.contains_key("enum") && !node.contains_key("const") {
@@ -3898,7 +3936,7 @@ fn validate(value: &serde_json::Value) -> Result<()> {
 /// new plan. Because a hand-maintained constant rots, `plan_schema_is_pinned`
 /// below fails whenever the emitted schema changes without this being
 /// reconsidered.
-pub const PLAN_FORMAT_MIN_VERSION: &str = "0.4.27";
+pub const PLAN_FORMAT_MIN_VERSION: &str = "0.5.0";
 
 /// Load and validate a plan file (`owlmake.yaml` or `owlmake.json`).
 pub fn load(path: &Path) -> Result<OwlmakeSpec> {
@@ -3925,6 +3963,9 @@ pub fn load(path: &Path) -> Result<OwlmakeSpec> {
     // an element of a list stands: the document is held to the schema as it
     // is written, and again as the elements it states.
     validate(&value).with_context(|| format!("validating {}", path.display()))?;
+    // What the file states once for several names is one element for each
+    // from here on.
+    crate::plan::names::read(&mut value);
     let mut stated = value.clone();
     crate::plan::listing::read(&mut stated);
     validate(&stated).with_context(|| format!("validating {}", path.display()))?;
@@ -3936,8 +3977,9 @@ pub fn load(path: &Path) -> Result<OwlmakeSpec> {
         relocate_document(&mut value, &file_dir, &exec);
     }
     crate::plan::listing::read(&mut value);
-    let spec: OwlmakeSpec = serde_json::from_value(value)
+    let mut spec: OwlmakeSpec = serde_json::from_value(value)
         .with_context(|| format!("interpreting {}", path.display()))?;
+    spec.targets_by_name();
     spec.check().with_context(|| format!("in {}", path.display()))?;
     check_version(&spec, path)?;
     spec.check_emulation_versions()
@@ -3946,6 +3988,14 @@ pub fn load(path: &Path) -> Result<OwlmakeSpec> {
 }
 
 impl OwlmakeSpec {
+    /// Put the targets in the order every plan lists them in: those that are
+    /// not release artefacts, then those that are, each by name. Where a file
+    /// states a target decides nothing, so two files that state the same
+    /// targets are read alike.
+    fn targets_by_name(&mut self) {
+        self.targets.sort_by(|a, b| (a.artefact, &a.target).cmp(&(b.artefact, &b.target)));
+    }
+
     /// A file stating `options` — the repository's options for the standard
     /// build, `id` among them — over the built-in rules or, with
     /// `use_builtin_rules` off, over nothing, and nothing else yet.
@@ -4410,6 +4460,11 @@ pub fn to_value(spec: &OwlmakeSpec, path: &Path) -> Result<serde_json::Value> {
     if file_dir != exec {
         relocate_document(&mut value, &exec, &file_dir);
     }
+    // One target made for several names is stated once, last: its texts are
+    // the file's by now, and reading undoes this first.
+    if let Some(serde_json::Value::Array(targets)) = value.get_mut("targets") {
+        crate::plan::names::state(targets, "target");
+    }
     Ok(value)
 }
 
@@ -4421,7 +4476,7 @@ pub fn save(spec: &OwlmakeSpec, path: &Path) -> Result<()> {
     let value = to_value(spec, path)?;
     let mut text = match PlanFormat::of_path(path) {
         PlanFormat::Json => serde_json::to_string_pretty(&value)?,
-        PlanFormat::Yaml => serde_yaml::to_string(&value)?,
+        PlanFormat::Yaml => yaml::to_string(&value)?,
     };
     if !text.ends_with('\n') {
         text.push('\n');
@@ -4837,6 +4892,7 @@ imports:
                 dst: "../..".into(),
                 recursive: false,
                 relative: false,
+                rsync: false,
             })],
             gaps: vec![],
             missing_rule: false,
@@ -4902,7 +4958,7 @@ imports:
             assert!(text.contains(want), "`{want}` is not spelled relative to the plan:\n{text}");
         }
         // …and a phony target and an IRI are left exactly alone.
-        assert!(text.contains("- release"), "a phony target was mangled:\n{text}");
+        assert!(text.contains("phony: [release]"), "a phony target was mangled:\n{text}");
         assert!(text.contains("http://example.org/tiny.owl"), "an IRI was mangled:\n{text}");
 
         let back = load(&path).unwrap().into_plan(&onto);
@@ -4958,6 +5014,58 @@ imports:
     /// read `imports/…`: the first spelled differently, the second naming another
     /// file. Nor may what is written depend on what is on disk: EFO's qc steps name
     /// `build/efo.owl`, and `build/` exists only once the ontology has built.
+    /// A rule that makes a file for each of several names is one target for
+    /// each in a plan, and the file states them once: the names, and the
+    /// target made for one. Reading the file gives the targets back, in the
+    /// order of their names, wherever the others stand among them.
+    #[test]
+    fn targets_made_for_several_names_are_stated_once_and_read_back() {
+        let base = std::env::temp_dir().join(format!("owlmake-names-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let terms = |name: &str| {
+            serde_json::json!({
+                "target": format!("imports/{name}_terms.txt"),
+                "needs": ["imports/seed.txt"],
+                "steps": [{
+                    "op": "shell",
+                    "command": format!("grep -hi {name} imports/seed.txt > imports/{name}_terms.txt"),
+                    "requires": ["grep"]
+                }],
+                "intermediate": true
+            })
+        };
+        let spec: OwlmakeSpec = serde_json::from_value(serde_json::json!({
+            "min_owlmake_version": PLAN_FORMAT_MIN_VERSION,
+            "emulate_odk_version": crate::odk::builtin::BEHAVIOUR_SET,
+            "id": "tiny",
+            "targets": [
+                terms("bfo"),
+                { "target": "imports/bfo_terms_combined.txt", "needs": ["imports/bfo_terms.txt"] },
+                terms("chebi"),
+                terms("cl"),
+                { "target": "tiny.owl", "needs": ["imports/cl_terms.txt"], "artefact": true },
+            ],
+        }))
+        .unwrap();
+
+        let path = base.join("owlmake.yaml");
+        save(&spec, &path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("- each: [bfo, chebi, cl]\n  as:\n    target: imports/{each:name}_terms.txt\n"),
+            "the three term files are not stated once:\n{text}"
+        );
+        assert_eq!(text.matches("op: shell").count(), 1, "the rule is stated more than once:\n{text}");
+        let back = load(&path).unwrap();
+        assert_eq!(
+            serde_json::to_value(&back.targets).unwrap(),
+            serde_json::to_value(&spec.targets).unwrap(),
+            "the targets did not come back as they were"
+        );
+
+        std::fs::remove_dir_all(&base).ok();
+    }
+
     #[test]
     fn free_text_is_written_as_it_runs() {
         let base =
@@ -5002,7 +5110,7 @@ imports:
             "free text did not come back byte for byte"
         );
         let text = std::fs::read_to_string(&path).unwrap();
-        for want in [norm, release, qc, "- build/efo.owl", "- ../../efo.owl", message] {
+        for want in [norm, release, qc, "[--left, build/efo.owl, --right, ../../efo.owl]", message] {
             assert!(text.contains(want), "`{want}` is not written as it runs:\n{text}");
         }
 
@@ -5385,7 +5493,29 @@ mod format_floor_tests {
         // (`command_line_only`). A parameter accepts no key it does not know,
         // so an older build refuses a file that states one, and the floor
         // stays.
-        const PLAN_SCHEMA_DIGEST: &str = "dbe88bc65337839a";
+        //
+        // A `copy-file` step says when it is an `rsync` (`rsync`), which
+        // leaves a destination that is its own source where `cp` refuses it.
+        // The field is optional with a default, and an older build reading a
+        // step that states it runs the copy as its own `cp`, so the floor stays.
+        //
+        // The format of 0.5 is not the format of 0.4: nearly every file a
+        // build writes states parameters, assigned variables, patterns or
+        // captures, each of which a 0.4 build refuses as a key it does not
+        // know. The version is read before the keys are, so with the floor at
+        // 0.5.0 a 0.4 build names the version to move to instead. The schema
+        // itself does not change with it.
+        //
+        // An element of a list may be `each:` several names with `as:` the
+        // element made for one, which is how a file states once the targets
+        // one rule makes for several names. An older build holds `each` to be
+        // a pattern, which is a text: it refuses a list of names where the
+        // file is validated, so the floor stays.
+        //
+        // A target with no steps writes no `steps`. The field was optional
+        // already, and an older build reads a target without it as one with
+        // no steps, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "a8aea65435708ef4";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

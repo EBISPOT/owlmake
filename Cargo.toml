@@ -1,6 +1,6 @@
 [package]
 name = "owlmake"
-version = "0.4.27"
+version = "0.5.0"
 edition = "2021"
 description = "A complete ontology build stack in a single self-contained Rust binary: OWL I/O, reasoning, QC and releases."
 license = "Apache-2.0"
@@ -250,6 +250,15 @@ jiff = { version = "=0.2.28", features = ["js"] }
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+
+# Optimised like release, but compiled in parallel pieces and incrementally, so
+# a rebuild after a small change is quick. For local runs that need an
+# optimised binary (target/fast/om); releases are built with `release`.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 256
+incremental = true
 
 # Profiling build: identical codegen to release, plus line tables so
 # `perf record` resolves symbols in the saturation hot loop. Build with

@@ -8,6 +8,7 @@
 
 pub mod gaps;
 pub mod listing;
+pub mod names;
 pub mod step;
 
 use std::fmt;

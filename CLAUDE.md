@@ -242,6 +242,15 @@ every file of a folder, it states the folder's pattern and what is made from a
 name — `each: ../patterns/data/default/*.tsv`, `as: '{each:path}'` — and never
 the names there were on the day it was written.
 
+Where one rule makes a target for each of several names the repository lists
+itself — a term file for each import — the file states the targets once:
+`each:` the names, `as:` the target made for one, with `{each:name}` where the
+name stands (`plan::names`). That is how the file is written, not something a
+build resolves: reading the file gives one target for each name before anything
+else reads it, and the plan holds every one. The file is written one field to a
+line, with a list of plain values in brackets and a short step of plain values
+in braces (`spec::yaml`).
+
 There is ONE kind of file. Anything else it states — a `version`, an
 `ontology_iri`, `default_targets`, the output conventions it emulates — overrides
 what the standard build derives, so a file states as little or as much as it
@@ -307,7 +316,8 @@ Not any of these, each of which has been proposed and turned down:
   needs no Make syntax and no template language inside owlmake.
 - **Shorthand the serializer expands** — a "standard block plus deviations",
   dropping targets that equal a default. That hides the graph in the file format
-  instead of putting the behaviour where it belongs.
+  instead of putting the behaviour where it belongs. (Targets stated once for
+  several names are not this: each is in the file, under its name.)
 - **Shortening the replayed plan** — folding bookkeeping steps, dropping inert
   targets, compacting argument lists. It makes a file that should not exist
   smaller. (The planner does record what a recipe's tail DOES rather than how it
@@ -374,6 +384,12 @@ is this binary. Every shell a step starts is made in one place
 (`build::recipe::step_shell`), which is what gives it owlmake's commands under
 those names. A route that reached the machine's ROBOT or OWLTools would be a
 build that needs them again and does not say so.
+
+The OBO stanza filter is the one script of a repository's that is owlmake's too.
+A file called `obo-grep.pl` is owlmake's `obo-grep` bare, by a path
+(`../scripts/obo-grep.pl`) and handed to `perl` (MONDO's
+`perl ../scripts/obo-grep.pl`): the copy a repository commits is not what runs.
+Every other use of `perl` is the machine's.
 
 ## A number is only as good as what it was measured over
 
@@ -462,6 +478,32 @@ untested — it may be passing because the bug is absent rather than because it
 can see the bug. Reintroduce the defect, watch the test name it, then put it
 back. That is what makes the guard evidence rather than decoration.
 
+### Running them
+
+The whole suite is slow to run locally, and CI runs all of it (`cargo test`) on
+every pull request and every push to dev. Run only what bears on your change:
+
+- **While you work**, run the tests for the code you touched, by name:
+  `cargo test --lib odk::makefile::` or
+  `cargo test --test recipe a_failed_command`. To see whether it compiles, use
+  `cargo build`, not a test run.
+- **To see a new test fail**, break the code, run that one test, put the code
+  back, and run it again. Only that test.
+- **Before you commit**, run the tests for the modules you changed and the one
+  or two files above that cover them, once.
+- **Never run plain `cargo test`** (every suite), and do not run anything again
+  after a change to comments, docs or a commit message.
+- **After that, leave it to CI.** If CI fails, run only the tests that failed.
+
+A change of a few lines needs a few seconds of tests, not a full run.
+
+The same goes for builds. Use the debug build (`cargo build`, `target/debug/om`)
+for anything small. For a run over a real repository that needs an optimised
+binary, build `cargo build --profile fast` (`target/fast/om`): after a one-line
+change it rebuilds in about 20 seconds. Do not build `--release` locally. A
+release build compiles the whole crate again after any change, which takes
+about 11 minutes in CI. Releases are CI's job.
+
 ## There is nothing in the wild
 
 owlmake is an experiment. **There are no committed plans anywhere, no
@@ -484,7 +526,7 @@ Two pieces of machinery survive this, for reasons that are not compatibility:
 - `PLAN_FORMAT_MIN_VERSION` and `spec::schema_digest` — the digest test exists so
   that a schema change is *noticed*, not so old plans keep loading. It caught a
   new `StepSpec` variant arriving on a merge, which is the job. Keep the floor
-  honest, but bumping it is rarely the right answer while everything is 0.1.0.
+  honest; "Versions" below says when it moves.
 - the `tests/architecture.rs` allow-lists — they guard invariants (the plan-flow
   boundary, determinism), not versions, and those matter regardless of who is
   downstream.
@@ -527,3 +569,28 @@ Unlike code comments, a commit message IS history, so it may name other tooling
 and say what the behaviour used to be. That is the one place the Comments rules
 above do not apply. Keep it proportionate: a one-line fix does not need ten
 paragraphs.
+
+### Versions
+
+Releases follow semantic versioning. While the major version is 0, the minor
+version is the one a breaking change moves.
+
+- **A release that breaks what the previous one accepted bumps the minor**
+  (0.5.3 → 0.6.0). Breaking means an `owlmake.yaml` the previous release wrote
+  is refused or read differently — a key removed, renamed or given another
+  meaning — or a command, an option, or a function of the Python or npm package
+  is removed or renamed.
+- **Everything else bumps the patch** (0.5.0 → 0.5.1): a new key, option or
+  command, and a fix, including one that changes the bytes a command writes so
+  that they match ROBOT or make.
+- **A minor release sets `PLAN_FORMAT_MIN_VERSION` to itself**, so an older
+  build given a newer plan names the version to move to. Within a minor
+  version the floor moves only as `plan_schema_is_pinned` asks: when an older
+  build would read a new plan wrongly and not say so.
+
+None of this limits what may change: plan fields are still renamed and deleted
+freely. The number has to say when one was. Do not choose 1.0.0 unless asked.
+
+A release is one commit, `Release X.Y.Z`, that bumps the version in
+`Cargo.toml`, `Cargo.lock` and the two spec files under `crates/owlmake-py`,
+and an annotated tag `vX.Y.Z` pushed once CI has passed on that commit.

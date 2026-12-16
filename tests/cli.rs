@@ -4061,9 +4061,10 @@ fn export_quotes_cells_holding_quotes_delimiters_and_line_breaks() {
 }
 
 /// What ROBOT 1.9.11 refuses, `export` refuses, writing nothing: no header, a
-/// column that names nothing, an unknown entity format, selection, output format
-/// or tag, two format tags, an `--include` that names no kind, a sort column
-/// some rows have no value in, and a sort position that names no column.
+/// column that names nothing (`Relations` among them, without `--relations`),
+/// an unknown entity format, selection, output format or tag, two format tags,
+/// an `--include` that names no kind, a sort column some rows have no value in,
+/// and a sort position that names no column.
 #[test]
 fn export_refuses_what_robot_refuses() {
     let src = robot_fixture("export-terms.ofn");
@@ -4071,6 +4072,7 @@ fn export_refuses_what_robot_refuses() {
         (vec![], "--header is a required option"),
         (vec!["-c", "ID|no such column"], "unable to find property for column header 'no such column'"),
         (vec!["-c", "ID|Definition"], "unable to find property for column header 'Definition'"),
+        (vec!["-c", "ID|Relations"], "unable to find property for column header 'Relations'"),
         (vec!["-c", "ID", "-E", "CURIE"], "'CURIE' is not a valid entity rendering format"),
         (vec!["-c", "ID", "-l", "ALL"], "'ALL' is not a valid entity selection"),
         (vec!["-c", "ID", "-f", "yaml"], "--format yaml must be one of"),
@@ -4091,6 +4093,69 @@ fn export_refuses_what_robot_refuses() {
         assert!(stderr.contains(says), "{args:?}: {stderr}");
         assert!(!out.exists(), "{args:?} wrote {}", out.display());
     }
+}
+
+/// With `--relations`, a `Relations` column lists each class's `some`
+/// restrictions on a named object property, taken from the conjuncts of its
+/// anonymous superclasses and equivalents. A relation stated both ways is
+/// listed once (EX_6), one inside an intersection counts and one inside a
+/// union does not (EX_3), and a relation of a class to itself is listed as
+/// stated (EX_4). `only`, cardinality, `value` and inverse restrictions are no
+/// relations (EX_1), nor is a general axiom's (EX_5). `NAMED` keeps relations to
+/// a named class and `ANON` those to an expression, and properties and
+/// individuals have no value in the column.
+#[test]
+fn export_relations_lists_the_some_restrictions_of_superclasses_and_equivalents() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/export-relations");
+    let out = tmp("export-relations.tsv");
+    let run = bin()
+        .args(["export", "-i"])
+        .arg(fixtures.join("relations.ofn"))
+        .args(["--relations", "-n", "classes properties individuals"])
+        .args(["-c", "ID|Relations|Relations [NAMED]|Relations [ANON]|Relations [IRI NAMED]"])
+        .arg("--export")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let written = std::fs::read_to_string(&out).unwrap();
+    let _ = std::fs::remove_file(&out);
+    assert_eq!(written, std::fs::read_to_string(fixtures.join("relations.tsv")).unwrap());
+}
+
+/// With `--declared`, an entity gets a row only where the document or its
+/// imports declare it. The header's `owl:versionInfo`, the undeclared
+/// `rdfs:comment` and IAO_0000233 of annotations, a class only named in an
+/// axiom (EX_3), a property only used (RO_2, EX_50) and an individual only
+/// asserted to be of a class (EX_101) or related to (EX_102) get none; the
+/// class only the import declares (EX_4) and the declared `rdfs:label` keep
+/// theirs. Without the flag every entity the document uses has a row, and the
+/// rows the flag keeps are the same, in the same order.
+#[test]
+fn export_declared_gives_rows_only_to_what_the_document_or_its_imports_declare() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/export-declared");
+    let export = |flags: &[&str], name: &str| {
+        let out = tmp(name);
+        let run = bin()
+            .args(["export", "-i"])
+            .arg(fixtures.join("declared.ofn"))
+            .args(["-n", "classes properties individuals", "-c", "ID|Type|SubClass Of"])
+            .args(flags)
+            .arg("--export")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        written
+    };
+    let declared = export(&["--declared"], "export-declared.tsv");
+    let used = export(&[], "export-used.tsv");
+    assert_eq!(declared, std::fs::read_to_string(fixtures.join("declared.tsv")).unwrap());
+    assert_eq!(used, std::fs::read_to_string(fixtures.join("used.tsv")).unwrap());
+    let kept: Vec<&str> = used.lines().filter(|row| declared.lines().any(|d| d == *row)).collect();
+    assert_eq!(kept, declared.lines().collect::<Vec<_>>());
 }
 
 /// Manchester syntax keeps what an ontology says about its terms — every
@@ -11507,6 +11572,204 @@ fn extract_strings_names_lists_every_scope_and_leaves_the_strings_alone() {
         assert!(!table.contains(&format!("\t{absent}\t")), "{absent}: {table}");
     }
     for f in [&src, &plain, &strings, &names] {
+        let _ = std::fs::remove_file(f);
+    }
+}
+
+/// `extract-strings --facts` writes what the document states about each entity
+/// besides declaring it, and about itself, one JSON object a line, sorted:
+/// annotations, superclasses and types that are expressions (named ones are
+/// parents, and a general axiom is about no entity), equivalents, disjoints and
+/// disjoint unions, a property's domain, range, inverse, characteristics, chain
+/// and inverse superproperty, and what an individual is or is not related to,
+/// an inverse assertion as a fact of the individual it goes from. A fact from
+/// an annotated axiom has the axiom's annotations as its qualifiers, and a
+/// named parent whose axiom is annotated is a fact, of each kind of parent.
+/// A typed literal has its datatype, a fact's or a qualifier's, but one of
+/// `xsd:string`, and a disjointness of three members has their number. The
+/// ontology has its annotations, version and imports; what the import states
+/// is left out, and the strings table is the same bytes as without the option.
+#[test]
+fn extract_strings_facts_lists_what_the_document_states_about_each_entity() {
+    let (src, imported) = (tmp("facts.ofn"), tmp("facts-import.ofn"));
+    std::fs::write(
+        &imported,
+        "Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n\
+         Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://purl.obolibrary.org/obo/imp.owl>\n\
+         Declaration(Class(obo:IMP_1))\n\
+         AnnotationAssertion(rdfs:comment obo:IMP_1 \"imported\")\n\
+         )\n",
+    )
+    .unwrap();
+    let import = format!("file://{}", imported.display());
+    std::fs::write(
+        &src,
+        format!(
+            "Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n\
+             Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)\n\
+             Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+             Prefix(dcterms:=<http://purl.org/dc/terms/>)\n\
+             Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\n\
+             Ontology(<http://purl.obolibrary.org/obo/ex.owl> <http://purl.obolibrary.org/obo/ex/releases/1/ex.owl>\n\
+             Import(<{import}>)\n\
+             Annotation(dcterms:title \"Example\"@en)\n\
+             Annotation(dcterms:license <https://creativecommons.org/licenses/by/4.0/>)\n\
+             Declaration(Class(obo:EX_1))\n\
+             Declaration(Class(obo:EX_2))\n\
+             Declaration(Class(obo:EX_3))\n\
+             Declaration(Class(obo:EX_4))\n\
+             Declaration(ObjectProperty(obo:RO_1))\n\
+             Declaration(ObjectProperty(obo:RO_2))\n\
+             Declaration(DataProperty(obo:EX_dp))\n\
+             Declaration(AnnotationProperty(obo:EX_ap))\n\
+             Declaration(NamedIndividual(obo:EX_10))\n\
+             Declaration(NamedIndividual(obo:EX_11))\n\
+             Declaration(ObjectProperty(obo:RO_3))\n\
+             Declaration(DataProperty(obo:EX_dp2))\n\
+             AnnotationAssertion(rdfs:label obo:EX_1 \"one\"@en)\n\
+             AnnotationAssertion(oio:hasDbXref obo:EX_1 \"MESH:D1\")\n\
+             AnnotationAssertion(obo:IAO_0100001 obo:EX_2 obo:EX_1)\n\
+             AnnotationAssertion(Annotation(oio:hasDbXref \"PMID:2\") Annotation(oio:hasDbXref \"PMID:1\") obo:IAO_0000115 obo:EX_1 \"The first.\"@en)\n\
+             SubClassOf(obo:EX_1 obo:EX_4)\n\
+             SubClassOf(Annotation(oio:source <https://example.org/s>) obo:EX_1 ObjectAllValuesFrom(obo:RO_1 obo:EX_3))\n\
+             EquivalentClasses(obo:EX_3 ObjectIntersectionOf(obo:EX_4 ObjectSomeValuesFrom(obo:RO_1 obo:EX_1)))\n\
+             EquivalentClasses(obo:EX_2 obo:EX_4)\n\
+             DisjointClasses(obo:EX_1 obo:EX_2)\n\
+             DisjointUnion(obo:EX_4 obo:EX_1 obo:EX_3)\n\
+             SubObjectPropertyOf(ObjectPropertyChain(obo:RO_1 obo:RO_2) obo:RO_1)\n\
+             SubObjectPropertyOf(obo:RO_2 ObjectInverseOf(obo:RO_1))\n\
+             InverseObjectProperties(obo:RO_1 obo:RO_2)\n\
+             TransitiveObjectProperty(obo:RO_1)\n\
+             ObjectPropertyDomain(obo:RO_1 obo:EX_4)\n\
+             ObjectPropertyRange(obo:RO_1 ObjectUnionOf(obo:EX_1 obo:EX_3))\n\
+             FunctionalDataProperty(obo:EX_dp)\n\
+             DataPropertyRange(obo:EX_dp xsd:integer)\n\
+             AnnotationPropertyRange(obo:EX_ap xsd:string)\n\
+             ClassAssertion(obo:EX_1 obo:EX_10)\n\
+             ClassAssertion(ObjectSomeValuesFrom(obo:RO_1 obo:EX_3) obo:EX_10)\n\
+             ObjectPropertyAssertion(obo:RO_1 obo:EX_10 obo:EX_11)\n\
+             ObjectPropertyAssertion(ObjectInverseOf(obo:RO_2) obo:EX_10 obo:EX_11)\n\
+             DataPropertyAssertion(obo:EX_dp obo:EX_10 \"3\"^^xsd:integer)\n\
+             NegativeObjectPropertyAssertion(obo:RO_2 obo:EX_10 obo:EX_11)\n\
+             DifferentIndividuals(obo:EX_10 obo:EX_11)\n\
+             SubClassOf(ObjectSomeValuesFrom(obo:RO_1 obo:EX_1) obo:EX_4)\n\
+             AnnotationAssertion(<http://www.w3.org/2002/07/owl#deprecated> obo:EX_2 \"true\"^^xsd:boolean)\n\
+             AnnotationAssertion(rdfs:comment obo:EX_3 \"plain\"^^xsd:string)\n\
+             AnnotationAssertion(Annotation(obo:EX_ap \"1\"^^xsd:integer) rdfs:comment obo:EX_4 \"four\")\n\
+             DisjointClasses(obo:EX_1 obo:EX_3 ObjectSomeValuesFrom(obo:RO_1 obo:EX_2))\n\
+             SubClassOf(Annotation(oio:source \"EX:s\") obo:EX_3 obo:EX_4)\n\
+             SubObjectPropertyOf(Annotation(oio:source \"EX:s\") obo:RO_3 obo:RO_1)\n\
+             SubDataPropertyOf(Annotation(oio:source \"EX:s\") obo:EX_dp2 obo:EX_dp)\n\
+             SubAnnotationPropertyOf(Annotation(oio:source \"EX:s\") obo:EX_ap rdfs:comment)\n\
+             ClassAssertion(Annotation(oio:source \"EX:s\") obo:EX_2 obo:EX_11)\n\
+             )\n"
+        ),
+    )
+    .unwrap();
+    let (plain, strings, facts) = (tmp("facts.plain.tsv"), tmp("facts.strings.tsv"), tmp("facts.jsonl"));
+    for (out, with_facts) in [(&plain, false), (&strings, true)] {
+        let mut cmd = bin();
+        cmd.args(["extract-strings", "-i"]).arg(&src);
+        cmd.args(["--ontology-id", "ex", "--preferred-prefix", "EX", "-o"]).arg(out);
+        if with_facts {
+            cmd.arg("--facts").arg(&facts);
+        }
+        let run = cmd.output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    }
+    assert_eq!(std::fs::read_to_string(&strings).unwrap(), std::fs::read_to_string(&plain).unwrap());
+
+    let obo = |s: &str| {
+        s.replace("obo:", "http://purl.obolibrary.org/obo/")
+            .replace("oio:", "http://www.geneontology.org/formats/oboInOwl#")
+    };
+    let xsd = "http://www.w3.org/2001/XMLSchema#";
+    let (rdfs, owl) = ("http://www.w3.org/2000/01/rdf-schema#", "http://www.w3.org/2002/07/owl#");
+    // A fact is its fields, `members` as text, and its qualifiers as
+    // `property|value|lang|datatype|kind` joined by `;`.
+    let expected: Vec<[String; 9]> = [
+        ["obo:EX_1", "annotation", "obo:IAO_0000115", "The first.", "en", "", "literal", "", "oio:hasDbXref|PMID:1|||literal;oio:hasDbXref|PMID:2|||literal"],
+        ["obo:EX_1", "annotation", "oio:hasDbXref", "MESH:D1", "", "", "literal", "", ""],
+        ["obo:EX_1", "annotation", &format!("{rdfs}label"), "one", "en", "", "literal", "", ""],
+        ["obo:EX_1", "disjoint", "", "obo:EX_2", "", "", "iri", "", ""],
+        ["obo:EX_1", "disjoint", "", "obo:EX_3", "", "", "iri", "3", ""],
+        ["obo:EX_1", "disjoint", "", "obo:RO_1 some obo:EX_2", "", "", "expression", "3", ""],
+        ["obo:EX_1", "subclass", "", "obo:RO_1 only obo:EX_3", "", "", "expression", "", "oio:source|https://example.org/s|||iri"],
+        ["obo:EX_10", "different", "", "obo:EX_11", "", "", "iri", "", ""],
+        ["obo:EX_10", "fact", "obo:EX_dp", "3", "", &format!("{xsd}integer"), "literal", "", ""],
+        ["obo:EX_10", "fact", "obo:RO_1", "obo:EX_11", "", "", "iri", "", ""],
+        ["obo:EX_10", "negative_fact", "obo:RO_2", "obo:EX_11", "", "", "iri", "", ""],
+        ["obo:EX_10", "type", "", "obo:RO_1 some obo:EX_3", "", "", "expression", "", ""],
+        ["obo:EX_11", "different", "", "obo:EX_10", "", "", "iri", "", ""],
+        ["obo:EX_11", "fact", "obo:RO_2", "obo:EX_10", "", "", "iri", "", ""],
+        ["obo:EX_11", "parent", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "obo:EX_2", "", "", "iri", "", "oio:source|EX:s|||literal"],
+        ["obo:EX_2", "annotation", "obo:IAO_0100001", "obo:EX_1", "", "", "iri", "", ""],
+        ["obo:EX_2", "annotation", &format!("{owl}deprecated"), "true", "", &format!("{xsd}boolean"), "literal", "", ""],
+        ["obo:EX_2", "disjoint", "", "obo:EX_1", "", "", "iri", "", ""],
+        ["obo:EX_2", "equivalent", "", "obo:EX_4", "", "", "iri", "", ""],
+        ["obo:EX_3", "annotation", &format!("{rdfs}comment"), "plain", "", "", "literal", "", ""],
+        ["obo:EX_3", "disjoint", "", "obo:EX_1", "", "", "iri", "3", ""],
+        ["obo:EX_3", "disjoint", "", "obo:RO_1 some obo:EX_2", "", "", "expression", "3", ""],
+        ["obo:EX_3", "equivalent", "", "obo:EX_4 and (obo:RO_1 some obo:EX_1)", "", "", "expression", "", ""],
+        ["obo:EX_3", "parent", &format!("{rdfs}subClassOf"), "obo:EX_4", "", "", "iri", "", "oio:source|EX:s|||literal"],
+        ["obo:EX_4", "annotation", &format!("{rdfs}comment"), "four", "", "", "literal", "", &format!("obo:EX_ap|1||{xsd}integer|literal")],
+        ["obo:EX_4", "disjoint_union", "", "obo:EX_1 or obo:EX_3", "", "", "expression", "", ""],
+        ["obo:EX_4", "equivalent", "", "obo:EX_2", "", "", "iri", "", ""],
+        ["obo:EX_ap", "parent", &format!("{rdfs}subPropertyOf"), &format!("{rdfs}comment"), "", "", "iri", "", "oio:source|EX:s|||literal"],
+        ["obo:EX_ap", "range", "", &format!("{xsd}string"), "", "", "iri", "", ""],
+        ["obo:EX_dp", "characteristic", "", "functional", "", "", "keyword", "", ""],
+        ["obo:EX_dp", "range", "", &format!("{xsd}integer"), "", "", "iri", "", ""],
+        ["obo:EX_dp2", "parent", &format!("{rdfs}subPropertyOf"), "obo:EX_dp", "", "", "iri", "", "oio:source|EX:s|||literal"],
+        ["obo:RO_1", "chain", "", "obo:RO_1 o obo:RO_2", "", "", "expression", "", ""],
+        ["obo:RO_1", "characteristic", "", "transitive", "", "", "keyword", "", ""],
+        ["obo:RO_1", "domain", "", "obo:EX_4", "", "", "iri", "", ""],
+        ["obo:RO_1", "inverse", "", "obo:RO_2", "", "", "iri", "", ""],
+        ["obo:RO_1", "range", "", "obo:EX_1 or obo:EX_3", "", "", "expression", "", ""],
+        ["obo:RO_2", "inverse", "", "obo:RO_1", "", "", "iri", "", ""],
+        ["obo:RO_2", "subproperty", "", "inverse (obo:RO_1)", "", "", "expression", "", ""],
+        ["obo:RO_3", "parent", &format!("{rdfs}subPropertyOf"), "obo:RO_1", "", "", "iri", "", "oio:source|EX:s|||literal"],
+        ["obo:ex.owl", "import", "", &import, "", "", "iri", "", ""],
+        ["obo:ex.owl", "ontology", "http://purl.org/dc/terms/license", "https://creativecommons.org/licenses/by/4.0/", "", "", "iri", "", ""],
+        ["obo:ex.owl", "ontology", "http://purl.org/dc/terms/title", "Example", "en", "", "literal", "", ""],
+        ["obo:ex.owl", "version", "", "obo:ex/releases/1/ex.owl", "", "", "iri", "", ""],
+    ]
+    .iter()
+    .map(|fact| fact.map(|field| if field == import { field.to_string() } else { obo(field) }))
+    .collect();
+    let written: Vec<[String; 9]> = std::fs::read_to_string(&facts)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let fact: serde_json::Value = serde_json::from_str(line).unwrap();
+            let field = |v: &serde_json::Value, k: &str| v[k].as_str().unwrap().to_string();
+            // A literal of no datatype has no datatype key, not an empty one.
+            let datatype = |v: &serde_json::Value| match v.get("datatype") {
+                None => String::new(),
+                Some(d) if d.as_str() == Some("") => "\"\"".to_string(),
+                Some(d) => d.as_str().unwrap().to_string(),
+            };
+            // An unannotated fact has no qualifiers key, not an empty list.
+            let qualifiers = match fact.get("qualifiers") {
+                None => String::new(),
+                Some(q) if q.as_array().unwrap().is_empty() => "[]".to_string(),
+                Some(q) => q
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|q| [field(q, "property"), field(q, "value"), field(q, "lang"), datatype(q), field(q, "kind")].join("|"))
+                    .collect::<Vec<_>>()
+                    .join(";"),
+            };
+            let [iri, section, property, value, lang, kind] =
+                ["iri", "section", "property", "value", "lang", "kind"].map(|k| field(&fact, k));
+            // Two members or none: no key, not 0.
+            let members = fact.get("members").map(|m| m.to_string()).unwrap_or_default();
+            [iri, section, property, value, lang, datatype(&fact), kind, members, qualifiers]
+        })
+        .collect();
+    assert_eq!(written, expected);
+    for f in [&src, &imported, &plain, &strings, &facts] {
         let _ = std::fs::remove_file(f);
     }
 }

@@ -442,20 +442,32 @@ fn a_listing_plans_the_same_however_it_is_spelled() {
             text
         };
         // The command a capture lists PATTERNS with, in either spelling.
-        let listed_alike = |plan: &str| -> String {
-            plan.lines()
-                .map(|line| {
-                    let Some((before, command)) = line.split_once("command: ") else { return line.to_string() };
-                    let patterns = command.strip_prefix("ls ").or_else(|| {
-                        command.strip_prefix("LC_ALL=C; for f in ")?.strip_suffix("; do [ -e \"$f\" ] && echo \"$f\"; done")
-                    });
-                    match patterns {
-                        Some(patterns) => format!("{before}command: (list {patterns})"),
-                        None => line.to_string(),
+        fn listing_named(value: &mut serde_yaml::Value) {
+            match value {
+                serde_yaml::Value::Sequence(items) => items.iter_mut().for_each(listing_named),
+                serde_yaml::Value::Mapping(fields) => {
+                    for (key, inner) in fields.iter_mut() {
+                        let command = (key.as_str() == Some("command")).then(|| inner.as_str()).flatten();
+                        let patterns = command.and_then(|command| {
+                            command.strip_prefix("ls ").or_else(|| {
+                                command
+                                    .strip_prefix("LC_ALL=C; for f in ")?
+                                    .strip_suffix("; do [ -e \"$f\" ] && echo \"$f\"; done")
+                            })
+                        });
+                        match patterns {
+                            Some(patterns) => *inner = serde_yaml::Value::String(format!("(list {patterns})")),
+                            None => listing_named(inner),
+                        }
                     }
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
+                }
+                _ => {}
+            }
+        }
+        let listed_alike = |plan: &str| -> serde_yaml::Value {
+            let mut plan: serde_yaml::Value = serde_yaml::from_str(plan).expect("the plan file is YAML");
+            listing_named(&mut plan);
+            plan
         };
         let (as_written, other_way) = (plan("spelled", false), plan("respelled", true));
         let records = !stated_patterns(&as_written).is_empty();

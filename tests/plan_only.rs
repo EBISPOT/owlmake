@@ -466,7 +466,7 @@ fn a_plan_only_repo_can_keep_a_switched_group() {
     assert!(bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap().status.success());
     let plan_text = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(
-        plan_text.contains("when:\n  - bridges") && plan_text.contains("BRI: 'true'"),
+        plan_text.contains("when: [bridges]") && plan_text.contains("BRI: 'true'"),
         "a switch of the repo's own invention must be declared, with the targets that exist \
          under it, or a repo with no build configuration cannot be told to keep it:\n{plan_text}"
     );
@@ -1415,7 +1415,7 @@ fn a_plan_only_repo_reads_what_its_files_hold_when_it_runs() {
     ok(&["--plan-only", "--regenerate"]);
     let plan_text = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(
-        plan_text.contains("url: '{file:up_version.txt}'"),
+        plan_text.contains("url: \"{file:up_version.txt}\""),
         "the mirror is fetched from what its file holds, by reference:\n{plan_text}"
     );
     assert!(
@@ -1432,7 +1432,7 @@ fn a_plan_only_repo_reads_what_its_files_hold_when_it_runs() {
         "what the version file holds is the release version, referred to as one:\n{plan_text}"
     );
     assert!(
-        plan_text.contains("mirror_inputs:\n  - src/ontology/up_version.txt"),
+        plan_text.contains("mirror_inputs: [src/ontology/up_version.txt]"),
         "the file the mirror's rule is made from dates the mirror:\n{plan_text}"
     );
     let check = plan_text.split("- target: ").find(|t| t.starts_with("check_up\n")).expect("check_up is a target");
@@ -1950,7 +1950,7 @@ fn a_default_goal_inside_the_release_builds_that_goal_alone() {
     assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(
-        plan.contains("default_targets:\n- src/ontology/prep.owl\n"),
+        plan.contains("default_targets: [src/ontology/prep.owl]\n"),
         "the plan does not record the default goal:\n{plan}"
     );
 
@@ -2084,12 +2084,12 @@ fn a_plan_only_repo_runs_the_queries_a_folder_holds() {
     assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     for stated in [
-        "    - each: src/sparql/tags/*-tags.sparql\n      as:\n        query: '{each:path}'\n        output: src/ontology/tmp/{each:stem}.ttl\n",
-        "      first: true\n      as: src/ontology/tmp/{each:stem}.ttl\n",
-        "      except:\n      - ../sparql/qc/qc-skip.sparql\n",
+        "    - each: src/sparql/tags/*-tags.sparql\n      as: {query: \"{each:path}\", output: \"src/ontology/tmp/{each:stem}.ttl\"}\n",
+        "    input: {each: \"src/sparql/tags/*-tags.sparql\", first: true, as: \"src/ontology/tmp/{each:stem}.ttl\"}\n",
+        "    - {each: \"../sparql/qc/qc-*.sparql\", except: [../sparql/qc/qc-skip.sparql], as: \"{each:path}\"}\n",
         // A target made for each file opens over its own file, not the first
         // of them all.
-        "    - op: boundary\n      input: src/ontology/tmp/{each:stem}.part.ttl\n",
+        "    - {op: boundary, input: \"src/ontology/tmp/{each:stem}.part.ttl\"}\n",
     ] {
         assert!(plan.contains(stated), "the plan does not state\n{stated}\n{plan}");
     }
@@ -2233,7 +2233,7 @@ fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(
         plan.contains(
-            "default_targets:\n- src/ontology/slim.owl\n- src/ontology/prep.owl\n- qc\n- all_things\n"
+            "default_targets: [src/ontology/slim.owl, src/ontology/prep.owl, qc, all_things]\n"
         ),
         "the plan does not list the release ahead of the goal's other members:\n{plan}"
     );
@@ -2573,13 +2573,11 @@ fn a_plan_only_repo_builds_a_mirror_a_sparql_endpoint_answers() {
         .unwrap_or_else(|| panic!("the file the mirror merges is not a target of the plan:\n{plan_text}"));
     let url = format!("url: http://127.0.0.1:{port}/sparql/");
     for expected in [
-        "  - src/ontology/tmp/q_sub.sparql\n",
+        "  needs: [src/ontology/tmp/q_sub.sparql]\n",
         "op: fetch",
         url.as_str(),
         "accept:text/turtle",
-        "- name: query",
-        "file: src/ontology/tmp/q_sub.sparql",
-        "join_lines: true",
+        "- {name: query, file: src/ontology/tmp/q_sub.sparql, join_lines: true}",
     ] {
         assert!(ttl.contains(expected), "the endpoint's answer is not fetched as the rule asks for it ({expected}):\n{ttl}");
     }

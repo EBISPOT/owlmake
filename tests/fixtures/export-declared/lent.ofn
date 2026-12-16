@@ -1,0 +1,7 @@
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+
+Ontology(<http://purl.obolibrary.org/obo/ex-declared/lent.owl>
+Declaration(Class(obo:EX_4))
+Declaration(Class(obo:EX_5))
+SubClassOf(obo:EX_4 obo:EX_5)
+)
