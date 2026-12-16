@@ -1,0 +1,96 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(
+Declaration(Class(<http://example.org/x#O>))
+Declaration(Class(<http://example.org/x#P2>))
+Declaration(Class(<http://example.org/x#T1>))
+Declaration(Class(<http://example.org/x#T2>))
+Declaration(Class(<http://example.org/x#T3>))
+Declaration(Class(<http://example.org/x#T4>))
+Declaration(Class(<http://example.org/x#W>))
+Declaration(ObjectProperty(<http://example.org/x#OP1>))
+Declaration(ObjectProperty(<http://example.org/x#OP2>))
+Declaration(ObjectProperty(<http://example.org/x#p>))
+Declaration(ObjectProperty(<http://example.org/x#r>))
+Declaration(DataProperty(<http://example.org/x#DP1>))
+Declaration(DataProperty(<http://example.org/x#d>))
+Declaration(DataProperty(<http://example.org/x#f>))
+Declaration(NamedIndividual(<http://example.org/x#J1>))
+Declaration(NamedIndividual(<http://example.org/x#J2>))
+Declaration(NamedIndividual(<http://example.org/x#i>))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://example.org/x#OP1> (o p one)
+
+AnnotationAssertion(rdfs:label <http://example.org/x#OP1> "o p one")
+SubObjectPropertyOf(<http://example.org/x#OP1> <http://example.org/x#r>)
+
+# Object Property: <http://example.org/x#OP2> (o p two)
+
+AnnotationAssertion(rdfs:label <http://example.org/x#OP2> "o p two")
+SubObjectPropertyOf(<http://example.org/x#OP2> <http://example.org/x#r>)
+
+
+############################
+#   Data Properties
+############################
+
+# Data Property: <http://example.org/x#DP1> (d p one)
+
+AnnotationAssertion(rdfs:label <http://example.org/x#DP1> "d p one")
+SubDataPropertyOf(<http://example.org/x#DP1> <http://example.org/x#f>)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/x#T1> (t one)
+
+AnnotationAssertion(rdfs:label <http://example.org/x#T1> "t one")
+SubClassOf(<http://example.org/x#T1> <http://example.org/x#O>)
+SubClassOf(<http://example.org/x#T1> ObjectSomeValuesFrom(<http://example.org/x#p> <http://example.org/x#O>))
+
+# Class: <http://example.org/x#T2> (t two)
+
+AnnotationAssertion(rdfs:label <http://example.org/x#T2> "t two")
+SubClassOf(<http://example.org/x#T2> <http://example.org/x#P2>)
+SubClassOf(<http://example.org/x#T2> ObjectSomeValuesFrom(<http://example.org/x#p> ObjectOneOf(<http://example.org/x#i>)))
+
+# Class: <http://example.org/x#T3> (t three)
+
+AnnotationAssertion(rdfs:label <http://example.org/x#T3> "t three")
+SubClassOf(<http://example.org/x#T3> <http://example.org/x#O>)
+SubClassOf(<http://example.org/x#T3> <http://example.org/x#W>)
+
+# Class: <http://example.org/x#T4> (t four)
+
+AnnotationAssertion(rdfs:label <http://example.org/x#T4> "t four")
+SubClassOf(<http://example.org/x#T4> ObjectIntersectionOf(<http://example.org/x#W> DataHasValue(<http://example.org/x#d> "5"^^xsd:integer)))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://example.org/x#J1> (j one)
+
+AnnotationAssertion(rdfs:label <http://example.org/x#J1> "j one")
+ClassAssertion(<http://example.org/x#O> <http://example.org/x#J1>)
+
+# Individual: <http://example.org/x#J2> (j two)
+
+AnnotationAssertion(rdfs:label <http://example.org/x#J2> "j two")
+ClassAssertion(<http://example.org/x#P2> <http://example.org/x#J2>)
+
+
+)
