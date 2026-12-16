@@ -1073,6 +1073,114 @@ fn a_batch_numbers_its_ontologies_in_order() {
     let _ = std::fs::remove_dir_all(&out);
 }
 
+fn dosdp_query_fixtures() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dosdp-query")
+}
+
+/// `om dosdp query <args>` over `ontology`, in the query fixture directory.
+fn dosdp_query(ontology: &str, args: &[String]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_om"))
+        .current_dir(dosdp_query_fixtures())
+        .args(["dosdp", "query", "--reasoner=elk", "--obo-prefixes=true"])
+        .arg(format!("--ontology={ontology}"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// The names of the files in `dir`, in order.
+fn file_names(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> =
+        std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    names
+}
+
+/// A batch query (`--batch-patterns`, `--template` a directory of patterns,
+/// `--outfile` a directory of tables) writes `<outfile>/NAME.tsv` for each
+/// pattern NAME, each the table a query of that pattern alone writes.
+#[test]
+fn a_batch_query_writes_a_table_for_each_pattern() {
+    let out = std::env::temp_dir().join(format!("owlmake_dosdp_query_batch_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(out.join("batch")).unwrap();
+    let run = dosdp_query(
+        "diseases.ofn",
+        &[
+            "--batch-patterns=acquired inherited".to_string(),
+            "--template=patterns".to_string(),
+            format!("--outfile={}/", out.join("batch").display()),
+        ],
+    );
+    assert!(run.status.success(), "the batch query failed: {}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(file_names(&out.join("batch")), ["acquired.tsv", "inherited.tsv"], "the tables the batch wrote");
+    for (name, defined_class) in [("acquired", "MONDO_1000002"), ("inherited", "MONDO_1000003")] {
+        let alone = out.join(format!("{name}.tsv"));
+        let run = dosdp_query(
+            "diseases.ofn",
+            &[format!("--template=patterns/{name}.yaml"), format!("--outfile={}", alone.display())],
+        );
+        assert!(run.status.success(), "{name} alone: {}", String::from_utf8_lossy(&run.stderr));
+        let alone = std::fs::read_to_string(&alone).unwrap();
+        assert!(alone.contains(defined_class), "{name} alone matched nothing:\n{alone}");
+        let batch = std::fs::read_to_string(out.join("batch").join(format!("{name}.tsv"))).unwrap();
+        assert_eq!(batch, alone, "{name}: the batch's table is not the table of the pattern alone");
+    }
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+/// A batch query stops before it reads the ontology, and writes nothing, when
+/// it names no pattern, when a name has no pattern in `--template` (a doubled
+/// space names the empty name), or when `--outfile` is not a directory. A
+/// pattern that cannot be read stops the batch where it stands: the tables of
+/// the patterns before it are written, and none after it.
+#[test]
+fn a_batch_query_refuses_what_it_cannot_write() {
+    let out = std::env::temp_dir().join(format!("owlmake_dosdp_query_refused_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let refusals = [
+        ("", "patterns", true, "--batch-patterns names no pattern"),
+        ("acquired nosuch", "patterns", true, "--batch-patterns: there is no pattern `nosuch` in patterns"),
+        ("acquired  inherited", "patterns", true, "--batch-patterns: there is no pattern `` in patterns"),
+        ("acquired", "patterns/acquired.yaml", true, "there is no pattern `acquired` in patterns/acquired.yaml"),
+        ("acquired inherited", "patterns", false, "--outfile must be a directory with --batch-patterns"),
+    ];
+    // The ontology is not there, so each refusal is made before it is read.
+    for (names, template, out_exists, refusal) in refusals {
+        if out_exists {
+            std::fs::create_dir_all(&out).unwrap();
+        }
+        let run = dosdp_query(
+            "missing.ofn",
+            &[format!("--batch-patterns={names}"), format!("--template={template}"), format!("--outfile={}", out.display())],
+        );
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success(), "`{names}` over {template} was accepted");
+        assert!(err.contains(refusal), "`{names}` over {template}: {err}");
+        if out_exists {
+            assert!(file_names(&out).is_empty(), "`{names}` over {template} wrote {:?}", file_names(&out));
+        } else {
+            assert!(!out.exists(), "`{names}` over {template} created {}", out.display());
+        }
+        let _ = std::fs::remove_dir_all(&out);
+    }
+
+    std::fs::create_dir_all(&out).unwrap();
+    let run = dosdp_query(
+        "diseases.ofn",
+        &[
+            "--batch-patterns=acquired broken inherited".to_string(),
+            "--template=patterns".to_string(),
+            format!("--outfile={}", out.display()),
+        ],
+    );
+    let err = String::from_utf8_lossy(&run.stderr);
+    assert!(!run.status.success(), "a batch with a broken pattern was accepted");
+    assert!(err.contains("pattern patterns/broken.yaml"), "{err}");
+    assert_eq!(file_names(&out), ["acquired.tsv"], "the tables of a batch stopped at its second pattern");
+    let _ = std::fs::remove_dir_all(&out);
+}
+
 /// A run's kinds of axioms are `all`, `logical` or `annotation`, from
 /// `--restrict-axioms-to` or a row's `--restrict-axioms-column` cell. Any other
 /// value is refused and nothing is written, as dosdp-tools refuses it.

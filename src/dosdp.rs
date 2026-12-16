@@ -1342,7 +1342,7 @@ pub fn print_cli_help() {
          \x20 -i, --ontology/--input <FILE>     ontology for labels / querying\n\
          \x20 -o, --outfile/--output <FILE>     where to write (stdout if omitted)\n\
          \x20     --table-format <tsv|csv>      input table format (default tsv)\n\
-         \x20     --batch-patterns <NAMES>      batch mode with --template-dir/--infile dirs\n\
+         \x20     --batch-patterns <NAMES>      batch mode: --template, --infile and --outfile are directories\n\
          \x20     --restrict-axioms-to <all|logical|annotation>\n\
          \x20     --generate-defined-class      synthesise the defined class IRI\n\n\
          The legacy flag form `om dosdp --pattern P --data D -o OUT` (no command,\n\
@@ -1436,31 +1436,18 @@ fn run_cli(args: &[String]) -> Result<i32> {
                 |path: &str| std::fs::read_to_string(path).map_err(|e| anyhow!("reading infile {path}: {e}"));
             // Batch mode (`--batch-patterns`): for each pattern NAME, template
             // <template>/NAME.yaml, data <infile>/NAME.<table format>, output
-            // <outfile>/NAME.ofn. The names are separated by single spaces.
-            if let Some(batch) = val(&["--batch-patterns"]) {
-                if batch.trim().is_empty() {
-                    bail!("--batch-patterns names no pattern");
-                }
-                let names: Vec<&str> = batch.split(' ').collect();
-                let tdir = val(&["--template-dir"])
-                    .or_else(|| template.clone())
-                    .ok_or_else(|| anyhow!("--template (a directory) is required with --batch-patterns"))?;
-                for name in &names {
-                    if !std::path::Path::new(&format!("{tdir}/{name}.yaml")).exists() {
-                        bail!("--batch-patterns: there is no pattern `{name}` in {tdir}");
-                    }
-                }
+            // <outfile>/NAME.ofn.
+            if let Some(names) = val(&["--batch-patterns"]) {
+                let batch = Batch::new(&names, val(&["--template-dir"]).or_else(|| template.clone()))?;
                 let indir = val(&["--infile", "--data"]).unwrap_or_else(|| "fillers.tsv".to_string());
                 let outdir = outfile.clone().unwrap_or_else(|| "dosdp.out".to_string());
-                for (dir, what) in [(&tdir, "--template"), (&indir, "--infile"), (&outdir, "--outfile")] {
-                    if !std::path::Path::new(dir).is_dir() {
-                        bail!("{what} must be a directory with --batch-patterns, and {dir} is not one");
-                    }
+                for (dir, what) in [(&batch.dir, "--template"), (&indir, "--infile"), (&outdir, "--outfile")] {
+                    batch_directory(dir, what)?;
                 }
                 let ext = gopts.table_format.extension();
-                for (i, name) in names.iter().enumerate() {
-                    let pat = std::fs::read_to_string(format!("{tdir}/{name}.yaml"))
-                        .map_err(|e| anyhow!("reading template {tdir}/{name}.yaml: {e}"))?;
+                for (i, name) in batch.names.iter().enumerate() {
+                    let path = batch.pattern(name);
+                    let pat = std::fs::read_to_string(&path).map_err(|e| anyhow!("reading template {path}: {e}"))?;
                     let data = read_data(&format!("{indir}/{name}.{ext}"))?;
                     let model = generate_with(&pat, &data, &labels, &gopts).with_context(|| format!("pattern {name}"))?;
                     let mut model = numbered_ontology(model, i + 1)?;
@@ -1516,7 +1503,23 @@ fn run_cli(args: &[String]) -> Result<i32> {
             Ok(0)
         }
         "query" => {
-            let pattern = read_template()?;
+            // Each pattern the run queries, and the table it writes. A batch
+            // (`--batch-patterns`) queries, for each pattern NAME,
+            // <template>/NAME.yaml into <outfile>/NAME.<table format>, and its
+            // patterns and its directory are checked before the ontology is
+            // read. A pattern is read when its turn comes, so one that cannot
+            // be queried stops the run with the tables before it written.
+            let names = val(&["--batch-patterns"]);
+            let targets: Vec<(String, Option<String>)> = match &names {
+                Some(names) => {
+                    let batch = Batch::new(names, template.clone())?;
+                    let outdir = outfile.clone().unwrap_or_else(|| "dosdp.out".to_string());
+                    batch_directory(&outdir, "--outfile")?;
+                    let ext = table_format()?.extension();
+                    batch.names.iter().map(|name| (batch.pattern(name), Some(format!("{outdir}/{name}.{ext}")))).collect()
+                }
+                None => vec![(template.clone().ok_or_else(|| anyhow!("--template is required"))?, outfile.clone())],
+            };
             let onto = val(&["--ontology", "--input", "-i"]).ok_or_else(|| anyhow!("--ontology is required"))?;
             let mut model = crate::io::load(std::path::Path::new(&onto))?;
             // --reasoner: query the *reasoned* ontology — assert the inferred
@@ -1527,8 +1530,14 @@ fn run_cli(args: &[String]) -> Result<i32> {
             if flag(&["--print-query"])? {
                 eprintln!("dosdp query: a structural match on the pattern's primary logical template");
             }
-            let result = query(&pattern, &model)?;
-            write_text(result.to_tsv(), outfile.as_deref())?;
+            for (pattern, table) in &targets {
+                let text = std::fs::read_to_string(pattern).map_err(|e| anyhow!("reading template {pattern}: {e}"))?;
+                let result = query(&text, &model).with_context(|| format!("pattern {pattern}"))?;
+                write_text(result.to_tsv(), table.as_deref())?;
+                if let (Some(_), Some(table)) = (&names, table) {
+                    eprintln!("dosdp query: wrote {table}");
+                }
+            }
             Ok(0)
         }
         "docs" => {
@@ -1581,6 +1590,46 @@ fn cli_opt(args: &[String], names: &[&str]) -> Option<String> {
         i += 1;
     }
     None
+}
+
+/// The patterns of a batch (`--batch-patterns`): the names it gives,
+/// separated by single spaces, each naming the pattern `<dir>/NAME.yaml`.
+struct Batch {
+    names: Vec<String>,
+    dir: String,
+}
+
+impl Batch {
+    /// The batch `names` gives over the patterns of `dir` (`--template`).
+    /// Every name must have its pattern there, so a batch with one missing
+    /// stops before anything is read or written.
+    fn new(names: &str, dir: Option<String>) -> Result<Batch> {
+        if names.trim().is_empty() {
+            bail!("--batch-patterns names no pattern");
+        }
+        let dir = dir.ok_or_else(|| anyhow!("--template (a directory) is required with --batch-patterns"))?;
+        let batch = Batch { names: names.split(' ').map(str::to_string).collect(), dir };
+        for name in &batch.names {
+            if !std::path::Path::new(&batch.pattern(name)).exists() {
+                bail!("--batch-patterns: there is no pattern `{name}` in {}", batch.dir);
+            }
+        }
+        Ok(batch)
+    }
+
+    /// The path of the pattern `name`.
+    fn pattern(&self, name: &str) -> String {
+        format!("{}/{name}.yaml", self.dir)
+    }
+}
+
+/// Refuses `dir`, which the option `what` gives a batch, unless it is a
+/// directory.
+fn batch_directory(dir: &str, what: &str) -> Result<()> {
+    if !std::path::Path::new(dir).is_dir() {
+        bail!("{what} must be a directory with --batch-patterns, and {dir} is not one");
+    }
+    Ok(())
 }
 
 /// A boolean option: false when absent, else its value — `true`, `false`, `1`
