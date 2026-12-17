@@ -13,9 +13,13 @@ use anyhow::{bail, Context, Result};
 
 use crate::cmd;
 
+mod claims;
 pub mod fetch;
 pub mod recipe;
 pub mod schedule;
+
+pub use claims::Claims;
+use claims::{circular, claim, Claimed};
 
 use crate::plan::{ArtefactPlan, Plan};
 use crate::plan::step::{Op, SelectionSpec, Step};
@@ -773,69 +777,6 @@ fn redirect_console(path: PathBuf) -> ConsoleRedirect {
     ConsoleRedirect
 }
 
-/// The targets being built at this moment.
-///
-/// A target is built at most once per run, and `Repo::built` records the ones
-/// that are done. With more than one builder that record is not enough: a
-/// target reached from two directions while its recipe is still running would
-/// be taken as done by the second, which then reads a file half written. A
-/// builder therefore CLAIMS a target first, and a second claimant waits until
-/// the first has finished and then finds it built.
-#[derive(Default)]
-pub struct Claims {
-    in_progress: std::sync::Mutex<std::collections::HashSet<String>>,
-    settled: std::sync::Condvar,
-}
-
-/// A claimed target: the holder is the one building it. Dropping the claim
-/// releases it; [`Claim::succeed`] records the target as built as well.
-struct Claim<'a> {
-    repo: &'a Repo<'a>,
-    key: String,
-    succeeded: bool,
-}
-
-impl Claim<'_> {
-    /// Record the target as built, so no later visit builds it again.
-    fn succeed(&mut self) {
-        self.succeeded = true;
-    }
-}
-
-impl Drop for Claim<'_> {
-    fn drop(&mut self) {
-        let mut in_progress = self.repo.claims.in_progress.lock().unwrap();
-        in_progress.remove(&self.key);
-        if self.succeeded {
-            self.repo.built.lock().unwrap().insert(std::mem::take(&mut self.key));
-        }
-        self.repo.claims.settled.notify_all();
-    }
-}
-
-/// Claim `key` for building. `None` means it is already built — by this run
-/// earlier, or by another builder this waited for — and there is nothing to do.
-fn claim<'a>(repo: &'a Repo<'a>, key: &str) -> Option<Claim<'a>> {
-    let dir_rel = repo
-        .dir
-        .strip_prefix(&repo.root)
-        .ok()
-        .map(|d| d.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let mut in_progress = repo.claims.in_progress.lock().unwrap();
-    loop {
-        if memo_has(repo, key) {
-            return None;
-        }
-        if in_progress.iter().any(|m| same_target(m, key, &dir_rel)) {
-            in_progress = repo.claims.settled.wait(in_progress).unwrap();
-            continue;
-        }
-        in_progress.insert(key.to_string());
-        return Some(Claim { repo, key: key.to_string(), succeeded: false });
-    }
-}
-
 /// Build the plan. The ingested repo supplies its directories and nothing else —
 /// from here down, [`Repo`] is the whole world.
 pub fn execute(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
@@ -1343,9 +1284,17 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         // carry `ontology: hp.obo` instead of `ontology: test_obo`, a stray
         // `owl:versionInfo`, and 16 Typedef stanzas `test.owl`'s filtered term
         // list excludes.
-        let Some(mut held) = claim(repo, &a.target) else {
-            stage.finish_ok();
-            return Ok(());
+        let mut held = match claim(repo, &a.target) {
+            Claimed::Held(held) => held,
+            Claimed::Built => {
+                stage.finish_ok();
+                return Ok(());
+            }
+            Claimed::Circular(c) => {
+                status!("make: {}", c.dropped());
+                stage.finish_ok();
+                return Ok(());
+            }
         };
         // A prerequisite that FAILED is not a prerequisite that is merely absent.
         // Both look identical to the staleness test below — no file to stat — and
@@ -2289,6 +2238,14 @@ fn memo_has(repo: &Repo, target: &str) -> bool {
     repo.built.lock().unwrap().iter().any(|m| same_target(m, target, &dir_rel))
 }
 
+/// Say that the prerequisite `target` is dropped where its build waits for this
+/// one: a walk that reaches it again is going round a cycle.
+fn report_circular(repo: &Repo, target: &str) {
+    if let Some(c) = circular(repo, target) {
+        status!("make: {}", c.dropped());
+    }
+}
+
 /// Whether two target spellings name the same file.
 ///
 /// Matching on ANY trailing path segment made `tmp/composite-metazoan.owl` and
@@ -2414,9 +2371,17 @@ fn ensure_import_module(
     seen: &mut std::collections::HashSet<String>,
 ) -> Result<bool> {
     if !seen.insert(name.to_string()) {
+        report_circular(repo, name);
         return Ok(false);
     }
-    let Some(mut held) = claim(repo, name) else { return Ok(false) };
+    let mut held = match claim(repo, name) {
+        Claimed::Held(held) => held,
+        Claimed::Built => return Ok(false),
+        Claimed::Circular(c) => {
+            status!("make: {}", c.dropped());
+            return Ok(false);
+        }
+    };
     let present = repo.dir.join(name).exists() || repo.root.join(&imp.output).exists();
     // A module the run keeps only because that is the group's default is still
     // the product of its own rule where the build has a rule for its mirror
@@ -2511,9 +2476,19 @@ fn run_target_recipe_inner(
         return ensure_import_module(repo, imp, target, seen).map(|_| ());
     }
     if !seen.insert(target.to_string()) {
+        report_circular(repo, target);
         return Ok(());
     }
-    let Some(mut held) = claim(repo, target) else { return Ok(()) };
+    // A target whose build waits for this one is circular: it is not waited
+    // for, and the target it is asked for goes on without it.
+    let mut held = match claim(repo, target) {
+        Claimed::Held(held) => held,
+        Claimed::Built => return Ok(()),
+        Claimed::Circular(c) => {
+            status!("make: {}", c.dropped());
+            return Ok(());
+        }
+    };
     // Visited is built, whatever comes of it: a target that failed is not tried
     // again by the next path that reaches it.
     held.succeed();
@@ -2731,14 +2706,24 @@ fn run_target_recipe_inner(
         // them is the seed stage's.
         let seed = !repo.regenerate_patterns
             || missing.iter().any(|n| !n.ends_with(".ofn") && !n.ends_with("definitions.owl"));
-        if let Some(mut held) = claim(repo, if seed { "\u{1}pattern-seed" } else { "\u{1}patterns" }) {
-            held.succeed();
-            if seed {
-                pattern_seed_planned(repo, repo.plan)
-                    .with_context(|| "building the pattern half of the import seed")?;
-            } else {
-                regenerate_patterns_planned(repo, repo.plan)
-                    .with_context(|| "regenerating the DOSDP pattern products")?;
+        match claim(repo, if seed { "\u{1}pattern-seed" } else { "\u{1}patterns" }) {
+            Claimed::Held(mut held) => {
+                held.succeed();
+                if seed {
+                    pattern_seed_planned(repo, repo.plan)
+                        .with_context(|| "building the pattern half of the import seed")?;
+                } else {
+                    regenerate_patterns_planned(repo, repo.plan)
+                        .with_context(|| "regenerating the DOSDP pattern products")?;
+                }
+            }
+            Claimed::Built => {}
+            // The stage that writes them waits for this target: the products
+            // are read as they stand.
+            Claimed::Circular(_) => {
+                for product in &missing {
+                    status!("make: Circular {target} <- {product} dependency dropped.");
+                }
             }
         }
     }
@@ -4314,14 +4299,7 @@ fn run_steps(
                         pipe = None;
                     }
                     Some(first) => {
-                        if resolve_repo_file(repo, first, work).is_none()
-                            && repo.target(first).is_some()
-                        {
-                            let mut s = std::collections::HashSet::new();
-                            run_target_recipe_inner(repo, first, &mut s)
-                                .with_context(|| format!("building invocation input {first}"))?;
-                        }
-                        let p = resolve_repo_file(repo, first, work).with_context(|| {
+                        let p = step_input(repo, first, work, "invocation input")?.with_context(|| {
                             format!("invocation input `{first}` does not exist and cannot be built")
                         })?;
                         model = crate::io::load(&p)?;
@@ -4553,7 +4531,18 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     let once = format!("\u{1}mirror:{}", imp.id);
     // Claimed for the whole of the build below: a second builder of the same
     // mirror waits here and then finds it on disk.
-    let held = claim(repo, &once);
+    let held = match claim(repo, &once) {
+        Claimed::Held(held) => Some(held),
+        Claimed::Built => None,
+        // Made by a build that waits for this one: the mirror is read as it
+        // stands.
+        Claimed::Circular(c) => {
+            if dest.exists() {
+                return Ok(dest);
+            }
+            bail!("mirror `{}` ({}) does not exist: {}", imp.id, dest.display(), c.unmade());
+        }
+    };
     // Where the mirror's rule is in play, the files it is made from come first,
     // as the prerequisites of any target do: the mirror is then dated against,
     // and built from, inputs that are themselves up to date.
@@ -5528,7 +5517,11 @@ fn run_artefact_steps(
             // fetches it — so reaching here with one means that fetch FAILED,
             // and carrying on from an empty model would bury the failure.
             let buildable = repo.target(i).is_some() || mirror_import_for(repo, i).is_some();
-            if names_ontology && !self_input && !not_built_this_run && buildable {
+            // An input whose build waits for this one, a target this one is
+            // built on the way to, is read as it stands: nothing makes it before
+            // the recipe reads it.
+            let circular = circular(repo, i).filter(|_| !self_input);
+            if names_ontology && !self_input && !not_built_this_run && buildable && circular.is_none() {
                 bail!(
                     "input `{i}` of `{}` was not built — its rule failed or was skipped, \
                      so there is nothing to build `{}` from",
@@ -5541,12 +5534,16 @@ fn run_artefact_steps(
             // fails with the file named and nothing is written. A phony name is
             // not a file, and a recipe that makes the input itself reads it at
             // the invocation boundary after the step that writes it.
-            let absent = !self_input && !not_built_this_run && !buildable && !repo.plan.is_phony(i);
+            let absent = !self_input
+                && !not_built_this_run
+                && (!buildable || circular.is_some())
+                && !repo.plan.is_phony(i);
+            let why = match &circular {
+                Some(c) => format!(": {}", c.unmade()),
+                None => ", and no rule builds it".to_string(),
+            };
             if absent && opens_on_input(&a.steps, i) {
-                bail!(
-                    "input `{i}` of `{}` does not exist, and no rule builds it",
-                    a.target
-                );
+                bail!("input `{i}` of `{}` does not exist{why}", a.target);
             }
             // Where the command that opens on it is one the recipe lets fail
             // (`cmd || true`), it is that command that fails, for want of the
@@ -5556,11 +5553,7 @@ fn run_artefact_steps(
             if let Some(Step::MayFail(cmd)) = a.steps.first().filter(|_| absent) {
                 if opens_on_input(cmd, i) {
                     let what: Vec<String> = cmd.iter().map(Step::label).collect();
-                    status!(
-                        "(tolerated) {}: input `{i}` of `{}` does not exist, and no rule builds it",
-                        what.join(", "),
-                        a.target
-                    );
+                    status!("(tolerated) {}: input `{i}` of `{}` does not exist{why}", what.join(", "), a.target);
                     if command_writes(cmd, &a.target) {
                         repo.unwritten.lock().unwrap().insert(a.target.clone());
                     }
@@ -6366,6 +6359,7 @@ fn ensure_prerequisite(
     opts: &ExecOpts,
 ) -> Result<()> {
     if done.lock().unwrap().contains(target) {
+        report_circular(repo, target);
         return Ok(());
     }
     // A target whose recipe already ran — or was already judged up to date — earlier
@@ -6377,7 +6371,14 @@ fn ensure_prerequisite(
     // file the release ships — a different ontology id and 16 extra Typedef
     // stanzas. The artefact loop already skips its own targets on this memo;
     // prerequisites need the same rule.
-    let Some(mut held) = claim(repo, target) else { return Ok(()) };
+    let mut held = match claim(repo, target) {
+        Claimed::Held(held) => held,
+        Claimed::Built => return Ok(()),
+        Claimed::Circular(c) => {
+            status!("make: {}", c.dropped());
+            return Ok(());
+        }
+    };
     held.succeed();
     done.lock().unwrap().insert(target.to_string());
     // A pinned target's rules are not in play, so the file on disk is final and
@@ -7333,16 +7334,10 @@ fn run_op(
                 }
                 // A missing input that has a rule of its own (e.g. MONDO's
                 // `skos.ttl`, built by a perl script) is built now, before it is
-                // read.
-                if resolve_repo_file(repo, inp, work).is_none() && repo.target(inp).is_some() {
-                    let mut seen = std::collections::HashSet::new();
-                    run_target_recipe_inner(repo, inp, &mut seen)
-                        .with_context(|| format!("building merge prerequisite {inp}"))?;
-                }
-                // An input that still cannot be resolved is a HARD error. Skipping
+                // read. One that cannot be resolved is a HARD error. Skipping
                 // it would drop a whole branch of the ontology and still exit 0 —
                 // the artefact would look built and be silently incomplete.
-                let Some(p) = resolve_repo_file(repo, inp, work) else {
+                let Some(p) = step_input(repo, inp, work, "merge input")? else {
                     bail!(
                         "merge input `{inp}` does not exist and cannot be built \
                          (it is not a prerequisite of this target and has no rule)"
@@ -7437,15 +7432,10 @@ fn run_op(
                     unmerge_model(model, &other)
                 }
                 Some(si) => {
-                    if resolve_repo_file(repo, si, work).is_none() && repo.target(si).is_some() {
-                        let mut seen = std::collections::HashSet::new();
-                        run_target_recipe_inner(repo, si, &mut seen)
-                            .with_context(|| format!("building unmerge input {si}"))?;
-                    }
                     // An input that cannot be resolved is a HARD error, as for
                     // `merge`: subtracting nothing leaves every axiom the step
                     // exists to remove, and exits 0.
-                    let Some(p) = resolve_repo_file(repo, si, work) else {
+                    let Some(p) = step_input(repo, si, work, "unmerge input")? else {
                         bail!("unmerge input `{si}` does not exist");
                     };
                     let other = crate::io::load(&p)?;
@@ -8085,6 +8075,28 @@ fn resolve_repo_file(repo: &Repo, rel: &str, work: &Path) -> Option<PathBuf> {
     None
 }
 
+/// The file a step reads as `name` (a `what`, for messages): made first where it
+/// is absent and a rule of the plan makes it, and `None` where it is absent and
+/// no rule does.
+///
+/// A file whose build waits for this step is not made first: the target the
+/// step builds, or a target it is built on the way to. Nothing makes such a
+/// file before the step reads it, so the step reads it as it stands, and fails
+/// naming it where it is absent.
+fn step_input(repo: &Repo, name: &str, work: &Path, what: &str) -> Result<Option<PathBuf>> {
+    if resolve_repo_file(repo, name, work).is_none() && repo.target(name).is_some() && circular(repo, name).is_none() {
+        let mut seen = std::collections::HashSet::new();
+        run_target_recipe_inner(repo, name, &mut seen).with_context(|| format!("building {what} {name}"))?;
+    }
+    if let Some(p) = resolve_repo_file(repo, name, work) {
+        return Ok(Some(p));
+    }
+    match circular(repo, name) {
+        Some(c) => bail!("{what} `{name}` does not exist: {}", c.unmade()),
+        None => Ok(None),
+    }
+}
+
 /// Fetch an `owl:imports` IRI the catalog does not cover, caching it under the
 /// work directory, and return the local path. Announced, because resolving an
 /// import off the network rather than out of the repo is worth seeing in a log.
@@ -8374,23 +8386,23 @@ fn resolve_input(
     // `mondo.owl`'s cache, it gives `mondo.obo` none of the `idspace:` lines
     // those prefixes declare.
     let cand_dir = repo.dir.join(inp);
-    if cand_dir.exists() {
-        return Ok(cand_dir);
-    }
-    // Otherwise prefer a cached OFN of a previously-built artefact (avoids the
-    // RDF/XML reader). The cache name is `<full-target-name>.ofn` (see the write in
-    // `write_artefact`), whatever the target's own extension.
-    if let Some(name) = Path::new(inp).file_name() {
+    let found = || {
+        if cand_dir.exists() {
+            return Some(cand_dir.clone());
+        }
+        // Otherwise prefer a cached OFN of a previously-built artefact (avoids
+        // the RDF/XML reader). The cache name is `<full-target-name>.ofn` (see
+        // the write in `write_artefact`), whatever the target's own extension.
+        let name = Path::new(inp).file_name()?;
         let cache = work.join(format!("{}.ofn", name.to_string_lossy()));
         if cache.exists() {
-            return Ok(cache);
+            return Some(cache);
         }
-    }
-    // An artefact built into the output dir (e.g. <id>.owl ⟵ <id>-full.owl).
-    if let Some(b) = Path::new(inp).file_name().map(|f| out_dir.join(f)) {
-        if b.exists() {
-            return Ok(b);
-        }
+        // An artefact built into the output dir (e.g. <id>.owl ⟵ <id>-full.owl).
+        Some(out_dir.join(name)).filter(|b| b.exists())
+    };
+    if let Some(p) = found() {
+        return Ok(p);
     }
     // A planned intermediate (e.g. tmp/<id>-preprocess.owl): build it from the
     // plan's entry. Anything but a pure `convert` has to run its own steps —
@@ -8412,18 +8424,18 @@ fn resolve_input(
     // ```
     //
     // has no prerequisites at all — the first line writes `$@` and the second
-    // reads it back. Treating `-i $@` as something to build re-enters the rule
-    // that is already running, and because this path bypasses the run-wide memo
-    // in `ensure_prerequisite` the recursion is unbounded: the process dies of a
-    // stack overflow rather than reporting anything.
-    //
-    // The file is absent at this point only because the step that writes it has
-    // not run yet, so there is nothing to resolve and the caller's own steps must
-    // produce it.
+    // reads it back. The file is absent at this point only because the step
+    // that writes it has not run yet, so there is nothing to resolve and the
+    // caller's own steps must produce it.
     if inp == target {
         bail!(
             "`{target}` names itself as its recipe input, and the step that writes it has not run yet"
         );
+    }
+    // An input whose build waits for this recipe, a target this one is built on
+    // the way to, is read as it stands: nothing makes it first.
+    if let Some(c) = circular(repo, inp) {
+        bail!("input `{inp}` of `{target}` does not exist: {}", c.unmade());
     }
     if let Some(planned) = repo.target(inp) {
         // An `--assume-new` input is treated as just modified and is never
@@ -8437,12 +8449,20 @@ fn resolve_input(
             .iter()
             .all(|s| matches!(s, Step::Op(Op::Convert { .. })));
         if !pure_convert {
-            // A target's recipe runs at most once in an invocation. One that has
-            // run and left no file of this name (a phony target never does) is
-            // nothing this recipe can read.
-            if memo_has(repo, inp) {
-                bail!("input `{inp}` was built in this run and is no file to read");
-            }
+            // A target's recipe runs at most once in an invocation, and one
+            // another builder is running is waited for. One that has run and
+            // left no file of this name (a phony target never does) is nothing
+            // this recipe can read.
+            let mut held = match claim(repo, inp) {
+                Claimed::Held(held) => held,
+                Claimed::Built => {
+                    return found().ok_or_else(|| {
+                        anyhow::anyhow!("input `{inp}` was built in this run and is no file to read")
+                    })
+                }
+                Claimed::Circular(c) => bail!("input `{inp}` of `{target}` does not exist: {}", c.unmade()),
+            };
+            held.succeed();
             let catalog = load_catalog(&repo.dir);
             build_prerequisite(repo, planned, &catalog, work, out_dir)
                 .with_context(|| format!("building pipeline input `{inp}`"))?;
@@ -8542,6 +8562,10 @@ fn other_src(repo: &Repo, skip: &[&str], work: &Path) -> Result<Vec<PathBuf>> {
             continue;
         }
         if repo.target(other).is_some() {
+            // A component whose build waits for this one is read as it stands.
+            if let Some(c) = circular(repo, other) {
+                bail!("component `{other}` does not exist: {}", c.unmade());
+            }
             ensure_built(repo, other, 8)?;
             if p.exists() {
                 out.push(p);
