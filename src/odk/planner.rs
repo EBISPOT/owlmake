@@ -4921,11 +4921,13 @@ fn resolve_import(
 ///
 /// Walks the Makefile rule chain `imports/<id>_import.owl ← … ← mirror/<id>.owl`,
 /// parsing each recipe into native steps so per-import excludes / renames / extra
-/// seed terms are captured faithfully, and resolves every `--term-file` to its
-/// committed *source* (an EFO `imports/<id>_terms.txt` is itself a `cat | sort |
-/// uniq` of `iri_dependencies/<id>_terms.txt` + `iri_dependencies/efo-relations.txt`,
-/// so the plan records those sources, never the derived copy — the path guessing
-/// happens once, here). When the repo defines no such recipe, the canonical
+/// seed terms are captured faithfully. A `--term-file` is recorded as the recipe
+/// names it. EFO's `imports/<id>_terms.txt` is a `cat | sort | uniq` of
+/// `iri_dependencies/<id>_terms.txt` and `iri_dependencies/efo-relations.txt`, and
+/// the extraction reads the file that rule makes, which the build makes first:
+/// `cat` joins bytes, so whether a line of one list runs into the first line of
+/// the next is a question of what the lists hold, which the build reads and the
+/// plan never does. When the repo defines no such recipe, the canonical
 /// BOT/make-base pipeline is synthesized from the product's flags.
 fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> Vec<Step> {
     let make = &repo.make;
@@ -5012,7 +5014,6 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
     }
     drop_target_write(&mut steps, &target);
     fold_output_bookkeeping(&mut steps, &target);
-    resolve_seed_paths(make, repo, &mut steps);
     if !steps.is_empty() && !captures.commands.is_empty() {
         steps.insert(0, Step::Capture { commands: captures.commands });
     }
@@ -5115,7 +5116,7 @@ fn synth_import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str
             ..Default::default()
         })));
     }
-    // Seed from the product's committed terms file, resolved to its source.
+    // Seed from the product's terms file.
     let mut term_files = Vec::new();
     let conventional = format!("imports/{}_terms.txt", p.id);
     if repo.dir.join(&conventional).exists() || repo.make.rule_for(&conventional).is_some() {
@@ -5136,84 +5137,7 @@ fn synth_import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str
         intermediates: None,
         force: true,
     }));
-    resolve_seed_paths(&repo.make, repo, &mut steps);
     steps
-}
-
-/// Rewrite every term-file path in `steps` to its committed source(s): when a
-/// referenced term file is itself a Makefile target whose recipe is pure text
-/// shuffling (`cat`/`sort`/`uniq`/`cp`), replace it with that rule's
-/// prerequisites (one level of indirection — exactly the EFO
-/// `imports/<id>_terms.txt ← iri_dependencies/…` case). Stops at any file built by
-/// a real tool (a SPARQL query step), which is a genuine source we record as-is,
-/// and at any `cat` whose sources do not all end in a newline — there the derived
-/// file is not the union of its parts and only the derived file is faithful.
-fn resolve_seed_paths(make: &super::makefile::MakeModel, repo: &OdkRepo, steps: &mut [Step]) {
-    use super::robot::Op;
-    let resolve = |path: &str| -> Vec<String> {
-        let Some((rule, stem)) = make.rule_for(path) else { return vec![path.to_string()] };
-        let is_text_only = !rule.recipe.is_empty()
-            && rule.recipe.iter().all(|line| {
-                line.split_whitespace().next().is_none_or(|w| {
-                    matches!(w, "cat" | "sort" | "uniq" | "cp" | "tac" | "tee" | "grep" | "sed")
-                })
-            });
-        if !is_text_only {
-            return vec![path.to_string()];
-        }
-        let sources: Vec<String> = match &stem {
-            Some(s) => rule.prereqs.iter().map(|q| q.replace('%', s)).collect(),
-            None => rule.prereqs.clone(),
-        };
-        // `cat` concatenates BYTES. A source that does not end in a newline is
-        // glued to the first line of the next one, and the term that got swallowed
-        // is not a term at all. EFO's `iri_dependencies/hp_terms.txt` ends without
-        // a newline, so its real seed file holds
-        // `…/HP_0020045BFO:0000050` — one unusable line where the two sources read
-        // separately would look like two valid terms, and `hp_import.owl` would
-        // gain a part_of block EFO's own releases do not carry. Where the
-        // concatenation is not line-faithful, keep the derived file: its bytes are
-        // the seed the extraction reads.
-        let last = sources.len().saturating_sub(1);
-        for (i, src) in sources.iter().enumerate() {
-            if i == last {
-                break;
-            }
-            match std::fs::read(repo.dir.join(src)) {
-                Ok(b) if b.last() == Some(&b'\n') => {}
-                // Unreadable is treated as unsafe too: better the derived file.
-                _ => return vec![path.to_string()],
-            }
-        }
-        sources
-    };
-    let map = |files: &Vec<String>| -> Vec<String> {
-        let mut out = Vec::new();
-        for f in files {
-            for r in resolve(f) {
-                if !out.contains(&r) {
-                    out.push(r);
-                }
-            }
-        }
-        out
-    };
-    for step in steps {
-        let op = match step {
-            Step::Op(op) | Step::Partial { op, .. } => op,
-            _ => continue,
-        };
-        match op {
-            Op::Extract { term_files, .. } => *term_files = map(term_files),
-            Op::Filter(spec) | Op::Remove(spec) => {
-                spec.term_files = map(&spec.term_files);
-                spec.include_term_files = map(&spec.include_term_files);
-                spec.exclude_term_files = map(&spec.exclude_term_files);
-            }
-            Op::Materialize { term_files, .. } => *term_files = map(term_files),
-            _ => {}
-        }
-    }
 }
 
 // --- Human stage descriptions -------------------------------------------------

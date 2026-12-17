@@ -408,9 +408,10 @@ pub struct ImportSpec {
     pub output: String,
     /// The mirror→module pipeline: the ordered operations that turn the source
     /// ontology into the committed import module (`extract`/`filter`/`remove`/
-    /// `rename`/…). Seed and exclude `term_files` are recorded as their committed
-    /// source paths (e.g. `iri_dependencies/<id>_terms.txt`), so the build never
-    /// re-guesses where the term list lives.
+    /// `rename`/…). Seed and exclude `term_files` are the paths the recipe
+    /// names: a list made by a rule of its own (EFO's `imports/<id>_terms.txt`,
+    /// a `cat` of lists under `iri_dependencies/`) is made before the pipeline
+    /// reads it, and the pipeline reads what that rule wrote.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<StepSpec>,
     /// The import product declaration this module came from — mirror URL/type,
@@ -5723,7 +5724,12 @@ mod format_floor_tests {
         // pattern names (`TSV="$^"`) is stated as a list of its words, with an
         // `each` for the names. An older build refuses a list where it reads
         // a value's text, loudly, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "00793a594f601508";
+        //
+        // An import's `term_files` are the paths its recipe names, a list the
+        // build makes included, and no longer the lists that one is made from.
+        // Only the description changes, and an older build reads the field as
+        // this one does, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "a1e6003ffdf3c213";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

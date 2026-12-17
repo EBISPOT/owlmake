@@ -4975,14 +4975,21 @@ fn drop_excluded(model: crate::model::Model, plan: &Plan) -> Result<crate::model
 }
 
 /// The merged-import seed: the union of every import's declared seed term file
-/// (resolved to its committed source, e.g. `iri_dependencies/<id>_terms.txt`)
 /// plus the signature of the edit ontology (what the release actually imports).
 /// Driven by the plan rather than a directory glob, so a stale `*_terms.txt` for
-/// a product no longer configured can't leak into the seed.
+/// a product no longer configured can't leak into the seed. A seed list the plan
+/// makes by a rule of its own (EFO's `imports/<id>_terms.txt`, a `cat` of its
+/// `iri_dependencies/` lists) is brought up to date before it is read, as it is
+/// before a module's own pipeline reads it.
 fn import_seed(repo: &Repo, plan: &Plan) -> Result<std::collections::HashSet<String>> {
     let mut seed = std::collections::HashSet::new();
+    let mut seen = std::collections::HashSet::new();
     for imp in &plan.imports {
         for tf in imp.seed_term_files() {
+            if repo.target(&tf).is_some() {
+                run_target_recipe_inner(repo, &tf, &mut seen)
+                    .with_context(|| format!("import `{}`: building its seed {tf}", imp.id))?;
+            }
             for line in std::fs::read_to_string(repo.dir.join(&tf)).unwrap_or_default().lines() {
                 // A `*_terms.txt` lists seed terms as OBO CURIEs (`GO:0000279`),
                 // not IRIs — `extract --term-file` expands them via the prefix
