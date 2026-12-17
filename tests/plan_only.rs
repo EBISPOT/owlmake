@@ -2698,6 +2698,80 @@ fn a_target_runs_once_in_an_invocation() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// A name only a pattern rule makes is built by name, with the Makefile and
+/// from the file alone, by the rule GNU Make 4.3 takes for it: of the rules
+/// whose pattern fits the name, the one that leaves the shortest stem
+/// (`ab%.out` over `a%.out` for `abc.out`), and of two that leave stems of one
+/// length, the first defined (`c%.res` over `%d.res` for `cxd.res`). A rule
+/// that reads what its stem holds — gives it to a function, or names a
+/// variable with it — is listed, and a name of its shape is refused, naming
+/// what the rule reads; the rest of the build is planned and built as ever.
+#[test]
+fn a_name_only_a_pattern_rule_makes_is_built_by_the_rule_make_takes() {
+    let root = scratch("pattern_rules");
+    write(
+        &root.join("Makefile"),
+        "all: base.txt\n\
+         \n\
+         base.txt:\n\
+         \techo base > $@\n\
+         \n\
+         a%.out:\n\
+         \techo \"first $*\" > $@\n\
+         \n\
+         ab%.out:\n\
+         \techo \"second $*\" > $@\n\
+         \n\
+         c%.res:\n\
+         \techo \"first c $*\" > $@\n\
+         \n\
+         %d.res:\n\
+         \techo \"second c $*\" > $@\n\
+         \n\
+         TAXON_x = 9606\n\
+         codes-%.txt:\n\
+         \techo $(subst _,:,$*) > $@\n\
+         \n\
+         taxa-%.txt:\n\
+         \techo $(TAXON_$*) > $@\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_default();
+    let check = |how: &str| {
+        let listed = String::from_utf8_lossy(&om(&["--list-targets"]).stdout).to_string();
+        for pattern in ["a{stem}.out", "ab{stem}.out", "c{stem}.res", "{stem}d.res", "codes-{stem}.txt", "taxa-{stem}.txt"] {
+            assert!(listed.lines().any(|l| l == pattern), "{how}: `{pattern}` is not listed:\n{listed}");
+        }
+        for name in ["abc.out", "cxd.res", "base.txt"] {
+            let _ = std::fs::remove_file(root.join(name));
+        }
+        let out = om(&["abc.out", "cxd.res", "all"]);
+        assert!(out.status.success(), "{how}: the names were not built:\n{}", err(&out));
+        assert_eq!(read("abc.out"), "second c\n", "{how}: `abc.out` was not built by the rule of the shortest stem");
+        assert_eq!(read("cxd.res"), "first c xd\n", "{how}: `cxd.res` was not built by the first of two rules");
+        assert_eq!(read("base.txt"), "base\n", "{how}: the rest of the build did not run");
+        for (name, read) in [("codes-a_b.txt", "$(subst _,:,$*)"), ("taxa-x.txt", "$(TAXON_$*)")] {
+            let out = om(&[name]);
+            assert!(
+                !out.status.success() && err(&out).contains(read) && !root.join(name).exists(),
+                "{how}: `{name}` was not refused for the rule reading `{read}`:\n{}",
+                err(&out)
+            );
+        }
+    };
+    check("with the Makefile");
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the plan file was not written:\n{}", err(&out));
+    let stash = scratch("pattern_rules_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+    check("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
 /// What a build with no Makefile is told, it can act on in `owlmake.yaml`. A
 /// plan that names an ontology and marks no target a release artefact says so
 /// in the file's own terms: `artefact: true`, under `targets:`. It sends the

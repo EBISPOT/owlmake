@@ -1385,6 +1385,7 @@ pub fn model(
     mappings(&mut b, config);
     translations(&mut b, config);
     artefacts(&mut b, config);
+    publishing(&mut b, config);
     utilities(&mut b, config);
     Ok(m)
 }
@@ -1704,6 +1705,27 @@ fn checks(b: &mut Build, c: &Config) {
     let verify: Vec<&str> = verify.iter().map(String::as_str).collect();
     b.rule("sparql_test", &on.join(" "), "$(REPORTDIR)", &verify, &[]);
 
+    // Merged first: a profile check over a document with unresolved imports
+    // reports every imported entity as undeclared.
+    b.rule(
+        "$(REPORTDIR)/validate_profile_owl2dl_%.txt",
+        "%",
+        "$(REPORTDIR) $(TMPDIR)",
+        &[
+            "$(ROBOT) merge -i $< convert -f ofn -o $(TMPDIR)/validate.ofn",
+            "$(ROBOT) validate-profile --profile DL -i $(TMPDIR)/validate.ofn -o $@ || { cat $@ && exit 1; }",
+        ],
+        &[],
+    );
+    b.precious("$(REPORTDIR)/validate_profile_owl2dl_%.txt");
+    b.rule(
+        "validate_profile_%",
+        "$(REPORTDIR)/validate_profile_owl2dl_%.txt",
+        "",
+        &["echo \"$* profile validation completed.\""],
+        &[],
+    );
+
     // What the report treats as this ontology's own terms.
     let base_iris = match (&c.namespaces, c.report.use_base_iris) {
         (_, false) => String::new(),
@@ -1726,27 +1748,6 @@ fn checks(b: &mut Build, c: &Config) {
     }
     b.phony("robot_reports", "$(REPORT_FILES)", "", &[], &[]);
     b.phony("all_reports", "custom_reports robot_reports", "", &[], &[]);
-
-    // Merged first: a profile check over a document with unresolved imports
-    // reports every imported entity as undeclared.
-    b.rule(
-        "$(REPORTDIR)/validate_profile_owl2dl_%.txt",
-        "%",
-        "$(REPORTDIR) $(TMPDIR)",
-        &[
-            "$(ROBOT) merge -i $< convert -f ofn -o $(TMPDIR)/validate.ofn",
-            "$(ROBOT) validate-profile --profile DL -i $(TMPDIR)/validate.ofn -o $@ || { cat $@ && exit 1; }",
-        ],
-        &[],
-    );
-    b.precious("$(REPORTDIR)/validate_profile_owl2dl_%.txt");
-    b.rule(
-        "validate_profile_%",
-        "$(REPORTDIR)/validate_profile_owl2dl_%.txt",
-        "",
-        &["echo \"$* profile validation completed.\""],
-        &[],
-    );
 
     b.rule(
         "check_rdfxml_%",
@@ -1811,7 +1812,6 @@ fn release(b: &mut Build, _c: &Config) {
         &["$(ROBOT) diff --labels true --left $(TMPDIR)/current-release.owl --right $(ONT).owl -f markdown -o $@"],
         &[],
     );
-    publishing(b, _c);
 }
 
 /// Publishing a release on the repository's host.
