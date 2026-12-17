@@ -351,6 +351,116 @@ fn an_unmerge_keeps_its_first_input_and_subtracts_the_others() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An ontology with one labelled class, in RDF/XML.
+const A_OWL: &str = r#"<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/a#"
+     xml:base="http://example.org/a"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/a.owl"/>
+    <owl:Class rdf:about="http://example.org/a#A">
+        <rdfs:label>a thing</rdfs:label>
+    </owl:Class>
+</rdf:RDF>
+"#;
+
+/// A command the recipe lets fail (`cmd || true`) is one command: the first of
+/// its steps to fail ends it, nothing it had still to do is done, its target
+/// included, and the build goes on. A command whose input is missing fails for
+/// want of it, on the first line or a later one, and one whose input is there
+/// writes what it names. The same from the plan alone, with the Makefile gone.
+///
+/// As GNU Make 4.3 builds each goal with ROBOT 1.9.8 (odkfull v1.6) and ROBOT
+/// 1.9.10 (odklite v1.6.1), which agree, three runs each: whether the build
+/// succeeds, and the files it leaves.
+#[test]
+fn a_command_that_may_fail_fails_whole_and_the_build_goes_on() {
+    let makefile = "\
+c20.owl: a.owl
+\trobot merge -i a.owl -i missing.owl -o $@ || true
+c26.owl:
+\trobot convert -i missing.owl -o $@ || true
+c27.owl:
+\trobot convert -i a.owl -o $@ || true
+c28.owl: a.owl
+\trobot merge -i a.owl -o $@ || true
+c30.owl: a.owl
+\trobot convert -i a.owl -o $@
+\trobot convert -i missing.owl -o other30.owl || true
+c31.owl: a.owl
+\trobot merge -i a.owl -o $@ || true
+\trobot annotate -i $@ --version-iri http://example.org/v1.owl -o $@
+c32.owl: a.owl
+\trobot merge -i a.owl -i missing.owl -o $@ || true
+\trobot annotate -i $@ --version-iri http://example.org/v1.owl -o $@
+c33.owl: a.owl
+\trobot convert -i a.owl -o tmp33.owl && robot convert -i missing.owl -o $@ || true
+c34.owl: a.owl
+\trobot merge -i a.owl -i missing.owl -o tmp34.owl || true
+\trobot convert -i a.owl -o $@ || true
+c35.owl: a.owl
+\trobot convert -i a.owl -o $@.tmp.owl
+\trobot query -i $@.tmp.owl -q missing.sparql $@.tsv 2>/dev/null || true
+\trobot convert -i $@.tmp.owl -o $@
+";
+    // (goal, whether the build succeeds, the files it leaves besides its inputs)
+    let cases: [(&str, bool, &[&str]); 10] = [
+        ("c20.owl", true, &[]),
+        ("c26.owl", true, &[]),
+        ("c27.owl", true, &["c27.owl"]),
+        ("c28.owl", true, &["c28.owl"]),
+        ("c30.owl", true, &["c30.owl"]),
+        ("c31.owl", true, &["c31.owl"]),
+        ("c32.owl", false, &[]),
+        ("c33.owl", true, &["tmp33.owl"]),
+        ("c34.owl", true, &["c34.owl"]),
+        ("c35.owl", true, &["c35.owl", "c35.owl.tmp.owl"]),
+    ];
+    let left = |dir: &Path| -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| !matches!(n.as_str(), "a.owl" | "Makefile" | "owlmake.yaml") && !n.starts_with('.'))
+            .collect();
+        names.sort();
+        names
+    };
+    for (goal, succeeds, leaves) in cases {
+        let dir = workdir(&format!("may-fail-{goal}"));
+        std::fs::write(dir.join("a.owl"), A_OWL).unwrap();
+        let (ok, err) = make_from_makefile(&dir, makefile, &[goal]);
+        assert_eq!(ok, succeeds, "`{goal}`: the build succeeded: {ok}, where make's succeeds: {succeeds}\n{err}");
+        assert_eq!(left(&dir), leaves, "`{goal}`: the build left other files than make does\n{err}");
+        for made in leaves.iter().filter(|f| f.ends_with(".owl")) {
+            let text = std::fs::read_to_string(dir.join(made)).unwrap();
+            assert!(text.contains("http://example.org/a#A"), "`{goal}`: {made} is not the ontology:\n{text}");
+        }
+
+        // The plan alone: written from the Makefile, which then goes.
+        let plan_only = workdir(&format!("may-fail-plan-{goal}"));
+        std::fs::write(plan_only.join("a.owl"), A_OWL).unwrap();
+        std::fs::write(plan_only.join("Makefile"), makefile).unwrap();
+        let wrote = std::process::Command::new(BIN)
+            .args(["make", "--plan-only", "--regenerate"])
+            .current_dir(&plan_only)
+            .output()
+            .expect("running om");
+        assert!(wrote.status.success(), "writing the plan failed:\n{}", String::from_utf8_lossy(&wrote.stderr));
+        std::fs::remove_file(plan_only.join("Makefile")).unwrap();
+        let out = std::process::Command::new(BIN)
+            .args(["make", goal])
+            .current_dir(&plan_only)
+            .output()
+            .expect("running om");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), succeeds, "`{goal}` from the plan alone: the build succeeded: {}\n{err}", out.status.success());
+        assert_eq!(left(&plan_only), leaves, "`{goal}` from the plan alone: the build left other files than make does\n{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&plan_only);
+    }
+}
+
 /// A release artefact the build has published at the repository root is one
 /// file under two names, where make has two files. A recipe that copies it from
 /// the ontology directory to the root (`cp`, `rsync -R`) therefore copies it
@@ -399,6 +509,134 @@ fn a_copy_onto_the_name_a_release_is_published_under_keeps_the_release() {
     assert!(!built.exists(), "the move left x.owl in the ontology directory");
     kept("mv", &published);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A copy of a rule's target made after the command that writes the target, on
+/// its own line, tolerated (`|| true`) or in a branch, is a copy of what that
+/// command wrote, and a later step reads the copy. A target an earlier build
+/// left behind is not what is copied. Built from the Makefile and from the plan
+/// alone with the Makefile gone. As GNU Make 4.3 builds the same rules in
+/// obolibrary/odklite:v1.6.1, where each copy is the target byte for byte.
+#[test]
+fn a_copy_of_the_target_is_what_the_command_before_it_wrote() {
+    let dir = workdir("copy-of-target");
+    std::fs::write(
+        dir.join("x.ofn"),
+        "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://example.org/x.owl>\n\
+         Declaration(Class(<http://example.org/A>))\n\
+         AnnotationAssertion(rdfs:label <http://example.org/A> \"a thing\")\n)\n",
+    )
+    .unwrap();
+    let annotate = |t: &str| format!("robot annotate -i $< --ontology-iri http://example.org/{t}.owl -o $@");
+    let makefile = format!(
+        "all: e.owl q.owl r.owl\n\n\
+         e.owl: x.ofn\n\t{}\n\tcp $@ e-side.owl\n\twc -c e-side.owl > e-count.txt\n\n\
+         q.owl: x.ofn\n\t{}\n\tcp $@ q-side.owl || true\n\n\
+         r.owl: x.ofn\n\t{}\n\tif [ -f x.ofn ]; then cp $@ r-side.owl; fi\n",
+        annotate("e"),
+        annotate("q"),
+        annotate("r")
+    );
+    let check = |how: &str| {
+        for t in ["e", "q", "r"] {
+            let built = std::fs::read_to_string(dir.join(format!("{t}.owl"))).unwrap();
+            assert!(built.contains(&format!("http://example.org/{t}.owl")), "{how}: {t}.owl:\n{built}");
+            let side = std::fs::read_to_string(dir.join(format!("{t}-side.owl")))
+                .unwrap_or_else(|e| panic!("{how}: no {t}-side.owl: {e}"));
+            assert_eq!(side, built, "{how}: {t}-side.owl is not a copy of the {t}.owl this build wrote");
+        }
+        let count = std::fs::read_to_string(dir.join("e-count.txt")).unwrap();
+        let len = std::fs::metadata(dir.join("e-side.owl")).unwrap().len();
+        assert_eq!(count, format!("{len} e-side.owl\n"), "{how}: e-count.txt");
+    };
+    // What an earlier build left: the copies must not take it.
+    let leave_stale = || {
+        for t in ["e", "q", "r"] {
+            std::fs::write(dir.join(format!("{t}.owl")), "an earlier build\n").unwrap();
+            std::fs::write(dir.join(format!("{t}-side.owl")), "an earlier build\n").unwrap();
+        }
+    };
+    leave_stale();
+    let (ok, err) = make_from_makefile(&dir, &makefile, &["-B"]);
+    assert!(ok, "the build from the Makefile failed:\n{err}");
+    check("from the Makefile");
+
+    let planned = std::process::Command::new(BIN)
+        .args(["make", "--regenerate", "--plan-only"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    leave_stale();
+    let out = std::process::Command::new(BIN)
+        .args(["make", "-B"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(out.status.success(), "the build from the plan alone failed:\n{}", String::from_utf8_lossy(&out.stderr));
+    check("from the plan alone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A rule that writes its target, copies it and writes the target again from
+/// the copy leaves the target as its last write made it, and the copy as the
+/// first. A chain that goes on past its `-o $@` to write another file leaves
+/// the target as that `-o` wrote it, copy or no copy.
+#[test]
+fn a_target_written_again_after_its_copy_holds_the_last_write() {
+    let dir = workdir("written-again-after-copy");
+    std::fs::write(
+        dir.join("x.ofn"),
+        "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://example.org/x.owl>\n\
+         Declaration(Class(<http://example.org/A>))\n)\n",
+    )
+    .unwrap();
+    let makefile = "all: c.owl d.owl\n\n\
+         c.owl: x.ofn\n\
+         \trobot annotate -i $< --ontology-iri http://example.org/c1.owl -o $@\n\
+         \tcp $@ c-side.owl\n\
+         \trobot annotate -i c-side.owl --ontology-iri http://example.org/c2.owl -o $@\n\n\
+         d.owl: x.ofn\n\
+         \trobot annotate -i $< --ontology-iri http://example.org/d1.owl -o $@ \
+         annotate --ontology-iri http://example.org/d2.owl -o d-other.owl\n\
+         \tcp $@ d-side.owl\n";
+    let check = |how: &str| {
+        for (file, iri) in [
+            ("c.owl", "c2"),
+            ("c-side.owl", "c1"),
+            ("d.owl", "d1"),
+            ("d-side.owl", "d1"),
+            ("d-other.owl", "d2"),
+        ] {
+            let built = std::fs::read_to_string(dir.join(file)).unwrap_or_else(|e| panic!("{how}: no {file}: {e}"));
+            assert!(
+                built.contains(&format!("<owl:Ontology rdf:about=\"http://example.org/{iri}.owl\"")),
+                "{how}: {file} is not the ontology {iri}:\n{built}"
+            );
+        }
+    };
+    let (ok, err) = make_from_makefile(&dir, makefile, &["-B"]);
+    assert!(ok, "the build from the Makefile failed:\n{err}");
+    check("from the Makefile");
+
+    let planned = std::process::Command::new(BIN)
+        .args(["make", "--regenerate", "--plan-only"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    let out = std::process::Command::new(BIN)
+        .args(["make", "-B"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(out.status.success(), "the build from the plan alone failed:\n{}", String::from_utf8_lossy(&out.stderr));
+    check("from the plan alone");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A class with an annotated definition, and an individual asserted to be one.
@@ -890,7 +1128,8 @@ fn a_planned_write_declares_as_the_ontology_stands() {
         + &target("merged.ofn", "      - op: merge\n        collapse_import_closure: false\n")
         + &target(
             "tolerated.ofn",
-            "      - op: reason\n        reasoner: no-such-reasoner\n        may_fail: true\n\
+            "      - op: may-fail\n        steps:\n\
+             \x20       - op: reason\n          reasoner: no-such-reasoner\n\
              \x20     - op: convert\n",
         );
     std::fs::write(

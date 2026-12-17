@@ -460,7 +460,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             let mut steps = import_pipeline(repo, p, &obobase);
             // One that only `extends` appends its steps to that standard pipeline.
             if let Some(own) = repo.own_imports().iter().find(|i| i.id == p.id && i.extends) {
-                steps.extend(own.steps.clone().into_iter().map(crate::spec::StepEntry::into_step));
+                steps.extend(own.steps.clone().into_iter().map(crate::spec::StepSpec::into_step));
             }
             imports.push(ImportPlan {
                 id: p.id.clone(),
@@ -1560,7 +1560,7 @@ fn plan_rule(
                 // Where the line opens over the names of a listing, it opens
                 // over the first of them and reads the others as its inputs.
                 let opens_with = super::makefile::first_prerequisite(&opens_with, target);
-                line_steps.insert(0, Step::Boundary { input: Some(opens_with) });
+                first_command(&mut line_steps).insert(0, Step::Boundary { input: Some(opens_with) });
             }
         }
         // A line that opens over a REMOTE ontology is a boundary on ANY line,
@@ -1572,8 +1572,9 @@ fn plan_rule(
             if let Some(iri) = first_robot_iri_input(&expanded, robot_prefix) {
                 let opens_with_iri = first_robot_input_of_any_kind(&expanded, robot_prefix)
                     .is_some_and(|v| v == iri);
-                if opens_with_iri && !matches!(line_steps.first(), Some(Step::Boundary { .. })) {
-                    line_steps.insert(0, Step::Boundary { input: Some(iri) });
+                let opening = first_command(&mut line_steps);
+                if opens_with_iri && !matches!(opening.first(), Some(Step::Boundary { .. })) {
+                    opening.insert(0, Step::Boundary { input: Some(iri) });
                 }
             }
         }
@@ -2797,7 +2798,7 @@ fn dosdp_merge_steps(
     pattern_dir: &str,
     ontbase: &str,
     version: &str,
-) -> Vec<crate::spec::StepEntry> {
+) -> Vec<crate::spec::StepSpec> {
     use crate::plan::step::{AnnotateSpec, Op, Step};
     let recorded = make.and_then(|m| {
         let rule = m.rules.get(&format!("{pattern_dir}/definitions.owl"))?;
@@ -2840,7 +2841,7 @@ fn dosdp_merge_steps(
             })),
         ]
     });
-    steps.iter().map(crate::spec::StepEntry::from_step).collect()
+    steps.iter().map(crate::spec::StepSpec::from_step).collect()
 }
 
 /// The pattern-generator options a repo's own `generate` rule passes, read off
@@ -4548,6 +4549,18 @@ fn resolve_seed_paths(make: &super::makefile::MakeModel, repo: &OdkRepo, steps: 
 
 // --- Human stage descriptions -------------------------------------------------
 
+/// The steps of a line's first command, which its input opens: the command
+/// the recipe lets fail where the line opens with one (`cmd || true`). Reading
+/// the input is the first thing that command does, so a missing input is the
+/// command's failure, which the recipe tolerates.
+fn first_command(line_steps: &mut Vec<Step>) -> &mut Vec<Step> {
+    if matches!(line_steps.first(), Some(Step::MayFail(_))) {
+        let Some(Step::MayFail(cmd)) = line_steps.first_mut() else { unreachable!() };
+        return cmd;
+    }
+    line_steps
+}
+
 /// Drop each write of the target that the pipeline's closing write performs.
 ///
 /// The closing write writes the target from the model the steps end with. A
@@ -4555,24 +4568,52 @@ fn resolve_seed_paths(make: &super::makefile::MakeModel, repo: &OdkRepo, steps: 
 /// it wrote it — the rule's final `-o $@` — and it is a write the target does
 /// not keep when a later step writes the target again.
 ///
-/// Any other is where the target is written, and is kept. A later invocation
-/// that reads the file back needs it on disk (MONDO's `subsets/mondo-rare.owl`
-/// is `extract … --output $@ && robot annotate --input $@ …`). And a chain that
-/// goes on past it with a command that changes the model leaves the target as
-/// it stands at the `-o`, not as the chain ends: MONDO's `$(ONT).owl` is
-/// `merge … annotate … -o $@ convert --add-prefixes config/prefixes.jsonld -f
-/// ofn -o tmp/mondo.owl.ofn`, and only `tmp/mondo.owl.ofn` declares the
+/// Any other is where the target is written, and is kept. A later step that
+/// reads the file back needs it on disk: an invocation over it (MONDO's
+/// `subsets/mondo-rare.owl` is `extract … --output $@ && robot annotate --input
+/// $@ …`), or a `cp`/`mv` of it (`-o $@` and then `cp $@ tmp/side.owl`),
+/// tolerated or in a branch as much as on its own, which would otherwise take
+/// whatever an earlier build left at the target, or find nothing there. And a
+/// chain that goes on past it with a command that changes the model leaves the
+/// target as it stands at the `-o`, not as the chain ends: MONDO's `$(ONT).owl`
+/// is `merge … annotate … -o $@ convert --add-prefixes config/prefixes.jsonld
+/// -f ofn -o tmp/mondo.owl.ofn`, and only `tmp/mondo.owl.ofn` declares the
 /// prefixes the `convert` adds.
+///
+/// The last write of the target the steps keep is where the build takes the
+/// target to be written last, unless an invocation over the target comes after
+/// it. So a write kept for a copy alone keeps the rule's last write of the
+/// target too: `-o $@ && cp $@ tmp/side.owl && robot annotate --input
+/// tmp/side.owl … -o $@` writes the target at its second `-o`.
 fn drop_target_write(steps: &mut Vec<Step>, target: &str) {
+    use crate::build::recipe::FileOp;
     let name = std::path::Path::new(target).file_name().map(|s| s.to_os_string());
     let same_file = |p: &str| std::path::Path::new(p).file_name().map(|s| s.to_os_string()) == name;
-    let kept: Vec<bool> = (0..steps.len())
+    fn copies(step: &Step, same_file: &dyn Fn(&str) -> bool) -> bool {
+        match step {
+            Step::File(FileOp::Copy { src, .. } | FileOp::Move { src, .. }) => src.iter().any(|s| same_file(s)),
+            Step::Branch { then_steps, else_steps, .. } => {
+                then_steps.iter().chain(else_steps).any(|s| copies(s, same_file))
+            }
+            Step::MayFail(cmd) => cmd.iter().any(|s| copies(s, same_file)),
+            _ => false,
+        }
+    }
+    let opens_target = |s: &Step| matches!(s, Step::Boundary { input: Some(f) } if same_file(f));
+    let mut kept: Vec<bool> = (0..steps.len())
         .map(|i| {
             let later = &steps[i + 1..];
-            let read_back = later.iter().any(|s| matches!(s, Step::Boundary { input: Some(f) } if same_file(f)));
+            let read_back = Step::flattened(later).any(|s| opens_target(s) || copies(s, &same_file));
             read_back || (!later.iter().any(|s| writes_file(s, &same_file)) && later.iter().any(changes_model))
         })
         .collect();
+    let writes_target = |s: &Step| matches!(s, Step::Op(robot::Op::Write { path, .. }) if same_file(path));
+    if let Some(last) = steps.iter().rposition(writes_target) {
+        let kept_before = (0..last).rev().find(|&i| kept[i] && writes_target(&steps[i]));
+        if let Some(k) = kept_before {
+            kept[last] = kept[last] || !Step::flattened(&steps[k + 1..last]).any(opens_target);
+        }
+    }
     let mut i = 0;
     steps.retain(|s| {
         let keep = match s {
@@ -4588,13 +4629,14 @@ fn drop_target_write(steps: &mut Vec<Step>, target: &str) {
 /// output, a move or copy onto it or a shell redirect into it, or a branch that
 /// may do one of these.
 fn writes_file(step: &Step, is_file: &dyn Fn(&str) -> bool) -> bool {
-    match step.effective() {
+    match step {
         Step::Op(robot::Op::Write { path }) | Step::Partial { op: robot::Op::Write { path }, .. } => is_file(path),
         Step::Op(robot::Op::Convert { output: Some(o), .. })
         | Step::Partial { op: robot::Op::Convert { output: Some(o), .. }, .. } => is_file(o),
         Step::Branch { then_steps, else_steps, .. } => {
             then_steps.iter().chain(else_steps).any(|s| writes_file(s, is_file))
         }
+        Step::MayFail(cmd) => cmd.iter().any(|s| writes_file(s, is_file)),
         s => crate::plan::gaps::recipe_outputs(std::slice::from_ref(s)).iter().any(|o| is_file(o)),
     }
 }
@@ -4603,12 +4645,13 @@ fn writes_file(step: &Step, is_file: &dyn Fn(&str) -> bool) -> bool {
 /// was handed: every command does that but a write, and a new invocation opens
 /// a model of its own.
 fn changes_model(step: &Step) -> bool {
-    match step.effective() {
+    match step {
         Step::Op(op) | Step::Partial { op, .. } => {
             !matches!(op, robot::Op::Write { .. } | robot::Op::Convert { clean_obo: None, check: None, .. })
         }
         Step::Boundary { .. } => true,
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(changes_model),
+        Step::MayFail(cmd) => cmd.iter().any(changes_model),
         _ => false,
     }
 }
@@ -4758,9 +4801,10 @@ fn reading_files_when_run(steps: Vec<Step>, line: &str) -> Vec<Step> {
     fn read(steps: &[Step]) -> usize {
         steps
             .iter()
-            .map(|s| match s.effective() {
+            .map(|s| match s {
                 Step::File(FileOp::Fetch { form, .. }) => form.iter().filter(|f| f.join_lines).count(),
                 Step::Branch { then_steps, else_steps, .. } => read(then_steps) + read(else_steps),
+                Step::MayFail(cmd) => read(cmd),
                 _ => 0,
             })
             .sum()
