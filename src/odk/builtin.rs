@@ -1061,31 +1061,6 @@ pub fn comparable(plan: &crate::plan::Plan) -> std::collections::BTreeMap<String
     out
 }
 
-/// Text a shell reads is the same text however its words are spaced, and a path
-/// is the same path with or without a `./` in it. A generated file pads its
-/// lists with runs of blanks, which rules built as data do not.
-fn plain(v: &mut serde_json::Value) {
-    match v {
-        serde_json::Value::Object(m) => {
-            for (k, v) in m.iter_mut() {
-                match (k.as_str(), &mut *v) {
-                    ("command", serde_json::Value::String(s)) => {
-                        *s = s
-                            .split_whitespace()
-                            .map(|w| w.replace("/./", "/"))
-                            .map(|w| w.strip_prefix("./").map(str::to_string).unwrap_or(w))
-                            .collect::<Vec<_>>()
-                            .join(" ");
-                    }
-                    _ => plain(v),
-                }
-            }
-        }
-        serde_json::Value::Array(items) => items.iter_mut().for_each(plain),
-        _ => {}
-    }
-}
-
 /// How two plans differ, each difference named. `a` and `b` say which is which.
 pub fn differences(
     want: &std::collections::BTreeMap<String, serde_json::Value>,
@@ -1139,9 +1114,8 @@ pub fn targets_changed_in_generated(
 /// The two plans [`differences_from_generated`] compares, as comparable data:
 /// the generated file's first, then the built-in rules'.
 ///
-/// Four things a generated file holds have no counterpart in rules built as
-/// data, and are set aside: the blanks it pads a command with, and a `./` in a
-/// word of one ([`plain`]); it writes the configured
+/// Three things a generated file holds have no counterpart in rules built as
+/// data, and are set aside: it writes the configured
 /// Java heap size in front of every `owltools` command
 /// (`OWLTOOLS_MEMORY=20G owltools …`), a setting nothing reads (`owltools_memory`
 /// is tool-only); it wraps recipes in emptiness tests, which the rules decide
@@ -1188,8 +1162,6 @@ fn compared_with_generated(
         }
     }
     let (mut theirs, mut ours) = (comparable(generated), comparable(builtin));
-    theirs.values_mut().for_each(plain);
-    ours.values_mut().for_each(plain);
     theirs.values_mut().for_each(set_aside);
     theirs.values_mut().for_each(where_to_state);
     ours.values_mut().for_each(where_to_state);

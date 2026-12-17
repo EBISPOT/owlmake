@@ -32,9 +32,9 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             plan
         }
     };
-    // Whatever the rules spelled, a plan spells each path one way and lists
-    // its targets by the names that gives them.
-    let mut plan = crate::spec::spell_paths(&plan, &repo.dir)?;
+    // Whatever the rules spelled, a plan spells each path and each command
+    // line one way, and lists its targets by the names that gives them.
+    let mut plan = crate::spec::spell_one_way(&plan, &repo.dir)?;
     by_name(&mut plan.artefacts);
     by_name(&mut plan.prerequisites);
     Ok(plan)
@@ -839,7 +839,7 @@ fn runs_ontology_tools(cmd: &str, robot_prefix: &str) -> bool {
 /// read it: two resolutions of one configuration that build a target alike
 /// state it alike, and are compared as stated.
 fn build_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
-    crate::spec::spell_paths(&rules_as_resolved(repo, only)?, &repo.dir)
+    crate::spec::spell_one_way(&rules_as_resolved(repo, only)?, &repo.dir)
 }
 
 /// [`build_as_resolved`], as the rules give it.
