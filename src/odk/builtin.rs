@@ -1114,13 +1114,13 @@ pub fn targets_changed_in_generated(
 /// The two plans [`differences_from_generated`] compares, as comparable data:
 /// the generated file's first, then the built-in rules'.
 ///
-/// Two things a generated file holds have no counterpart in rules built as
-/// data, and are set aside: it writes the configured
-/// Java heap size in front of every `owltools` command
-/// (`OWLTOOLS_MEMORY=20G owltools …`), a setting nothing reads (`owltools_memory`
-/// is tool-only); and a rule that can only say
-/// it has to be written sends its reader to the repository's own build file,
-/// where the rules send them to the key of `owlmake.yaml` that states it.
+/// Two things a generated file holds are set aside, and nothing else. It
+/// writes the configured Java heap size in front of every `owltools` command
+/// (`OWLTOOLS = OWLTOOLS_MEMORY=$(OWLTOOLS_MEMORY) owltools …`), a setting
+/// nothing reads (`owltools_memory` is tool-only), which the rules do not
+/// state. And a rule that can only say it has to be written sends its reader to
+/// the repository's own build file, where the rules send them to the key of
+/// `owlmake.yaml` that states it.
 fn compared_with_generated(
     generated: &crate::plan::Plan,
     builtin: &crate::plan::Plan,
@@ -1128,7 +1128,7 @@ fn compared_with_generated(
     std::collections::BTreeMap<String, serde_json::Value>,
     std::collections::BTreeMap<String, serde_json::Value>,
 ) {
-    fn set_aside(v: &mut serde_json::Value) {
+    fn without_heap(v: &mut serde_json::Value) {
         static HEAP: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
         let heap = HEAP.get_or_init(|| regex::Regex::new(r"(^|\s)OWLTOOLS_MEMORY=\S+ ").unwrap());
         match v {
@@ -1137,8 +1137,8 @@ fn compared_with_generated(
                     *s = heap.replace_all(s, "${1}").into_owned();
                 }
             }
-            serde_json::Value::Object(m) => m.values_mut().for_each(set_aside),
-            serde_json::Value::Array(items) => items.iter_mut().for_each(set_aside),
+            serde_json::Value::Object(m) => m.values_mut().for_each(without_heap),
+            serde_json::Value::Array(items) => items.iter_mut().for_each(without_heap),
             _ => {}
         }
     }
@@ -1161,22 +1161,12 @@ fn compared_with_generated(
         }
     }
     let (mut theirs, mut ours) = (comparable(generated), comparable(builtin));
-    theirs.values_mut().for_each(set_aside);
+    theirs.values_mut().for_each(without_heap);
+    if let Some(serde_json::Value::Object(assigned)) = theirs.get_mut("field assigned") {
+        assigned.remove("OWLTOOLS_MEMORY");
+    }
     theirs.values_mut().for_each(where_to_state);
     ours.values_mut().for_each(where_to_state);
-    // The variables each assigns. The standard build's are its own, so a
-    // variable both name is compared.
-    {
-        let named = |side: &std::collections::BTreeMap<String, serde_json::Value>| -> std::collections::BTreeSet<String> {
-            side.get("field assigned").and_then(|v| v.as_object()).map(|o| o.keys().cloned().collect()).unwrap_or_default()
-        };
-        let both: std::collections::BTreeSet<String> = named(&theirs).intersection(&named(&ours)).cloned().collect();
-        for side in [&mut theirs, &mut ours] {
-            if let Some(serde_json::Value::Object(assigned)) = side.get_mut("field assigned") {
-                assigned.retain(|name, _| both.contains(name));
-            }
-        }
-    }
     (theirs, ours)
 }
 
