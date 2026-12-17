@@ -399,10 +399,6 @@ struct Logical<'a> {
     annotations: Result<Vec<Normalized>, String>,
 }
 
-/// A logical template read with each variable its placeholder: its kind, its
-/// class expression and its variables.
-pub(super) type Primary = (AxiomType, CE<RcStr>, Vec<String>);
-
 pub(super) struct Renderer<'a> {
     b: &'a Build<RcStr>,
     pattern: &'a Pattern,
@@ -893,26 +889,45 @@ impl<'a> Renderer<'a> {
         self.logical_axioms(None, None)
     }
 
+    /// The pattern's annotation assertions with no row: on the defined
+    /// class's placeholder, each variable of `vars` in their text as its
+    /// placeholder IRI, and an annotation naming any other variable left out.
+    pub(super) fn placeholder_annotation_axioms(&self) -> Result<Vec<AC>> {
+        let mut annotation = Bindings::default();
+        for v in &self.var_order {
+            annotation.insert(v, Binding::Single(variable_iri(v)));
+        }
+        let fields = self.annotation_fields.as_ref().map_err(|e| anyhow!("{e}"))?;
+        let subject = AnnotationSubject::IRI(self.b.iri(variable_iri(DEFINED_CLASS)));
+        let mut out = Vec::new();
+        for n in fields {
+            for a in self.translate(n, Some(&annotation), None, self.readable.index)? {
+                out.push(AnnotatedComponent {
+                    component: Component::AnnotationAssertion(AnnotationAssertion {
+                        subject: subject.clone(),
+                        ann: Annotation { ap: a.ap, av: a.av, ann: BTreeSet::new() },
+                    }),
+                    ann: a.ann,
+                });
+            }
+        }
+        Ok(distinct(out))
+    }
+
+    /// The readable-identifier properties, in order: `rdfs:label` unless the
+    /// pattern names others.
+    pub(super) fn readable_properties(&self) -> Result<&[String]> {
+        self.readable_props.as_deref().map_err(|e| anyhow!("readable_identifiers: {e}"))
+    }
+
+    /// The pattern's `vars`, in the order their map iterates.
+    pub(super) fn variables(&self) -> &[String] {
+        &self.var_order
+    }
+
     /// A variable's range, read as a logical template's class expression is.
     pub(super) fn range_expression(&self, range: &str) -> Result<CE<RcStr>> {
         expression::class_expression(self.b, &self.names, range).map_err(|e| anyhow!("the range `{range}`: {e}"))
-    }
-
-    /// The pattern's primary logical template — its `equivalentTo`, else its
-    /// `subClassOf`, else the first entry of either kind in `logical_axioms` —
-    /// read with each variable its placeholder: its kind, its class expression
-    /// and its variables.
-    pub(super) fn primary_expression(&self) -> Result<Option<Primary>> {
-        let convenience = |kind: AxiomType| self.logical.iter().find(|t| !t.listed && t.kind == kind);
-        let primary = convenience(AxiomType::EquivalentTo).or_else(|| convenience(AxiomType::SubClassOf)).or_else(|| {
-            self.logical
-                .iter()
-                .find(|t| t.listed && matches!(t.kind, AxiomType::EquivalentTo | AxiomType::SubClassOf))
-        });
-        let Some(t) = primary else { return Ok(None) };
-        let Some(text) = self.replaced(t.text, t.vars, t.multi_clause, None, true)? else { return Ok(None) };
-        let ce = expression::class_expression(self.b, &self.names, &text).map_err(|e| anyhow!("a class expression: {e}"))?;
-        Ok(Some((t.kind, ce, t.vars.unwrap_or(&[]).to_vec())))
     }
 
     /// The class `bindings` bind `defined_class` to, else the unnamed one.

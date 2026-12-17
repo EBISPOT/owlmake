@@ -1,0 +1,11 @@
+pattern_name: unannotated
+classes:
+  disease: MONDO:0000001
+  acquired: MONDO:0021141
+relations:
+  has characteristic: RO:0000053
+vars:
+  disease: "'disease'"
+equivalentTo:
+  text: "%s and 'has characteristic' some 'acquired'"
+  vars: [disease]
