@@ -1,0 +1,6 @@
+TSV =
+out.txt:
+	$(MAKE) check TSV=data.tsv
+	echo done > $@
+check: $(TSV)
+	echo "checked $(TSV)" > checked.txt
