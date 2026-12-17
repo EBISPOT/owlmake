@@ -1139,10 +1139,9 @@ pub fn targets_changed_in_generated(
 /// The two plans [`differences_from_generated`] compares, as comparable data:
 /// the generated file's first, then the built-in rules'.
 ///
-/// Five things a generated file holds have no counterpart in rules built as
+/// Four things a generated file holds have no counterpart in rules built as
 /// data, and are set aside: the blanks it pads a command or a message with, and
-/// a `./` in a word of one ([`plain`]); its launcher is spelled `robot …` where the rules
-/// spell `om …` (the executor runs owlmake for either); it writes the configured
+/// a `./` in a word of one ([`plain`]); it writes the configured
 /// Java heap size in front of every `owltools` command
 /// (`OWLTOOLS_MEMORY=20G owltools …`), a setting nothing reads (`owltools_memory`
 /// is tool-only); it wraps recipes in emptiness tests, which the rules decide
@@ -1161,9 +1160,6 @@ fn compared_with_generated(
         let heap = HEAP.get_or_init(|| regex::Regex::new(r"(^|\s)OWLTOOLS_MEMORY=\S+ ").unwrap());
         match v {
             serde_json::Value::String(s) => {
-                if s.starts_with("robot --catalog ") {
-                    *s = format!("om{}", &s["robot".len()..]);
-                }
                 if heap.is_match(s) {
                     *s = heap.replace_all(s, "${1}").into_owned();
                 }
@@ -1403,14 +1399,17 @@ fn variables(b: &mut Build, c: &Config) {
     b.var("SRC", "$(ONT)-edit.$(EDIT_FORMAT)");
     b.var("MAKE_FAST", "$(MAKE) IMP=false PAT=false COMP=false MIR=false");
     b.var("CATALOG", c.catalog_file.as_str());
+    // The ontology command is named `robot`, as every other program these
+    // rules run is named by its own name: a step's shell finds owlmake's own
+    // under each of them.
     if c.use_context {
         b.var("CONTEXT_FILE", "config/context.json");
-        b.var("ROBOT", "om --catalog $(CATALOG) --add-prefixes $(CONTEXT_FILE)");
+        b.var("ROBOT", "robot --catalog $(CATALOG) --add-prefixes $(CONTEXT_FILE)");
         if c.export_formats.iter().any(|f| f == "db") {
             b.var("CONTEXT_FILE_CSV", "$(TMPDIR)/context.csv");
         }
     } else {
-        b.var("ROBOT", "om --catalog $(CATALOG)");
+        b.var("ROBOT", "robot --catalog $(CATALOG)");
     }
     // Kept for a repository's own rules that still call the older tool.
     b.var("OWLTOOLS", "owltools --use-catalog");
