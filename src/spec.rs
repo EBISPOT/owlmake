@@ -4330,23 +4330,13 @@ impl OwlmakeSpec {
     /// State in this file what `mine` says that `derived` — the plan this file
     /// resolves to as it stands — does not: what a bare build makes, the switches
     /// the plan exposes, the natively built paths, the component gaps, the
-    /// variables the build reads, and the settings no rule decides. Each is
-    /// written only where the derivation falls short, so the file carries what
-    /// the repository decided and nothing that follows from it.
+    /// variables the build reads that no rule of the file reads, and the
+    /// settings no rule decides. Each is written only where the derivation falls
+    /// short, so the file carries what the repository decided and nothing that
+    /// follows from it.
     pub fn state_rest(&mut self, mine: &Plan, derived: &Plan) {
         if mine.default_targets != derived.default_targets {
             self.default_targets = Some(mine.default_targets.clone());
-        }
-        // A target this file states holds the values of the variables its
-        // steps were written from, not their names, so the build no longer
-        // reads them there: `public_release` written out with its file list
-        // holds `v{version}` where it read GHVERSION. The file states each such
-        // variable with its value, so that a run naming one is answered as it
-        // is with the build configuration.
-        for (name, value) in &mine.assigned {
-            if derived.assigned.get(name) != Some(value) {
-                self.assigned.insert(name.clone(), value.clone());
-            }
         }
         if mine.default_target_cases != derived.default_target_cases {
             self.default_target_cases = mine.default_target_cases.iter().map(GoalCaseSpec::from_case).collect();
@@ -4374,6 +4364,18 @@ impl OwlmakeSpec {
             .filter(|g| !derived.component_gaps.contains(g))
             .cloned()
             .collect();
+        // A target this file states holds the values of the variables its
+        // steps were written from, not their names, so the build no longer
+        // reads them there: `public_release` written out with its file list
+        // holds `v{version}` where it read GHVERSION. A variable the build
+        // reads only in such targets is read by no rule the file resolves to,
+        // so the file states it with its value, and a run naming one is
+        // answered as it is with the build configuration.
+        for (name, value) in &mine.assigned {
+            if derived.assigned.get(name) != Some(value) {
+                self.assigned.insert(name.clone(), value.clone());
+            }
+        }
         if mine.version != derived.version {
             self.version = mine.version.clone();
         }
