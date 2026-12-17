@@ -117,7 +117,9 @@ build configuration under a fixed configuration, never under the caller's.
 
 A date is a run input. The plan may carry a default version, but the version must
 be read at run time from one field — never pre-expanded into every version IRI,
-which fixes one release forever.
+which fixes one release forever. `$(VERSION)` is the version a run stamps and
+`$(TODAY)` the day it runs, two references: `VERSION=` gives the first, `TODAY=`
+the second, and the second is the first too only where the version is the day.
 
 A variable the build configuration reads and leaves to its caller is a run input
 too: one it never assigns, or assigns only as a default (`NAME ?= VALUE`). Make
@@ -176,8 +178,10 @@ written in the configuration, so it is declared parameter space like a switch's
 other value: ingest resolves the configuration under each set of values its
 recipes give (with what the make running the recipe was given), the plan lists
 each set (`recipe_assignments`), and a target that comes out differently carries
-the set as a branch. The make the step starts builds under that set. A value no
-recipe gives is still refused by name.
+the set as a branch. The make the step starts builds under that set. A value made
+of the files a pattern names — ODK's `$(MAKE) validate-tsv TSV="$^"` — is stated
+as the pattern (`each:`), and its names are read when the plan is resolved, as
+any listing's are. A value no recipe gives is still refused by name.
 
 **P4 — Determinism.** Same plan plus same run inputs ⇒ same bytes. Anything else
 that changes output is a bug.

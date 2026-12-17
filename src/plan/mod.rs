@@ -395,9 +395,11 @@ pub struct RefreshGroup {
 /// them would release the same dated artefacts forever.
 pub const VERSION_REF: &str = "{version}";
 
-/// The value of [`Plan::version`] for a repo whose release version is the date
-/// the build runs. A configuration that pins a literal version records that
-/// literal instead, and either way the run may override it.
+/// How a step refers to the day the build runs (`$(TODAY)`), whatever
+/// version it stamps: `TODAY=` names it, and the clock gives it otherwise. It
+/// is also the value of [`Plan::version`] for a repo whose release version is
+/// that day. A configuration that pins a literal version records that literal
+/// instead, and either way the run may override it.
 pub const VERSION_TODAY: &str = "{today}";
 
 /// The calendar date the build runs, for a recipe that asks the shell for it —
@@ -708,17 +710,6 @@ pub const BUILD_DIR_REF: &str = "{curdir}";
 /// `BRI=true` means wherever the question is asked.
 pub fn is_on(value: &str) -> bool {
     matches!(value.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")
-}
-
-/// The release version this run stamps: what the caller asked for, else the
-/// plan's default — and [`VERSION_TODAY`] resolves to today's date, which is
-/// what a repo that releases under the build date means by it.
-pub fn release_version(plan_default: &str, requested: Option<&str>) -> String {
-    match requested {
-        Some(v) => v.to_string(),
-        None if plan_default == VERSION_TODAY => today(),
-        None => plan_default.to_string(),
-    }
 }
 
 /// Today's date in the local time zone, `YYYY-MM-DD`.
