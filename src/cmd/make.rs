@@ -108,11 +108,12 @@ pub struct Args {
     /// Write the plan file from the repository's build configuration.
     ///
     /// This is the only thing that writes a plan file: without it a build
-    /// leaves the repository's plan files alone. Where one exists beside the
-    /// build configuration, a build checks that it still matches and fails if
-    /// it does not, because a stale plan is the whole build as soon as the
-    /// Makefile is deleted. This is how you create it, and how you update it
-    /// after changing the build. With `--plan-only`, it writes without building.
+    /// leaves the repository's plan files alone. A repository that keeps a plan
+    /// file is built from it. Where one exists beside the build configuration,
+    /// a build first checks that it still matches and fails if it does not, so
+    /// that the file is the same build with the Makefile and without it. This is
+    /// how you create it, and how you update it after changing the build. With
+    /// `--plan-only`, it writes without building.
     #[arg(long)]
     pub regenerate: bool,
 
@@ -437,10 +438,9 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // the plan describes the repository, whatever this run asks of it. What a
     // run may set is what the plan declares — its switches and its parameters —
     // and each is resolved against the plan below.
-    let repo = OdkRepo::load(&args.repo)?;
     let plan_format = spec::PlanFormat::parse(&args.plan_format)?;
     let plan_write = if args.regenerate { PlanWrite::Regenerate } else { PlanWrite::Check };
-    let full_plan = obtain_plan(&repo, plan_format, plan_write, &make_vars)?;
+    let (repo, full_plan) = obtain_plan(OdkRepo::load(&args.repo)?, plan_format, plan_write, &make_vars)?;
     // The plan's recorded `emulate_robot_version` selects the two version-dependent byte
     // behaviours — whether OBO Graphs JSON nests axiom-annotation `meta`, and
     // whether a SPARQL update inherits the document's prefixes — and its
@@ -1103,19 +1103,53 @@ enum PlanWrite {
     Regenerate,
 }
 
-/// Obtain the full plan. When the repo is built from its plan file, that file
-/// IS the plan: it is read as input and never rewritten. Otherwise the plan is
-/// generated from the repo's build configuration, and written to the plan file
-/// only under [`PlanWrite::Regenerate`].
+/// The repository a build runs from, and its full plan.
+///
+/// A repository that keeps a plan file is built from that file. Where its build
+/// configuration is still in the tree, the file is first checked against what
+/// the configuration generates, and the build fails if they differ; under
+/// [`PlanWrite::Regenerate`] the file is written from the configuration instead.
+/// Either way the build that follows, `--plan-only` and `--list-targets` read
+/// the repository resolved from the file, as it is resolved once the
+/// configuration is gone. The configuration is the build only where no plan file
+/// is kept.
 ///
 /// The plan that comes back is this run's ([`bind_run_inputs`]).
-fn obtain_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite, run: &MakeVars) -> Result<Plan> {
-    let plan = if repo.built_from_file() {
-        repo.plan(&[])?
+fn obtain_plan(
+    repo: OdkRepo,
+    format: spec::PlanFormat,
+    write: PlanWrite,
+    run: &MakeVars,
+) -> Result<(OdkRepo, Plan)> {
+    let (repo, plan) = if repo.built_from_file() {
+        let plan = repo.plan(&[])?;
+        (repo, plan)
     } else {
-        regen_plan(repo, format, write)?
+        match regen_plan(&repo, format, write)? {
+            Kept::None(plan) => (repo, plan),
+            Kept::File(path) => {
+                status!(
+                    "make: building from the plan file {}, which the build configuration generates",
+                    path.display()
+                );
+                let repo = OdkRepo::from_plan_file(&path)?;
+                let plan = repo.plan(&[])?;
+                (repo, plan)
+            }
+        }
     };
-    bind_run_inputs(repo, plan, run)
+    let plan = bind_run_inputs(&repo, plan, run)?;
+    Ok((repo, plan))
+}
+
+/// Which plan a repository with a build configuration is built from.
+enum Kept {
+    /// No plan file is kept: the plan the configuration generates.
+    None(Plan),
+    /// The plan file at this path, which describes the configuration's build:
+    /// it was checked against what the configuration generates, or written
+    /// from it.
+    File(std::path::PathBuf),
 }
 
 /// `plan` as this run builds it: each target is built as the cases of the
@@ -1165,27 +1199,36 @@ fn bind_run_version(
     spec::bind_version(plan, &version, today, clock, &repo.dir)
 }
 
-/// Generate the plan from the repo's build configuration and return the full
-/// plan. The configuration is the single source of truth here, and a build
-/// writes nothing about it into the repository: a plan file exists only because
-/// `--regenerate` was asked to write one (at the repo root).
+/// Generate the plan from the repo's build configuration, and settle which plan
+/// the build runs. A build writes nothing about the configuration into the
+/// repository: a plan file exists only because `--regenerate` was asked to
+/// write one (at the repo root).
 ///
 /// A plan file the repository holds is therefore one somebody decided to keep.
 /// A build does not overwrite it: it is checked against what ingest produces,
 /// in either spelling, and a disagreement is an error. See
-/// [`check_plan_file`] for why that has to be louder than a rewrite.
-fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Result<Plan> {
+/// [`check_plan_file`] for why that has to be louder than a rewrite. A file
+/// that passes is the build, as the file `--regenerate` writes is.
+fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Result<Kept> {
     let plan_path = repo.root.join(format.file_name());
     let full = repo.plan(&[])?;
     let spec = repo.plan_file(&full)?;
     if write == PlanWrite::Check {
+        // Both spellings are checked; where both are kept they describe one
+        // build, and the build runs from the YAML one, as it does once the
+        // configuration is gone ([`spec::find_in`]).
+        let mut kept = None;
         for name in [spec::PLAN_FILE, spec::PLAN_FILE_JSON] {
             let path = repo.root.join(name);
             if path.is_file() {
                 check_plan_file(&path, &spec)?;
+                kept.get_or_insert(path);
             }
         }
-        return Ok(full);
+        return Ok(match kept {
+            Some(path) => Kept::File(path),
+            None => Kept::None(full),
+        });
     }
     spec::save(&spec, &plan_path)?;
     status!("make: regenerated {} from the build config", plan_path.display());
@@ -1201,20 +1244,20 @@ fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Res
         status!("make: regenerated {} alongside it", other.display());
     }
     status!("make: (run `owlmake schema` for the JSON Schema to validate it against)");
-    Ok(full)
+    Ok(Kept::File(plan_path))
 }
 
 /// A repository's plan file and the build configuration it was generated from
 /// must describe the SAME build. This fails the build when they do not.
 ///
 /// The plan is a pure function of the build configuration, so the two can only
-/// disagree because the plan is stale. That is invisible while the
-/// configuration is still in the tree — the build regenerates and uses the
-/// fresh plan — and then becomes the WHOLE build the moment the Makefile is
-/// deleted, which is the point of keeping a plan file at all. Overwriting it
-/// instead would hide the same thing a second way: the plan a reviewer reads
-/// would never be the plan that ran, and a migration could look finished while
-/// the plan file still described a different build.
+/// disagree because the plan is stale. A plan file that passes is the build, the
+/// same build with the configuration in the tree and without it, which is the
+/// point of keeping a plan file at all; a stale one would build something the
+/// configuration no longer says. Overwriting it instead would hide the same
+/// thing a second way: the plan a reviewer reads would never be the plan that
+/// ran, and a migration could look finished while the plan file still described
+/// a different build.
 ///
 /// Both sides are resolved under the SAME configuration — the repository's own,
 /// never the caller's — so nothing a run asks for can make the plan look stale.
