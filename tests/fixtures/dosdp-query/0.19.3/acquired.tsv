@@ -1,0 +1,15 @@
+defined_class	defined_class_label	disease	disease_label
+http://purl.obolibrary.org/obo/MONDO_2000005		http://purl.obolibrary.org/obo/MONDO_1000005	
+http://purl.obolibrary.org/obo/MONDO_2000006	Acquired anemia six	http://purl.obolibrary.org/obo/MONDO_1000006	anemia six
+http://purl.obolibrary.org/obo/MONDO_2000006	Acquired anemia six	http://purl.obolibrary.org/obo/MONDO_1000006	anémie six
+http://purl.obolibrary.org/obo/MONDO_2000001	acquired anemia	http://purl.obolibrary.org/obo/MONDO_1000001	anemia
+http://purl.obolibrary.org/obo/MONDO_2000006	acquired anemia six	http://purl.obolibrary.org/obo/MONDO_1000006	anemia six
+http://purl.obolibrary.org/obo/MONDO_2000006	acquired anemia six	http://purl.obolibrary.org/obo/MONDO_1000006	anémie six
+http://purl.obolibrary.org/obo/MONDO_2000003	acquired imported disease	http://purl.obolibrary.org/obo/MONDO_1000003	imported disease
+http://purl.obolibrary.org/obo/MONDO_2000011	acquired line
+break	http://purl.obolibrary.org/obo/MONDO_1000007	line
+break
+http://purl.obolibrary.org/obo/MONDO_2000004	acquired tab	here \"quoted\" back\slash, comma	http://purl.obolibrary.org/obo/MONDO_1000004	tab	here \"quoted\" back\slash, comma
+http://purl.obolibrary.org/obo/MONDO_2000009	zz tie	http://purl.obolibrary.org/obo/MONDO_1000007	line
+break
+http://purl.obolibrary.org/obo/MONDO_2000010	zz tie	http://purl.obolibrary.org/obo/MONDO_1000004	tab	here \"quoted\" back\slash, comma

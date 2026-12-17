@@ -1,0 +1,16 @@
+pattern_name: axioms
+pattern_iri: http://example.org/patterns/axioms.yaml
+classes:
+  acquired: MONDO:0021141
+  disease: MONDO:0000001
+  owl_thing: owl:Thing
+relations:
+  has characteristic: RO:0000053
+annotationProperties:
+  exact_synonym: oio:hasExactSynonym
+vars:
+  disease: "'disease'"
+logical_axioms:
+  - axiom_type: equivalentTo
+    text: "%s and 'has characteristic' some 'acquired'"
+    vars: [disease]

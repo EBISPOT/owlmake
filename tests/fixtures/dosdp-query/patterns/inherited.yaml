@@ -1,0 +1,23 @@
+pattern_name: inherited
+
+pattern_iri: http://purl.obolibrary.org/obo/mondo/patterns/inherited.yaml
+
+classes:
+  inherited: MONDO:0021152
+  disease: MONDO:0000001
+
+relations:
+  has characteristic: RO:0000053
+
+vars:
+  disease: '''disease'''
+
+name:
+  text: inherited %s
+  vars:
+  - disease
+
+equivalentTo:
+  text: '%s and ''has characteristic'' some ''inherited'''
+  vars:
+  - disease

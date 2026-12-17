@@ -1431,7 +1431,8 @@ pub(crate) fn tsv_escape(v: &str) -> String {
         .collect()
 }
 
-fn term_to_tsv(t: &Term) -> String {
+/// A term as a SPARQL-TSV cell writes it.
+pub(crate) fn term_to_tsv(t: &Term) -> String {
     match t {
         Term::NamedNode(n) => format!("<{}>", n.as_str()),
         Term::BlankNode(b) => format!("_:{}", b.as_str()),
