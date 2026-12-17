@@ -1,0 +1,8 @@
+pattern_name: eqaaa
+classes:
+  disease: MONDO:0000001
+vars:
+  aaa: "'disease'"
+equivalentTo:
+  text: "%s"
+  vars: [aaa]

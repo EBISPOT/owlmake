@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, HashMap};
 use anyhow::{anyhow, bail, Context, Result};
 use horned_owl::model::{
     Annotation, AnnotatedComponent, AnnotationAssertion, AnnotationSubject, AnnotationValue, Build,
-    ClassExpression as CE, Component, DeclareClass, Literal, MutableOntology, RcStr,
+    Component, DeclareClass, Literal, MutableOntology, RcStr,
 };
 use horned_owl::ontology::set::SetOntology;
 use serde::Deserialize;
@@ -26,6 +26,7 @@ use serde::Deserialize;
 mod docs;
 mod expression;
 pub(crate) mod java;
+mod query;
 mod render;
 mod table;
 use crate::model::{default_prefixes, Model};
@@ -1047,189 +1048,100 @@ fn is_builtin_vocabulary(iri: &str) -> bool {
     BUILTIN_NS.iter().any(|ns| iri.starts_with(ns))
 }
 
-/// The result of a `query`: the variable column names and one row of fillers per
-/// match (the first column is always `defined_class`).
+/// How `query` finds a pattern: what CURIEs expand to, which kinds of axioms
+/// it matches, and whether a reasoner was named.
+pub struct QueryOptions {
+    pub prefixes: Prefixes,
+    /// Match the logical axioms, the annotations, or both. A query matches
+    /// the logical axioms unless asked otherwise.
+    pub restrict_axioms: Restrict,
+    /// Whether a reasoner was named (`--reasoner`): a variable's range of no
+    /// simple shape is a class expression only a reasoner answers.
+    pub reasoner: bool,
+}
+
+impl Default for QueryOptions {
+    fn default() -> QueryOptions {
+        QueryOptions { prefixes: Prefixes::obo(), restrict_axioms: Restrict::Logical, reasoner: false }
+    }
+}
+
+/// The SPARQL query that finds `pattern_yaml`'s terms (see [`query`]).
+pub fn query_sparql(pattern_yaml: &str, opts: &QueryOptions) -> Result<String> {
+    let pattern = parse_pattern(pattern_yaml)?;
+    let b = Build::new();
+    let (labels, index) = (HashMap::new(), HashMap::new());
+    let readable = render::Readable { labels: &labels, index: &index };
+    let renderer = render::Renderer::new(&b, &pattern, pattern_yaml, &opts.prefixes, readable, writes_as_0_20())?;
+    query::sparql(&renderer, &pattern, opts.restrict_axioms, opts.reasoner)
+}
+
+/// A pattern's terms in an ontology: the columns `query` writes and its rows.
 pub struct QueryResult {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<String>>,
 }
 
 impl QueryResult {
-    /// Render as a TSV.
-    pub fn to_tsv(&self) -> String {
-        let mut s = self.columns.join("\t");
-        s.push('\n');
-        for r in &self.rows {
-            s.push_str(&r.join("\t"));
-            s.push('\n');
-        }
-        s
+    /// The table in `format`, header first, each line ending CRLF.
+    pub fn write(&self, format: TableFormat) -> String {
+        query::Table { columns: self.columns.clone(), rows: self.rows.clone() }.write(format)
     }
 }
 
-/// Query an ontology for terms matching a pattern's logical definition: the
-/// pattern's primary logical template (see [`render::Renderer::primary_expression`]),
-/// each variable its placeholder, is unified against each class's equivalence
-/// or subclass axioms. Returns the bound fillers (as IRIs).
-pub fn query(pattern_yaml: &str, ontology: &Model) -> Result<QueryResult> {
-    let pattern = parse_pattern(pattern_yaml)?;
-    let prefixes = Prefixes::obo();
-    let b = Build::new();
-    let (labels, index) = (HashMap::new(), HashMap::new());
-    let readable = render::Readable { labels: &labels, index: &index };
-    let renderer = render::Renderer::new(&b, &pattern, pattern_yaml, &prefixes, readable, writes_as_0_20())?;
-    let (kind, template, vars) = renderer
-        .primary_expression()?
-        .ok_or_else(|| anyhow!("pattern has no equivalentTo/subClassOf logical axiom to query"))?;
-
-    let want_equiv = kind == AxiomType::EquivalentTo;
-    let mut rows: std::collections::BTreeSet<Vec<String>> = Default::default();
-    for ac in ontology.ont.iter() {
-        let (defined, definition) = match (&ac.component, want_equiv) {
-            (Component::EquivalentClasses(eq), true) => {
-                // Find a named operand C and treat the other(s) as its definition.
-                let named: Vec<&str> = eq.0.iter().filter_map(named_class).collect();
-                if named.len() != 1 || eq.0.len() != 2 {
-                    continue;
-                }
-                let c = named[0].to_string();
-                let def = eq.0.iter().find(|x| named_class(x).is_none());
-                match def {
-                    Some(d) => (c, d.clone()),
-                    None => continue,
-                }
-            }
-            (Component::SubClassOf(sc), false) => match named_class(&sc.sub) {
-                Some(c) => (c.to_string(), sc.sup.clone()),
-                None => continue,
-            },
-            _ => continue,
-        };
-        let mut binds: BTreeMap<String, String> = BTreeMap::new();
-        if unify(&template, &definition, &mut binds) {
-            let mut row = vec![defined];
-            for v in &vars {
-                row.push(binds.get(&render::variable_iri(v)).cloned().unwrap_or_default());
-            }
-            rows.insert(row);
-        }
-    }
-
-    let mut columns = vec!["defined_class".to_string()];
-    columns.extend(vars);
-    Ok(QueryResult { columns, rows: rows.into_iter().collect() })
+/// The terms of `pattern_yaml` in `graph`, the RDF graph of an ontology and
+/// its imports (see [`query_graph`]): the defined class and each variable of
+/// the pattern's logical axioms, with their labels, in the order of the
+/// defined class's label.
+pub fn query(pattern_yaml: &str, graph: &crate::sparql::Queryable, opts: &QueryOptions) -> Result<QueryResult> {
+    let sparql = query_sparql(pattern_yaml, opts)?;
+    query_with(&sparql, graph)
 }
 
-fn named_class(ce: &CE<RcStr>) -> Option<&str> {
-    match ce {
-        CE::Class(c) => Some(c.0.as_ref()),
-        _ => None,
+/// The answers to a pattern's query `sparql` in `graph`, in the order its
+/// `ORDER BY` puts them: rows it leaves equal ordered by their every column,
+/// in the order the columns' names sort.
+fn query_with(sparql: &str, graph: &crate::sparql::Queryable) -> Result<QueryResult> {
+    let (columns, mut rows) = graph.raw_solutions(sparql)?;
+    let cells: Vec<Vec<String>> = rows
+        .iter()
+        .map(|r| r.iter().map(|t| t.as_ref().map(crate::sparql::term_to_tsv).unwrap_or_default()).collect())
+        .collect();
+    let order_by = crate::sparql::solution_modifiers(sparql).order_by.unwrap_or_default();
+    if let Some(order) = crate::cmd::query::order_by_tiebreak(&columns, &cells, &order_by) {
+        let mut taken: Vec<Option<Vec<Option<oxigraph::model::Term>>>> = rows.into_iter().map(Some).collect();
+        rows = order.iter().map(|&i| taken[i].take().unwrap_or_default()).collect();
     }
+    let table = query::Table::from_solutions(columns, rows);
+    Ok(QueryResult { columns: table.columns, rows: table.rows })
 }
 
-/// Unify a template class expression (with variable placeholder classes)
-/// against a target expression, recording placeholder IRI → filler IRI
-/// bindings. Supports classes, existential restrictions, and intersections
-/// (matched as sets).
-fn unify(template: &CE<RcStr>, target: &CE<RcStr>, binds: &mut BTreeMap<String, String>) -> bool {
-    match template {
-        CE::Class(c) if c.0.as_ref().starts_with(render::VARIABLE_NS) => {
-            let var = c.0.as_ref().to_string();
-            // Bind to a named class filler (the common case) or, for a complex
-            // filler, its Manchester rendering. A variable that recurs in the
-            // template must bind consistently everywhere.
-            let filler = match target {
-                CE::Class(t) => t.0.as_ref().to_string(),
-                other => render_filler(other),
-            };
-            match binds.get(&var) {
-                Some(prev) if *prev != filler => false,
-                _ => {
-                    binds.insert(var, filler);
-                    true
-                }
-            }
-        }
-        CE::Class(c) => matches!(target, CE::Class(t) if t.0.as_ref() == c.0.as_ref()),
-        CE::ObjectSomeValuesFrom { ope, bce } => match target {
-            CE::ObjectSomeValuesFrom { ope: tope, bce: tbce } => {
-                ope == tope && unify(bce, tbce, binds)
-            }
-            _ => false,
-        },
-        CE::ObjectAllValuesFrom { ope, bce } => match target {
-            CE::ObjectAllValuesFrom { ope: tope, bce: tbce } => {
-                ope == tope && unify(bce, tbce, binds)
-            }
-            _ => false,
-        },
-        CE::ObjectIntersectionOf(tparts) => match target {
-            CE::ObjectIntersectionOf(gparts) => set_unify(tparts, gparts, binds),
-            _ => false,
-        },
-        // Anything else must match structurally (no variables inside).
-        other => other == target,
-    }
-}
-
-/// Match each template operand against a distinct target operand (greedy, with
-/// per-operand binding rollback). Concrete operands are matched before
-/// variable-bearing ones to reduce ambiguity.
-fn set_unify(tparts: &[CE<RcStr>], gparts: &[CE<RcStr>], binds: &mut BTreeMap<String, String>) -> bool {
-    let mut order: Vec<usize> = (0..tparts.len()).collect();
-    order.sort_by_key(|&i| has_var(&tparts[i])); // concrete (false) first
-    let mut used = vec![false; gparts.len()];
-    for &ti in &order {
-        let mut matched = false;
-        for (gi, g) in gparts.iter().enumerate() {
-            if used[gi] {
-                continue;
-            }
-            let mut trial = binds.clone();
-            if unify(&tparts[ti], g, &mut trial) {
-                *binds = trial;
-                used[gi] = true;
-                matched = true;
-                break;
-            }
-        }
-        if !matched {
-            return false;
+/// The graph a query asks: every axiom of `model` and of the ontologies it
+/// imports, read through `catalog` or else from where each import's IRI
+/// leads, without the ontologies' own annotations.
+pub fn query_graph(
+    mut model: Model,
+    catalog: Option<&std::path::Path>,
+    path: &std::path::Path,
+) -> Result<crate::sparql::Queryable> {
+    match catalog {
+        Some(cat) => crate::cmd::merge_import_closure(&mut model, cat, Some(path))?,
+        None => {
+            let empty = std::collections::BTreeMap::new();
+            let base = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+            crate::cmd::resolve_import_closure(&mut model, &crate::cmd::command_import_rule(&empty, &base))?;
         }
     }
-    true
-}
-
-/// A compact rendering of a non-named filler, used as the bound value when a
-/// query variable matches a complex expression (so the match is reported rather
-/// than silently dropped).
-fn render_filler(ce: &CE<RcStr>) -> String {
-    let ope = |o: &horned_owl::model::ObjectPropertyExpression<RcStr>| match o {
-        horned_owl::model::ObjectPropertyExpression::ObjectProperty(p) => p.0.as_ref().to_string(),
-        horned_owl::model::ObjectPropertyExpression::InverseObjectProperty(p) => format!("inverse {}", p.0.as_ref()),
-    };
-    match ce {
-        CE::Class(c) => c.0.as_ref().to_string(),
-        CE::ObjectSomeValuesFrom { ope: o, bce } => format!("{} some {}", ope(o), render_filler(bce)),
-        CE::ObjectAllValuesFrom { ope: o, bce } => format!("{} only {}", ope(o), render_filler(bce)),
-        CE::ObjectIntersectionOf(ps) => {
-            format!("({})", ps.iter().map(render_filler).collect::<Vec<_>>().join(" and "))
-        }
-        CE::ObjectUnionOf(ps) => {
-            format!("({})", ps.iter().map(render_filler).collect::<Vec<_>>().join(" or "))
-        }
-        other => format!("{other:?}"),
+    let header: Vec<_> = model
+        .ont
+        .iter()
+        .filter(|ac| matches!(ac.component, Component::OntologyAnnotation(_) | Component::Import(_)))
+        .cloned()
+        .collect();
+    for ac in header {
+        model.ont.remove(&ac);
     }
-}
-
-fn has_var(ce: &CE<RcStr>) -> bool {
-    match ce {
-        CE::Class(c) => c.0.as_ref().starts_with(render::VARIABLE_NS),
-        CE::ObjectSomeValuesFrom { bce, .. } | CE::ObjectAllValuesFrom { bce, .. } => has_var(bce),
-        CE::ObjectIntersectionOf(ps) | CE::ObjectUnionOf(ps) => ps.iter().any(has_var),
-        CE::ObjectComplementOf(b) => has_var(b),
-        _ => false,
-    }
+    crate::sparql::Queryable::from_model(&model)
 }
 
 /// The iteration order of a Scala immutable map (or set) of string keys built
@@ -1503,37 +1415,51 @@ fn run_cli(args: &[String]) -> Result<i32> {
             Ok(0)
         }
         "query" => {
+            check_options(rest, QUERY_OPTIONS)?;
+            if val(&["--output-conformance"]).is_some() {
+                bail!("--output-conformance is not supported: a query writes its tables and nothing else");
+            }
             // Each pattern the run queries, and the table it writes. A batch
             // (`--batch-patterns`) queries, for each pattern NAME,
             // <template>/NAME.yaml into <outfile>/NAME.<table format>, and its
             // patterns and its directory are checked before the ontology is
             // read. A pattern is read when its turn comes, so one that cannot
             // be queried stops the run with the tables before it written.
+            let format = table_format()?;
             let names = val(&["--batch-patterns"]);
             let targets: Vec<(String, Option<String>)> = match &names {
                 Some(names) => {
                     let batch = Batch::new(names, template.clone())?;
                     let outdir = outfile.clone().unwrap_or_else(|| "dosdp.out".to_string());
                     batch_directory(&outdir, "--outfile")?;
-                    let ext = table_format()?.extension();
+                    let ext = format.extension();
                     batch.names.iter().map(|name| (batch.pattern(name), Some(format!("{outdir}/{name}.{ext}")))).collect()
                 }
                 None => vec![(template.clone().ok_or_else(|| anyhow!("--template is required"))?, outfile.clone())],
             };
+            let restrict_axioms = val(&["--restrict-axioms-to"])
+                .map(|s| Restrict::parse(&s).context("--restrict-axioms-to"))
+                .transpose()?
+                .unwrap_or(Restrict::Logical);
+            let reasoner = match val(&["--reasoner"]) {
+                Some(r) if matches!(r.to_ascii_lowercase().as_str(), "elk" | "hermit" | "jfact") => true,
+                Some(r) => bail!("--reasoner: `{r}` is not a reasoner: elk, hermit or jfact"),
+                None => false,
+            };
+            let opts = QueryOptions { prefixes: prefixes()?, restrict_axioms, reasoner };
+            let print = flag(&["--print-query"])?;
             let onto = val(&["--ontology", "--input", "-i"]).ok_or_else(|| anyhow!("--ontology is required"))?;
-            let mut model = crate::io::load(std::path::Path::new(&onto))?;
-            // --reasoner: query the *reasoned* ontology — assert the inferred
-            // subsumptions first so inferred matches are found too.
-            if let Some(r) = val(&["--reasoner"]) {
-                model = crate::cmd::reason::reason(model, &r, false, true)?;
-            }
-            if flag(&["--print-query"])? {
-                eprintln!("dosdp query: a structural match on the pattern's primary logical template");
-            }
+            let path = std::path::Path::new(&onto);
+            let catalog = val(&["--catalog", "-c"]);
+            let graph = query_graph(crate::io::load(path)?, catalog.as_deref().map(std::path::Path::new), path)?;
             for (pattern, table) in &targets {
                 let text = std::fs::read_to_string(pattern).map_err(|e| anyhow!("reading template {pattern}: {e}"))?;
-                let result = query(&text, &model).with_context(|| format!("pattern {pattern}"))?;
-                write_text(result.to_tsv(), table.as_deref())?;
+                let sparql = query_sparql(&text, &opts).with_context(|| format!("pattern {pattern}"))?;
+                if print {
+                    println!("**** SPARQL query for {pattern} ****\n{sparql}");
+                }
+                let found = query_with(&sparql, &graph).with_context(|| format!("pattern {pattern}"))?;
+                write_text(found.write(format), table.as_deref())?;
                 if let (Some(_), Some(table)) = (&names, table) {
                     eprintln!("dosdp query: wrote {table}");
                 }
@@ -1590,6 +1516,52 @@ fn cli_opt(args: &[String], names: &[&str]) -> Option<String> {
         i += 1;
     }
     None
+}
+
+/// The options `query` takes. `--verbose` and `--parallelism` change nothing
+/// a query writes.
+const QUERY_OPTIONS: &[&str] = &[
+    "--ontology",
+    "--input",
+    "-i",
+    "--catalog",
+    "-c",
+    "--template",
+    "--pattern",
+    "-t",
+    "--prefixes",
+    "--obo-prefixes",
+    "--outfile",
+    "--output",
+    "-o",
+    "--table-format",
+    "--batch-patterns",
+    "--verbose",
+    "--reasoner",
+    "--print-query",
+    "--restrict-axioms-to",
+    "--output-conformance",
+    "--parallelism",
+];
+
+/// Refuses, by name, an option of `args` that is not one of `known`.
+fn check_options(args: &[String], known: &[&str]) -> Result<()> {
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a.starts_with('-') {
+            let name = a.split('=').next().unwrap_or(a);
+            if !known.contains(&name) {
+                bail!("`{name}` is not an option of this command");
+            }
+            // `--name value`: the value is the next argument.
+            if !a.contains('=') {
+                i += 1;
+            }
+        }
+        i += 1;
+    }
+    Ok(())
 }
 
 /// The patterns of a batch (`--batch-patterns`): the names it gives,

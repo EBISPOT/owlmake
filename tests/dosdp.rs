@@ -163,13 +163,17 @@ fn dosdp_terms_prototype_query() {
     let err = dosdp::prototype(PATTERN, &HashMap::new()).expect_err("a pattern with no pattern_iri was prototyped");
     assert!(format!("{err:#}").contains("pattern_iri"), "{err:#}");
 
-    // query: generate the def into a model, then recover the bindings.
-    let model = dosdp::generate(PATTERN, DATA, &HashMap::new()).unwrap();
-    let res = dosdp::query(PATTERN, &model).unwrap();
-    assert_eq!(res.columns, vec!["defined_class".to_string(), "part".to_string()]);
+    // query: generate the def into a model, then recover the bindings. The
+    // range is a class, so it names one, `owl:Thing`, which every filler is
+    // in.
+    let pattern = PATTERN.replace("  cell: CL:0000000\n", "  cell: CL:0000000\n  thing: owl:Thing\n");
+    let model = dosdp::generate(&pattern, DATA, &HashMap::new()).unwrap();
+    let graph = owlmake::sparql::Queryable::from_model(&model).unwrap();
+    let res = dosdp::query(&pattern, &graph, &dosdp::QueryOptions::default()).unwrap();
+    assert_eq!(res.columns, ["defined_class", "defined_class_label", "part", "part_label"]);
     assert!(
         res.rows.iter().any(|r| r[0] == "http://purl.obolibrary.org/obo/CL_1000001"
-            && r[1] == "http://purl.obolibrary.org/obo/UBERON_0000955"),
+            && r[2] == "http://purl.obolibrary.org/obo/UBERON_0000955"),
         "expected query to bind dc=CL_1000001, part=UBERON_0000955; got {:?}",
         res.rows
     );
@@ -839,7 +843,13 @@ fn document_difference(name: &str, reference: &str, written: &str) -> Option<Str
 
 /// The lines of a fixture list, split on tabs, without comments and blanks.
 fn fixture_list(name: &str) -> Vec<Vec<String>> {
-    std::fs::read_to_string(dosdp_tools_fixtures().join(name))
+    list_lines(&dosdp_tools_fixtures().join(name))
+}
+
+/// The lines of the list at `path`, split on tabs, without comments and
+/// blanks.
+fn list_lines(path: &std::path::Path) -> Vec<Vec<String>> {
+    std::fs::read_to_string(path)
         .unwrap()
         .lines()
         .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
@@ -1094,6 +1104,101 @@ fn file_names(dir: &std::path::Path) -> Vec<String> {
         std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     names
+}
+
+/// `om dosdp query` of one pattern of the query fixtures over `ontology`,
+/// with `options` beyond `--obo-prefixes=true`, writing to a file of its own:
+/// the run, and the table it wrote, if it wrote one.
+fn query_case(ontology: &str, pattern: &str, options: &[&str]) -> (std::process::Output, Option<String>) {
+    static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let run = RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let out = std::env::temp_dir().join(format!("owlmake_dosdp_query_{}_{run}.tsv", std::process::id()));
+    let _ = std::fs::remove_file(&out);
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_om"))
+        .current_dir(dosdp_query_fixtures())
+        .args(["dosdp", "query", "--obo-prefixes=true"])
+        .arg(format!("--ontology={ontology}"))
+        .arg(format!("--template=patterns/{pattern}"))
+        .args(options)
+        .arg(format!("--outfile={}", out.display()))
+        .output()
+        .unwrap();
+    let written = std::fs::read_to_string(&out).ok();
+    let _ = std::fs::remove_file(&out);
+    (run, written)
+}
+
+/// Where `written` departs from `reference`, unless they are equal: the first
+/// line that differs, its line ending shown.
+fn table_difference(name: &str, reference: &str, written: &str) -> Option<String> {
+    if written == reference {
+        return None;
+    }
+    let (want, got): (Vec<&str>, Vec<&str>) =
+        (reference.split_inclusive('\n').collect(), written.split_inclusive('\n').collect());
+    let at = want.iter().zip(&got).position(|(w, g)| w != g).unwrap_or(want.len().min(got.len()));
+    Some(format!(
+        "{name}: line {} is {:?} and should be {:?} ({} lines written, {} in the reference)",
+        at + 1,
+        got.get(at),
+        want.get(at),
+        got.len(),
+        want.len()
+    ))
+}
+
+/// Every case in `dosdp-query/cases.tsv`, byte for byte as dosdp-tools 0.19.3
+/// writes it: the columns, each variable's label beside it, in the order
+/// their names sort; the rows in the order of the defined class's label, ties
+/// in the order of every column; each line ending CRLF; a filler found only
+/// within its variable's range, of whatever shape; TSV and CSV; the logical
+/// axioms, the annotations, or both, with the property each filler was found
+/// by; and the ontology read with its imports through a catalog.
+#[test]
+fn query_writes_what_dosdp_tools_writes() {
+    let cases = list_lines(&dosdp_query_fixtures().join("cases.tsv"));
+    assert!(!cases.is_empty(), "cases.tsv names no case");
+    let mut wrong = Vec::new();
+    for case in &cases {
+        let [expected, ontology, pattern, rest @ ..] = case.as_slice() else {
+            panic!("cases.tsv: malformed line {case:?}");
+        };
+        let options: Vec<&str> = rest.iter().flat_map(|o| o.split_whitespace()).collect();
+        let (run, written) = query_case(ontology, pattern, &options);
+        assert!(run.status.success(), "{expected}: {}", String::from_utf8_lossy(&run.stderr));
+        let reference = std::fs::read_to_string(dosdp_query_fixtures().join("0.19.3").join(expected)).unwrap();
+        wrong.extend(table_difference(expected, &reference, &written.unwrap_or_default()));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Every case in `dosdp-query/refusals.tsv` is refused, with a message naming
+/// what is refused, and writes no table: an expression or a pattern with no
+/// query, an option `query` does not take, a reasoner it does not know, an
+/// import it cannot read, a range only a reasoner answers when one is named,
+/// and a query of the annotations of a pattern that has none.
+#[test]
+fn query_refuses_what_it_cannot_answer() {
+    let cases = list_lines(&dosdp_query_fixtures().join("refusals.tsv"));
+    assert!(!cases.is_empty(), "refusals.tsv names no case");
+    let mut accepted = Vec::new();
+    for case in &cases {
+        let [pattern, options, _who, refusal] = case.as_slice() else {
+            panic!("refusals.tsv: malformed line {case:?}");
+        };
+        let options: Vec<&str> = options.split_whitespace().collect();
+        let (run, written) = query_case("probe.ofn", pattern, &options);
+        let err = String::from_utf8_lossy(&run.stderr);
+        if run.status.success() || written.is_some() || !err.contains(refusal.as_str()) {
+            accepted.push(format!(
+                "{pattern} {options:?}: exit {:?}, {}, saying: {}",
+                run.status.code(),
+                if written.is_some() { "wrote a table" } else { "wrote nothing" },
+                err.trim()
+            ));
+        }
+    }
+    assert!(accepted.is_empty(), "not refused as refusals.tsv says:\n{}", accepted.join("\n"));
 }
 
 /// A batch query (`--batch-patterns`, `--template` a directory of patterns,

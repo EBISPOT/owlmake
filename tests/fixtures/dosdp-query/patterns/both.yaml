@@ -1,0 +1,18 @@
+pattern_name: both
+pattern_iri: http://example.org/patterns/both.yaml
+classes:
+  acquired: MONDO:0021141
+  disease: MONDO:0000001
+  owl_thing: owl:Thing
+relations:
+  has characteristic: RO:0000053
+annotationProperties:
+  exact_synonym: oio:hasExactSynonym
+vars:
+  disease: "'disease'"
+equivalentTo:
+  text: "%s and 'has characteristic' some 'acquired'"
+  vars: [disease]
+subClassOf:
+  text: "%s"
+  vars: [disease]

@@ -2005,26 +2005,39 @@ fn compare_rdf_terms(a: &str, b: &str) -> std::cmp::Ordering {
 /// projected columns, so nothing is done when a condition is an expression or a
 /// variable the query does not project.
 fn apply_order_by_tiebreak(table: &mut QueryTable, order: &[crate::sparql::SortKey]) {
-    let n = table.rows.len();
-    if n < 2 || table.tsv_rows.len() != n {
+    if table.tsv_rows.len() != table.rows.len() {
         return;
+    }
+    let Some(order) = order_by_tiebreak(&table.columns, &table.tsv_rows, order) else { return };
+    let rows: Vec<Vec<String>> = order.iter().map(|&i| table.rows[i].clone()).collect();
+    let tsv: Vec<Vec<String>> = order.iter().map(|&i| table.tsv_rows[i].clone()).collect();
+    table.rows = rows;
+    table.tsv_rows = tsv;
+}
+
+/// The order [`apply_order_by_tiebreak`] puts sorted rows in, each row given
+/// by its cells in SPARQL-TSV form: a permutation of the rows, or `None` when
+/// it leaves them as they are.
+pub(crate) fn order_by_tiebreak(
+    columns: &[String],
+    tsv_rows: &[Vec<String>],
+    order: &[crate::sparql::SortKey],
+) -> Option<Vec<usize>> {
+    let n = tsv_rows.len();
+    if n < 2 {
+        return None;
     }
     let mut key_cols: Vec<usize> = Vec::with_capacity(order.len());
     for key in order {
-        let Some(i) = key.variable.as_ref().and_then(|v| table.columns.iter().position(|c| c == v)) else {
-            return;
-        };
+        let i = key.variable.as_ref().and_then(|v| columns.iter().position(|c| c == v))?;
         key_cols.push(i);
     }
     // The comparison runs over every variable, in NAME order.
-    let mut by_name: Vec<usize> = (0..table.columns.len()).collect();
-    by_name.sort_by(|a, b| table.columns[*a].cmp(&table.columns[*b]));
+    let mut by_name: Vec<usize> = (0..columns.len()).collect();
+    by_name.sort_by(|a, b| columns[*a].cmp(&columns[*b]));
 
-    let cell = |r: usize, c: usize| -> &str {
-        table.tsv_rows[r].get(c).map(String::as_str).unwrap_or("")
-    };
-    let keys: Vec<Vec<&str>> =
-        (0..n).map(|r| key_cols.iter().map(|&c| cell(r, c)).collect()).collect();
+    let cell = |r: usize, c: usize| -> &str { tsv_rows[r].get(c).map(String::as_str).unwrap_or("") };
+    let keys: Vec<Vec<&str>> = (0..n).map(|r| key_cols.iter().map(|&c| cell(r, c)).collect()).collect();
     let syntactic = |a: usize, b: usize| -> std::cmp::Ordering {
         for &c in &by_name {
             let o = compare_rdf_terms(cell(a, c), cell(b, c));
@@ -2047,12 +2060,9 @@ fn apply_order_by_tiebreak(table: &mut QueryTable, order: &[crate::sparql::SortK
         i = j;
     }
     if order.iter().enumerate().all(|(k, &v)| k == v) {
-        return;
+        return None;
     }
-    let rows: Vec<Vec<String>> = order.iter().map(|&i| table.rows[i].clone()).collect();
-    let tsv: Vec<Vec<String>> = order.iter().map(|&i| table.tsv_rows[i].clone()).collect();
-    table.rows = rows;
-    table.tsv_rows = tsv;
+    Some(order)
 }
 
 /// Minimal JSON rendering of a result table (array of column->value objects).

@@ -1,0 +1,7 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.invalid/imported.owl>
+Declaration(Class(:MONDO_1000003))
+AnnotationAssertion(rdfs:label :MONDO_1000003 "imported disease")
+SubClassOf(:MONDO_1000003 :MONDO_0000001)
+)
