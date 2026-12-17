@@ -1,0 +1,2 @@
+http://purl.obolibrary.org/obo/HP_1
+http://purl.obolibrary.org/obo/HP_3

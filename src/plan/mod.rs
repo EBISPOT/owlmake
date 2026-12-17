@@ -278,9 +278,8 @@ pub struct ImportPlan {
     /// into the committed import module (`extract`/`filter`/`remove`/`rename`/…),
     /// resolved at ingest from the repo's own rule (or synthesized from the import
     /// product's flags when the repo declares no explicit recipe). Seed/exclude
-    /// term files are resolved to their committed *sources* (e.g.
-    /// `iri_dependencies/`) at generation time, so execution never re-guesses a
-    /// path.
+    /// term files are the paths the recipe names; one the plan makes by a rule
+    /// of its own is made before the pipeline reads it.
     pub steps: Vec<Step>,
     pub cached: bool,
     pub gaps: Vec<String>,

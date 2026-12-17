@@ -23,6 +23,9 @@
 #   plan-holds   text the plan file must hold, one a line
 #   build-says   text a build from the plan alone must say on stderr, one a line
 #   no-build     the tree cannot be built here (it fetches); only its plan is held to the tests
+#   robot        the build runs `robot`: GNU Make runs owlmake's ontology command under that
+#                name (`$OM`, by default this checkout's target/debug/om), and the file says
+#                why nothing the fixture records depends on which program extracted it
 #   refused      text the refusal of the tree's plan must name; nothing is built
 #   plan-args    what the plan is written under, one a line: `NAME=value` on the command
 #                line, `env NAME=value` in the environment; the plan must be the one
@@ -63,6 +66,7 @@ written() {
   done
 }
 
+machines_path="$PATH"
 for name in "${names[@]}"; do
   fixture="$fixtures/$name"
   [ -d "$fixture/tree" ] || { echo "no fixture $name" >&2; exit 1; }
@@ -71,6 +75,17 @@ for name in "${names[@]}"; do
     continue
   fi
   work="$(mktemp -d)"
+
+  # The ontology command a build runs as `robot` is owlmake's.
+  PATH="$machines_path"
+  if [ -f "$fixture/robot" ]; then
+    om="${OM:-$here/target/debug/om}"
+    [ -x "$om" ] || { echo "$name: GNU Make runs \`robot\` as $om, which is not built" >&2; exit 1; }
+    mkdir -p "$work/robot"
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$om" > "$work/robot/robot"
+    chmod +x "$work/robot/robot"
+    PATH="$work/robot:$machines_path"
+  fi
   targets="out.txt"
   [ -f "$fixture/targets" ] && targets="$(tr '\n' ' ' < "$fixture/targets")"
 

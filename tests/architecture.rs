@@ -828,6 +828,82 @@ fn ingest_starts_no_process() {
     }
 }
 
+/// **Writing a plan reads the build configuration, and no data.** What a file
+/// holds, and whether it is there, is data: the build reads it when it runs.
+/// A plan that took it while it was written changes when a curator edits a
+/// list or adds a file, and a build from it does what the tree held that day.
+/// So ingest reads the configuration — the Makefile and what it includes, the
+/// configuration file, the repository's `owlmake.yaml`, the workflows and
+/// scripts that say how the repository is built, the configuration's digest
+/// through the gate — and where the repository and its build files are, and a
+/// path the build reads is named in the plan and read by the build.
+///
+/// No type tells a reading of the configuration from a reading of data, so
+/// every reading of the tree under ingest is counted, outside the tests at the
+/// end of each file: of what a file holds (`fs::read`, `read_to_string`,
+/// `File::open`, `io::load`, `load_catalog`) and of whether a path is there
+/// (`exists`, `is_file`, `is_dir`, `metadata`, `canonicalize`). Each file has
+/// as many as it has. One more is a reading to justify, and data is a path the
+/// plan names. Not all of today's are configuration: `robot.rs` reads the form
+/// of a query, and `planner.rs` the version file and whether a catalog, a
+/// component, a pattern directory or a product's term list is there.
+#[test]
+fn ingest_reads_of_the_tree_are_counted() {
+    const READINGS: [&str; 11] = [
+        "fs::read(",
+        "read_to_string(",
+        "File::open(",
+        "io::load(",
+        "load_catalog(",
+        ".exists()",
+        ".is_file()",
+        ".is_dir()",
+        "metadata(",
+        "canonicalize(",
+        "try_exists(",
+    ];
+    const COUNTED: [(&str, usize); 7] = [
+        // Where the repository, its configuration and its plan file are; the
+        // configuration; the mirror scripts; a seeded ontology's IRI.
+        ("odk.rs", 24),
+        // The configuration file's digest.
+        ("odk/gate.rs", 1),
+        // The Makefile and what it includes; whether a pattern rule's
+        // prerequisite is there to build from.
+        ("odk/makefile.rs", 4),
+        ("odk/planner.rs", 23),
+        ("odk/robot.rs", 1),
+        // `update_repo`, which writes the repository's files, reads them first.
+        ("odk/update.rs", 6),
+        // The workflows and the wrapper that name the releases a build runs.
+        ("odk/workflows.rs", 3),
+    ];
+    let src = src_root();
+    let mut files = vec![src.join("odk.rs")];
+    rust_files(&src.join("odk"), &mut files);
+    let mut wrong = Vec::new();
+    for file in &files {
+        let text = std::fs::read_to_string(file).unwrap();
+        let readings: usize = text
+            .lines()
+            .take_while(|l| !l.starts_with("#[cfg(test)]"))
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .map(|l| READINGS.iter().map(|r| l.matches(r).count()).sum::<usize>())
+            .sum();
+        let name = file.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+        let counted = COUNTED.iter().find(|(f, _)| *f == name).map_or(0, |(_, n)| *n);
+        if readings != counted {
+            wrong.push(format!("{name}: {readings} reading(s) of the tree, {counted} counted"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "ingest reads the tree in places nobody has counted. A plan is written from the build \
+         configuration; what the build reads is a path the plan names, read when the build runs:\n  {}",
+        wrong.join("\n  ")
+    );
+}
+
 /// **A step's shell is started in one place.** A command line of a step — a
 /// recipe line, a captured command, the test of a branch — is run by `sh`, and
 /// the shell `build::recipe::step_shell` makes is the one that has owlmake's

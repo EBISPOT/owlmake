@@ -1126,6 +1126,115 @@ fn a_cached_custom_module_is_kept_whole_by_the_merged_import() {
     );
 }
 
+/// The merged import reads a seed list the plan makes by a rule of its own as
+/// that rule writes it, and makes it first, as a module's own pipeline does:
+/// EFO's `imports/<id>_terms.txt` is a `cat` of lists under
+/// `iri_dependencies/`, and the plan names the list the extraction reads, not
+/// the lists it is made from. A list read before it is made is not there, and
+/// the merged module would have nothing of it.
+#[test]
+fn the_merged_import_makes_a_seed_list_before_it_reads_it() {
+    let root = scratch("madeseed");
+    let ont = root.join("src/ontology");
+    let mirror = ont.join("mirror/a.owl");
+
+    // A_1 is seeded through the list the plan makes, A_2 is its parent, and
+    // A_3 is a leaf nothing seeds.
+    write(
+        &mirror,
+        "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://example.org/a.owl>\n\
+         Declaration(Class(<http://example.org/a/A_1>))\n\
+         Declaration(Class(<http://example.org/a/A_2>))\n\
+         Declaration(Class(<http://example.org/a/A_3>))\n\
+         SubClassOf(<http://example.org/a/A_1> <http://example.org/a/A_2>)\n\
+         AnnotationAssertion(rdfs:label <http://example.org/a/A_1> \"a one\")\n\
+         AnnotationAssertion(rdfs:label <http://example.org/a/A_2> \"a two\")\n\
+         AnnotationAssertion(rdfs:label <http://example.org/a/A_3> \"a three\")\n\
+         )\n",
+    );
+    write(&ont.join("iri_dependencies/a_terms.txt"), "http://example.org/a/A_1\n");
+    write(&ont.join("iri_dependencies/relations.txt"), "http://example.org/a/A_9\n");
+    write(
+        &ont.join("x-edit.ofn"),
+        "Ontology(<http://example.org/x-edit.owl>\n\
+         Declaration(Class(<http://example.org/x/X_9>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("catalog-v001.xml"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n\
+         <catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+         </catalog>\n",
+    );
+    write(
+        &root.join("owlmake.yaml"),
+        &format!(
+            "use_builtin_rules: false\n\
+             id: x\n\
+             version: '1'\n\
+             ontology_iri: http://example.org/x.owl\n\
+             reasoner: elk\n\
+             use_base_merging: true\n\
+             merged_import: src/ontology/imports/merged_import.owl\n\
+             merged_import_iri: http://example.org/x/imports/merged_import.owl\n\
+             edit_file: src/ontology/x-edit.ofn\n\
+             catalog_file: src/ontology/catalog-v001.xml\n\
+             imports:\n\
+             - id: a\n\
+             \x20 source: file://{mirror}\n\
+             \x20 output: src/ontology/imports/a_import.owl\n\
+             \x20 steps:\n\
+             \x20 - op: extract\n\
+             \x20   method: BOT\n\
+             \x20   term_files:\n\
+             \x20   - src/ontology/imports/a_terms.txt\n\
+             \x20 product:\n\
+             \x20   id: a\n\
+             \x20   mirror_from: file://{mirror}\n\
+             targets:\n\
+             - target: src/ontology/imports/a_terms.txt\n\
+             \x20 needs: [src/ontology/iri_dependencies/a_terms.txt, src/ontology/iri_dependencies/relations.txt]\n\
+             \x20 steps:\n\
+             \x20 - op: shell\n\
+             \x20   command: cat iri_dependencies/a_terms.txt iri_dependencies/relations.txt | sort | uniq > imports/a_terms.txt\n\
+             refresh_groups:\n\
+             - name: mirrors\n\
+             \x20 flag: MIR\n\
+             \x20 targets:\n\
+             \x20 - src/ontology/mirror/a.owl\n\
+             \x20 default: keep\n\
+             - name: imports\n\
+             \x20 flag: IMP\n\
+             \x20 targets:\n\
+             \x20 - src/ontology/imports/merged_import.owl\n\
+             \x20 default: keep\n",
+            mirror = mirror.display(),
+        ),
+    );
+    std::fs::create_dir_all(ont.join("imports")).unwrap();
+
+    let out = bin()
+        .args(["make", "imports/merged_import.owl", "--rebuild", "imports", "--keep", "mirrors", "-C"])
+        .arg(&ont)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "merged import build failed:\n{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        std::fs::read_to_string(ont.join("imports/a_terms.txt")).ok().as_deref(),
+        Some("http://example.org/a/A_1\nhttp://example.org/a/A_9\n"),
+        "the seed list is not as its rule writes it:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let merged = std::fs::read_to_string(ont.join("imports/merged_import.owl")).unwrap();
+    assert!(
+        merged.contains("A_1") && merged.contains("A_2"),
+        "the term the made list seeds, and its parent, are not in the merged import:\n{merged}"
+    );
+    assert!(!merged.contains("A_3"), "a leaf nothing seeds is in the merged import:\n{merged}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// With `merged_import_shards`, the merged import is one functional-syntax
 /// document per source ontology plus an index that `owl:imports` them, and a
 /// single `rewriteURI` catalog line resolves the lot. Ontology-level components
@@ -2001,8 +2110,8 @@ fn a_rebuild_of_the_imports_makes_what_make_makes_in_its_sequence() {
     }
 
     // The file with the modules' rules taken out: each module is made by its
-    // product's pipeline alone. Nothing then ties `a`'s module to its term list,
-    // so the sequence is make's less that list.
+    // product's pipeline alone, which names the term list it reads, and that
+    // list is made before it is read: the sequence is make's.
     let mut stated: serde_yaml::Value = serde_yaml::from_str(&plan).unwrap();
     let targets = stated.get_mut("targets").and_then(|t| t.as_sequence_mut()).expect("the file states its targets");
     let stated_targets = targets.len();
@@ -2013,8 +2122,7 @@ fn a_rebuild_of_the_imports_makes_what_make_makes_in_its_sequence() {
     assert!(targets.len() < stated_targets, "the file states no rule for the modules to take out:\n{plan}");
     let by_pipelines = serde_yaml::to_string(&stated).unwrap();
     let made = rebuilt("from the file with the modules' rules taken out", &by_pipelines, &[]);
-    let expected: Vec<&str> = ALL.iter().copied().filter(|t| *t != "imports/a_terms.txt").collect();
-    assert_eq!(made, expected, "from the file with the modules' rules taken out, `om make --rebuild imports` makes another sequence");
+    assert_eq!(made, ALL, "from the file with the modules' rules taken out, `om make --rebuild imports` makes another sequence");
 
     let _ = std::fs::remove_dir_all(&root);
 }
