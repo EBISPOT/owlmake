@@ -17290,7 +17290,7 @@
         "prepare_release",
         "all"
       ],
-      "about": "Build what the release needs \u2014 its checks, reports and artefacts, and whatever the repository adds to it \u2014 then publish it (`prepare_release`)",
+      "about": "Build what the release needs \u2014 its checks, reports and artefacts, and whatever the repository adds to it \u2014 then run the release's own steps, which publish it (`prepare_release`)",
       "passthrough": false,
       "args": [
         {

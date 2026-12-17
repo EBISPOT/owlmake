@@ -630,16 +630,19 @@ fn a_standard_file_builds_a_release() {
     assert!(!out.status.success() && said.contains("om make test tiny.obo"), "{said}");
 
     // `prepare_release` is what its plan entry needs — the checks, the artefacts
-    // and what the repository added to it — and then the release, published at
-    // the root.
+    // and what the repository added to it — and then its own steps: the release
+    // copied to the root, `CLEANFILES` removed from the ontology directory, and
+    // the closing message.
     let (out, said) = om_in(&root, &["make", "prepare_release"]);
     assert!(out.status.success(), "the release failed:\n{said}");
     assert!(said.contains("Finished running all tests successfully"), "the release ran the checks:\n{said}");
     assert!(said.contains("released-its-own-way"), "and what the repository added to it:\n{said}");
-    assert!(
-        root.join("tiny.owl").is_file() && root.join("tiny-base.owl").is_file(),
-        "and published the release at the root:\n{said}"
-    );
+    for file in ["tiny.owl", "tiny-base.owl", "tiny.obo", "tiny-full.owl"] {
+        assert!(root.join(file).is_file(), "the release did not publish `{file}` at the root:\n{said}");
+        assert!(!ont.join(file).exists(), "the release left `{file}` in the ontology directory:\n{said}");
+    }
+    assert!(!ont.join("tmp/merged-tiny-edit.ofn").exists(), "the release left its merged edit file:\n{said}");
+    assert!(said.contains("Release files are now in ../.."), "the release did not run its last step:\n{said}");
 
     // The file is the build: nothing rewrote it.
     let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
@@ -713,8 +716,8 @@ fn a_standard_file_without_an_odk_release_writes_instance_frames() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A release that something it needs failed is built as far as it goes and left
-/// unpublished, and the run says so and fails.
+/// A release that something it needs failed is built as far as it goes, and its
+/// own steps, which publish it, do not run: the run says so and fails.
 #[test]
 fn a_release_that_fails_is_not_published() {
     let root = tiny_repo(
@@ -724,9 +727,13 @@ fn a_release_that_fails_is_not_published() {
     );
     let (out, said) = om_in(&root, &["make", "prepare_release"]);
     assert!(!out.status.success(), "a release whose own addition failed succeeded:\n{said}");
-    assert!(said.contains("not publishing the release"), "without saying it was not published:\n{said}");
+    assert!(
+        said.contains("[prepare_release] not remade because of errors: `broken` failed"),
+        "without saying the release's own steps did not run:\n{said}"
+    );
     assert!(root.join("src/ontology/tiny.owl").is_file(), "the artefacts are still built:\n{said}");
     assert!(!root.join("tiny.owl").exists(), "but nothing is published:\n{said}");
+    assert!(!said.contains("Release files are now in"), "the release's own steps ran:\n{said}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
