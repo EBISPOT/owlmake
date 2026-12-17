@@ -165,6 +165,12 @@ pub struct OdkRepo {
     /// again under another switch value. `None` for a file that says
     /// `use_builtin_rules: false`.
     pub builtin: Option<builtin::Config>,
+    /// With the built-in rules, the targets whose rules the repository changed
+    /// in the build file generated for its configuration, or added to it: the
+    /// rule for each is read from that file in place of the built-in one,
+    /// before the rules the repository wrote in its `<id>.Makefile`. Empty
+    /// for any other repository. See [`OdkRepo::plan_file`].
+    pub changed_in_generated: Vec<String>,
     /// The variables bound before the rules were built — the ones a plan file
     /// states, and the edit file it names — kept so the same configuration can
     /// be resolved again under another value of a switch (see
@@ -266,8 +272,19 @@ fn configuration_under(
         None => makefile::MakeModel::with_flags(dir, seeded, under),
     };
     match own {
-        OwnRules::None => {}
-        OwnRules::File => {
+        OwnRules::File(changed) => {
+            // The rules the repository changed in its generated build file, as
+            // that file states them under this resolution's switches. Where it
+            // has no rule for a target here, the target has none either.
+            if !changed.is_empty() {
+                let generated = makefile::MakeModel::parse_file_with_flags(&dir.join("Makefile"), seeded, under)?;
+                for target in changed {
+                    match generated.rules.get(target) {
+                        Some(rule) => make.rules.insert(target.clone(), rule.clone()),
+                        None => make.rules.remove(target),
+                    };
+                }
+            }
             if let Some(config) = standard {
                 let own_rules = dir.join(format!("{}.Makefile", config.id));
                 if own_rules.exists() {
@@ -335,10 +352,10 @@ fn configuration_under(
 /// Where the rules a repository wrote itself come from.
 #[derive(Clone, Copy)]
 enum OwnRules<'a> {
-    /// Nowhere: the standard build alone.
-    None,
-    /// Its `<id>.Makefile`.
-    File,
+    /// Its `<id>.Makefile`, after the rules of the targets named here, which
+    /// it changed in the build file generated for its configuration or added
+    /// to it.
+    File(&'a [String]),
     /// What its `owlmake.yaml` states: its targets and phony names, the values
     /// of its own switches, and which of its targets are intermediates.
     Stated(&'a OwlmakeSpec),
@@ -349,20 +366,34 @@ impl OdkRepo {
     /// rules rather than read from a generated Makefile. `path` is the repository
     /// root or its ontology directory.
     pub fn load_with_builtin_rules(path: &Path) -> Result<OdkRepo> {
-        Self::load_builtin(path, true)
+        Self::load_builtin(path, Vec::new())
     }
 
-    /// As [`load_with_builtin_rules`](Self::load_with_builtin_rules), with or
-    /// without the rules the repository wrote itself.
-    fn load_builtin(path: &Path, own_rules: bool) -> Result<OdkRepo> {
+    /// The repository at `path` as the file [`OdkRepo::spec_for`] writes for
+    /// it is written from: the built-in rules, with the rules it changed in its
+    /// generated build file and the rules it wrote itself, where the file keeps
+    /// the standard build; its build configuration as it stands where the file
+    /// states the whole build.
+    pub fn load_as_its_file_is_written(path: &Path) -> Result<OdkRepo> {
+        let repo = Self::load(path)?;
+        let full = repo.plan(&[])?;
+        match repo.builtin_rules_underlie(&full) {
+            Some((_, changed)) => Self::load_builtin(&repo.dir, changed),
+            None => Ok(repo),
+        }
+    }
+
+    /// As [`load_with_builtin_rules`](Self::load_with_builtin_rules), with the
+    /// rule for each of `changed` read from the repository's generated build
+    /// file ([`OdkRepo::changed_in_generated`]).
+    fn load_builtin(path: &Path, changed: Vec<String>) -> Result<OdkRepo> {
         let dir = resolve_ontology_dir(path)?;
         let yaml_path = find_odk_yaml(&dir)?;
         let text = std::fs::read_to_string(&yaml_path)?;
         let config = builtin::Config::parse_odk(&text)
             .with_context(|| format!("reading {}", yaml_path.display()))?
             .emulating(generated_by(&dir));
-        let own = if own_rules { OwnRules::File } else { OwnRules::None };
-        let make = configuration(Some(&config), &dir, &[], makefile::Under::default(), own)?;
+        let make = configuration(Some(&config), &dir, &[], makefile::Under::default(), OwnRules::File(&changed))?;
         let mut yaml = parse_odk_yaml(&text, &yaml_path)?;
         if yaml.release_artefacts.is_empty() {
             yaml.release_artefacts = vec!["base".to_string(), "full".to_string()];
@@ -383,6 +414,7 @@ impl OdkRepo {
             assumed: Vec::new(),
             spec: None,
             builtin: Some(config),
+            changed_in_generated: changed,
         })
     }
 
@@ -458,6 +490,7 @@ impl OdkRepo {
                     assumed: Vec::new(),
                     spec: None,
                     builtin: None,
+                    changed_in_generated: Vec::new(),
                 });
             }
             // No edit file either: a non-ODK repo that just ships its ontology as
@@ -496,6 +529,7 @@ impl OdkRepo {
                     assumed: Vec::new(),
                     spec: None,
                     builtin: None,
+                    changed_in_generated: Vec::new(),
                 });
             }
             bail!(
@@ -558,6 +592,7 @@ impl OdkRepo {
             assumed: Vec::new(),
             spec: None,
             builtin: None,
+            changed_in_generated: Vec::new(),
         })
     }
 
@@ -657,6 +692,7 @@ impl OdkRepo {
             assumed: Vec::new(),
             spec: Some(spec),
             builtin: config,
+            changed_in_generated: Vec::new(),
         })
     }
 
@@ -721,8 +757,12 @@ impl OdkRepo {
     /// The standard build underlies the file when the repository has a
     /// configuration and the build file generated from it says nothing the
     /// configuration does not, so that the standard build for those options IS its
-    /// build. Otherwise — no configuration, or a build file generated by another
-    /// release than the one the standard build follows — the file says
+    /// build — nothing, that is, but the rules of targets the repository changed
+    /// in that file or added to it ([`OdkRepo::changed_in_generated`]). Those are
+    /// its own, as the rules it wrote in its `<id>.Makefile` are, and the file
+    /// states the targets they make. Otherwise — no configuration, a build file
+    /// generated by another release than the one the standard build follows, or
+    /// one that differs in more than the rules of its targets — the file says
     /// `use_builtin_rules: false` and states the whole build, and why is reported.
     ///
     /// "Beyond" is measured, not declared: the build is planned from the base the
@@ -735,7 +775,7 @@ impl OdkRepo {
     pub fn plan_file(&self, full: &crate::plan::Plan) -> Result<OwlmakeSpec> {
         let standard = self.builtin_rules_underlie(full);
         let options = match &standard {
-            Some(options) => options.clone(),
+            Some((options, _)) => options.clone(),
             None => {
                 let mut only_id = serde_json::Map::new();
                 only_id.insert("id".into(), full.id.clone().into());
@@ -753,14 +793,15 @@ impl OdkRepo {
         }
         // The base the file names, with nothing else stated, and the build the
         // repository has: the standard build for its options plus the rules it
-        // wrote itself, or the whole of what its build file resolves to.
+        // changed in its generated build file and the rules it wrote itself, or
+        // the whole of what its build file resolves to.
         // Each plan here holds a stand-in where a listed name would be: the
         // file states what is made from a pattern, never the names.
         let resolve = |spec: &OwlmakeSpec| -> Result<crate::plan::Plan> {
             OdkRepo::from_file(spec.clone(), self.root.clone(), self.dir.clone())?.symbolic_plan(&[])
         };
-        let mine = match standard {
-            Some(_) => Self::load_builtin(&self.dir, true)?.symbolic_plan(&[])?,
+        let mine = match &standard {
+            Some((_, changed)) => Self::load_builtin(&self.dir, changed.clone())?.symbolic_plan(&[])?,
             None => self.symbolic_plan(&[])?,
         };
         let base = match standard {
@@ -775,11 +816,13 @@ impl OdkRepo {
     }
 
     /// Whether the built-in rules underlie this repository's file, and if so
-    /// its options under owlmake's names. See [`OdkRepo::plan_file`].
+    /// its options under owlmake's names and the targets whose rules it
+    /// changed in its generated build file ([`OdkRepo::changed_in_generated`]).
+    /// See [`OdkRepo::plan_file`].
     fn builtin_rules_underlie(
         &self,
         full: &crate::plan::Plan,
-    ) -> Option<serde_json::Map<String, serde_json::Value>> {
+    ) -> Option<(serde_json::Map<String, serde_json::Value>, Vec<String>)> {
         let Some(config_file) = self.config_file_name() else {
             status!("plan: recording the build as the repository's own: it has no configuration");
             return None;
@@ -791,31 +834,42 @@ impl OdkRepo {
             );
             return None;
         }
-        let standard = OdkRepo::load_with_builtin_rules(&self.dir)
-            .and_then(|r| r.plan(&[]))
-            .map(|plan| builtin::differences_from_generated(full, &plan));
-        match standard {
-            Ok(differences) if differences.is_empty() => {}
-            Ok(differences) => {
-                let named: Vec<&str> = differences
-                    .iter()
-                    .filter_map(|d| d.lines().next())
-                    .take(5)
-                    .collect();
-                status!(
-                    "plan: recording the build as the repository's own: the generated build file \
-                     differs from the standard build for this configuration in {} place(s) — {}{}",
-                    differences.len(),
-                    named.join("; "),
-                    if differences.len() > named.len() { "; …" } else { "" }
-                );
-                return None;
+        let standard = OdkRepo::load_with_builtin_rules(&self.dir).and_then(|r| r.plan(&[]));
+        let changed = match standard {
+            Ok(standard) => {
+                let differences = builtin::differences_from_generated(full, &standard);
+                if differences.is_empty() {
+                    Vec::new()
+                } else if let Some(changed) = self.changed_in_generated_file(full, &standard) {
+                    status!(
+                        "plan: keeping the standard build: the generated build file differs from it \
+                         for this configuration only in the rules of {} target(s), which the file \
+                         states as the repository's own: {}",
+                        changed.len(),
+                        changed.join(", ")
+                    );
+                    changed
+                } else {
+                    let named: Vec<&str> = differences
+                        .iter()
+                        .filter_map(|d| d.lines().next())
+                        .take(5)
+                        .collect();
+                    status!(
+                        "plan: recording the build as the repository's own: the generated build file \
+                         differs from the standard build for this configuration in {} place(s) — {}{}",
+                        differences.len(),
+                        named.join("; "),
+                        if differences.len() > named.len() { "; …" } else { "" }
+                    );
+                    return None;
+                }
             }
             Err(e) => {
                 status!("plan: recording the build as the repository's own: {e:#}");
                 return None;
             }
-        }
+        };
         let text = std::fs::read_to_string(self.dir.join(&config_file)).ok()?;
         let raw: serde_json::Value = serde_yaml::from_str(&text).ok()?;
         // The options under owlmake's names: what configures a tool owlmake does
@@ -830,7 +884,26 @@ impl OdkRepo {
             }
             options.insert(key.clone(), value.clone());
         }
-        Some(options)
+        Some((options, changed))
+    }
+
+    /// The targets whose rules this repository changed in its generated build
+    /// file, or added to it, when those rules are all that file says beyond the
+    /// built-in rules for its configuration: with the rule for each read from
+    /// the generated file in place of the built-in one, the built-in rules give
+    /// `full`, the plan the generated file gives. `standard` is the plan the
+    /// built-in rules give as they stand.
+    fn changed_in_generated_file(
+        &self,
+        full: &crate::plan::Plan,
+        standard: &crate::plan::Plan,
+    ) -> Option<Vec<String>> {
+        let changed = builtin::targets_changed_in_generated(full, standard);
+        if changed.is_empty() {
+            return None;
+        }
+        let with_changes = Self::load_builtin(&self.dir, changed.clone()).and_then(|r| r.plan(&[])).ok()?;
+        builtin::differences_from_generated(full, &with_changes).is_empty().then_some(changed)
     }
 
     /// Whether this repository is resolved from its `owlmake.yaml` rather than
@@ -880,6 +953,7 @@ impl OdkRepo {
             seeded: self.seeded,
             spec: self.spec.clone(),
             builtin: self.builtin.clone(),
+            changed_in_generated: self.changed_in_generated.clone(),
             seeded_vars: self.seeded_vars.clone(),
             assumed: cases.to_vec(),
         })
@@ -911,7 +985,8 @@ impl OdkRepo {
                 .ok();
         }
         if let Some(config) = &self.builtin {
-            return configuration(Some(config), &self.dir, &self.seeded_vars, under, OwnRules::File).ok();
+            let own = OwnRules::File(&self.changed_in_generated);
+            return configuration(Some(config), &self.dir, &self.seeded_vars, under, own).ok();
         }
         let main_mk = self.dir.join("Makefile");
         if !main_mk.exists() {

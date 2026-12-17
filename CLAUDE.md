@@ -332,9 +332,13 @@ Not any of these, each of which has been proposed and turned down:
 
 Ingesting a generated Makefile stays, in two roles only. It is the **migration
 tool**: read a repo's ODK yaml and its own `<id>.Makefile`, write the short
-`owlmake.yaml` — and only when the generated file is what the standard build
-generates for that configuration; otherwise say what differs and write the build
-as the repository's own (`use_builtin_rules: false`, every target stated). And it
+`owlmake.yaml`. Where the generated file differs from what the standard build
+generates for that configuration only in the rules of some targets — recipes the
+repository changed in it (CL's), or rules it added — those rules are the
+repository's own, as its `<id>.Makefile` is, and the short file states their
+targets under `targets`; where it differs in anything else, say what differs and
+write the build as the repository's own (`use_builtin_rules: false`, every
+target stated). And it
 is the **oracle**: for any configuration, the built-in rules must
 resolve to the same plan as ingesting the Makefile ODK generated for it
 (`odk::builtin::differences_from_generated`).

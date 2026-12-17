@@ -57,11 +57,11 @@ fn fixtures_of(release: &str) -> Vec<std::path::PathBuf> {
 }
 
 /// The plan a repository's file was written from: the built-in rules with the
-/// rules it wrote itself where its file keeps the standard build, and its
-/// build configuration as it stands where the file states the whole build.
-fn plan_the_file_was_written_from(root: &Path, file: &owlmake::spec::OwlmakeSpec) -> BTreeMap<String, serde_json::Value> {
-    let repo = if file.use_builtin_rules { OdkRepo::load_with_builtin_rules(root) } else { OdkRepo::load(root) };
-    resolved(&repo.expect("loading"))
+/// rules it changed in its generated build file and the rules it wrote itself
+/// where its file keeps the standard build, and its build configuration as it
+/// stands where the file states the whole build.
+fn plan_the_file_was_written_from(root: &Path) -> BTreeMap<String, serde_json::Value> {
+    resolved(&OdkRepo::load_as_its_file_is_written(root).expect("loading"))
 }
 
 /// Take a repository's Makefile, its own rules and its configuration out of
@@ -330,6 +330,75 @@ fn a_makefile_of_odk_1_6_keeps_the_standard_build_and_states_the_release() {
     }
 }
 
+/// A repository that changed recipes of the build file generated for its
+/// configuration keeps the standard build: its file states the targets whose
+/// rules it changed, and nothing else the generated file holds. These are the
+/// two changes CL made to its own: a script of the repository's runs before a
+/// template component is made, and the ontology command is given a prefix to
+/// write for a downloaded component. Here they are made to the build file ODK
+/// generated for a configuration with both kinds of component. From the file
+/// alone, the plan is the plan the changed build file gives.
+#[test]
+fn a_generated_build_file_with_changed_recipes_keeps_the_standard_build() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/components-all");
+    let root = repository_for(&fixture, "changed");
+    let makefile = root.join("src/ontology/Makefile");
+    let mut text = std::fs::read_to_string(&makefile).unwrap();
+    let template_rule =
+        "$(COMPONENTSDIR)/tmpl.owl: $(TEMPLATEDIR)/one.tsv $(TEMPLATEDIR)/two.csv $(TMPDIR)/stamp-component-tmpl.owl\n";
+    let annotate = "$(ROBOT) annotate --input $(TMPDIR)/component-download-fetched.owl.owl";
+    for (from, to) in [
+        (
+            template_rule.to_string(),
+            format!("{template_rule}\tpython3 $(SCRIPTSDIR)/validate_tmpl.py $(TEMPLATEDIR)/one.tsv $(SRC)\n"),
+        ),
+        (annotate.to_string(), annotate.replace("$(ROBOT) ", "$(ROBOT) --add-prefix \"obo: http://purl.obolibrary.org/obo/\" ")),
+    ] {
+        assert_eq!(text.matches(&from).count(), 1, "the generated build file holds `{from}` once");
+        text = text.replace(&from, &to);
+    }
+    std::fs::write(&makefile, text).unwrap();
+    let generated = OdkRepo::load(&root).expect("loading").plan(&[]).expect("planning");
+
+    let spec = OdkRepo::spec_for(&root).expect("writing the file");
+    assert!(
+        spec.use_builtin_rules,
+        "the file states the whole build for two recipes the repository changed in its generated build file"
+    );
+    let mut stated: Vec<&str> = spec.targets.iter().map(|t| t.target.as_str()).collect();
+    stated.sort();
+    assert_eq!(
+        stated,
+        ["components/fetched.owl", "components/tmpl.owl"],
+        "the file states other targets than the two whose rules the repository changed"
+    );
+    let steps = |target: &str| {
+        let stated = spec.targets.iter().find(|t| t.target == target).unwrap();
+        serde_json::to_string(&stated.steps).unwrap()
+    };
+    assert!(steps("components/tmpl.owl").contains("validate_tmpl.py"), "{}", steps("components/tmpl.owl"));
+    assert!(
+        steps("components/fetched.owl").contains("obo: http://purl.obolibrary.org/obo/"),
+        "{}",
+        steps("components/fetched.owl")
+    );
+
+    let (lines, problems) = file_alone_differences(&root, "changed", Some(true));
+    assert!(
+        problems.is_empty(),
+        "the plan from the {lines}-line file alone differs from the plan it was written from:\n{}",
+        problems.join("\n")
+    );
+    let alone = OdkRepo::load(&root).expect("loading from owlmake.yaml alone").plan(&[]).expect("planning");
+    let differences = owlmake::odk::builtin::differences_from_generated(&generated, &alone);
+    assert!(
+        differences.is_empty(),
+        "the plan from the file alone is not the plan the changed build file gives:\n{}",
+        differences.join("\n")
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A script a step runs by a path is required by that path, as the command
 /// spells it: `./list-terms.sh` is a file of the directory the step runs in,
 /// where `list-terms.sh` would be a program found on the search path. And a
@@ -393,7 +462,7 @@ fn file_alone_differences(root: &Path, name: &str, standard: Option<bool>) -> (u
     if let Some(standard) = standard {
         assert_eq!(spec.use_builtin_rules, standard, "{name}: the file is not of the kind this test is about");
     }
-    let before = plan_the_file_was_written_from(root, &spec);
+    let before = plan_the_file_was_written_from(root);
     let file = root.join("owlmake.yaml");
     owlmake::spec::save(&spec, &file).expect("saving owlmake.yaml");
     let lines = std::fs::read_to_string(&file).unwrap().lines().count();
@@ -717,8 +786,9 @@ fn without_build_files(root: &Path) -> std::path::PathBuf {
 /// For every repository, whichever kind of file it has, the plan its file was
 /// written from is compared with the plan the file alone resolves to, as the
 /// two stand: the build configuration (`OdkRepo::load`) where the file states
-/// every target, the built-in rules with the repository's own where it keeps
-/// the standard build. Every repository named is compared: one that cannot be
+/// every target, the built-in rules with the rules the repository changed in
+/// its generated build file and its own where it keeps the standard build
+/// (`OdkRepo::load_as_its_file_is_written`). Every repository named is compared: one that cannot be
 /// planned is reported as failed, and the rest still run.
 ///
 /// For a file that keeps the standard build, how the build configuration
@@ -738,7 +808,7 @@ fn a_file_alone_resolves_a_real_repository() {
             let spec = OdkRepo::spec_for(root)?;
             let configured = owlmake::odk::builtin::comparable(&OdkRepo::load(root)?.plan(&[])?);
             let written_from = match spec.use_builtin_rules {
-                true => owlmake::odk::builtin::comparable(&OdkRepo::load_with_builtin_rules(root)?.plan(&[])?),
+                true => owlmake::odk::builtin::comparable(&OdkRepo::load_as_its_file_is_written(root)?.plan(&[])?),
                 false => configured.clone(),
             };
             let scratch = without_build_files(root);
