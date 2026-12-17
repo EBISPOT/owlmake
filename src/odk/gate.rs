@@ -63,6 +63,12 @@ impl Structural {
         Structural { decides: format!("`$({})` computes names the plan states out of it", call.trim()), tests: false }
     }
 
+    /// The value is part of the name of the variable the reference
+    /// `$(reference)` reads, so it decides which variable that is.
+    pub(crate) fn variable_name(reference: &str) -> Structural {
+        Structural { decides: format!("it names the variable `$({})` reads", reference.trim()), tests: false }
+    }
+
     /// Whether a conditional tests the answer: it then decides which rules
     /// and assignments there are, and the names of a listing cannot be it.
     pub(crate) fn tests(&self) -> bool {

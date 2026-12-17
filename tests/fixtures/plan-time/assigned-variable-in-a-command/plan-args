@@ -1,0 +1,2 @@
+CLEANFILES=zed.tmp
+env CLEANFILES=zed.tmp

@@ -546,9 +546,10 @@ pub fn file_contents(text: &str) -> String {
 /// A step that reads it says `{param:NAME}` ([`param_ref`]) and is given the
 /// run's value when it is about to run.
 ///
-/// A variable the configuration assigns is one too where a recipe branches
-/// on its value ([`command_line_only`](Parameter::command_line_only)): the
-/// plan keeps the branch, and a run's command line chooses.
+/// A variable the configuration assigns is one too where only recipes read
+/// it and the plan can hand a run's value to them
+/// ([`command_line_only`](Parameter::command_line_only)): a branch a recipe
+/// makes on it stays in the plan, and a run's command line gives the value.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Parameter {
@@ -566,10 +567,10 @@ pub struct Parameter {
     /// text fails the step.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub word: bool,
-    /// The build configuration assigns the variable itself, and a recipe
-    /// branches on its value. What it assigns is the default, and only a
-    /// command line gives another value: what the run's environment holds
-    /// under the name is not read.
+    /// The build configuration assigns the variable itself, and only its
+    /// recipes read it. What it assigns is the default, and only a command
+    /// line gives another value: what the run's environment holds under the
+    /// name is not read.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub command_line_only: bool,
     /// The texts the conditionals of the configuration compare the value
@@ -902,11 +903,13 @@ pub struct Plan {
     /// each with the value this plan is written under.
     ///
     /// A command line may name any variable, and what it names replaces what
-    /// the configuration assigns. The plan holds each of these at one value,
-    /// so a run that names one gives that value, which changes nothing, or is
-    /// refused by name. `None` is a value no command line can spell: what a
-    /// command printed, the files a pattern names, the day of the build, the
-    /// target being built.
+    /// the configuration assigns. One only recipes read, where a step can be
+    /// handed the run's value, is a parameter
+    /// ([`Parameter::command_line_only`]). The plan holds each of these at
+    /// one value, so a run that names one gives that value, which changes
+    /// nothing, or is refused by name. `None` is a value no command line can
+    /// spell: what a command printed, the files a pattern names, the day of
+    /// the build, the target being built.
     ///
     /// This is also what tells a name the build never reads from one it
     /// does: a run's `NAME=value` for a name that is no switch, no parameter,
