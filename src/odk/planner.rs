@@ -741,9 +741,19 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             }
             let mut unplaced: BTreeMap<&str, usize> = BTreeMap::new();
             marked(&words).for_each(|name| *unplaced.entry(name).or_default() += 1);
+            // The text with the configuration's values in it.
+            let valued = |text: &str| {
+                let mut text = text.to_string();
+                for name in named.keys() {
+                    text = text.replace(&format!("{MARK}{name}{MARK}"), &named[name]);
+                }
+                text
+            };
             let steps = robot::parse_command(&words, &robot_prefix);
             let mut tests = Vec::new();
-            let ontology = runs_ontology_tools(&words, &robot_prefix);
+            // A line runs the program its value names, whichever variable
+            // names it.
+            let ontology = runs_ontology_tools(&valued(&words), &robot_prefix);
             landings(
                 &steps,
                 ontology,
@@ -761,14 +771,6 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             );
             // A reading no step holds was taken up while the line was read.
             stated.extend(unplaced.iter().filter(|(_, left)| **left > 0).map(|(name, _)| name.to_string()));
-            // The text with the configuration's values in it.
-            let valued = |text: &str| {
-                let mut text = text.to_string();
-                for name in named.keys() {
-                    text = text.replace(&format!("{MARK}{name}{MARK}"), &named[name]);
-                }
-                text
-            };
             // A reading that changes which steps owlmake reads the line as —
             // one of its own commands left to a shell — is one the plan states.
             if shape(&steps) != shape(&robot::parse_command(&valued(&words), &robot_prefix)) {
@@ -5566,6 +5568,11 @@ mod recipe_only_tests {
         );
         assert_eq!(
             told("HEAP = 20G\nOWLTOOLS = OWLTOOLS_MEMORY=$(HEAP) owltools --use-catalog\nout.owl: in.owl\n\t$(OWLTOOLS) $< -o $@\n"),
+            named(&[])
+        );
+        // Whatever names the program a line runs, the line runs it.
+        assert_eq!(
+            told("QELK = --silence-elk\nOWLTOOLS = owltools --use-catalog\nout.txt: in.owl\n\t$(OWLTOOLS) $< $(QELK) -u > $@\n"),
             named(&[])
         );
         // A value a command of owlmake's own could not take as a parameter
