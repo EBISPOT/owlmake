@@ -180,6 +180,14 @@ pub struct MakeModel {
     /// a file the build makes. Collected during expansion and refused by the
     /// caller ([`MakeModel::uncarried_reads`]).
     pub uncarried: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// Where the text a pattern rule's `%` stands for, read as
+    /// [`crate::plan::stems::MARK`], decided more than where it stands: the
+    /// name of a variable, or the value of a function that reads the text,
+    /// each written with the mark where the text stood. A plan states such a
+    /// rule once for every name only where the target made for a name is the
+    /// one stated with the name's text in place of the mark, so the planner
+    /// refuses a rule with any of these ([`MakeModel::stem_use`]).
+    pub stem_uses: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// How many times a pattern has been read so far: each reading is told
     /// from the others by its number ([`crate::plan::listing`]).
     readings: std::cell::Cell<usize>,
@@ -1322,6 +1330,9 @@ impl MakeModel {
         if let Some(v) = autos.get(&name) {
             return self.automatic(&name, v, autos);
         }
+        if name.contains(crate::plan::stems::MARK) {
+            self.stem_use(format!("names the variable `$({name})`"));
+        }
         match self.vars.get(&name) {
             Some(var) => {
                 if !self.reads.borrow().contains(&name) {
@@ -1356,6 +1367,12 @@ impl MakeModel {
         }
         let value = self.settle(&value, &|| super::gate::Structural::function(&format!("{name} {args}")));
         hold(HeldKind::Computed, &format!("$({name} {})", args.trim()), &value)
+    }
+
+    /// Record that the text a pattern rule's `%` stands for decides `what`
+    /// ([`MakeModel::stem_uses`]).
+    fn stem_use(&self, what: String) {
+        self.stem_uses.borrow_mut().insert(what);
     }
 
     /// The next reading of a pattern.
@@ -1495,6 +1512,9 @@ impl MakeModel {
             _ => self.settle(&eargs, &|| super::gate::Structural::function(&format!("{name} {args}"))),
         };
         let a = split_top_commas(&eargs);
+        if eargs.contains(crate::plan::stems::MARK) && reads_the_stem(name, &a) {
+            self.stem_use(format!("is given to `$({name} {})`", eargs.trim()));
+        }
         use crate::plan::listing;
         let call = format!("{name} {}", args.trim());
         match name {
@@ -2167,6 +2187,42 @@ pub(crate) fn declares_about_targets(name: &str) -> bool {
     })
 }
 
+/// Whether `$(name ARGS)`, given `args` (expanded) of which one holds the text
+/// a pattern rule's `%` stands for, gives a value that depends on what that
+/// text holds and not only on where it stands. The text is one word with no
+/// blank in it, so a function of whole words gives it back as it was given.
+fn reads_the_stem(name: &str, args: &[&str]) -> bool {
+    use crate::plan::stems::MARK;
+    match name {
+        // A command runs when the build does, on the text as the build has it.
+        "shell" => false,
+        "strip" | "words" | "firstword" | "lastword" | "addprefix" | "addsuffix" | "join" | "if" | "or" | "and"
+        | "info" | "warning" | "error" | "eval" => false,
+        // Which word is taken is a number, which the text is not.
+        "word" | "wordlist" => args.iter().rev().skip(1).any(|a| a.contains(MARK)),
+        // Words keep their places only where there is one.
+        "sort" => args.first().is_some_and(|list| list.split_whitespace().count() > 1),
+        // A word is replaced or not by the text around the stem, as long as
+        // the pattern's own text reaches no further into the word than that.
+        "patsubst" => {
+            let (Some(pattern), Some(text)) = (args.first().map(|p| p.trim()), args.get(2)) else { return true };
+            pattern.contains(MARK)
+                || text.split_whitespace().filter(|w| w.contains(MARK)).any(|word| {
+                    let Some((before, after)) = word.split_once(MARK) else { return true };
+                    match pattern.split_once('%') {
+                        Some((opens, closes)) => {
+                            after.contains(MARK) || opens.len() > before.len() || closes.len() > after.len()
+                        }
+                        None => pattern.len() > before.len() + after.len()
+                            && pattern.starts_with(before)
+                            && pattern.ends_with(after),
+                    }
+                })
+        }
+        _ => true,
+    }
+}
+
 /// Match a `%` pattern against a word, returning the stem if it matches.
 pub(crate) fn match_pattern(pat: &str, word: &str) -> Option<String> {
     match pat.split_once('%') {
@@ -2550,7 +2606,10 @@ impl MakeModel {
                 return crate::plan::clock_ref(&format);
             }
             if let Some(file) = read_file_command(cmd) {
-                if !self.makes(file) {
+                // A file named after the text a pattern rule's `%` stands for
+                // is one file for each name, read by the command when the
+                // recipe runs.
+                if !self.makes(file) && !file.contains(crate::plan::stems::MARK) {
                     return crate::plan::file_ref(file);
                 }
             }
