@@ -164,6 +164,15 @@ as its own: the assignments, which its own command line overrides, and `-B` and
 `-k`. A switch, a parameter or a branched-on variable that a workflow line sets
 therefore reaches every `$(MAKE)` beneath it.
 
+A recipe may give such a make another value for a variable the configuration
+assigns: `$(MAKE) check TSV=data.tsv`, UBERON's `CLEANFILES=…`. The value is
+written in the configuration, so it is declared parameter space like a switch's
+other value: ingest resolves the configuration under each set of values its
+recipes give (with what the make running the recipe was given), the plan lists
+each set (`recipe_assignments`), and a target that comes out differently carries
+the set as a branch. The make the step starts builds under that set. A value no
+recipe gives is still refused by name.
+
 **P4 — Determinism.** Same plan plus same run inputs ⇒ same bytes. Anything else
 that changes output is a bug.
 
