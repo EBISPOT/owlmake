@@ -1111,6 +1111,33 @@ pub fn differences(
 /// plan the built-in rules give for the same configuration. Empty means the
 /// generated file says nothing the configuration does not, which is what lets a
 /// repository commit its options in place of the file.
+pub fn differences_from_generated(
+    generated: &crate::plan::Plan,
+    builtin: &crate::plan::Plan,
+) -> Vec<String> {
+    let (theirs, ours) = compared_with_generated(generated, builtin);
+    differences(&theirs, &ours, ("the generated file", "the built-in rules"))
+}
+
+/// The targets the plan read from a repository's generated build file holds
+/// otherwise than the plan the built-in rules give, or holds where that plan
+/// holds none, compared as [`differences_from_generated`] compares them: the
+/// targets whose rules the repository changed in that file, or added to it.
+pub fn targets_changed_in_generated(
+    generated: &crate::plan::Plan,
+    builtin: &crate::plan::Plan,
+) -> Vec<String> {
+    let (theirs, ours) = compared_with_generated(generated, builtin);
+    theirs
+        .iter()
+        .filter(|(key, value)| ours.get(*key) != Some(*value))
+        .filter_map(|(key, _)| key.strip_prefix("target "))
+        .map(str::to_string)
+        .collect()
+}
+
+/// The two plans [`differences_from_generated`] compares, as comparable data:
+/// the generated file's first, then the built-in rules'.
 ///
 /// Five things a generated file holds have no counterpart in rules built as
 /// data, and are set aside: the blanks it pads a command or a message with, and
@@ -1122,10 +1149,13 @@ pub fn differences(
 /// as they are built, so only switches gate them; and a rule that can only say
 /// it has to be written sends its reader to the repository's own build file,
 /// where the rules send them to the key of `owlmake.yaml` that states it.
-pub fn differences_from_generated(
+fn compared_with_generated(
     generated: &crate::plan::Plan,
     builtin: &crate::plan::Plan,
-) -> Vec<String> {
+) -> (
+    std::collections::BTreeMap<String, serde_json::Value>,
+    std::collections::BTreeMap<String, serde_json::Value>,
+) {
     fn set_aside(v: &mut serde_json::Value) {
         static HEAP: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
         let heap = HEAP.get_or_init(|| regex::Regex::new(r"(^|\s)OWLTOOLS_MEMORY=\S+ ").unwrap());
@@ -1201,7 +1231,7 @@ pub fn differences_from_generated(
             theirs.remove("field parameters");
         }
     }
-    differences(&theirs, &ours, ("the generated file", "the built-in rules"))
+    (theirs, ours)
 }
 
 // === The rules ==============================================================
