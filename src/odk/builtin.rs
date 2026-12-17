@@ -1193,9 +1193,8 @@ fn compared_with_generated(
     theirs.values_mut().for_each(set_aside);
     theirs.values_mut().for_each(where_to_state);
     ours.values_mut().for_each(where_to_state);
-    // The variables each assigns. The standard build's are its own: where the
-    // generated file computes a list in a variable, the rules may state the
-    // list. So a variable both name is compared, by the words of its value.
+    // The variables each assigns. The standard build's are its own, so a
+    // variable both name is compared.
     {
         let named = |side: &std::collections::BTreeMap<String, serde_json::Value>| -> std::collections::BTreeSet<String> {
             side.get("field assigned").and_then(|v| v.as_object()).map(|o| o.keys().cloned().collect()).unwrap_or_default()
@@ -1204,11 +1203,6 @@ fn compared_with_generated(
         for side in [&mut theirs, &mut ours] {
             if let Some(serde_json::Value::Object(assigned)) = side.get_mut("field assigned") {
                 assigned.retain(|name, _| both.contains(name));
-                for value in assigned.values_mut() {
-                    if let serde_json::Value::String(text) = value {
-                        *text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                    }
-                }
             }
         }
     }
@@ -1562,13 +1556,14 @@ fn variables(b: &mut Build, c: &Config) {
         let languages = c.babelon_translation_group.as_ref().map(|g| g.languages()).unwrap_or(&[]);
         b.var("TRANSLATIONSDIR", "../translations");
         b.var("BABELONPY", "babelon -q");
+        // A language's synonyms follow its translations after two blanks.
         b.var(
             "TRANSLATIONS_OWL",
             languages
                 .iter()
                 .map(|t| {
                     let synonyms = if t.include_template_synonyms {
-                        format!(" $(TRANSLATIONSDIR)/{}.synonyms.owl", t.id)
+                        format!("  $(TRANSLATIONSDIR)/{}.synonyms.owl", t.id)
                     } else {
                         String::new()
                     };

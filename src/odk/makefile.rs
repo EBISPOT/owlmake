@@ -1835,13 +1835,23 @@ fn looks_like_function_call(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_lowercase() || c == '-')
 }
 
+/// The logical lines of a configuration's text: each line with the lines a
+/// backslash at its end continues it with.
+///
+/// Outside a recipe, a backslash-newline and the blanks on either side of it
+/// are one blank, however many of them follow one another: `A = x \`, `   y`
+/// assigns `x y`. A recipe's line keeps the blanks before the backslash.
 fn join_continuations(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut cont = false;
     for line in text.split('\n') {
         let line = line.strip_suffix('\r').unwrap_or(line);
-        if cont {
+        if cont && !cur.starts_with('\t') {
+            cur.truncate(cur.trim_end_matches([' ', '\t']).len());
+            cur.push(' ');
+            cur.push_str(line.trim_start_matches([' ', '\t']));
+        } else if cont {
             // Continuation: collapse leading whitespace to a single space.
             cur.push(' ');
             cur.push_str(line.trim_start());
@@ -3372,6 +3382,27 @@ mod tests {
         assert_eq!(r.prereqs, vec!["thé.owl"]);
         assert_eq!(m.expand(&r.recipe[0]), "echo \"changes — please normalise\" à");
         assert_eq!(m.expand("prix: 5$€"), "prix: 5");
+    }
+
+    /// Outside a recipe, a backslash-newline and the blanks around it are one
+    /// blank, and so are several in a row. The values are the ones GNU Make 4.3
+    /// assigns for the same text.
+    #[test]
+    fn a_continued_assignment_has_one_blank_where_its_lines_join() {
+        let mut m = MakeModel::default();
+        m.ingest(concat!(
+            "E =\n",
+            "A = \\\n  x \\\n  $(E) \\\n   y\n",
+            "B = a   \\\n    b\n",
+            "C = \\\n  $(E)\n",
+            "D := p \\\n\\\n  q\n",
+            "MAIN = a.owl $(E)\n",
+            "ASSETS = \\\n  $(MAIN) \\\n  r.tsv\n",
+        ))
+        .unwrap();
+        for (name, value) in [("A", "x  y"), ("B", "a b"), ("C", ""), ("D", "p q"), ("ASSETS", "a.owl  r.tsv")] {
+            assert_eq!(m.expand(&format!("$({name})")), value, "`{name}`");
+        }
     }
 
     #[test]
