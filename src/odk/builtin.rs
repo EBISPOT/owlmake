@@ -1177,16 +1177,6 @@ fn compared_with_generated(
             }
         }
     }
-    // A name the generated file reads and never assigns, where only the plan's
-    // shape could depend on it, is none of the standard build's vocabulary.
-    let none = serde_json::Map::new();
-    let standard = ours.get("field parameters").and_then(|v| v.as_object()).unwrap_or(&none).clone();
-    if let Some(serde_json::Value::Object(parameters)) = theirs.get_mut("field parameters") {
-        parameters.retain(|k, v| standard.contains_key(k) || v.get("fixed").is_none());
-        if parameters.is_empty() {
-            theirs.remove("field parameters");
-        }
-    }
     (theirs, ours)
 }
 

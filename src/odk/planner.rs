@@ -1824,37 +1824,11 @@ fn native_patterns(
     out
 }
 
-/// Drop the targets a generated build configuration carries for managing ITSELF,
-/// and every mention of them.
-///
-/// They are about the tooling that generated the file, not about the ontology:
-/// a banner naming the generator's version, a check that the file is in step
-/// with the configuration it was generated from, a notice about the report
-/// profile, the generator's help text, its own updater, and the provisioning of
-/// reasoner-tool plugins owlmake does not load (every command such a plugin
-/// supplies is one of owlmake's own). None of them builds, checks or groups
-/// anything, so the standard build has no such targets and a plan read from a
-/// generated file does not keep them.
-///
-/// Named, not inferred: a repository's OWN rule that only prints is that
-/// repository's decision, and stays.
-const SELF_MANAGEMENT: &[&str] = &[
-    "odkversion",
-    "config_check",
-    "check_for_robot_updates",
-    "help",
-    "update_repo",
-    "all_robot_plugins",
-    "custom_robot_plugins",
-    "extra_robot_plugins",
-];
-
-/// Whether `target` is one [`drop_inert_targets`] drops.
-fn inert_target(target: &str) -> bool {
-    SELF_MANAGEMENT.contains(&target) || target.ends_with(".jar")
-}
-
+/// Drop every mention of the targets a generated build configuration carries
+/// for managing ITSELF ([`super::makefile::SELF_MANAGEMENT`]): the reader keeps
+/// no rule of theirs, and a rule of the build may still name one.
 fn drop_inert_targets(plan: &mut Plan) {
+    use super::makefile::{inert_target, SELF_MANAGEMENT};
     let inert = |a: &ArtefactPlan| inert_target(&a.target);
     // The names themselves go too, whether or not this plan has the target: a
     // repository's own rule may wait on `all_robot_plugins`, and that wait means
@@ -5482,7 +5456,7 @@ pub(super) fn expanded_prereqs_opt(
     match crate::plan::listing::prerequisites(&named, target) {
         Ok(named) => named,
         // A target no plan keeps has its prerequisites stated by none.
-        Err(_) if inert_target(target) => named,
+        Err(_) if super::makefile::inert_target(target) => named,
         Err(e) => {
             repo.make.refuse(e.to_string());
             named

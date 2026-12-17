@@ -655,6 +655,11 @@ impl MakeModel {
                     }
                     break;
                 }
+                // A rule only for targets the configuration keeps for managing
+                // itself is read no further, so nothing it names is read.
+                if !targets_s.is_empty() && targets_s.split_whitespace().all(inert_target) {
+                    continue;
+                }
                 // Expand the target/prereq lists now (they rarely depend on
                 // automatic variables).
                 let targets: Vec<String> = self
@@ -1842,6 +1847,36 @@ fn looks_like_function_call(name: &str) -> bool {
     !name.is_empty()
         && !name.contains('$')
         && name.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+}
+
+/// The targets a generated build configuration carries for managing ITSELF.
+///
+/// They are about the tooling that generated the file, not about the ontology:
+/// a banner naming the generator's version, a check that the file is in step
+/// with the configuration it was generated from, a notice about the report
+/// profile, the generator's help text, its own updater, and the provisioning of
+/// reasoner-tool plugins owlmake does not load (every command such a plugin
+/// supplies is one of owlmake's own). None of them builds, checks or groups
+/// anything, so the standard build has no such targets, and the reader keeps
+/// no rule of theirs: nothing such a rule names is read by the build.
+///
+/// Named, not inferred: a repository's OWN rule that only prints is that
+/// repository's decision, and stays.
+pub(super) const SELF_MANAGEMENT: &[&str] = &[
+    "odkversion",
+    "config_check",
+    "check_for_robot_updates",
+    "help",
+    "update_repo",
+    "all_robot_plugins",
+    "custom_robot_plugins",
+    "extra_robot_plugins",
+];
+
+/// Whether `target`, as a rule's line names it, is one of
+/// [`SELF_MANAGEMENT`], or a plugin those targets provision.
+pub(super) fn inert_target(target: &str) -> bool {
+    SELF_MANAGEMENT.contains(&target) || target.ends_with(".jar")
 }
 
 /// The logical lines of a configuration's text: each line with the lines a
@@ -3436,6 +3471,28 @@ mod tests {
         for (name, value) in [("A", "x  y"), ("B", "a b"), ("C", ""), ("D", "p q"), ("ASSETS", "a.owl  r.tsv")] {
             assert_eq!(m.expand(&format!("$({name})")), value, "`{name}`");
         }
+    }
+
+    /// A rule only for targets a generated configuration keeps for managing
+    /// itself is read no further: the model holds no rule of theirs, and
+    /// nothing such a rule names is read.
+    #[test]
+    fn a_rule_for_self_management_targets_is_read_no_further() {
+        let mut m = MakeModel::default();
+        m.ingest(concat!(
+            "HASH = abc\n",
+            "PLUGINS = tmp/plugins\n",
+            "config_check:\n\t@if [ x = \"$(HASH)\" ]; then echo ok; fi\n",
+            "all_robot_plugins: $(PLUGINS)/a.jar\n",
+            "$(PLUGINS)/%.jar:\n\t@mkdir -p $(PLUGINS)\n",
+            "all: config_check a.owl\n",
+        ))
+        .unwrap();
+        assert!(!m.rules.contains_key("config_check") && !m.rules.contains_key("all_robot_plugins"));
+        assert!(m.pattern_rules.is_empty(), "{:?}", m.pattern_rules);
+        assert_eq!(m.rules["all"].prereqs, ["config_check", "a.owl"]);
+        let named = |line: &str| m.rules.values().flat_map(|r| r.recipe.iter()).any(|l| l.contains(line));
+        assert!(!named("HASH") && !m.reads.borrow().contains("PLUGINS"));
     }
 
     /// Asking whether a variable holds text records what it consults as the
