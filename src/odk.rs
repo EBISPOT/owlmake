@@ -197,26 +197,30 @@ fn parse_configuration(
     seeded: &[(String, String)],
     under: makefile::Under,
 ) -> Result<makefile::MakeModel> {
-    telling_branch_variables(under, &|under| parse_configuration_under(main_mk, dir, seeded, under))
+    telling_recipe_only_variables(under, &[], &|under| parse_configuration_under(main_mk, dir, seeded, under))
 }
 
-/// The configuration `resolve` reads, with the variables it assigns that its
-/// recipes branch on read as parameters of the build. Where `under` does not
+/// The configuration `resolve` reads, with the variables it assigns that only
+/// its recipes read, where the plan can hand a run's value to each reading,
+/// read as parameters of the build: a command line gives one another value,
+/// and the steps that read it are given that value. Where `under` does not
 /// name them, a first resolution tells which they are
-/// ([`planner::branched_on`]) and the configuration is resolved again with
+/// ([`planner::recipe_only`]) and the configuration is resolved again with
 /// them named, so that each is read as the run's value from its first line
-/// on.
-fn telling_branch_variables(
+/// on. A variable `held` names is none of them: the plan is written under its
+/// value.
+fn telling_recipe_only_variables(
     under: makefile::Under,
+    held: &[&str],
     resolve: &dyn Fn(makefile::Under) -> Result<makefile::MakeModel>,
 ) -> Result<makefile::MakeModel> {
-    if under.branched_on.is_some() {
+    if under.recipe_only.is_some() {
         return resolve(under);
     }
-    let mut first = resolve(makefile::Under { branched_on: Some(&[]), ..under })?;
-    let Some(names) = planner::branched_on(&mut first) else { return Ok(first) };
-    let names: Vec<String> = names.into_iter().collect();
-    resolve(makefile::Under { branched_on: Some(&names), ..under })
+    let mut first = resolve(makefile::Under { recipe_only: Some(&[]), ..under })?;
+    let Some(names) = planner::recipe_only(&mut first) else { return Ok(first) };
+    let names: Vec<String> = names.into_iter().filter(|name| !held.contains(&name.as_str())).collect();
+    resolve(makefile::Under { recipe_only: Some(&names), ..under })
 }
 
 fn parse_configuration_under(
@@ -257,7 +261,16 @@ fn configuration(
     under: makefile::Under,
     own: OwnRules,
 ) -> Result<makefile::MakeModel> {
-    telling_branch_variables(under, &|under| configuration_under(standard, dir, seeded, under, own))
+    // A variable the file states with its value (`assigned`) is one the plan is
+    // written under, as it was where the build configuration was read: a
+    // reading of it in a target the file states its own way holds the value,
+    // so what is left of the standard build no longer tells it from one only
+    // recipes read.
+    let held: Vec<&str> = match own {
+        OwnRules::Stated(spec) => spec.assigned.keys().map(String::as_str).collect(),
+        OwnRules::File(_) => Vec::new(),
+    };
+    telling_recipe_only_variables(under, &held, &|under| configuration_under(standard, dir, seeded, under, own))
 }
 
 fn configuration_under(
@@ -976,7 +989,7 @@ impl OdkRepo {
     /// also records what a conditional selects for a run that gives another
     /// value. `None` as for [`OdkRepo::configuration_under`].
     pub fn configuration_assuming(&self, cases: &[(String, crate::plan::Case)]) -> Option<makefile::MakeModel> {
-        self.resolved(makefile::Under { flags: &[], cases, branched_on: None })
+        self.resolved(makefile::Under { flags: &[], cases, recipe_only: None })
     }
 
     /// This repository as a run that gives each parameter named in `cases` a
@@ -1005,13 +1018,13 @@ impl OdkRepo {
     fn resolved(&self, under: makefile::Under) -> Option<makefile::MakeModel> {
         // Another value of a switch is read under the cases this repository
         // is itself resolved under.
-        // A variable this repository's recipes branch on is read as a
+        // A variable only this repository's recipes read is read as a
         // parameter by every resolution of its configuration.
-        let branched_on = self.make.branched_on();
+        let recipe_only = self.make.recipe_only();
         let under = makefile::Under {
             flags: under.flags,
             cases: if under.cases.is_empty() { &self.assumed } else { under.cases },
-            branched_on: Some(&branched_on),
+            recipe_only: Some(&recipe_only),
         };
         // A parameter another resolution reads is a parameter of this build,
         // and a text one compares it with is one its values are told apart by.
@@ -1029,8 +1042,8 @@ impl OdkRepo {
     pub fn given(&self, values: &[(String, String)]) -> Option<OdkRepo> {
         let mut seeded_vars = self.seeded_vars.clone();
         seeded_vars.extend(values.iter().cloned());
-        let branched_on = self.make.branched_on();
-        let under = makefile::Under { flags: &[], cases: &self.assumed, branched_on: Some(&branched_on) };
+        let recipe_only = self.make.recipe_only();
+        let under = makefile::Under { flags: &[], cases: &self.assumed, recipe_only: Some(&recipe_only) };
         Some(OdkRepo {
             built: Default::default(),
             captured: Default::default(),
