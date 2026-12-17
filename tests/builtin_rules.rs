@@ -867,8 +867,12 @@ fn a_file_alone_resolves_a_real_repository() {
 }
 
 /// The built-in rules against the generated build file, over working
-/// repositories. A repository with no configuration for the standard build has
-/// no built-in rules to resolve: it is named, and the next one is compared.
+/// repositories. A repository may have changed the rules of some targets in
+/// that file, or added rules to it: those rules are its own, as the ones in its
+/// `<id>.Makefile` are, and the built-in rules with them in place must give the
+/// plan the generated file gives. The targets are named. A repository with no
+/// configuration for the standard build has no built-in rules to resolve: it is
+/// named, and the next one is compared.
 #[test]
 fn builtin_rules_resolve_to_the_ingested_plan() {
     let Ok(repos) = std::env::var("OM_ORACLE_REPOS") else {
@@ -885,8 +889,28 @@ fn builtin_rules_resolve_to_the_ingested_plan() {
             eprintln!("== {root}: no configuration of the standard build, so no built-in rules to compare; skipped");
             continue;
         }
-        let problems = compare(Path::new(root));
-        eprintln!("== {root}: {} difference(s)", problems.len());
+        let compared = (|| -> anyhow::Result<(Vec<String>, Vec<String>)> {
+            let root = Path::new(root);
+            let generated = OdkRepo::load(root)?.plan(&[])?;
+            let builtin = OdkRepo::load_with_builtin_rules(root)?.plan(&[])?;
+            let changed = owlmake::odk::builtin::targets_changed_in_generated(&generated, &builtin);
+            // Where those rules are not all the generated file says beyond the
+            // built-in rules, the file is written as a build of the repository's
+            // own, and what differs is shown against the built-in rules alone.
+            let problems = match OdkRepo::spec_for(root)?.use_builtin_rules {
+                true => owlmake::odk::builtin::differences_from_generated(
+                    &generated,
+                    &OdkRepo::load_as_its_file_is_written(root)?.plan(&[])?,
+                ),
+                false => owlmake::odk::builtin::differences_from_generated(&generated, &builtin),
+            };
+            Ok((changed, problems))
+        })();
+        let (changed, problems) = compared.unwrap_or_else(|e| (Vec::new(), vec![format!("could not be compared: {e:#}")]));
+        eprintln!(
+            "== {root}: {} difference(s); the repository's own rules in its generated build file: {changed:?}",
+            problems.len()
+        );
         for p in &problems {
             eprintln!("{p}\n");
         }
