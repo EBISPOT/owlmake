@@ -1499,14 +1499,15 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
 /// configuration assigns.
 ///
 /// A parameter and an input of every run are given to the steps that read
-/// them, and a name the build never reads reaches no step's text: each
+/// them, a variable the build configuration assigns and only its recipes read
+/// among them, and a name the build never reads reaches no step's text: each
 /// process a step starts has it in its environment, as it has every
-/// assignment of the run. A variable the configuration assigns is held by the
-/// plan at one value, so a run that gives it that value changes nothing. Its
-/// other values the plan describes are those a recipe of the build gives a
-/// make it starts ([`Plan::recipe_assignments`]): a run whose differing
-/// values are exactly one such entry builds under it, and any other is
-/// refused by name.
+/// assignment of the run. Any other variable the configuration assigns is held
+/// by the plan at one value, so a run that gives it that value changes
+/// nothing. Its other values the plan describes are those a recipe of the
+/// build gives a make it starts ([`Plan::recipe_assignments`]): a run whose
+/// differing values are exactly one such entry builds under it, and any other
+/// is refused by name.
 fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
     let differing = differing_assignments(&plan, given);
     if differing.is_empty() {

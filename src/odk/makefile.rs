@@ -208,12 +208,12 @@ pub struct MakeModel {
     /// already have one (`NAME ?= VALUE`): each is a parameter of the build,
     /// and VALUE what it is when a run names none.
     defaulted: std::collections::HashSet<String>,
-    /// The variables the configuration assigns that a recipe branches on
-    /// ([`Under::branched_on`]): each is a parameter of the build that only
-    /// a command line gives another value, and what the configuration
-    /// assigns it is its default. The same in every resolution of the one
-    /// configuration.
-    branched_on: std::collections::BTreeSet<String>,
+    /// The variables the configuration assigns that only its recipes read,
+    /// where a step can be handed a run's value ([`Under::recipe_only`]):
+    /// each is a parameter of the build that only a command line gives
+    /// another value, and what the configuration assigns it is its default.
+    /// The same in every resolution of the one configuration.
+    recipe_only: std::collections::BTreeSet<String>,
     /// The variables an assignment marked `override` gives a value: no
     /// command line gives them another.
     overriding: std::collections::HashSet<String>,
@@ -249,19 +249,21 @@ pub struct Under<'a> {
     /// The case each parameter named is taken to be of where a conditional
     /// tests it.
     pub cases: &'a [(String, crate::plan::Case)],
-    /// The variables the configuration assigns that a recipe branches on:
-    /// a test a recipe makes of one is not decided while the plan is written.
-    /// It stays a branch of the recipe, and the variable is a parameter of
-    /// the build wherever it is read. `None` where they are still to be told
-    /// ([`MakeModel::branch_candidates`]); every other resolution of the one
-    /// configuration is given the ones its first resolution told.
-    pub branched_on: Option<&'a [String]>,
+    /// The variables the configuration assigns that only its recipes read,
+    /// where a step can be handed a run's value
+    /// ([`recipe_only`](super::planner::recipe_only)). A command line gives
+    /// such a variable another value, so its value is written into no step:
+    /// it is a parameter of the build wherever it is read, and a test a
+    /// recipe makes of it stays a branch of the recipe. `None` where they are
+    /// still to be told; every other resolution of the one configuration is
+    /// given the ones its first resolution told.
+    pub recipe_only: Option<&'a [String]>,
 }
 
 impl<'a> Under<'a> {
     /// A resolution with `flags` bound and every parameter at its default.
     pub fn flags(flags: &'a [(&'a str, &'a str)]) -> Under<'a> {
-        Under { flags, cases: &[], branched_on: None }
+        Under { flags, cases: &[], recipe_only: None }
     }
 }
 
@@ -405,7 +407,7 @@ impl MakeModel {
         let flags = under.flags;
         let mut m = MakeModel::default();
         m.assumed = under.cases.iter().cloned().collect();
-        m.branched_on = under.branched_on.unwrap_or_default().iter().cloned().collect();
+        m.recipe_only = under.recipe_only.unwrap_or_default().iter().cloned().collect();
         for f in Self::WORKFLOW_FLAGS {
             match flags.iter().find(|(k, _)| *k == f) {
                 // An explicitly requested value has to WIN over the file's own
@@ -1326,7 +1328,10 @@ impl MakeModel {
             }
         }
         // Variable reference (the name itself may be computed, e.g. `$($(x))`).
+        // Which variable a computed name reads is decided while the plan is
+        // written, so a parameter the name is made of is held to its default.
         let name = self.expand_inner(inner, autos, depth + 1);
+        let name = self.settle_parameters(&name, &|| super::gate::Structural::variable_name(inner));
         if let Some(v) = autos.get(&name) {
             return self.automatic(&name, v, autos);
         }
@@ -1344,7 +1349,7 @@ impl MakeModel {
                 let value = crate::plan::listing::read_again(&value, &mut || self.next_reading());
                 // A default that is itself left to the run, or computed by a
                 // command, is no value a plan can state as one.
-                let left_to_the_run = self.defaulted.contains(&name) || self.branched_on.contains(&name);
+                let left_to_the_run = self.defaulted.contains(&name) || self.recipe_only.contains(&name);
                 if left_to_the_run && !holds_command(&value) {
                     return hold(HeldKind::Param, &name, "");
                 }
@@ -3950,12 +3955,13 @@ mod tests {
     }
 
 
-    /// The variables a test of a recipe may be decided by are the ones a
-    /// command line could give another value and nothing has read: not one
-    /// marked `override`, one left to the run, one made of something else,
-    /// one a conditional tests or one a rule is named by.
+    /// The variables a command line may give another value without changing
+    /// the plan's shape are the ones it could replace and nothing has read:
+    /// not one marked `override`, one left to the run, one made of something
+    /// else or of what a command prints, one a conditional tests or one a
+    /// rule is named by.
     #[test]
-    fn a_branch_candidate_is_plain_text_a_command_line_could_replace() {
+    fn a_recipe_only_candidate_is_plain_text_a_command_line_could_replace() {
         let mut m = MakeModel::default();
         m.ingest(
             "QUICK = false\n\
@@ -3964,6 +3970,7 @@ mod tests {
              export SHOWN = false\n\
              LEFT ?= false\n\
              MADE = $(shell date)\n\
+             MADE_ONCE := $(shell date)\n\
              OF_ANOTHER = $(QUICK)\n\
              NAMED = part\n\
              TESTED = yes\n\
@@ -3974,32 +3981,64 @@ mod tests {
              \ttouch $@\n",
         )
         .unwrap();
-        let candidates: Vec<String> = m.branch_candidates().into_keys().collect();
-        assert_eq!(candidates, ["QUICK", "SHOWN"]);
+        assert_eq!(m.recipe_only_candidates().into_keys().collect::<Vec<_>>(), ["QUICK", "SHOWN"]);
     }
 
     /// A simply expanded variable holding plain text is one of them, and the
-    /// variable its assignment read is not. Its value as it stands refers to
+    /// variable its assignment read is not. Its value as it stands names
     /// nothing, whatever it spells.
     #[test]
-    fn a_simply_expanded_variable_is_a_branch_candidate_and_refers_to_nothing() {
-        let mut m = MakeModel::default();
-        m.ingest(
-            "QUICK = false\n\
-             TAKEN = on\n\
-             ONCE := $(TAKEN)\n\
-             SPELLED := $$(QUICK)\n\
-             LATER = $(QUICK)\n\
-             out.txt:\n\
-             \ttouch $@\n",
-        )
-        .unwrap();
-        let candidates = m.branch_candidates();
-        assert_eq!(candidates.keys().collect::<Vec<_>>(), ["ONCE", "QUICK"]);
-        assert_eq!(candidates["ONCE"], "on");
-        assert_eq!(m.vars["SPELLED"].value, "$(QUICK)");
-        let through: Vec<String> = m.referring_to(&candidates).into_iter().collect();
-        assert_eq!(through, ["LATER"]);
+    fn a_simply_expanded_variable_is_a_recipe_only_candidate_and_names_nothing() {
+        let read = |recipe: &str| -> Vec<String> {
+            let mut m = MakeModel::default();
+            m.ingest(&format!(
+                "QUICK = false\n\
+                 TAKEN = on\n\
+                 ONCE := $(TAKEN)\n\
+                 SPELLED := $$(QUICK)\n\
+                 LATER = $(QUICK)\n\
+                 out.txt:\n\
+                 \t{recipe}\n"
+            ))
+            .unwrap();
+            assert_eq!(m.recipe_only_candidates().into_iter().collect::<Vec<_>>(), [("ONCE", "on"), ("QUICK", "false")]);
+            assert_eq!(m.vars["SPELLED"].value, "$(QUICK)");
+            m.named_by_recipes_alone().into_keys().collect()
+        };
+        assert_eq!(read("echo $(ONCE) > $@"), ["ONCE"]);
+        assert_eq!(read("echo $(LATER) > $@"), ["QUICK"]);
+        assert_eq!(read("echo $(SPELLED) > $@"), Vec::<String>::new());
+    }
+
+    /// A recipe names a variable in the test of its `if`, as a word of a
+    /// command, in text a step writes, under a function, itself or through
+    /// another variable. One a rule's name or a prerequisite reads, one left
+    /// to the run and one no recipe names is none that only recipes read.
+    #[test]
+    fn a_variable_only_recipes_name_is_told() {
+        let told = |text: &str| -> Vec<String> {
+            let mut m = MakeModel::default();
+            m.ingest(text).unwrap();
+            m.named_by_recipes_alone().into_keys().collect()
+        };
+        let none: Vec<String> = Vec::new();
+        assert_eq!(told("QUICK = false\nout.txt:\n\tif [ $(QUICK) = false ]; then echo slow > $@; fi\n"), ["QUICK"]);
+        assert_eq!(told("CLEANFILES = a.tmp\nclean:\n\trm -f $(CLEANFILES)\n"), ["CLEANFILES"]);
+        assert_eq!(told("WHO = alice\nout.txt:\n\techo ${WHO} > $@\n"), ["WHO"]);
+        assert_eq!(told("DIR = tmp\nout.txt:\n\tif [ -f $(DIR)/in.txt ]; then cp $(DIR)/in.txt $@; fi\n"), ["DIR"]);
+        assert_eq!(told("N = a b\nout.txt:\n\techo $(words $(N)) > $@\n"), ["N"]);
+        // A switch of every run and the ontology command are declared as what they are.
+        assert_eq!(
+            told("ALL = true\nROBOT = robot\nout.txt:\n\tif [ $(IMP) = true ] && [ $(ALL) = true ]; then $(ROBOT) merge -o $@; fi\n"),
+            ["ALL"]
+        );
+        assert_eq!(
+            told("QUICK = false\nUNLESS_QUICK = [ $(QUICK) = false ]\nout.txt:\n\tif $(UNLESS_QUICK); then touch $@; fi\n"),
+            ["QUICK"]
+        );
+        assert_eq!(told("QUICK = false\nout.txt:\n\ttouch $@\n"), none);
+        assert_eq!(told("SET = a\nout.txt: $(SET).txt\n\tcp $(SET).txt $@\n"), none);
+        assert_eq!(told("QUICK ?= false\nout.txt:\n\tif [ $(QUICK) = false ]; then touch $@; fi\n"), none);
     }
 
     /// An assignment carrying `export`/`override` modifiers must still define the
@@ -4408,7 +4447,7 @@ impl MakeModel {
     /// Whether this resolution of the configuration assigns `name` a value
     /// of its own, other than a default a run may replace.
     pub fn assigns(&self, name: &str) -> bool {
-        self.vars.contains_key(name) && !self.defaulted.contains(name) && !self.branched_on.contains(name)
+        self.vars.contains_key(name) && !self.defaulted.contains(name) && !self.recipe_only.contains(name)
     }
 
     /// Hold the parameter `name` to its default: part of the plan is decided
@@ -4425,27 +4464,27 @@ impl MakeModel {
     pub fn parameters(&self) -> std::collections::BTreeMap<String, crate::plan::Parameter> {
         let mut parameters = self.params.borrow().clone();
         for (name, parameter) in parameters.iter_mut() {
-            parameter.command_line_only = self.branched_on.contains(name);
+            parameter.command_line_only = self.recipe_only.contains(name);
         }
         parameters
     }
 
     /// The variables this resolution reads as parameters only a command line
-    /// gives a value ([`Under::branched_on`]).
-    pub fn branched_on(&self) -> Vec<String> {
-        self.branched_on.iter().cloned().collect()
+    /// gives a value ([`Under::recipe_only`]).
+    pub fn recipe_only(&self) -> Vec<String> {
+        self.recipe_only.iter().cloned().collect()
     }
 
-    /// The variables a test of a recipe may be decided by while a plan is
-    /// written, each with its value: those the configuration assigns plain
-    /// text that a command line could replace, and that nothing has read so
-    /// far. A resolution asks once it is read whole, so one a rule's name, a
-    /// prerequisite, a conditional or an immediate assignment took the value
-    /// of is none of them: that part of the plan is written under the value.
+    /// The variables only recipes may read: those the configuration assigns
+    /// plain text that a command line could replace, and that nothing has
+    /// read so far. A resolution asks once it is read whole, so one a rule's
+    /// name, a prerequisite, a conditional or an immediate assignment took
+    /// the value of is none of them: that part of the plan is written under
+    /// the value.
     ///
     /// A switch, a parameter, an input of every run and the ontology command
     /// are declared as what they are.
-    pub fn branch_candidates(&self) -> std::collections::BTreeMap<String, String> {
+    fn recipe_only_candidates(&self) -> std::collections::BTreeMap<&str, &str> {
         let reads = self.reads.borrow();
         self.vars
             .iter()
@@ -4460,40 +4499,51 @@ impl MakeModel {
                     && !self.cond_vars.contains_key(*name)
                     && !reads.contains(*name)
                     && !value.value.contains(['$', '`', '\n'])
+                    && !holds_command(&value.value)
             })
-            .map(|(name, value)| (name.clone(), value.value.trim().to_string()))
+            .map(|(name, value)| (name.as_str(), value.value.trim()))
             .collect()
     }
 
-    /// The variables whose value, as it is written, refers to one of `names`,
-    /// itself or through other variables. A simply expanded variable holds its
-    /// value as it stands, which refers to nothing.
-    pub fn referring_to(&self, names: &std::collections::BTreeMap<String, String>) -> std::collections::HashSet<String> {
-        let mut found = std::collections::HashSet::new();
-        loop {
-            let more: Vec<String> = self
-                .vars
-                .iter()
-                .filter(|(name, _)| !found.contains(*name) && !names.contains_key(*name))
-                .filter(|(_, value)| {
-                    !value.simple && references(&value.value).any(|r| names.contains_key(r) || found.contains(r))
-                })
-                .map(|(name, _)| name.clone())
-                .collect();
-            if more.is_empty() {
-                return found;
+    /// The variables the configuration assigns that only its recipes read,
+    /// each with its value: each of [`MakeModel::recipe_only_candidates`]
+    /// that a recipe line names, itself or through a variable whose value, as
+    /// it is written, names it. A simply expanded variable holds its value as
+    /// it stands, which names nothing.
+    pub fn named_by_recipes_alone(&self) -> std::collections::BTreeMap<String, String> {
+        let candidates = self.recipe_only_candidates();
+        let mut named: Vec<&str> = self
+            .rules
+            .values()
+            .chain(self.pattern_rules.iter())
+            .flat_map(|rule| rule.recipe.iter())
+            .flat_map(|line| references(line))
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut found = std::collections::BTreeMap::new();
+        while let Some(name) = named.pop() {
+            if !seen.insert(name) {
+                continue;
             }
-            found.extend(more);
+            if let Some(value) = candidates.get(name) {
+                found.insert(name.to_string(), value.to_string());
+            } else if let Some(var) = self.vars.get(name).filter(|var| !var.simple) {
+                named.extend(references(&var.value));
+            }
         }
+        found
     }
 
-    /// Give each variable named in `names` the text `mark` makes of its name
-    /// as its value, so that a reading shows where the variable came to
-    /// stand. The resolution is good for nothing else afterwards.
-    pub fn mark(&mut self, names: &std::collections::BTreeMap<String, String>, mark: &dyn Fn(&str) -> String) {
-        for name in names.keys() {
+    /// Read each variable named in `names` as a parameter only a command line
+    /// gives a value, with the text `mark` makes of its name as its default:
+    /// a reading shows where the variable came to stand, and one the plan
+    /// states holds the parameter to its default as it would any. The
+    /// resolution is good for nothing else afterwards.
+    pub fn mark_recipe_only(&mut self, names: &std::collections::BTreeSet<String>, mark: &dyn Fn(&str) -> String) {
+        for name in names {
             self.vars.insert(name.clone(), Variable::recursive(mark(name)));
         }
+        self.recipe_only = names.clone();
     }
 
     /// The variables the configuration assigns that the build reads, each
