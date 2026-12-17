@@ -3033,10 +3033,10 @@ fn inverse_edge(c: &Component<RcStr>) -> Option<(&OPE<RcStr>, &'static str, &'st
 
 /// Whether a list an annotated axiom names twice — as the object of its triple
 /// and as its reification's target — is one node named by id and defined after
-/// the block (Turtle), rather than a collection written in both places
-/// (RDF/XML).
+/// the block (Turtle, and a document read back as a graph), rather than a
+/// collection written in both places (an RDF/XML file).
 fn named_lists() -> bool {
-    OBJECT_ENDS.with(|c| c.get())
+    OBJECT_ENDS.with(|c| c.get()) || READ_AS_GRAPH.with(|c| c.get())
 }
 
 /// A list named by id and defined on its own: its first item, then the rest as
