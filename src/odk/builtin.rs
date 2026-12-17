@@ -1069,7 +1069,7 @@ fn plain(v: &mut serde_json::Value) {
         serde_json::Value::Object(m) => {
             for (k, v) in m.iter_mut() {
                 match (k.as_str(), &mut *v) {
-                    ("command" | "message", serde_json::Value::String(s)) => {
+                    ("command", serde_json::Value::String(s)) => {
                         *s = s
                             .split_whitespace()
                             .map(|w| w.replace("/./", "/"))
@@ -1140,8 +1140,8 @@ pub fn targets_changed_in_generated(
 /// the generated file's first, then the built-in rules'.
 ///
 /// Four things a generated file holds have no counterpart in rules built as
-/// data, and are set aside: the blanks it pads a command or a message with, and
-/// a `./` in a word of one ([`plain`]); it writes the configured
+/// data, and are set aside: the blanks it pads a command with, and a `./` in a
+/// word of one ([`plain`]); it writes the configured
 /// Java heap size in front of every `owltools` command
 /// (`OWLTOOLS_MEMORY=20G owltools …`), a setting nothing reads (`owltools_memory`
 /// is tool-only); it wraps recipes in emptiness tests, which the rules decide
@@ -1778,8 +1778,12 @@ fn release(b: &mut Build, _c: &Config) {
         &[
             "$(MAKE) copy_release_files",
             "rm -f $(CLEANFILES)",
-            "@echo \"Release files are now in $(RELEASEDIR) - now you should commit, push and make a release \
-             on your git hosting site such as GitHub or GitLab\"",
+            // One message, which runs on across the blanks that indent its
+            // second half.
+            concat!(
+                "@echo \"Release files are now in $(RELEASEDIR) - now you should commit, push and make a release ",
+                "        on your git hosting site such as GitHub or GitLab\"",
+            ),
         ],
         &[],
     );

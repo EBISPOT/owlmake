@@ -1841,6 +1841,9 @@ fn looks_like_function_call(name: &str) -> bool {
 /// Outside a recipe, a backslash-newline and the blanks on either side of it
 /// are one blank, however many of them follow one another: `A = x \`, `   y`
 /// assigns `x y`. A recipe's line keeps the blanks before the backslash.
+/// Inside double quotes the line goes on as the shell reads it: the
+/// backslash-newline and the tab that opens the next line are taken out, and
+/// the rest of that line is the quoted text.
 fn join_continuations(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
@@ -1851,6 +1854,8 @@ fn join_continuations(text: &str) -> Vec<String> {
             cur.truncate(cur.trim_end_matches([' ', '\t']).len());
             cur.push(' ');
             cur.push_str(line.trim_start_matches([' ', '\t']));
+        } else if cont && open_double_quote(&cur) {
+            cur.push_str(line.strip_prefix('\t').unwrap_or(line));
         } else if cont {
             // Continuation: collapse leading whitespace to a single space.
             cur.push(' ');
@@ -1870,6 +1875,25 @@ fn join_continuations(text: &str) -> Vec<String> {
         out.push(cur);
     }
     out
+}
+
+/// Whether the shell, reading `line`, is inside double quotes at its end: a
+/// backslash outside single quotes takes the character after it as it is,
+/// and single quotes hold a double quote as text.
+fn open_double_quote(line: &str) -> bool {
+    let (mut single, mut double) = (false, false);
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '\\' if !single => {
+                chars.next();
+            }
+            _ => {}
+        }
+    }
+    double
 }
 
 /// One frame of the conditional-directive stack: `active` is whether this
@@ -3403,6 +3427,25 @@ mod tests {
         for (name, value) in [("A", "x  y"), ("B", "a b"), ("C", ""), ("D", "p q"), ("ASSETS", "a.owl  r.tsv")] {
             assert_eq!(m.expand(&format!("$({name})")), value, "`{name}`");
         }
+    }
+
+    /// A recipe's line goes on inside double quotes as the shell reads it:
+    /// the backslash-newline and the tab that opens the next line are taken
+    /// out, and the blanks after them are quoted text. GNU Make 4.3 prints
+    /// `a         b`, `a b`, `" b` and `x y` for these lines.
+    #[test]
+    fn a_recipe_line_continued_inside_double_quotes_keeps_the_quoted_blanks() {
+        let mut m = MakeModel::default();
+        m.ingest(concat!(
+            "all:\n",
+            "\t@echo \"a \\\n        b\"\n",
+            "\t@echo a \\\n\t\tb\n",
+            "\t@echo '\"' \\\n\t\tb\n",
+            "\t@echo \"x \\\n\ty\"\n",
+        ))
+        .unwrap();
+        let r = m.rules.get("all").expect("the rule");
+        assert_eq!(r.recipe, ["@echo \"a         b\"", "@echo a  b", "@echo '\"'  b", "@echo \"x y\""]);
     }
 
     #[test]
