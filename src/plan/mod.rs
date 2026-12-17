@@ -90,8 +90,9 @@ pub struct ArtefactPlan {
     /// file made with it is missing or older than a prerequisite.
     pub made_by: Option<String>,
     /// What this target is built by where a run does not take the recipe
-    /// above: under the other value of a switch, or under another case of a
-    /// parameter a conditional tests.
+    /// above: under the other value of a switch, under another case of a
+    /// parameter a conditional tests, or under values a recipe of the build
+    /// gives variables the configuration assigns.
     ///
     /// A conditional is resolved when the plan is written, so `steps` above is
     /// the recipe of the branch taken under the configuration's own values and
@@ -104,8 +105,8 @@ pub struct ArtefactPlan {
     /// defines no rule at all, so under that value the target is not built and
     /// the file on disk stands — the `refresh_groups` pin — and the two answers
     /// coexist per TARGET: one switch may pin some of its targets and supply a
-    /// different recipe for others. For a parameter it means the target is the
-    /// same whatever the run gives.
+    /// different recipe for others. For a parameter, or for values a recipe
+    /// gives, it means the target is the same whatever the run gives.
     pub branches: Vec<Branch>,
 }
 
@@ -118,6 +119,11 @@ pub enum BranchOf {
     /// those at the case of their default included, so that exactly one
     /// branch, or none, answers to a run.
     Parameters(Vec<(String, Case)>),
+    /// One of [`Plan::recipe_assignments`]: values a recipe of the build
+    /// gives variables the configuration assigns, when it starts a make of
+    /// its own. A run whose assignments to those variables are exactly these
+    /// builds the target this way.
+    Assigned(std::collections::BTreeMap<String, String>),
 }
 
 /// One of the cases the conditionals of a configuration tell a parameter's
@@ -156,17 +162,38 @@ pub struct GoalCase {
 impl GoalCase {
     /// The switch this goal is one value of.
     pub fn switch(&self) -> Option<(&str, &str)> {
-        match &self.of {
-            BranchOf::Switch { flag, value } => Some((flag, value)),
-            BranchOf::Parameters(_) => None,
-        }
+        self.of.switch()
     }
 
     /// The parameter cases this goal answers to.
     pub fn cases(&self) -> Option<&[(String, Case)]> {
-        match &self.of {
+        self.of.cases()
+    }
+}
+
+impl BranchOf {
+    /// The switch this is one value of.
+    pub fn switch(&self) -> Option<(&str, &str)> {
+        match self {
+            BranchOf::Switch { flag, value } => Some((flag, value)),
+            _ => None,
+        }
+    }
+
+    /// The parameter cases this answers to.
+    pub fn cases(&self) -> Option<&[(String, Case)]> {
+        match self {
             BranchOf::Parameters(cases) => Some(cases),
-            BranchOf::Switch { .. } => None,
+            _ => None,
+        }
+    }
+
+    /// The values a recipe gives variables the configuration assigns, that
+    /// this answers to.
+    pub fn assigned(&self) -> Option<&std::collections::BTreeMap<String, String>> {
+        match self {
+            BranchOf::Assigned(values) => Some(values),
+            _ => None,
         }
     }
 }
@@ -209,18 +236,18 @@ impl Branch {
 
     /// The switch this branch is one value of.
     pub fn switch(&self) -> Option<(&str, &str)> {
-        match &self.of {
-            BranchOf::Switch { flag, value } => Some((flag, value)),
-            BranchOf::Parameters(_) => None,
-        }
+        self.of.switch()
     }
 
     /// The parameter cases this branch answers to.
     pub fn cases(&self) -> Option<&[(String, Case)]> {
-        match &self.of {
-            BranchOf::Parameters(cases) => Some(cases),
-            BranchOf::Switch { .. } => None,
-        }
+        self.of.cases()
+    }
+
+    /// The values a recipe gives variables the configuration assigns, that
+    /// this branch answers to.
+    pub fn assigned(&self) -> Option<&std::collections::BTreeMap<String, String>> {
+        self.of.assigned()
     }
 }
 
@@ -886,6 +913,18 @@ pub struct Plan {
     /// no input of every run and none of these reaches no step's text, and
     /// is given to the environment of each process a step starts.
     pub assigned: std::collections::BTreeMap<String, Option<String>>,
+    /// The other values of [`assigned`](Self::assigned) variables that the
+    /// build itself names: each entry is what one make a recipe starts is
+    /// given (`$(MAKE) check TSV=data.tsv`), together with what the make that
+    /// runs the recipe was given. The plan describes the build under each,
+    /// as it does under each value of a switch: a target that comes out
+    /// differently carries the entry as a branch ([`BranchOf::Assigned`]).
+    ///
+    /// A run whose assignments to `assigned` variables, where they differ
+    /// from the values the plan is written under, are exactly one entry
+    /// builds under it. Any other value is still refused by name. A value
+    /// may refer to the release version (`{version}`).
+    pub recipe_assignments: Vec<std::collections::BTreeMap<String, String>>,
     /// Targets declared `.PHONY` by the repo: they name no file and are always
     /// out of date. Carried so execution can apply the up-to-date rule to real
     /// file targets without ever treating a phony aggregate as satisfied.
