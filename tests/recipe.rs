@@ -401,6 +401,134 @@ fn a_copy_onto_the_name_a_release_is_published_under_keeps_the_release() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A copy of a rule's target made after the command that writes the target, on
+/// its own line, tolerated (`|| true`) or in a branch, is a copy of what that
+/// command wrote, and a later step reads the copy. A target an earlier build
+/// left behind is not what is copied. Built from the Makefile and from the plan
+/// alone with the Makefile gone. As GNU Make 4.3 builds the same rules in
+/// obolibrary/odklite:v1.6.1, where each copy is the target byte for byte.
+#[test]
+fn a_copy_of_the_target_is_what_the_command_before_it_wrote() {
+    let dir = workdir("copy-of-target");
+    std::fs::write(
+        dir.join("x.ofn"),
+        "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://example.org/x.owl>\n\
+         Declaration(Class(<http://example.org/A>))\n\
+         AnnotationAssertion(rdfs:label <http://example.org/A> \"a thing\")\n)\n",
+    )
+    .unwrap();
+    let annotate = |t: &str| format!("robot annotate -i $< --ontology-iri http://example.org/{t}.owl -o $@");
+    let makefile = format!(
+        "all: e.owl q.owl r.owl\n\n\
+         e.owl: x.ofn\n\t{}\n\tcp $@ e-side.owl\n\twc -c e-side.owl > e-count.txt\n\n\
+         q.owl: x.ofn\n\t{}\n\tcp $@ q-side.owl || true\n\n\
+         r.owl: x.ofn\n\t{}\n\tif [ -f x.ofn ]; then cp $@ r-side.owl; fi\n",
+        annotate("e"),
+        annotate("q"),
+        annotate("r")
+    );
+    let check = |how: &str| {
+        for t in ["e", "q", "r"] {
+            let built = std::fs::read_to_string(dir.join(format!("{t}.owl"))).unwrap();
+            assert!(built.contains(&format!("http://example.org/{t}.owl")), "{how}: {t}.owl:\n{built}");
+            let side = std::fs::read_to_string(dir.join(format!("{t}-side.owl")))
+                .unwrap_or_else(|e| panic!("{how}: no {t}-side.owl: {e}"));
+            assert_eq!(side, built, "{how}: {t}-side.owl is not a copy of the {t}.owl this build wrote");
+        }
+        let count = std::fs::read_to_string(dir.join("e-count.txt")).unwrap();
+        let len = std::fs::metadata(dir.join("e-side.owl")).unwrap().len();
+        assert_eq!(count, format!("{len} e-side.owl\n"), "{how}: e-count.txt");
+    };
+    // What an earlier build left: the copies must not take it.
+    let leave_stale = || {
+        for t in ["e", "q", "r"] {
+            std::fs::write(dir.join(format!("{t}.owl")), "an earlier build\n").unwrap();
+            std::fs::write(dir.join(format!("{t}-side.owl")), "an earlier build\n").unwrap();
+        }
+    };
+    leave_stale();
+    let (ok, err) = make_from_makefile(&dir, &makefile, &["-B"]);
+    assert!(ok, "the build from the Makefile failed:\n{err}");
+    check("from the Makefile");
+
+    let planned = std::process::Command::new(BIN)
+        .args(["make", "--regenerate", "--plan-only"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    leave_stale();
+    let out = std::process::Command::new(BIN)
+        .args(["make", "-B"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(out.status.success(), "the build from the plan alone failed:\n{}", String::from_utf8_lossy(&out.stderr));
+    check("from the plan alone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A rule that writes its target, copies it and writes the target again from
+/// the copy leaves the target as its last write made it, and the copy as the
+/// first. A chain that goes on past its `-o $@` to write another file leaves
+/// the target as that `-o` wrote it, copy or no copy.
+#[test]
+fn a_target_written_again_after_its_copy_holds_the_last_write() {
+    let dir = workdir("written-again-after-copy");
+    std::fs::write(
+        dir.join("x.ofn"),
+        "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://example.org/x.owl>\n\
+         Declaration(Class(<http://example.org/A>))\n)\n",
+    )
+    .unwrap();
+    let makefile = "all: c.owl d.owl\n\n\
+         c.owl: x.ofn\n\
+         \trobot annotate -i $< --ontology-iri http://example.org/c1.owl -o $@\n\
+         \tcp $@ c-side.owl\n\
+         \trobot annotate -i c-side.owl --ontology-iri http://example.org/c2.owl -o $@\n\n\
+         d.owl: x.ofn\n\
+         \trobot annotate -i $< --ontology-iri http://example.org/d1.owl -o $@ \
+         annotate --ontology-iri http://example.org/d2.owl -o d-other.owl\n\
+         \tcp $@ d-side.owl\n";
+    let check = |how: &str| {
+        for (file, iri) in [
+            ("c.owl", "c2"),
+            ("c-side.owl", "c1"),
+            ("d.owl", "d1"),
+            ("d-side.owl", "d1"),
+            ("d-other.owl", "d2"),
+        ] {
+            let built = std::fs::read_to_string(dir.join(file)).unwrap_or_else(|e| panic!("{how}: no {file}: {e}"));
+            assert!(
+                built.contains(&format!("<owl:Ontology rdf:about=\"http://example.org/{iri}.owl\"")),
+                "{how}: {file} is not the ontology {iri}:\n{built}"
+            );
+        }
+    };
+    let (ok, err) = make_from_makefile(&dir, makefile, &["-B"]);
+    assert!(ok, "the build from the Makefile failed:\n{err}");
+    check("from the Makefile");
+
+    let planned = std::process::Command::new(BIN)
+        .args(["make", "--regenerate", "--plan-only"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    let out = std::process::Command::new(BIN)
+        .args(["make", "-B"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(out.status.success(), "the build from the plan alone failed:\n{}", String::from_utf8_lossy(&out.stderr));
+    check("from the plan alone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A class with an annotated definition, and an individual asserted to be one.
 const EMULATED_SOURCE: &str = "Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n\
     Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
