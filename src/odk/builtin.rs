@@ -951,7 +951,10 @@ impl Config {
         if self.id.is_empty() {
             bail!("the configuration names no `id`, which the standard build names the ontology's products after");
         }
-        for a in self.release_artefacts.iter().chain([&self.primary_release]) {
+        // The primary release is named, not checked: the primary product is made
+        // from `<id>-<name>.owl` whatever the name, so it may be an artefact the
+        // repository builds itself (ZFA makes `zfa.owl` from its own `zfa-zfin.owl`).
+        for a in &self.release_artefacts {
             if !VARIANTS.contains(&a.as_str()) && !a.starts_with("custom-") {
                 bail!("release artefact `{a}` is not one of {VARIANTS:?} or `custom-<name>`");
             }
@@ -1587,23 +1590,13 @@ fn variables(b: &mut Build, c: &Config) {
     b.var("ALIGNMENT_REPORT", align_reports.join(" "));
     b.var("REPORTS", if aligned { "$(OBO_REPORT) $(ALIGNMENT_REPORT)" } else { "$(OBO_REPORT)" });
     b.var("REPORT_FILES", "$(patsubst %, $(REPORTDIR)/%.tsv, $(REPORTS))");
-    b.var(
-        "SPARQL_VALIDATION_QUERIES",
-        c.report
-            .custom_sparql_checks
-            .iter()
-            .map(|v| format!("$(SPARQLDIR)/{v}-violation.sparql"))
-            .collect::<Vec<_>>()
-            .join(" "),
-    );
+    // Made from the lists of checks and exports when a recipe reads them, so
+    // that a repository's own rules that reassign a list (PHIPO keeps two of the
+    // checks) change the queries that run.
+    b.var("SPARQL_VALIDATION_QUERIES", "$(foreach V,$(SPARQL_VALIDATION_CHECKS),$(SPARQLDIR)/$(V)-violation.sparql)");
     b.var(
         "SPARQL_EXPORTS_ARGS",
-        c.report
-            .custom_sparql_exports
-            .iter()
-            .map(|v| format!("-s $(SPARQLDIR)/{v}.sparql $(REPORTDIR)/{v}.tsv"))
-            .collect::<Vec<_>>()
-            .join(" "),
+        "$(foreach V,$(SPARQL_EXPORTS),-s $(SPARQLDIR)/$(V).sparql $(REPORTDIR)/$(V).tsv)",
     );
     let pattern_files = if c.use_dosdps { "$(PATTERN_RELEASE_FILES) " } else { "" };
     let translation_files = if c.use_translations { "$(TRANSLATION_FILES) " } else { "" };

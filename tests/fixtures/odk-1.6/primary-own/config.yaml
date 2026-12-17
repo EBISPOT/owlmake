@@ -1,0 +1,6 @@
+id: prim
+release_artefacts:
+  - base
+  - full
+  - custom-prim-zfin
+primary_release: zfin
