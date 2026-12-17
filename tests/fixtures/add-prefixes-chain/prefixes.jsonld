@@ -1,0 +1,8 @@
+{
+  "@context": {
+    "EFO": "http://www.ebi.ac.uk/efo/EFO_",
+    "MESH": "http://identifiers.org/mesh/",
+    "OMIM": "https://omim.org/entry/",
+    "Orphanet": "http://www.orpha.net/ORDO/Orphanet_"
+  }
+}

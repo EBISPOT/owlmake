@@ -5223,6 +5223,29 @@ fn strip_import_annotation_properties(
     crate::model::Model::from_parts(out, prefixes)
 }
 
+/// The step at which an artefact's steps write its target themselves, if they do:
+/// a command's `-o $@` part way through a chain, which the chain goes on from to
+/// write other files. The target holds the document as it stood at that step.
+///
+/// Only the last write of the target is one, and only when nothing after it reads
+/// the file back or writes it again: then the target is written at the end, from
+/// the model the steps end with — as it is too when a later `convert` names no
+/// output, which leaves the closing write its format.
+fn target_written_at(target: &str, steps: &[Step]) -> Option<usize> {
+    let at = steps.iter().rposition(|s| matches!(s, Step::Op(Op::Write { path }) if same_path(path, target)))?;
+    let later = &steps[at + 1..];
+    let written_at_end = step_built_paths(later).iter().any(|p| same_path(p, target))
+        || later.iter().any(|s| match s.effective() {
+            Step::Boundary { input: Some(f) } => same_path(f, target),
+            Step::Op(Op::Convert { output, .. }) | Step::Partial { op: Op::Convert { output, .. }, .. } => {
+                output.as_deref().is_none_or(|o| same_path(o, target))
+            }
+            Step::File(recipe::FileOp::Move { dst, .. } | recipe::FileOp::Copy { dst, .. }) => same_path(dst, target),
+            _ => false,
+        });
+    (!written_at_end).then_some(at)
+}
+
 /// Whether one of the steps writes the artefact's own target file.
 ///
 /// `query -c <query> $@` is the shape: a CONSTRUCT writes its OUTPUT and leaves
@@ -5719,8 +5742,27 @@ fn run_artefact_steps(
     let no_model_op = !a.steps.is_empty()
         && !a.steps.iter().any(|s| matches!(s, Step::Op(_) | Step::Partial { .. }));
     let model_written = !no_model_op && !repo.plan.is_phony(&a.target) && !a.side_effect_only;
+    // Where the steps write the target themselves, part way through: the model is
+    // written over the target there and not at the end.
+    let written_at = if model_written { target_written_at(&a.target, &a.steps) } else { None };
     for (ix, step) in a.steps.iter().enumerate() {
-        let read_back = model_written || model_read_by(&a.steps[ix + 1..]);
+        let read_back =
+            (model_written && written_at.is_none_or(|w| ix < w)) || model_read_by(&a.steps[ix + 1..]);
+        if written_at == Some(ix) {
+            // The steps after it go on with the model the command wrote, so the
+            // write that declares what the document needs takes a copy when one
+            // of them reads it.
+            let doc = if model_read_by(&a.steps[ix + 1..]) {
+                model.clone()
+            } else {
+                std::mem::replace(&mut model, crate::model::Model::new())
+            };
+            write_artefact(repo, a, doc, &mut closure, &mut closure_loaded, catalog, work, out, false, false)?;
+            // A command after it that works on the target finds it as written here.
+            model_on_disk = out == repo.dir.join(&a.target);
+            staged_by_shell = false;
+            continue;
+        }
         let op = match step {
             Step::Op(op) => op,
             // A new tool invocation: it shares nothing with the last but files, so
@@ -5876,16 +5918,39 @@ fn run_artefact_steps(
             model = strip_external_subject_axioms(model, &internal_classes);
         }
     }
+    if written_at.is_some() {
+        return Ok(());
+    }
+    write_artefact(repo, a, model, &mut closure, &mut closure_loaded, catalog, work, out, shell_wrote_target, no_model_op)
+}
 
+/// Write an artefact's target from `model`, as the closing write of its steps:
+/// in the format the recipe writes it in, declaring what the document needs, and
+/// with the cache a later step reads in place of the file. A target a shell step
+/// redirected into (`shell_wrote_target`), or a rule with no pipeline op
+/// (`no_model_op`), keeps what its steps produced.
+#[allow(clippy::too_many_arguments)]
+fn write_artefact(
+    repo: &Repo,
+    a: &crate::plan::ArtefactPlan,
+    mut model: crate::model::Model,
+    closure: &mut Option<crate::model::Model>,
+    closure_loaded: &mut bool,
+    catalog: &BTreeMap<String, PathBuf>,
+    work: &Path,
+    out: &Path,
+    shell_wrote_target: bool,
+    no_model_op: bool,
+) -> Result<()> {
     // Resolve the import closure before writing: the writer needs the closure's
     // entities to decide what a document that imports states of an entity it only
     // names, so a property the closure declares gets no declaration of its own.
     let write_owlrdf = a.target.ends_with(".owl");
     let write_fmt = recipe_format(a).or_else(|| crate::io::Format::from_path(out).ok());
     if model_has_imports(&model) && writes_among_imports(write_fmt) {
-        if !closure_loaded {
-            closure = load_closure(repo, &model, catalog)?;
-            closure_loaded = true;
+        if !*closure_loaded {
+            *closure = load_closure(repo, &model, catalog)?;
+            *closure_loaded = true;
         }
         if let Some(cl) = &closure {
             model.imports_closure = Some(crate::model::ImportsClosure::of(cl));
@@ -5903,9 +5968,9 @@ fn run_artefact_steps(
     // MONDO's `filtered.obo` keeps its four imports, so its 34,000 clause
     // comments come from the closure.
     if a.target.ends_with(".obo") && model_has_imports(&model) {
-        if !closure_loaded {
-            closure = load_closure(repo, &model, catalog)?;
-            closure_loaded = true;
+        if !*closure_loaded {
+            *closure = load_closure(repo, &model, catalog)?;
+            *closure_loaded = true;
         }
         if let Some(cl) = &closure {
             model.banner_labels = closure_labels(cl);
@@ -8176,42 +8241,25 @@ fn resolve_input(
     // axioms and mondo-base's `shared_anon` (9,780 entries), which shifts blank-node
     // numbering and displaces eight `<owl:Axiom>` reification blocks. Re-parsing
     // `mondo-base.owl` from disk is what makes the artefact right.
-    // An input that NAMES an `.ofn` (MONDO's `tmp/mondo.owl.ofn`) still resolves to
-    // the cache below — there the OFN is the recipe's own declared intermediate.
-    // …and an `.ofn` the plan builds as an ARTEFACT of its own wins too. MONDO's
-    // `tmp/mondo.owl.ofn` is a co-target of the `mondo.owl` rule but has its own
-    // entry, and its recipe carries `convert --add-prefixes config/prefixes.jsonld`
-    // — so the file on disk holds 35 explicit prefixes. The cache below is keyed by
-    // BASENAME, and `mondo.owl`'s own cache is written as `mondo.owl.ofn`: exactly
-    // this input's filename. `mondo.obo` would otherwise read mondo.owl's cache
-    // instead, lose the `#explicit-prefixes` marker, and ship 6 `idspace:` lines
-    // where the release carries 35 — 159,626 differing lines.
-    if !inp.ends_with(".ofn") || is_planned_target(inp) {
-        let direct = repo.dir.join(inp);
-        if direct.exists() {
-            return Ok(direct);
-        }
-    }
-    // Otherwise prefer a cached OFN of a previously-built artefact (avoids the
-    // RDF/XML reader). The cache name is `<full-target-name>.ofn` (see the write in
-    // `run_artefact`); an input that is itself an `.ofn` (e.g. `tmp/mondo.owl.ofn`,
-    // mondo.owl's serialised form) maps to `<its-basename>` — i.e. mondo.owl's
-    // `mondo.owl.ofn` cache — rather than a doubled `.ofn.ofn`.
-    if let Some(name) = Path::new(inp).file_name() {
-        let name = name.to_string_lossy();
-        let cache_name = if name.ends_with(".ofn") {
-            name.to_string()
-        } else {
-            format!("{name}.ofn")
-        };
-        let cache = work.join(cache_name);
-        if cache.exists() {
-            return Ok(cache);
-        }
-    }
+    //
+    // A functional-syntax file is the document it holds too, and not the cache
+    // of the target its name extends. MONDO's `tmp/mondo.owl.ofn` comes out of
+    // the chain that writes `mondo.owl`, after a `convert --add-prefixes
+    // config/prefixes.jsonld` that `mondo.owl` is written before: read as
+    // `mondo.owl`'s cache, it gives `mondo.obo` none of the `idspace:` lines
+    // those prefixes declare.
     let cand_dir = repo.dir.join(inp);
     if cand_dir.exists() {
         return Ok(cand_dir);
+    }
+    // Otherwise prefer a cached OFN of a previously-built artefact (avoids the
+    // RDF/XML reader). The cache name is `<full-target-name>.ofn` (see the write in
+    // `write_artefact`), whatever the target's own extension.
+    if let Some(name) = Path::new(inp).file_name() {
+        let cache = work.join(format!("{}.ofn", name.to_string_lossy()));
+        if cache.exists() {
+            return Ok(cache);
+        }
     }
     // An artefact built into the output dir (e.g. <id>.owl ⟵ <id>-full.owl).
     if let Some(b) = Path::new(inp).file_name().map(|f| out_dir.join(f)) {

@@ -1973,6 +1973,66 @@ fn a_default_goal_inside_the_release_builds_that_goal_alone() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A command's `-o $@` part way through a chain writes the target as the
+/// document stands there, and a file written after `--add-prefixes` declares
+/// those prefixes to whatever reads it back. `tests/fixtures/add-prefixes-chain`
+/// holds MONDO's two rules over a small ontology:
+///
+/// ```text
+/// x.owl tmp/x.owl.ofn: in.owl
+///     robot merge -i $< annotate -V … -o $@ convert --add-prefixes prefixes.jsonld -f ofn -o tmp/x.owl.ofn
+/// x.obo: tmp/x.owl.ofn
+///     robot annotate -i $< … convert --check false -f obo -o $@.tmp.obo && grep -v ^owl-axioms $@.tmp.obo > $@ …
+/// ```
+///
+/// Planned from the Makefile and built from the plan alone, with `-B` (as
+/// MONDO's CI runs it) and without, all three files are the ones ROBOT 1.9.8
+/// writes.
+#[test]
+fn a_target_written_part_way_through_a_chain_lacks_the_prefixes_added_after_it() {
+    let root = scratch("add_prefixes_chain");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/add-prefixes-chain");
+    for name in ["Makefile", "in.owl", "prefixes.jsonld"] {
+        write(&root.join(name), &std::fs::read_to_string(fixture.join(name)).unwrap());
+    }
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_default();
+    let robot = |name: &str| std::fs::read_to_string(fixture.join("robot-1.9.8").join(name)).unwrap();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    std::fs::rename(root.join("Makefile"), root.join("Makefile.stash")).unwrap();
+
+    for forced in [true, false] {
+        for name in ["x.owl", "x.obo", "tmp"] {
+            let _ = std::fs::remove_file(root.join(name));
+            let _ = std::fs::remove_dir_all(root.join(name));
+        }
+        let args: &[&str] = if forced { &["-B", "x.owl", "x.obo"] } else { &["x.owl", "x.obo"] };
+        let out = om(args);
+        assert!(out.status.success(), "{args:?}: the build from the plan failed:\n{}", err(&out));
+
+        let owl = read("x.owl");
+        assert!(
+            !owl.contains("xmlns:OMIM="),
+            "{args:?}: x.owl declares the prefixes the chain adds after it writes x.owl:\n{owl}"
+        );
+        assert_eq!(owl, robot("x.owl"), "{args:?}: x.owl is not what ROBOT writes");
+        assert_eq!(read("tmp/x.owl.ofn"), robot("tmp/x.owl.ofn"), "{args:?}: tmp/x.owl.ofn is not what ROBOT writes");
+
+        let obo = read("x.obo");
+        assert!(
+            obo.contains("idspace: OMIM https://omim.org/entry/") && obo.contains("skos:exactMatch OMIM:100100"),
+            "{args:?}: x.obo is made from tmp/x.owl.ofn, which declares `OMIM`, but has no `idspace: OMIM` \
+             line or does not shorten with it:\n{obo}"
+        );
+        assert_eq!(obo, robot("x.obo"), "{args:?}: x.obo is not what ROBOT writes");
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The default goal is the first rule a configuration defines, so one that sits
 /// in a conditional on a switch is the goal under one value of the switch alone.
 /// Here `fetched.ofn: clean` is defined under `MIR=true` and the rule after it

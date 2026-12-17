@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://purl.obolibrary.org/obo/x.owl#"
+     xml:base="http://purl.obolibrary.org/obo/x.owl"
+     xmlns:obo="http://purl.obolibrary.org/obo/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:skos="http://www.w3.org/2004/02/skos/core#"
+     xmlns:oboInOwl="http://www.geneontology.org/formats/oboInOwl#">
+    <owl:Ontology rdf:about="http://purl.obolibrary.org/obo/x.owl"/>
+    <owl:AnnotationProperty rdf:about="http://www.w3.org/2004/02/skos/core#exactMatch"/>
+    <owl:AnnotationProperty rdf:about="http://www.w3.org/2004/02/skos/core#closeMatch"/>
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_0000001">
+        <rdfs:label>disease one</rdfs:label>
+        <skos:exactMatch rdf:resource="https://omim.org/entry/100100"/>
+        <skos:closeMatch rdf:resource="http://identifiers.org/mesh/D000001"/>
+    </owl:Class>
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_0000002">
+        <rdfs:label>disease two</rdfs:label>
+        <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_0000001"/>
+        <skos:exactMatch rdf:resource="http://www.orpha.net/ORDO/Orphanet_558"/>
+    </owl:Class>
+</rdf:RDF>
