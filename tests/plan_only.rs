@@ -391,6 +391,96 @@ fn a_plan_file_exists_only_where_one_was_asked_for() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// **A repository that keeps a plan file is built from it, with its Makefile in
+/// the tree and without it.** The file is checked against the build
+/// configuration, and the build that follows runs the plan the file resolves
+/// to, which is the plan it runs once the Makefile is deleted, not the plan read
+/// from the Makefile.
+///
+/// On the standard build those are two plans: the file's is resolved from
+/// owlmake's built-in rules, the Makefile's from the file ODK generated. A run
+/// shows which it was given. The generated rule for a custom mapping set sends
+/// its reader to `<id>.Makefile`, the built-in one to the key of `owlmake.yaml`
+/// that states it; and a variable the generated file tests for emptiness is a
+/// switch there and an assigned variable in the built-in rules, refused for
+/// another reason.
+#[test]
+fn a_kept_plan_file_is_the_build_with_the_makefile_in_the_tree() {
+    let root = scratch("file_is_the_build");
+    let ont = root.join("src/ontology");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/mappings-all");
+    std::fs::create_dir_all(&ont).unwrap();
+    std::fs::copy(fixture.join("config.yaml"), ont.join("maps-odk.yaml")).unwrap();
+    std::fs::copy(fixture.join("Makefile"), ont.join("Makefile")).unwrap();
+    // The generated Makefile includes the repository's own rules; it has none.
+    write(&ont.join("maps.Makefile"), "");
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "planning failed:\n{}", String::from_utf8_lossy(&out.stderr));
+
+    // What a run shows of the plan it was given: whether it succeeded, and
+    // what it printed once it said which plan it builds from, without the time
+    // it printed each line at. What comes before is the reading of the build
+    // configuration and the check, which only a run that has one prints.
+    let runs: [&[&str]; 3] = [
+        &["../mappings/maps-custom.sssom.tsv"],
+        &["--plan-only", "SPARQL_VALIDATION_QUERIES=x"],
+        &["--plan-only"],
+    ];
+    let shown = |out: &std::process::Output| -> String {
+        let lines: Vec<String> = String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .map(|l| l.split_once("] ").filter(|_| l.starts_with('[')).map_or(l, |(_, rest)| rest).to_string())
+            .collect();
+        let from = lines.iter().position(|l| l.contains("building from the plan file")).map_or(0, |at| at + 1);
+        let after: Vec<&str> =
+            lines[from..].iter().map(String::as_str).filter(|l| !l.contains("while writing the plan")).collect();
+        format!("exit {:?}\n{}{}", out.status.code(), String::from_utf8_lossy(&out.stdout), after.join("\n"))
+    };
+    let with: Vec<(String, String)> = runs
+        .iter()
+        .map(|args| {
+            let out = om(args);
+            (shown(&out), String::from_utf8_lossy(&out.stderr).to_string())
+        })
+        .collect();
+
+    let stash = scratch("file_is_the_build_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    for f in ["Makefile", "maps.Makefile", "maps-odk.yaml"] {
+        std::fs::rename(ont.join(f), stash.join(f)).unwrap();
+    }
+    for (args, (with, _)) in runs.iter().zip(&with) {
+        let alone = shown(&om(args));
+        assert_eq!(
+            with,
+            &alone,
+            "with its Makefile in the tree, `om make {}` ran another plan than the owlmake.yaml it \
+             checked: the build ran the plan read from the Makefile, not the one its plan file \
+             resolves to (left: with the Makefile, right: from owlmake.yaml alone)",
+            args.join(" ")
+        );
+    }
+    // The file's own words, which is what a repository that keeps one acts on.
+    assert!(
+        with[0].0.contains("under targets: in owlmake.yaml") && !with[0].0.contains("maps.Makefile"),
+        "the custom mapping set's rule does not name the key of owlmake.yaml that states it:\n{}",
+        with[0].0
+    );
+    // And each run said which file it was built from.
+    for (args, (_, stderr)) in runs.iter().zip(&with) {
+        assert!(
+            stderr.contains("building from the plan file") && stderr.contains("owlmake.yaml"),
+            "`om make {}` with the Makefile in the tree did not say it builds from the plan file it \
+             checked:\n{stderr}",
+            args.join(" ")
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
 /// **The acceptance test applied to run inputs.**
 ///
 /// The release date is a per-run choice, so the same plan has to release under
