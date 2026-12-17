@@ -4413,22 +4413,26 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
 ///
 /// The phony `mirror-<id>` prerequisite of `mirror/<id>.owl` is the recipe
 /// itself, not an input, so of the prerequisites a rule makes only those that
-/// look like paths are kept.
+/// look like paths are kept. A prerequisite no rule makes is a file of the
+/// repository whether or not it is there when the plan is written: the build
+/// reads it, and whether it is there is a question for the build.
 fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
-        let Some((rule, _)) = repo.make.rule_for(&target) else { continue };
+        let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
+        // Order-only prerequisites (`| $(TMPDIR)`) are none of these.
         for p in &rule.prereqs {
-            let p = p.trim();
+            let p = match &stem {
+                Some(s) => p.trim().replace('%', s),
+                None => p.trim().to_string(),
+            };
             if p.is_empty() || p.starts_with("mirror-") {
                 continue;
             }
-            // What another rule actually makes, or a file of the repository; an
-            // order-only `| $(TMPDIR)` directory is not an input.
-            let made = p.contains('/') && repo.make.rule_for(p).is_some();
-            let held = repo.make.rule_for(p).is_none() && repo.dir.join(p).is_file();
-            if (made || held) && !out.iter().any(|q| q == p) {
-                out.push(p.to_string());
+            let made = p.contains('/') && repo.make.rule_for(&p).is_some();
+            let held = repo.make.rule_for(&p).is_none();
+            if (made || held) && !out.contains(&p) {
+                out.push(p);
             }
         }
     }
