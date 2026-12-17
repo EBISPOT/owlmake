@@ -146,9 +146,16 @@ where
     if jobs <= 1 || n <= 1 {
         worker();
     } else {
+        // Each thread is a builder of its own that this one starts, and this one
+        // waits for all of them.
+        let parent = super::claims::Builder::current();
+        let builder = || {
+            super::claims::Builder::start(&parent);
+            worker()
+        };
         std::thread::scope(|scope| {
             for _ in 0..jobs.min(n) {
-                spawn_worker(scope, &worker);
+                spawn_worker(scope, &builder);
             }
         });
     }

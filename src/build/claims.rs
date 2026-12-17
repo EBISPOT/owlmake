@@ -1,0 +1,286 @@
+//! The targets being built at this moment, and the builders building them.
+//!
+//! A target is built at most once per run, and `Repo::built` records the ones
+//! that are done. With more than one builder that record is not enough: a
+//! target reached from two directions while its recipe is still running would
+//! be taken as done by the second, which then reads a file half written. A
+//! builder therefore CLAIMS a target first, and a second claimant waits until
+//! the first has finished and then finds it built.
+//!
+//! A claimant never waits for a builder that waits for it, directly or through
+//! others, since neither would ever finish. A builder waits for the target it
+//! asks for and for every builder it started ([`Builder::start`]), so a wait
+//! that would never end is known before it begins. The target is then
+//! [`Circular`]: the claimant goes on without it and says so, and a step that
+//! reads the file reads it as it stands.
+
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+
+use super::{memo_has, same_target, Repo};
+
+/// A thread that builds targets.
+#[derive(Clone)]
+pub(crate) struct Builder {
+    id: u64,
+    /// The builders that started this one, the nearest last. Each waits for
+    /// every builder it started to finish.
+    started_by: Arc<[u64]>,
+}
+
+thread_local! {
+    static BUILDER: std::cell::RefCell<Option<Builder>> = const { std::cell::RefCell::new(None) };
+}
+
+static NEXT_BUILDER: AtomicU64 = AtomicU64::new(0);
+
+impl Builder {
+    /// The builder this thread is.
+    pub(crate) fn current() -> Builder {
+        BUILDER.with(|b| b.borrow_mut().get_or_insert_with(|| Builder::new(Arc::from(Vec::new()))).clone())
+    }
+
+    /// Make this thread a builder that `parent` started and waits for.
+    pub(crate) fn start(parent: &Builder) {
+        let started_by = parent.started_by.iter().copied().chain([parent.id]).collect();
+        BUILDER.with(|b| *b.borrow_mut() = Some(Builder::new(started_by)));
+    }
+
+    fn new(started_by: Arc<[u64]>) -> Builder {
+        Builder { id: NEXT_BUILDER.fetch_add(1, Ordering::Relaxed), started_by }
+    }
+
+    /// Whether this builder waits for `other` to finish: it is `other`, or it
+    /// started it.
+    fn outlasts(&self, other: &Builder) -> bool {
+        self.id == other.id || other.started_by.contains(&self.id)
+    }
+}
+
+/// The targets being built at this moment, each with its builder, and the
+/// builders waiting for one of them.
+#[derive(Default)]
+pub struct Claims {
+    state: Mutex<State>,
+    settled: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    /// Each target being built, with its builder, in the order claimed.
+    held: Vec<(String, Builder)>,
+    /// Each builder waiting for a target another builder holds, with that target.
+    waiting: Vec<(Builder, String)>,
+}
+
+impl State {
+    fn holder(&self, key: &str, dir_rel: &str) -> Option<&Builder> {
+        self.held.iter().find(|(k, _)| same_target(k, key, dir_rel)).map(|(_, b)| b)
+    }
+
+    /// Whether `from` waits, directly or through other builders, for `to`.
+    fn waits_for(&self, from: &Builder, to: &Builder, dir_rel: &str) -> bool {
+        let mut todo = vec![from];
+        let mut seen = HashSet::new();
+        while let Some(b) = todo.pop() {
+            if b.outlasts(to) {
+                return true;
+            }
+            if !seen.insert(b.id) {
+                continue;
+            }
+            // `b` waits for each waiting builder it is or started, and so for
+            // the builder of the target that one waits for.
+            for (w, key) in &self.waiting {
+                if b.outlasts(w) {
+                    todo.extend(self.holder(key, dir_rel));
+                }
+            }
+        }
+        false
+    }
+
+    /// `key` as it is circular for `me`: asked for on behalf of the target
+    /// `me` builds, or the nearest builder that started it builds.
+    fn circular(&self, me: &Builder, key: &str, dir_rel: &str) -> Circular {
+        let dependent = std::iter::once(me.id)
+            .chain(me.started_by.iter().rev().copied())
+            .find_map(|id| self.held.iter().rev().find(|(_, b)| b.id == id).map(|(k, _)| k.clone()));
+        let own = dependent.as_deref().is_some_and(|d| same_target(d, key, dir_rel));
+        Circular { dependent, target: key.to_string(), own }
+    }
+}
+
+/// A target being built by a builder that waits, directly or through others,
+/// for the builder asking for it. Nothing makes it before the asker goes on.
+pub(crate) struct Circular {
+    /// The target the asker builds, which asked for this one.
+    dependent: Option<String>,
+    target: String,
+    /// Whether it is the very target the asker builds.
+    own: bool,
+}
+
+impl Circular {
+    /// What the build says of a circular prerequisite: the dependency is
+    /// dropped, and the build goes on without it.
+    pub(crate) fn dropped(&self) -> String {
+        match &self.dependent {
+            Some(d) => format!("Circular {} <- {} dependency dropped.", shown(d), shown(&self.target)),
+            None => format!("Circular {} dependency dropped.", shown(&self.target)),
+        }
+    }
+
+    /// Why a step that reads the target finds nothing there.
+    pub(crate) fn unmade(&self) -> String {
+        if self.own {
+            "it is the target this step builds, so nothing makes it before the step reads it".to_string()
+        } else {
+            "it is being built, and its build waits for this step, so nothing makes it before the step reads it"
+                .to_string()
+        }
+    }
+}
+
+/// A claim's key as a message names it. A stage of the build's own is
+/// claimed under a name no file has (`\u{1}patterns`, `\u{1}mirror:<id>`).
+fn shown(key: &str) -> &str {
+    key.trim_start_matches('\u{1}')
+}
+
+/// A claimed target: the holder is the one building it. Dropping the claim
+/// releases it; [`Claim::succeed`] records the target as built as well.
+pub(crate) struct Claim<'a> {
+    repo: &'a Repo<'a>,
+    key: String,
+    succeeded: bool,
+}
+
+impl Claim<'_> {
+    /// Record the target as built, so no later visit builds it again.
+    pub(crate) fn succeed(&mut self) {
+        self.succeeded = true;
+    }
+}
+
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        let mut state = self.repo.claims.state.lock().unwrap();
+        if let Some(at) = state.held.iter().rposition(|(k, _)| *k == self.key) {
+            state.held.remove(at);
+        }
+        if self.succeeded {
+            self.repo.built.lock().unwrap().insert(std::mem::take(&mut self.key));
+        }
+        self.repo.claims.settled.notify_all();
+    }
+}
+
+/// What came of claiming a target.
+pub(crate) enum Claimed<'a> {
+    /// This builder builds it, and holds it until the claim is dropped.
+    Held(Claim<'a>),
+    /// It is built: by this run earlier, or by the builder this one waited for.
+    Built,
+    /// It is being built by a builder that waits for this one.
+    Circular(Circular),
+}
+
+/// The ontology directory as a path from the repository root, which is how a
+/// target named from the root differs from one named from the directory.
+fn dir_rel(repo: &Repo) -> String {
+    repo.dir.strip_prefix(&repo.root).ok().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Claim `key` for building: wait while another builder builds it, unless that
+/// builder waits for this one.
+pub(crate) fn claim<'a>(repo: &'a Repo<'a>, key: &str) -> Claimed<'a> {
+    let dir_rel = dir_rel(repo);
+    let me = Builder::current();
+    let mut state = repo.claims.state.lock().unwrap();
+    loop {
+        if memo_has(repo, key) {
+            return Claimed::Built;
+        }
+        let Some(holder) = state.holder(key, &dir_rel) else {
+            state.held.push((key.to_string(), me));
+            return Claimed::Held(Claim { repo, key: key.to_string(), succeeded: false });
+        };
+        if state.waits_for(holder, &me, &dir_rel) {
+            return Claimed::Circular(state.circular(&me, key, &dir_rel));
+        }
+        state.waiting.push((me.clone(), key.to_string()));
+        state = repo.claims.settled.wait(state).unwrap();
+        state.waiting.retain(|(w, _)| w.id != me.id);
+    }
+}
+
+/// `key`, where it is being built by a builder that waits for this one.
+pub(crate) fn circular(repo: &Repo, key: &str) -> Option<Circular> {
+    let dir_rel = dir_rel(repo);
+    let me = Builder::current();
+    let state = repo.claims.state.lock().unwrap();
+    let holder = state.holder(key, &dir_rel)?;
+    state.waits_for(holder, &me, &dir_rel).then(|| state.circular(&me, key, &dir_rel))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn builder(started_by: &[&Builder]) -> Builder {
+        Builder::new(started_by.iter().map(|b| b.id).collect())
+    }
+
+    /// The holder of a target waits for the builder asking for it where it is
+    /// that builder, started it, or waits for a target whose holder waits so.
+    #[test]
+    fn a_holder_waits_for_a_builder_it_is_started_or_waits_on() {
+        let (a, b, c) = (builder(&[]), builder(&[]), builder(&[]));
+        let child = builder(&[&a]);
+        let grandchild = builder(&[&a, &child]);
+        let mut state = State::default();
+        state.held.push(("x".into(), a.clone()));
+        state.held.push(("y".into(), b.clone()));
+        // A builder waits for itself, and for every builder it started.
+        assert!(state.waits_for(&a, &a, ""));
+        assert!(state.waits_for(&a, &child, "") && state.waits_for(&a, &grandchild, ""));
+        assert!(!state.waits_for(&child, &a, ""));
+        // Builders that wait for nothing wait for no one else.
+        assert!(!state.waits_for(&a, &b, "") && !state.waits_for(&b, &a, ""));
+        // `b` waits for `x`, which `a` holds: `b` waits for `a`, and so does
+        // anything waiting for `y`, which `b` holds.
+        state.waiting.push((b.clone(), "x".into()));
+        assert!(state.waits_for(&b, &a, ""));
+        assert!(!state.waits_for(&a, &b, ""));
+        state.held.push(("z".into(), c.clone()));
+        state.waiting.push((c.clone(), "y".into()));
+        assert!(state.waits_for(&c, &a, ""));
+        // A builder `a` started waits for `z`: `a` waits for `c`, and through
+        // it for `b`, whose wait for `a` would then never end.
+        state.waiting.push((grandchild.clone(), "z".into()));
+        assert!(state.waits_for(&a, &c, "") && state.waits_for(&a, &b, ""));
+    }
+
+    /// A circular target is asked for on behalf of the innermost target the
+    /// asker holds, or the nearest builder that started it holds; it is the
+    /// asker's own where it is that target, however the name is spelled.
+    #[test]
+    fn a_circular_target_names_what_it_was_asked_for_by() {
+        let a = builder(&[]);
+        let child = builder(&[&a]);
+        let mut state = State::default();
+        state.held.push(("src/ontology/x.ofn".into(), a.clone()));
+        state.held.push(("p.ofn".into(), a.clone()));
+        let c = state.circular(&a, "x.ofn", "src/ontology");
+        assert_eq!(c.dropped(), "Circular p.ofn <- x.ofn dependency dropped.");
+        assert!(!c.own);
+        let c = state.circular(&child, "p.ofn", "src/ontology");
+        assert_eq!(c.dropped(), "Circular p.ofn <- p.ofn dependency dropped.");
+        assert!(c.own);
+        assert!(state.circular(&a, "src/ontology/p.ofn", "src/ontology").own);
+        state.held.push(("q.ofn".into(), child.clone()));
+        assert!(state.circular(&child, "x.ofn", "src/ontology").dropped().starts_with("Circular q.ofn <- "));
+    }
+}
