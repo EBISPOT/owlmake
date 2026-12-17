@@ -3989,8 +3989,11 @@ pub fn spell_one_way(plan: &Plan, dir: &Path) -> Result<Plan> {
     relocate_document(&mut value, dir, dir);
     crate::plan::listing::read(&mut value);
     rewrite_texts(&mut value, "", StepText::Other, &mut |text, _, line| {
+        if text != StepText::ShellLine {
+            return Ok(None);
+        }
         let spelled = crate::plan::step::with_one_blank_between_words(line);
-        Ok((text == StepText::ShellLine && spelled != line).then_some(spelled))
+        Ok((spelled != line).then_some(spelled))
     })?;
     let spelled: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while its paths were spelled")?;
