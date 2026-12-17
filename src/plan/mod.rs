@@ -9,6 +9,7 @@
 pub mod gaps;
 pub mod listing;
 pub mod names;
+pub mod stems;
 pub mod step;
 
 use std::fmt;
@@ -774,6 +775,16 @@ pub struct Plan {
     /// anything else. In dependency order: deepest first.
     pub prerequisites: Vec<ArtefactPlan>,
     pub artefacts: Vec<ArtefactPlan>,
+    /// Targets stated once for every name of one shape: each holds
+    /// [`stems::STEM`] in its name where any text may stand (`diffr-{stem}`),
+    /// and wherever what it needs and what its steps do hold that text.
+    ///
+    /// A run that names a target the plan states nowhere else builds it from
+    /// the first of these its name fits, in the order the build defines them
+    /// ([`stems::add_targets_for`]), so a name nothing in the build asks for
+    /// — UBERON's `diffr-uberon.owl`, MONDO's `update-doid-mappings` — is
+    /// one a caller can build.
+    pub pattern_targets: Vec<ArtefactPlan>,
     /// What to build when no target is named. Resolved at plan time from the
     /// repo's default goal, so a plan-only repo still knows what a bare build
     /// means: EFO's `all` is `all_imports all_gwas all_components release qc`, so
