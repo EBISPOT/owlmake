@@ -4566,6 +4566,12 @@ fn resolve_seed_paths(make: &super::makefile::MakeModel, repo: &OdkRepo, steps: 
 /// is `merge … annotate … -o $@ convert --add-prefixes config/prefixes.jsonld
 /// -f ofn -o tmp/mondo.owl.ofn`, and only `tmp/mondo.owl.ofn` declares the
 /// prefixes the `convert` adds.
+///
+/// The last write of the target the steps keep is where the build takes the
+/// target to be written last, unless an invocation over the target comes after
+/// it. So a write kept for a copy alone keeps the rule's last write of the
+/// target too: `-o $@ && cp $@ tmp/side.owl && robot annotate --input
+/// tmp/side.owl … -o $@` writes the target at its second `-o`.
 fn drop_target_write(steps: &mut Vec<Step>, target: &str) {
     use crate::build::recipe::FileOp;
     let name = std::path::Path::new(target).file_name().map(|s| s.to_os_string());
@@ -4579,15 +4585,21 @@ fn drop_target_write(steps: &mut Vec<Step>, target: &str) {
             _ => false,
         }
     }
-    let kept: Vec<bool> = (0..steps.len())
+    let opens_target = |s: &Step| matches!(s, Step::Boundary { input: Some(f) } if same_file(f));
+    let mut kept: Vec<bool> = (0..steps.len())
         .map(|i| {
             let later = &steps[i + 1..];
-            let read_back = later
-                .iter()
-                .any(|s| matches!(s, Step::Boundary { input: Some(f) } if same_file(f)) || copies(s, &same_file));
+            let read_back = later.iter().any(|s| opens_target(s) || copies(s, &same_file));
             read_back || (!later.iter().any(|s| writes_file(s, &same_file)) && later.iter().any(changes_model))
         })
         .collect();
+    let writes_target = |s: &Step| matches!(s, Step::Op(robot::Op::Write { path, .. }) if same_file(path));
+    if let Some(last) = steps.iter().rposition(writes_target) {
+        let kept_before = (0..last).rev().find(|&i| kept[i] && writes_target(&steps[i]));
+        if let Some(k) = kept_before {
+            kept[last] = kept[last] || !steps[k + 1..last].iter().any(opens_target);
+        }
+    }
     let mut i = 0;
     steps.retain(|s| {
         let keep = match s {

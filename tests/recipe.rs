@@ -470,6 +470,65 @@ fn a_copy_of_the_target_is_what_the_command_before_it_wrote() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A rule that writes its target, copies it and writes the target again from
+/// the copy leaves the target as its last write made it, and the copy as the
+/// first. A chain that goes on past its `-o $@` to write another file leaves
+/// the target as that `-o` wrote it, copy or no copy.
+#[test]
+fn a_target_written_again_after_its_copy_holds_the_last_write() {
+    let dir = workdir("written-again-after-copy");
+    std::fs::write(
+        dir.join("x.ofn"),
+        "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://example.org/x.owl>\n\
+         Declaration(Class(<http://example.org/A>))\n)\n",
+    )
+    .unwrap();
+    let makefile = "all: c.owl d.owl\n\n\
+         c.owl: x.ofn\n\
+         \trobot annotate -i $< --ontology-iri http://example.org/c1.owl -o $@\n\
+         \tcp $@ c-side.owl\n\
+         \trobot annotate -i c-side.owl --ontology-iri http://example.org/c2.owl -o $@\n\n\
+         d.owl: x.ofn\n\
+         \trobot annotate -i $< --ontology-iri http://example.org/d1.owl -o $@ \
+         annotate --ontology-iri http://example.org/d2.owl -o d-other.owl\n\
+         \tcp $@ d-side.owl\n";
+    let check = |how: &str| {
+        for (file, iri) in [
+            ("c.owl", "c2"),
+            ("c-side.owl", "c1"),
+            ("d.owl", "d1"),
+            ("d-side.owl", "d1"),
+            ("d-other.owl", "d2"),
+        ] {
+            let built = std::fs::read_to_string(dir.join(file)).unwrap_or_else(|e| panic!("{how}: no {file}: {e}"));
+            assert!(
+                built.contains(&format!("<owl:Ontology rdf:about=\"http://example.org/{iri}.owl\"")),
+                "{how}: {file} is not the ontology {iri}:\n{built}"
+            );
+        }
+    };
+    let (ok, err) = make_from_makefile(&dir, makefile, &["-B"]);
+    assert!(ok, "the build from the Makefile failed:\n{err}");
+    check("from the Makefile");
+
+    let planned = std::process::Command::new(BIN)
+        .args(["make", "--regenerate", "--plan-only"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    let out = std::process::Command::new(BIN)
+        .args(["make", "-B"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(out.status.success(), "the build from the plan alone failed:\n{}", String::from_utf8_lossy(&out.stderr));
+    check("from the plan alone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A class with an annotated definition, and an individual asserted to be one.
 const EMULATED_SOURCE: &str = "Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n\
     Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
