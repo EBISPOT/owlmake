@@ -346,9 +346,10 @@ impl MakeModel {
     ///
     /// Called once the whole configuration is parsed (the override file may
     /// redefine `VERSION`). `version_default` is what a run that says nothing
-    /// gets; afterwards `$(VERSION)` and `$(TODAY)` both expand to
-    /// [`VERSION_REF`], so the version reaches the plan as a reference to one
-    /// field rather than as a date frozen into every string built from it.
+    /// gets; afterwards `$(VERSION)` expands to [`VERSION_REF`] and `$(TODAY)`
+    /// to [`VERSION_TODAY`], the day the build runs whatever version it
+    /// stamps, so each reaches the plan as a reference rather than as a date
+    /// frozen into every string built from it.
     ///
     /// A configuration whose version calls `date` itself resolves to a reference
     /// to the clock ([`clock_ref`]); one that reads it out of a file names the
@@ -357,6 +358,7 @@ impl MakeModel {
     /// while the plan was written.
     ///
     /// [`VERSION_REF`]: crate::plan::VERSION_REF
+    /// [`VERSION_TODAY`]: crate::plan::VERSION_TODAY
     /// [`clock_ref`]: crate::plan::clock_ref
     pub fn bind_release_version(&mut self) {
         // Probe first: bind `TODAY` to a string nothing else can produce and
@@ -394,8 +396,8 @@ impl MakeModel {
         } else {
             configured.replace(PROBE, crate::plan::VERSION_TODAY)
         };
-        for name in ["VERSION", "TODAY"] {
-            self.vars.insert(name.to_string(), Variable::recursive(crate::plan::VERSION_REF));
+        for (name, reference) in [("VERSION", crate::plan::VERSION_REF), ("TODAY", crate::plan::VERSION_TODAY)] {
+            self.vars.insert(name.to_string(), Variable::recursive(reference));
             self.command_line_vars.insert(name.to_string());
         }
     }

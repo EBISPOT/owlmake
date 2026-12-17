@@ -1224,10 +1224,8 @@ fn bind_run_version(
             (!v.is_empty()).then_some(v)
         },
     );
-    let version = match from_file {
-        Some(v) => v,
-        None => crate::plan::release_version(&plan.version, requested),
-    };
+    // The plan's own version may be the day (`{today}`), which is this run's.
+    let version = from_file.or_else(|| requested.map(str::to_string)).unwrap_or_else(|| plan.version.clone());
     spec::bind_version(plan, &version, today, clock, &repo.dir)
 }
 
@@ -1799,15 +1797,15 @@ struct MakeVars {
     /// mid-build.
     mir: Option<bool>,
     patterns: Option<PatternsMode>,
-    /// The release version this run stamps (`TODAY=`/`VERSION=`). The plan
-    /// carries a default and refers to it from every string that needs it, so a
-    /// caller can release the SAME plan under any date.
+    /// The release version this run stamps (`VERSION=`). The plan carries a
+    /// default and refers to it from every string that needs it, so a caller
+    /// can release the SAME plan under any version.
     version: Option<String>,
     /// The CALENDAR DATE this run stamps (`TODAY=`), which is a different fact
-    /// from the release version even though ODK's `TODAY=` supplies both. A repo
-    /// can release version `3.93.0` on any day, and `VERSION=3.93.0` says nothing
-    /// about the date — so only `TODAY=` sets this, and a run that names neither
-    /// falls back to the clock.
+    /// from the release version: a repo can release version `3.93.0` on any
+    /// day, and `VERSION=3.93.0` says nothing about the date. A run that names
+    /// none falls back to the clock. A plan whose version is the day
+    /// (`{today}`) stamps this as its version too.
     today: Option<String>,
     clock: Option<String>,
     /// The assignments placed in the environment of every command a step
@@ -1876,16 +1874,17 @@ fn apply_make_var(vars: &mut MakeVars, name: &str, value: &str) {
             vars.patterns =
                 Some(if truthy { PatternsMode::Regenerate } else { PatternsMode::Cached })
         }
-        // The release version. It is not a build-configuration read: the plan
-        // states it in one field and refers to it everywhere else, and this
-        // replaces the field's default for this run.
-        "TODAY" | "VERSION" => {
+        // The release version and the day of the build. Neither is a
+        // build-configuration read: the plan refers to each by one reference.
+        // `VERSION=` replaces the version's default for this run, and `TODAY=`
+        // is the day, which is the version too wherever the plan's version is
+        // the day.
+        "VERSION" => {
             vars.version = Some(value.trim().to_string());
-            // `TODAY=` is the run's calendar date as well as its version;
-            // `VERSION=` is only the version and leaves the date to the clock.
-            if name == "TODAY" {
-                vars.today = Some(value.trim().to_string());
-            }
+            vars.env.push((name.to_string(), value.to_string()));
+        }
+        "TODAY" => {
+            vars.today = Some(value.trim().to_string());
             vars.env.push((name.to_string(), value.to_string()));
         }
         // The calendar day for the recipes that read the clock itself rather

@@ -10,7 +10,7 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use crate::plan::step::{Condition, Op, Step};
+use crate::plan::step::{Capture, Condition, Op, Step};
 use crate::plan::{ArtefactPlan, ImportPlan, Plan};
 
 use super::makefile::{Autos, MakeModel};
@@ -309,9 +309,14 @@ type Values = std::collections::BTreeMap<String, String>;
 /// build makes, and what those need; the makes their steps start are given
 /// the set too, with their own values over it, and are followed in turn.
 ///
+/// A value that is the names of the files a pattern names, as the capture
+/// before the step lists them (`TSV="$^"`), is planned with one stand-in for
+/// all the names, so the plan states the pattern and the names are read when
+/// it is resolved ([`listed_value`]).
+///
 /// A set is left out where the plan cannot say what the build under it is: a
-/// value worked out as the build runs (what a command prints or a shell
-/// expands, a parameter, the files a pattern names, the directory), something
+/// value worked out as the build runs in any other way (what a command prints
+/// or a shell expands, a parameter, the directory), something
 /// other than a target that differs, a target that also differs by a switch
 /// or a parameter, a configuration that cannot be planned under the set, or
 /// more sets than [`MOST_RECIPE_ASSIGNMENTS`]. A run that gives such a set is
@@ -348,7 +353,7 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
     // one the build starts.
     let mut queue: Vec<(Values, Vec<String>)> = Vec::new();
     for args in started_makes(plan, None) {
-        let make = started(args, &Values::new());
+        let make = started(&args, &Values::new());
         if !make.0.is_empty() && !queue.contains(&make) {
             queue.push(make);
         }
@@ -398,7 +403,7 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
         }
         followed.extend(new.iter().cloned());
         let more: Vec<(Values, Vec<String>)> =
-            started_makes(alt_plan, Some(&new)).into_iter().map(|args| started(args, &values)).collect();
+            started_makes(alt_plan, Some(&new)).into_iter().map(|args| started(&args, &values)).collect();
         for make in more {
             if !make.0.is_empty() && !queue.contains(&make) {
                 queue.push(make);
@@ -518,10 +523,15 @@ fn recipe_assignment_branches(
 /// they need, where the plan names every one of them. A make that reads
 /// another build (`-C DIR`, `-f FILE`) is none of this configuration's, and
 /// is left out.
-fn started_makes<'a>(plan: &'a Plan, goals: Option<&[String]>) -> Vec<&'a [String]> {
-    fn walk<'a>(steps: &'a [Step], out: &mut Vec<&'a [String]>) {
+///
+/// A value that is what the capture before the step lists, of the names of
+/// the files a pattern names (`TSV="$^"`), is given as [`listed_value`] holds
+/// it.
+fn started_makes(plan: &Plan, goals: Option<&[String]>) -> Vec<Vec<String>> {
+    fn walk<'a>(steps: &'a [Step], mut capture: Option<&'a [Capture]>, out: &mut Vec<Vec<String>>) {
         for step in steps {
             match step {
+                Step::Capture { commands } => capture = Some(commands),
                 Step::OwlmakeCli { name, args } if name == "make" => {
                     let elsewhere = args.iter().any(|a| {
                         ["-C", "-f", "--directory", "--file", "--makefile"]
@@ -529,14 +539,18 @@ fn started_makes<'a>(plan: &'a Plan, goals: Option<&[String]>) -> Vec<&'a [Strin
                             .any(|o| a == o || (a.starts_with(o) && (o.len() == 2 || a[o.len()..].starts_with('='))))
                     });
                     if !elsewhere {
-                        out.push(args);
+                        let given = |arg: &String| -> Option<String> {
+                            let (name, value) = command_line_assignment(arg)?;
+                            Some(format!("{name}={}", listed_value(value, capture)?))
+                        };
+                        out.push(args.iter().map(|arg| given(arg).unwrap_or_else(|| arg.clone())).collect());
                     }
                 }
                 Step::Branch { then_steps, else_steps, .. } => {
-                    walk(then_steps, out);
-                    walk(else_steps, out);
+                    walk(then_steps, capture, out);
+                    walk(else_steps, capture, out);
                 }
-                Step::MayFail(cmd) => walk(cmd, out),
+                Step::MayFail(cmd) => walk(cmd, capture, out),
                 _ => {}
             }
         }
@@ -563,12 +577,39 @@ fn started_makes<'a>(plan: &'a Plan, goals: Option<&[String]>) -> Vec<&'a [Strin
     };
     let mut out = Vec::new();
     for a in built {
-        walk(&a.steps, &mut out);
+        walk(&a.steps, None, &mut out);
         for b in &a.branches {
-            walk(&b.steps, &mut out);
+            walk(&b.steps, None, &mut out);
         }
     }
     out
+}
+
+/// A value a make's command line is given where it is what the `capture`
+/// before the step lists, `{capture:N}`, and that capture states the words it
+/// lists: those words one blank apart, the word made for each name of a
+/// pattern as one stand-in for every name (a reading of its own for each
+/// pattern). `None` for any other value, and where more than one word is made
+/// for each name.
+fn listed_value(value: &str, capture: Option<&[Capture]>) -> Option<String> {
+    use crate::plan::step::{CaptureWord, CAPTURE_REF_OPEN};
+    let n: usize = value.strip_prefix(CAPTURE_REF_OPEN)?.strip_suffix('}')?.parse().ok()?;
+    let words = &capture?.get(n.checked_sub(1)?)?.words;
+    if words.is_empty() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(words.len());
+    for (at, word) in words.iter().enumerate() {
+        match word {
+            CaptureWord::Plain(text) => out.push(text.clone()),
+            CaptureWord::Each { each, excluding, except, r#as } => {
+                let [one] = &r#as[..] else { return None };
+                let each = crate::plan::Each { pattern: each.clone(), excluding: excluding.clone(), except: except.clone() };
+                out.push(crate::plan::listing::standing_in(one, &each, at + 1));
+            }
+        }
+    }
+    Some(out.join(" "))
 }
 
 /// The goals a make's command line names: its words that are neither an
@@ -590,15 +631,18 @@ fn command_line_assignment(word: &str) -> Option<(&str, &str)> {
 }
 
 /// Whether `value`, as a plan holds it, is written out in full where the plan
-/// is written: it refers to nothing a run works out but the release version,
-/// and holds nothing a shell would read as more than text.
+/// is written: it refers to nothing a run works out but the release version
+/// and the day, and to the names of the files a pattern names only as all of
+/// them (a stand-in, which the plan states as the pattern), and holds nothing
+/// a shell would read as more than text.
 fn written_out(value: &str) -> bool {
     use crate::plan::{step::CAPTURE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN, VERSION_CLOCK};
     let opens = [CAPTURE_REF_OPEN, PARAM_REF_OPEN, BUILD_DIR_REF, VERSION_CLOCK, "{clock:", "{file:", "{each:"];
-    !opens.iter().any(|o| value.contains(o))
-        && !crate::plan::listing::holds_stand_in(value)
-        && !super::makefile::holds_command(value)
-        && !value.contains(['$', '`', '\\', '\'', '"', '\n'])
+    let text = crate::plan::listing::unmarked(value);
+    !opens.iter().any(|o| text.contains(o))
+        && crate::plan::listing::marks(value).iter().all(|mark| !mark.first)
+        && !super::makefile::holds_command(&text)
+        && !text.contains(['$', '`', '\\', '\'', '"', '\n'])
 }
 
 /// The variables `make` assigns that only its recipes read and that a run's
@@ -3427,7 +3471,8 @@ fn dosdp_merge_steps(
             })),
             Step::Op(Op::Annotate(AnnotateSpec {
                 version_iri: Some(format!(
-                    "{ontbase}/releases/{version}/patterns/definitions.owl"
+                    "{ontbase}/releases/{}/patterns/definitions.owl",
+                    crate::plan::VERSION_TODAY
                 )),
                 annotations: vec![(
                     "http://www.w3.org/2002/07/owl#versionInfo".to_string(),

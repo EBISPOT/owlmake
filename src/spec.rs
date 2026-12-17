@@ -352,9 +352,11 @@ pub struct OwlmakeSpec {
     /// was given. The file describes the build under each, and a target that
     /// comes out differently says so with a branch whose `assigned` is the
     /// entry. A run that gives exactly an entry's values builds under it.
-    /// Stated, it replaces the entries the build derives from its recipes.
+    /// Stated, it replaces the entries the build derives from its recipes. A
+    /// value made of the names of the files a pattern names is a list of its
+    /// words, with an `each` for those names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub recipe_assignments: Vec<std::collections::BTreeMap<String, String>>,
+    pub recipe_assignments: Vec<RecipeValuesSpec>,
     /// Build variables the executor reads at build time rather than at plan time
     /// — `SRC`, `OTHER_SRC`, `ROBOT`, `OBOBASE`, `ODK_VERSION_MAKEFILE`. They are
     /// recorded so a plan-only repo builds exactly what the plan was generated
@@ -801,19 +803,56 @@ pub(crate) fn steps_differ(a: &[Step], b: &[Step]) -> bool {
     text(a) != text(b)
 }
 
+/// A value a recipe of the build gives a variable the configuration assigns,
+/// as a file states it: the text, or, where it is made of the names of the
+/// files a pattern names (`TSV="$^"`), its words, among them an `each` that
+/// is read for those names when the plan is resolved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum RecipeValueSpec {
+    Text(String),
+    Words(Vec<String>),
+}
+
+/// The values of one entry of `recipe_assignments`, or of a branch or goal it
+/// selects, by name.
+pub type RecipeValuesSpec = std::collections::BTreeMap<String, RecipeValueSpec>;
+
+/// `values` as a file states them: a value made of a pattern's names as its
+/// words, one blank apart, and any other as its text.
+fn recipe_values_spec(values: &std::collections::BTreeMap<String, String>) -> RecipeValuesSpec {
+    let stated = |value: &String| match crate::plan::listing::holds_stand_in(value) {
+        true => RecipeValueSpec::Words(value.split(' ').map(str::to_string).collect()),
+        false => RecipeValueSpec::Text(value.clone()),
+    };
+    values.iter().map(|(name, value)| (name.clone(), stated(value))).collect()
+}
+
+/// The values a file states: words given one blank apart, as a make given
+/// them reads them.
+fn recipe_values(stated: RecipeValuesSpec) -> std::collections::BTreeMap<String, String> {
+    stated
+        .into_iter()
+        .map(|(name, value)| match value {
+            RecipeValueSpec::Text(text) => (name, text),
+            RecipeValueSpec::Words(words) => (name, words.join(" ")),
+        })
+        .collect()
+}
+
 /// What selects a branch or a goal, from the fields a file states it with: the
 /// group and value of a switch, the values a recipe gives (`assigned`), or the
 /// cases of parameters (`given`).
 fn branch_of(
     group: Option<String>,
     value: Option<String>,
-    assigned: std::collections::BTreeMap<String, String>,
+    assigned: RecipeValuesSpec,
     given: Vec<GivenSpec>,
 ) -> crate::plan::BranchOf {
     use crate::plan::BranchOf;
     match group {
         Some(group) => BranchOf::Switch { flag: crate::odk::planner::switch_flag(&group), value: value.unwrap_or_default() },
-        None if !assigned.is_empty() => BranchOf::Assigned(assigned),
+        None if !assigned.is_empty() => BranchOf::Assigned(recipe_values(assigned)),
         None => BranchOf::Parameters(GivenSpec::cases(given)),
     }
 }
@@ -823,13 +862,13 @@ fn branch_of(
 #[allow(clippy::type_complexity)]
 fn branch_fields(
     of: &crate::plan::BranchOf,
-) -> (Option<String>, Option<String>, std::collections::BTreeMap<String, String>, Vec<GivenSpec>) {
+) -> (Option<String>, Option<String>, RecipeValuesSpec, Vec<GivenSpec>) {
     use crate::plan::BranchOf;
     match of {
         BranchOf::Switch { flag, value } => {
             (Some(crate::odk::planner::switch_group_name(flag)), Some(value.clone()), Default::default(), Vec::new())
         }
-        BranchOf::Assigned(values) => (None, None, values.clone(), Vec::new()),
+        BranchOf::Assigned(values) => (None, None, recipe_values_spec(values), Vec::new()),
         BranchOf::Parameters(cases) => (None, None, Default::default(), GivenSpec::of(cases)),
     }
 }
@@ -887,7 +926,7 @@ pub struct BranchSpec {
     /// The entry of `recipe_assignments` which selects it: a run that gives
     /// exactly these values builds the target this way.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub assigned: std::collections::BTreeMap<String, String>,
+    pub assigned: RecipeValuesSpec,
     /// The case of each parameter the target depends on which selects it: a
     /// run whose values are of exactly these cases builds the target this way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -927,7 +966,7 @@ pub struct GoalCaseSpec {
     pub value: Option<String>,
     /// The entry of `recipe_assignments` which selects them.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub assigned: std::collections::BTreeMap<String, String>,
+    pub assigned: RecipeValuesSpec,
     /// The case of each parameter the answer depends on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<GivenSpec>,
@@ -1749,7 +1788,7 @@ impl OwlmakeSpec {
             refresh_groups: Some(plan.refresh_groups.clone()),
             gating_flags: plan.gating_flags.clone(),
             assigned: plan.assigned.clone(),
-            recipe_assignments: plan.recipe_assignments.clone(),
+            recipe_assignments: plan.recipe_assignments.iter().map(recipe_values_spec).collect(),
             // The FORMAT floor, not the generator's version. Stamping
             // `CARGO_PKG_VERSION` would make every plan claim a minimum it does
             // not have, so a plan generated by 0.9.3 would refuse to load on 0.9.2
@@ -1886,7 +1925,7 @@ impl OwlmakeSpec {
             refresh_groups: self.refresh_groups.unwrap_or_default(),
             gating_flags: self.gating_flags,
             assigned: self.assigned,
-            recipe_assignments: self.recipe_assignments,
+            recipe_assignments: self.recipe_assignments.into_iter().map(recipe_values).collect(),
             id: self.id,
             version: self.version,
             version_file: self.version_file,
@@ -1960,7 +1999,7 @@ impl OwlmakeSpec {
             plan.assigned.remove(name);
         }
         if !self.recipe_assignments.is_empty() {
-            plan.recipe_assignments = self.recipe_assignments.clone();
+            plan.recipe_assignments = self.recipe_assignments.iter().cloned().map(recipe_values).collect();
         }
         for (name, value) in &self.variables {
             plan.variables.insert(name.clone(), value.clone());
@@ -4455,7 +4494,7 @@ impl OwlmakeSpec {
         // The values a recipe gives are derived only from rules that read the
         // variables: a build stated whole states them.
         if mine.recipe_assignments != derived.recipe_assignments {
-            self.recipe_assignments = mine.recipe_assignments.clone();
+            self.recipe_assignments = mine.recipe_assignments.iter().map(recipe_values_spec).collect();
         }
         if mine.default_target_cases != derived.default_target_cases {
             self.default_target_cases = mine.default_target_cases.iter().map(GoalCaseSpec::from_case).collect();
@@ -5679,7 +5718,12 @@ mod format_floor_tests {
         // one only its recipes read, where every reading can be handed a run's
         // value. Only the descriptions change: an older build reads such a
         // parameter as this one does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "03883fc0a4127d38";
+        //
+        // A value a recipe gives that is made of the names of the files a
+        // pattern names (`TSV="$^"`) is stated as a list of its words, with an
+        // `each` for the names. An older build refuses a list where it reads
+        // a value's text, loudly, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "00793a594f601508";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
