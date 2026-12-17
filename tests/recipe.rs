@@ -380,6 +380,117 @@ fn an_unmerge_keeps_its_first_input_and_subtracts_the_others() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `om make <args>` in `dir`, given `secs` seconds to finish: whether the build
+/// succeeded and what it said, or `None` where it was still running then and
+/// was stopped. A build that never ends fails a test instead of holding it up.
+fn make_within(dir: &Path, args: &[&str], secs: u64) -> Option<(bool, String)> {
+    use std::time::{Duration, Instant};
+    let said = PathBuf::from(format!("{}.stderr", dir.display()));
+    let mut child = std::process::Command::new(BIN)
+        .arg("make")
+        .args(args)
+        .current_dir(dir)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::fs::File::create(&said).unwrap())
+        .spawn()
+        .expect("running om");
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break Some(status);
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let err = std::fs::read_to_string(&said).unwrap_or_default();
+    let _ = std::fs::remove_file(&said);
+    status.map(|s| (s.success(), err))
+}
+
+/// A step that reads the target it builds reads the file as it stands: where
+/// the file is absent the build fails at once, naming it, and writes nothing;
+/// where it is there, it is read and then written over. So does a step of a
+/// prerequisite that reads the target it is built for, on the thread that
+/// builds the target or on one of its own.
+#[test]
+fn a_step_that_reads_its_own_target_reads_it_as_it_stands() {
+    use std::time::{Duration, SystemTime};
+    let sub = |class: &str| format!("SubClassOf(<http://example.org/{class}> <http://example.org/A>)");
+    let ontology = |name: &str, classes: &[&str]| {
+        let axioms: Vec<String> = classes.iter().map(|c| sub(c)).collect();
+        format!("Ontology(<http://example.org/{name}>\n{}\n)\n", axioms.join("\n"))
+    };
+    let makefile = "m.ofn: a.ofn\n\trobot merge -i a.ofn -i m.ofn -o $@\n\n\
+                    u.ofn: a.ofn\n\trobot merge -i a.ofn unmerge -i u.ofn -o $@\n\n\
+                    x.ofn: p.ofn q.ofn\n\trobot merge -i p.ofn -i q.ofn -o $@\n\n\
+                    p.ofn: a.ofn\n\trobot merge -i a.ofn -i x.ofn -o $@\n\n\
+                    q.ofn: a.ofn\n\trobot convert -i a.ofn -o $@\n";
+    // Each goal, with what a.ofn and the goal's own file as it stands make of it.
+    let cases: [(&str, &[&str]); 3] = [("m.ofn", &["B", "C", "D"]), ("u.ofn", &["C"]), ("x.ofn", &["B", "C", "D"])];
+    for jobs in ["-j1", "-j2"] {
+        for (target, kept) in cases {
+            for there in [false, true] {
+                let case = format!("{target}{jobs}{}", if there { " (there)" } else { " (absent)" });
+                let dir = workdir(&format!("own-target{jobs}-{}-{there}", target.replace('.', "-")));
+                std::fs::write(dir.join("Makefile"), makefile).unwrap();
+                std::fs::write(dir.join("a.ofn"), ontology("a", &["B", "C"])).unwrap();
+                if there {
+                    std::fs::write(dir.join(target), ontology("old", &["B", "D"])).unwrap();
+                    let day_ago = SystemTime::now() - Duration::from_secs(86_400);
+                    let file = std::fs::File::options().write(true).open(dir.join(target)).unwrap();
+                    file.set_modified(day_ago).unwrap();
+                }
+                let (ok, err) = make_within(&dir, &[jobs, target], 30)
+                    .unwrap_or_else(|| panic!("{case}: the build was still running after 30 seconds"));
+                if there {
+                    assert!(ok, "{case}: the build failed:\n{err}");
+                    let written = std::fs::read_to_string(dir.join(target)).unwrap();
+                    for class in ["B", "C", "D"] {
+                        assert_eq!(
+                            written.contains(&sub(class)),
+                            kept.contains(&class),
+                            "{case}: whether the axiom on {class} is written, of {kept:?}:\n{written}"
+                        );
+                    }
+                } else {
+                    assert!(!ok, "{case}: the build succeeded with nothing to read:\n{err}");
+                    assert!(err.contains(&format!("`{target}` does not exist")), "{case}: the file is not named:\n{err}");
+                    assert!(!dir.join(target).exists(), "{case}: {target} was written");
+                }
+                let _ = std::fs::remove_dir_all(&dir);
+            }
+        }
+    }
+}
+
+/// A prerequisite whose build is under way for the target that needs it is
+/// dropped from that target's prerequisites, and the build goes on, as GNU Make
+/// 4.3 does: `Circular y <- x dependency dropped.`, and the files it writes. With
+/// two jobs the prerequisites are built on threads of their own, and the same
+/// goes for them.
+#[test]
+fn a_circular_prerequisite_is_dropped_as_make_drops_it() {
+    let makefile = "x: y z\n\techo x-from-$$(cat y 2>/dev/null) > x\n\
+                    y: x\n\techo y-from-$$(cat x 2>/dev/null) > y\n\
+                    z:\n\techo z > z\n";
+    for jobs in ["-j1", "-j2"] {
+        let dir = workdir(&format!("circular{jobs}"));
+        std::fs::write(dir.join("Makefile"), makefile).unwrap();
+        let (ok, err) = make_within(&dir, &[jobs, "x"], 30)
+            .unwrap_or_else(|| panic!("{jobs}: the build was still running after 30 seconds"));
+        assert!(ok, "{jobs}: the build failed:\n{}", err.lines().take(20).collect::<Vec<_>>().join("\n"));
+        assert!(err.contains("make: Circular y <- x dependency dropped."), "{jobs}: the cycle is not named:\n{err}");
+        for (file, made) in [("x", "x-from-y-from-\n"), ("y", "y-from-\n"), ("z", "z\n")] {
+            assert_eq!(std::fs::read_to_string(dir.join(file)).unwrap(), made, "{jobs}: {file}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// An ontology with one labelled class, in RDF/XML.
 const A_OWL: &str = r#"<?xml version="1.0"?>
 <rdf:RDF xmlns="http://example.org/a#"
