@@ -536,8 +536,9 @@ impl FileOp {
     /// Whether the operation changes the filesystem in a way later steps depend
     /// on, so it must run even inside the in-memory model pipeline, which cannot
     /// reproduce it by writing its model at the end. `Copy`/`Move` are excluded
-    /// because they are output bookkeeping — a rule's closing `mv $@.tmp $@` says
-    /// where the target goes, which the model write already handles.
+    /// because one onto the rule's target is output bookkeeping — a rule's closing
+    /// `mv $@.tmp $@` says where the target goes, which the model write already
+    /// handles. One to any other file runs where it stands all the same.
     ///
     /// `Remove`/`Mkdir`/`Touch` belong here: steps are the only execution path,
     /// so skipping them leaks every intermediate a rule cleans up — EFO's mondo
