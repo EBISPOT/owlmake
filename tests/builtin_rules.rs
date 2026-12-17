@@ -142,6 +142,21 @@ fn builtin_rules_resolve_to_what_odk_generates() {
     assert!(failed.is_empty(), "fixtures whose plans differ: {failed:?}");
 }
 
+/// Planning a generated Makefile says nothing of the targets it keeps for
+/// managing itself: no plan holds them, so a default goal that names one names
+/// nothing the build makes.
+#[test]
+fn planning_a_generated_makefile_says_nothing_of_its_self_management_targets() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/minimal");
+    let root = repository_for(&fixture, "quiet");
+    let (out, said) = om_in(&root, &["make", "--plan-only"]);
+    assert!(out.status.success(), "{said}");
+    for name in ["odkversion", "config_check", "all_robot_plugins"] {
+        assert!(!said.contains(&format!("`{name}`")), "planning mentions `{name}`:\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The plan of a fixture after what its files HOLD has changed is the plan
 /// from before: every file of the repository that is not its build
 /// configuration gets a line added, and the resolved plan is compared. A

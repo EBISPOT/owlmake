@@ -2532,8 +2532,10 @@ fn default_targets(
             continue;
         }
         if !nameable.contains(m.as_str()) {
-            // A source file an artefact reads has no rule and needs none.
-            if covered.contains(m.as_str()) {
+            // A source file an artefact reads has no rule and needs none, and a
+            // target the configuration keeps for managing itself is none of the
+            // build's.
+            if covered.contains(m.as_str()) || super::makefile::inert_target(&m) {
                 continue;
             }
             status!(
