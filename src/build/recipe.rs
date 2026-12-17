@@ -356,30 +356,45 @@ pub(crate) fn one_line_refs(text: &str) -> Vec<&str> {
     out
 }
 
-/// Pull a trailing `> FILE` / `>> FILE` redirect out of an argument list,
-/// returning the remaining operands and the optional `(target, append)`.
-fn split_redirect(args: &[String]) -> (Vec<String>, Option<(String, bool)>) {
-    let mut operands = Vec::new();
-    let mut redirect = None;
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        match a.as_str() {
-            ">" => redirect = it.next().map(|t| (t.clone(), false)),
-            ">>" => redirect = it.next().map(|t| (t.clone(), true)),
-            _ => operands.push(a.clone()),
+impl FileOp {
+    /// Try to read the words of a command with no redirection as a file
+    /// operation. Returns `None` if the leading word is not a recognised file
+    /// command — or if its flags go beyond the small, portable subset we model
+    /// natively (so the caller can fall back to running it through a shell).
+    pub fn parse(argv: &[String]) -> Option<FileOp> {
+        FileOp::writing(argv, None)
+    }
+
+    /// The file operation a simple command is, its redirections included:
+    /// `None` when its words are no file operation, or when one of its
+    /// redirections does something the operation does not.
+    ///
+    /// The one redirection an operation takes is its standard output written
+    /// to a file, by the operations whose output is what they print: `echo`,
+    /// `cat`, `sort` and a fetch. Anything else a redirection does — read a
+    /// file, open one for another descriptor, copy one descriptor onto
+    /// another — is the shell's to do, so the command is the shell's to run.
+    pub(crate) fn of_command(words: &[String], redirections: &[robot::Redirection]) -> Option<FileOp> {
+        use robot::RedirectOp;
+        match redirections {
+            [] => FileOp::writing(words, None),
+            [r] if r.fd == 1 && matches!(r.op, RedirectOp::Write | RedirectOp::Append) => {
+                FileOp::writing(words, Some((r.target.as_str(), r.op == RedirectOp::Append)))
+            }
+            _ => None,
         }
     }
-    (operands, redirect)
-}
 
-impl FileOp {
-    /// Try to read a single (already-tokenized) command as a file operation.
-    /// Returns `None` if the leading word is not a recognised file command — or
-    /// if its flags go beyond the small, portable subset we model natively (so
-    /// the caller can fall back to running it through a shell).
-    pub fn parse(argv: &[String]) -> Option<FileOp> {
+    /// The file operation `argv` is, with its standard output written to the
+    /// file `stdout` names, appended to where its flag says so.
+    fn writing(argv: &[String], stdout: Option<(&str, bool)>) -> Option<FileOp> {
         let (head, rest) = argv.split_first()?;
         let base = head.rsplit('/').next().unwrap_or(head);
+        // These print nothing a redirection could take, and the file it would
+        // open is no part of what they do.
+        if stdout.is_some() && matches!(base, "cp" | "mv" | "rsync" | "rm" | "mkdir" | "touch") {
+            return None;
+        }
         match base {
             "cp" | "mv" => {
                 let mut recursive = false;
@@ -474,25 +489,25 @@ impl FileOp {
             // URL to one file, with curl's request headers and url-encoded form
             // fields. A fetch line of any other shape is not a file operation.
             "wget" | "curl" => {
-                let (operands, redirect) = split_redirect(rest);
-                let (to, append) = redirect.unzip();
+                let (to, append) = stdout.unzip();
                 if append == Some(true) {
                     return None;
                 }
-                let line = super::fetch::FetchLine::read(super::fetch::Tool::named(base)?, &operands).ok()?;
-                line.as_file_op(to.as_deref())
+                let line = super::fetch::FetchLine::read(super::fetch::Tool::named(base)?, rest).ok()?;
+                line.as_file_op(to)
             }
             // `cat SRC... >|>> DST` — concatenate into a file. Without a redirect
             // `cat` just streams to stdout, which isn't a file operation.
             "cat" => {
-                let (src, redirect) = split_redirect(rest);
-                let (dst, append) = redirect?;
-                (!src.is_empty()).then_some(FileOp::Concat { src, dst, append })
+                let (dst, append) = stdout?;
+                (!rest.is_empty()).then(|| FileOp::Concat { src: rest.to_vec(), dst: dst.to_string(), append })
             }
             // `sort [-u] [-o OUT] [IN]` (or `sort … > OUT`). Modelled only when an
             // output target is given (a `-o`/redirect); a sort to stdout is not a
             // build file op. Bails on any sort flag we don't reproduce exactly
-            // (numeric/field/reverse sorts), so those fall back to the shell.
+            // (numeric/field/reverse sorts), so those fall back to the shell. The
+            // sort writes its output whole, so it takes no `>>`, and no output
+            // file besides the one `-o` names.
             "sort" => {
                 let mut unique = false;
                 let mut output: Option<String> = None;
@@ -502,13 +517,16 @@ impl FileOp {
                     match a.as_str() {
                         "-u" | "--unique" => unique = true,
                         "-o" | "--output" => output = it.next().cloned(),
-                        ">" | ">>" => output = it.next().cloned(),
                         s if s.starts_with("-o") => output = Some(s[2..].to_string()),
                         s if s.starts_with('-') => return None, // unmodelled sort flag
                         _ => operands.push(a.clone()),
                     }
                 }
-                let output = output?;
+                let output = match (output, stdout) {
+                    (output, None) => output?,
+                    (None, Some((to, false))) => to.to_string(),
+                    _ => return None,
+                };
                 Some(FileOp::Sort { input: operands.into_iter().next(), output, unique })
             }
             // `echo [-n] MSG... [>|>> DST]`.
@@ -522,9 +540,8 @@ impl FileOp {
                         words.push(a.clone());
                     }
                 }
-                let (words, redirect) = split_redirect(&words);
-                let (dst, append) = match redirect {
-                    Some((d, a)) => (Some(d), a),
+                let (dst, append) = match stdout {
+                    Some((d, a)) => (Some(d.to_string()), a),
                     None => (None, false),
                 };
                 Some(FileOp::Print { message: words.join(" "), dst, append, newline })
@@ -1076,12 +1093,50 @@ fn every_operand(results: impl Iterator<Item = Result<()>>) -> Result<()> {
 // Execution
 // ---------------------------------------------------------------------------
 
-/// Redirections parsed off a single command (`< in`, `> out`, `>> out`).
+/// The redirections of a command that owlmake applies itself to a program it
+/// starts: standard input read from a file, standard output written or
+/// appended to one, and standard error written or appended to one, or sent
+/// where standard output goes.
 #[derive(Default)]
 struct Redirects {
     stdin: Option<String>,
     stdout: Option<(String, bool)>, // (file, append)
-    stderr: Option<(String, bool)>, // (file, append); a file of "&1" inherits stdout
+    stderr: Option<ErrorOutput>,
+}
+
+/// Where a program's standard error goes.
+#[derive(Debug, PartialEq, Eq)]
+enum ErrorOutput {
+    /// Written to the file, appended to where the flag says so.
+    File(String, bool),
+    /// Where standard output goes (`2>&1` after `> FILE`).
+    Stdout,
+}
+
+impl Redirects {
+    /// `redirections` as owlmake applies them: `None` for any it does not —
+    /// another descriptor, a copy of one other than `2>&1` after standard
+    /// output was sent to a file, a descriptor redirected twice — which leaves
+    /// the command to the shell.
+    fn of(redirections: &[robot::Redirection]) -> Option<Redirects> {
+        use robot::RedirectOp;
+        let mut out = Redirects::default();
+        for r in redirections {
+            let file = (r.target.clone(), r.op == RedirectOp::Append);
+            match (r.fd, r.op) {
+                (0, RedirectOp::Read) if out.stdin.is_none() => out.stdin = Some(r.target.clone()),
+                (1, RedirectOp::Write | RedirectOp::Append) if out.stdout.is_none() => out.stdout = Some(file),
+                (2, RedirectOp::Write | RedirectOp::Append) if out.stderr.is_none() => {
+                    out.stderr = Some(ErrorOutput::File(file.0, file.1))
+                }
+                (2, RedirectOp::Duplicate) if r.target == "1" && out.stdout.is_some() && out.stderr.is_none() => {
+                    out.stderr = Some(ErrorOutput::Stdout)
+                }
+                _ => return None,
+            }
+        }
+        Some(out)
+    }
 }
 
 /// Serve a data asset the reference image carries out of owlmake's own bytes.
@@ -1245,20 +1300,27 @@ pub fn run_line(
 
 /// Execute one `;`/`&&`/`||`-delimited command.
 fn run_sub(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(String, String)]) -> Result<()> {
-    let stages = split_pipe(sub);
-    let toks = robot::tokenize_quoted(stages[0].trim());
-    let Some((head, _)) = toks.first() else { return Ok(()) };
-
-    // Pipelines and shell control constructs keep shell semantics; run them
-    // through `sh` with owlmake's own implementations substituted by explicit
-    // path. Single text-processing commands likewise stay shell-native.
-    if stages.len() > 1 || is_control_keyword(head) {
+    // Pipelines, shell control constructs and whatever else is no simple
+    // command keep shell semantics; run them through `sh` with owlmake's own
+    // implementations substituted by explicit path. Single text-processing
+    // commands likewise stay shell-native.
+    let command = match split_pipe(sub).len() {
+        1 => robot::SimpleCommand::read(sub.trim()),
+        _ => None,
+    };
+    let Some(command) = command else {
         return run_shell(sub, dir, exe, robot_prefix, env);
-    }
-
-    let (argv, redir) = strip_redirects(&toks);
-    if argv.is_empty() {
-        return Ok(());
+    };
+    let argv = &command.words;
+    let Some(head) = argv.first() else {
+        // A command of nothing but redirections opens the files they name.
+        return match command.redirections.is_empty() {
+            true => Ok(()),
+            false => run_shell(sub, dir, exe, robot_prefix, env),
+        };
+    };
+    if is_control_keyword(head) {
+        return run_shell(sub, dir, exe, robot_prefix, env);
     }
 
     // A shell expansion has to be evaluated by the shell — decomposing such a
@@ -1268,24 +1330,16 @@ fn run_sub(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(String
         return run_shell(sub, dir, exe, robot_prefix, env);
     }
 
-    if let Some(op) = FileOp::parse(&argv) {
-        // `FileOp::parse` finds `echo MSG >> FILE`'s destination by scanning its
-        // own words, but `argv` has already had every redirection lifted out of
-        // it, so the destination has to be put back here or the message goes to
-        // stdout. OBA's `tmp/simple_seed.txt` ends with two
-        // `echo "…#SubsetProperty" >> $@` lines appending the two oboInOwl
-        // metaclasses to the seed; losing them drops both from every `-basic`
-        // artefact, because the seed is what `filter --term-file` keeps.
-        let op = match (op, &redir.stdout) {
-            (FileOp::Print { message, dst: None, newline, .. }, Some((f, append))) => {
-                FileOp::Print { message, dst: Some(f.clone()), append: *append, newline }
-            }
-            (op, _) => op,
-        };
+    if let Some(op) = FileOp::of_command(argv, &command.redirections) {
         return op.run(dir);
     }
-    if robot::is_robot(&argv, robot_prefix) {
-        let args = robot::robot_subcommand_args(&argv, robot_prefix);
+    // A program owlmake starts itself has the redirections it applies; any
+    // other redirection is the shell's, and so is the command.
+    let Some(redir) = Redirects::of(&command.redirections) else {
+        return run_shell(sub, dir, exe, robot_prefix, env);
+    };
+    if robot::is_robot(argv, robot_prefix) {
+        let args = robot::robot_subcommand_args(argv, robot_prefix);
         return run_tool(exe, &args, sub, dir, &redir, env);
     }
     if is_jq(head) {
@@ -1293,7 +1347,7 @@ fn run_sub(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(String
         args.extend_from_slice(&argv[1..]);
         return run_tool(exe, &args, sub, dir, &redir, env);
     }
-    if let Some(sssom_args) = as_sssom(&argv) {
+    if let Some(sssom_args) = as_sssom(argv) {
         return run_tool(exe, &sssom_args, sub, dir, &redir, env);
     }
     // A lone text processor (perl/grep/sed/echo/…): run it through the shell so
@@ -1349,40 +1403,27 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
             .with_context(|| format!("opening < {infile}"))?;
         cmd.stdin(Stdio::from(f));
     }
-    if let Some((outfile, append)) = &redir.stdout {
-        let f = std::fs::OpenOptions::new()
+    let open = |file: &str, append: bool| {
+        std::fs::OpenOptions::new()
             .write(true)
             .create(true)
-            .append(*append)
-            .truncate(!*append)
-            .open(dir.join(outfile))
-            .with_context(|| format!("opening > {outfile}"))?;
+            .append(append)
+            .truncate(!append)
+            .open(dir.join(file))
+            .with_context(|| format!("opening {file}"))
+    };
+    if let Some((outfile, append)) = &redir.stdout {
+        let f = open(outfile, *append)?;
+        // `2>&1` writes into the very file standard output is open on, at the
+        // same place in it.
+        if redir.stderr == Some(ErrorOutput::Stdout) {
+            cmd.stderr(Stdio::from(f.try_clone().with_context(|| format!("opening {outfile} for 2>&1"))?));
+        }
         cmd.stdout(Stdio::from(f));
     }
-    if let Some((errfile, append)) = &redir.stderr {
-        // `2>&1` merges into the stdout destination; otherwise open the file
-        // (e.g. `2>/dev/null` discards). A bare `&1` with no stdout file inherits.
-        if errfile == "&1" {
-            if let Some((outfile, oappend)) = &redir.stdout {
-                let f = std::fs::OpenOptions::new()
-                    .write(true)
-                    .create(true)
-                    .append(*oappend)
-                    .truncate(!*oappend)
-                    .open(dir.join(outfile))
-                    .with_context(|| format!("opening 2>&1 {outfile}"))?;
-                cmd.stderr(Stdio::from(f));
-            }
-        } else {
-            let f = std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .append(*append)
-                .truncate(!*append)
-                .open(dir.join(errfile))
-                .with_context(|| format!("opening 2> {errfile}"))?;
-            cmd.stderr(Stdio::from(f));
-        }
+    // `2>/dev/null` discards, `2> log` keeps.
+    if let Some(ErrorOutput::File(errfile, append)) = &redir.stderr {
+        cmd.stderr(Stdio::from(open(errfile, *append)?));
     }
     let status = cmd
         .status()
@@ -1968,47 +2009,6 @@ fn replace_command_word(s: &str, word: &str, repl: &str) -> String {
     out
 }
 
-/// Pull trailing `< in`, `> out`, `>> out` redirections off a tokenized command,
-/// returning the remaining argv plus the parsed redirections.
-fn strip_redirects(toks: &[(String, bool)]) -> (Vec<String>, Redirects) {
-    let mut argv = Vec::new();
-    let mut redir = Redirects::default();
-    let mut i = 0usize;
-    // The token after a bare `<`/`>`/`2>` operator is its target, whatever it
-    // looks like.
-    let mut take_next = |i: &mut usize| -> Option<String> {
-        *i += 1;
-        toks.get(*i).map(|(t, _)| t.clone())
-    };
-    while i < toks.len() {
-        let (t, quoted) = (&toks[i].0, toks[i].1);
-        // A quoted token is never a redirection, however it starts — that is what
-        // distinguishes a `--select "<…/BFO_*>"` argument from `< file`.
-        if quoted {
-            argv.push(t.clone());
-            i += 1;
-            continue;
-        }
-        match t.as_str() {
-            "<" => redir.stdin = take_next(&mut i),
-            ">" => redir.stdout = take_next(&mut i).map(|f| (f, false)),
-            ">>" => redir.stdout = take_next(&mut i).map(|f| (f, true)),
-            "2>" => redir.stderr = take_next(&mut i).map(|f| (f, false)),
-            "2>>" => redir.stderr = take_next(&mut i).map(|f| (f, true)),
-            // stderr forms glued to their target: `2>>log`, `2>/dev/null`, `2>&1`
-            // (a target of "&1" means "inherit stdout" — see `run_tool`).
-            s if s.starts_with("2>>") => redir.stderr = Some((s[3..].to_string(), true)),
-            s if s.starts_with("2>") => redir.stderr = Some((s[2..].to_string(), false)),
-            s if s.starts_with(">>") => redir.stdout = Some((s[2..].to_string(), true)),
-            s if s.starts_with('>') => redir.stdout = Some((s[1..].to_string(), false)),
-            s if s.starts_with('<') => redir.stdin = Some(s[1..].to_string()),
-            _ => argv.push(t.clone()),
-        }
-        i += 1;
-    }
-    (argv, redir)
-}
-
 /// Whether a command line is `test …` or `[ … ]`: a question about files whose
 /// whole answer is its exit status. It reads no file's content and writes none.
 pub(crate) fn is_status_test(command: &str) -> bool {
@@ -2021,7 +2021,7 @@ pub(crate) fn has_pipe(s: &str) -> bool {
 }
 
 /// Split a command line on top-level `|` (single pipe), respecting quotes and
-/// not splitting `||`.
+/// not splitting `||`, nor the `>|` that writes a file.
 pub(crate) fn split_pipe(s: &str) -> Vec<String> {
     let bytes = s.as_bytes();
     let mut parts = Vec::new();
@@ -2042,6 +2042,7 @@ pub(crate) fn split_pipe(s: &str) -> Vec<String> {
                     i += 2; // `||` is not a pipe
                     continue;
                 }
+                b'|' if i > 0 && bytes[i - 1] == b'>' => {} // `>|` writes a file
                 b'|' => {
                     parts.push(s[start..i].to_string());
                     i += 1;
@@ -2244,9 +2245,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Marked tokens, as `run_sub` produces them for `strip_redirects`.
-    fn qtok(s: &str) -> Vec<(String, bool)> {
-        robot::tokenize_quoted(s)
+    /// A command's words and the redirections owlmake applies to the program
+    /// it starts, as `run_sub` reads them.
+    fn read(s: &str) -> (Vec<String>, Redirects) {
+        let command = robot::SimpleCommand::read(s).expect(s);
+        (command.words, Redirects::of(&command.redirections).expect(s))
     }
 
     #[test]
@@ -2255,8 +2258,7 @@ mod tests {
         // `--select "<http://purl.obolibrary.org/obo/BFO_*>"`. Unquoted that
         // WOULD be an input redirection; quoted it is an argument, and losing the
         // distinction fails the rule with "No such file or directory".
-        let (argv, redir) =
-            strip_redirects(&qtok("remove --select \"<http://purl.obolibrary.org/obo/BFO_*>\" --select classes"));
+        let (argv, redir) = read("remove --select \"<http://purl.obolibrary.org/obo/BFO_*>\" --select classes");
         assert_eq!(
             argv,
             vec!["remove", "--select", "<http://purl.obolibrary.org/obo/BFO_*>", "--select", "classes"]
@@ -2268,13 +2270,13 @@ mod tests {
     fn strips_stderr_redirects() {
         // `2>/dev/null` (combined) and `2> file` (split) are pulled off the argv,
         // not passed through as bogus arguments to the dispatched tool.
-        let (argv, redir) = strip_redirects(&qtok("query -i x.owl -q q.rq out.tsv 2>/dev/null"));
+        let (argv, redir) = read("query -i x.owl -q q.rq out.tsv 2>/dev/null");
         assert_eq!(argv, tok("query -i x.owl -q q.rq out.tsv"));
-        assert_eq!(redir.stderr.as_ref().map(|(f, _)| f.as_str()), Some("/dev/null"));
+        assert_eq!(redir.stderr, Some(ErrorOutput::File("/dev/null".to_string(), false)));
 
-        let (argv, redir) = strip_redirects(&qtok("robot foo 2> errs.log"));
+        let (argv, redir) = read("robot foo 2> errs.log");
         assert_eq!(argv, tok("robot foo"));
-        assert_eq!(redir.stderr, Some(("errs.log".to_string(), false)));
+        assert_eq!(redir.stderr, Some(ErrorOutput::File("errs.log".to_string(), false)));
     }
 
     #[test]
@@ -2486,13 +2488,74 @@ mod tests {
         assert!(!has_pipe("a || b"));
         assert!(!has_pipe("echo hi"));
 
-        let (argv, redir) = strip_redirects(&qtok("jq -r .id < in.json > out.txt"));
+        let (argv, redir) = read("jq -r .id < in.json > out.txt");
         assert_eq!(argv, vec!["jq", "-r", ".id"]);
         assert_eq!(redir.stdin.as_deref(), Some("in.json"));
         assert_eq!(redir.stdout, Some(("out.txt".to_string(), false)));
 
-        let (_, redir2) = strip_redirects(&qtok("echo x >> log"));
+        let (_, redir2) = read("echo x >> log");
         assert_eq!(redir2.stdout, Some(("log".to_string(), true)));
+
+        // `>|` writes a file; it starts no pipeline.
+        assert!(!has_pipe("echo hi >| out.txt"));
+    }
+
+    /// A program owlmake starts takes the redirections it applies as `sh`
+    /// applies them. `2>&1` after `> FILE` sends standard error into that
+    /// file; before it, standard error goes where standard output went first,
+    /// which is no file, so that order, a descriptor other than the first
+    /// three, and a descriptor redirected twice are the shell's.
+    #[test]
+    fn a_program_owlmake_starts_takes_only_the_redirections_it_applies() {
+        let (_, redir) = read("robot report -i x.owl > out.txt 2>&1");
+        assert_eq!(redir.stdout, Some(("out.txt".to_string(), false)));
+        assert_eq!(redir.stderr, Some(ErrorOutput::Stdout));
+        for line in [
+            "robot report -i x.owl 2>&1 > out.txt",
+            "robot report -i x.owl >&2",
+            "robot report -i x.owl 3> out.txt",
+            "robot report -i x.owl > a.txt > b.txt",
+            "robot report -i x.owl < a.owl < b.owl",
+        ] {
+            let command = robot::SimpleCommand::read(line).expect(line);
+            assert!(Redirects::of(&command.redirections).is_none(), "{line}");
+        }
+    }
+
+    /// A file operation takes a command's redirections only where it does what
+    /// they say: its standard output written to one file, by an operation
+    /// whose output is what it prints. Anything else leaves the command to the
+    /// shell.
+    #[test]
+    fn a_file_operation_takes_only_the_redirections_it_does() {
+        let op = |line: &str| {
+            let command = robot::SimpleCommand::read(line).expect(line);
+            FileOp::of_command(&command.words, &command.redirections)
+        };
+        assert!(matches!(op("echo hi >> log"), Some(FileOp::Print { dst: Some(d), append: true, .. }) if d == "log"));
+        assert!(matches!(op("echo hi"), Some(FileOp::Print { dst: None, .. })));
+        assert!(matches!(op("cat a b > c"), Some(FileOp::Concat { dst, append: false, .. }) if dst == "c"));
+        assert!(matches!(op("sort -u a > b"), Some(FileOp::Sort { output, unique: true, .. }) if output == "b"));
+        assert!(matches!(op("curl -sSL https://x/a.owl > a.owl"), Some(FileOp::Fetch { dst, .. }) if dst == "a.owl"));
+        assert!(matches!(op("cp a b"), Some(FileOp::Copy { .. })));
+        for line in [
+            "echo hi > b.txt 2>/dev/null",
+            "echo hi >&2",
+            "echo hi < in.txt",
+            "echo hi 2> b.txt",
+            "cat a",
+            "cat < a > b",
+            "sort a >> b",
+            "sort -o a b > c",
+            "sort < a > b",
+            "curl -sSL https://x/a.owl >> a.owl",
+            "cp a b > log",
+            "rm -f a 2>/dev/null",
+            "mkdir -p d 2>/dev/null",
+            "touch a > /dev/null",
+        ] {
+            assert!(op(line).is_none(), "{line}: {:?}", op(line));
+        }
     }
 
     #[test]
