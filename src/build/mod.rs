@@ -2754,7 +2754,33 @@ fn run_target_recipe_inner(
                 .with_context(|| format!("building prerequisite `{pre}` of `{target}`"))?;
         }
     }
+    run_own_steps(repo, target, a)
+}
 
+/// Run the steps of `target` alone, its prerequisites being made: the part of
+/// its rule that runs after them. A target the run reaches as what it needs
+/// followed by its steps (`prepare_release`, a repository's own `all`) has those
+/// prerequisites built where they stand in the run, so its steps are all that is
+/// left of it, and they run once, as any target's do.
+pub fn run_target_steps(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOpts) -> Result<()> {
+    let repo = Repo::of_with(repo, plan, opts);
+    plan_captures(&repo)?;
+    let Some(mut held) = claim(&repo, target) else { return Ok(()) };
+    held.succeed();
+    let a = repo.target(target).ok_or_else(|| {
+        anyhow::anyhow!(
+            "no rule to make target `{target}`: the plan defines no such target. \
+             A target the build makes is an entry under `targets:` in {}",
+            crate::spec::PLAN_FILE
+        )
+    })?;
+    run_own_steps(&repo, target, a)
+}
+
+/// What a target's rule does once its prerequisites are made: refuse a step
+/// the plan could not model, leave a file target that is up to date, and
+/// otherwise run its steps.
+fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan) -> Result<()> {
     // A step owlmake cannot model is a planning failure, not a build failure:
     // say so before running anything, with the gaps the planner recorded. (The
     // release path refuses the same way, via `Plan::blocking_gaps`.)

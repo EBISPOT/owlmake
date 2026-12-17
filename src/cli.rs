@@ -169,7 +169,8 @@ pub enum Command {
     /// the requested targets. Defaults to the current directory.
     Make(cmd::make::Args),
     /// Build what the release needs — its checks, reports and artefacts, and
-    /// whatever the repository adds to it — then publish it (`prepare_release`).
+    /// whatever the repository adds to it — then run the release's own steps,
+    /// which publish it (`prepare_release`).
     #[command(visible_aliases = ["prepare_release", "all"])]
     PrepareRelease(cmd::make::TargetArgs),
     /// Rebuild the import modules from upstream (`refresh-imports`).

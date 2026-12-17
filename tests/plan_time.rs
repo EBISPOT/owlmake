@@ -12,7 +12,8 @@
 //! every test here runs over all of them: a fixture added there is held to all
 //! of them without a line written here. `scripts/gen_plan_time_fixture.sh`
 //! describes a fixture's files and records, from GNU Make, what its build
-//! writes; that record is what owlmake is compared with.
+//! writes and which files it leaves; that record is what owlmake is compared
+//! with.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -558,6 +559,7 @@ fn a_plan_alone_builds_what_make_builds_after_the_world_changed() {
                 lines(fixture, "MAKE_VERSION").join(" ")
             );
         }
+        assert_leaves_what_make_leaves(fixture, &built, "from the plan alone", &stderr);
         let _ = std::fs::remove_dir_all(&dir);
 
         // Planned and built after the change.
@@ -574,8 +576,29 @@ fn a_plan_alone_builds_what_make_builds_after_the_world_changed() {
                 name(fixture)
             );
         }
+        assert_leaves_what_make_leaves(fixture, &fresh, "from a fresh plan", &stderr);
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// The files a build leaves are the ones GNU Make leaves (`expect-left`): a file
+/// a recipe removes is gone. The Makefile, which a build from the plan alone
+/// runs without, owlmake's plan file and its work directory are not counted.
+/// A fixture recorded without the list is held to nothing here.
+fn assert_leaves_what_make_leaves(fixture: &Path, built: &BTreeMap<String, Vec<u8>>, how: &str, stderr: &str) {
+    let own = |f: &str| f == "Makefile" || f == "owlmake.yaml" || f.starts_with(".owlmake-odk-tmp/");
+    let make_left: Vec<String> = lines(fixture, "expect-left").into_iter().filter(|f| !own(f)).collect();
+    if make_left.is_empty() {
+        return;
+    }
+    let left: Vec<String> = built.keys().filter(|f| !own(f)).cloned().collect();
+    assert_eq!(
+        left,
+        make_left,
+        "{}: the files left {how}, against GNU Make ({})\n{stderr}",
+        name(fixture),
+        lines(fixture, "MAKE_VERSION").join(" ")
+    );
 }
 
 /// Every variable a fixture's build configuration names, and every one its

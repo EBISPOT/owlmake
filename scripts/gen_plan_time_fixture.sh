@@ -34,6 +34,8 @@
 # and this script writes, from GNU Make run over copies of it,
 #
 #   expect/             every file `make <targets>` wrote in tree + world
+#   expect-left         every file of tree + world that `make <targets>` leaves, one a line:
+#                       a file the build removes is not among them
 #   expect-unrelated/   every file `make <unrelated>` wrote in the tree
 #   expect-grown/       every file `make <targets>` wrote in tree + grown
 #   expect-gone/        every file `make <targets>` wrote in the tree without the files of `gone`
@@ -96,6 +98,7 @@ for name in "${names[@]}"; do
   written "$work/before" "$work/after" "$work/expect"
   if [ -d "$fixture/expect" ]; then mv "$fixture/expect" "$work/expect.was"; fi
   mv "$work/expect" "$fixture/expect"
+  (cd "$work/after" && find . -type f | sed 's|^\./||' | LC_ALL=C sort) > "$fixture/expect-left"
 
   # The other spelling of a listing is the same build to GNU Make.
   for spelled in as-wildcard as-ls; do
