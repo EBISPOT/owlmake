@@ -1,4 +1,5 @@
-//! `curl` and `wget` command lines, read and run by owlmake's own HTTP client.
+//! `curl` and `wget` command lines, read and run by owlmake's own HTTP and FTP
+//! clients.
 //!
 //! A recipe's fetch is served here in every shape it takes. A line that is one
 //! URL to one file is a [`FileOp::Fetch`] step of the plan; any other — a stage
@@ -6,9 +7,11 @@
 //! URL, a list of URLs, a request with a method and a body of its own — runs as
 //! the command word it is, which owlmake answers itself ([`main`]). Both read
 //! the line with [`FetchLine::read`], so a line is either one owlmake fetches
-//! or one a plan refuses by the options it does not read.
+//! or one a plan refuses by the options it does not read, and both fetch with
+//! [`fetch`].
 
 use super::recipe::{form_body, header_parts, http_date_secs, set_file_mtime, FileOp, FormField};
+use crate::io::ftp::{is_ftp, FtpUrl};
 use crate::io::Coding;
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -70,9 +73,10 @@ pub(crate) struct FetchLine {
     user: Option<String>,
     /// `curl --compressed`, `wget --compression=auto|gzip`.
     compressed: bool,
-    /// A file is dated with its answer's `Last-Modified`: wget's way unless
+    /// A file is dated by the server: wget's way unless
     /// `--no-use-server-timestamps`, and curl's only with `-R`. Otherwise it is
     /// dated when it is written, as what goes to standard output always is.
+    /// See [`FetchLine::dated_by_server`].
     server_time: bool,
     /// wget's `-i FILE`: more URLs, one a line, read when the line runs.
     url_list: Option<String>,
@@ -187,7 +191,7 @@ impl FetchLine {
             unread.push("(no URL)".to_string());
         }
         for url in &line.urls {
-            if !is_late(url) && !is_http(url) {
+            if !is_late(url) && !is_fetched(url) {
                 unread.push(url.clone());
             }
         }
@@ -294,6 +298,14 @@ impl FetchLine {
         }
     }
 
+    /// Whether the file fetched from `url` is dated by the server rather than
+    /// when it is written: by its answer's `Last-Modified` over HTTP, wget's
+    /// way unless told otherwise and curl's with `-R`; by the file's
+    /// modification time over FTP, curl's way with `-R` and never wget's.
+    fn dated_by_server(&self, url: &str) -> bool {
+        self.server_time && !(self.tool == Tool::Wget && is_ftp(url))
+    }
+
     /// The line as a step that fetches one URL to one file, where it is that:
     /// a GET, or a POST of url-encoded form fields, of a URL written in the
     /// line, to the file the line names or `redirect`s its output to. Any
@@ -323,15 +335,18 @@ impl FetchLine {
         let (dst, server_time) = match (self.outputs.as_slice(), redirect) {
             ([], Some(to)) => (to, false),
             ([out], Some(to)) if out == "-" => (to, false),
-            ([file], None) if file != "-" => (file.as_str(), self.server_time),
+            ([file], None) if file != "-" => (file.as_str(), self.dated_by_server(url)),
             _ => return None,
         };
+        // A coding, request headers and a form are HTTP's: a retrieval over
+        // FTP has none of them, whatever the line gives.
+        let ftp = is_ftp(url);
         Some(FileOp::Fetch {
             url: url.clone(),
             dst: dst.to_string(),
-            coding: self.coding(),
-            headers: self.headers.clone(),
-            form,
+            coding: if ftp { Coding::AsSent } else { self.coding() },
+            headers: if ftp { Vec::new() } else { self.headers.clone() },
+            form: if ftp { Vec::new() } else { form },
             server_time,
         })
     }
@@ -347,8 +362,12 @@ impl FetchLine {
         } else if urls.is_empty() {
             bail!("no URL to fetch");
         }
-        if let Some(url) = urls.iter().find(|u| !is_http(u)) {
-            bail!("`{url}` is not an http or https URL, which are what owlmake fetches");
+        for url in urls.iter().filter(|u| !is_http(u)) {
+            match FtpUrl::parse(url) {
+                Ok(_) => {}
+                Err(why) if is_ftp(url) => bail!("`{url}` {why}: over FTP, owlmake retrieves the one file a URL names"),
+                Err(_) => bail!("`{url}` is not an http, https or ftp URL, which are what owlmake fetches"),
+            }
         }
         let mut headers: Vec<(String, String)> = Vec::new();
         if let Some(user) = &self.user {
@@ -372,11 +391,12 @@ impl FetchLine {
 
         // wget's one `-O` file holds every answer, so it is written whole.
         let mut joined: Vec<u8> = Vec::new();
-        let mut joined_date: Option<String> = None;
+        let mut joined_date: Option<i64> = None;
         for (i, url) in urls.iter().enumerate() {
-            let (bytes, last_modified) =
-                crate::io::http_send_dated(method, url, self.coding(), &headers, body.as_deref())
-                    .with_context(|| format!("fetching {url}"))?;
+            let login = self.user.as_deref();
+            let dated = self.dated_by_server(url);
+            let (bytes, modified) = fetch(method, url, self.coding(), &headers, body.as_deref(), login, dated)
+                .with_context(|| format!("fetching {url}"))?;
             let output = match self.tool {
                 Tool::Curl => self.outputs.get(i).map(String::as_str).unwrap_or("-"),
                 Tool::Wget => match self.outputs.last() {
@@ -388,21 +408,21 @@ impl FetchLine {
                 (_, "-") => stdout.write_all(&bytes).context("writing to standard output")?,
                 (Tool::Wget, "") => {
                     let target = self.named_after(url, dir)?;
-                    write_dated(&target, &bytes, last_modified.as_deref().filter(|_| self.server_time))?;
+                    write_dated(&target, &bytes, modified)?;
                     status!("fetched {url} → {} ({} bytes)", target.display(), bytes.len());
                 }
                 (Tool::Wget, _) => {
                     joined.extend_from_slice(&bytes);
-                    joined_date = last_modified;
+                    joined_date = modified;
                 }
                 (Tool::Curl, file) => {
-                    write_dated(&dir.join(file), &bytes, last_modified.as_deref().filter(|_| self.server_time))?;
+                    write_dated(&dir.join(file), &bytes, modified)?;
                     status!("fetched {url} → {file} ({} bytes)", bytes.len());
                 }
             }
         }
         if let (Tool::Wget, Some(file)) = (self.tool, self.outputs.last().filter(|o| o.as_str() != "-")) {
-            write_dated(&dir.join(file), &joined, joined_date.as_deref().filter(|_| self.server_time))?;
+            write_dated(&dir.join(file), &joined, joined_date)?;
             status!("fetched {} → {file} ({} bytes)", urls.join(" "), joined.len());
         }
         stdout.flush().context("writing to standard output")
@@ -464,6 +484,35 @@ fn is_http(url: &str) -> bool {
     lower.starts_with("http://") || lower.starts_with("https://")
 }
 
+/// Whether owlmake fetches `url`: an http or https URL, or an ftp URL that
+/// names one file.
+fn is_fetched(url: &str) -> bool {
+    is_http(url) || FtpUrl::parse(url).is_ok()
+}
+
+/// Fetch `url`. Over HTTP or HTTPS it is a `method` request with `headers` and
+/// `body`, whose answer's coding is kept or undone as `coding` says; over FTP
+/// the file is retrieved, logged in as the `USER:PASSWORD` given where one is.
+/// The bytes, and — where `dated` asks for it and the server says — the time
+/// the server dates them by, in seconds since 1970-01-01 UTC.
+pub(super) fn fetch(
+    method: &str,
+    url: &str,
+    coding: Coding,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    login: Option<&str>,
+    dated: bool,
+) -> Result<(Vec<u8>, Option<i64>)> {
+    if is_ftp(url) {
+        let file = FtpUrl::parse(url).map_err(|why| anyhow::anyhow!("`{url}` {why}"))?;
+        let retrieved = crate::io::ftp::retrieve(&file, login, dated)?;
+        return Ok((retrieved.bytes, retrieved.modified));
+    }
+    let (bytes, last_modified) = crate::io::http_send_dated(method, url, coding, headers, body)?;
+    Ok((bytes, last_modified.as_deref().filter(|_| dated).and_then(http_date_secs)))
+}
+
 /// The name wget gives the file of a URL it is told no name for: the last
 /// part of the path with the query, `index.html` where the path ends in `/`,
 /// and percent escapes undone except those of `/` and of control characters.
@@ -507,13 +556,14 @@ fn percent_decoded(text: &str) -> String {
 }
 
 /// Write a fetched file, making the directory it goes in, and date it with
-/// the answer's `Last-Modified` where one is given to date it by.
-pub(super) fn write_dated(target: &Path, bytes: &[u8], last_modified: Option<&str>) -> Result<()> {
+/// the server's time (seconds since 1970-01-01 UTC) where one is given to date
+/// it by.
+pub(super) fn write_dated(target: &Path, bytes: &[u8], modified: Option<i64>) -> Result<()> {
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).ok();
     }
     std::fs::write(target, bytes).with_context(|| format!("writing {}", target.display()))?;
-    if let Some(t) = last_modified.and_then(http_date_secs) {
+    if let Some(t) = modified {
         let _ = set_file_mtime(target, t);
     }
     Ok(())
@@ -614,8 +664,8 @@ mod tests {
     }
 
     /// A file is dated by the server only where the tool dates it so: wget's
-    /// file unless told otherwise, curl's with `-R`, and never what the shell
-    /// writes from the tool's standard output.
+    /// file over HTTP unless told otherwise, curl's with `-R`, and never what
+    /// the shell writes from the tool's standard output.
     #[test]
     fn a_fetched_file_is_dated_as_its_tool_dates_it() {
         let dated = |line: &str, redirect: Option<&str>| match read(line).unwrap().as_file_op(redirect) {
@@ -630,6 +680,28 @@ mod tests {
         assert!(dated("wget -qOm.owl http://x/m.owl", None));
         assert!(!dated("wget --no-use-server-timestamps http://x/m.owl -O m.owl", None));
         assert!(!dated("wget -q -O - http://x/m.owl", Some("m.owl")));
+        // Over FTP, wget dates the file when it writes it.
+        assert!(!dated("wget --no-check-certificate ftp://x/pub/RDO.obo -O mirror/rdo.obo", None));
+        assert!(dated("curl -sSR ftp://x/pub/RDO.obo -o rdo.obo", None));
+        assert!(!dated("curl -sS ftp://x/pub/RDO.obo -o rdo.obo", None));
+    }
+
+    /// A retrieval over FTP has no coding, headers or form, whatever the line
+    /// gives: wget and curl send those over HTTP alone.
+    #[test]
+    fn a_retrieval_over_ftp_is_the_file_as_sent() {
+        for line in [
+            "wget --compression=gzip ftp://x/pub/RDO.obo -O rdo.obo",
+            "curl --compressed -H 'Accept: text/plain' ftp://x/pub/RDO.obo -o rdo.obo",
+            "curl --data-urlencode query@q.rq ftp://x/pub/RDO.obo -o rdo.obo",
+        ] {
+            match read(line).unwrap().as_file_op(None) {
+                Some(FileOp::Fetch { coding, headers, form, .. }) => {
+                    assert_eq!((coding, headers.len(), form.len()), (Coding::AsSent, 0, 0), "{line}")
+                }
+                other => panic!("{line}: {other:?}"),
+            }
+        }
     }
 
     /// Every other shape is read, to run as the command it is, and is no
@@ -648,6 +720,8 @@ mod tests {
             "curl -s -X POST http://x/releases -H 'Accept: */*' -u me:secret -d '{ \"tag_name\": \"v1\" }'",
             "curl -sfL `cat version.txt` -o mirror/mondo.owl",
             "curl -s https://api.github.com/repos/${GITHUB_REPO}/releases/tags/${TAGNAME}",
+            "wget ftp://ftp.ncbi.nih.gov/gene/DATA/mim2gene_medgen",
+            "curl -sS -u someone:secret ftp://x/pub/RDO.obo -o rdo.obo",
         ] {
             let read = read(line).unwrap_or_else(|unread| panic!("{line}: {unread:?}"));
             assert!(read.as_file_op(None).is_none(), "{line}");
@@ -662,8 +736,13 @@ mod tests {
         assert_eq!(unread("wget -r -np http://x/dir/"), ["-r", "-np"]);
         assert_eq!(unread("curl -sSLZ http://x/a -o a"), ["-sSLZ"]);
         assert_eq!(unread("wget --post-data=a=b http://x/q -O q"), ["--post-data=a=b"]);
-        assert_eq!(unread("wget ftp://ftp.example.org/pub/x.obo -O x.obo"), ["ftp://ftp.example.org/pub/x.obo"]);
         assert_eq!(unread("curl -T x.owl http://x/upload"), ["-T", "x.owl"]);
+        assert_eq!(unread("wget sftp://x/pub/x.obo -O x.obo"), ["sftp://x/pub/x.obo"]);
+        // An ftp URL that names no one file: a directory, or files by a pattern.
+        assert_eq!(unread("wget ftp://x/pub/ -O index.html"), ["ftp://x/pub/"]);
+        assert_eq!(unread("curl -s ftp://x/pub/"), ["ftp://x/pub/"]);
+        assert_eq!(unread("wget 'ftp://x/pub/*.obo'"), ["ftp://x/pub/*.obo"]);
+        assert_eq!(unread("wget ftp://someone@x/pub/x.obo"), ["ftp://someone@x/pub/x.obo"]);
         assert_eq!(unread("curl --data-binary @- http://x/q"), ["--data-binary @-"]);
         assert_eq!(unread("curl -u me http://x/q"), ["-u me"]);
         assert_eq!(unread("curl -H 'Accept:' http://x/q -o q"), ["-H Accept:"]);
@@ -677,6 +756,19 @@ mod tests {
         assert_eq!(unread_in_shell_line(&commands), None);
     }
 
+    /// An ftp URL that is not read where the plan is made, because the shell
+    /// gives it, is refused by name when the line runs.
+    #[test]
+    fn an_ftp_url_given_by_the_shell_is_checked_when_the_line_runs() {
+        let dir = std::env::temp_dir().join(format!("owlmake_fetch_ftp_list_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("urls.txt"), "ftp://x/pub/\n").unwrap();
+        let line = read("wget -q -i urls.txt").unwrap();
+        let err = line.run(&dir, &mut Vec::new()).unwrap_err().to_string();
+        assert!(err.contains("`ftp://x/pub/` names a directory, not a file"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_file_is_named_after_its_url_as_wget_names_it() {
         for (url, name) in [
@@ -685,6 +777,8 @@ mod tests {
             ("http://x/dir/", "index.html"),
             ("http://x", "index.html"),
             ("http://x/a%20b%2Fc.txt#frag", "a b%2Fc.txt"),
+            ("ftp://ftp.ncbi.nih.gov/gene/DATA/mim2gene_medgen", "mim2gene_medgen"),
+            ("ftp://someone:pw@x/bin/with%20space.txt", "with space.txt"),
         ] {
             assert_eq!(file_name_of(url), name, "{url}");
         }

@@ -88,6 +88,7 @@ pub mod manchester;
 pub mod manchester_parse;
 pub mod manchester_write;
 pub mod genid;
+pub(crate) mod ftp;
 pub(crate) mod imports;
 pub mod natural_order;
 pub mod obo;

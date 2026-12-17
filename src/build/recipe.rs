@@ -87,10 +87,11 @@ pub enum FileOp {
         unique: bool,
     },
     /// `wget URL -O DST` / `curl [-sSL] URL -o DST` (or either with a `> DST`
-    /// redirect) — fetch a URL to a file, natively over owlmake's own HTTP client
-    /// so a release does not depend on the system `wget`/`curl` being installed.
-    /// MONDO's `reports/source-versions.tsv` is exactly this. A fetch line of
-    /// any other shape runs as the command it is ([`super::fetch`]).
+    /// redirect) — fetch a URL to a file, natively over owlmake's own HTTP and
+    /// FTP clients so a release does not depend on the system `wget`/`curl`
+    /// being installed. MONDO's `reports/source-versions.tsv` is exactly this,
+    /// and so is its `mirror/rdo.obo`, retrieved over FTP. A fetch line of any
+    /// other shape runs as the command it is ([`super::fetch`]).
     ///
     /// `coding` is what the fetch asks the server for and what it writes of a
     /// coded answer. curl asks for no coding and writes the bytes as sent, so a
@@ -105,6 +106,9 @@ pub enum FileOp {
     /// mirror is assembled from five SPARQL CONSTRUCTs, each POSTed to the
     /// endpoint as the `query` field read from a query file its own rule writes,
     /// with `accept:text/turtle` asking for the result as Turtle.
+    ///
+    /// A retrieval over FTP has no coding, headers or form: it writes the
+    /// file's bytes as the server sends them.
     Fetch {
         url: String,
         dst: String,
@@ -114,11 +118,13 @@ pub enum FileOp {
         headers: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         form: Vec<FormField>,
-        /// The file is dated with the answer's `Last-Modified`, where the
-        /// answer has one, and not with the time it is written. A target is
-        /// remade when what it is made from is newer, so the date a fetched
-        /// file carries decides what is built after it: wget dates the file it
-        /// writes by the server and curl only with `-R`.
+        /// The file is dated by the server, where the server gives a date, and
+        /// not with the time it is written: by the answer's `Last-Modified`
+        /// over HTTP, and by the file's modification time over FTP. A target
+        /// is remade when what it is made from is newer, so the date a fetched
+        /// file carries decides what is built after it: over HTTP wget dates
+        /// the file it writes by the server and curl only with `-R`; over FTP
+        /// only curl does, with `-R`.
         #[serde(default, skip_serializing_if = "is_false")]
         server_time: bool,
     },
@@ -805,15 +811,17 @@ impl FileOp {
                 // The form's files are read now, when the step runs: the rule
                 // that writes one has run before this step by then.
                 let body = if form.is_empty() { None } else { Some(form_body(form, dir)?) };
-                let (bytes, last_modified) = crate::io::http_fetch_dated(url, *coding, &headers, body.as_deref())
-                    .with_context(|| format!("fetching {url}"))?;
+                let method = if body.is_some() { "POST" } else { "GET" };
+                let (bytes, modified) =
+                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), None, *server_time)
+                        .with_context(|| format!("fetching {url}"))?;
                 // Up-to-date checks compare dates, so the file carries the one
                 // its recipe's tool gives it: the server's `Last-Modified` keeps
                 // MONDO's `tmp/mondo-lastbase.owl`, a wget, older than the
                 // committed `reports/mondo_base_last_release-report.tsv` made
                 // from it, and a file dated when it is written has what is made
                 // from it remade.
-                super::fetch::write_dated(&p(dst), &bytes, last_modified.as_deref().filter(|_| *server_time))?;
+                super::fetch::write_dated(&p(dst), &bytes, modified)?;
                 status!("fetched {url} → {dst} ({} bytes)", bytes.len());
             }
             FileOp::Touch { paths } => {

@@ -1531,8 +1531,10 @@ pub enum StepSpec {
     /// `touch PATH…` — a native file touch.
     Touch { paths: Vec<String> },
     /// `wget URL -O DST` / `curl URL -o DST` — fetch a URL to a file over
-    /// owlmake's own HTTP client. `headers` go with the request, each
-    /// `Name: value`; `form` fields make it a POST of them, url-encoded.
+    /// owlmake's own HTTP or FTP client. `headers` go with an HTTP request,
+    /// each `Name: value`; `form` fields make it a POST of them, url-encoded.
+    /// An `ftp://` URL names one file, which is written as the server sends
+    /// it.
     Fetch {
         url: String,
         dst: String,
@@ -1551,9 +1553,10 @@ pub enum StepSpec {
         headers: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         form: Vec<crate::build::recipe::FormField>,
-        /// The file is dated with the answer's `Last-Modified` (wget, and
-        /// `curl -R`). Absent (curl): it is dated when it is written, so
-        /// whatever is made from it is remade.
+        /// The file is dated by the server: with the answer's `Last-Modified`
+        /// over HTTP (wget, and `curl -R`), and with the file's modification
+        /// time over FTP (`curl -R`). Absent: it is dated when it is written,
+        /// so whatever is made from it is remade.
         #[serde(default, skip_serializing_if = "is_false")]
         server_time: bool,
     },
@@ -5527,7 +5530,11 @@ mod format_floor_tests {
         // A dosdp module says what it is made from besides its template and
         // its table (`needs`). A module accepts no key it does not know, so an
         // older build refuses a file that states one, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "c8d2aed8141b0611";
+        //
+        // A fetch step's URL may be an `ftp://` URL of one file; only the
+        // descriptions say so, and no field changes. An older build given one
+        // fails the step by the URL's scheme, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "5958dc06d941b745";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
