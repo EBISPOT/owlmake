@@ -951,7 +951,10 @@ impl Config {
         if self.id.is_empty() {
             bail!("the configuration names no `id`, which the standard build names the ontology's products after");
         }
-        for a in self.release_artefacts.iter().chain([&self.primary_release]) {
+        // The primary release is named, not checked: the primary product is made
+        // from `<id>-<name>.owl` whatever the name, so it may be an artefact the
+        // repository builds itself (ZFA makes `zfa.owl` from its own `zfa-zfin.owl`).
+        for a in &self.release_artefacts {
             if !VARIANTS.contains(&a.as_str()) && !a.starts_with("custom-") {
                 bail!("release artefact `{a}` is not one of {VARIANTS:?} or `custom-<name>`");
             }
@@ -1108,6 +1111,33 @@ pub fn differences(
 /// plan the built-in rules give for the same configuration. Empty means the
 /// generated file says nothing the configuration does not, which is what lets a
 /// repository commit its options in place of the file.
+pub fn differences_from_generated(
+    generated: &crate::plan::Plan,
+    builtin: &crate::plan::Plan,
+) -> Vec<String> {
+    let (theirs, ours) = compared_with_generated(generated, builtin);
+    differences(&theirs, &ours, ("the generated file", "the built-in rules"))
+}
+
+/// The targets the plan read from a repository's generated build file holds
+/// otherwise than the plan the built-in rules give, or holds where that plan
+/// holds none, compared as [`differences_from_generated`] compares them: the
+/// targets whose rules the repository changed in that file, or added to it.
+pub fn targets_changed_in_generated(
+    generated: &crate::plan::Plan,
+    builtin: &crate::plan::Plan,
+) -> Vec<String> {
+    let (theirs, ours) = compared_with_generated(generated, builtin);
+    theirs
+        .iter()
+        .filter(|(key, value)| ours.get(*key) != Some(*value))
+        .filter_map(|(key, _)| key.strip_prefix("target "))
+        .map(str::to_string)
+        .collect()
+}
+
+/// The two plans [`differences_from_generated`] compares, as comparable data:
+/// the generated file's first, then the built-in rules'.
 ///
 /// Five things a generated file holds have no counterpart in rules built as
 /// data, and are set aside: the blanks it pads a command or a message with, and
@@ -1119,10 +1149,13 @@ pub fn differences(
 /// as they are built, so only switches gate them; and a rule that can only say
 /// it has to be written sends its reader to the repository's own build file,
 /// where the rules send them to the key of `owlmake.yaml` that states it.
-pub fn differences_from_generated(
+fn compared_with_generated(
     generated: &crate::plan::Plan,
     builtin: &crate::plan::Plan,
-) -> Vec<String> {
+) -> (
+    std::collections::BTreeMap<String, serde_json::Value>,
+    std::collections::BTreeMap<String, serde_json::Value>,
+) {
     fn set_aside(v: &mut serde_json::Value) {
         static HEAP: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
         let heap = HEAP.get_or_init(|| regex::Regex::new(r"(^|\s)OWLTOOLS_MEMORY=\S+ ").unwrap());
@@ -1198,7 +1231,7 @@ pub fn differences_from_generated(
             theirs.remove("field parameters");
         }
     }
-    differences(&theirs, &ours, ("the generated file", "the built-in rules"))
+    (theirs, ours)
 }
 
 // === The rules ==============================================================
@@ -1352,6 +1385,7 @@ pub fn model(
     mappings(&mut b, config);
     translations(&mut b, config);
     artefacts(&mut b, config);
+    publishing(&mut b, config);
     utilities(&mut b, config);
     Ok(m)
 }
@@ -1587,23 +1621,13 @@ fn variables(b: &mut Build, c: &Config) {
     b.var("ALIGNMENT_REPORT", align_reports.join(" "));
     b.var("REPORTS", if aligned { "$(OBO_REPORT) $(ALIGNMENT_REPORT)" } else { "$(OBO_REPORT)" });
     b.var("REPORT_FILES", "$(patsubst %, $(REPORTDIR)/%.tsv, $(REPORTS))");
-    b.var(
-        "SPARQL_VALIDATION_QUERIES",
-        c.report
-            .custom_sparql_checks
-            .iter()
-            .map(|v| format!("$(SPARQLDIR)/{v}-violation.sparql"))
-            .collect::<Vec<_>>()
-            .join(" "),
-    );
+    // Made from the lists of checks and exports when a recipe reads them, so
+    // that a repository's own rules that reassign a list (PHIPO keeps two of the
+    // checks) change the queries that run.
+    b.var("SPARQL_VALIDATION_QUERIES", "$(foreach V,$(SPARQL_VALIDATION_CHECKS),$(SPARQLDIR)/$(V)-violation.sparql)");
     b.var(
         "SPARQL_EXPORTS_ARGS",
-        c.report
-            .custom_sparql_exports
-            .iter()
-            .map(|v| format!("-s $(SPARQLDIR)/{v}.sparql $(REPORTDIR)/{v}.tsv"))
-            .collect::<Vec<_>>()
-            .join(" "),
+        "$(foreach V,$(SPARQL_EXPORTS),-s $(SPARQLDIR)/$(V).sparql $(REPORTDIR)/$(V).tsv)",
     );
     let pattern_files = if c.use_dosdps { "$(PATTERN_RELEASE_FILES) " } else { "" };
     let translation_files = if c.use_translations { "$(TRANSLATION_FILES) " } else { "" };
@@ -1681,6 +1705,27 @@ fn checks(b: &mut Build, c: &Config) {
     let verify: Vec<&str> = verify.iter().map(String::as_str).collect();
     b.rule("sparql_test", &on.join(" "), "$(REPORTDIR)", &verify, &[]);
 
+    // Merged first: a profile check over a document with unresolved imports
+    // reports every imported entity as undeclared.
+    b.rule(
+        "$(REPORTDIR)/validate_profile_owl2dl_%.txt",
+        "%",
+        "$(REPORTDIR) $(TMPDIR)",
+        &[
+            "$(ROBOT) merge -i $< convert -f ofn -o $(TMPDIR)/validate.ofn",
+            "$(ROBOT) validate-profile --profile DL -i $(TMPDIR)/validate.ofn -o $@ || { cat $@ && exit 1; }",
+        ],
+        &[],
+    );
+    b.precious("$(REPORTDIR)/validate_profile_owl2dl_%.txt");
+    b.rule(
+        "validate_profile_%",
+        "$(REPORTDIR)/validate_profile_owl2dl_%.txt",
+        "",
+        &["echo \"$* profile validation completed.\""],
+        &[],
+    );
+
     // What the report treats as this ontology's own terms.
     let base_iris = match (&c.namespaces, c.report.use_base_iris) {
         (_, false) => String::new(),
@@ -1703,27 +1748,6 @@ fn checks(b: &mut Build, c: &Config) {
     }
     b.phony("robot_reports", "$(REPORT_FILES)", "", &[], &[]);
     b.phony("all_reports", "custom_reports robot_reports", "", &[], &[]);
-
-    // Merged first: a profile check over a document with unresolved imports
-    // reports every imported entity as undeclared.
-    b.rule(
-        "$(REPORTDIR)/validate_profile_owl2dl_%.txt",
-        "%",
-        "$(REPORTDIR) $(TMPDIR)",
-        &[
-            "$(ROBOT) merge -i $< convert -f ofn -o $(TMPDIR)/validate.ofn",
-            "$(ROBOT) validate-profile --profile DL -i $(TMPDIR)/validate.ofn -o $@ || { cat $@ && exit 1; }",
-        ],
-        &[],
-    );
-    b.precious("$(REPORTDIR)/validate_profile_owl2dl_%.txt");
-    b.rule(
-        "validate_profile_%",
-        "$(REPORTDIR)/validate_profile_owl2dl_%.txt",
-        "",
-        &["echo \"$* profile validation completed.\""],
-        &[],
-    );
 
     b.rule(
         "check_rdfxml_%",
@@ -1788,7 +1812,6 @@ fn release(b: &mut Build, _c: &Config) {
         &["$(ROBOT) diff --labels true --left $(TMPDIR)/current-release.owl --right $(ONT).owl -f markdown -o $@"],
         &[],
     );
-    publishing(b, _c);
 }
 
 /// Publishing a release on the repository's host.

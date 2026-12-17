@@ -391,6 +391,96 @@ fn a_plan_file_exists_only_where_one_was_asked_for() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// **A repository that keeps a plan file is built from it, with its Makefile in
+/// the tree and without it.** The file is checked against the build
+/// configuration, and the build that follows runs the plan the file resolves
+/// to, which is the plan it runs once the Makefile is deleted, not the plan read
+/// from the Makefile.
+///
+/// On the standard build those are two plans: the file's is resolved from
+/// owlmake's built-in rules, the Makefile's from the file ODK generated. A run
+/// shows which it was given. The generated rule for a custom mapping set sends
+/// its reader to `<id>.Makefile`, the built-in one to the key of `owlmake.yaml`
+/// that states it; and a variable the generated file tests for emptiness is a
+/// switch there and an assigned variable in the built-in rules, refused for
+/// another reason.
+#[test]
+fn a_kept_plan_file_is_the_build_with_the_makefile_in_the_tree() {
+    let root = scratch("file_is_the_build");
+    let ont = root.join("src/ontology");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/mappings-all");
+    std::fs::create_dir_all(&ont).unwrap();
+    std::fs::copy(fixture.join("config.yaml"), ont.join("maps-odk.yaml")).unwrap();
+    std::fs::copy(fixture.join("Makefile"), ont.join("Makefile")).unwrap();
+    // The generated Makefile includes the repository's own rules; it has none.
+    write(&ont.join("maps.Makefile"), "");
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "planning failed:\n{}", String::from_utf8_lossy(&out.stderr));
+
+    // What a run shows of the plan it was given: whether it succeeded, and
+    // what it printed once it said which plan it builds from, without the time
+    // it printed each line at. What comes before is the reading of the build
+    // configuration and the check, which only a run that has one prints.
+    let runs: [&[&str]; 3] = [
+        &["../mappings/maps-custom.sssom.tsv"],
+        &["--plan-only", "SPARQL_VALIDATION_QUERIES=x"],
+        &["--plan-only"],
+    ];
+    let shown = |out: &std::process::Output| -> String {
+        let lines: Vec<String> = String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .map(|l| l.split_once("] ").filter(|_| l.starts_with('[')).map_or(l, |(_, rest)| rest).to_string())
+            .collect();
+        let from = lines.iter().position(|l| l.contains("building from the plan file")).map_or(0, |at| at + 1);
+        let after: Vec<&str> =
+            lines[from..].iter().map(String::as_str).filter(|l| !l.contains("while writing the plan")).collect();
+        format!("exit {:?}\n{}{}", out.status.code(), String::from_utf8_lossy(&out.stdout), after.join("\n"))
+    };
+    let with: Vec<(String, String)> = runs
+        .iter()
+        .map(|args| {
+            let out = om(args);
+            (shown(&out), String::from_utf8_lossy(&out.stderr).to_string())
+        })
+        .collect();
+
+    let stash = scratch("file_is_the_build_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    for f in ["Makefile", "maps.Makefile", "maps-odk.yaml"] {
+        std::fs::rename(ont.join(f), stash.join(f)).unwrap();
+    }
+    for (args, (with, _)) in runs.iter().zip(&with) {
+        let alone = shown(&om(args));
+        assert_eq!(
+            with,
+            &alone,
+            "with its Makefile in the tree, `om make {}` ran another plan than the owlmake.yaml it \
+             checked: the build ran the plan read from the Makefile, not the one its plan file \
+             resolves to (left: with the Makefile, right: from owlmake.yaml alone)",
+            args.join(" ")
+        );
+    }
+    // The file's own words, which is what a repository that keeps one acts on.
+    assert!(
+        with[0].0.contains("under targets: in owlmake.yaml") && !with[0].0.contains("maps.Makefile"),
+        "the custom mapping set's rule does not name the key of owlmake.yaml that states it:\n{}",
+        with[0].0
+    );
+    // And each run said which file it was built from.
+    for (args, (_, stderr)) in runs.iter().zip(&with) {
+        assert!(
+            stderr.contains("building from the plan file") && stderr.contains("owlmake.yaml"),
+            "`om make {}` with the Makefile in the tree did not say it builds from the plan file it \
+             checked:\n{stderr}",
+            args.join(" ")
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
 /// **The acceptance test applied to run inputs.**
 ///
 /// The release date is a per-run choice, so the same plan has to release under
@@ -1697,6 +1787,238 @@ fn a_build_runs_in_the_sequence_of_its_goals_and_needs() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// Give every file under `dir` the modification time `at`.
+fn dated(dir: &Path, at: std::time::SystemTime) {
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            dated(&path, at);
+        } else {
+            let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+            file.set_times(std::fs::FileTimes::new().set_modified(at)).unwrap();
+        }
+    }
+}
+
+/// EFO's import chain in small, laid out afresh at `root`, with `plan` as its
+/// `owlmake.yaml` where one is given.
+///
+/// Each module is filtered from a ⊥-module (`imports/<id>_bot.owl`) extracted
+/// from its mirror, over a term list made from two sources. `b`'s module and
+/// term list are committed, as most of EFO's are; `a`'s are not, and a rule
+/// fetches `a`'s mirror, as EFO's for MONDO does. The edit file declares its
+/// imports in another order than `IMPORTS` lists them. `qc/b_terms.txt` is made
+/// from a mirror, and only `foreign` asks for it. Every recipe adds the name of
+/// its target to `log.txt`, and every file has one modification time, so
+/// nothing is out of date but what a run asks to be rebuilt.
+fn efo_imports_fixture(root: &Path, plan: Option<&str>) {
+    let _ = std::fs::remove_dir_all(root);
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("Makefile"),
+        "ONT = x\n\
+         SRC = x-edit.ofn\n\
+         ROBOT = robot\n\
+         BASE = http://example.org/x\n\
+         IMPORTS = b a\n\
+         IMPORTS_OWL = $(patsubst %, imports/%_import.owl,$(IMPORTS)) $(patsubst %, imports/%_terms.txt,$(IMPORTS))\n\
+         \n\
+         all: all_imports comp.owl release\n\
+         \n\
+         release: x.owl\n\
+         \n\
+         foreign: qc/b_terms.txt\n\
+         \n\
+         all_imports: $(IMPORTS_OWL)\n\
+         \n\
+         mirror/a.owl: a_mirror_version.txt\n\
+         \tmkdir -p mirror\n\
+         \tcurl -sfL `cat $<` -o $@\n\
+         \n\
+         imports/%_terms.txt: iri_dependencies/%_terms.txt iri_dependencies/relations.txt\n\
+         \tcat $^ | sort | uniq > $@\n\
+         \tsed -n '1s|.*|$@|p' $@ >> log.txt\n\
+         \n\
+         imports/%_bot.owl: mirror/%.owl imports/%_terms.txt\n\
+         \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -O $(BASE)/$@ -o $@\n\
+         \techo $@ >> log.txt\n\
+         \n\
+         imports/%_import.owl: imports/%_bot.owl imports/%_terms.txt $(SRC)\n\
+         \t$(ROBOT) filter -i $< --term-file imports/$*_terms.txt --select \"annotations ontology anonymous self\" --trim true --signature true -O $(BASE)/$@ -o $@\n\
+         \techo $@ >> log.txt\n\
+         .PRECIOUS: imports/%_import.owl\n\
+         \n\
+         qc/%_terms.txt: mirror/%.owl\n\
+         \tmkdir -p qc\n\
+         \t$(ROBOT) query --input $< --select terms.sparql $@\n\
+         \techo $@ >> log.txt\n\
+         \n\
+         comp.owl: $(SRC)\n\
+         \t$(ROBOT) merge -i $< annotate --ontology-iri $(BASE)/comp.owl -o $@\n\
+         \techo $@ >> log.txt\n\
+         \n\
+         x.owl: $(SRC)\n\
+         \t$(ROBOT) merge -i $< annotate --ontology-iri $(BASE)/x.owl -o $@\n\
+         \techo $@ >> log.txt\n",
+    );
+    for id in ["a", "b"] {
+        write(
+            &ont.join(format!("mirror/{id}.owl")),
+            &format!(
+                "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+                 Ontology(<http://example.org/{id}.owl>\n\
+                 Declaration(Class(<http://example.org/{id}/1>))\n\
+                 AnnotationAssertion(rdfs:label <http://example.org/{id}/1> \"{id} one\")\n\
+                 )\n"
+            ),
+        );
+        write(&ont.join(format!("iri_dependencies/{id}_terms.txt")), &format!("http://example.org/{id}/1\n"));
+    }
+    write(&ont.join("iri_dependencies/relations.txt"), "http://purl.obolibrary.org/obo/BFO_0000050\n");
+    write(&ont.join("a_mirror_version.txt"), "http://example.org/a.owl\n");
+    write(&ont.join("imports/b_terms.txt"), "http://example.org/b/1\nhttp://purl.obolibrary.org/obo/BFO_0000050\n");
+    write(
+        &ont.join("imports/b_import.owl"),
+        "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://example.org/x/imports/b_import.owl>\n\
+         Declaration(Class(<http://example.org/b/1>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("x-edit.ofn"),
+        "Prefix(:=<http://example.org/x/>)\n\
+         Ontology(<http://example.org/x-edit.owl>\n\
+         Import(<http://example.org/x/imports/a_import.owl>)\n\
+         Import(<http://example.org/x/imports/b_import.owl>)\n\
+         Declaration(Class(<http://example.org/x/9>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("catalog-v001.xml"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n\
+         <catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+         \x20 <uri name=\"http://example.org/x/imports/a_import.owl\" uri=\"imports/a_import.owl\"/>\n\
+         \x20 <uri name=\"http://example.org/x/imports/b_import.owl\" uri=\"imports/b_import.owl\"/>\n\
+         </catalog>\n",
+    );
+    write(&ont.join("terms.sparql"), "SELECT ?s WHERE { ?s a <http://www.w3.org/2002/07/owl#Class> }\n");
+    if let Some(plan) = plan {
+        write(&root.join("owlmake.yaml"), plan);
+    }
+    dated(root, std::time::SystemTime::now() - std::time::Duration::from_secs(3600));
+}
+
+/// `--rebuild imports` makes what GNU make makes once the imports' mirrors are
+/// new, in the sequence make makes it in, with the Makefile and from the file
+/// alone (EFO, #171): each import module after what it is made from, in the
+/// order the configuration lists the imports; each ⊥-module once, by the
+/// module's own pipeline, just before its module; a term list made from files
+/// nothing changed left as it is, though a file of the same name in another
+/// directory is made from a mirror; and no member of the imports group that
+/// nothing the run builds needs. A file that states each module once, by its
+/// pipeline alone, rebuilds the same way.
+#[test]
+fn a_rebuild_of_the_imports_makes_what_make_makes_in_its_sequence() {
+    // What GNU Make 4.3 makes for each goal with both mirrors new (`make -W
+    // mirror/a.owl -W mirror/b.owl GOAL`), one target a line.
+    const ALL: [&str; 7] = [
+        "imports/b_bot.owl",
+        "imports/b_import.owl",
+        "imports/a_terms.txt",
+        "imports/a_bot.owl",
+        "imports/a_import.owl",
+        "comp.owl",
+        "x.owl",
+    ];
+    const ALL_IMPORTS: [&str; 5] =
+        ["imports/b_bot.owl", "imports/b_import.owl", "imports/a_terms.txt", "imports/a_bot.owl", "imports/a_import.owl"];
+    const FOREIGN: [&str; 1] = ["qc/b_terms.txt"];
+    let cases: [(&[&str], &[&str]); 3] = [(&[], &ALL), (&["all_imports"], &ALL_IMPORTS), (&["foreign"], &FOREIGN)];
+    let root = scratch("efo_imports");
+    let ont = root.join("src/ontology");
+
+    // Where GNU make is installed, it is asked: the sequences above are its own.
+    let logged_name = |line: &str| -> Option<String> {
+        let command = line.strip_suffix(" >> log.txt")?;
+        if let Some(name) = command.strip_prefix("echo ") {
+            return Some(name.to_string());
+        }
+        command.strip_prefix("sed -n '1s|.*|")?.split('|').next().map(str::to_string)
+    };
+    for (goals, expected) in cases {
+        efo_imports_fixture(&root, None);
+        let asked = Command::new("make")
+            .args(["-n", "-W", "mirror/a.owl", "-W", "mirror/b.owl"])
+            .args(goals)
+            .arg("-C")
+            .arg(&ont)
+            .output();
+        if let Ok(out) = asked {
+            if out.status.success() {
+                let made: Vec<String> = String::from_utf8_lossy(&out.stdout).lines().filter_map(logged_name).collect();
+                assert_eq!(made, expected, "GNU make makes another sequence for {goals:?} than the one recorded here");
+            }
+        }
+    }
+
+    efo_imports_fixture(&root, None);
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+
+    let rebuilt = |how: &str, plan: &str, goals: &[&str]| -> Vec<String> {
+        efo_imports_fixture(&root, Some(plan));
+        if how != "with the Makefile" {
+            std::fs::remove_file(ont.join("Makefile")).unwrap();
+        }
+        let out = bin().args(["make", "--rebuild", "imports"]).args(goals).arg("-C").arg(&ont).output().unwrap();
+        let asked = format!("{how}, `om make --rebuild imports {}`", goals.join(" "));
+        assert!(out.status.success(), "{asked} failed:\n{}", String::from_utf8_lossy(&out.stderr));
+        let made: Vec<String> =
+            std::fs::read_to_string(ont.join("log.txt")).unwrap_or_default().lines().map(str::to_string).collect();
+        for name in &made {
+            let times = made.iter().filter(|m| *m == name).count();
+            assert_eq!(times, 1, "{asked} made `{name}` {times} times, where make makes it once: {made:?}");
+        }
+        assert!(
+            !made.iter().any(|m| m == "imports/b_terms.txt"),
+            "{asked} made `imports/b_terms.txt` again, from lists nothing changed: it is not \
+             `qc/b_terms.txt`, the file of that name the imports group holds: {made:?}"
+        );
+        if goals.is_empty() {
+            assert!(
+                !made.iter().any(|m| m == "qc/b_terms.txt"),
+                "{asked} made `qc/b_terms.txt`, a member of the imports group nothing the build needs: {made:?}"
+            );
+        }
+        made
+    };
+    for how in ["with the Makefile", "from the file alone"] {
+        for (goals, expected) in cases {
+            let made = rebuilt(how, &plan, goals);
+            assert_eq!(made, expected, "{how}, `om make --rebuild imports {}` makes another sequence than make", goals.join(" "));
+        }
+    }
+
+    // The file with the modules' rules taken out: each module is made by its
+    // product's pipeline alone. Nothing then ties `a`'s module to its term list,
+    // so the sequence is make's less that list.
+    let mut stated: serde_yaml::Value = serde_yaml::from_str(&plan).unwrap();
+    let targets = stated.get_mut("targets").and_then(|t| t.as_sequence_mut()).expect("the file states its targets");
+    let stated_targets = targets.len();
+    targets.retain(|t| {
+        let name = t.get("target").or_else(|| t.get("as").and_then(|a| a.get("target"))).and_then(|n| n.as_str());
+        !name.unwrap_or_default().ends_with("_import.owl")
+    });
+    assert!(targets.len() < stated_targets, "the file states no rule for the modules to take out:\n{plan}");
+    let by_pipelines = serde_yaml::to_string(&stated).unwrap();
+    let made = rebuilt("from the file with the modules' rules taken out", &by_pipelines, &[]);
+    let expected: Vec<&str> = ALL.iter().copied().filter(|t| *t != "imports/a_terms.txt").collect();
+    assert_eq!(made, expected, "from the file with the modules' rules taken out, `om make --rebuild imports` makes another sequence");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// `ONT` names the ontology only where the Makefile reads it. Given to a
 /// Makefile that never reads it, on the command line or in the Makefile's own
 /// assignment, it changes nothing the plan does: the plan is the same file
@@ -2371,6 +2693,80 @@ fn a_target_runs_once_in_an_invocation() {
     std::fs::create_dir_all(&stash).unwrap();
     std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
     all("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
+/// A name only a pattern rule makes is built by name, with the Makefile and
+/// from the file alone, by the rule GNU Make 4.3 takes for it: of the rules
+/// whose pattern fits the name, the one that leaves the shortest stem
+/// (`ab%.out` over `a%.out` for `abc.out`), and of two that leave stems of one
+/// length, the first defined (`c%.res` over `%d.res` for `cxd.res`). A rule
+/// that reads what its stem holds — gives it to a function, or names a
+/// variable with it — is listed, and a name of its shape is refused, naming
+/// what the rule reads; the rest of the build is planned and built as ever.
+#[test]
+fn a_name_only_a_pattern_rule_makes_is_built_by_the_rule_make_takes() {
+    let root = scratch("pattern_rules");
+    write(
+        &root.join("Makefile"),
+        "all: base.txt\n\
+         \n\
+         base.txt:\n\
+         \techo base > $@\n\
+         \n\
+         a%.out:\n\
+         \techo \"first $*\" > $@\n\
+         \n\
+         ab%.out:\n\
+         \techo \"second $*\" > $@\n\
+         \n\
+         c%.res:\n\
+         \techo \"first c $*\" > $@\n\
+         \n\
+         %d.res:\n\
+         \techo \"second c $*\" > $@\n\
+         \n\
+         TAXON_x = 9606\n\
+         codes-%.txt:\n\
+         \techo $(subst _,:,$*) > $@\n\
+         \n\
+         taxa-%.txt:\n\
+         \techo $(TAXON_$*) > $@\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_default();
+    let check = |how: &str| {
+        let listed = String::from_utf8_lossy(&om(&["--list-targets"]).stdout).to_string();
+        for pattern in ["a{stem}.out", "ab{stem}.out", "c{stem}.res", "{stem}d.res", "codes-{stem}.txt", "taxa-{stem}.txt"] {
+            assert!(listed.lines().any(|l| l == pattern), "{how}: `{pattern}` is not listed:\n{listed}");
+        }
+        for name in ["abc.out", "cxd.res", "base.txt"] {
+            let _ = std::fs::remove_file(root.join(name));
+        }
+        let out = om(&["abc.out", "cxd.res", "all"]);
+        assert!(out.status.success(), "{how}: the names were not built:\n{}", err(&out));
+        assert_eq!(read("abc.out"), "second c\n", "{how}: `abc.out` was not built by the rule of the shortest stem");
+        assert_eq!(read("cxd.res"), "first c xd\n", "{how}: `cxd.res` was not built by the first of two rules");
+        assert_eq!(read("base.txt"), "base\n", "{how}: the rest of the build did not run");
+        for (name, read) in [("codes-a_b.txt", "$(subst _,:,$*)"), ("taxa-x.txt", "$(TAXON_$*)")] {
+            let out = om(&[name]);
+            assert!(
+                !out.status.success() && err(&out).contains(read) && !root.join(name).exists(),
+                "{how}: `{name}` was not refused for the rule reading `{read}`:\n{}",
+                err(&out)
+            );
+        }
+    };
+    check("with the Makefile");
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the plan file was not written:\n{}", err(&out));
+    let stash = scratch("pattern_rules_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+    check("from the file alone");
 
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);

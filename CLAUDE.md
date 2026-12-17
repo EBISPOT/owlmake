@@ -133,29 +133,35 @@ conditional, a path — the plan is written under the default and says so
 A command line belongs to the repository: its workflows keep the lines they
 have, with `om make` where `make` stood, so every `NAME=value` on one is taken
 as make takes it. A variable the build configuration assigns and the build
-reads is one the plan is written under. The plan states it with its value
-(`assigned`), and a run that names it gives that value, which changes nothing,
-or is refused by name — the same with the build configuration in the tree and
-without it. The ontology command (`ROBOT`) may also be named another way that is
-the same command to every step: another path to the same program, other
-logging, the plan's own catalog. A step whose text spells it as the plan wrote
-it is refused, by name, where it would run. Any other name is one the build
-never reads: it reaches no step's text, and it is in the environment of every
-process a step starts, which is where make puts it. The plan is what tells the
-two apart, so an assignment that should have changed the build is never
-accepted and ignored. `tests/plan_time.rs` holds every fixture to this against
-GNU Make: planned under one caller's values, built from the plan alone under
-another's.
+reads is one the plan is written under, unless only recipes read it (below).
+The plan states it with its value (`assigned`), and a run that names it gives
+that value, which changes nothing, or is refused by name — the same with the
+build configuration in the tree and without it. The ontology command (`ROBOT`)
+may also be named another way that is the same command to every step: another
+path to the same program, other logging, the plan's own catalog. A step whose
+text spells it as the plan wrote it is refused, by name, where it would run.
+Any other name is one the build never reads: it reaches no step's text, and it
+is in the environment of every process a step starts, which is where make puts
+it. The plan is what tells the two apart, so an assignment that should have
+changed the build is never accepted and ignored. `tests/plan_time.rs` holds
+every fixture to this against GNU Make: planned under one caller's values,
+built from the plan alone under another's.
 
-A variable a recipe branches on is carried instead. Where the value a variable
-is assigned would decide the test of a recipe's `if` while the plan is written —
-MONDO's `if [ $(GITHUB_ACTION) = false ]` — ingest decides nothing: the branch
-stays in the plan, and the variable is a parameter whose default is the assigned
-value and that only a command line gives another (`command_line_only`), since
-make lets no environment replace an assignment. Every other reading of it
-follows a parameter's rules. One that a rule's name, a prerequisite, a
-conditional or an immediate assignment takes the value of stays a variable the
-plan is written under.
+A variable only recipes read is carried instead, where the plan can hand a
+run's value to it. The build configuration assigns it plain text and nothing
+but a recipe reads it, and either its value would decide the test of a recipe's
+`if` while the plan is written — MONDO's `if [ $(GITHUB_ACTION) = false ]` — or
+every reading of it is text a shell runs, or a step a shell runs as owlmake's
+own step would (`rm -f $(CLEANFILES)`). Ingest then writes no value into a
+step: the branch stays in the plan, and the variable is a parameter whose
+default is the assigned value and that only a command line gives another
+(`command_line_only`), since make lets no environment replace an assignment.
+Every other reading of it follows a parameter's rules. Unless a recipe tests
+it, a variable read in an ontology command, whose options owlmake reads
+itself; as the program a step runs; by a copy, move, sort or fetch, which
+owlmake does its own way; or under a function, stays a variable the plan is
+written under, and so does any variable that a rule's name, a prerequisite, a
+conditional or an immediate assignment takes the value of.
 
 A make a recipe starts runs under the command line of the make that started it.
 Every process a step starts has `MAKEFLAGS` in its environment as make writes
@@ -163,6 +169,15 @@ it — the flags, then each assignment — and `om make` takes what it finds the
 as its own: the assignments, which its own command line overrides, and `-B` and
 `-k`. A switch, a parameter or a branched-on variable that a workflow line sets
 therefore reaches every `$(MAKE)` beneath it.
+
+A recipe may give such a make another value for a variable the configuration
+assigns: `$(MAKE) check TSV=data.tsv`, UBERON's `CLEANFILES=…`. The value is
+written in the configuration, so it is declared parameter space like a switch's
+other value: ingest resolves the configuration under each set of values its
+recipes give (with what the make running the recipe was given), the plan lists
+each set (`recipe_assignments`), and a target that comes out differently carries
+the set as a branch. The make the step starts builds under that set. A value no
+recipe gives is still refused by name.
 
 **P4 — Determinism.** Same plan plus same run inputs ⇒ same bytes. Anything else
 that changes output is a bug.
@@ -332,9 +347,13 @@ Not any of these, each of which has been proposed and turned down:
 
 Ingesting a generated Makefile stays, in two roles only. It is the **migration
 tool**: read a repo's ODK yaml and its own `<id>.Makefile`, write the short
-`owlmake.yaml` — and only when the generated file is what the standard build
-generates for that configuration; otherwise say what differs and write the build
-as the repository's own (`use_builtin_rules: false`, every target stated). And it
+`owlmake.yaml`. Where the generated file differs from what the standard build
+generates for that configuration only in the rules of some targets — recipes the
+repository changed in it (CL's), or rules it added — those rules are the
+repository's own, as its `<id>.Makefile` is, and the short file states their
+targets under `targets`; where it differs in anything else, say what differs and
+write the build as the repository's own (`use_builtin_rules: false`, every
+target stated). And it
 is the **oracle**: for any configuration, the built-in rules must
 resolve to the same plan as ingesting the Makefile ODK generated for it
 (`odk::builtin::differences_from_generated`).

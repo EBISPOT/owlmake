@@ -165,6 +165,12 @@ pub struct OdkRepo {
     /// again under another switch value. `None` for a file that says
     /// `use_builtin_rules: false`.
     pub builtin: Option<builtin::Config>,
+    /// With the built-in rules, the targets whose rules the repository changed
+    /// in the build file generated for its configuration, or added to it: the
+    /// rule for each is read from that file in place of the built-in one,
+    /// before the rules the repository wrote in its `<id>.Makefile`. Empty
+    /// for any other repository. See [`OdkRepo::plan_file`].
+    pub changed_in_generated: Vec<String>,
     /// The variables bound before the rules were built — the ones a plan file
     /// states, and the edit file it names — kept so the same configuration can
     /// be resolved again under another value of a switch (see
@@ -191,26 +197,30 @@ fn parse_configuration(
     seeded: &[(String, String)],
     under: makefile::Under,
 ) -> Result<makefile::MakeModel> {
-    telling_branch_variables(under, &|under| parse_configuration_under(main_mk, dir, seeded, under))
+    telling_recipe_only_variables(under, &[], &|under| parse_configuration_under(main_mk, dir, seeded, under))
 }
 
-/// The configuration `resolve` reads, with the variables it assigns that its
-/// recipes branch on read as parameters of the build. Where `under` does not
+/// The configuration `resolve` reads, with the variables it assigns that only
+/// its recipes read, where the plan can hand a run's value to each reading,
+/// read as parameters of the build: a command line gives one another value,
+/// and the steps that read it are given that value. Where `under` does not
 /// name them, a first resolution tells which they are
-/// ([`planner::branched_on`]) and the configuration is resolved again with
+/// ([`planner::recipe_only`]) and the configuration is resolved again with
 /// them named, so that each is read as the run's value from its first line
-/// on.
-fn telling_branch_variables(
+/// on. A variable `held` names is none of them: the plan is written under its
+/// value.
+fn telling_recipe_only_variables(
     under: makefile::Under,
+    held: &[&str],
     resolve: &dyn Fn(makefile::Under) -> Result<makefile::MakeModel>,
 ) -> Result<makefile::MakeModel> {
-    if under.branched_on.is_some() {
+    if under.recipe_only.is_some() {
         return resolve(under);
     }
-    let mut first = resolve(makefile::Under { branched_on: Some(&[]), ..under })?;
-    let Some(names) = planner::branched_on(&mut first) else { return Ok(first) };
-    let names: Vec<String> = names.into_iter().collect();
-    resolve(makefile::Under { branched_on: Some(&names), ..under })
+    let mut first = resolve(makefile::Under { recipe_only: Some(&[]), ..under })?;
+    let Some(names) = planner::recipe_only(&mut first) else { return Ok(first) };
+    let names: Vec<String> = names.into_iter().filter(|name| !held.contains(&name.as_str())).collect();
+    resolve(makefile::Under { recipe_only: Some(&names), ..under })
 }
 
 fn parse_configuration_under(
@@ -251,7 +261,16 @@ fn configuration(
     under: makefile::Under,
     own: OwnRules,
 ) -> Result<makefile::MakeModel> {
-    telling_branch_variables(under, &|under| configuration_under(standard, dir, seeded, under, own))
+    // A variable the file states with its value (`assigned`) is one the plan is
+    // written under, as it was where the build configuration was read: a
+    // reading of it in a target the file states its own way holds the value,
+    // so what is left of the standard build no longer tells it from one only
+    // recipes read.
+    let held: Vec<&str> = match own {
+        OwnRules::Stated(spec) => spec.assigned.keys().map(String::as_str).collect(),
+        OwnRules::File(_) => Vec::new(),
+    };
+    telling_recipe_only_variables(under, &held, &|under| configuration_under(standard, dir, seeded, under, own))
 }
 
 fn configuration_under(
@@ -266,8 +285,19 @@ fn configuration_under(
         None => makefile::MakeModel::with_flags(dir, seeded, under),
     };
     match own {
-        OwnRules::None => {}
-        OwnRules::File => {
+        OwnRules::File(changed) => {
+            // The rules the repository changed in its generated build file, as
+            // that file states them under this resolution's switches. Where it
+            // has no rule for a target here, the target has none either.
+            if !changed.is_empty() {
+                let generated = makefile::MakeModel::parse_file_with_flags(&dir.join("Makefile"), seeded, under)?;
+                for target in changed {
+                    match generated.rules.get(target) {
+                        Some(rule) => make.rules.insert(target.clone(), rule.clone()),
+                        None => make.rules.remove(target),
+                    };
+                }
+            }
             if let Some(config) = standard {
                 let own_rules = dir.join(format!("{}.Makefile", config.id));
                 if own_rules.exists() {
@@ -307,6 +337,35 @@ fn configuration_under(
                 // did.
                 let guards: Vec<String> = t.when.iter().map(|g| planner::switch_flag(g)).collect();
                 make.switch_vars.extend(guards.iter().cloned());
+                // A pattern target is a pattern rule, with `%` where its text
+                // stands, and it replaces the rule the standard build has for
+                // the same pattern.
+                if crate::plan::stems::holds_stem(&t.target) {
+                    let pattern = |text: &String| text.replacen(crate::plan::stems::STEM, "%", 1);
+                    let target = pattern(&t.target);
+                    // What a build makes from it on the way to something else
+                    // stays, unless the file says it goes.
+                    if !spec.transient_targets.contains(&t.target) {
+                        make.add_rule(makefile::Rule {
+                            targets: vec![".PRECIOUS".to_string()],
+                            prereqs: vec![target.clone()],
+                            order_only: Vec::new(),
+                            recipe: Vec::new(),
+                            guards: Vec::new(),
+                            grouped: false,
+                        });
+                    }
+                    make.pattern_rules.retain(|r| !r.targets.contains(&target));
+                    make.add_rule(makefile::Rule {
+                        targets: vec![target],
+                        prereqs: t.needs.iter().filter(|n| !t.order_only.contains(n)).map(pattern).collect(),
+                        order_only: t.order_only.iter().map(pattern).collect(),
+                        recipe: Vec::new(),
+                        guards,
+                        grouped: false,
+                    });
+                    continue;
+                }
                 let needs: Vec<String> =
                     t.needs.iter().filter(|n| !t.order_only.contains(n)).cloned().collect();
                 let rule = makefile::Rule {
@@ -335,10 +394,10 @@ fn configuration_under(
 /// Where the rules a repository wrote itself come from.
 #[derive(Clone, Copy)]
 enum OwnRules<'a> {
-    /// Nowhere: the standard build alone.
-    None,
-    /// Its `<id>.Makefile`.
-    File,
+    /// Its `<id>.Makefile`, after the rules of the targets named here, which
+    /// it changed in the build file generated for its configuration or added
+    /// to it.
+    File(&'a [String]),
     /// What its `owlmake.yaml` states: its targets and phony names, the values
     /// of its own switches, and which of its targets are intermediates.
     Stated(&'a OwlmakeSpec),
@@ -349,20 +408,34 @@ impl OdkRepo {
     /// rules rather than read from a generated Makefile. `path` is the repository
     /// root or its ontology directory.
     pub fn load_with_builtin_rules(path: &Path) -> Result<OdkRepo> {
-        Self::load_builtin(path, true)
+        Self::load_builtin(path, Vec::new())
     }
 
-    /// As [`load_with_builtin_rules`](Self::load_with_builtin_rules), with or
-    /// without the rules the repository wrote itself.
-    fn load_builtin(path: &Path, own_rules: bool) -> Result<OdkRepo> {
+    /// The repository at `path` as the file [`OdkRepo::spec_for`] writes for
+    /// it is written from: the built-in rules, with the rules it changed in its
+    /// generated build file and the rules it wrote itself, where the file keeps
+    /// the standard build; its build configuration as it stands where the file
+    /// states the whole build.
+    pub fn load_as_its_file_is_written(path: &Path) -> Result<OdkRepo> {
+        let repo = Self::load(path)?;
+        let full = repo.plan(&[])?;
+        match repo.builtin_rules_underlie(&full) {
+            Some((_, changed)) => Self::load_builtin(&repo.dir, changed),
+            None => Ok(repo),
+        }
+    }
+
+    /// As [`load_with_builtin_rules`](Self::load_with_builtin_rules), with the
+    /// rule for each of `changed` read from the repository's generated build
+    /// file ([`OdkRepo::changed_in_generated`]).
+    fn load_builtin(path: &Path, changed: Vec<String>) -> Result<OdkRepo> {
         let dir = resolve_ontology_dir(path)?;
         let yaml_path = find_odk_yaml(&dir)?;
         let text = std::fs::read_to_string(&yaml_path)?;
         let config = builtin::Config::parse_odk(&text)
             .with_context(|| format!("reading {}", yaml_path.display()))?
             .emulating(generated_by(&dir));
-        let own = if own_rules { OwnRules::File } else { OwnRules::None };
-        let make = configuration(Some(&config), &dir, &[], makefile::Under::default(), own)?;
+        let make = configuration(Some(&config), &dir, &[], makefile::Under::default(), OwnRules::File(&changed))?;
         let mut yaml = parse_odk_yaml(&text, &yaml_path)?;
         if yaml.release_artefacts.is_empty() {
             yaml.release_artefacts = vec!["base".to_string(), "full".to_string()];
@@ -383,6 +456,7 @@ impl OdkRepo {
             assumed: Vec::new(),
             spec: None,
             builtin: Some(config),
+            changed_in_generated: changed,
         })
     }
 
@@ -458,6 +532,7 @@ impl OdkRepo {
                     assumed: Vec::new(),
                     spec: None,
                     builtin: None,
+                    changed_in_generated: Vec::new(),
                 });
             }
             // No edit file either: a non-ODK repo that just ships its ontology as
@@ -496,6 +571,7 @@ impl OdkRepo {
                     assumed: Vec::new(),
                     spec: None,
                     builtin: None,
+                    changed_in_generated: Vec::new(),
                 });
             }
             bail!(
@@ -558,6 +634,7 @@ impl OdkRepo {
             assumed: Vec::new(),
             spec: None,
             builtin: None,
+            changed_in_generated: Vec::new(),
         })
     }
 
@@ -657,10 +734,22 @@ impl OdkRepo {
             assumed: Vec::new(),
             spec: Some(spec),
             builtin: config,
+            changed_in_generated: Vec::new(),
         })
     }
 
     fn load_from_spec(spec_path: &Path) -> Result<OdkRepo> {
+        status!(
+            "make: building from the plan file {} (no ODK layout found)",
+            spec_path.display()
+        );
+        Self::from_plan_file(spec_path)
+    }
+
+    /// The repository built from the plan file at `spec_path`, resolved from
+    /// that file and nothing else: the same repository whether or not a build
+    /// configuration is still in the tree beside it.
+    pub fn from_plan_file(spec_path: &Path) -> Result<OdkRepo> {
         let parsed = crate::spec::load(spec_path)?;
         // `owlmake.yaml` is written at the repo ROOT, but every path inside it is
         // relative to the ONTOLOGY DIRECTORY — `src/ontology` in an ODK layout — so
@@ -677,10 +766,6 @@ impl OdkRepo {
             let nested = root.join("src/ontology");
             if nested.is_dir() { nested } else { root.clone() }
         };
-        status!(
-            "make: building from the plan file {} (no ODK layout found)",
-            spec_path.display()
-        );
         Self::from_file(parsed, root, dir)
     }
 
@@ -688,6 +773,20 @@ impl OdkRepo {
     /// planning the target of that name.
     pub(crate) fn own_targets(&self) -> &[crate::spec::ArtefactSpec] {
         self.spec.as_ref().map(|s| s.targets.as_slice()).unwrap_or(&[])
+    }
+
+    /// The pattern target its file states that `rule` stands for: the rule
+    /// [`configuration`] made of it, whose target is the stated name with `%`
+    /// where [`crate::plan::stems::STEM`] stands. A rule the configuration
+    /// gives a recipe is its own.
+    pub(crate) fn own_pattern_target(&self, rule: &makefile::Rule) -> Option<&crate::spec::ArtefactSpec> {
+        use crate::plan::stems::{holds_stem, STEM};
+        if !rule.recipe.is_empty() {
+            return None;
+        }
+        self.own_targets()
+            .iter()
+            .find(|t| holds_stem(&t.target) && rule.targets.iter().any(|p| p.replacen('%', STEM, 1) == t.target))
     }
 
     /// The imports its file states, each taken as written.
@@ -714,8 +813,12 @@ impl OdkRepo {
     /// The standard build underlies the file when the repository has a
     /// configuration and the build file generated from it says nothing the
     /// configuration does not, so that the standard build for those options IS its
-    /// build. Otherwise — no configuration, or a build file generated by another
-    /// release than the one the standard build follows — the file says
+    /// build — nothing, that is, but the rules of targets the repository changed
+    /// in that file or added to it ([`OdkRepo::changed_in_generated`]). Those are
+    /// its own, as the rules it wrote in its `<id>.Makefile` are, and the file
+    /// states the targets they make. Otherwise — no configuration, a build file
+    /// generated by another release than the one the standard build follows, or
+    /// one that differs in more than the rules of its targets — the file says
     /// `use_builtin_rules: false` and states the whole build, and why is reported.
     ///
     /// "Beyond" is measured, not declared: the build is planned from the base the
@@ -728,7 +831,7 @@ impl OdkRepo {
     pub fn plan_file(&self, full: &crate::plan::Plan) -> Result<OwlmakeSpec> {
         let standard = self.builtin_rules_underlie(full);
         let options = match &standard {
-            Some(options) => options.clone(),
+            Some((options, _)) => options.clone(),
             None => {
                 let mut only_id = serde_json::Map::new();
                 only_id.insert("id".into(), full.id.clone().into());
@@ -746,14 +849,15 @@ impl OdkRepo {
         }
         // The base the file names, with nothing else stated, and the build the
         // repository has: the standard build for its options plus the rules it
-        // wrote itself, or the whole of what its build file resolves to.
+        // changed in its generated build file and the rules it wrote itself, or
+        // the whole of what its build file resolves to.
         // Each plan here holds a stand-in where a listed name would be: the
         // file states what is made from a pattern, never the names.
         let resolve = |spec: &OwlmakeSpec| -> Result<crate::plan::Plan> {
             OdkRepo::from_file(spec.clone(), self.root.clone(), self.dir.clone())?.symbolic_plan(&[])
         };
-        let mine = match standard {
-            Some(_) => Self::load_builtin(&self.dir, true)?.symbolic_plan(&[])?,
+        let mine = match &standard {
+            Some((_, changed)) => Self::load_builtin(&self.dir, changed.clone())?.symbolic_plan(&[])?,
             None => self.symbolic_plan(&[])?,
         };
         let base = match standard {
@@ -768,11 +872,13 @@ impl OdkRepo {
     }
 
     /// Whether the built-in rules underlie this repository's file, and if so
-    /// its options under owlmake's names. See [`OdkRepo::plan_file`].
+    /// its options under owlmake's names and the targets whose rules it
+    /// changed in its generated build file ([`OdkRepo::changed_in_generated`]).
+    /// See [`OdkRepo::plan_file`].
     fn builtin_rules_underlie(
         &self,
         full: &crate::plan::Plan,
-    ) -> Option<serde_json::Map<String, serde_json::Value>> {
+    ) -> Option<(serde_json::Map<String, serde_json::Value>, Vec<String>)> {
         let Some(config_file) = self.config_file_name() else {
             status!("plan: recording the build as the repository's own: it has no configuration");
             return None;
@@ -784,31 +890,42 @@ impl OdkRepo {
             );
             return None;
         }
-        let standard = OdkRepo::load_with_builtin_rules(&self.dir)
-            .and_then(|r| r.plan(&[]))
-            .map(|plan| builtin::differences_from_generated(full, &plan));
-        match standard {
-            Ok(differences) if differences.is_empty() => {}
-            Ok(differences) => {
-                let named: Vec<&str> = differences
-                    .iter()
-                    .filter_map(|d| d.lines().next())
-                    .take(5)
-                    .collect();
-                status!(
-                    "plan: recording the build as the repository's own: the generated build file \
-                     differs from the standard build for this configuration in {} place(s) — {}{}",
-                    differences.len(),
-                    named.join("; "),
-                    if differences.len() > named.len() { "; …" } else { "" }
-                );
-                return None;
+        let standard = OdkRepo::load_with_builtin_rules(&self.dir).and_then(|r| r.plan(&[]));
+        let changed = match standard {
+            Ok(standard) => {
+                let differences = builtin::differences_from_generated(full, &standard);
+                if differences.is_empty() {
+                    Vec::new()
+                } else if let Some(changed) = self.changed_in_generated_file(full, &standard) {
+                    status!(
+                        "plan: keeping the standard build: the generated build file differs from it \
+                         for this configuration only in the rules of {} target(s), which the file \
+                         states as the repository's own: {}",
+                        changed.len(),
+                        changed.join(", ")
+                    );
+                    changed
+                } else {
+                    let named: Vec<&str> = differences
+                        .iter()
+                        .filter_map(|d| d.lines().next())
+                        .take(5)
+                        .collect();
+                    status!(
+                        "plan: recording the build as the repository's own: the generated build file \
+                         differs from the standard build for this configuration in {} place(s) — {}{}",
+                        differences.len(),
+                        named.join("; "),
+                        if differences.len() > named.len() { "; …" } else { "" }
+                    );
+                    return None;
+                }
             }
             Err(e) => {
                 status!("plan: recording the build as the repository's own: {e:#}");
                 return None;
             }
-        }
+        };
         let text = std::fs::read_to_string(self.dir.join(&config_file)).ok()?;
         let raw: serde_json::Value = serde_yaml::from_str(&text).ok()?;
         // The options under owlmake's names: what configures a tool owlmake does
@@ -823,12 +940,30 @@ impl OdkRepo {
             }
             options.insert(key.clone(), value.clone());
         }
-        Some(options)
+        Some((options, changed))
     }
 
-    /// Whether this repository is built from its `owlmake.yaml` rather
-    /// than from a build configuration that is still in the tree. Such a file is
-    /// read and never rewritten.
+    /// The targets whose rules this repository changed in its generated build
+    /// file, or added to it, when those rules are all that file says beyond the
+    /// built-in rules for its configuration: with the rule for each read from
+    /// the generated file in place of the built-in one, the built-in rules give
+    /// `full`, the plan the generated file gives. `standard` is the plan the
+    /// built-in rules give as they stand.
+    fn changed_in_generated_file(
+        &self,
+        full: &crate::plan::Plan,
+        standard: &crate::plan::Plan,
+    ) -> Option<Vec<String>> {
+        let changed = builtin::targets_changed_in_generated(full, standard);
+        if changed.is_empty() {
+            return None;
+        }
+        let with_changes = Self::load_builtin(&self.dir, changed.clone()).and_then(|r| r.plan(&[])).ok()?;
+        builtin::differences_from_generated(full, &with_changes).is_empty().then_some(changed)
+    }
+
+    /// Whether this repository is resolved from its `owlmake.yaml` rather than
+    /// from its build configuration. Such a file is read and never rewritten.
     pub fn built_from_file(&self) -> bool {
         self.spec.is_some()
     }
@@ -854,7 +989,7 @@ impl OdkRepo {
     /// also records what a conditional selects for a run that gives another
     /// value. `None` as for [`OdkRepo::configuration_under`].
     pub fn configuration_assuming(&self, cases: &[(String, crate::plan::Case)]) -> Option<makefile::MakeModel> {
-        self.resolved(makefile::Under { flags: &[], cases, branched_on: None })
+        self.resolved(makefile::Under { flags: &[], cases, recipe_only: None })
     }
 
     /// This repository as a run that gives each parameter named in `cases` a
@@ -874,6 +1009,7 @@ impl OdkRepo {
             seeded: self.seeded,
             spec: self.spec.clone(),
             builtin: self.builtin.clone(),
+            changed_in_generated: self.changed_in_generated.clone(),
             seeded_vars: self.seeded_vars.clone(),
             assumed: cases.to_vec(),
         })
@@ -882,13 +1018,13 @@ impl OdkRepo {
     fn resolved(&self, under: makefile::Under) -> Option<makefile::MakeModel> {
         // Another value of a switch is read under the cases this repository
         // is itself resolved under.
-        // A variable this repository's recipes branch on is read as a
+        // A variable only this repository's recipes read is read as a
         // parameter by every resolution of its configuration.
-        let branched_on = self.make.branched_on();
+        let recipe_only = self.make.recipe_only();
         let under = makefile::Under {
             flags: under.flags,
             cases: if under.cases.is_empty() { &self.assumed } else { under.cases },
-            branched_on: Some(&branched_on),
+            recipe_only: Some(&recipe_only),
         };
         // A parameter another resolution reads is a parameter of this build,
         // and a text one compares it with is one its values are told apart by.
@@ -897,21 +1033,57 @@ impl OdkRepo {
         Some(make)
     }
 
+    /// This repository as a make given `values` on its command line builds it
+    /// (`$(MAKE) check TSV=data.tsv`): the same files, the configuration
+    /// resolved with each value in place of what the configuration assigns the
+    /// variable. Every later resolution of it, under another value of a switch
+    /// or another case of a parameter, is made with them too. `None` as for
+    /// [`OdkRepo::configuration_under`].
+    pub fn given(&self, values: &[(String, String)]) -> Option<OdkRepo> {
+        let mut seeded_vars = self.seeded_vars.clone();
+        seeded_vars.extend(values.iter().cloned());
+        let recipe_only = self.make.recipe_only();
+        let under = makefile::Under { flags: &[], cases: &self.assumed, recipe_only: Some(&recipe_only) };
+        Some(OdkRepo {
+            built: Default::default(),
+            captured: Default::default(),
+            failed: Default::default(),
+            claims: Default::default(),
+            dir: self.dir.clone(),
+            root: self.root.clone(),
+            yaml: self.yaml.clone(),
+            make: self.resolved_with(&seeded_vars, under)?,
+            edit_file: self.edit_file.clone(),
+            seeded: self.seeded,
+            spec: self.spec.clone(),
+            builtin: self.builtin.clone(),
+            changed_in_generated: self.changed_in_generated.clone(),
+            seeded_vars,
+            assumed: self.assumed.clone(),
+        })
+    }
+
     fn resolved_under(&self, under: makefile::Under) -> Option<makefile::MakeModel> {
+        self.resolved_with(&self.seeded_vars, under)
+    }
+
+    /// The configuration resolved under `under`, with `seeded` bound before
+    /// anything is read, as a command line binds them.
+    fn resolved_with(&self, seeded: &[(String, String)], under: makefile::Under) -> Option<makefile::MakeModel> {
         // A repository keeps its own rules in one place or the other: its
         // `owlmake.yaml` once it has one, its `<id>.Makefile` until then.
         if let Some(spec) = &self.spec {
-            return configuration(self.builtin.as_ref(), &self.dir, &self.seeded_vars, under, OwnRules::Stated(spec))
-                .ok();
+            return configuration(self.builtin.as_ref(), &self.dir, seeded, under, OwnRules::Stated(spec)).ok();
         }
         if let Some(config) = &self.builtin {
-            return configuration(Some(config), &self.dir, &self.seeded_vars, under, OwnRules::File).ok();
+            let own = OwnRules::File(&self.changed_in_generated);
+            return configuration(Some(config), &self.dir, seeded, under, own).ok();
         }
         let main_mk = self.dir.join("Makefile");
         if !main_mk.exists() {
             return None;
         }
-        parse_configuration(&main_mk, &self.dir, &self.seeded_vars, under).ok()
+        parse_configuration(&main_mk, &self.dir, seeded, under).ok()
     }
 
     /// Build the release plan, mapping every requested artefact and import.
@@ -956,6 +1128,7 @@ impl OdkRepo {
                     .artefacts
                     .iter()
                     .chain(plan.prerequisites.iter())
+                    .chain(plan.pattern_targets.iter())
                     // A target with no rule of its own may have one under
                     // another case of a parameter.
                     .filter(|a| !a.missing_rule || !a.branches.is_empty())

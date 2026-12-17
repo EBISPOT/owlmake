@@ -108,11 +108,12 @@ pub struct Args {
     /// Write the plan file from the repository's build configuration.
     ///
     /// This is the only thing that writes a plan file: without it a build
-    /// leaves the repository's plan files alone. Where one exists beside the
-    /// build configuration, a build checks that it still matches and fails if
-    /// it does not, because a stale plan is the whole build as soon as the
-    /// Makefile is deleted. This is how you create it, and how you update it
-    /// after changing the build. With `--plan-only`, it writes without building.
+    /// leaves the repository's plan files alone. A repository that keeps a plan
+    /// file is built from it. Where one exists beside the build configuration,
+    /// a build first checks that it still matches and fails if it does not, so
+    /// that the file is the same build with the Makefile and without it. This is
+    /// how you create it, and how you update it after changing the build. With
+    /// `--plan-only`, it writes without building.
     #[arg(long)]
     pub regenerate: bool,
 
@@ -437,10 +438,11 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // the plan describes the repository, whatever this run asks of it. What a
     // run may set is what the plan declares — its switches and its parameters —
     // and each is resolved against the plan below.
-    let repo = OdkRepo::load(&args.repo)?;
     let plan_format = spec::PlanFormat::parse(&args.plan_format)?;
     let plan_write = if args.regenerate { PlanWrite::Regenerate } else { PlanWrite::Check };
-    let full_plan = obtain_plan(&repo, plan_format, plan_write, &make_vars)?;
+    let goals: Vec<String> = targets.iter().chain(args.artefacts.iter()).cloned().collect();
+    let (repo, full_plan) =
+        obtain_plan(OdkRepo::load(&args.repo)?, plan_format, plan_write, &make_vars, &goals)?;
     // The plan's recorded `emulate_robot_version` selects the two version-dependent byte
     // behaviours — whether OBO Graphs JSON nests axiom-annotation `meta`, and
     // whether a SPARQL update inherits the document's prefixes — and its
@@ -455,12 +457,14 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // the recorded branch anyway would be a build quietly doing something other
     // than what was asked. A switch the plan DECLARES as a refresh group is a
     // run input and is resolved below, whichever value it is given.
+    //
+    // Any other name was taken when the plan was bound for this run
+    // ([`bind_assigned`]).
     for (name, value) in &make_vars.all {
         if full_plan.refresh_groups.iter().any(|g| &g.flag == name) {
             continue;
         }
         let Some(planned) = full_plan.gating_flags.get(name) else {
-            take_assignment(&full_plan, name, value)?;
             continue;
         };
         if value.trim() == planned {
@@ -603,6 +607,9 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             .chain(pattern_product_targets(&full_plan))
             .chain(full_plan.merged_import.clone())
             .chain(mirror_targets(&full_plan))
+            // A pattern target is a target for every name of its shape, and so
+            // is no one file.
+            .chain(full_plan.pattern_targets.iter().filter(|_| !args.list_files).map(|p| p.target.clone()))
             .collect();
         names.sort();
         names.dedup();
@@ -1103,19 +1110,75 @@ enum PlanWrite {
     Regenerate,
 }
 
-/// Obtain the full plan. When the repo is built from its plan file, that file
-/// IS the plan: it is read as input and never rewritten. Otherwise the plan is
-/// generated from the repo's build configuration, and written to the plan file
-/// only under [`PlanWrite::Regenerate`].
+/// The repository a build runs from, and its full plan.
 ///
-/// The plan that comes back is this run's ([`bind_run_inputs`]).
-fn obtain_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite, run: &MakeVars) -> Result<Plan> {
-    let plan = if repo.built_from_file() {
-        repo.plan(&[])?
+/// A repository that keeps a plan file is built from that file. Where its build
+/// configuration is still in the tree, the file is first checked against what
+/// the configuration generates, and the build fails if they differ; under
+/// [`PlanWrite::Regenerate`] the file is written from the configuration instead.
+/// Either way the build that follows, `--plan-only` and `--list-targets` read
+/// the repository resolved from the file, as it is resolved once the
+/// configuration is gone. The configuration is the build only where no plan file
+/// is kept.
+///
+/// The plan that comes back is this run's ([`bind_run_inputs`]), with a target
+/// for each of `goals` that only a pattern target builds ([`add_pattern_goals`]).
+fn obtain_plan(
+    repo: OdkRepo,
+    format: spec::PlanFormat,
+    write: PlanWrite,
+    run: &MakeVars,
+    goals: &[String],
+) -> Result<(OdkRepo, Plan)> {
+    let (repo, mut plan) = if repo.built_from_file() {
+        let plan = repo.plan(&[])?;
+        (repo, plan)
     } else {
-        regen_plan(repo, format, write)?
+        match regen_plan(&repo, format, write)? {
+            Kept::None(plan) => (repo, plan),
+            Kept::File(path) => {
+                status!(
+                    "make: building from the plan file {}, which the build configuration generates",
+                    path.display()
+                );
+                let repo = OdkRepo::from_plan_file(&path)?;
+                let plan = repo.plan(&[])?;
+                (repo, plan)
+            }
+        }
     };
-    bind_run_inputs(repo, plan, run)
+    add_pattern_goals(&repo, &mut plan, goals)?;
+    let plan = bind_run_inputs(&repo, plan, run)?;
+    Ok((repo, plan))
+}
+
+/// Which plan a repository with a build configuration is built from.
+enum Kept {
+    /// No plan file is kept: the plan the configuration generates.
+    None(Plan),
+    /// The plan file at this path, which describes the configuration's build:
+    /// it was checked against what the configuration generates, or written
+    /// from it.
+    File(std::path::PathBuf),
+}
+
+/// Add to `plan` what builds each of `goals` that it names nowhere else and
+/// that is of the shape of one of its pattern targets: the target made for the
+/// name, and the intermediates it is built from ([`crate::plan::stems`]).
+///
+/// Done before the run's inputs are bound, so each target made here is bound
+/// as every other target is.
+fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Result<()> {
+    for goal in goals {
+        // `test` on a plan whose QC target is `qc` names that one.
+        if goal == "test" && !plan_target(plan, "test") && plan_target(plan, "qc") {
+            continue;
+        }
+        if matches!(classify(plan, goal), Kind::Unknown) {
+            crate::plan::stems::add_targets_for(plan, goal, &repo.dir)?;
+        }
+    }
+    Ok(())
 }
 
 /// `plan` as this run builds it: each target is built as the cases of the
@@ -1130,7 +1193,10 @@ fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
     // the value itself is given to the steps of that recipe.
     let plan = spec::bind_cases(plan, &values);
     let plan = spec::bind_parameters(plan, &values, &repo.dir)?;
-    bind_run_version(repo, &plan, run.version.as_deref(), run.today.as_deref(), run.clock.as_deref())
+    let plan = bind_run_version(repo, &plan, run.version.as_deref(), run.today.as_deref(), run.clock.as_deref())?;
+    // The values a recipe gives may be made of the version, which is now the
+    // run's.
+    bind_assigned(plan, &run.all)
 }
 
 /// Resolve this run's release version against the plan's default and bind it in.
@@ -1165,27 +1231,36 @@ fn bind_run_version(
     spec::bind_version(plan, &version, today, clock, &repo.dir)
 }
 
-/// Generate the plan from the repo's build configuration and return the full
-/// plan. The configuration is the single source of truth here, and a build
-/// writes nothing about it into the repository: a plan file exists only because
-/// `--regenerate` was asked to write one (at the repo root).
+/// Generate the plan from the repo's build configuration, and settle which plan
+/// the build runs. A build writes nothing about the configuration into the
+/// repository: a plan file exists only because `--regenerate` was asked to
+/// write one (at the repo root).
 ///
 /// A plan file the repository holds is therefore one somebody decided to keep.
 /// A build does not overwrite it: it is checked against what ingest produces,
 /// in either spelling, and a disagreement is an error. See
-/// [`check_plan_file`] for why that has to be louder than a rewrite.
-fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Result<Plan> {
+/// [`check_plan_file`] for why that has to be louder than a rewrite. A file
+/// that passes is the build, as the file `--regenerate` writes is.
+fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Result<Kept> {
     let plan_path = repo.root.join(format.file_name());
     let full = repo.plan(&[])?;
     let spec = repo.plan_file(&full)?;
     if write == PlanWrite::Check {
+        // Both spellings are checked; where both are kept they describe one
+        // build, and the build runs from the YAML one, as it does once the
+        // configuration is gone ([`spec::find_in`]).
+        let mut kept = None;
         for name in [spec::PLAN_FILE, spec::PLAN_FILE_JSON] {
             let path = repo.root.join(name);
             if path.is_file() {
                 check_plan_file(&path, &spec)?;
+                kept.get_or_insert(path);
             }
         }
-        return Ok(full);
+        return Ok(match kept {
+            Some(path) => Kept::File(path),
+            None => Kept::None(full),
+        });
     }
     spec::save(&spec, &plan_path)?;
     status!("make: regenerated {} from the build config", plan_path.display());
@@ -1201,20 +1276,20 @@ fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Res
         status!("make: regenerated {} alongside it", other.display());
     }
     status!("make: (run `owlmake schema` for the JSON Schema to validate it against)");
-    Ok(full)
+    Ok(Kept::File(plan_path))
 }
 
 /// A repository's plan file and the build configuration it was generated from
 /// must describe the SAME build. This fails the build when they do not.
 ///
 /// The plan is a pure function of the build configuration, so the two can only
-/// disagree because the plan is stale. That is invisible while the
-/// configuration is still in the tree — the build regenerates and uses the
-/// fresh plan — and then becomes the WHOLE build the moment the Makefile is
-/// deleted, which is the point of keeping a plan file at all. Overwriting it
-/// instead would hide the same thing a second way: the plan a reviewer reads
-/// would never be the plan that ran, and a migration could look finished while
-/// the plan file still described a different build.
+/// disagree because the plan is stale. A plan file that passes is the build, the
+/// same build with the configuration in the tree and without it, which is the
+/// point of keeping a plan file at all; a stale one would build something the
+/// configuration no longer says. Overwriting it instead would hide the same
+/// thing a second way: the plan a reviewer reads would never be the plan that
+/// ran, and a migration could look finished while the plan file still described
+/// a different build.
 ///
 /// Both sides are resolved under the SAME configuration — the repository's own,
 /// never the caller's — so nothing a run asks for can make the plan look stale.
@@ -1388,37 +1463,105 @@ fn is_run_input(name: &str) -> bool {
     matches!(name, "TODAY" | "VERSION" | "CLOCK") || crate::odk::makefile::MakeModel::WORKFLOW_FLAGS.contains(&name)
 }
 
-/// Take a run's `NAME=value` for a name that is no switch of the plan.
+/// What a run gives the variables the configuration assigns, where it differs
+/// from the value the plan is written under, by name. The last assignment of a
+/// name is the one the run takes: its own command line's, after what the make
+/// that started it handed down.
+///
+/// The ontology command may be named another way that is the same command to
+/// every step ([`crate::plan::same_launcher`]), which differs from nothing.
+fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collections::BTreeMap<String, String> {
+    let mut last: std::collections::BTreeMap<&str, &str> = std::collections::BTreeMap::new();
+    for (name, value) in given {
+        last.insert(name, value);
+    }
+    let mut out = std::collections::BTreeMap::new();
+    for (name, value) in last {
+        if is_run_input(name) || plan.parameters.contains_key(name) {
+            continue;
+        }
+        let Some(planned) = plan.assigned.get(name) else { continue };
+        let same = match planned {
+            Some(planned) if planned.trim() == value.trim() => true,
+            Some(planned) if name == crate::plan::LAUNCHER => {
+                crate::plan::same_launcher(planned, value, plan.catalog_file.as_deref())
+            }
+            _ => false,
+        };
+        if !same {
+            out.insert(name.to_string(), value.trim().to_string());
+        }
+    }
+    out
+}
+
+/// `plan` as a run builds it under what the run gives the variables the
+/// configuration assigns.
 ///
 /// A parameter and an input of every run are given to the steps that read
-/// them. A variable the build configuration assigns is held by the plan at one
-/// value, so the run gives that value, which changes nothing, or is refused by
-/// name; the ontology command may be named another way that is the same
-/// command to every step ([`crate::plan::same_launcher`]). Any other name is
-/// one the build never reads: it reaches no step's text, and each process a
-/// step starts has it in its environment, as it has every assignment of the
-/// run.
-fn take_assignment(plan: &Plan, name: &str, value: &str) -> Result<()> {
-    if is_run_input(name) || plan.parameters.contains_key(name) {
-        return Ok(());
+/// them, a variable the build configuration assigns and only its recipes read
+/// among them, and a name the build never reads reaches no step's text: each
+/// process a step starts has it in its environment, as it has every
+/// assignment of the run. Any other variable the configuration assigns is held
+/// by the plan at one value, so a run that gives it that value changes
+/// nothing. Its other values the plan describes are those a recipe of the
+/// build gives a make it starts ([`Plan::recipe_assignments`]): a run whose
+/// differing values are exactly one such entry builds under it, and any other
+/// is refused by name.
+fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
+    let differing = differing_assignments(&plan, given);
+    if differing.is_empty() {
+        return Ok(spec::bind_assignments(plan, None));
     }
-    let Some(planned) = plan.assigned.get(name) else { return Ok(()) };
-    let written = match planned {
-        Some(planned) if planned.trim() == value.trim() => return Ok(()),
-        Some(planned)
-            if name == crate::plan::LAUNCHER
-                && crate::plan::same_launcher(planned, value, plan.catalog_file.as_deref()) =>
-        {
-            return Ok(());
+    if let Some(entry) = plan.recipe_assignments.iter().find(|entry| **entry == differing).cloned() {
+        let mut plan = spec::bind_assignments(plan, Some(&entry));
+        // The build is now the one under those values.
+        for (name, value) in entry {
+            plan.assigned.insert(name, Some(value));
         }
+        return Ok(plan);
+    }
+    // Named by the first value no entry gives that variable, or else the first.
+    let given_by_recipes = |name: &str| -> Vec<String> {
+        let mut values: Vec<String> =
+            plan.recipe_assignments.iter().filter_map(|entry| entry.get(name).cloned()).collect();
+        values.sort();
+        values.dedup();
+        values
+    };
+    let (name, value) = differing
+        .iter()
+        .find(|(name, value)| !given_by_recipes(name).contains(value))
+        .or_else(|| differing.iter().next())
+        .map(|(n, v)| (n.as_str(), v.as_str()))
+        .expect("a differing value");
+    let written = match plan.assigned.get(name).cloned().flatten() {
         Some(planned) if planned.is_empty() => "no value".to_string(),
         Some(planned) => format!("the value `{planned}`"),
         None => "a value it works out as it runs".to_string(),
     };
+    let others = given_by_recipes(name);
+    let besides = match (others.is_empty(), others.contains(&value.to_string())) {
+        (true, _) => String::new(),
+        (false, false) => format!(
+            ", and under {} that a recipe of the build gives it",
+            others.iter().map(|v| format!("`{v}`")).collect::<Vec<_>>().join(", ")
+        ),
+        (false, true) => format!(
+            ", and under `{value}` only with what a recipe of the build gives the other variables beside it: {}",
+            plan.recipe_assignments
+                .iter()
+                .filter(|entry| entry.get(name).map(String::as_str) == Some(value))
+                .map(|entry| entry.iter().map(|(n, v)| format!("`{n}={v}`")).collect::<Vec<_>>().join(" "))
+                .collect::<Vec<_>>()
+                .join("; ")
+        ),
+    };
     bail!(
         "`{name}={value}` asks for a build this plan does not describe: the build gives `{name}` \
-         {written}, and the plan is written under that. A run may name `{name}` with that value \
+         {written}, and the plan is written under that{besides}. A run may name `{name}` with {} \
          and no other.{}",
+        if others.is_empty() { "that value" } else { "those values" },
         if name == crate::plan::LAUNCHER {
             " The ontology command may also be named with other logging options, or with the \
              plan's own catalog."
@@ -1861,6 +2004,7 @@ fn known_targets(plan: &Plan) -> String {
         .map(|a| a.target.clone())
         .chain(pattern_product_targets(plan))
         .chain(plan.merged_import.clone())
+        .chain(plan.pattern_targets.iter().map(|p| p.target.clone()))
         .collect();
     names.sort();
     names.dedup();
