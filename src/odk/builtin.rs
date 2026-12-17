@@ -1114,12 +1114,11 @@ pub fn targets_changed_in_generated(
 /// The two plans [`differences_from_generated`] compares, as comparable data:
 /// the generated file's first, then the built-in rules'.
 ///
-/// Three things a generated file holds have no counterpart in rules built as
+/// Two things a generated file holds have no counterpart in rules built as
 /// data, and are set aside: it writes the configured
 /// Java heap size in front of every `owltools` command
 /// (`OWLTOOLS_MEMORY=20G owltools …`), a setting nothing reads (`owltools_memory`
-/// is tool-only); it wraps recipes in emptiness tests, which the rules decide
-/// as they are built, so only switches gate them; and a rule that can only say
+/// is tool-only); and a rule that can only say
 /// it has to be written sends its reader to the repository's own build file,
 /// where the rules send them to the key of `owlmake.yaml` that states it.
 fn compared_with_generated(
@@ -1177,11 +1176,6 @@ fn compared_with_generated(
                 assigned.retain(|name, _| both.contains(name));
             }
         }
-    }
-    if let (Some(serde_json::Value::Object(flags)), Some(serde_json::Value::Object(switches))) =
-        (theirs.get_mut("field gating_flags"), ours.get("field gating_flags"))
-    {
-        flags.retain(|k, _| switches.contains_key(k));
     }
     // A name the generated file reads and never assigns, where only the plan's
     // shape could depend on it, is none of the standard build's vocabulary.
@@ -1659,7 +1653,9 @@ fn checks(b: &mut Build, c: &Config) {
         .iter()
         .map(|x| if x == "edit" { "$(SRCMERGED)".to_string() } else { x.clone() })
         .collect();
-    let verify: Vec<String> = if c.report.custom_sparql_checks.is_empty() {
+    // The checks run where their queries name any, asked as a conditional
+    // asks it, so that the plan says the list is one it is written under.
+    let verify: Vec<String> = if !b.m.holds_text("SPARQL_VALIDATION_QUERIES") {
         Vec::new()
     } else {
         on.iter()
@@ -1730,7 +1726,7 @@ fn checks(b: &mut Build, c: &Config) {
         &[],
     );
 
-    let exports: &[&str] = if c.report.custom_sparql_exports.is_empty() {
+    let exports: &[&str] = if !b.m.holds_text("SPARQL_EXPORTS_ARGS") {
         &[]
     } else {
         &["$(ROBOT) query -f tsv --use-graphs true -i $< $(SPARQL_EXPORTS_ARGS)"]

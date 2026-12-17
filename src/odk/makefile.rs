@@ -830,6 +830,15 @@ impl MakeModel {
         }
     }
 
+    /// Whether the variable `name` holds any text, asked as the conditional
+    /// `ifneq ($(name),)` asks it where the configuration stands now: what it
+    /// consults is recorded as that conditional's is ([`MakeModel::consulted`]).
+    pub(super) fn holds_text(&mut self, name: &str) -> bool {
+        let test = CondKind::Ne(format!("$({name})"), String::new());
+        self.consulted(&test);
+        self.eval_cond(&test)
+    }
+
     /// Whether a conditional holds.
     fn eval_cond(&self, k: &CondKind) -> bool {
         match k {
@@ -3427,6 +3436,22 @@ mod tests {
         for (name, value) in [("A", "x  y"), ("B", "a b"), ("C", ""), ("D", "p q"), ("ASSETS", "a.owl  r.tsv")] {
             assert_eq!(m.expand(&format!("$({name})")), value, "`{name}`");
         }
+    }
+
+    /// Asking whether a variable holds text records what it consults as the
+    /// conditional `ifneq ($(Q),)` does: the variable, with the value the plan
+    /// is written under.
+    #[test]
+    fn asking_whether_a_variable_holds_text_records_it_as_its_conditional_does() {
+        let text = "C = a b\nQ = $(foreach V,$(C),x/$(V).sparql)\nE =\n";
+        let mut read = MakeModel::default();
+        read.ingest(&format!("{text}ifneq ($(Q),)\nendif\nifneq ($(E),)\nendif\n")).unwrap();
+        let mut asked = MakeModel::default();
+        asked.ingest(text).unwrap();
+        assert!(asked.holds_text("Q"));
+        assert!(!asked.holds_text("E"));
+        assert_eq!(asked.cond_vars, read.cond_vars);
+        assert_eq!(asked.cond_vars.get("Q").map(String::as_str), Some("x/a.sparql x/b.sparql"));
     }
 
     /// A recipe's line goes on inside double quotes as the shell reads it:
