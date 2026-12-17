@@ -1226,6 +1226,22 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                 }
             }
         }
+        // `unmerge` takes its inputs in this order: every `--input`, then every
+        // `--input-iri`. When it opens the chain, the first of them is the
+        // ontology the chain opens with, and every other one is subtracted from
+        // it. Later in the chain, every one is subtracted from the chain's
+        // ontology. Each subtraction is a step of its own.
+        let mut subtractions: Vec<Step> = Vec::new();
+        if let Step::Op(Op::Unmerge { second_input }) = &mut step {
+            let named = |keys: &[&str]| -> Vec<String> {
+                opts.iter().filter(|(k, _)| keys.contains(&k.as_str())).filter_map(|(_, v)| v.first().cloned()).collect()
+            };
+            let mut inputs = named(&["--input", "-i"]);
+            inputs.extend(named(&["--input-iri", "-I"]));
+            let mut subtracted = inputs.into_iter().skip(usize::from(first_command));
+            *second_input = subtracted.next();
+            subtractions.extend(subtracted.map(|input| Step::Op(Op::Unmerge { second_input: Some(input) })));
+        }
         first_command = false;
         // A command reads its CURIEs with the chain's prefix options and its own,
         // and the command after it with the chain's alone.
@@ -1274,6 +1290,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             steps.push(Step::UnsupportedOptions { command: name.clone(), options: unread });
         }
         steps.push(step);
+        steps.extend(subtractions);
         let find = |a: &str, b: &str| -> Option<String> {
             opts.iter().find(|(k, _)| k == a || k == b).and_then(|(_, v)| v.first().cloned())
         };
@@ -1658,13 +1675,13 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             annotate_derived_from: switch("--annotate-derived-from", true, false) == Some(true),
             annotate_defined_by: switch("--annotate-defined-by", true, false) == Some(true),
         }),
-        // As with `merge`, `-I/--input-iri` names an input: CL subtracts the taxon
-        // disjointness axioms with `unmerge -I <url>`, and reading only `-i` left
-        // an `unmerge` with nothing to subtract — `cl-plus.owl` kept every
-        // disjointness axiom, which is what the step exists to remove.
-        "unmerge" => Step::Op(Op::Unmerge {
-            second_input: val2("--input", "-i").or_else(|| val2("--input-iri", "-I")),
-        }),
+        // Every `--input` and `--input-iri` is read. Which of them are
+        // subtracted depends on where the command stands in its chain, so
+        // `parse_robot_chain` names them on the step.
+        "unmerge" => {
+            take(&["--input", "-i", "--input-iri", "-I"]);
+            Step::Op(Op::Unmerge { second_input: None })
+        }
         "reason" => Step::Op(Op::Reason {
             reasoner: val2("--reasoner", "-r"),
             equivalent_classes_allowed: val2("--equivalent-classes-allowed", "-e"),
@@ -3379,6 +3396,34 @@ mod tests {
             "expected one tolerated shell command, got {steps:?}"
         );
     }
+
+    /// `unmerge` subtracts each ontology it is given, one step for each, and
+    /// takes every `--input` before every `--input-iri`. When it opens the
+    /// chain, its first input is the ontology the chain opens with, and the
+    /// others are subtracted from it.
+    #[test]
+    fn unmerge_subtracts_every_input_but_the_one_its_chain_opens_with() {
+        for (line, subtracted) in [
+            ("robot unmerge -i a.owl -i b.owl -o out.owl", &[Some("b.owl")][..]),
+            ("robot unmerge -i a.owl -i b.owl -i c.owl -o out.owl", &[Some("b.owl"), Some("c.owl")]),
+            ("robot unmerge -i a.owl -i a.owl -o out.owl", &[Some("a.owl")]),
+            ("robot unmerge -i a.owl -o out.owl", &[None]),
+            ("robot unmerge -i a.owl -I http://x.org/b.owl -o out.owl", &[Some("http://x.org/b.owl")]),
+            ("robot merge -i a.owl unmerge -i b.owl -i c.owl -o out.owl", &[Some("b.owl"), Some("c.owl")]),
+            ("robot merge -i a.owl unmerge -I http://x.org/b.owl -i c.owl -o out.owl", &[Some("c.owl"), Some("http://x.org/b.owl")]),
+        ] {
+            let steps = parse_command(line, "robot");
+            let found: Vec<Option<&str>> = steps
+                .iter()
+                .filter_map(|s| match s {
+                    Step::Op(Op::Unmerge { second_input }) => Some(second_input.as_deref()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(found, subtracted, "`{line}`: the ontologies its unmerge steps subtract");
+            assert!(steps.iter().all(|s| s.unrunnable_gaps().is_empty()), "`{line}`: {steps:?}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -3605,6 +3650,7 @@ mod requires_tests {
             "wget -O - \"http://x/fbbt.sssom.tsv\" | sssom-cli --prefix-map-from-input --output fbbt.sssom.tsv",
             "curl -L https://x/hgnc_gene.nt.gz | gzip -d > mirror/hgnc_gene.nt.tmp",
             "wget https://x/mim2gene_medgen",
+            "wget ftp://ftp.ncbi.nih.gov/gene/DATA/mim2gene_medgen && touch mim2gene_medgen",
             "curl -X POST --data-binary @blazegraph/dataloader.txt --header 'Content-Type:text/plain' http://localhost:8889/bigdata/dataloader",
             "curl -s https://api.github.com/repos/${GITHUB_REPO}/releases/tags/${TAGNAME} > tmp/release_get.txt",
         ] {
@@ -3620,8 +3666,8 @@ mod requires_tests {
             ("curl".to_string(), vec!["-T".to_string(), "x.owl".to_string()])
         );
         assert_eq!(
-            refused("wget ftp://ftp.example.org/pub/x.obo -O x.obo"),
-            ("wget".to_string(), vec!["ftp://ftp.example.org/pub/x.obo".to_string()])
+            refused("wget ftp://ftp.example.org/pub/ -O index.html"),
+            ("wget".to_string(), vec!["ftp://ftp.example.org/pub/".to_string()])
         );
         // In the body of a conditional, the refusal is the body's step.
         let steps = parse_command("if [ -s list.txt ]; then wget -N -i list.txt -P tmp; fi", "robot");

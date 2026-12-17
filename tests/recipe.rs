@@ -89,6 +89,47 @@ fn sequencing_and_ignore_errors() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `touch` of a file that is there dates it now, as it dates a file it makes.
+/// A file written right after it, as a target made from it is, is dated no
+/// earlier than it. MONDO's `wget URL -O $@ && touch $@` re-dates a download
+/// the server dated. A directory is dated now too.
+#[test]
+fn touch_dates_a_file_that_is_there_now() {
+    use std::time::{Duration, SystemTime};
+    let dir = workdir("touch-dates");
+    let day_ago = SystemTime::now() - Duration::from_secs(86_400);
+    let date = |path: &Path| {
+        let times = std::fs::FileTimes::new().set_accessed(day_ago).set_modified(day_ago);
+        std::fs::File::open(path).unwrap().set_times(times).unwrap();
+    };
+    let dated = |name: &str| std::fs::metadata(dir.join(name)).unwrap().modified().unwrap();
+    let recent = day_ago + Duration::from_secs(3_600);
+    // Twenty times over. A file dated by a finer clock than the system's is
+    // dated after the next file written only while both fall within one tick
+    // of the system's clock, and a single try can fall across a tick.
+    for i in 0..20 {
+        let (stamp, made) = (format!("stamp{i}"), format!("made{i}"));
+        std::fs::write(dir.join(&stamp), "s\n").unwrap();
+        date(&dir.join(&stamp));
+        run(&format!("touch {stamp}"), &dir);
+        std::fs::write(dir.join(&made), "m\n").unwrap();
+        assert!(dated(&stamp) > recent, "`touch {stamp}` left the file it touched dated a day ago");
+        assert!(
+            dated(&made) >= dated(&stamp),
+            "`{made}`, written after `touch {stamp}`, is dated before it: {:?} < {:?}",
+            dated(&made),
+            dated(&stamp)
+        );
+        assert_eq!(std::fs::read_to_string(dir.join(&stamp)).unwrap(), "s\n", "`touch` changed what the file holds");
+    }
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    date(&dir.join("sub"));
+    run("touch sub", &dir);
+    assert!(dated("sub") > recent, "`touch sub` left the directory dated a day ago");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A line's parts share one shell, as make runs them: a `cd` reaches every
 /// part after it, and so do a variable set or exported, and the status `$?`
 /// reads.
@@ -270,6 +311,44 @@ fn a_file_copied_or_moved_onto_itself_is_refused_and_kept() {
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// `robot unmerge` that opens its command subtracts every other ontology it is
+/// given from its first input, and one later in the command subtracts every
+/// ontology it is given. An ontology to subtract that does not exist fails the
+/// target, and nothing is written. As GNU Make 4.3 builds the same rules with
+/// ROBOT 1.9.10.
+#[test]
+fn an_unmerge_keeps_its_first_input_and_subtracts_the_others() {
+    let dir = workdir("unmerge-inputs");
+    let sub = |class: &str| format!("SubClassOf(<http://example.org/{class}> <http://example.org/A>)");
+    let ontology = |name: &str, classes: &[&str]| {
+        let axioms: Vec<String> = classes.iter().map(|c| sub(c)).collect();
+        format!("Ontology(<http://example.org/{name}>\n{}\n)\n", axioms.join("\n"))
+    };
+    std::fs::write(dir.join("a.ofn"), ontology("a", &["B", "C", "D"])).unwrap();
+    std::fs::write(dir.join("b.ofn"), ontology("b", &["C"])).unwrap();
+    std::fs::write(dir.join("c.ofn"), ontology("c", &["D"])).unwrap();
+    let makefile = "ab.ofn: a.ofn b.ofn\n\trobot unmerge -i a.ofn -i b.ofn -o $@\n\n\
+                    abc.ofn: a.ofn b.ofn c.ofn\n\trobot unmerge -i a.ofn -i b.ofn -i c.ofn -o $@\n\n\
+                    chain.ofn: a.ofn b.ofn c.ofn\n\trobot merge -i a.ofn unmerge -i b.ofn -i c.ofn -o $@\n\n\
+                    absent.ofn: a.ofn\n\trobot unmerge -i a.ofn -i missing.ofn -o $@\n";
+    for (target, kept) in [("ab.ofn", &["B", "D"][..]), ("abc.ofn", &["B"]), ("chain.ofn", &["B"])] {
+        let (ok, err) = make_from_makefile(&dir, makefile, &[target]);
+        assert!(ok, "{target}: the build failed:\n{err}");
+        let written = std::fs::read_to_string(dir.join(target)).unwrap();
+        for class in ["B", "C", "D"] {
+            assert_eq!(
+                written.contains(&sub(class)),
+                kept.contains(&class),
+                "{target}: whether a.ofn's axiom on {class} is kept, of {kept:?}:\n{written}"
+            );
+        }
+    }
+    let (ok, err) = make_from_makefile(&dir, makefile, &["absent.ofn"]);
+    assert!(!ok && err.contains("missing.ofn"), "absent.ofn: the build succeeded: {ok}\n{err}");
+    assert!(!dir.join("absent.ofn").exists(), "absent.ofn was written");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A release artefact the build has published at the repository root is one

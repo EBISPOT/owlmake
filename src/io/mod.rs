@@ -88,6 +88,7 @@ pub mod manchester;
 pub mod manchester_parse;
 pub mod manchester_write;
 pub mod genid;
+pub(crate) mod ftp;
 pub(crate) mod imports;
 pub mod natural_order;
 pub mod obo;
@@ -2652,11 +2653,14 @@ fn write_to_with<W: Write>(
             // declared intermediates live in `tmp/` next to owlmake's caches, and
             // a `#…` line in one of those is a byte the reference never writes.
             if ofn_cache() {
+                // The prefixes this write adds (`--add-prefixes`) are declared by
+                // the document like its own, and whatever reads it back takes them
+                // as its own: the lists the companion carries hold them too.
                 let mut mk = ofncache::Markers {
                     prefixes_cleared: model.format_prefixes_cleared,
-                    rdf_prefixes: model.rdf_prefixes.clone(),
+                    rdf_prefixes: with_added_prefixes(&model.rdf_prefixes, &model.added_prefixes, |_| true),
                     explicit_prefixes: model.explicit_prefixes.clone(),
-                    idspaces: model.idspaces.clone(),
+                    idspaces: with_added_prefixes(&model.idspaces, &model.added_prefixes, idspace_namespace),
                     ..Default::default()
                 };
                 // Precedence: an explicit `shared_anon` wins, else whatever the
@@ -3016,6 +3020,28 @@ fn rdfxml_format_prefixes(model: &Model) -> PrefixMapping {
         let _ = out.add_prefix(p, ns);
     }
     out
+}
+
+/// A document's own prefix bindings, `declared`, as they stand once the document
+/// also declares `added`: each added name replaces the binding it had, and the
+/// added prefixes whose namespace `keep` accepts follow the document's own.
+///
+/// An empty list stays empty: a companion that names no prefixes leaves its
+/// reader to take them from the document, which declares the added ones.
+fn with_added_prefixes(
+    declared: &[(String, String)],
+    added: &[(String, String)],
+    keep: impl Fn(&str) -> bool,
+) -> Vec<(String, String)> {
+    if declared.is_empty() {
+        return Vec::new();
+    }
+    declared
+        .iter()
+        .filter(|(p, _)| !added.iter().any(|(a, _)| a == p))
+        .chain(added.iter().filter(|(_, ns)| keep(ns)))
+        .cloned()
+        .collect()
 }
 
 /// The prefixes a prefix-format document — functional syntax, OWL/XML,

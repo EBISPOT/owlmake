@@ -1,0 +1,7 @@
+@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix oio: <http://www.geneontology.org/formats/oboInOwl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<http://example.org/o> a owl:Ontology .
+:A a owl:Class ; oio:inSubset "slim"^^xsd:string , "plain" .
+oio:inSubset a owl:AnnotationProperty .

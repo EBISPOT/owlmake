@@ -1,0 +1,11 @@
+ID	LABEL	TYPE	SC %	SC 'pee' some %	CI	SP %
+ID	LABEL	TYPE	SC %	SC 'pee' some %	CI	SP %
+http://example.org/x#T1	t one		o'neil	o'neil		
+http://example.org/x#T2	t two		pat o'neil	{'eye'}		
+http://example.org/x#T3	t three		'double-u' * a comment		o'neil	
+http://example.org/x#T4	t four		'dee' value "5" ^^ xsd:integer and 'double-u'			
+http://example.org/x#OP1	o p one	owl:ObjectProperty				r's
+http://example.org/x#OP2	o p two	owl:ObjectProperty				r\'s
+http://example.org/x#DP1	d p one	owl:DataProperty				f's
+http://example.org/x#J1	j one	o'neil				
+http://example.org/x#J2	j two	pat o'neil				

@@ -1,0 +1,97 @@
+Prefix(:=<http://example.org/o2#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/o2>
+
+Declaration(Class(<http://example.org/D>))
+Declaration(Class(<http://example.org/D2>))
+Declaration(Class(<http://example.org/E>))
+Declaration(Class(<http://example.org/F>))
+Declaration(Class(<http://example.org/G>))
+Declaration(Class(<http://example.org/H>))
+Declaration(Class(<http://example.org/K>))
+Declaration(Class(<http://example.org/S>))
+Declaration(Class(<http://example.org/U>))
+Declaration(NamedIndividual(<http://example.org/P>))
+Declaration(NamedIndividual(<http://example.org/Q>))
+Declaration(NamedIndividual(<http://example.org/R>))
+Declaration(NamedIndividual(<http://example.org/T>))
+Declaration(NamedIndividual(<http://example.org/V>))
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/D> (<http://example.org/D>)
+
+EquivalentClasses(<http://example.org/D> ObjectOneOf(<http://example.org/P>))
+SubClassOf(<http://example.org/D> <http://example.org/E>)
+
+# Class: <http://example.org/D2> (<http://example.org/D2>)
+
+SubClassOf(<http://example.org/D2> <http://example.org/E>)
+
+# Class: <http://example.org/E> (<http://example.org/E>)
+
+SubClassOf(<http://example.org/E> <http://example.org/F>)
+
+# Class: <http://example.org/F> (<http://example.org/F>)
+
+SubClassOf(<http://example.org/F> owl:Thing)
+
+# Class: <http://example.org/G> (<http://example.org/G>)
+
+EquivalentClasses(<http://example.org/G> ObjectOneOf(<http://example.org/Q>))
+SubClassOf(<http://example.org/G> <http://example.org/K>)
+
+# Class: <http://example.org/H> (<http://example.org/H>)
+
+EquivalentClasses(<http://example.org/H> ObjectOneOf(<http://example.org/Q>))
+SubClassOf(<http://example.org/H> <http://example.org/K>)
+
+# Class: <http://example.org/K> (<http://example.org/K>)
+
+SubClassOf(<http://example.org/K> owl:Thing)
+
+# Class: <http://example.org/S> (<http://example.org/S>)
+
+EquivalentClasses(<http://example.org/S> ObjectOneOf(<http://example.org/T>))
+SubClassOf(<http://example.org/S> owl:Thing)
+
+# Class: <http://example.org/U> (<http://example.org/U>)
+
+EquivalentClasses(<http://example.org/U> ObjectOneOf(<http://example.org/V>))
+SubClassOf(<http://example.org/U> owl:Thing)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://example.org/P> (<http://example.org/P>)
+
+ClassAssertion(<http://example.org/E> <http://example.org/P>)
+
+# Individual: <http://example.org/Q> (<http://example.org/Q>)
+
+ClassAssertion(<http://example.org/K> <http://example.org/Q>)
+
+# Individual: <http://example.org/R> (<http://example.org/R>)
+
+ClassAssertion(<http://example.org/D2> <http://example.org/R>)
+
+# Individual: <http://example.org/T> (<http://example.org/T>)
+
+ClassAssertion(owl:Thing <http://example.org/T>)
+
+# Individual: <http://example.org/V> (<http://example.org/V>)
+
+ClassAssertion(<http://example.org/U> <http://example.org/V>)
+ClassAssertion(owl:Thing <http://example.org/V>)
+
+
+)

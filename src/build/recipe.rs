@@ -87,10 +87,11 @@ pub enum FileOp {
         unique: bool,
     },
     /// `wget URL -O DST` / `curl [-sSL] URL -o DST` (or either with a `> DST`
-    /// redirect) — fetch a URL to a file, natively over owlmake's own HTTP client
-    /// so a release does not depend on the system `wget`/`curl` being installed.
-    /// MONDO's `reports/source-versions.tsv` is exactly this. A fetch line of
-    /// any other shape runs as the command it is ([`super::fetch`]).
+    /// redirect) — fetch a URL to a file, natively over owlmake's own HTTP and
+    /// FTP clients so a release does not depend on the system `wget`/`curl`
+    /// being installed. MONDO's `reports/source-versions.tsv` is exactly this,
+    /// and so is its `mirror/rdo.obo`, retrieved over FTP. A fetch line of any
+    /// other shape runs as the command it is ([`super::fetch`]).
     ///
     /// `coding` is what the fetch asks the server for and what it writes of a
     /// coded answer. curl asks for no coding and writes the bytes as sent, so a
@@ -105,6 +106,9 @@ pub enum FileOp {
     /// mirror is assembled from five SPARQL CONSTRUCTs, each POSTed to the
     /// endpoint as the `query` field read from a query file its own rule writes,
     /// with `accept:text/turtle` asking for the result as Turtle.
+    ///
+    /// A retrieval over FTP has no coding, headers or form: it writes the
+    /// file's bytes as the server sends them.
     Fetch {
         url: String,
         dst: String,
@@ -114,11 +118,13 @@ pub enum FileOp {
         headers: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         form: Vec<FormField>,
-        /// The file is dated with the answer's `Last-Modified`, where the
-        /// answer has one, and not with the time it is written. A target is
-        /// remade when what it is made from is newer, so the date a fetched
-        /// file carries decides what is built after it: wget dates the file it
-        /// writes by the server and curl only with `-R`.
+        /// The file is dated by the server, where the server gives a date, and
+        /// not with the time it is written: by the answer's `Last-Modified`
+        /// over HTTP, and by the file's modification time over FTP. A target
+        /// is remade when what it is made from is newer, so the date a fetched
+        /// file carries decides what is built after it: over HTTP wget dates
+        /// the file it writes by the server and curl only with `-R`; over FTP
+        /// only curl does, with `-R`.
         #[serde(default, skip_serializing_if = "is_false")]
         server_time: bool,
     },
@@ -805,31 +811,25 @@ impl FileOp {
                 // The form's files are read now, when the step runs: the rule
                 // that writes one has run before this step by then.
                 let body = if form.is_empty() { None } else { Some(form_body(form, dir)?) };
-                let (bytes, last_modified) = crate::io::http_fetch_dated(url, *coding, &headers, body.as_deref())
-                    .with_context(|| format!("fetching {url}"))?;
+                let method = if body.is_some() { "POST" } else { "GET" };
+                let (bytes, modified) =
+                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), None, *server_time)
+                        .with_context(|| format!("fetching {url}"))?;
                 // Up-to-date checks compare dates, so the file carries the one
                 // its recipe's tool gives it: the server's `Last-Modified` keeps
                 // MONDO's `tmp/mondo-lastbase.owl`, a wget, older than the
                 // committed `reports/mondo_base_last_release-report.tsv` made
                 // from it, and a file dated when it is written has what is made
                 // from it remade.
-                super::fetch::write_dated(&p(dst), &bytes, last_modified.as_deref().filter(|_| *server_time))?;
+                super::fetch::write_dated(&p(dst), &bytes, modified)?;
                 status!("fetched {url} → {dst} ({} bytes)", bytes.len());
             }
             FileOp::Touch { paths } => {
-                for path in paths {
+                let touched = paths.iter().map(|path| {
                     let path = p(path);
-                    if path.exists() {
-                        // Bump mtime; ignore failures (we don't depend on it).
-                        let _ = filetime_now(&path);
-                    } else {
-                        std::fs::OpenOptions::new()
-                            .create(true)
-                            .append(true)
-                            .open(&path)
-                            .with_context(|| format!("touch {}", path.display()))?;
-                    }
-                }
+                    touch(&path).with_context(|| format!("touch {}", path.display()))
+                });
+                every_operand(touched)?;
             }
             FileOp::Concat { src, dst, append } => {
                 let mut buf = Vec::new();
@@ -935,9 +935,7 @@ pub(super) fn set_file_mtime(path: &Path, secs: i64) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
-        // `utimensat(AT_FDCWD, path, times, 0)` via libc is not available here, so
-        // use the portable `filetime`-free route: open and set via `File::set_times`
-        // (stable since 1.75).
+        // A time that is given is set through `File::set_times`.
         let f = std::fs::OpenOptions::new().write(true).open(path)?;
         let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs.max(0) as u64);
         let _ = path.as_os_str().as_bytes();
@@ -951,10 +949,52 @@ pub(super) fn set_file_mtime(path: &Path, secs: i64) -> std::io::Result<()> {
     }
 }
 
-fn filetime_now(path: &Path) -> std::io::Result<()> {
-    // Re-opening for append with no write leaves contents intact; good enough to
-    // mark the file present. (We don't rely on the exact mtime anywhere.)
-    std::fs::OpenOptions::new().append(true).open(path).map(|_| ())
+/// `touch PATH`: the path is dated now, and a file that is not there is made,
+/// empty. A target is remade when a file it is made from is newer than it, so
+/// a target made from a file a recipe touches is remade.
+fn touch(path: &Path) -> std::io::Result<()> {
+    match date_now(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::OpenOptions::new().create(true).append(true).open(path).map(drop)
+        }
+        dated => dated,
+    }
+}
+
+/// Set both times of `path`, the file's or the directory's, to now.
+///
+/// "Now" is the time the system dates the files it writes with, so a file
+/// written after this one is never dated before it. The time a program reads
+/// from the clock is finer than that, and ahead of it: a file given that time
+/// is dated after a file written an instant later, so a target made from it
+/// at once would be older than it, and made again by the next build.
+#[cfg(unix)]
+fn date_now(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+    // SAFETY: `path` is a NUL-terminated string that outlives the call, and
+    // `times` is null, which dates the file now.
+    if unsafe { libc::utimensat(libc::AT_FDCWD, path.as_ptr(), std::ptr::null(), 0) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// Set both times of `path`, the file's or the directory's, to now.
+#[cfg(not(unix))]
+fn date_now(path: &Path) -> std::io::Result<()> {
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true);
+    // A directory is opened to be dated only with backup semantics.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        open.custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+    }
+    let now = std::time::SystemTime::now();
+    open.open(path)?.set_times(std::fs::FileTimes::new().set_accessed(now).set_modified(now))
 }
 
 /// Copy the file `from` to `to`, which the recipe spells as `shown`.

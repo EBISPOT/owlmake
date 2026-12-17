@@ -224,6 +224,13 @@ uu_comm = "=0.9.0"
 uucore = "=0.9.0"
 grep = { version = "=0.4.1", default-features = false }
 
+[target.'cfg(unix)'.dependencies]
+# `touch` dates a file with the time the system dates the files it writes with
+# (`utimensat` with no times), so a file written after it is never dated before
+# it. std sets only a time it is given, and the time a program reads is ahead of
+# the system's. Already in the tree through getrandom, memmap2 and others.
+libc = "=0.2.186"
+
 # wasm-only: enable getrandom's browser backend (RandomState pulls it in), and
 # `web-time` — a drop-in `Instant`/`SystemTime` that works on wasm where
 # `std::time::Instant::now()` would trap. Used via `crate::time` (src/lib.rs).

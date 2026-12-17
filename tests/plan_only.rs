@@ -1973,6 +1973,66 @@ fn a_default_goal_inside_the_release_builds_that_goal_alone() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A command's `-o $@` part way through a chain writes the target as the
+/// document stands there, and a file written after `--add-prefixes` declares
+/// those prefixes to whatever reads it back. `tests/fixtures/add-prefixes-chain`
+/// holds MONDO's two rules over a small ontology:
+///
+/// ```text
+/// x.owl tmp/x.owl.ofn: in.owl
+///     robot merge -i $< annotate -V … -o $@ convert --add-prefixes prefixes.jsonld -f ofn -o tmp/x.owl.ofn
+/// x.obo: tmp/x.owl.ofn
+///     robot annotate -i $< … convert --check false -f obo -o $@.tmp.obo && grep -v ^owl-axioms $@.tmp.obo > $@ …
+/// ```
+///
+/// Planned from the Makefile and built from the plan alone, with `-B` (as
+/// MONDO's CI runs it) and without, all three files are the ones ROBOT 1.9.8
+/// writes.
+#[test]
+fn a_target_written_part_way_through_a_chain_lacks_the_prefixes_added_after_it() {
+    let root = scratch("add_prefixes_chain");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/add-prefixes-chain");
+    for name in ["Makefile", "in.owl", "prefixes.jsonld"] {
+        write(&root.join(name), &std::fs::read_to_string(fixture.join(name)).unwrap());
+    }
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_default();
+    let robot = |name: &str| std::fs::read_to_string(fixture.join("robot-1.9.8").join(name)).unwrap();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    std::fs::rename(root.join("Makefile"), root.join("Makefile.stash")).unwrap();
+
+    for forced in [true, false] {
+        for name in ["x.owl", "x.obo", "tmp"] {
+            let _ = std::fs::remove_file(root.join(name));
+            let _ = std::fs::remove_dir_all(root.join(name));
+        }
+        let args: &[&str] = if forced { &["-B", "x.owl", "x.obo"] } else { &["x.owl", "x.obo"] };
+        let out = om(args);
+        assert!(out.status.success(), "{args:?}: the build from the plan failed:\n{}", err(&out));
+
+        let owl = read("x.owl");
+        assert!(
+            !owl.contains("xmlns:OMIM="),
+            "{args:?}: x.owl declares the prefixes the chain adds after it writes x.owl:\n{owl}"
+        );
+        assert_eq!(owl, robot("x.owl"), "{args:?}: x.owl is not what ROBOT writes");
+        assert_eq!(read("tmp/x.owl.ofn"), robot("tmp/x.owl.ofn"), "{args:?}: tmp/x.owl.ofn is not what ROBOT writes");
+
+        let obo = read("x.obo");
+        assert!(
+            obo.contains("idspace: OMIM https://omim.org/entry/") && obo.contains("skos:exactMatch OMIM:100100"),
+            "{args:?}: x.obo is made from tmp/x.owl.ofn, which declares `OMIM`, but has no `idspace: OMIM` \
+             line or does not shorten with it:\n{obo}"
+        );
+        assert_eq!(obo, robot("x.obo"), "{args:?}: x.obo is not what ROBOT writes");
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The default goal is the first rule a configuration defines, so one that sits
 /// in a conditional on a switch is the goal under one value of the switch alone.
 /// Here `fetched.ofn: clean` is defined under `MIR=true` and the rule after it
@@ -3013,6 +3073,94 @@ fn a_plan_only_repo_fetches_as_its_curl_and_wget_lines_do() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// **The acceptance test applied to a recipe's `touch`.**
+///
+/// `touch` of a file that is there dates it now, so what is made from the file
+/// is remade. A goal that touches a prerequisite of a later goal has that goal
+/// remade: `restamp all` copies the touched `stamp` onto `out.txt`, which was
+/// newer than `stamp` before. MONDO's `wget URL -O $@ && touch $@` dates its
+/// download now, not as the server dated it, so what is made from it is
+/// remade, where what is made from a download wget dated alone is left. A
+/// second build finds every target up to date. GNU Make 4.3 (odkfull v1.6.1)
+/// builds the same.
+#[test]
+fn a_plan_only_repo_remakes_what_is_made_from_a_file_a_recipe_touches() {
+    let root = scratch("touch");
+    let (port, _) = serve_endpoint();
+    let u = format!("http://127.0.0.1:{port}");
+    write(
+        &root.join("Makefile"),
+        &[
+            "all: out.txt from-touched.txt from-wget.txt".to_string(),
+            "stamp:".into(),
+            "\ttouch $@".into(),
+            "out.txt: stamp".into(),
+            "\tcp stamp $@".into(),
+            "restamp:".into(),
+            "\ttouch stamp".into(),
+            "m-touched.ttl:".into(),
+            format!("\twget -q {u}/m.ttl -O $@ && touch $@"),
+            "m-wget.ttl:".into(),
+            format!("\twget -q {u}/m.ttl -O $@"),
+            "from-touched.txt: m-touched.ttl".into(),
+            "\tcp $< $@".into(),
+            "from-wget.txt: m-wget.ttl".into(),
+            "\tcp $< $@".into(),
+            "".into(),
+        ]
+        .join("\n"),
+    );
+    write(&root.join("stamp"), "s\n");
+    age(&root.join("stamp"), 2 * 86_400);
+    write(&root.join("out.txt"), "old\n");
+    age(&root.join("out.txt"), 86_400);
+    for made in ["from-touched.txt", "from-wget.txt"] {
+        write(&root.join(made), "old\n");
+        age(&root.join(made), 60);
+    }
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let log = |out: &std::process::Output| {
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    };
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "{}", log(&out));
+
+    // ---- move the build file OUT OF THE TREE ------------------------------
+    let stash = scratch("touch_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    let out = om(&["restamp", "all"]);
+    assert!(out.status.success(), "{}", log(&out));
+    let text = |name: &str| std::fs::read_to_string(root.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    assert_eq!(
+        text("out.txt"),
+        "s\n",
+        "`out.txt` was left as made before the `stamp` that `restamp` touched:\n{}",
+        log(&out)
+    );
+    assert_eq!(
+        text("from-touched.txt"),
+        ENDPOINT_ANSWER,
+        "what is made from a download `touch` dated now was left:\n{}",
+        log(&out)
+    );
+    assert_eq!(text("from-wget.txt"), "old\n", "what is made from a download the server dated was remade");
+
+    let out = om(&["all"]);
+    assert!(out.status.success(), "{}", log(&out));
+    for target in ["out.txt", "from-touched.txt", "from-wget.txt"] {
+        assert!(
+            log(&out).contains(&format!("`{target}` is up to date")),
+            "a second build remade `{target}`:\n{}",
+            log(&out)
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
 /// A recipe that copies or moves a file onto its target makes the target those
 /// bytes, whatever the file's name says it holds: the file is not parsed and
 /// nothing is written in its place. The same holds for every ontology
@@ -3599,4 +3747,178 @@ fn a_plan_only_repo_reads_a_file_its_build_makes_when_the_step_runs() {
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
     let _ = std::fs::remove_dir_all(&refused);
+}
+
+/// Serve `files` over FTP on a local port, as an anonymous FTP server does: a
+/// login, `TYPE`, `CWD` from `/`, `MDTM`, `PASV` and `EPSV`, and `RETR` of a
+/// file by its name in the directory changed to. Every file is dated
+/// 2015-01-01 00:00:00 UTC. The port, and every command the clients sent.
+fn serve_ftp(files: &'static [(&'static str, &'static [u8])]) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::net::TcpListener;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = said.clone();
+    // A name in the directory `cwd` (`""` is `/`), or a path from `/`.
+    let path = |cwd: &str, name: &str| match name.strip_prefix('/') {
+        Some(_) => name.trim_end_matches('/').to_string(),
+        None => format!("{cwd}/{name}"),
+    };
+    std::thread::spawn(move || {
+        for control in listener.incoming() {
+            let Ok(control) = control else { continue };
+            let record = record.clone();
+            std::thread::spawn(move || {
+                let mut out = control.try_clone().unwrap();
+                let mut lines = BufReader::new(control);
+                let mut cwd = String::new();
+                let mut data: Option<TcpListener> = None;
+                let _ = out.write_all(b"220 ready\r\n");
+                let mut line = String::new();
+                while lines.read_line(&mut line).unwrap_or(0) > 0 {
+                    let command = line.trim_end().to_string();
+                    line.clear();
+                    record.lock().unwrap().push(command.clone());
+                    let (verb, arg) = command.split_once(' ').unwrap_or((command.as_str(), ""));
+                    let file = files.iter().find(|(p, _)| *p == path(&cwd, arg)).map(|(_, bytes)| *bytes);
+                    let reply = match verb {
+                        "USER" => "331 password, please".to_string(),
+                        "PASS" => "230 logged in".to_string(),
+                        "TYPE" => "200 type set".to_string(),
+                        "CWD" => {
+                            let to = path(&cwd, arg);
+                            if files.iter().any(|(p, _)| p.starts_with(&format!("{to}/"))) {
+                                cwd = to;
+                                "250 changed".to_string()
+                            } else {
+                                "550 no such directory".to_string()
+                            }
+                        }
+                        "MDTM" if file.is_some() => "213 20150101000000".to_string(),
+                        "PASV" | "EPSV" => {
+                            let opened = TcpListener::bind("127.0.0.1:0").unwrap();
+                            let p = opened.local_addr().unwrap().port();
+                            data = Some(opened);
+                            match verb {
+                                "PASV" => format!("227 Entering Passive Mode (127,0,0,1,{},{})", p >> 8, p & 255),
+                                _ => format!("229 Entering Extended Passive Mode (|||{p}|)"),
+                            }
+                        }
+                        "RETR" => match (file, data.take()) {
+                            (Some(bytes), Some(opened)) => {
+                                let _ = out.write_all(b"150 sending\r\n");
+                                let (mut sent, _) = opened.accept().unwrap();
+                                let _ = sent.write_all(bytes);
+                                drop(sent);
+                                "226 sent".to_string()
+                            }
+                            _ => "550 no such file".to_string(),
+                        },
+                        "QUIT" => {
+                            let _ = out.write_all(b"221 bye\r\n");
+                            break;
+                        }
+                        "MDTM" | "SIZE" => "550 no such file".to_string(),
+                        _ => "502 not implemented".to_string(),
+                    };
+                    let _ = out.write_all(format!("{reply}\r\n").as_bytes());
+                }
+            });
+        }
+    });
+    (port, said)
+}
+
+/// **The acceptance test applied to a file retrieved over FTP.**
+///
+/// MONDO's two FTP lines, a wget to a file it names and a wget that names the
+/// file after its URL, each followed by a `touch`, plan to steps owlmake runs
+/// itself, and build from the plan alone with the Makefile gone. So do a wget
+/// line without the `touch` and curl lines with `-R`, one with a login of its
+/// own. Each file is the server's bytes, every one of them. wget dates a file
+/// it retrieves over FTP when it writes it; curl with `-R` dates it by the
+/// server. A URL that names a directory is refused by name.
+#[test]
+fn a_plan_only_repo_retrieves_files_over_ftp() {
+    const RDO: &[u8] = b"format-version: 1.2\r\nontology: doid/rdo\n\n[Term]\nid: DOID:4\n\0\xff\n";
+    const MIM: &[u8] = b"#MIM number\tGeneID\ttype\n100050\t-\tphenotype\n";
+    let (port, said) = serve_ftp(&[("/pub/ontology/disease/RDO.obo", RDO), ("/gene/DATA/mim2gene_medgen", MIM)]);
+    let root = scratch("ftp");
+    write(
+        &root.join("Makefile"),
+        &format!(
+            "F = ftp://127.0.0.1:{port}\n\
+             \n\
+             all: mirror/rdo.obo mim2gene_medgen\n\
+             \n\
+             mirror/rdo.obo:\n\
+             \twget  --no-check-certificate $(F)/pub/ontology/disease/RDO.obo -O $@ && touch $@\n\
+             \n\
+             mim2gene_medgen:\n\
+             \twget $(F)/gene/DATA/mim2gene_medgen && touch $@\n\
+             \n\
+             written.obo:\n\
+             \twget -q $(F)/pub/ontology/disease/RDO.obo -O $@\n\
+             \n\
+             dated.obo:\n\
+             \tcurl -sSR $(F)/pub/ontology/disease/RDO.obo -o $@\n\
+             \n\
+             login.obo:\n\
+             \tcurl -sSR -u someone:s3cret $(F)/pub/ontology/disease/RDO.obo -o $@\n\
+             \n\
+             listing.html:\n\
+             \twget -q $(F)/pub/ -O $@\n"
+        ),
+    );
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let log = |out: &std::process::Output| {
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    };
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the Makefile did not plan:\n{}", log(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let refused: Vec<&str> = plan.lines().filter(|l| l.contains("unsupported-options")).collect();
+    assert!(
+        refused.len() == 1 && refused[0].contains(&format!("ftp://127.0.0.1:{port}/pub/]")),
+        "a wget or curl line that retrieves one file over FTP is refused, where only the directory listing \
+         should be:\n{}",
+        refused.join("\n")
+    );
+
+    // ---- move the build file OUT OF THE TREE ------------------------------
+    let stash = scratch("ftp_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    let before = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let out = om(&["mirror/rdo.obo", "mim2gene_medgen", "written.obo", "dated.obo", "login.obo"]);
+    assert!(out.status.success(), "a file retrieved over FTP did not build from the plan alone:\n{}", log(&out));
+    for (file, served) in
+        [("mirror/rdo.obo", RDO), ("mim2gene_medgen", MIM), ("written.obo", RDO), ("dated.obo", RDO), ("login.obo", RDO)]
+    {
+        assert!(std::fs::read(root.join(file)).unwrap() == served, "{file} is not the file the server sent, byte for byte");
+    }
+    let modified = |file: &str| std::fs::metadata(root.join(file)).unwrap().modified().unwrap();
+    let server_date = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_420_070_400);
+    assert_eq!(modified("dated.obo"), server_date, "curl -R dates the file it retrieves over FTP by the server");
+    assert_eq!(modified("login.obo"), server_date, "curl -R dates the file it retrieves over FTP by the server");
+    assert!(modified("written.obo") > before, "wget dates the file it retrieves over FTP when it writes it");
+    let said = said.lock().unwrap().clone();
+    for command in ["USER anonymous", "USER someone", "PASS s3cret", "TYPE I", "RETR mim2gene_medgen"] {
+        assert!(said.iter().any(|c| c == command), "the server was never sent `{command}`: {said:?}");
+    }
+
+    // ---- a URL that names a directory -------------------------------------
+    let out = om(&["listing.html"]);
+    assert!(
+        !out.status.success() && log(&out).contains(&format!("ftp://127.0.0.1:{port}/pub/")),
+        "a URL that names a directory must be refused by name:\n{}",
+        log(&out)
+    );
+    assert!(!root.join("listing.html").exists());
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
 }

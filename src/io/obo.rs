@@ -1365,7 +1365,7 @@ fn julian_from_fixed_day(fixed: i64) -> (i64, i64, i64) {
 
 /// The days from 1970-01-01 to the given date of the proleptic Gregorian
 /// calendar (`month` 1 to 12).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -3162,14 +3162,16 @@ struct SubjData {
     union_of: Vec<String>,
     equivalent_to: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
     disjoint_from: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
-    // Typedef-only property axioms.
-    domain: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
-    range: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
+    // Typedef-only property axioms, each with its axiom's hash, whose bucket
+    // breaks ties between clauses of one value.
+    domain: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
+    range: Vec<(String, BTreeSet<Annotation<RcStr>>, i32)>,
     inverse_of: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
     /// The characteristic axioms on a named property, by the tag each is written
-    /// as (`is_transitive`, `is_functional`, …): one annotation set per axiom,
-    /// each axiom its own clause carrying its annotations as qualifiers.
-    characteristics: BTreeMap<&'static str, Vec<BTreeSet<Annotation<RcStr>>>>,
+    /// as (`is_transitive`, `is_functional`, …): one annotation set and axiom
+    /// hash per axiom, each axiom its own clause carrying its annotations as
+    /// qualifiers.
+    characteristics: BTreeMap<&'static str, Vec<(BTreeSet<Annotation<RcStr>>, i32)>>,
     // `oboInOwl:is_transitive` on a Typedef: its value is the
     // `is_transitive:` tag (true *or* false), not a `property_value:`. The axiom
     // (`TransitiveObjectProperty`) covers the true case; this carries an explicit
@@ -3259,33 +3261,7 @@ fn subclassof_untranslatable(sub: &CE<RcStr>, sup: &CE<RcStr>) -> bool {
     }
 }
 
-fn ec_operand_bad(op: &CE<RcStr>) -> bool {
-    match op {
-        CE::Class(_) => false,
-        CE::ObjectSomeValuesFrom { bce, .. }
-        | CE::ObjectMinCardinality { bce, .. }
-        | CE::ObjectExactCardinality { bce, .. }
-        | CE::ObjectMaxCardinality { bce, .. } => !ce_named_class(bce),
-        CE::ObjectAllValuesFrom { bce, .. } => match bce.as_ref() {
-            CE::Class(_) => false,
-            CE::ObjectComplementOf(inner) => !ce_named_class(inner),
-            _ => true,
-        },
-        // A nested `ObjectIntersectionOf` (all-some / min-max combination) resolves
-        // as long as one operand is a restriction with a named filler — that
-        // operand is kept and the rest dropped.
-        CE::ObjectIntersectionOf(inner) if inner.len() == 2 => !inner.iter().any(|o| match o {
-            CE::ObjectMinCardinality { bce, .. }
-            | CE::ObjectMaxCardinality { bce, .. }
-            | CE::ObjectAllValuesFrom { bce, .. }
-            | CE::ObjectSomeValuesFrom { bce, .. } => ce_named_class(bce),
-            _ => false,
-        }),
-        _ => true,
-    }
-}
-
-fn ec_untranslatable(ops: &[CE<RcStr>]) -> bool {
+fn ec_untranslatable(ops: &[CE<RcStr>], order: NaturalOrder) -> bool {
     if ops.len() != 2 {
         return true;
     }
@@ -3305,7 +3281,7 @@ fn ec_untranslatable(ops: &[CE<RcStr>]) -> bool {
     match ce2 {
         CE::Class(_) => false,
         CE::ObjectUnionOf(list) => list.iter().any(|o| !ce_named_class(o)),
-        CE::ObjectIntersectionOf(list) => list.iter().any(ec_operand_bad),
+        CE::ObjectIntersectionOf(list) => list.iter().any(|op| definition_operand(op, order).is_none()),
         // `NamedClass ≡ ObjectOneOf(individuals)` (an enumeration — IAO_0000078 ≡
         // {IAO_0000002 … IAO_0000428}) has no OBO spelling, so it is parked in
         // `owl-axioms:` together with the class's Declaration and one for every
@@ -3687,6 +3663,7 @@ fn collect_untranslatable_opt(
         .collect();
     let instances = instance_frames();
     let translated = translated_subjects(model);
+    let order = model.natural_order();
     let mut out = Vec::new();
     for ac in model.ont.iter() {
         let unt = match &ac.component {
@@ -3748,11 +3725,11 @@ fn collect_untranslatable_opt(
             Component::EquivalentClasses(ax) => {
                 if view_rel {
                     match &rewrite_logical_definition_view(ac).component {
-                        Component::EquivalentClasses(r) => ec_untranslatable(&r.0),
-                        _ => ec_untranslatable(&ax.0),
+                        Component::EquivalentClasses(r) => ec_untranslatable(&r.0, order),
+                        _ => ec_untranslatable(&ax.0, order),
                     }
                 } else {
-                    ec_untranslatable(&ax.0)
+                    ec_untranslatable(&ax.0, order)
                 }
             }
             Component::DisjointClasses(ax) => {
@@ -3909,8 +3886,8 @@ fn check_frame_structure<'a>(
         };
         let id = sd.id.as_deref().unwrap_or(subj);
         let typedef_counts = [
-            ("domain", distinct(sd.domain.iter().map(|(v, a)| (v, a)).chain(tag_values("domain")))),
-            ("range", distinct(sd.range.iter().map(|(v, a)| (v, a)).chain(tag_values("range")))),
+            ("domain", distinct(sd.domain.iter().map(|(v, a, _)| (v, a)).chain(tag_values("domain")))),
+            ("range", distinct(sd.range.iter().map(|(v, a, _)| (v, a)).chain(tag_values("range")))),
         ];
         if let Some((tag, _)) = typedef_counts.iter().find(|(_, n)| typedef && *n > 1) {
             anyhow::bail!(
@@ -3985,6 +3962,9 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     // this total) fixes the bucket order that breaks `is_a:`/`relationship:` clause
     // ties (see `crate::owlapi_hash::axiom_hash`).
     let mut subclass_count: usize = 0;
+    // So does each kind of property axiom a [Typedef] writes a clause for, by the
+    // tag that clause is written as.
+    let mut property_counts: HashMap<&'static str, usize> = HashMap::new();
     // Axioms are consumed one type at a time out of a per-type hash table, so
     // EquivalentClasses axioms arrive in hash-bucket order — which decides which
     // definition reaches a frame FIRST, and therefore whether a later one with an
@@ -4016,7 +3996,11 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
                 }
             }
             Component::SubClassOf(_) => subclass_count += 1,
-            _ => {}
+            c => {
+                if let Some(tag) = property_axiom_tag(c) {
+                    *property_counts.entry(tag).or_insert(0) += 1;
+                }
+            }
         }
     }
     // When the ontology declares `logical-definition-view-relation`, EVERY
@@ -4066,6 +4050,8 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         }
     }
     let subclass_cap = owlapi_set_cap(subclass_count);
+    let property_caps: HashMap<&'static str, usize> =
+        property_counts.into_iter().map(|(tag, n)| (tag, owlapi_set_cap(n))).collect();
     AA_ALL_CAP.with(|c| c.set(owlapi_set_cap(aa_counts.values().sum())));
     // The header's clauses as the ontology adds them: its imports, its id and
     // version, then its annotations in the ontology's order — by property, then
@@ -4222,7 +4208,7 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             Some(sd) if has_content(sd) || sd.framed => {
                 writeln!(body, "[Term]")?;
                 let cap = owlapi_set_cap(aa_counts.get(&class).copied().unwrap_or(0));
-                write_stanza(&mut body, &ctx, &labels, &class, Some(sd), Stanza2::Term, cap, subclass_cap)?;
+                write_stanza(&mut body, &ctx, &labels, &class, Some(sd), Stanza2::Term, cap, subclass_cap, &property_caps)?;
                 writeln!(body)?;
             }
             _ => {}
@@ -4272,14 +4258,14 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         if j - i == 1 {
             let (_, prop, kind) = &typedefs[i];
             let cap = owlapi_set_cap(aa_counts.get(prop).copied().unwrap_or(0));
-            write_stanza(&mut body, &ctx, &labels, prop, data.get(prop), *kind, cap, subclass_cap)?;
+            write_stanza(&mut body, &ctx, &labels, prop, data.get(prop), *kind, cap, subclass_cap, &property_caps)?;
         } else {
             let mut tags: Vec<String> = Vec::new();
             let mut by_tag: HashMap<String, Vec<String>> = HashMap::new();
             for (_, prop, kind) in &typedefs[i..j] {
                 let mut buf: Vec<u8> = Vec::new();
                 let cap = owlapi_set_cap(aa_counts.get(prop).copied().unwrap_or(0));
-                write_stanza(&mut buf, &ctx, &labels, prop, data.get(prop), *kind, cap, subclass_cap)?;
+                write_stanza(&mut buf, &ctx, &labels, prop, data.get(prop), *kind, cap, subclass_cap, &property_caps)?;
                 for line in String::from_utf8_lossy(&buf).lines() {
                     let tag = line.split_once(':').map(|(t, _)| t.to_string()).unwrap_or_default();
                     if !by_tag.contains_key(&tag) {
@@ -4318,7 +4304,7 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             Some(sd) if instance_has_content(sd) => {
                 writeln!(body, "[Instance]")?;
                 let cap = owlapi_set_cap(aa_counts.get(individual).copied().unwrap_or(0));
-                write_stanza(&mut body, &ctx, &labels, individual, Some(sd), Stanza2::Instance, cap, subclass_cap)?;
+                write_stanza(&mut body, &ctx, &labels, individual, Some(sd), Stanza2::Instance, cap, subclass_cap, &property_caps)?;
                 writeln!(body)?;
             }
             _ => {}
@@ -4610,7 +4596,7 @@ fn header_annotation_clause(
         return HeaderDate::read(&val).map(|date| HeaderClause::new(tag, &date.sort_text(), None, date.obo()));
     }
     let (dbxrefs, syn_type, mut pieces) = ax_ann_pieces(ctx, quals);
-    let bracket = |xrefs: &[(String, bool)]| {
+    let bracket = |xrefs: &[DbXref]| {
         if xrefs.is_empty() {
             String::new()
         } else {
@@ -4630,7 +4616,7 @@ fn header_annotation_clause(
             let scope = (tag != "synonym").then(|| tag.to_string());
             if let Some(scope) = &scope {
                 values.push(scope.clone());
-                values.extend(syn_type.map(|t| escape_name(&t)));
+                values.extend(syn_type.map(|t| escape_name(&t.2)));
             }
             let text = format!("{}{}{}", values.join(" "), bracket(&dbxrefs), render_quals(&quals_with_xrefs_hashset(&[], &pieces)));
             HeaderClause::new("synonym", &val, scope.as_ref(), text)
@@ -5270,13 +5256,13 @@ fn record_ac(
                 e.header_def_anns = axanns.clone();
             }
         }
-        Component::TransitiveObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_transitive", axanns),
-        Component::SymmetricObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_symmetric", axanns),
-        Component::ReflexiveObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_reflexive", axanns),
-        Component::AsymmetricObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_asymmetric", axanns),
-        Component::FunctionalObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_functional", axanns),
+        Component::TransitiveObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_transitive", ac, ctx),
+        Component::SymmetricObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_symmetric", ac, ctx),
+        Component::ReflexiveObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_reflexive", ac, ctx),
+        Component::AsymmetricObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_asymmetric", ac, ctx),
+        Component::FunctionalObjectProperty(p) => characteristic(obj_props, data, &p.0, "is_functional", ac, ctx),
         Component::InverseFunctionalObjectProperty(p) => {
-            characteristic(obj_props, data, &p.0, "is_inverse_functional", axanns)
+            characteristic(obj_props, data, &p.0, "is_inverse_functional", ac, ctx)
         }
         // A domain or range that is a named class is that clause. One that is
         // owl:Thing or owl:Nothing still starts the property's frame, while the
@@ -5286,7 +5272,8 @@ fn record_ac(
             if let (OPE::ObjectProperty(p), CE::Class(c)) = (&pd.ope, &pd.ce) {
                 let e = typedef_frame(obj_props, data, p.0.as_ref());
                 if !ce_is_top_or_bottom(&pd.ce) {
-                    e.domain.push((ctx.id(c.0.as_ref()), axanns.clone()));
+                    let hash = crate::owlapi_hash::axiom_hash(comp, axanns, ctx.order).unwrap_or_default();
+                    e.domain.push((ctx.id(c.0.as_ref()), axanns.clone(), hash));
                 }
             }
         }
@@ -5294,7 +5281,8 @@ fn record_ac(
             if let (OPE::ObjectProperty(p), CE::Class(c)) = (&pr.ope, &pr.ce) {
                 let e = typedef_frame(obj_props, data, p.0.as_ref());
                 if !ce_is_top_or_bottom(&pr.ce) {
-                    e.range.push((ctx.id(c.0.as_ref()), axanns.clone()));
+                    let hash = crate::owlapi_hash::axiom_hash(comp, axanns, ctx.order).unwrap_or_default();
+                    e.range.push((ctx.id(c.0.as_ref()), axanns.clone(), hash));
                 }
             }
         }
@@ -5343,12 +5331,30 @@ fn characteristic(
     data: &mut BTreeMap<String, SubjData>,
     ope: &OPE<RcStr>,
     tag: &'static str,
-    axanns: &BTreeSet<Annotation<RcStr>>,
+    ac: &horned_owl::model::AnnotatedComponent<RcStr>,
+    ctx: &Ctx,
 ) {
     if let OPE::ObjectProperty(p) = ope {
         let e = typedef_frame(obj_props, data, p.0.as_ref());
-        e.characteristics.entry(tag).or_default().push(axanns.clone());
+        let hash = crate::owlapi_hash::axiom_hash(&ac.component, &ac.ann, ctx.order).unwrap_or_default();
+        e.characteristics.entry(tag).or_default().push((ac.ann.clone(), hash));
     }
+}
+
+/// The tag of the [Typedef] clause an axiom of this kind is written as, for
+/// the kinds whose clauses of one value are ordered by their axioms' set.
+fn property_axiom_tag(c: &Component<RcStr>) -> Option<&'static str> {
+    Some(match c {
+        Component::ObjectPropertyDomain(_) => "domain",
+        Component::ObjectPropertyRange(_) => "range",
+        Component::TransitiveObjectProperty(_) => "is_transitive",
+        Component::SymmetricObjectProperty(_) => "is_symmetric",
+        Component::ReflexiveObjectProperty(_) => "is_reflexive",
+        Component::AsymmetricObjectProperty(_) => "is_asymmetric",
+        Component::FunctionalObjectProperty(_) => "is_functional",
+        Component::InverseFunctionalObjectProperty(_) => "is_inverse_functional",
+        _ => return None,
+    })
 }
 
 /// owl:topObjectProperty or owl:bottomObjectProperty.
@@ -5357,114 +5363,144 @@ fn is_top_or_bottom_property(iri: &str) -> bool {
         || iri == "http://www.w3.org/2002/07/owl#bottomObjectProperty"
 }
 
-/// An `intersection_of` operand → its OBO tokens (`[genus]` or `[rel filler]`).
-/// The canonical class-expression sort key: the expression's type index first,
-/// then the *raw* IRIs of the property and filler. Used to pick which operand of a
-/// nested `ObjectIntersectionOf` survives (the last one), which must not depend on
-/// shorthand rendering.
-pub(crate) fn owlapi_ce_sort_key(ce: &CE<RcStr>) -> (u8, String, String) {
-    let ope_iri = |ope: &OPE<RcStr>| match ope {
-        OPE::ObjectProperty(r) => r.0.as_ref().to_string(),
-        OPE::InverseObjectProperty(r) => r.0.as_ref().to_string(),
-    };
-    let bce_iri = |bce: &CE<RcStr>| match bce {
-        CE::Class(t) => t.0.as_ref().to_string(),
-        _ => String::new(),
-    };
-    match ce {
-        CE::Class(c) => (10, c.0.as_ref().to_string(), String::new()),
-        CE::ObjectIntersectionOf(_) => (31, String::new(), String::new()),
-        CE::ObjectSomeValuesFrom { ope, bce } => (34, ope_iri(ope), bce_iri(bce)),
-        CE::ObjectAllValuesFrom { ope, bce } => (35, ope_iri(ope), bce_iri(bce)),
-        CE::ObjectMinCardinality { ope, bce, .. } => (37, ope_iri(ope), bce_iri(bce)),
-        CE::ObjectExactCardinality { ope, bce, .. } => (38, ope_iri(ope), bce_iri(bce)),
-        CE::ObjectMaxCardinality { ope, bce, .. } => (39, ope_iri(ope), bce_iri(bce)),
-        _ => (99, String::new(), String::new()),
-    }
+/// One operand of a class's intersection definition as an `intersection_of:`
+/// clause: the relation it names, when it names one, its filler class, and the
+/// qualifiers the clause carries of its own, in the order they are added.
+struct DefinitionOperand<'a> {
+    relation: Option<&'a OPE<RcStr>>,
+    filler: &'a str,
+    quals: Vec<(&'static str, String)>,
 }
 
-fn ce_to_inter_tokens(ctx: &Ctx, ce: &CE<RcStr>) -> Option<(Vec<String>, Vec<(String, String)>)> {
+/// One operand of `EquivalentClasses(C, ObjectIntersectionOf(…))` as an
+/// `intersection_of:` clause, or `None` when it has no spelling, which leaves
+/// the whole axiom untranslatable.
+///
+/// - A named class is the genus.
+/// - An existential and a cardinality name their relation and filler, and a
+///   cardinality adds its bound: UBERON's `zygapophysis ≡ skeletal joint and
+///   connects exactly 2 vertebral centrum` is `intersection_of: RO:0002176
+///   UBERON:0001075 {cardinality="2"}`. A universal over a named class adds
+///   `all_only`, and a universal over the complement of a named class is that
+///   class with `cardinality="0"`.
+/// - A conjunction of exactly two members takes them in canonical order. Each
+///   existential, universal, minimum and maximum names the relation and the
+///   filler in turn, so the last of them names both, and each adds its own
+///   qualifier: `all_some`, `all_only` or its bound. A member of any other
+///   kind, an exact cardinality among them, is passed over. MBA:10688's
+///   `(paraflocculus and part_of some Mus musculus)` is `part_of Mus musculus
+///   {all_some="true"}`; OBI:0000182's `(has_specified_input some (device and
+///   …)) and has_specified_input some NMR instrument` keeps the second, whose
+///   relation sorts last; two named classes give nothing.
+///
+/// A filler that is not a named class in the end gives `None`. The clause's
+/// qualifiers come in one order: `cardinality`, `minCardinality`,
+/// `maxCardinality`, `all_some`, `all_only`.
+fn definition_operand(ce: &CE<RcStr>, order: NaturalOrder) -> Option<DefinitionOperand<'_>> {
+    fn named(ce: &CE<RcStr>) -> Option<&str> {
+        match ce {
+            CE::Class(c) => Some(c.0.as_ref()),
+            _ => None,
+        }
+    }
+    let mut relation = None;
+    let mut filler = named(ce);
+    let (mut exact, mut min, mut max) = (None, None, None);
+    let (mut all_some, mut all_only) = (false, false);
     match ce {
-        CE::Class(c) => Some((vec![ctx.id(c.0.as_ref())], Vec::new())),
-        CE::ObjectSomeValuesFrom { ope, bce } => match bce.as_ref() {
-            CE::Class(t) => Some((relation_and(ctx, ope, t.0.as_ref()), Vec::new())),
-            _ => None,
-        },
-        // A cardinality restriction is the same `REL FILLER` clause carrying the
-        // bound as a qualifier — UBERON's `zygapophysis ≡ skeletal joint and
-        // connects exactly 2 vertebral centrum` is
-        // `intersection_of: RO:0002176 UBERON:0001075 {cardinality="2"}`.
-        // A universal restriction is the same `REL FILLER` clause flagged
-        // `all_only` — OBI:0002076 `≡ material entity and has member only
-        // specimen` is `intersection_of: RO:0002351 OBI:0100051
-        // {all_only="true"}`. (A universal inside a SUPERCLASS conjunction is
-        // rendered unqualified instead; that path is handled separately.)
-        // A universal over a complement is the operand's class with
-        // `{cardinality="0"}`.
-        CE::ObjectAllValuesFrom { ope, bce } => match bce.as_ref() {
-            CE::Class(t) => Some((
-                relation_and(ctx, ope, t.0.as_ref()),
-                vec![("all_only".to_string(), "true".to_string())],
-            )),
-            CE::ObjectComplementOf(inner) => match inner.as_ref() {
-                CE::Class(t) => Some((
-                    relation_and(ctx, ope, t.0.as_ref()),
-                    vec![("cardinality".to_string(), "0".to_string())],
-                )),
-                _ => None,
-            },
-            _ => None,
-        },
+        CE::ObjectSomeValuesFrom { ope, bce } => {
+            relation = Some(ope);
+            filler = named(bce);
+        }
         CE::ObjectExactCardinality { n, ope, bce } => {
-            card_tokens(ctx, ope, bce, "cardinality", *n)
+            relation = Some(ope);
+            filler = named(bce);
+            exact = Some(*n);
         }
         CE::ObjectMinCardinality { n, ope, bce } => {
-            card_tokens(ctx, ope, bce, "minCardinality", *n)
+            relation = Some(ope);
+            filler = named(bce);
+            min = Some(*n);
         }
         CE::ObjectMaxCardinality { n, ope, bce } => {
-            card_tokens(ctx, ope, bce, "maxCardinality", *n)
+            relation = Some(ope);
+            filler = named(bce);
+            max = Some(*n);
         }
-        // A conjunction nested inside a conjunction has no OBO spelling. Exactly one
-        // of its operands survives — the last in canonical order, which puts a named
-        // class before a restriction and then orders by the rendered tokens — and it
-        // is flagged `all_some="true"`; the rest are dropped. MBA:10688's
-        // `(paraflocculus and part_of some Mus musculus) and part_of some
-        // paraflocculus` comes out as the `part_of Mus musculus` line alone, without
-        // the named operand. CL has 15 such terms; treating the nested conjunction
-        // as untranslatable instead loses their whole definition, genus included.
-        CE::ObjectIntersectionOf(inner) => {
-            let mut lines: Vec<(Vec<String>, Vec<(String, String)>, (u8, String, String))> = inner
-                .iter()
-                .filter_map(|p| ce_to_inter_tokens(ctx, p).map(|(t, q)| (t, q, owlapi_ce_sort_key(p))))
-                .collect();
-            if lines.len() != inner.len() {
-                return None;
+        CE::ObjectAllValuesFrom { ope, bce } => match bce.as_ref() {
+            CE::Class(c) => {
+                relation = Some(ope);
+                filler = Some(c.0.as_ref());
+                all_only = true;
             }
-            // Order canonically — class-expression type, then the
-            // *raw* IRIs of property and filler — and keep the last. This is not the
-            // *rendered* token order: `has_part` (BFO:0000051's shorthand) sorts
-            // after `RO:0000053`, but BFO_0000051 sorts before RO_0000053, so
-            // CL:0008008's `has characteristic striated` (not `has_part sarcomere`)
-            // is the surviving operand.
-            lines.sort_by(|a, b| a.2.cmp(&b.2));
-            let (toks, mut q, _) = lines.pop()?;
-            q.push(("all_some".to_string(), "true".to_string()));
-            Some((toks, q))
+            CE::ObjectComplementOf(inner) => {
+                relation = Some(ope);
+                filler = named(inner);
+                exact = Some(0);
+            }
+            _ => {}
+        },
+        CE::ObjectIntersectionOf(members) => {
+            let members = crate::io::natural_order::sorted_set(members, |a, b| order.ce(a, b));
+            if members.len() == 2 {
+                for member in members {
+                    match member {
+                        CE::ObjectMinCardinality { n, ope, bce } => {
+                            relation = Some(ope);
+                            filler = named(bce);
+                            min = Some(*n);
+                        }
+                        CE::ObjectMaxCardinality { n, ope, bce } => {
+                            relation = Some(ope);
+                            filler = named(bce);
+                            max = Some(*n);
+                        }
+                        CE::ObjectAllValuesFrom { ope, bce } => {
+                            relation = Some(ope);
+                            filler = named(bce);
+                            all_only = true;
+                        }
+                        CE::ObjectSomeValuesFrom { ope, bce } => {
+                            relation = Some(ope);
+                            filler = named(bce);
+                            all_some = true;
+                        }
+                        _ => {}
+                    }
+                }
+            }
         }
-        _ => None,
+        _ => {}
     }
+    let filler = filler?;
+    let mut quals = Vec::new();
+    if let Some(n) = exact {
+        quals.push(("cardinality", n.to_string()));
+    }
+    if let Some(n) = min {
+        quals.push(("minCardinality", n.to_string()));
+    }
+    if let Some(n) = max {
+        quals.push(("maxCardinality", n.to_string()));
+    }
+    if all_some {
+        quals.push(("all_some", "true".to_string()));
+    }
+    if all_only {
+        quals.push(("all_only", "true".to_string()));
+    }
+    Some(DefinitionOperand { relation, filler, quals })
 }
 
-/// Shared shape of the three cardinality restrictions.
-fn card_tokens(
-    ctx: &Ctx,
-    ope: &OPE<RcStr>,
-    bce: &CE<RcStr>,
-    qual: &str,
-    n: u32,
-) -> Option<(Vec<String>, Vec<(String, String)>)> {
-    let CE::Class(t) = bce else { return None };
-    Some((relation_and(ctx, ope, t.0.as_ref()), vec![(qual.to_string(), n.to_string())]))
+/// An `intersection_of` operand as its OBO tokens (`[genus]` or `[rel
+/// filler]`) and its own qualifiers; see [`definition_operand`].
+fn ce_to_inter_tokens(ctx: &Ctx, ce: &CE<RcStr>) -> Option<(Vec<String>, Vec<(String, String)>)> {
+    let op = definition_operand(ce, ctx.order)?;
+    let toks = match op.relation {
+        Some(ope) => relation_and(ctx, ope, op.filler),
+        None => vec![ctx.id(op.filler)],
+    };
+    Some((toks, op.quals.into_iter().map(|(k, v)| (k.to_string(), v)).collect()))
 }
 
 /// A restriction's clause tokens: its relation and then its filler. An inverse
@@ -5654,28 +5690,120 @@ fn record_annotation(
     }
 }
 
-/// The OBO id of an IRI-valued `hasDbXref` inside a
-/// `{xref="…"}` QUALIFIER. (A `def:`/`synonym:` bracket keeps the IRI whole:
-/// ECTO's `def: "…" [https://en.wikipedia.org/wiki/Drop_%28liquid%29]`.)
-///
-/// Take the part after the last `/`; if that carries a `#`, the fragment is the
-/// id; else if it splits on exactly one `_`, the two halves become `PREFIX:LOCAL`;
-/// otherwise there is no id and the FULL IRI stands. That is what makes ECTO's
-/// `ecto.obo` read
-/// `{xref="Properties"}` for `…/wiki/Clay#Properties`,
-/// `{xref="Shortwave:radiation"}` for `…/wiki/Shortwave_radiation`, and
-/// `{xref="https://orcid.org/0000-0003-4808-4736"}` — unshortened — for an ORCID,
-/// whose last segment has neither.
-fn xref_identifier(iri: &str) -> String {
-    let last = iri.rsplit('/').next().unwrap_or(iri);
-    if let Some((_, frag)) = last.split_once('#') {
-        return frag.to_string();
+/// An IRI as the value of a `{key="…"}` qualifier or as a synonym's type: a
+/// CURIE in a prefix the document declares, for an IRI outside the obo PURL
+/// space (`vocab:ManualMappingCuration` where the header binds `vocab:` to
+/// `https://w3id.org/semapv/vocab/`), and otherwise the identifier
+/// [`iri_identifier`] gives it.
+fn qualifier_iri_value(ctx: &Ctx, iri: &str) -> String {
+    if !iri.starts_with(OBO_BASE) {
+        if let Some(curie) = ctx.declared_curie(iri) {
+            return curie;
+        }
     }
-    let parts: Vec<&str> = last.split('_').collect();
-    if parts.len() == 2 && !parts[0].is_empty() && !parts[1].is_empty() {
+    iri_identifier(iri)
+}
+
+/// The OBO identifier of an IRI by the rows of OBO 1.4's table 5.9.2, with no
+/// declared prefix: an `{xref="…"}` qualifier's ECTO `Properties` for
+/// `…/wiki/Clay#Properties`, ENVO's `Arete:(landform)` for
+/// `…/wiki/Arete_%28landform%29`, an ORCID IRI whole.
+///
+/// The id is the text after the IRI's last `/`. Parts are split as Java's
+/// `String.split` splits, dropping empty trailing parts.
+///
+/// - With `#_` in it, the first two parts around `#_`, joined by `:`
+///   (`…/ubprop#_upper` → `ubprop:upper`).
+/// - Else with `#`, the second part around `#`, after `owl:`, `rdf:` or
+///   `rdfs:` when the first part is that name (`…/x#y_z` → `y_z`).
+/// - Else in two parts around `_`, the first, `:` and the second URL-decoded
+///   (`A_b+c` → `A:b c`). A second part that is not a URL encoding is kept as
+///   it is.
+/// - Else in more than two parts around `_` with the last all digits, the
+///   parts joined by `_`, the last by `:` (`NCBITaxon_Union_0000030` →
+///   `NCBITaxon_Union:0000030`).
+/// - Else the IRI itself.
+fn iri_identifier(iri: &str) -> String {
+    let id = match iri.rfind('/') {
+        Some(i) => &iri[i + 1..],
+        None => iri,
+    };
+    let parts = java_split(id, "#_");
+    if parts.len() > 1 {
         return format!("{}:{}", parts[0], parts[1]);
     }
+    let parts = java_split(id, "#");
+    if parts.len() > 1 {
+        let prefix = if matches!(parts[0], "owl" | "rdf" | "rdfs") { format!("{}:", parts[0]) } else { String::new() };
+        return format!("{prefix}{}", parts[1]);
+    }
+    let parts = java_split(id, "_");
+    if parts.len() == 2 && !id.contains('#') {
+        let local = java_url_decode(parts[1]).unwrap_or_else(|| parts[1].to_string());
+        return format!("{}:{local}", parts[0]);
+    }
+    if parts.len() > 2 && !id.contains('#') && parts[parts.len() - 1].bytes().all(|b| b.is_ascii_digit()) {
+        let (last, rest) = parts.split_last().expect("more than two parts");
+        return format!("{}:{last}", rest.join("_"));
+    }
     iri.to_string()
+}
+
+/// `s` split around `sep` as Java's `String.split` splits it: a text with no
+/// `sep` is one part, and empty parts at the end are dropped.
+fn java_split<'a>(s: &'a str, sep: &str) -> Vec<&'a str> {
+    let mut parts: Vec<&str> = s.split(sep).collect();
+    if parts.len() > 1 {
+        while parts.last() == Some(&"") {
+            parts.pop();
+        }
+    }
+    parts
+}
+
+/// `s` URL-decoded as Java's `URLDecoder` decodes UTF-8: `+` is a space, and
+/// each run of `%XY` escapes is a run of bytes read as UTF-8, a malformed
+/// sequence as U+FFFD. `None` for a `%` not followed by two characters that
+/// read as a byte, which `URLDecoder` refuses.
+fn java_url_decode(s: &str) -> Option<String> {
+    if !s.contains(['+', '%']) {
+        return Some(s.to_string());
+    }
+    // `Integer.parseInt(two chars, 16)`: two hex digits, or a sign and one,
+    // and not below zero.
+    let byte = |a: char, b: char| -> Option<u8> {
+        let digit = |c: char| c.to_digit(16);
+        match a {
+            '+' => digit(b).map(|d| d as u8),
+            '-' => (digit(b)? == 0).then_some(0),
+            _ => Some((digit(a)? * 16 + digit(b)?) as u8),
+        }
+    };
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '+' => {
+                out.push(' ');
+                i += 1;
+            }
+            '%' => {
+                let mut bytes = Vec::new();
+                while i < chars.len() && chars[i] == '%' {
+                    let (a, b) = (chars.get(i + 1)?, chars.get(i + 2)?);
+                    bytes.push(byte(*a, *b)?);
+                    i += 3;
+                }
+                out.push_str(&String::from_utf8_lossy(&bytes));
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    Some(out)
 }
 
 /// The part of an `xref:` clause's axiom annotations that distinguishes it from
@@ -5697,36 +5825,6 @@ fn xref_dedup_anns(anns: &BTreeSet<Annotation<RcStr>>) -> BTreeSet<Annotation<Rc
 }
 
 /// Render an annotation value: (obo-text, is_iri, datatype-curie).
-/// An IRI annotation VALUE outside the obo PURL space, as an OBO clause value.
-///
-/// Three cases, in order: a non-empty FRAGMENT wins
-/// (`…/issues/225#issuecomment-218584934` → `issuecomment-218584934`); else a last
-/// path segment shaped like an OBO id becomes one
-/// (`http://www.ebi.ac.uk/efo/EFO_0008992` → `EFO:0008992`); else the IRI is
-/// written verbatim (`https://w3id.org/semapv/vocab/ManualMappingCuration`,
-/// `https://ror.org/03cpe7c52`).
-///
-/// Deliberately pure string work: asking the render context to shorten an IRI
-/// REGISTERS a generated prefix, which then earns an `idspace:` line the reference
-/// does not write.
-fn obo_iri_value(iri: &str) -> String {
-    if let Some((_, frag)) = iri.rsplit_once('#') {
-        if !frag.is_empty() {
-            return frag.to_string();
-        }
-    }
-    let last = iri.rsplit('/').next().unwrap_or(iri);
-    if let Some((pfx, local)) = last.split_once('_') {
-        let prefix_ok = !pfx.is_empty()
-            && pfx.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-            && pfx.chars().all(|c| c.is_ascii_alphanumeric());
-        if prefix_ok && !local.is_empty() && !local.contains('_') {
-            return format!("{pfx}:{local}");
-        }
-    }
-    iri.to_string()
-}
-
 fn ann_value_ctx(ctx: &Ctx, av: &AnnotationValue<RcStr>) -> (String, bool, Option<String>) {
     match av {
         AnnotationValue::Literal(lit) => match lit {
@@ -5804,49 +5902,40 @@ fn qualifier_key_tag(p: &str) -> Option<&'static str> {
 fn ax_ann_pieces(
     ctx: &Ctx,
     anns: &BTreeSet<Annotation<RcStr>>,
-) -> (Vec<(String, bool)>, Option<String>, Vec<Qual>) {
+) -> (Vec<DbXref>, Option<Qual>, Vec<Qual>) {
     // Each dbxref keeps its value-is-IRI flag: a `hasDbXref` whose value is an IRI
     // (`<https://doi.org/…>`) hashes as an IRI in the `{xref=…}` block order, a
     // literal (`"PMID:…"`) as a literal — CL:4033035's mixed pair depends on it.
-    let mut dbxrefs: Vec<(String, bool)> = Vec::new();
+    let mut dbxrefs: Vec<DbXref> = Vec::new();
     let mut syn_type = None;
     // (annotation property IRI, rendered qualifier name, value, value-is-IRI).
     // The IRI and is-IRI flag feed the hash used to reorder the block.
     let mut quals: Vec<Qual> = Vec::new();
-    for a in anns {
+    // The annotations in the natural order, which is the order they are added
+    // to a clause or to the hash set some clauses pass them through.
+    let mut ordered: Vec<&Annotation<RcStr>> = anns.iter().collect();
+    ordered.sort_by(|a, b| ctx.order.annotation(a, b));
+    for (rank, a) in ordered.into_iter().enumerate() {
         let p = a.ap.0.as_ref();
-        // An IRI value that is NOT an OBO PURL is written verbatim, and asking the
-        // context to shorten it would REGISTER a generated prefix — which then earns
-        // an `idspace:` line the reference does not have (`vocab` for
-        // `https://w3id.org/semapv/vocab/`). So the shortening is only attempted for
-        // the obo PURL space, where the result is a real OBO id.
         let (val, is_iri, _dt) = match &a.av {
-            AnnotationValue::IRI(i) if !i.as_ref().starts_with(OBO_BASE) => {
-                // Outside the obo PURL space the value is a CURIE against whichever
-                // namespace the document DECLARES — `vocab:ManualMappingCuration`
-                // where the header binds `vocab:` to `https://w3id.org/semapv/vocab/`.
-                // With no declared namespace covering it the IRI reduces to its
-                // FRAGMENT when it has one (`…/issues/225#issuecomment-218584934` →
-                // `issuecomment-218584934`) and is written verbatim when it has none.
-                let v = ctx
-                    .declared_curie(i.as_ref())
-                    .unwrap_or_else(|| obo_iri_value(i.as_ref()));
-                (v, true, None)
-            }
+            AnnotationValue::IRI(i) => (qualifier_iri_value(ctx, i.as_ref()), true, None),
             _ => ann_value_ctx(ctx, &a.av),
         };
         match p {
             _ if p == format!("{OIO}hasDbXref") => {
-                // The raw IRI. A `def:`/`synonym:` bracket keeps it verbatim; only
-                // the `{xref="…"}` QUALIFIER form is reduced to an OBO id — see
-                // `xref_identifier`.
-                let xv = match &a.av {
+                // A `def:`/`synonym:` bracket keeps an IRI whole (ECTO's `def: "…"
+                // [https://en.wikipedia.org/wiki/Drop_%28liquid%29]`); an
+                // `{xref="…"}` qualifier spells it as any qualifier does.
+                let raw = match &a.av {
                     AnnotationValue::IRI(i) => i.as_ref().to_string(),
-                    _ => val,
+                    _ => val.clone(),
                 };
-                dbxrefs.push((xv, is_iri));
+                dbxrefs.push((raw, is_iri, val, rank));
             }
-            _ if p == format!("{OIO}hasSynonymType") => syn_type = Some(val),
+            _ if p == format!("{OIO}hasSynonymType") => {
+                let (raw, dtf, langf, _) = av_lit_parts(&a.av);
+                syn_type = Some((p.to_string(), "has_synonym_type".to_string(), val, is_iri, dtf, langf, raw, rank));
+            }
             // `oboInOwl:all_only` is an internal marker for an all-some
             // (`∀R.F ⊓ ∃R.F`) translation, not an OBO qualifier — it is never
             // written out as `{all_only="true"}`, so skip it.
@@ -5874,17 +5963,16 @@ fn ax_ann_pieces(
                     ctx.curie(p)
                 };
                 let (raw, dtf, langf, _) = av_lit_parts(&a.av);
-                quals.push((p.to_string(), key, val, is_iri, dtf, langf, raw));
+                quals.push((p.to_string(), key, val, is_iri, dtf, langf, raw, rank));
             }
         }
     }
     dbxrefs.sort_by(|a, b| fold(&a.0).cmp(&fold(&b.0)));
     // Default (`property_value`, `relationship`, `is_a`, `intersection_of`) order:
-    // these qualifiers come straight from the axiom's *sorted* annotation stream,
-    // so ascending by property IRI then value. The xref/comment/def/synonym/subset
-    // tags override this with `owlapi_hashset_order`, because their qualifiers pass
-    // through a hash set on the way out.
-    quals.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+    // these qualifiers come straight from the axiom's sorted annotations, as
+    // `quals` holds them. The xref/comment/def/synonym/subset tags override this
+    // with `owlapi_hashset_order`, because their qualifiers pass through a hash
+    // set on the way out.
     (dbxrefs, syn_type, quals)
 }
 
@@ -5900,11 +5988,18 @@ fn ax_ann_pieces(
 /// them just before rendering. The RAW value is kept alongside the rendered one
 /// because the hash is over the full IRI, not the CURIE the qualifier prints
 /// (`https://w3id.org/semapv/vocab/LexicalMatching`, not `vocab:LexicalMatching`).
-type Qual = (String, String, String, bool, Option<String>, Option<String>, String);
+/// The last field is the annotation's place among the axiom's annotations in
+/// the natural order.
+type Qual = (String, String, String, bool, Option<String>, Option<String>, String, usize);
+
+/// One `hasDbXref` of an axiom: its value as written (an IRI whole), whether
+/// that is an IRI, the value as an `{xref="…"}` qualifier spells it, and the
+/// annotation's place among the axiom's annotations in the natural order.
+type DbXref = (String, bool, String, usize);
 
 /// Drop the hash-only fields, leaving what `render_quals` prints.
 fn plain(quals: &[Qual]) -> Vec<(String, String)> {
-    quals.iter().map(|(_, k, v, _, _, _, _)| (k.clone(), v.clone())).collect()
+    quals.iter().map(|(_, k, v, ..)| (k.clone(), v.clone())).collect()
 }
 
 // --- Qualifier block ordering --------------------------------------------------
@@ -6330,11 +6425,11 @@ fn owlapi_hashset_order(quals: Vec<Qual>) -> Vec<Qual> {
         quals.into_iter().partition(|q| q.0.starts_with('\u{FFFF}'));
     synthetic.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.2.cmp(&b.2)));
 
-    // Insertion order into the set is the list's own order, and that list is the
-    // axiom's annotations sorted canonically — for a qualifier, property IRI then
-    // value.
+    // Insertion order into the set is the axiom's annotations in the natural
+    // order: property, then value, an IRI value by the IRI it is rather than by
+    // its spelling.
     let mut items: Vec<Qual> = real;
-    items.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+    items.sort_by_key(|q| q.7);
 
     // A set built from a collection pre-sizes to hold it at load factor
     // 0.75, minimum table 16, rounded up to a power of two.
@@ -6357,28 +6452,22 @@ fn owlapi_hashset_order(quals: Vec<Qual>) -> Vec<Qual> {
 /// Merge the leftover `hasDbXref` annotations in as `xref="…"` qualifiers. They
 /// take their place by that property's IRI like any other, rather than being
 /// appended and the whole block re-sorted by rendered name.
-fn quals_with_xrefs(dbxrefs: &[(String, bool)], quals: &[Qual]) -> Vec<(String, String)> {
+fn quals_with_xrefs(dbxrefs: &[DbXref], quals: &[Qual]) -> Vec<(String, String)> {
     let mut out: Vec<Qual> = quals.to_vec();
-    for (x, is_iri) in dbxrefs {
-        // A `{xref="…"}` qualifier carries the OBO IDENTIFIER of an IRI value, not
-        // the IRI — unlike the `def:`/`synonym:` bracket, which keeps it whole.
-        let x = if *is_iri { xref_identifier(x) } else { x.clone() };
-        out.push((format!("{OIO}hasDbXref"), "xref".to_string(), x.clone(), *is_iri, None, None, x));
+    for (raw, is_iri, spelled, rank) in dbxrefs {
+        out.push((format!("{OIO}hasDbXref"), "xref".to_string(), spelled.clone(), *is_iri, None, None, raw.clone(), *rank));
     }
-    out.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+    out.sort_by_key(|q| q.7);
     plain(&out)
 }
 
 /// Like [`quals_with_xrefs`], but ordering the `{…}` block by hash bucket rather
 /// than by name. Used by the tags whose qualifiers pass through a hash set on the
 /// way out: `xref`, `comment`, `def`, `synonym`, `subset`.
-fn quals_with_xrefs_hashset(dbxrefs: &[(String, bool)], quals: &[Qual]) -> Vec<(String, String)> {
+fn quals_with_xrefs_hashset(dbxrefs: &[DbXref], quals: &[Qual]) -> Vec<(String, String)> {
     let mut out: Vec<Qual> = quals.to_vec();
-    for (x, is_iri) in dbxrefs {
-        // A `{xref="…"}` qualifier carries the OBO IDENTIFIER of an IRI value, not
-        // the IRI — unlike the `def:`/`synonym:` bracket, which keeps it whole.
-        let x = if *is_iri { xref_identifier(x) } else { x.clone() };
-        out.push((format!("{OIO}hasDbXref"), "xref".to_string(), x.clone(), *is_iri, None, None, x));
+    for (raw, is_iri, spelled, rank) in dbxrefs {
+        out.push((format!("{OIO}hasDbXref"), "xref".to_string(), spelled.clone(), *is_iri, None, None, raw.clone(), *rank));
     }
     plain(&owlapi_hashset_order(out))
 }
@@ -6418,7 +6507,7 @@ fn qualifier_value_hashset_order(pairs: &[(String, String)]) -> Vec<(String, Str
 /// (`quals`), leftover `hasDbXref` (`xref="…"`), and synthesised clause quals
 /// (`extra`: `gci_relation`/`gci_filler`/`cardinality`/`all_only`) — and order
 /// them with [`qualifier_value_hashset_order`].
-fn quals_relationship(dbxrefs: &[(String, bool)], quals: &[Qual], extra: &[(String, String)]) -> Vec<(String, String)> {
+fn quals_relationship(dbxrefs: &[DbXref], quals: &[Qual], extra: &[(String, String)]) -> Vec<(String, String)> {
     if extra.is_empty() {
         // No synthesised qualifier: the plain relationship/is_a path sorts
         // the axiom-annotation qualifiers (by property IRI, then value).
@@ -6460,13 +6549,13 @@ fn render_quals(quals: &[(String, String)]) -> String {
     format!(" {{{}}}", inner.join(", "))
 }
 
-fn render_bracket(dbxrefs: &[(String, bool)]) -> String {
-    // Within a `[id, id, …]` list `,` separates ids, `]` ends the list, `"` begins
-    // a per-id description and `:` splits idspace from local id, so a literal one
-    // inside an id must be escaped — e.g. a URL
-    // `…/cerebral_aneurysm_85\,P08772/` and the DOI `doi:10.1023/a\:1018564904170`.
-    // Otherwise the round-trip re-parse would split the id on the comma.
-    let escaped: Vec<String> = dbxrefs.iter().map(|(x, _)| escape_xref(x)).collect();
+fn render_bracket(dbxrefs: &[DbXref]) -> String {
+    // Within a `[id, id, …]` list `,` separates ids, `]` ends the list and `:`
+    // splits idspace from local id, so a literal one inside an id must be
+    // escaped — e.g. a URL `…/cerebral_aneurysm_85\,P08772/` and the DOI
+    // `doi:10.1023/a\:1018564904170`. Otherwise the round-trip re-parse would
+    // split the id on the comma.
+    let escaped: Vec<String> = dbxrefs.iter().map(|(x, ..)| escape_xref(x, true)).collect();
     format!("[{}]", escaped.join(", "))
 }
 
@@ -6639,6 +6728,7 @@ fn write_stanza<W: Write>(
     kind: Stanza2,
     aa_cap: usize,
     subclass_cap: usize,
+    property_caps: &HashMap<&'static str, usize>,
 ) -> Result<()> {
     let mut frame: Vec<u8> = Vec::new();
     let writer = &mut frame;
@@ -6702,9 +6792,7 @@ fn write_stanza<W: Write>(
             let (dbxrefs, syn_type, mut quals) = ax_ann_pieces(ctx, anns);
             // On a `name:` clause, a `hasSynonymType` annotation is a qualifier
             // `{has_synonym_type="…"}`, not the type token a synonym clause uses.
-            if let Some(st) = syn_type {
-                quals.push((format!("{OIO}hasSynonymType"), "has_synonym_type".to_string(), st.clone(), false, None, None, st));
-            }
+            quals.extend(syn_type);
             let coll = axiom_annotations_hash(anns, ctx.order);
             // The literal's LANGUAGE TAG is part of the axiom hash, so it has to be
             // recovered here — `sd.name`/`sd.extra_names` carry only the text.
@@ -6800,7 +6888,7 @@ fn write_stanza<W: Write>(
     }).collect())?;
     write_sorted_dedup(writer, "synonym", sd.synonyms.iter().filter(|(_, t, _, _)| !t.is_empty()).map(|(scope, text, lang, anns)| {
         let (dbxrefs, syn_type, quals) = ax_ann_pieces(ctx, anns);
-        let type_tok = syn_type.map(|t| format!("{t} ")).unwrap_or_default();
+        let type_tok = syn_type.map(|t| format!("{} ", t.2)).unwrap_or_default();
         // The sort key is the *unquoted* text: `"interstitial cell"` comes
         // before `"interstitial cell of Leydig"`, which comparing the rendered
         // (quoted) lines would reverse. Same-text/same-scope synonyms that differ
@@ -6879,7 +6967,7 @@ fn write_stanza<W: Write>(
         // spelled the same way (`xref: BAMS:1028 "MB"`), not a `{name="…"}` qualifier.
         let label_raw = quals
             .iter()
-            .position(|(_, k, _, _, _, _, _)| k == "name")
+            .position(|(_, k, ..)| k == "name")
             .map(|i| quals.remove(i).2)
             // An EMPTY description is no description: `xref: WB:rynl`, not
             // `xref: WB:rynl ""`. The qualifier is still consumed above, so it
@@ -6912,7 +7000,7 @@ fn write_stanza<W: Write>(
         let cmp = format!("{id_part} {}", label_raw.as_deref().unwrap_or("null"));
         (
             format!("{}\u{0}{}\u{1}{bucket:020}", fold(&cmp), cmp),
-            format!("{}{desc_tok}{}", escape_xref(xid), render_quals(&quals)),
+            format!("{}{desc_tok}{}", escape_xref(xid, false), render_quals(&quals)),
         )
     }).collect())?;
     // `builtin:` follows `xref:` in a [Term], and `holds_over_chain:` follows
@@ -7042,7 +7130,11 @@ fn write_stanza<W: Write>(
             sd.intersection_of.iter().collect();
         write_sorted(writer, "intersection_of", ii.into_iter().map(|(toks, extra, anns)| {
             let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
-            let quals = quals_relationship(&dbxrefs, &quals, extra);
+            // The clause's own qualifiers in the order they were added, then the
+            // axiom's annotations.
+            let mut extra = extra.clone();
+            extra.extend(quals_with_xrefs(&dbxrefs, &quals));
+            let quals = extra;
             let refs: Vec<&str> = toks.iter().map(|s| s.as_str()).collect();
             let value = toks.join(" ");
             (
@@ -7114,16 +7206,20 @@ fn write_stanza<W: Write>(
         write_sorted(writer, "property_value", property_values)?;
         // Each relational tag's clauses come from the property's axioms and from
         // annotations of a property with that tag (`tag_value_clauses`).
-        write_sorted(writer, "domain", sd.domain.iter().map(|(d, anns)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
-            let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(d), format!("{d}{}{}", render_quals(&quals), label_comment(labels, &[d])))
-        }).chain(tag_value_clauses(ctx, labels, sd, "domain")).collect())?;
-        write_sorted(writer, "range", sd.range.iter().map(|(r, anns)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
-            let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(r), format!("{r}{}{}", render_quals(&quals), label_comment(labels, &[r])))
-        }).chain(tag_value_clauses(ctx, labels, sd, "range")).collect())?;
+        // Clauses of one value, from axioms that differ in their annotations,
+        // come in the order of their axioms' set: by bucket.
+        for (tag, clauses) in [("domain", &sd.domain), ("range", &sd.range)] {
+            let cap = property_caps.get(tag).copied().unwrap_or(16);
+            write_sorted(writer, tag, clauses.iter().map(|(v, anns, hash)| {
+                let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+                let quals = quals_with_xrefs(&dbxrefs, &quals);
+                let bucket = owlapi_aa_bucket(*hash, cap);
+                (
+                    format!("{}\u{0}{v}\u{1}{bucket:020}", fold(v)),
+                    format!("{v}{}{}", render_quals(&quals), label_comment(labels, &[v])),
+                )
+            }).chain(tag_value_clauses(ctx, labels, sd, tag)).collect())?;
+        }
         if let Some(v) = sd.bool_tags.get("builtin") {
             writeln!(writer, "builtin: {v}")?;
         }
@@ -7165,11 +7261,11 @@ fn write_stanza<W: Write>(
                 writeln!(writer, "{tag}: {v}")?;
             }
         }
-        write_sorted(writer, "is_reflexive", characteristic_lines(ctx, sd, "is_reflexive"))?;
-        write_sorted(writer, "is_symmetric", characteristic_lines(ctx, sd, "is_symmetric"))?;
-        write_sorted(writer, "is_transitive", characteristic_lines(ctx, sd, "is_transitive"))?;
-        write_sorted(writer, "is_functional", characteristic_lines(ctx, sd, "is_functional"))?;
-        write_sorted(writer, "is_inverse_functional", characteristic_lines(ctx, sd, "is_inverse_functional"))?;
+        write_sorted(writer, "is_reflexive", characteristic_lines(ctx, sd, "is_reflexive", property_caps))?;
+        write_sorted(writer, "is_symmetric", characteristic_lines(ctx, sd, "is_symmetric", property_caps))?;
+        write_sorted(writer, "is_transitive", characteristic_lines(ctx, sd, "is_transitive", property_caps))?;
+        write_sorted(writer, "is_functional", characteristic_lines(ctx, sd, "is_functional", property_caps))?;
+        write_sorted(writer, "is_inverse_functional", characteristic_lines(ctx, sd, "is_inverse_functional", property_caps))?;
         write_sorted(writer, "is_a", sd.sub_property_of.iter().map(|(sp, anns)| {
             let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs(&dbxrefs, &quals);
@@ -7244,16 +7340,17 @@ fn write_stanza<W: Write>(
         let quals = quals_with_xrefs_hashset(&dbxrefs, &quals);
         (fold(c), format!("{c}{}", render_quals(&quals)))
     }).collect())?;
-    // The clauses of a repeated tag sort by value, so a term with several
-    // `created_by:` annotations (EFO_0000001 has three editors; EFO_0004017 two)
-    // emits them in string order — not the source/parse order.
-    let mut created_by: Vec<&(String, BTreeSet<Annotation<RcStr>>)> = sd.created_by.iter().collect();
-    created_by.sort_by(|(a, _), (b, _)| a.cmp(b));
-    for (cb, anns) in created_by {
-        writeln!(writer, "created_by: {}{}", escape_name(cb), clause_quals(ctx, anns))?;
-    }
-    for (cd, anns) in &sd.creation_date {
-        writeln!(writer, "creation_date: {}{}", escape_name(cd), clause_quals(ctx, anns))?;
+    // The clauses of a repeated tag sort by value, case-insensitively and then
+    // case-sensitively, and clauses of one value stay in the order they were
+    // added: a term with several `created_by:` annotations (EFO_0000001 has
+    // three editors; EFO_0004017 two) emits them in string order, and ENVO's
+    // ENVO:01001538 its two `creation_date:`s in time order.
+    for (tag, values) in [("created_by", &sd.created_by), ("creation_date", &sd.creation_date)] {
+        let mut values: Vec<&(String, BTreeSet<Annotation<RcStr>>)> = values.iter().collect();
+        values.sort_by(|(a, _), (b, _)| clause_value_cmp(a, b));
+        for (value, anns) in values {
+            writeln!(writer, "{tag}: {}{}", escape_name(value), clause_quals(ctx, anns))?;
+        }
     }
     if let Some(sh) = &sd.shorthand {
         let _ = sh; // shorthand is reconstructed from the id+xref; not re-emitted
@@ -7286,7 +7383,7 @@ fn write_stanza<W: Write>(
     // typedef tags, in the order a hash set of the frame's tag names iterates
     // them.
     if typedef {
-        write_sorted(writer, "is_asymmetric", characteristic_lines(ctx, sd, "is_asymmetric"))?;
+        write_sorted(writer, "is_asymmetric", characteristic_lines(ctx, sd, "is_asymmetric", property_caps))?;
     } else {
         let mut last: Vec<(&str, Vec<(String, String)>)> = std::iter::once(("disjoint_over", disjoint_over_clauses(ctx, labels, sd)))
             .chain(
@@ -7341,16 +7438,23 @@ fn disjoint_over_clauses(ctx: &Ctx, labels: &HashMap<String, String>, sd: &SubjD
 }
 
 /// The `TAG:` clauses of a characteristic: `true` for each axiom stating it,
-/// qualified by that axiom's annotations, or else the value an annotation
-/// states.
-fn characteristic_lines(ctx: &Ctx, sd: &SubjData, tag: &'static str) -> Vec<(String, String)> {
+/// qualified by that axiom's annotations, in the order of the axioms' set (by
+/// bucket), or else the value an annotation states.
+fn characteristic_lines(
+    ctx: &Ctx,
+    sd: &SubjData,
+    tag: &'static str,
+    property_caps: &HashMap<&'static str, usize>,
+) -> Vec<(String, String)> {
+    let cap = property_caps.get(tag).copied().unwrap_or(16);
     match sd.characteristics.get(tag) {
         Some(axioms) => axioms
             .iter()
-            .map(|anns| {
+            .map(|(anns, hash)| {
                 let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
                 let quals = quals_with_xrefs(&dbxrefs, &quals);
-                ("true".to_string(), format!("true{}", render_quals(&quals)))
+                let bucket = owlapi_aa_bucket(*hash, cap);
+                (format!("true\u{1}{bucket:020}"), format!("true{}", render_quals(&quals)))
             })
             .collect(),
         None => {
@@ -7465,7 +7569,12 @@ fn xref_id_desc(x: &str) -> (&str, Option<&str>) {
 /// to split off, so the whole value is escaped and the colon becomes `\:`. HPO's
 /// `hp-full.obo` has one such xref — a bare `:` — which must come out as `[\:]`,
 /// not `[:]`.
-fn escape_xref(s: &str) -> String {
+///
+/// Each half escapes a backslash, a newline, `,` and `:`. In a bracket list
+/// (`in_list`), which `]` ends, `[` and `]` are escaped too: ENVO's
+/// `[DOI:10.1641/0006-3568(2001)051\[0933\:TEOTWA\]2.0.CO;2]`. A quote, a tab
+/// and a brace are written as they are.
+fn escape_xref(s: &str, in_list: bool) -> String {
     let mut out = String::with_capacity(s.len());
     // The separator is the first colon at a position > 0. A value that BEGINS with
     // a colon has no prefix, so no colon in it is a separator and all are escaped.
@@ -7476,12 +7585,15 @@ fn escape_xref(s: &str) -> String {
                 separator_taken = true;
                 out.push(':');
             }
-            '\\' | ':' | ',' | ']' | '"' => {
+            '\\' | ':' | ',' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '[' | ']' if in_list => {
                 out.push('\\');
                 out.push(c);
             }
             '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
             _ => out.push(c),
         }
     }

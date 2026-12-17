@@ -1,0 +1,22 @@
+format-version: 1.2
+idspace: oboInOwl http://www.geneontology.org/formats/oboInOwl# 
+idspace: prov http://www.w3.org/ns/prov# 
+ontology: x
+
+[Typedef]
+id: X:1000001
+is_symmetric: true {comment="zz"}
+is_symmetric: true {source="s"}
+is_transitive: true
+is_transitive: true {comment="a"}
+is_transitive: true {comment="b"}
+
+[Typedef]
+id: X:1000002
+domain: X:0000001 {prov:wasDerivedFrom="http://example.org/p/v1"}
+domain: X:0000001 {prov:wasDerivedFrom="http://example.org/s"}
+range: X:0000001 {comment="r2"}
+range: X:0000001 {comment="r1"}
+is_functional: true {prov:wasDerivedFrom="http://example.org/p/v1"}
+is_functional: true {prov:wasDerivedFrom="http://example.org/s"}
+

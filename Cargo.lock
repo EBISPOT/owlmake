@@ -1986,6 +1986,7 @@ dependencies = [
  "jaq-all",
  "jiff",
  "jsonschema",
+ "libc",
  "md-5",
  "mimalloc",
  "owo-colors",

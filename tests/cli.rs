@@ -210,22 +210,39 @@ fn query_two_arg_form_and_single_form() {
 
 /// Exercises the richer template DSL: TYPE handling, Manchester cells that
 /// reference entities by rdfs:label across rows, an axiom annotation (`>A`), a
-/// property characteristic, and a SPLIT column.
+/// property characteristic, and a SPLIT column. A template string the language
+/// does not have — `SC` with no expression — refuses the table.
 #[test]
 fn template_manchester_and_dsl() {
     let tmpl = tmp("dsl.tsv");
     // row1 = human headers, row2 = template strings, row3+ = data.
-    std::fs::write(
-        &tmpl,
-        "Class\tLabel\tType\tParent\tDef\tSource\tChar\tSyn\n\
-         ID\tLABEL\tTYPE\tSC\tA obo:IAO_0000115\t>A dc:source\tCHARACTERISTIC\tA oboInOwl:hasExactSynonym SPLIT=|\n\
-         EX:partof\tpart of\tobject property\t\t\t\ttransitive\t\n\
-         EX:ns\tnervous system\tclass\t\t\t\t\t\n\
-         EX:neuron\tneuron\tclass\t'part of' some 'nervous system'\ta neuron\tPMID:1\t\tnerve cell|neurocyte\n",
-    )
-    .unwrap();
-
+    let table = |parent: &str| {
+        format!(
+            "Class\tLabel\tType\tParent\tDef\tSource\tChar\tSyn\n\
+             ID\tLABEL\tTYPE\t{parent}\tA obo:IAO_0000115\t>A dc:source\tCHARACTERISTIC\tA oboInOwl:hasExactSynonym SPLIT=|\n\
+             EX:partof\tpart of\tobject property\t\t\t\ttransitive\t\n\
+             EX:ns\tnervous system\tclass\t\t\t\t\t\n\
+             EX:neuron\tneuron\tclass\t'part of' some 'nervous system'\ta neuron\tPMID:1\t\tnerve cell|neurocyte\n"
+        )
+    };
+    std::fs::write(&tmpl, table("SC")).unwrap();
     let owl = tmp("dsl.ofn");
+    let run = bin()
+        .args(["template", "--prefix", "EX: http://purl.obolibrary.org/obo/EX_", "--template"])
+        .arg(&tmpl)
+        .arg("-o")
+        .arg(&owl)
+        .args(["--format", "ofn"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        !run.status.success()
+            && said.contains("UNKNOWN TEMPLATE ERROR could not interpret template string \"SC\" for column 3 (\"Parent\")"),
+        "{said}"
+    );
+
+    std::fs::write(&tmpl, table("SC %")).unwrap();
     let status = bin()
         .args(["template", "--prefix", "EX: http://purl.obolibrary.org/obo/EX_", "--template"])
         .arg(&tmpl)
@@ -370,6 +387,102 @@ fn template_individual_types_and_property_assertions() {
 
     let _ = std::fs::remove_file(&tmpl);
     let _ = std::fs::remove_file(&owl);
+}
+
+/// A row typed `owl:DataProperty` makes a data property under its parent, a row
+/// typed `owl:AnnotationProperty` an annotation property under its parent, a
+/// data property named by its label makes a data restriction, and an `SP` cell
+/// holding a bare IRI names the IRI before its `#`, which starts a comment. The
+/// wide table covers every kind of row with every kind of column: class,
+/// property and individual types, domains, ranges, characteristics, data ranges
+/// and literals, annotation pairs, and annotations on axioms and on those
+/// annotations. Each expected file is what ROBOT 1.9.11 writes over
+/// `template-property-rows.ofn`; ROBOT 1.9.10 (ODK v1.6.1) and 1.9.8 (ODK v1.6)
+/// write the same bytes.
+#[test]
+fn template_builds_property_rows_and_data_restrictions_as_robot_does() {
+    let tables = [
+        ("dp", "a row typed owl:DataProperty must make a data property under its parent"),
+        ("ap", "a row typed owl:AnnotationProperty must make an annotation property under its parent"),
+        ("label", "a data property named by its label must make a data restriction"),
+        ("iri", "a bare IRI in an SP cell must name the IRI before its '#'"),
+        ("more", "every kind of row and column must come out as ROBOT writes it"),
+    ];
+    for (table, rule) in tables {
+        let out = tmp(&format!("template-property-rows-{table}.ofn"));
+        let run = bin()
+            .args(["template", "-i"])
+            .arg(robot_fixture("template-property-rows.ofn"))
+            .arg("-t")
+            .arg(robot_fixture(&format!("template-property-rows-{table}.tsv")))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{rule} ({table}): {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            fixture_text(&format!("template-property-rows.{table}.robot.ofn")),
+            "{rule} ({table})"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// A quote inside a name is part of the name: `o'neil` names the class labelled
+/// so in a cell of its own, in an expression, in a `CI` cell and as an
+/// individual's type; `pat o'neil` names its class in a cell of its own and as
+/// a type; `r's` and `r\'s` name the object property labelled `r's`. A `*`
+/// starts a comment as a `#` does, and a literal takes its datatype after white
+/// space. The expected file is what ROBOT 1.9.10 (ODK v1.6.1) writes over
+/// `template-quotes.ofn`, the same three times; ROBOT 1.9.8 (ODK v1.6) writes
+/// the same bytes. Filled into an expression, a quoted name ends at its second
+/// quote, so `pat o'neil` leaves `neil'` over, and a `$` in a cell names no
+/// part of the template: both refuse the row, as they do in ROBOT.
+#[test]
+fn template_reads_quotes_inside_names_as_robot_does() {
+    let rule = "a quote inside a name must be part of the name";
+    let out = tmp("template-quotes.ofn");
+    let run = bin()
+        .args(["template", "-i"])
+        .arg(robot_fixture("template-quotes.ofn"))
+        .arg("-t")
+        .arg(robot_fixture("template-quotes.tsv"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{rule}: {}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("template-quotes.robot.ofn"), "{rule}");
+    let _ = std::fs::remove_file(&out);
+
+    let refused = [
+        ("pat o'neil", "the expression ('pee' some 'pat o'neil') cannot be parsed"),
+        ("a$b", "the value (a$b) cannot fill the template"),
+    ];
+    for (value, why) in refused {
+        let table = tmp("template-quotes-refused.tsv");
+        std::fs::write(
+            &table,
+            format!(
+                "ID\tLABEL\tSC 'pee' some %\nID\tLABEL\tSC 'pee' some %\nhttp://example.org/x#T9\tt nine\t{value}\n"
+            ),
+        )
+        .unwrap();
+        let run = bin()
+            .args(["template", "-i"])
+            .arg(robot_fixture("template-quotes.ofn"))
+            .arg("-t")
+            .arg(&table)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(!run.status.success() && said.contains(why), "{value} must refuse the row with \"{why}\":\n{said}");
+        let _ = std::fs::remove_file(&table);
+        let _ = std::fs::remove_file(&out);
+    }
 }
 
 #[test]
@@ -2566,6 +2679,43 @@ fn an_ofn_cache_keeps_its_state_in_a_companion() {
         companion.contains(&format!("#doc {}:", text.len())),
         "the companion should name the bytes it describes:\n{companion}"
     );
+}
+
+/// The prefixes `--add-prefixes` adds are the document's own once it is
+/// written: a cache written with them, read back by a command of its own, has
+/// an OBO `idspace:` line for each and shortens with them, as ROBOT 1.9.8 does
+/// for the same commands (`tests/fixtures/add-prefixes-chain`).
+#[test]
+fn an_ofn_cache_reads_back_with_the_prefixes_added_when_it_was_written() {
+    let dir = tmp("ofn_added_prefixes");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("tmp")).unwrap();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/add-prefixes-chain");
+    let run = |args: &[&str]| {
+        let out = bin().args(args).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "{args:?} failed:\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    let input = fixture.join("in.owl");
+    let context = fixture.join("prefixes.jsonld");
+    run(&["convert", "-i", input.to_str().unwrap(), "--add-prefixes", context.to_str().unwrap(), "-f", "ofn", "-o", "tmp/x.owl.ofn"]);
+    assert!(
+        dir.join("tmp/.omcache/x.owl.ofn.omcache").exists(),
+        "the cache should have a companion, or this test reads nothing of it"
+    );
+    run(&["convert", "-i", "tmp/x.owl.ofn", "--check", "false", "-f", "obo", "-o", "x.obo"]);
+
+    let obo = std::fs::read_to_string(dir.join("x.obo")).unwrap();
+    assert!(
+        obo.contains("idspace: OMIM https://omim.org/entry/") && obo.contains("skos:exactMatch OMIM:100100"),
+        "the cache declares `OMIM`, added when it was written, but read back it has no `idspace: OMIM` \
+         line or does not shorten with it:\n{obo}"
+    );
+    assert_eq!(
+        obo,
+        std::fs::read_to_string(fixture.join("robot-1.9.8/converted.obo")).unwrap(),
+        "x.obo is not what ROBOT writes"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A `SELECT` with an `ORDER BY` comes out in the order it asks for, in memory as
@@ -5290,6 +5440,36 @@ fn a_data_property_atom_takes_an_individual_as_its_subject() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// Under the EL reasoners an individual's direct types are the classes above
+/// its own node, and a class equivalent to the individual's nominal is in that
+/// node: `D ≡ {P}` and `D ⊑ E` give `P` the type `E`, two classes equivalent
+/// to `{Q}` give `Q` the type above them, and one with nothing above it gives
+/// `owl:Thing`. As ROBOT 1.9.10 (ODK v1.6.1) writes `reason --axiom-generators
+/// "SubClass ClassAssertion"` under ELK and emr, the same twice each.
+#[test]
+fn an_individuals_direct_types_under_el_are_above_the_classes_equal_to_its_nominal() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/el-nominals");
+    for reasoner in ["elk", "emr"] {
+        let out = tmp(&format!("nominal-classes.{reasoner}.ofn"));
+        let run = bin()
+            .args(["reason", "--reasoner", reasoner, "--axiom-generators", "SubClass ClassAssertion", "-i"])
+            .arg(fixtures.join("nominal-classes.ofn"))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{reasoner}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        let expected = std::fs::read_to_string(fixtures.join(format!("nominal-classes.{reasoner}.robot.ofn"))).unwrap();
+        let assertions = |text: &str| -> Vec<String> {
+            text.lines().filter(|l| l.starts_with("ClassAssertion(")).map(str::to_string).collect()
+        };
+        assert_eq!(assertions(&written), assertions(&expected), "{reasoner}");
+        assert_eq!(written, expected, "{reasoner}");
+    }
+}
+
 /// A key on an anonymous class expression is a statement of the expression's
 /// own node: on a union, an intersection, a complement, a one-of or a
 /// restriction, of no properties or several, annotated or not, beside a
@@ -5508,6 +5688,143 @@ fn obo_refuses_what_robot_refuses() {
         assert!(!run.status.success() && stderr.contains(says), "{src}: {stderr}");
         let _ = std::fs::remove_file(&out);
     }
+}
+
+/// `om convert --check false` of `tests/fixtures/obo-from-owl/<src>` to OBO
+/// under ODK 1.6.1, whose ROBOT is 1.9.10; the text written.
+fn convert_obo_from_owl_fixture(src: &str) -> String {
+    let path = tmp(&format!("{src}.obo-from-owl.obo"));
+    let run = bin()
+        .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1", "convert", "-i"])
+        .arg(obo_from_owl_fixture(src))
+        .args(["--check", "false", "-f", "obo", "-o"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{src}: {}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+    text
+}
+
+fn obo_from_owl_fixture(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/obo-from-owl").join(name)
+}
+
+/// A conjunction nested in a class's intersection definition is an
+/// `intersection_of:` clause only when it has two members. They are taken in
+/// canonical order, and each existential, universal, minimum and maximum among
+/// them names the relation and filler in turn, so the last one names both,
+/// while each adds its own qualifier. Two named classes, three members, or a
+/// last member whose filler is not a named class leave the definition with no
+/// spelling: it goes to `owl-axioms:` with no clause written, or, when an
+/// earlier definition already gave the class its clauses, with the rest of its
+/// clauses written. The clause's own qualifiers come in the order they are
+/// added, before the axiom's annotations. The expected file is ROBOT 1.9.10's
+/// (ODK v1.6.1), the same twice.
+#[test]
+fn nested_conjunctions_in_a_definition_are_written_as_robot_writes_them_in_obo() {
+    let written = convert_obo_from_owl_fixture("nested-definitions.ofn");
+    let expected = std::fs::read_to_string(obo_from_owl_fixture("nested-definitions.robot.obo")).unwrap();
+    let frame = |text: &str, id: &str| -> Vec<String> {
+        let start = format!("id: {id}\n");
+        let Some(at) = text.find(&start) else { return Vec::new() };
+        text[at..].lines().take_while(|l| !l.is_empty()).map(str::to_string).collect()
+    };
+    for n in 1..=13 {
+        let id = format!("X:{n:07}");
+        assert_eq!(frame(&written, &id), frame(&expected, &id), "the frame of {id}");
+    }
+    assert_eq!(written, expected);
+}
+
+/// An IRI as a qualifier's value is a CURIE in a prefix the document declares,
+/// outside the obo PURL space, and otherwise the OBO identifier of table 5.9.2:
+/// after the last `/`, the parts around `#_` or `#`, the two parts around one
+/// `_` with the second URL-decoded (`Arete_%28landform%29` is
+/// `Arete:(landform)`, `+` a space, a broken UTF-8 escape U+FFFD), several
+/// parts with a numeric last one, or the IRI itself. A block's qualifiers are
+/// ordered by the IRIs, not by their spellings. A definition's or synonym's
+/// bracket keeps the IRI whole. The expected file is ROBOT 1.9.10's (ODK
+/// v1.6.1), the same twice.
+#[test]
+fn iris_in_qualifiers_are_written_as_robot_writes_them_in_obo() {
+    let written = convert_obo_from_owl_fixture("qualifier-iris.ofn");
+    let expected = std::fs::read_to_string(obo_from_owl_fixture("qualifier-iris.robot.obo")).unwrap();
+    for (got, want) in written.lines().zip(expected.lines()) {
+        assert_eq!(got, want);
+    }
+    assert_eq!(written, expected);
+}
+
+/// An xref id escapes a backslash, a newline, `,` and each `:` after the one
+/// ending its idspace (all of them when it begins with `:`). In a definition's
+/// or synonym's bracket list it escapes `[` and `]` as well, as ENVO's
+/// `[DOI:10.1641/0006-3568(2001)051\[0933\:TEOTWA\]2.0.CO;2]`; on an `xref:`
+/// clause it does not. A quote, a tab and a brace are written as they are. The
+/// expected file is ROBOT 1.9.10's (ODK v1.6.1), the same twice.
+#[test]
+fn xref_ids_are_escaped_as_robot_escapes_them_in_obo() {
+    let written = convert_obo_from_owl_fixture("xref-escapes.ofn");
+    let expected = std::fs::read_to_string(obo_from_owl_fixture("xref-escapes.robot.obo")).unwrap();
+    for (got, want) in written.lines().zip(expected.lines()) {
+        assert_eq!(got, want);
+    }
+    assert_eq!(written, expected);
+}
+
+/// A term's `created_by:` and `creation_date:` clauses are written in the
+/// order of their values, case-insensitively and then case-sensitively, so
+/// ENVO:01001538's two creation dates come out in time order; clauses of one
+/// value keep the order they were added in. The expected file is ROBOT
+/// 1.9.10's (ODK v1.6.1), the same twice.
+#[test]
+fn created_by_and_creation_date_clauses_are_ordered_as_robot_orders_them() {
+    let written = convert_obo_from_owl_fixture("clause-order.ofn");
+    let expected = std::fs::read_to_string(obo_from_owl_fixture("clause-order.robot.obo")).unwrap();
+    for (got, want) in written.lines().zip(expected.lines()) {
+        assert_eq!(got, want);
+    }
+    assert_eq!(written, expected);
+}
+
+/// Characteristic, domain and range axioms of one property that differ only
+/// in their annotations are each a clause, and clauses of one value come in
+/// the order of their axioms' hash set: by bucket, in a table sized by how many
+/// axioms of that kind the ontology holds. The expected file is ROBOT 1.9.10's
+/// (ODK v1.6.1), the same in six runs.
+#[test]
+fn twin_property_axioms_are_written_in_robots_order_in_obo() {
+    let written = convert_obo_from_owl_fixture("twin-property-axioms.ofn");
+    let expected = std::fs::read_to_string(obo_from_owl_fixture("twin-property-axioms.robot.obo")).unwrap();
+    for (got, want) in written.lines().zip(expected.lines()) {
+        assert_eq!(got, want);
+    }
+    assert_eq!(written, expected);
+}
+
+/// A `%` in a qualifier's IRI that starts no escape leaves the text after the
+/// `_` as written, where ROBOT 1.9.10 stops with "unknown format: obo".
+#[test]
+fn a_qualifier_iri_whose_percent_starts_no_escape_is_written_as_it_is() {
+    let src = tmp("bad-escape.ofn");
+    std::fs::write(
+        &src,
+        "Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n\
+         Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Prefix(oboInOwl:=<http://www.geneontology.org/formats/oboInOwl#>)\n\
+         Ontology(<http://purl.obolibrary.org/obo/x.owl>\n\
+         Declaration(Class(obo:X_0000001))\n\
+         AnnotationAssertion(Annotation(oboInOwl:hasDbXref <http://example.org/A_b%zz>) rdfs:comment obo:X_0000001 \"ridge\")\n\
+         )\n",
+    )
+    .unwrap();
+    let out = tmp("bad-escape.obo");
+    let run = bin().args(["convert", "-i"]).arg(&src).args(["-f", "obo", "-o"]).arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&out).unwrap();
+    let _ = (std::fs::remove_file(&src), std::fs::remove_file(&out));
+    assert!(text.contains("comment: ridge {xref=\"A:b%zz\"}\n"), "{text}");
 }
 
 /// Each OBO clause read as ROBOT 1.9.11 reads it. An unquoted value — a name, a
@@ -8432,6 +8749,35 @@ fn a_graph_is_written_for_each_ontology_of_the_imports_closure() {
     }
 }
 
+/// A node's subset and a synonym's type are the text of their value as an
+/// object: a literal tagged or typed other than `xsd:string` its rendering, and
+/// one held as an `xsd:string` — typed so, or untyped in a Turtle document — its
+/// class name and hash, `uk.ac.manchester.cs.owl.owlapi.OWLLiteralImplString@…`.
+/// A subset among an axiom's annotations is the literal's text. The expected
+/// files are ROBOT 1.9.10's (ODK v1.6.1), each the same twice.
+#[test]
+fn a_string_literal_subset_or_synonym_type_is_written_as_robot_writes_it_in_json() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/json-from-owl");
+    for src in ["string-literal-values.ofn", "string-literal-values.ttl"] {
+        let path = tmp(&format!("{src}.json"));
+        let run = bin()
+            .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1", "convert", "-i"])
+            .arg(fixtures.join(src))
+            .arg("-o")
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{src}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let expected = std::fs::read_to_string(fixtures.join(format!("{src}.robot.json"))).unwrap();
+        for (got, want) in written.lines().zip(expected.lines()) {
+            assert_eq!(got, want, "{src}");
+        }
+        assert_eq!(written, expected, "{src}");
+    }
+}
+
 /// What no graph can hold is refused, as ROBOT 1.9.11 fails to convert it: an
 /// axiom annotated with an anonymous individual, an ontology annotation whose
 /// value is one, and a domain or range of an inverse property.
@@ -9816,6 +10162,31 @@ fn a_query_joins_through_a_node_several_statements_name() {
             fixture_text(&format!("span-gaps-properties.{name}.robot.csv")),
             "{name}"
         );
+    }
+}
+
+/// The list of an annotated property chain is one node in the graph a query
+/// reads: the object of the `owl:propertyChainAxiom` statement and the
+/// `owl:annotatedTarget` of each of its reifications, twins included, though an
+/// RDF/XML file writes it in both places. As ROBOT 1.9.10 (ODK v1.6.1) answers,
+/// the same twice.
+#[test]
+fn a_query_reads_an_annotated_chains_list_as_one_node() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-graph");
+    for name in ["chain-targets", "graph-size"] {
+        let out = tmp(&format!("annotated-chains.{name}.csv"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("annotated-chains.ofn"))
+            .arg("--query")
+            .arg(fixtures.join(format!("{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let answer = std::fs::read_to_string(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        assert_eq!(answer, std::fs::read_to_string(fixtures.join(format!("{name}.robot.csv"))).unwrap(), "{name}");
     }
 }
 

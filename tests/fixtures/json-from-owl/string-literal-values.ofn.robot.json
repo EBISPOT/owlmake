@@ -1,0 +1,60 @@
+{
+  "graphs" : [ {
+    "id" : "http://example.org/o",
+    "nodes" : [ {
+      "id" : "http://example.org/A",
+      "lbl" : "a",
+      "type" : "CLASS",
+      "meta" : {
+        "subsets" : [ "\"plain\"", "\"slim2\"@en", "\"7\"^^xsd:integer", "uk.ac.manchester.cs.owl.owlapi.OWLLiteralImplString@a9dbfce3" ],
+        "synonyms" : [ {
+          "synonymType" : "uk.ac.manchester.cs.owl.owlapi.OWLLiteralImplString@1940fce3",
+          "pred" : "hasExactSynonym",
+          "val" : "syn"
+        }, {
+          "synonymType" : "\"abbrev\"",
+          "pred" : "hasExactSynonym",
+          "val" : "syn1"
+        }, {
+          "synonymType" : "\"abbrev\"@en",
+          "pred" : "hasExactSynonym",
+          "val" : "syn2"
+        }, {
+          "synonymType" : "\"1\"^^xsd:integer",
+          "pred" : "hasExactSynonym",
+          "val" : "syn3"
+        }, {
+          "synonymType" : "uk.ac.manchester.cs.owl.owlapi.OWLLiteralImplString@cedbfce3",
+          "pred" : "hasExactSynonym",
+          "val" : "syn4"
+        } ]
+      }
+    }, {
+      "id" : "http://example.org/B",
+      "type" : "CLASS",
+      "meta" : {
+        "subsets" : [ "uk.ac.manchester.cs.owl.owlapi.OWLLiteralImplString@c09efce3", "uk.ac.manchester.cs.owl.owlapi.OWLLiteralImplString@1bf8fce3" ]
+      }
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#hasExactSynonym",
+      "type" : "PROPERTY",
+      "propertyType" : "ANNOTATION"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#hasSynonymType",
+      "type" : "PROPERTY",
+      "propertyType" : "ANNOTATION"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#inSubset",
+      "type" : "PROPERTY",
+      "propertyType" : "ANNOTATION"
+    } ],
+    "edges" : [ {
+      "sub" : "http://example.org/A",
+      "pred" : "is_a",
+      "obj" : "http://example.org/B",
+      "meta" : {
+        "subsets" : [ "plain", "typed" ]
+      }
+    } ]
+  } ]
+}
