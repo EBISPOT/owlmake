@@ -655,6 +655,11 @@ impl MakeModel {
                     }
                     break;
                 }
+                // A rule only for targets the configuration keeps for managing
+                // itself is read no further, so nothing it names is read.
+                if !targets_s.is_empty() && targets_s.split_whitespace().all(inert_target) {
+                    continue;
+                }
                 // Expand the target/prereq lists now (they rarely depend on
                 // automatic variables).
                 let targets: Vec<String> = self
@@ -828,6 +833,15 @@ impl MakeModel {
             }
             self.cond_vars.entry(name).or_insert(value);
         }
+    }
+
+    /// Whether the variable `name` holds any text, asked as the conditional
+    /// `ifneq ($(name),)` asks it where the configuration stands now: what it
+    /// consults is recorded as that conditional's is ([`MakeModel::consulted`]).
+    pub(super) fn holds_text(&mut self, name: &str) -> bool {
+        let test = CondKind::Ne(format!("$({name})"), String::new());
+        self.consulted(&test);
+        self.eval_cond(&test)
     }
 
     /// Whether a conditional holds.
@@ -1835,13 +1849,58 @@ fn looks_like_function_call(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_lowercase() || c == '-')
 }
 
+/// The targets a generated build configuration carries for managing ITSELF.
+///
+/// They are about the tooling that generated the file, not about the ontology:
+/// a banner naming the generator's version, a check that the file is in step
+/// with the configuration it was generated from, a notice about the report
+/// profile, the generator's help text, its own updater, and the provisioning of
+/// reasoner-tool plugins owlmake does not load (every command such a plugin
+/// supplies is one of owlmake's own). None of them builds, checks or groups
+/// anything, so the standard build has no such targets, and the reader keeps
+/// no rule of theirs: nothing such a rule names is read by the build.
+///
+/// Named, not inferred: a repository's OWN rule that only prints is that
+/// repository's decision, and stays.
+pub(super) const SELF_MANAGEMENT: &[&str] = &[
+    "odkversion",
+    "config_check",
+    "check_for_robot_updates",
+    "help",
+    "update_repo",
+    "all_robot_plugins",
+    "custom_robot_plugins",
+    "extra_robot_plugins",
+];
+
+/// Whether `target`, as a rule's line names it, is one of
+/// [`SELF_MANAGEMENT`], or a plugin those targets provision.
+pub(super) fn inert_target(target: &str) -> bool {
+    SELF_MANAGEMENT.contains(&target) || target.ends_with(".jar")
+}
+
+/// The logical lines of a configuration's text: each line with the lines a
+/// backslash at its end continues it with.
+///
+/// Outside a recipe, a backslash-newline and the blanks on either side of it
+/// are one blank, however many of them follow one another: `A = x \`, `   y`
+/// assigns `x y`. A recipe's line keeps the blanks before the backslash.
+/// Inside double quotes the line goes on as the shell reads it: the
+/// backslash-newline and the tab that opens the next line are taken out, and
+/// the rest of that line is the quoted text.
 fn join_continuations(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut cont = false;
     for line in text.split('\n') {
         let line = line.strip_suffix('\r').unwrap_or(line);
-        if cont {
+        if cont && !cur.starts_with('\t') {
+            cur.truncate(cur.trim_end_matches([' ', '\t']).len());
+            cur.push(' ');
+            cur.push_str(line.trim_start_matches([' ', '\t']));
+        } else if cont && open_double_quote(&cur) {
+            cur.push_str(line.strip_prefix('\t').unwrap_or(line));
+        } else if cont {
             // Continuation: collapse leading whitespace to a single space.
             cur.push(' ');
             cur.push_str(line.trim_start());
@@ -1860,6 +1919,25 @@ fn join_continuations(text: &str) -> Vec<String> {
         out.push(cur);
     }
     out
+}
+
+/// Whether the shell, reading `line`, is inside double quotes at its end: a
+/// backslash outside single quotes takes the character after it as it is,
+/// and single quotes hold a double quote as text.
+fn open_double_quote(line: &str) -> bool {
+    let (mut single, mut double) = (false, false);
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '\\' if !single => {
+                chars.next();
+            }
+            _ => {}
+        }
+    }
+    double
 }
 
 /// One frame of the conditional-directive stack: `active` is whether this
@@ -3372,6 +3450,84 @@ mod tests {
         assert_eq!(r.prereqs, vec!["thé.owl"]);
         assert_eq!(m.expand(&r.recipe[0]), "echo \"changes — please normalise\" à");
         assert_eq!(m.expand("prix: 5$€"), "prix: 5");
+    }
+
+    /// Outside a recipe, a backslash-newline and the blanks around it are one
+    /// blank, and so are several in a row. The values are the ones GNU Make 4.3
+    /// assigns for the same text.
+    #[test]
+    fn a_continued_assignment_has_one_blank_where_its_lines_join() {
+        let mut m = MakeModel::default();
+        m.ingest(concat!(
+            "E =\n",
+            "A = \\\n  x \\\n  $(E) \\\n   y\n",
+            "B = a   \\\n    b\n",
+            "C = \\\n  $(E)\n",
+            "D := p \\\n\\\n  q\n",
+            "MAIN = a.owl $(E)\n",
+            "ASSETS = \\\n  $(MAIN) \\\n  r.tsv\n",
+        ))
+        .unwrap();
+        for (name, value) in [("A", "x  y"), ("B", "a b"), ("C", ""), ("D", "p q"), ("ASSETS", "a.owl  r.tsv")] {
+            assert_eq!(m.expand(&format!("$({name})")), value, "`{name}`");
+        }
+    }
+
+    /// A rule only for targets a generated configuration keeps for managing
+    /// itself is read no further: the model holds no rule of theirs, and
+    /// nothing such a rule names is read.
+    #[test]
+    fn a_rule_for_self_management_targets_is_read_no_further() {
+        let mut m = MakeModel::default();
+        m.ingest(concat!(
+            "HASH = abc\n",
+            "PLUGINS = tmp/plugins\n",
+            "config_check:\n\t@if [ x = \"$(HASH)\" ]; then echo ok; fi\n",
+            "all_robot_plugins: $(PLUGINS)/a.jar\n",
+            "$(PLUGINS)/%.jar:\n\t@mkdir -p $(PLUGINS)\n",
+            "all: config_check a.owl\n",
+        ))
+        .unwrap();
+        assert!(!m.rules.contains_key("config_check") && !m.rules.contains_key("all_robot_plugins"));
+        assert!(m.pattern_rules.is_empty(), "{:?}", m.pattern_rules);
+        assert_eq!(m.rules["all"].prereqs, ["config_check", "a.owl"]);
+        let named = |line: &str| m.rules.values().flat_map(|r| r.recipe.iter()).any(|l| l.contains(line));
+        assert!(!named("HASH") && !m.reads.borrow().contains("PLUGINS"));
+    }
+
+    /// Asking whether a variable holds text records what it consults as the
+    /// conditional `ifneq ($(Q),)` does: the variable, with the value the plan
+    /// is written under.
+    #[test]
+    fn asking_whether_a_variable_holds_text_records_it_as_its_conditional_does() {
+        let text = "C = a b\nQ = $(foreach V,$(C),x/$(V).sparql)\nE =\n";
+        let mut read = MakeModel::default();
+        read.ingest(&format!("{text}ifneq ($(Q),)\nendif\nifneq ($(E),)\nendif\n")).unwrap();
+        let mut asked = MakeModel::default();
+        asked.ingest(text).unwrap();
+        assert!(asked.holds_text("Q"));
+        assert!(!asked.holds_text("E"));
+        assert_eq!(asked.cond_vars, read.cond_vars);
+        assert_eq!(asked.cond_vars.get("Q").map(String::as_str), Some("x/a.sparql x/b.sparql"));
+    }
+
+    /// A recipe's line goes on inside double quotes as the shell reads it:
+    /// the backslash-newline and the tab that opens the next line are taken
+    /// out, and the blanks after them are quoted text. GNU Make 4.3 prints
+    /// `a         b`, `a b`, `" b` and `x y` for these lines.
+    #[test]
+    fn a_recipe_line_continued_inside_double_quotes_keeps_the_quoted_blanks() {
+        let mut m = MakeModel::default();
+        m.ingest(concat!(
+            "all:\n",
+            "\t@echo \"a \\\n        b\"\n",
+            "\t@echo a \\\n\t\tb\n",
+            "\t@echo '\"' \\\n\t\tb\n",
+            "\t@echo \"x \\\n\ty\"\n",
+        ))
+        .unwrap();
+        let r = m.rules.get("all").expect("the rule");
+        assert_eq!(r.recipe, ["@echo \"a         b\"", "@echo a  b", "@echo '\"'  b", "@echo \"x y\""]);
     }
 
     #[test]

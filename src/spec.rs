@@ -2629,57 +2629,61 @@ pub(crate) fn rewrite_step_strings(
     steps: &[Step],
     write: &mut dyn FnMut(StepText, &str, &str) -> Result<Option<String>>,
 ) -> Result<Vec<Step>> {
-    fn walk(
-        value: &mut serde_json::Value,
-        field: &str,
-        text: StepText,
-        write: &mut dyn FnMut(StepText, &str, &str) -> Result<Option<String>>,
-    ) -> Result<()> {
-        match value {
-            serde_json::Value::String(s) => {
-                if let Some(new) = write(text, field, s)? {
-                    *s = new;
-                }
-            }
-            serde_json::Value::Array(a) => a.iter_mut().try_for_each(|v| walk(v, field, text, write))?,
-            serde_json::Value::Object(o) => {
-                let op = o.get("op").and_then(|v| v.as_str()).map(str::to_string);
-                let shell = matches!(op.as_deref(), Some("shell" | "fallback"));
-                for (key, v) in o.iter_mut() {
-                    let inner = match key.as_str() {
-                        // The name of the operation is no text of the step.
-                        "op" => continue,
-                        "if" => StepText::ShellLine,
-                        "command" if shell => StepText::ShellLine,
-                        // The steps of a branch, and of a command that may
-                        // fail, are steps in their own right.
-                        "then" | "else" => StepText::Other,
-                        "steps" if op.as_deref() == Some("may-fail") => StepText::Other,
-                        _ if text == StepText::ShellLine => StepText::ShellLine,
-                        // An input that is an address names no file of the build.
-                        "input" if v.as_str().is_some_and(is_address) => StepText::Data,
-                        key if DATA_FIELDS.contains(&key) => StepText::Data,
-                        _ if text == StepText::Data => StepText::Data,
-                        _ => StepText::Other,
-                    };
-                    walk(v, key, inner, write)?;
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
     steps
         .iter()
         .map(|step| {
             let mut value = serde_json::to_value(StepSpec::from_step(step))
                 .context("internal: a step did not serialize while its text was rewritten")?;
-            walk(&mut value, "", StepText::Other, write)?;
+            rewrite_texts(&mut value, "", StepText::Other, write)?;
             let spec: StepSpec = serde_json::from_value(value)
                 .context("internal: a step did not read back after its text was rewritten")?;
             Ok(spec.into_step())
         })
         .collect()
+}
+
+/// Every string of `value`, a step or anything that holds steps as a plan
+/// states them, rewritten by `write`, which is told where the string stands
+/// and the field that holds it. `field` holds `value`, which stands as `text`.
+fn rewrite_texts(
+    value: &mut serde_json::Value,
+    field: &str,
+    text: StepText,
+    write: &mut dyn FnMut(StepText, &str, &str) -> Result<Option<String>>,
+) -> Result<()> {
+    match value {
+        serde_json::Value::String(s) => {
+            if let Some(new) = write(text, field, s)? {
+                *s = new;
+            }
+        }
+        serde_json::Value::Array(a) => a.iter_mut().try_for_each(|v| rewrite_texts(v, field, text, write))?,
+        serde_json::Value::Object(o) => {
+            let op = o.get("op").and_then(|v| v.as_str()).map(str::to_string);
+            let shell = matches!(op.as_deref(), Some("shell" | "fallback"));
+            for (key, v) in o.iter_mut() {
+                let inner = match key.as_str() {
+                    // The name of the operation is no text of the step.
+                    "op" => continue,
+                    "if" => StepText::ShellLine,
+                    "command" if shell => StepText::ShellLine,
+                    // The steps of a branch, and of a command that may
+                    // fail, are steps in their own right.
+                    "then" | "else" => StepText::Other,
+                    "steps" if op.as_deref() == Some("may-fail") => StepText::Other,
+                    _ if text == StepText::ShellLine => StepText::ShellLine,
+                    // An input that is an address names no file of the build.
+                    "input" if v.as_str().is_some_and(is_address) => StepText::Data,
+                    key if DATA_FIELDS.contains(&key) => StepText::Data,
+                    _ if text == StepText::Data => StepText::Data,
+                    _ => StepText::Other,
+                };
+                rewrite_texts(v, key, inner, write)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// Every string of `steps`: the field that holds it, whether it is an element
@@ -3968,16 +3972,29 @@ fn rebase_pattern(pattern: &str, from: &Path, to: &Path) -> String {
 ///
 /// It is the spelling a path has once it has been written to a file and read
 /// back, so a plan resolved from a build configuration and the plan resolved
-/// from the file written from it name every path alike. What a step runs as
-/// written — a command, a message, an argument list, the command words it
-/// requires — stays as written, here as in a file.
-pub fn spell_paths(plan: &Plan, dir: &Path) -> Result<Plan> {
+/// from the file written from it name every path alike.
+///
+/// Each command line a shell reads ([`StepText::ShellLine`]) is spelled one
+/// way too, with one blank between two words
+/// ([`crate::plan::step::with_one_blank_between_words`]): a shell reads a run
+/// of blanks there as it reads one, so however the rules spaced a line, every
+/// plan of it says the same. What a step takes as it stands — a message, an
+/// argument list, the command words it requires — stays as written, here as
+/// in a file.
+pub fn spell_one_way(plan: &Plan, dir: &Path) -> Result<Plan> {
     let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))?;
     // A pattern is a path too, spelled with the rest: the plan is spelled as
     // a file states it, each pattern once, and read back.
     crate::plan::listing::state(&mut value)?;
     relocate_document(&mut value, dir, dir);
     crate::plan::listing::read(&mut value);
+    rewrite_texts(&mut value, "", StepText::Other, &mut |text, _, line| {
+        if text != StepText::ShellLine {
+            return Ok(None);
+        }
+        let spelled = crate::plan::step::with_one_blank_between_words(line);
+        Ok((spelled != line).then_some(spelled))
+    })?;
     let spelled: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while its paths were spelled")?;
     Ok(spelled.into_stated_plan(dir))

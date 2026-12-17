@@ -1061,31 +1061,6 @@ pub fn comparable(plan: &crate::plan::Plan) -> std::collections::BTreeMap<String
     out
 }
 
-/// Text a shell reads is the same text however its words are spaced, and a path
-/// is the same path with or without a `./` in it. A generated file pads its
-/// lists with runs of blanks, which rules built as data do not.
-fn plain(v: &mut serde_json::Value) {
-    match v {
-        serde_json::Value::Object(m) => {
-            for (k, v) in m.iter_mut() {
-                match (k.as_str(), &mut *v) {
-                    ("command" | "message", serde_json::Value::String(s)) => {
-                        *s = s
-                            .split_whitespace()
-                            .map(|w| w.replace("/./", "/"))
-                            .map(|w| w.strip_prefix("./").map(str::to_string).unwrap_or(w))
-                            .collect::<Vec<_>>()
-                            .join(" ");
-                    }
-                    _ => plain(v),
-                }
-            }
-        }
-        serde_json::Value::Array(items) => items.iter_mut().for_each(plain),
-        _ => {}
-    }
-}
-
 /// How two plans differ, each difference named. `a` and `b` say which is which.
 pub fn differences(
     want: &std::collections::BTreeMap<String, serde_json::Value>,
@@ -1139,16 +1114,13 @@ pub fn targets_changed_in_generated(
 /// The two plans [`differences_from_generated`] compares, as comparable data:
 /// the generated file's first, then the built-in rules'.
 ///
-/// Five things a generated file holds have no counterpart in rules built as
-/// data, and are set aside: the blanks it pads a command or a message with, and
-/// a `./` in a word of one ([`plain`]); its launcher is spelled `robot …` where the rules
-/// spell `om …` (the executor runs owlmake for either); it writes the configured
-/// Java heap size in front of every `owltools` command
-/// (`OWLTOOLS_MEMORY=20G owltools …`), a setting nothing reads (`owltools_memory`
-/// is tool-only); it wraps recipes in emptiness tests, which the rules decide
-/// as they are built, so only switches gate them; and a rule that can only say
-/// it has to be written sends its reader to the repository's own build file,
-/// where the rules send them to the key of `owlmake.yaml` that states it.
+/// Two things a generated file holds are set aside, and nothing else. It
+/// writes the configured Java heap size in front of every `owltools` command
+/// (`OWLTOOLS = OWLTOOLS_MEMORY=$(OWLTOOLS_MEMORY) owltools …`), a setting
+/// nothing reads (`owltools_memory` is tool-only), which the rules do not
+/// state. And a rule that can only say it has to be written sends its reader to
+/// the repository's own build file, where the rules send them to the key of
+/// `owlmake.yaml` that states it.
 fn compared_with_generated(
     generated: &crate::plan::Plan,
     builtin: &crate::plan::Plan,
@@ -1156,20 +1128,17 @@ fn compared_with_generated(
     std::collections::BTreeMap<String, serde_json::Value>,
     std::collections::BTreeMap<String, serde_json::Value>,
 ) {
-    fn set_aside(v: &mut serde_json::Value) {
+    fn without_heap(v: &mut serde_json::Value) {
         static HEAP: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
         let heap = HEAP.get_or_init(|| regex::Regex::new(r"(^|\s)OWLTOOLS_MEMORY=\S+ ").unwrap());
         match v {
             serde_json::Value::String(s) => {
-                if s.starts_with("robot --catalog ") {
-                    *s = format!("om{}", &s["robot".len()..]);
-                }
                 if heap.is_match(s) {
                     *s = heap.replace_all(s, "${1}").into_owned();
                 }
             }
-            serde_json::Value::Object(m) => m.values_mut().for_each(set_aside),
-            serde_json::Value::Array(items) => items.iter_mut().for_each(set_aside),
+            serde_json::Value::Object(m) => m.values_mut().for_each(without_heap),
+            serde_json::Value::Array(items) => items.iter_mut().for_each(without_heap),
             _ => {}
         }
     }
@@ -1192,45 +1161,12 @@ fn compared_with_generated(
         }
     }
     let (mut theirs, mut ours) = (comparable(generated), comparable(builtin));
-    theirs.values_mut().for_each(plain);
-    ours.values_mut().for_each(plain);
-    theirs.values_mut().for_each(set_aside);
+    theirs.values_mut().for_each(without_heap);
+    if let Some(serde_json::Value::Object(assigned)) = theirs.get_mut("field assigned") {
+        assigned.remove("OWLTOOLS_MEMORY");
+    }
     theirs.values_mut().for_each(where_to_state);
     ours.values_mut().for_each(where_to_state);
-    // The variables each assigns. The standard build's are its own: where the
-    // generated file computes a list in a variable, the rules may state the
-    // list. So a variable both name is compared, by the words of its value.
-    {
-        let named = |side: &std::collections::BTreeMap<String, serde_json::Value>| -> std::collections::BTreeSet<String> {
-            side.get("field assigned").and_then(|v| v.as_object()).map(|o| o.keys().cloned().collect()).unwrap_or_default()
-        };
-        let both: std::collections::BTreeSet<String> = named(&theirs).intersection(&named(&ours)).cloned().collect();
-        for side in [&mut theirs, &mut ours] {
-            if let Some(serde_json::Value::Object(assigned)) = side.get_mut("field assigned") {
-                assigned.retain(|name, _| both.contains(name));
-                for value in assigned.values_mut() {
-                    if let serde_json::Value::String(text) = value {
-                        *text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                    }
-                }
-            }
-        }
-    }
-    if let (Some(serde_json::Value::Object(flags)), Some(serde_json::Value::Object(switches))) =
-        (theirs.get_mut("field gating_flags"), ours.get("field gating_flags"))
-    {
-        flags.retain(|k, _| switches.contains_key(k));
-    }
-    // A name the generated file reads and never assigns, where only the plan's
-    // shape could depend on it, is none of the standard build's vocabulary.
-    let none = serde_json::Map::new();
-    let standard = ours.get("field parameters").and_then(|v| v.as_object()).unwrap_or(&none).clone();
-    if let Some(serde_json::Value::Object(parameters)) = theirs.get_mut("field parameters") {
-        parameters.retain(|k, v| standard.contains_key(k) || v.get("fixed").is_none());
-        if parameters.is_empty() {
-            theirs.remove("field parameters");
-        }
-    }
     (theirs, ours)
 }
 
@@ -1403,14 +1339,17 @@ fn variables(b: &mut Build, c: &Config) {
     b.var("SRC", "$(ONT)-edit.$(EDIT_FORMAT)");
     b.var("MAKE_FAST", "$(MAKE) IMP=false PAT=false COMP=false MIR=false");
     b.var("CATALOG", c.catalog_file.as_str());
+    // The ontology command is named `robot`, as every other program these
+    // rules run is named by its own name: a step's shell finds owlmake's own
+    // under each of them.
     if c.use_context {
         b.var("CONTEXT_FILE", "config/context.json");
-        b.var("ROBOT", "om --catalog $(CATALOG) --add-prefixes $(CONTEXT_FILE)");
+        b.var("ROBOT", "robot --catalog $(CATALOG) --add-prefixes $(CONTEXT_FILE)");
         if c.export_formats.iter().any(|f| f == "db") {
             b.var("CONTEXT_FILE_CSV", "$(TMPDIR)/context.csv");
         }
     } else {
-        b.var("ROBOT", "om --catalog $(CATALOG)");
+        b.var("ROBOT", "robot --catalog $(CATALOG)");
     }
     // Kept for a repository's own rules that still call the older tool.
     b.var("OWLTOOLS", "owltools --use-catalog");
@@ -1563,13 +1502,14 @@ fn variables(b: &mut Build, c: &Config) {
         let languages = c.babelon_translation_group.as_ref().map(|g| g.languages()).unwrap_or(&[]);
         b.var("TRANSLATIONSDIR", "../translations");
         b.var("BABELONPY", "babelon -q");
+        // A language's synonyms follow its translations after two blanks.
         b.var(
             "TRANSLATIONS_OWL",
             languages
                 .iter()
                 .map(|t| {
                     let synonyms = if t.include_template_synonyms {
-                        format!(" $(TRANSLATIONSDIR)/{}.synonyms.owl", t.id)
+                        format!("  $(TRANSLATIONSDIR)/{}.synonyms.owl", t.id)
                     } else {
                         String::new()
                     };
@@ -1693,7 +1633,9 @@ fn checks(b: &mut Build, c: &Config) {
         .iter()
         .map(|x| if x == "edit" { "$(SRCMERGED)".to_string() } else { x.clone() })
         .collect();
-    let verify: Vec<String> = if c.report.custom_sparql_checks.is_empty() {
+    // The checks run where their queries name any, asked as a conditional
+    // asks it, so that the plan says the list is one it is written under.
+    let verify: Vec<String> = if !b.m.holds_text("SPARQL_VALIDATION_QUERIES") {
         Vec::new()
     } else {
         on.iter()
@@ -1764,7 +1706,7 @@ fn checks(b: &mut Build, c: &Config) {
         &[],
     );
 
-    let exports: &[&str] = if c.report.custom_sparql_exports.is_empty() {
+    let exports: &[&str] = if !b.m.holds_text("SPARQL_EXPORTS_ARGS") {
         &[]
     } else {
         &["$(ROBOT) query -f tsv --use-graphs true -i $< $(SPARQL_EXPORTS_ARGS)"]
@@ -1784,8 +1726,12 @@ fn release(b: &mut Build, _c: &Config) {
         &[
             "$(MAKE) copy_release_files",
             "rm -f $(CLEANFILES)",
-            "@echo \"Release files are now in $(RELEASEDIR) - now you should commit, push and make a release \
-             on your git hosting site such as GitHub or GitLab\"",
+            // One message, which runs on across the blanks that indent its
+            // second half.
+            concat!(
+                "@echo \"Release files are now in $(RELEASEDIR) - now you should commit, push and make a release ",
+                "        on your git hosting site such as GitHub or GitLab\"",
+            ),
         ],
         &[],
     );

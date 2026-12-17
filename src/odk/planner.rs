@@ -32,9 +32,9 @@ pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             plan
         }
     };
-    // Whatever the rules spelled, a plan spells each path one way and lists
-    // its targets by the names that gives them.
-    let mut plan = crate::spec::spell_paths(&plan, &repo.dir)?;
+    // Whatever the rules spelled, a plan spells each path and each command
+    // line one way, and lists its targets by the names that gives them.
+    let mut plan = crate::spec::spell_one_way(&plan, &repo.dir)?;
     by_name(&mut plan.artefacts);
     by_name(&mut plan.prerequisites);
     Ok(plan)
@@ -741,9 +741,19 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             }
             let mut unplaced: BTreeMap<&str, usize> = BTreeMap::new();
             marked(&words).for_each(|name| *unplaced.entry(name).or_default() += 1);
+            // The text with the configuration's values in it.
+            let valued = |text: &str| {
+                let mut text = text.to_string();
+                for name in named.keys() {
+                    text = text.replace(&format!("{MARK}{name}{MARK}"), &named[name]);
+                }
+                text
+            };
             let steps = robot::parse_command(&words, &robot_prefix);
             let mut tests = Vec::new();
-            let ontology = runs_ontology_tools(&words, &robot_prefix);
+            // A line runs the program its value names, whichever variable
+            // names it.
+            let ontology = runs_ontology_tools(&valued(&words), &robot_prefix);
             landings(
                 &steps,
                 ontology,
@@ -761,14 +771,6 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             );
             // A reading no step holds was taken up while the line was read.
             stated.extend(unplaced.iter().filter(|(_, left)| **left > 0).map(|(name, _)| name.to_string()));
-            // The text with the configuration's values in it.
-            let valued = |text: &str| {
-                let mut text = text.to_string();
-                for name in named.keys() {
-                    text = text.replace(&format!("{MARK}{name}{MARK}"), &named[name]);
-                }
-                text
-            };
             // A reading that changes which steps owlmake reads the line as —
             // one of its own commands left to a shell — is one the plan states.
             if shape(&steps) != shape(&robot::parse_command(&valued(&words), &robot_prefix)) {
@@ -839,7 +841,7 @@ fn runs_ontology_tools(cmd: &str, robot_prefix: &str) -> bool {
 /// read it: two resolutions of one configuration that build a target alike
 /// state it alike, and are compared as stated.
 fn build_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
-    crate::spec::spell_paths(&rules_as_resolved(repo, only)?, &repo.dir)
+    crate::spec::spell_one_way(&rules_as_resolved(repo, only)?, &repo.dir)
 }
 
 /// [`build_as_resolved`], as the rules give it.
@@ -1824,37 +1826,11 @@ fn native_patterns(
     out
 }
 
-/// Drop the targets a generated build configuration carries for managing ITSELF,
-/// and every mention of them.
-///
-/// They are about the tooling that generated the file, not about the ontology:
-/// a banner naming the generator's version, a check that the file is in step
-/// with the configuration it was generated from, a notice about the report
-/// profile, the generator's help text, its own updater, and the provisioning of
-/// reasoner-tool plugins owlmake does not load (every command such a plugin
-/// supplies is one of owlmake's own). None of them builds, checks or groups
-/// anything, so the standard build has no such targets and a plan read from a
-/// generated file does not keep them.
-///
-/// Named, not inferred: a repository's OWN rule that only prints is that
-/// repository's decision, and stays.
-const SELF_MANAGEMENT: &[&str] = &[
-    "odkversion",
-    "config_check",
-    "check_for_robot_updates",
-    "help",
-    "update_repo",
-    "all_robot_plugins",
-    "custom_robot_plugins",
-    "extra_robot_plugins",
-];
-
-/// Whether `target` is one [`drop_inert_targets`] drops.
-fn inert_target(target: &str) -> bool {
-    SELF_MANAGEMENT.contains(&target) || target.ends_with(".jar")
-}
-
+/// Drop every mention of the targets a generated build configuration carries
+/// for managing ITSELF ([`super::makefile::SELF_MANAGEMENT`]): the reader keeps
+/// no rule of theirs, and a rule of the build may still name one.
 fn drop_inert_targets(plan: &mut Plan) {
+    use super::makefile::{inert_target, SELF_MANAGEMENT};
     let inert = |a: &ArtefactPlan| inert_target(&a.target);
     // The names themselves go too, whether or not this plan has the target: a
     // repository's own rule may wait on `all_robot_plugins`, and that wait means
@@ -2556,8 +2532,10 @@ fn default_targets(
             continue;
         }
         if !nameable.contains(m.as_str()) {
-            // A source file an artefact reads has no rule and needs none.
-            if covered.contains(m.as_str()) {
+            // A source file an artefact reads has no rule and needs none, and a
+            // target the configuration keeps for managing itself is none of the
+            // build's.
+            if covered.contains(m.as_str()) || super::makefile::inert_target(&m) {
                 continue;
             }
             status!(
@@ -5482,7 +5460,7 @@ pub(super) fn expanded_prereqs_opt(
     match crate::plan::listing::prerequisites(&named, target) {
         Ok(named) => named,
         // A target no plan keeps has its prerequisites stated by none.
-        Err(_) if inert_target(target) => named,
+        Err(_) if super::makefile::inert_target(target) => named,
         Err(e) => {
             repo.make.refuse(e.to_string());
             named
@@ -5592,6 +5570,11 @@ mod recipe_only_tests {
         );
         assert_eq!(
             told("HEAP = 20G\nOWLTOOLS = OWLTOOLS_MEMORY=$(HEAP) owltools --use-catalog\nout.owl: in.owl\n\t$(OWLTOOLS) $< -o $@\n"),
+            named(&[])
+        );
+        // Whatever names the program a line runs, the line runs it.
+        assert_eq!(
+            told("QELK = --silence-elk\nOWLTOOLS = owltools --use-catalog\nout.txt: in.owl\n\t$(OWLTOOLS) $< $(QELK) -u > $@\n"),
             named(&[])
         );
         // A value a command of owlmake's own could not take as a parameter

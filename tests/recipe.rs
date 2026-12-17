@@ -804,7 +804,7 @@ fn a_process_the_build_starts_writes_as_the_plan_emulates() {
         ("spawned", "robot convert --input source.ofn -f FORMAT -o spawned.FORMAT"),
         (
             "rewritten",
-            "om --catalog catalog-v001.xml convert --input source.ofn -f FORMAT -o rewritten.FORMAT | cat",
+            "robot --catalog catalog-v001.xml convert --input source.ofn -f FORMAT -o rewritten.FORMAT | cat",
         ),
         ("on-path", "if true; then robot convert --input source.ofn -f FORMAT -o on-path.FORMAT; fi"),
     ];

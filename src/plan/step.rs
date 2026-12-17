@@ -929,6 +929,60 @@ fn first_word(s: &str) -> &str {
     s.split_whitespace().next().unwrap_or(s)
 }
 
+/// The command line `line` as a plan spells it: one blank wherever the shell
+/// reads blanks that part two words, and none at either end.
+///
+/// A blank the shell reads as text stays: one inside quotes, or after a
+/// backslash. So does the whole line where this cannot tell which blanks are
+/// text: a line that holds a newline, which a here-document reads on from; a
+/// line that ends inside quotes; and one with a command inside double quotes
+/// (`` `…` `` or `$(…)`), which opens quotes of its own.
+pub fn with_one_blank_between_words(line: &str) -> String {
+    if line.contains('\n') {
+        return line.to_string();
+    }
+    let mut out = String::with_capacity(line.len());
+    let (mut single, mut double, mut blank) = (false, false, false);
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if single {
+            out.push(c);
+            single = c != '\'';
+            continue;
+        }
+        if double {
+            out.push(c);
+            match c {
+                '"' => double = false,
+                '\\' => out.extend(chars.next()),
+                '`' => return line.to_string(),
+                '$' if chars.peek() == Some(&'(') => return line.to_string(),
+                _ => {}
+            }
+            continue;
+        }
+        if matches!(c, ' ' | '\t') {
+            blank = true;
+            continue;
+        }
+        if blank && !out.is_empty() {
+            out.push(' ');
+        }
+        blank = false;
+        out.push(c);
+        match c {
+            '\'' => single = true,
+            '"' => double = true,
+            '\\' => out.extend(chars.next()),
+            _ => {}
+        }
+    }
+    if single || double {
+        return line.to_string();
+    }
+    out
+}
+
 /// One gap per option of `command` owlmake does not read.
 fn unsupported_options(command: &str, options: &[String]) -> Vec<String> {
     options.iter().map(|o| format!("unsupported option `{command} {o}`")).collect()
@@ -1295,10 +1349,32 @@ impl Condition {
 
 #[cfg(test)]
 mod tests {
-    use super::Condition;
+    use super::{with_one_blank_between_words, Condition};
 
     fn decided(test: &str) -> Option<bool> {
         Condition::Shell(test.to_string()).static_value()
+    }
+
+    /// A command line has one blank between two words and none at either end;
+    /// a blank inside quotes or after a backslash is text and stays, and a
+    /// line whose quoting this cannot follow stays as it is.
+    #[test]
+    fn a_command_line_has_one_blank_between_two_words() {
+        for (line, spelled) in [
+            ("check-rdfxml  tiny.owl", "check-rdfxml tiny.owl"),
+            ("  for f in  ; do \ttsvalid $f;  done ", "for f in ; do tsvalid $f; done"),
+            ("case $d in .*|\"\") ;; *) rm -rf $d/* ;; esac  done", "case $d in .*|\"\") ;; *) rm -rf $d/* ;; esac done"),
+            ("echo 'a  b'  \"c  d\"", "echo 'a  b' \"c  d\""),
+            ("echo \"it's  so\"  'say \"x  y\"'", "echo \"it's  so\" 'say \"x  y\"'"),
+            ("echo a\\  b", "echo a\\  b"),
+            ("echo \"a\\\"  b\"  c", "echo \"a\\\"  b\" c"),
+            ("x=$(cmd  -a)   y", "x=$(cmd -a) y"),
+        ] {
+            assert_eq!(with_one_blank_between_words(line), spelled, "{line}");
+        }
+        for line in ["echo \"$(cmd  'a  b')\"  x", "echo \"`cmd  x`\"  y", "echo 'open  x", "cat <<E\na  b\nE"] {
+            assert_eq!(with_one_blank_between_words(line), line, "{line}");
+        }
     }
 
     /// A test of literals is decided, `&&` and `||` binding alike and from
