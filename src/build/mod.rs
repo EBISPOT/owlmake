@@ -2750,7 +2750,14 @@ fn run_target_recipe_inner(
 pub fn run_target_steps(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOpts) -> Result<()> {
     let repo = Repo::of_with(repo, plan, opts);
     plan_captures(&repo)?;
-    let Some(mut held) = claim(&repo, target) else { return Ok(()) };
+    let mut held = match claim(&repo, target) {
+        Claimed::Held(held) => held,
+        Claimed::Built => return Ok(()),
+        Claimed::Circular(c) => {
+            status!("make: {}", c.dropped());
+            return Ok(());
+        }
+    };
     held.succeed();
     let a = repo.target(target).ok_or_else(|| {
         anyhow::anyhow!(
