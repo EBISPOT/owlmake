@@ -4548,33 +4548,69 @@ fn resolve_seed_paths(make: &super::makefile::MakeModel, repo: &OdkRepo, steps: 
 
 // --- Human stage descriptions -------------------------------------------------
 
-/// Drop the write a rule's own final `-o $@` implies: the pipeline's closing
-/// write already performs it.
+/// Drop each write of the target that the pipeline's closing write performs.
 ///
-/// Unless a LATER invocation reads the file back. A target-named write followed
-/// by a boundary over the same file is load-bearing (MONDO's
-/// `subsets/mondo-rare.owl` is `extract … --output $@ && robot annotate
-/// --input $@ …`): the write must happen where the recipe puts it, or the
-/// boundary has nothing to open.
+/// The closing write writes the target from the model the steps end with. A
+/// command's `-o $@` is that write when the steps after it leave the model as
+/// it wrote it — the rule's final `-o $@` — and it is a write the target does
+/// not keep when a later step writes the target again.
+///
+/// Any other is where the target is written, and is kept. A later invocation
+/// that reads the file back needs it on disk (MONDO's `subsets/mondo-rare.owl`
+/// is `extract … --output $@ && robot annotate --input $@ …`). And a chain that
+/// goes on past it with a command that changes the model leaves the target as
+/// it stands at the `-o`, not as the chain ends: MONDO's `$(ONT).owl` is
+/// `merge … annotate … -o $@ convert --add-prefixes config/prefixes.jsonld -f
+/// ofn -o tmp/mondo.owl.ofn`, and only `tmp/mondo.owl.ofn` declares the
+/// prefixes the `convert` adds.
 fn drop_target_write(steps: &mut Vec<Step>, target: &str) {
     let name = std::path::Path::new(target).file_name().map(|s| s.to_os_string());
     let same_file = |p: &str| std::path::Path::new(p).file_name().map(|s| s.to_os_string()) == name;
-    let read_back_after: Vec<bool> = (0..steps.len())
+    let kept: Vec<bool> = (0..steps.len())
         .map(|i| {
-            steps[i + 1..].iter().any(|s| {
-                matches!(s, Step::Boundary { input: Some(f) } if same_file(f))
-            })
+            let later = &steps[i + 1..];
+            let read_back = later.iter().any(|s| matches!(s, Step::Boundary { input: Some(f) } if same_file(f)));
+            read_back || (!later.iter().any(|s| writes_file(s, &same_file)) && later.iter().any(changes_model))
         })
         .collect();
     let mut i = 0;
     steps.retain(|s| {
         let keep = match s {
-            Step::Op(robot::Op::Write { path, .. }) if same_file(path) => read_back_after[i],
+            Step::Op(robot::Op::Write { path, .. }) if same_file(path) => kept[i],
             _ => true,
         };
         i += 1;
         keep
     });
+}
+
+/// Whether `step` writes a file `is_file` names: a command's `-o`, a `convert`'s
+/// output, a move or copy onto it or a shell redirect into it, or a branch that
+/// may do one of these.
+fn writes_file(step: &Step, is_file: &dyn Fn(&str) -> bool) -> bool {
+    match step.effective() {
+        Step::Op(robot::Op::Write { path }) | Step::Partial { op: robot::Op::Write { path }, .. } => is_file(path),
+        Step::Op(robot::Op::Convert { output: Some(o), .. })
+        | Step::Partial { op: robot::Op::Convert { output: Some(o), .. }, .. } => is_file(o),
+        Step::Branch { then_steps, else_steps, .. } => {
+            then_steps.iter().chain(else_steps).any(|s| writes_file(s, is_file))
+        }
+        s => crate::plan::gaps::recipe_outputs(std::slice::from_ref(s)).iter().any(|o| is_file(o)),
+    }
+}
+
+/// Whether the model the steps go on with after `step` differs from the one it
+/// was handed: every command does that but a write, and a new invocation opens
+/// a model of its own.
+fn changes_model(step: &Step) -> bool {
+    match step.effective() {
+        Step::Op(op) | Step::Partial { op, .. } => {
+            !matches!(op, robot::Op::Write { .. } | robot::Op::Convert { clean_obo: None, check: None, .. })
+        }
+        Step::Boundary { .. } => true,
+        Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(changes_model),
+        _ => false,
+    }
 }
 
 /// Record what a pipeline's tail DOES rather than how the recipe staged it.
@@ -4914,5 +4950,53 @@ mod branched_on_tests {
         // No recipe names one: the configuration is not read a second time.
         assert_eq!(told("QUICK = false\nout.txt:\n\ttouch $@\n"), None);
         assert_eq!(told("QUICK ?= false\nout.txt:\n\tif [ $(QUICK) = false ]; then touch $@; fi\n"), None);
+    }
+}
+
+#[cfg(test)]
+mod target_write_tests {
+    use super::*;
+
+    /// The writes of `target` the planner keeps among the steps of `line`.
+    fn kept_writes(line: &str, target: &str) -> Vec<String> {
+        let mut steps = recorded_steps(line, "robot");
+        drop_target_write(&mut steps, target);
+        steps
+            .iter()
+            .filter_map(|s| match s {
+                Step::Op(Op::Write { path }) => Some(path.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A command's `-o $@` is the closing write when nothing after it changes the
+    /// model, or when a later command writes the target again. Where the chain
+    /// goes on past it with a command that changes the model, it is kept: the
+    /// target holds the document as it stood there.
+    #[test]
+    fn a_write_of_the_target_the_chain_goes_on_from_is_kept() {
+        // MONDO's `$(ONT).owl`: the prefixes are added after the target is written.
+        assert_eq!(
+            kept_writes(
+                "robot merge -i r.owl annotate -V http://x/v/x.owl -o x.owl \
+                 convert --add-prefixes p.jsonld -f ofn -o tmp/x.owl.ofn",
+                "x.owl"
+            ),
+            ["x.owl"],
+            "the write of x.owl is dropped, so x.owl is written as the chain ends, with the prefixes added after it"
+        );
+        // The rule's final `-o $@`.
+        assert!(kept_writes("robot merge -i r.owl annotate -V http://x/v/x.owl -o x.owl", "x.owl").is_empty());
+        // A chain that only writes other files after it.
+        assert!(kept_writes("robot annotate -i r.owl -V http://x/v/x.owl -o x.owl convert -f obo -o x.obo", "x.owl").is_empty());
+        // A later command writes the target again, and that write is the target's.
+        assert!(kept_writes("robot annotate -i r.owl -V http://x/v/x.owl -o x.owl reason -o x.owl", "x.owl").is_empty());
+        assert!(kept_writes(
+            "robot merge -i r.owl annotate -V http://x/v/x.owl -o tmp/x.owl.ofn \
+             convert --add-prefixes p.jsonld -f ofn -o tmp/x.owl.ofn",
+            "tmp/x.owl.ofn"
+        )
+        .is_empty());
     }
 }
