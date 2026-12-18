@@ -1887,9 +1887,10 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
     // `sssom-cli` call is served by owlmake's `sssom transform` engine.
     out = replace_command_word(&out, "sssom-cli", &format!("{exe} sssom transform"));
     out = replace_command_word(&out, "sssom", &format!("{exe} sssom"));
-    // `owltools` — UBERON's composite `-basic`/`common-anatomy` recipes run it as
-    // `OWLTOOLS_MEMORY=… owltools …`; the leading env assignment keeps `owltools`
-    // at command position, so it is substituted here for the native engine.
+    // `owltools` — also where a recipe runs it after an assignment of its own
+    // (`OWLTOOLS_MEMORY=… owltools …`): the leading env assignment keeps
+    // `owltools` at command position, so it is substituted here for the native
+    // engine.
     out = replace_command_word(&out, "owltools", &format!("{exe} owltools"));
     // Helper commands recipes call by name, so a replayed recipe reaches
     // owlmake's implementations without relying on the shim directory being on

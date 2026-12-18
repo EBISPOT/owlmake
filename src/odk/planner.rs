@@ -5568,10 +5568,7 @@ mod recipe_only_tests {
             told("ROBOT = robot\nWHO = alice\nout.owl: in.owl\n\techo $(WHO) > who.txt && $(ROBOT) convert -i $< -o $@\n"),
             named(&[])
         );
-        assert_eq!(
-            told("HEAP = 20G\nOWLTOOLS = OWLTOOLS_MEMORY=$(HEAP) owltools --use-catalog\nout.owl: in.owl\n\t$(OWLTOOLS) $< -o $@\n"),
-            named(&[])
-        );
+        assert_eq!(told("HEAP = 20G\nout.owl: in.owl\n\tOWLTOOLS_MEMORY=$(HEAP) owltools $< -o $@\n"), named(&[]));
         // Whatever names the program a line runs, the line runs it.
         assert_eq!(
             told("QELK = --silence-elk\nOWLTOOLS = owltools --use-catalog\nout.txt: in.owl\n\t$(OWLTOOLS) $< $(QELK) -u > $@\n"),

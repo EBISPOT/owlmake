@@ -1019,6 +1019,9 @@ impl MakeModel {
         if self.command_line_vars.contains(name) {
             return;
         }
+        // `OWLTOOLS` names owlmake's own owltools, which runs no JVM, so a heap
+        // size set in front of it sets nothing and is no part of its value.
+        let val = if name == "OWLTOOLS" { without_heap_size(val) } else { val };
         if op == "?=" {
             if !self.vars.contains_key(name) && !Self::is_run_input(name) {
                 self.defaulted.insert(name.to_string());
@@ -1919,6 +1922,16 @@ fn join_continuations(text: &str) -> Vec<String> {
         out.push(cur);
     }
     out
+}
+
+/// `value`, as a configuration gives it to `OWLTOOLS`, without the heap size
+/// set in front of the command: `OWLTOOLS_MEMORY=$(OWLTOOLS_MEMORY) owltools
+/// --use-catalog` is `owltools --use-catalog`.
+fn without_heap_size(value: &str) -> &str {
+    match value.split_once([' ', '\t']) {
+        Some((word, rest)) if word.starts_with("OWLTOOLS_MEMORY=") && !rest.trim().is_empty() => rest.trim_start(),
+        _ => value,
+    }
 }
 
 /// Whether the shell, reading `line`, is inside double quotes at its end: a
@@ -3471,6 +3484,25 @@ mod tests {
         for (name, value) in [("A", "x  y"), ("B", "a b"), ("C", ""), ("D", "p q"), ("ASSETS", "a.owl  r.tsv")] {
             assert_eq!(m.expand(&format!("$({name})")), value, "`{name}`");
         }
+    }
+
+    /// `OWLTOOLS` names owlmake's own owltools, which runs no JVM: the heap
+    /// size a configuration sets in front of it is no part of its value, so
+    /// nothing reads the variable that holds the size.
+    #[test]
+    fn owltools_is_read_without_the_heap_size_set_in_front_of_it() {
+        let mut m = MakeModel::default();
+        m.ingest(concat!(
+            "OWLTOOLS_MEMORY = 20G\n",
+            "OWLTOOLS = OWLTOOLS_MEMORY=$(OWLTOOLS_MEMORY) owltools --use-catalog\n",
+            "HEAPED = OWLTOOLS_MEMORY=$(OWLTOOLS_MEMORY) owltools\n",
+            "out.txt: in.owl\n\t$(OWLTOOLS) $< -u > $@\n",
+        ))
+        .unwrap();
+        assert_eq!(m.expand("$(OWLTOOLS)"), "owltools --use-catalog");
+        assert!(!m.reads.borrow().contains("OWLTOOLS_MEMORY"));
+        // Another variable's value is its own.
+        assert_eq!(m.expand("$(HEAPED)"), "OWLTOOLS_MEMORY=20G owltools");
     }
 
     /// A rule only for targets a generated configuration keeps for managing
