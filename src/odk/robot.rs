@@ -530,7 +530,7 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
             continue;
         }
         // Strip a leading run of `VAR=value` environment assignments (e.g.
-        // UBERON's `OWLTOOLS_MEMORY=20G owltools …`), so the command word that
+        // `OWLTOOLS_MEMORY=20G owltools …`), so the command word that
         // follows is what gets classified. The original `sub` string is kept for
         // any RunShell/Shell step that needs to be replayed verbatim.
         let toks: Vec<String> = {
