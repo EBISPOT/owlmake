@@ -397,13 +397,11 @@ fn a_plan_file_exists_only_where_one_was_asked_for() {
 /// to, which is the plan it runs once the Makefile is deleted, not the plan read
 /// from the Makefile.
 ///
-/// On the standard build those are two plans: the file's is resolved from
-/// owlmake's built-in rules, the Makefile's from the file ODK generated. A run
-/// shows which it was given. The generated rule for a custom mapping set sends
-/// its reader to `<id>.Makefile`, the built-in one to the key of `owlmake.yaml`
-/// that states it; and a variable the generated file tests for emptiness is a
-/// switch there and an assigned variable in the built-in rules, refused for
-/// another reason.
+/// On the standard build the file's plan is resolved from owlmake's built-in
+/// rules and the Makefile's from the file ODK generated, and the two are one
+/// plan, so each run here shows the same either way, a custom mapping set's
+/// rule sending its reader to the key of `owlmake.yaml` that states it; what
+/// tells the routes apart is the run saying which file it builds from.
 #[test]
 fn a_kept_plan_file_is_the_build_with_the_makefile_in_the_tree() {
     let root = scratch("file_is_the_build");
