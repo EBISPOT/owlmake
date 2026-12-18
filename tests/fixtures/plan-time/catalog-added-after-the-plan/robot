@@ -1,0 +1,1 @@
+make removes the merged ontology, an intermediate: what is recorded is the classes it holds, and the import adds its class only through the catalog beside the edit file

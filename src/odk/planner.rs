@@ -1340,7 +1340,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         },
         // The catalog the rules read, as the configuration names it (`CATALOG`,
         // which the standard build sets from the `catalog_file` option). A
-        // configuration that names none has ODK's file or no catalog; a build of
+        // configuration that names none has the conventional catalog; a build of
         // the repository's own names its own or has none.
         catalog_file: {
             let named = make.expand("$(CATALOG)").trim().to_string();
@@ -1349,7 +1349,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             } else if repo.own_build() {
                 None
             } else {
-                catalog_file(&repo.dir)
+                Some(CONVENTIONAL_CATALOG.to_string())
             }
         },
         emulate_robot_version: emulate_robot_version(repo, make),
@@ -3197,14 +3197,13 @@ pub(crate) fn switch_flag(group: &str) -> String {
     }
 }
 
-/// The repo's `owl:imports` catalog under its conventional name, if it has one:
-/// for a configuration that does not name its catalog. Applied at plan time so
-/// execution has a NAME rather than a convention to re-derive.
-fn catalog_file(dir: &std::path::Path) -> Option<String> {
-    dir.join("catalog-v001.xml")
-        .is_file()
-        .then(|| "catalog-v001.xml".to_string())
-}
+/// The repo's `owl:imports` catalog for a configuration that does not name one:
+/// `catalog-v001.xml` in the ontology directory, the catalog an ontology
+/// command reads beside the document it is given when it is told of none.
+/// Named whether or not the tree holds it, so a catalog added after the plan
+/// was written is read by the next build; a build that finds none there
+/// resolves imports as it does with no catalog.
+const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
 
 /// The query the ODK runs over the COMMITTED `definitions.owl` to seed the
 /// import when patterns are not regenerated (`PAT=false`).
@@ -4284,7 +4283,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             .clone()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty()),
-        catalog_file: catalog_file(&repo.dir),
+        catalog_file: Some(CONVENTIONAL_CATALOG.to_string()),
         emulate_robot_version: CURRENT_ROBOT,
         strict: false,
         xml_entities: false,
@@ -4946,7 +4945,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
 
     // No recipe at all → synthesize the canonical pipeline from product flags.
     if chain.is_empty() {
-        return synth_import_pipeline(repo, p, obobase);
+        return synth_import_pipeline(p, obobase);
     }
 
     // Parse recipes mirror-side first (the chain was collected target-first).
@@ -5083,7 +5082,12 @@ fn transient_targets(
 /// The canonical import pipeline when the repo ships no per-import recipe: an
 /// optional base-reduction (`make-base` / `base-iris` keep only the source's own
 /// axioms) followed by a ⊥-locality (BOT) module over the product's seed terms.
-fn synth_import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> Vec<Step> {
+///
+/// The seed is the product's term list, `imports/<id>_terms.txt`, named whether
+/// or not the tree holds it: the build reads it when it runs, makes it first
+/// where a target of the plan makes it, and stops, naming it, where it is not
+/// there and nothing makes it.
+fn synth_import_pipeline(p: &super::ImportProduct, obobase: &str) -> Vec<Step> {
     use super::robot::{Op, SelectionSpec};
     let mut steps = Vec::new();
     if p.make_base || !p.base_iris.is_empty() {
@@ -5098,12 +5102,7 @@ fn synth_import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str
             ..Default::default()
         })));
     }
-    // Seed from the product's terms file.
-    let mut term_files = Vec::new();
-    let conventional = format!("imports/{}_terms.txt", p.id);
-    if repo.dir.join(&conventional).exists() || repo.make.rule_for(&conventional).is_some() {
-        term_files.push(conventional);
-    }
+    let term_files = vec![format!("imports/{}_terms.txt", p.id)];
     steps.push(Step::Op(Op::Extract {
         method: "BOT".into(),
         terms: vec![],

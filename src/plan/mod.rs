@@ -830,6 +830,11 @@ pub struct Plan {
     /// and it would go stale worst on a plan-only repo, which has nothing left to
     /// regenerate from. Adding an `owl:imports` and its catalog line is ordinary
     /// curation and must not require a plan regeneration.
+    ///
+    /// Nor does adding the catalog itself: the plan names it whether or not the
+    /// tree holds it. A build that finds no file there resolves imports as it
+    /// does with no catalog named, as an ontology command reads a catalog that
+    /// is not there.
     pub catalog_file: Option<String>,
     /// The DOSDP pattern set, enumerated at plan time. `None` means the plan
     /// makes no statement about patterns (and `om patterns` refuses); `Some` with
