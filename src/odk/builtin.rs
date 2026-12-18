@@ -1083,15 +1083,15 @@ pub fn differences(
 }
 
 /// How the plan read from a repository's GENERATED build file differs from the
-/// plan the built-in rules give for the same configuration. Empty means the
-/// generated file says nothing the configuration does not, which is what lets a
-/// repository commit its options in place of the file.
+/// plan the built-in rules give for the same configuration, compared as the two
+/// stand. Empty means the generated file says nothing the configuration does
+/// not, which is what lets a repository commit its options in place of the
+/// file.
 pub fn differences_from_generated(
     generated: &crate::plan::Plan,
     builtin: &crate::plan::Plan,
 ) -> Vec<String> {
-    let (theirs, ours) = compared_with_generated(generated, builtin);
-    differences(&theirs, &ours, ("the generated file", "the built-in rules"))
+    differences(&comparable(generated), &comparable(builtin), ("the generated file", "the built-in rules"))
 }
 
 /// The targets the plan read from a repository's generated build file holds
@@ -1102,51 +1102,13 @@ pub fn targets_changed_in_generated(
     generated: &crate::plan::Plan,
     builtin: &crate::plan::Plan,
 ) -> Vec<String> {
-    let (theirs, ours) = compared_with_generated(generated, builtin);
+    let (theirs, ours) = (comparable(generated), comparable(builtin));
     theirs
         .iter()
         .filter(|(key, value)| ours.get(*key) != Some(*value))
         .filter_map(|(key, _)| key.strip_prefix("target "))
         .map(str::to_string)
         .collect()
-}
-
-/// The two plans [`differences_from_generated`] compares, as comparable data:
-/// the generated file's first, then the built-in rules'.
-///
-/// One thing a generated file holds is set aside, and nothing else: a rule
-/// that can only say it has to be written sends its reader to the
-/// repository's own build file, where the rules send them to the key of
-/// `owlmake.yaml` that states it.
-fn compared_with_generated(
-    generated: &crate::plan::Plan,
-    builtin: &crate::plan::Plan,
-) -> (
-    std::collections::BTreeMap<String, serde_json::Value>,
-    std::collections::BTreeMap<String, serde_json::Value>,
-) {
-    fn where_to_state(v: &mut serde_json::Value) {
-        static PLACE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-        let place = PLACE.get_or_init(|| {
-            regex::Regex::new(&format!(
-                r"(needs to be (overwritten|define) in \S+\.Makefile|has to be stated under \w+: in {})!",
-                regex::escape(crate::spec::PLAN_FILE)
-            ))
-            .unwrap()
-        });
-        match v {
-            serde_json::Value::String(s) if place.is_match(s) => {
-                *s = place.replace_all(s, "is the repository's to state!").into_owned();
-            }
-            serde_json::Value::Object(m) => m.values_mut().for_each(where_to_state),
-            serde_json::Value::Array(items) => items.iter_mut().for_each(where_to_state),
-            _ => {}
-        }
-    }
-    let (mut theirs, mut ours) = (comparable(generated), comparable(builtin));
-    theirs.values_mut().for_each(where_to_state);
-    ours.values_mut().for_each(where_to_state);
-    (theirs, ours)
 }
 
 // === The rules ==============================================================
@@ -2007,7 +1969,7 @@ fn module_recipe(g: &ImportGroup, uribase: &str, kind: &str, terms: &str, own: O
 fn must_be_overridden(what: &str, key: &str) -> Vec<String> {
     vec![
         format!("@echo \"ERROR: You have configured {what};\""),
-        format!("@echo \"       This rule has to be stated under {key}: in {}!\"", crate::spec::PLAN_FILE),
+        format!("@echo \"       This rule {}\"", super::makefile::stated_under(key)),
         "@false".to_string(),
     ]
 }
@@ -2365,8 +2327,8 @@ fn mirrors(b: &mut Build, c: &Config) {
                         "",
                         &[&format!(
                             "echo \"ERROR: You have configured your default mirror type to be custom; \
-                             this behavior has to be stated under imports: in {}!\" && false",
-                            crate::spec::PLAN_FILE
+                             this behavior {}\" && false",
+                            super::makefile::stated_under("imports")
                         )],
                         guards,
                     );
@@ -3174,8 +3136,8 @@ fn artefacts(b: &mut Build, c: &Config) {
             "",
             &[&format!(
                 "echo \"ERROR: You have configured a custom release artefact ($@); \
-                 this release artefact has to be stated under targets: in {}!\" && false",
-                crate::spec::PLAN_FILE
+                 this release artefact {}\" && false",
+                super::makefile::stated_under("targets")
             )],
             &[],
         );

@@ -683,7 +683,7 @@ impl MakeModel {
                     targets: targets.clone(),
                     prereqs,
                     order_only,
-                    recipe,
+                    recipe: sent_to_the_plan_file(recipe, &targets_s),
                     guards: rule_guards,
                     grouped,
                 };
@@ -1922,6 +1922,32 @@ fn join_continuations(text: &str) -> Vec<String> {
         out.push(cur);
     }
     out
+}
+
+/// Where a rule the repository has to write is stated: under `key` in the plan
+/// file, the end of what such a rule says to whoever reaches it.
+pub(super) fn stated_under(key: &str) -> String {
+    format!("has to be stated under {key}: in {}!", crate::spec::PLAN_FILE)
+}
+
+/// `recipe`, the recipe of a rule for `targets`, as the rule's line names them,
+/// that can only say the repository has to write the rule: a module, a mirror,
+/// a mapping set or a release artefact the configuration declares its own. Its
+/// reader is sent where the plan file states such a rule ([`stated_under`]):
+/// under `imports` for a module or a mirror, under `targets` for anything else.
+fn sent_to_the_plan_file(recipe: Vec<String>, targets: &str) -> Vec<String> {
+    static ELSEWHERE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let elsewhere =
+        ELSEWHERE.get_or_init(|| regex::Regex::new(r"needs to be (overwritten|define) in \S+\.Makefile!").unwrap());
+    if !recipe.iter().any(|line| elsewhere.is_match(line)) {
+        return recipe;
+    }
+    let imported = targets.split_whitespace().any(|t| t.starts_with("$(IMPORTDIR)/") || t.starts_with("$(MIRRORDIR)/"));
+    let stated = stated_under(if imported { "imports" } else { "targets" });
+    recipe
+        .into_iter()
+        .map(|line| elsewhere.replace_all(&line, regex::NoExpand(&stated)).into_owned())
+        .collect()
 }
 
 /// `value`, as a configuration gives it to `OWLTOOLS`, without the heap size
@@ -3483,6 +3509,53 @@ mod tests {
         .unwrap();
         for (name, value) in [("A", "x  y"), ("B", "a b"), ("C", ""), ("D", "p q"), ("ASSETS", "a.owl  r.tsv")] {
             assert_eq!(m.expand(&format!("$({name})")), value, "`{name}`");
+        }
+    }
+
+    /// A rule that can only say the repository has to write it sends its
+    /// reader where the plan file states such a rule: under `imports` for a
+    /// module or a mirror, under `targets` for a mapping set or a release
+    /// artefact.
+    #[test]
+    fn a_rule_the_repository_has_to_write_sends_its_reader_to_the_plan_file() {
+        let mut m = MakeModel::default();
+        m.ingest(concat!(
+            "IMPORTDIR = imports\nMIRRORDIR = mirror\nMAPPINGDIR = ../mappings\n",
+            "$(IMPORTDIR)/%_import.owl: $(MIRRORDIR)/%.owl\n",
+            "\t@echo \"ERROR: You have configured the default module type to be custom;\"\n",
+            "\t@echo \"       This rule needs to be overwritten in tiny.Makefile!\"\n",
+            "\t@false\n",
+            "$(MIRRORDIR)/ncbitaxon.owl:\n",
+            "\techo \"ERROR: You have configured your default mirror type to be custom; this behavior needs to be \
+             overwritten in tiny.Makefile!\" && false\n",
+            "$(MAPPINGDIR)/maps-custom.sssom.tsv:\n",
+            "\t@echo \"ERROR: You have configured maps-custom as a custom mapping set;\"\n",
+            "\t@echo \"       This rule needs to be overwritten in tiny.Makefile!\"\n",
+            "\t@false\n",
+            "tiny-special.owl:\n",
+            "\techo \"ERROR: You have configured a custom release artefact ($@); this release artefact needs to be \
+             define in tiny.Makefile!\" && false\n",
+        ))
+        .unwrap();
+        let recipe = |target: &str| {
+            m.rules
+                .get(target)
+                .or_else(|| m.pattern_rules.iter().find(|r| r.targets.iter().any(|t| t == target)))
+                .unwrap_or_else(|| panic!("no rule for `{target}`"))
+                .recipe
+                .join("\n")
+        };
+        for (target, key) in [
+            ("imports/%_import.owl", "imports"),
+            ("mirror/ncbitaxon.owl", "imports"),
+            ("../mappings/maps-custom.sssom.tsv", "targets"),
+            ("tiny-special.owl", "targets"),
+        ] {
+            let said = recipe(target);
+            assert!(
+                said.contains(&format!("has to be stated under {key}: in owlmake.yaml!")) && !said.contains(".Makefile"),
+                "`{target}` says:\n{said}"
+            );
         }
     }
 
