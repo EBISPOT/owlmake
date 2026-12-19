@@ -2834,27 +2834,29 @@ fn refresh_groups(
             && !a.side_effect_only
             && !crate::plan::steps_write_nothing(&a.target, &a.steps)
     };
-    for a in prerequisites {
-        let from_mirror = a
-            .needs
-            .iter()
-            .any(|n| Path::new(n).parent().is_some_and(|p| p == Path::new(&mirrordir)));
-        if from_mirror && leaves_a_file(a) && !import_targets.contains(&a.target) {
-            import_targets.push(a.target.clone());
+    //
+    // Only where the configuration reads `IMP`. One that never mentions it
+    // builds a file made from a mirror under every value a run gives `IMP`:
+    // chebi_obo_slim's `chebi_slim.owl` is made from `mirror/chebi.owl` by an
+    // ordinary rule that no switch touches.
+    if make.reads_variable("IMP") {
+        for a in prerequisites {
+            let from_mirror = a
+                .needs
+                .iter()
+                .any(|n| Path::new(n).parent().is_some_and(|p| p == Path::new(&mirrordir)));
+            if from_mirror && leaves_a_file(a) && !import_targets.contains(&a.target) {
+                import_targets.push(a.target.clone());
+            }
         }
     }
-    // A configuration with no `IMP` switch and no import module has no imports
-    // to keep: what it makes from a mirror is an ordinary target, made again
-    // when what it is made from is newer, and `IMP` is a name its build never
-    // reads.
-    if !make.switch_vars.contains("IMP") && imports.is_empty() && merged_import.is_none() {
-        import_targets.clear();
-    }
 
+    // A configuration that never reads `PAT` has no target `PAT` covers, whatever
+    // the targets are called.
     let pattern_targets: Vec<String> = prerequisites
         .iter()
         .map(|a| a.target.clone())
-        .filter(|t| t.contains("pattern") || t.ends_with("definitions.owl"))
+        .filter(|t| make.reads_variable("PAT") && (t.contains("pattern") || t.ends_with("definitions.owl")))
         .collect();
 
     // Whether an ORDINARY build re-fetches the mirrors — a different question

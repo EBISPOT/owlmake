@@ -1,0 +1,21 @@
+./
+./.github/
+./.github/copilot-instructions.md 780
+./.github/workflows/
+./.github/workflows/build.yaml 1302
+./.github/workflows/release.yml 926
+./.gitignore 35
+./.owlmake-odk-tmp/
+./.owlmake-odk-tmp/.gitignore 2
+./.owlmake-odk-tmp/.omcache/
+./.owlmake-odk-tmp/.omcache/chebi.owl.ofn.omcache 792
+./.owlmake-odk-tmp/.omcache/chebi_slim.owl.ofn.omcache 782
+./.owlmake-odk-tmp/chebi.owl.ofn 473416423
+./.owlmake-odk-tmp/chebi_slim.owl.ofn 137118428
+./README.md 1903
+./chebi_slim.obo 40679466
+./chebi_slim.owl 137118428
+./mirror/
+./mirror/catalog-v001.xml 144
+./owlmake.yaml 2458
+./seed.txt 207865

@@ -545,7 +545,7 @@ fn a_target_that_needs_one_that_failed_is_not_remade() {
                 "{case}: `product.obo` was made from a `product.owl` this run failed to make:\n{err}"
             );
             assert!(
-                err.contains("not remade because of errors") && err.contains("`product.owl` failed in this run"),
+                err.contains("`product.owl` failed earlier in this run"),
                 "{case}: the build does not say why `product.obo` is not made:\n{err}"
             );
             let _ = std::fs::remove_dir_all(&dir);
@@ -600,7 +600,7 @@ fn targets_that_share_a_failed_prerequisite_are_not_remade() {
                 );
             }
             assert!(
-                err.contains("not remade because of errors: `shared.ofn` failed in this run"),
+                err.contains("`shared.ofn` failed earlier in this run"),
                 "{case}: the build does not say why the second target is not made:\n{err}"
             );
             let _ = std::fs::remove_dir_all(&dir);
@@ -1088,6 +1088,29 @@ fn a_failed_command_is_reported_by_its_exit_status_or_its_signal() {
     for unsaid in ["exit Some", "exit None", &format!("{BIN} jq")] {
         assert!(!err.contains(unsaid), "{unsaid:?} in:\n{err}");
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A target that failed is reported failed by every path that reaches it in the
+/// same run, and is not built again. `broken.obo` is made by the recipe of
+/// `broken.txt` (`made_by`), as chebi_obo_slim's `chebi_slim.obo` is by that of
+/// `chebi_slim.owl`, so `all` reaches `broken.txt` once as its own prerequisite
+/// and again through `broken.obo`. The second is the same failure, not a pass.
+#[test]
+fn a_target_that_failed_is_reported_failed_wherever_it_is_reached_again() {
+    let root = workdir("failed-reached-again");
+    let targets = "  - target: broken.txt\n    steps:\n      - op: shell\n        command: echo tried >> tries.txt && exit 3\n\
+                   \x20 - target: broken.obo\n    needs: [broken.txt]\n    made_by: broken.txt\n\
+                   \x20 - target: all\n    needs: [broken.txt, broken.obo]\n";
+    let (ok, err) = make_own_plan_stating(&root, "phony: [all]\n", targets, &["all"]);
+    assert!(!ok, "the build succeeded:\n{err}");
+    assert!(!err.contains("[PASS] broken.txt"), "a target that failed was reported passed:\n{err}");
+    assert!(err.contains("[FAIL] broken.txt: `broken.txt` failed earlier in this run"), "the second path to the target that failed did not report it:\n{err}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("tries.txt")).unwrap_or_default(),
+        "tried\n",
+        "a target that failed was built again in the same run:\n{err}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

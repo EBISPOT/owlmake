@@ -1,0 +1,5 @@
+file                      ref-bytes     om-bytes ref       om        verdict
+chebi_slim.owl            137118428    137118428 rebuilt   rebuilt   identical
+mirror/chebi.owl          896203709    896203709 rebuilt   rebuilt   identical
+mirror/chebi.owl.gz        67936036     67936036 rebuilt   rebuilt   identical
+chebi_slim.obo             40679466     40679466 rebuilt   rebuilt   identical

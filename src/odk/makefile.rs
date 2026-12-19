@@ -1293,6 +1293,14 @@ impl MakeModel {
         self.uncarried.borrow().iter().cloned().collect()
     }
 
+    /// Whether the configuration reads the variable `name` anywhere: a
+    /// conditional consults it, or a rule, a recipe line or an assignment that
+    /// was read expanded it. A switch the configuration never reads decides
+    /// nothing in it, whatever value a run gives it.
+    pub fn reads_variable(&self, name: &str) -> bool {
+        self.cond_vars.contains_key(name) || self.switch_vars.contains(name) || self.reads.borrow().contains(name)
+    }
+
     fn expand_inner(&self, s: &str, autos: &Autos, depth: usize) -> String {
         if depth > 64 || !s.contains('$') {
             return s.to_string();
