@@ -267,8 +267,11 @@ pub fn write_table_styled(
 
     let mut out = String::new();
     if !meta.is_empty() {
-        let yaml = serde_yaml::to_string(&serde_yaml::Value::Mapping(meta))
-            .context("serializing SSSOM metadata header")?;
+        let yaml = match style {
+            MetaStyle::Python => python_header_yaml(meta),
+            MetaStyle::Java => serde_yaml::to_string(&serde_yaml::Value::Mapping(meta)),
+        }
+        .context("serializing SSSOM metadata header")?;
         for line in yaml.lines() {
             if line == "---" || line.is_empty() {
                 continue;
@@ -317,6 +320,60 @@ pub fn write_table_styled(
         out.push('\n');
     }
     Ok(out)
+}
+
+/// The metadata header as the Python convention writes it: laid out as
+/// `serde_yaml` lays it out, with every text that a YAML 1.1 reader takes for
+/// another value (see [`reads_as_a_value_in_yaml_1_1`]) in single quotes —
+/// `mapping_date: '2026-12-19'`, `mapping_set_title: 'yes'`. A value that is
+/// not a text (a number, a truth value) is written as it is.
+fn python_header_yaml(meta: serde_yaml::Mapping) -> Result<String, serde_yaml::Error> {
+    use serde_yaml::Value;
+    // Each such text stands in the layout as a word that is written as it is,
+    // and is put back, quoted, once the layout is done.
+    fn mark(value: Value, texts: &mut Vec<String>) -> Value {
+        match value {
+            Value::String(s) if reads_as_a_value_in_yaml_1_1(&s) => {
+                texts.push(s);
+                Value::String(format!("owlmakeyamltext{}end", texts.len() - 1))
+            }
+            Value::Sequence(items) => Value::Sequence(items.into_iter().map(|v| mark(v, texts)).collect()),
+            Value::Mapping(m) => Value::Mapping(m.into_iter().map(|(k, v)| (mark(k, texts), mark(v, texts))).collect()),
+            other => other,
+        }
+    }
+    let mut texts = Vec::new();
+    let mut yaml = serde_yaml::to_string(&mark(Value::Mapping(meta), &mut texts))?;
+    for (i, text) in texts.iter().enumerate() {
+        yaml = yaml.replace(&format!("owlmakeyamltext{i}end"), &format!("'{}'", text.replace('\'', "''")));
+    }
+    Ok(yaml)
+}
+
+/// Whether a text written plain would be read by a YAML 1.1 reader as a value
+/// of another kind: a truth value, a number (an integer in any base, with
+/// underscores or sexagesimal, a float, an infinity or not-a-number), a date
+/// or a time, nothing, a merge key or `=`.
+fn reads_as_a_value_in_yaml_1_1(text: &str) -> bool {
+    static KINDS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            "^(?:",
+            "yes|Yes|YES|no|No|NO|true|True|TRUE|false|False|FALSE|on|On|ON|off|Off|OFF",
+            r"|[-+]?[0-9][0-9_]*\.[0-9_]*(?:[eE][-+][0-9]+)?",
+            r"|\.[0-9][0-9_]*(?:[eE][-+][0-9]+)?",
+            r"|[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*",
+            r"|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN)",
+            r"|[-+]?0b[0-1_]+|[-+]?0[0-7_]+|[-+]?(?:0|[1-9][0-9_]*)|[-+]?0x[0-9a-fA-F_]+",
+            r"|[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+",
+            "|<<|~|null|Null|NULL|=",
+            "|[0-9]{4}-[0-9]{2}-[0-9]{2}",
+            r"|[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:[Tt]|[ \t]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]*)?",
+            r"(?:[ \t]*(?:Z|[-+][0-9]{1,2}(?::[0-9]{2})?))?",
+            ")$"
+        ))
+        .unwrap()
+    });
+    KINDS.is_match(text)
 }
 
 /// Render a numeric cell as the table carries numbers: the value rounded to
