@@ -2843,6 +2843,13 @@ fn refresh_groups(
             import_targets.push(a.target.clone());
         }
     }
+    // A configuration with no `IMP` switch and no import module has no imports
+    // to keep: what it makes from a mirror is an ordinary target, made again
+    // when what it is made from is newer, and `IMP` is a name its build never
+    // reads.
+    if !make.switch_vars.contains("IMP") && imports.is_empty() && merged_import.is_none() {
+        import_targets.clear();
+    }
 
     let pattern_targets: Vec<String> = prerequisites
         .iter()

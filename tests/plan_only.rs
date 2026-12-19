@@ -2608,6 +2608,66 @@ fn a_target_written_part_way_through_a_chain_lacks_the_prefixes_added_after_it()
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A configuration that tests `MIR` and never `IMP`, and has no import modules,
+/// has no `imports` switch: a target made from a mirror is an ordinary target,
+/// and `IMP=false` on the command line pins nothing. After the file it is made
+/// from changes, `all IMP=false` makes it again, as GNU Make 4.3 does, where
+/// `IMP` is a name the Makefile never reads. The plan says no more: no target
+/// exists `when: [imports]`. The same from the file alone.
+#[test]
+fn a_switch_the_configuration_never_tests_pins_nothing() {
+    let root = scratch("untested_switch");
+    write(&root.join("seed.txt"), "first\n");
+    write(&root.join("source.txt"), "upstream\n");
+    write(
+        &root.join("Makefile"),
+        "MIR = true\n\
+         \n\
+         ifeq ($(MIR),true)\n\
+         mirror/source.txt: source.txt\n\
+         \tmkdir -p mirror && cp source.txt $@\n\
+         endif\n\
+         \n\
+         slim.txt: mirror/source.txt seed.txt\n\
+         \tcat mirror/source.txt seed.txt > $@\n\
+         \n\
+         all: slim.txt\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(!plan.contains("imports"), "the plan declares an `imports` switch the configuration never tests:\n{plan}");
+
+    let rebuilt = |what: &str, seed: &str| {
+        let out = om(&["all"]);
+        assert!(out.status.success(), "{what}: the build failed:\n{}", err(&out));
+        // Older than the seed that changes next, whatever the clock's grain.
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for made in ["mirror/source.txt", "slim.txt"] {
+            let file = std::fs::File::options().write(true).open(root.join(made)).unwrap();
+            file.set_modified(hour_ago).unwrap();
+        }
+        write(&root.join("seed.txt"), seed);
+        let out = om(&["all", "IMP=false"]);
+        assert!(out.status.success(), "{what}: the build under `IMP=false` failed:\n{}", err(&out));
+        assert_eq!(
+            std::fs::read_to_string(root.join("slim.txt")).unwrap(),
+            format!("upstream\n{seed}"),
+            "{what}: `IMP=false` kept `slim.txt` though the configuration never reads `IMP`:\n{}",
+            err(&out)
+        );
+    };
+    rebuilt("with the Makefile", "second\n");
+    std::fs::rename(root.join("Makefile"), root.with_extension("Makefile.stash")).unwrap();
+    rebuilt("from the file alone", "third\n");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_file(root.with_extension("Makefile.stash"));
+}
+
 /// The default goal is the first rule a configuration defines, so one that sits
 /// in a conditional on a switch is the goal under one value of the switch alone.
 /// Here `fetched.ofn: clean` is defined under `MIR=true` and the rule after it
