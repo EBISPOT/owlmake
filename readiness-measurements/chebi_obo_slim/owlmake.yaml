@@ -1,0 +1,73 @@
+min_owlmake_version: 0.5.0
+use_builtin_rules: false
+version: '{today}'
+ontology_iri: http://purl.obolibrary.org/obo/chebi/obophenotype.owl
+reasoner: ELK
+default_targets: [clean, mirror/chebi.owl.gz]
+default_target_cases:
+- group: mirrors
+  value: 'false'
+  targets: [mirror/chebi.owl.gz, mirror/chebi.owl]
+phony: [all, clean, public_release]
+parameters:
+  GHVERSION: {}
+catalog_file: catalog-v001.xml
+gating_flags:
+  MIR: 'true'
+assigned:
+  CLEAN_FILES: chebi.owl.gz chebi.owl
+  ONTBASE: http://purl.obolibrary.org/obo/chebi/obophenotype
+  RELEASE_ASSETS: chebi_slim.owl chebi_slim.obo
+  ROBOT: robot
+  URIBASE: http://purl.obolibrary.org/obo
+targets:
+- target: all
+  input: chebi_slim.owl
+  needs: [chebi_slim.owl, chebi_slim.obo]
+- target: chebi_slim.obo
+  needs: [chebi_slim.owl]
+  made_by: chebi_slim.owl
+- target: chebi_slim.owl
+  input: mirror/chebi.owl
+  needs: [mirror/chebi.owl, seed.txt]
+  steps:
+  - {op: annotate, remove_annotations: true}
+  - {op: normalize, subset_decls: true, synonym_decls: true, add_source: true}
+  - op: extract
+    method: BOT
+    term_files: [seed.txt]
+    copy_ontology_annotations: true
+    individuals: include
+    force: true
+  - {op: normalize, subset_decls: true, synonym_decls: true, add_source: false}
+  - op: annotate
+    ontology_iri: http://purl.obolibrary.org/obo/chebi/obophenotype/chebi_slim.owl
+    version_iri: http://purl.obolibrary.org/obo/chebi/obophenotype/releases/{version}/chebi_slim.owl
+    annotations:
+    - {property: owl:versionInfo, value: "{version}"}
+  - {op: convert, format: ofn, output: chebi_slim.owl}
+  - {op: convert, format: obo, clean_obo: "strict drop-untranslatable-axioms", output: chebi_slim.obo, check: false}
+  when: [imports]
+- target: clean
+  steps:
+  - {op: remove-file, paths: [mirror/chebi.owl.gz, mirror/chebi.owl], force: true}
+- target: mirror/chebi.owl
+  input: mirror/chebi.owl.gz
+  needs: [mirror/chebi.owl.gz]
+  steps:
+  - op: convert
+  when: [imports]
+- target: mirror/chebi.owl.gz
+  input: clean
+  needs: [clean]
+  steps:
+  - {op: fetch, url: http://purl.obolibrary.org/obo/chebi.owl.gz, dst: mirror/chebi.owl.gz}
+  when: [mirrors]
+- target: public_release
+  steps:
+  - {op: shell, command: "test {param:GHVERSION}"}
+  - {op: shell, command: "ls -alt chebi_slim.owl chebi_slim.obo"}
+  - {op: shell, command: "gh auth login", requires: [gh]}
+  - op: shell
+    command: gh release create {param:GHVERSION} --title "{version}" --draft chebi_slim.owl chebi_slim.obo --generate-notes
+    requires: [gh]
