@@ -4288,6 +4288,31 @@ fn a_target_made_from_the_definitions_has_them_brought_up_to_date_first() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A pattern table without its template stops the definitions before any
+/// module is written, whichever table it is: the module of a table ahead of it
+/// is not made either, and the error names the template.
+#[test]
+fn a_table_without_its_template_stops_the_definitions_with_no_module_made() {
+    let root = scratch("table_without_template");
+    let ont = root.join("src/ontology");
+    pattern_fixture(&root, "http://127.0.0.1:9/uberon.owl");
+    // After `part_of_x.tsv` in name order, so that table's module comes first.
+    write(
+        &root.join("src/patterns/data/default/zz_copy.tsv"),
+        "defined_class\tpart\nCL:1000003\tUBERON:0000955\n",
+    );
+    let out = bin().args(["make", "../patterns/definitions.owl", "-C"]).arg(&ont).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "a table without its template was built:\n{said}");
+    assert!(said.contains("zz_copy.yaml"), "the error does not name the missing template:\n{said}");
+    assert!(
+        !root.join("src/patterns/data/default/part_of_x.ofn").exists(),
+        "a module was written before the stage stopped:\n{said}"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// `pattern_clean` removes `all_pattern_terms.txt` and the pattern modules
 /// with their term files. The lists that name the modules exist only while
 /// patterns are generated, so with patterns kept (`PAT=false`) it removes

@@ -1823,6 +1823,16 @@ fn generate_patterns(repo: &Repo, plan: &Plan) -> Result<bool> {
     }
 
     status!("make: regenerating patterns/definitions.owl from {} DOSDP pattern(s)", names.len());
+    // Every table's template is read before any module is written: a table
+    // without one stops the stage with no module made, whichever table it is.
+    let templates: Vec<String> = dosdp
+        .patterns
+        .iter()
+        .map(|p| {
+            std::fs::read_to_string(repo.dir.join(&p.template))
+                .with_context(|| format!("reading DOSDP template {}", p.template))
+        })
+        .collect::<Result<_>>()?;
     // Labels + the permutation annotation index come from the edit ontology AND
     // its import closure (resolved via the catalog) — the fillers' labels live in
     // the imports, so without the closure they cannot be resolved at all.
@@ -1858,7 +1868,7 @@ fn generate_patterns(repo: &Repo, plan: &Plan) -> Result<bool> {
     // restricted to logical axioms, `data/full` unrestricted — and merges both.
     let mut batch_dir: Option<std::path::PathBuf> = None;
     let mut batch_index = 0usize;
-    for pattern in dosdp.patterns.iter() {
+    for (pattern, pat) in dosdp.patterns.iter().zip(&templates) {
         let dir_of = Path::new(&pattern.data).parent().map(Path::to_path_buf);
         if batch_dir.as_deref() != dir_of.as_deref() {
             batch_dir = dir_of;
@@ -1894,11 +1904,9 @@ fn generate_patterns(repo: &Repo, plan: &Plan) -> Result<bool> {
             ..Default::default()
         };
         let name = &pattern.name;
-        let pat = std::fs::read_to_string(repo.dir.join(&pattern.template))
-            .with_context(|| format!("reading DOSDP template {}", pattern.template))?;
         let data = std::fs::read_to_string(repo.dir.join(&pattern.data))
             .with_context(|| format!("reading DOSDP data {}", pattern.data))?;
-        let m = crate::dosdp::generate_with(&pat, &data, &labels, &gopts)
+        let m = crate::dosdp::generate_with(pat, &data, &labels, &gopts)
             .with_context(|| format!("dosdp pattern `{name}`"))?;
         // The per-pattern module, beside its data table. It is what
         // `definitions.owl` is merged from, so it belongs on disk: the
