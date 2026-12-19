@@ -2334,6 +2334,11 @@ fn a_table_made_from_a_mirror_with_a_rule_follows_the_mirror() {
         assert!(out.status.success(), "{how}: the table was not made:\n{}", err(&out));
         let table = std::fs::read_to_string(ont.join("a-table.tsv")).unwrap();
         assert!(table.contains("http://example.org/a/1") && !table.contains("/a/2"), "{how}: {table}");
+        // The table just made is dated back, so that the mirror written next
+        // is newer whatever the clock's resolution: written in the same tick,
+        // the two would have one time, and a table as old as its mirror is up
+        // to date.
+        dated(&root, std::time::SystemTime::now() - std::time::Duration::from_secs(3600));
         renewed();
         let out = om(&["a-table.tsv"]);
         assert!(out.status.success(), "{how}: the second build failed:\n{}", err(&out));
