@@ -1299,6 +1299,10 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
                 stage.finish_ok();
                 return Ok(());
             }
+            Claimed::Failed => {
+                stage.finish_err();
+                return Err(Claimed::failed(&a.target));
+            }
             Claimed::Circular(c) => {
                 status!("make: {}", c.dropped());
                 stage.finish_ok();
@@ -2247,6 +2251,18 @@ fn memo_has(repo: &Repo, target: &str) -> bool {
     repo.built.lock().unwrap().iter().any(|m| same_target(m, target, &dir_rel))
 }
 
+/// Whether the build of `target` failed earlier in this run, however the two
+/// spell it ([`memo_has`]).
+fn failed_has(repo: &Repo, target: &str) -> bool {
+    let dir_rel = repo
+        .dir
+        .strip_prefix(&repo.root)
+        .ok()
+        .map(|d| d.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    repo.failed.lock().unwrap().iter().any(|m| same_target(m, target, &dir_rel))
+}
+
 /// Say that the prerequisite `target` is dropped where its build waits for this
 /// one: a walk that reaches it again is going round a cycle.
 fn report_circular(repo: &Repo, target: &str) {
@@ -2386,6 +2402,7 @@ fn ensure_import_module(
     let mut held = match claim(repo, name) {
         Claimed::Held(held) => held,
         Claimed::Built => return Ok(false),
+        Claimed::Failed => return Err(Claimed::failed(name)),
         Claimed::Circular(c) => {
             status!("make: {}", c.dropped());
             return Ok(false);
@@ -2472,7 +2489,22 @@ fn import_rule_prerequisites(
     Ok(())
 }
 
+/// Build `target` by its recipe, once per run. A build that fails is recorded
+/// as failed (`Repo::failed`), so a later path that reaches the target is told
+/// it failed rather than finding it built.
 fn run_target_recipe_inner(
+    repo: &Repo,
+    target: &str,
+    seen: &mut std::collections::HashSet<String>,
+) -> Result<()> {
+    let built = visit_target_recipe(repo, target, seen);
+    if built.is_err() {
+        repo.failed.lock().unwrap().insert(target.to_string());
+    }
+    built
+}
+
+fn visit_target_recipe(
     repo: &Repo,
     target: &str,
     seen: &mut std::collections::HashSet<String>,
@@ -2493,13 +2525,15 @@ fn run_target_recipe_inner(
     let mut held = match claim(repo, target) {
         Claimed::Held(held) => held,
         Claimed::Built => return Ok(()),
+        Claimed::Failed => return Err(Claimed::failed(target)),
         Claimed::Circular(c) => {
             status!("make: {}", c.dropped());
             return Ok(());
         }
     };
-    // Visited is built, whatever comes of it: a target that failed is not tried
-    // again by the next path that reaches it.
+    // Visited is settled, whatever comes of it: a target that failed is recorded
+    // failed when this returns, and the next path that reaches it is told so
+    // rather than trying it again.
     held.succeed();
     let a = repo.target(target).ok_or_else(|| {
         anyhow::anyhow!(
@@ -2728,7 +2762,8 @@ fn run_target_recipe_inner(
         // them is the seed stage's.
         let seed = !repo.regenerate_patterns
             || missing.iter().any(|n| !n.ends_with(".ofn") && !n.ends_with("definitions.owl"));
-        match claim(repo, if seed { "\u{1}pattern-seed" } else { "\u{1}patterns" }) {
+        let stage_key = if seed { "\u{1}pattern-seed" } else { "\u{1}patterns" };
+        match claim(repo, stage_key) {
             Claimed::Held(mut held) => {
                 held.succeed();
                 if seed {
@@ -2740,6 +2775,7 @@ fn run_target_recipe_inner(
                 }
             }
             Claimed::Built => {}
+            Claimed::Failed => return Err(Claimed::failed(stage_key)),
             // The stage that writes them waits for this target: the products
             // are read as they stand.
             Claimed::Circular(_) => {
@@ -2787,6 +2823,7 @@ pub fn run_target_steps(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOp
     let mut held = match claim(&repo, target) {
         Claimed::Held(held) => held,
         Claimed::Built => return Ok(()),
+        Claimed::Failed => return Err(Claimed::failed(target)),
         Claimed::Circular(c) => {
             status!("make: {}", c.dropped());
             return Ok(());
@@ -2800,7 +2837,11 @@ pub fn run_target_steps(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOp
             crate::spec::PLAN_FILE
         )
     })?;
-    run_own_steps(&repo, target, a)
+    let ran = run_own_steps(&repo, target, a);
+    if ran.is_err() {
+        repo.failed.lock().unwrap().insert(target.to_string());
+    }
+    ran
 }
 
 /// Whether `target` is made again, once what it needs is up to date: a phony
@@ -4608,6 +4649,7 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     let held = match claim(repo, &once) {
         Claimed::Held(held) => Some(held),
         Claimed::Built => None,
+        Claimed::Failed => return Err(Claimed::failed(&once)),
         // Made by a build that waits for this one: the mirror is read as it
         // stands.
         Claimed::Circular(c) => {
@@ -6463,6 +6505,7 @@ fn ensure_prerequisite(
     let mut held = match claim(repo, target) {
         Claimed::Held(held) => held,
         Claimed::Built => return Ok(()),
+        Claimed::Failed => return Err(Claimed::failed(target)),
         Claimed::Circular(c) => {
             status!("make: {}", c.dropped());
             return Ok(());
@@ -8556,6 +8599,7 @@ fn resolve_input(
                         anyhow::anyhow!("input `{inp}` was built in this run and is no file to read")
                     })
                 }
+                Claimed::Failed => return Err(Claimed::failed(inp)),
                 Claimed::Circular(c) => bail!("input `{inp}` of `{target}` does not exist: {}", c.unmade()),
             };
             held.succeed();

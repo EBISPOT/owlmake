@@ -491,6 +491,123 @@ fn a_circular_prerequisite_is_dropped_as_make_drops_it() {
     }
 }
 
+/// A target whose build fails is not built again in that run, and nothing that
+/// needs it is built either: the file of its name on disk is not this run's,
+/// however much newer than what needs it. As GNU Make 4.3 builds `all` here, with
+/// and without `-k`: `No rule to make target 'input.txt', needed by
+/// 'product.owl'`, the build fails, and `product.obo` is left as it was though
+/// the `product.owl` beside it is newer. The same with two jobs, and from the
+/// plan alone.
+#[test]
+fn a_target_that_needs_one_that_failed_is_not_remade() {
+    use std::time::{Duration, SystemTime};
+    let makefile = "all: product.owl product.obo\n\n\
+                    product.owl: input.txt\n\tcp input.txt product.owl\n\n\
+                    product.obo: product.owl\n\tcp product.owl product.obo\n";
+    // A release made before: `product.owl` is newer than `product.obo`, and
+    // `input.txt` is gone.
+    let lay_out = |dir: &Path| {
+        let dated = |file: &str, text: &str, age: u64| {
+            std::fs::write(dir.join(file), text).unwrap();
+            let file = std::fs::File::options().write(true).open(dir.join(file)).unwrap();
+            file.set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+        };
+        dated("product.obo", "old obo\n", 7200);
+        dated("product.owl", "stale owl\n", 3600);
+    };
+    let runs: [&[&str]; 4] = [&["all"], &["-k", "all"], &["-j2", "all"], &["-j2", "-k", "all"]];
+    for args in runs {
+        let case = args.join(" ");
+        for plan_alone in [false, true] {
+            let case = format!("`om make {case}`{}", if plan_alone { " from the plan alone" } else { "" });
+            let dir = workdir(&format!("needs-failed-{}-{plan_alone}", args.join("").replace('-', "")));
+            std::fs::write(dir.join("Makefile"), makefile).unwrap();
+            if plan_alone {
+                let wrote = std::process::Command::new(BIN)
+                    .args(["make", "--plan-only", "--regenerate"])
+                    .current_dir(&dir)
+                    .output()
+                    .expect("running om");
+                assert!(wrote.status.success(), "{case}: writing the plan failed:\n{}", String::from_utf8_lossy(&wrote.stderr));
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+            }
+            lay_out(&dir);
+            let (ok, err) =
+                make_within(&dir, args, 30).unwrap_or_else(|| panic!("{case}: the build was still running after 30 seconds"));
+            assert!(!ok, "{case}: the build succeeded:\n{err}");
+            assert!(
+                err.contains("no rule to make target `input.txt`, needed by `product.owl`"),
+                "{case}: the failure is not named:\n{err}"
+            );
+            assert_eq!(
+                std::fs::read_to_string(dir.join("product.obo")).unwrap(),
+                "old obo\n",
+                "{case}: `product.obo` was made from a `product.owl` this run failed to make:\n{err}"
+            );
+            assert!(
+                err.contains("`product.owl` failed earlier in this run"),
+                "{case}: the build does not say why `product.obo` is not made:\n{err}"
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
+/// Two targets that share a prerequisite whose recipe fails: under `-k` the
+/// first fails for want of it, and the second is not made from the file of its
+/// name on disk either, with one job or two, and from the plan alone. As GNU
+/// Make 4.3 builds `-k ex.owl ex.obo` here: both are `not remade because of
+/// errors`, and both files are left as they were.
+#[test]
+fn targets_that_share_a_failed_prerequisite_are_not_remade() {
+    use std::time::{Duration, SystemTime};
+    let makefile = "ex.owl: shared.ofn\n\trobot convert -i shared.ofn -o ex.owl\n\n\
+                    ex.obo: shared.ofn\n\trobot convert -i shared.ofn --check false -o ex.obo\n\n\
+                    shared.ofn: src.ofn\n\tfalse\n";
+    let ontology = |iri: &str| format!("Ontology(<http://example.org/{iri}>\nDeclaration(Class(<http://example.org/A>))\n)\n");
+    for jobs in ["-j1", "-j2"] {
+        for plan_alone in [false, true] {
+            let case = format!("{jobs}{}", if plan_alone { " from the plan alone" } else { "" });
+            let dir = workdir(&format!("share-failed{jobs}-{plan_alone}"));
+            std::fs::write(dir.join("Makefile"), makefile).unwrap();
+            if plan_alone {
+                let wrote = std::process::Command::new(BIN)
+                    .args(["make", "--plan-only", "--regenerate"])
+                    .current_dir(&dir)
+                    .output()
+                    .expect("running om");
+                assert!(wrote.status.success(), "{case}: writing the plan failed:\n{}", String::from_utf8_lossy(&wrote.stderr));
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+            }
+            // A release made before, whose source has changed since.
+            let dated = |file: &str, text: &str, age: u64| {
+                std::fs::write(dir.join(file), text).unwrap();
+                let file = std::fs::File::options().write(true).open(dir.join(file)).unwrap();
+                file.set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+            };
+            dated("ex.owl", "old owl\n", 7200);
+            dated("ex.obo", "old obo\n", 7200);
+            dated("shared.ofn", &ontology("stale.owl"), 3600);
+            dated("src.ofn", &ontology("src.owl"), 0);
+            let (ok, err) = make_within(&dir, &[jobs, "-k", "ex.owl", "ex.obo"], 30)
+                .unwrap_or_else(|| panic!("{case}: the build was still running after 30 seconds"));
+            assert!(!ok, "{case}: the build succeeded:\n{err}");
+            for (file, old) in [("ex.owl", "old owl\n"), ("ex.obo", "old obo\n")] {
+                assert_eq!(
+                    std::fs::read_to_string(dir.join(file)).unwrap(),
+                    old,
+                    "{case}: `{file}` was made from a `shared.ofn` this run failed to make:\n{err}"
+                );
+            }
+            assert!(
+                err.contains("`shared.ofn` failed earlier in this run"),
+                "{case}: the build does not say why the second target is not made:\n{err}"
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
 /// An ontology with one labelled class, in RDF/XML.
 const A_OWL: &str = r#"<?xml version="1.0"?>
 <rdf:RDF xmlns="http://example.org/a#"
@@ -971,6 +1088,29 @@ fn a_failed_command_is_reported_by_its_exit_status_or_its_signal() {
     for unsaid in ["exit Some", "exit None", &format!("{BIN} jq")] {
         assert!(!err.contains(unsaid), "{unsaid:?} in:\n{err}");
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A target that failed is reported failed by every path that reaches it in the
+/// same run, and is not built again. `broken.obo` is made by the recipe of
+/// `broken.txt` (`made_by`), as chebi_obo_slim's `chebi_slim.obo` is by that of
+/// `chebi_slim.owl`, so `all` reaches `broken.txt` once as its own prerequisite
+/// and again through `broken.obo`. The second is the same failure, not a pass.
+#[test]
+fn a_target_that_failed_is_reported_failed_wherever_it_is_reached_again() {
+    let root = workdir("failed-reached-again");
+    let targets = "  - target: broken.txt\n    steps:\n      - op: shell\n        command: echo tried >> tries.txt && exit 3\n\
+                   \x20 - target: broken.obo\n    needs: [broken.txt]\n    made_by: broken.txt\n\
+                   \x20 - target: all\n    needs: [broken.txt, broken.obo]\n";
+    let (ok, err) = make_own_plan_stating(&root, "phony: [all]\n", targets, &["all"]);
+    assert!(!ok, "the build succeeded:\n{err}");
+    assert!(!err.contains("[PASS] broken.txt"), "a target that failed was reported passed:\n{err}");
+    assert!(err.contains("[FAIL] broken.txt: `broken.txt` failed earlier in this run"), "the second path to the target that failed did not report it:\n{err}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("tries.txt")).unwrap_or_default(),
+        "tried\n",
+        "a target that failed was built again in the same run:\n{err}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
