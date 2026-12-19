@@ -1233,6 +1233,153 @@ fn the_merged_import_makes_a_seed_list_before_it_reads_it() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Under base merging no product's module has a rule of its own, and each
+/// product is extracted over its term list, `imports/<id>_terms.txt`. The plan
+/// names the list whether or not the tree holds it, so the plan resolved
+/// before the list is written is the plan resolved after it. The build reads
+/// the list when it runs: with it, the merged import holds what it seeds;
+/// without it, the build stops, naming the list and the merged import that
+/// needs it, and writes no merged import. So does GNU Make with the Makefile
+/// ODK 1.6.1 generates for this configuration, whose merged import lists every
+/// product's term list among its prerequisites.
+#[test]
+fn a_merged_import_reads_its_term_lists_when_it_is_built() {
+    let root = scratch("mergedterms");
+    let ont = root.join("src/ontology");
+    write(
+        &root.join("owlmake.yaml"),
+        "emulate_odk_version: 1.6.1\n\
+         id: tiny\n\
+         uribase: http://example.org\n\
+         edit_format: ofn\n\
+         release_artefacts:\n- full\n\
+         export_formats:\n- owl\n\
+         import_group:\n  use_base_merging: true\n  products:\n  - id: x\n\
+         report:\n  custom_sparql_checks: []\n  custom_sparql_exports: []\n",
+    );
+    write(
+        &ont.join("tiny-edit.ofn"),
+        "Ontology(<http://example.org/tiny.owl>\n\
+         Declaration(Class(<http://example.org/tiny/TINY_0000001>))\n\
+         )\n",
+    );
+    // X_1 is what the list seeds, X_2 its parent and X_3 a leaf nothing seeds.
+    // The mirrors are on disk and every run pins them, so nothing is fetched.
+    let mirror = "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://example.org/x.owl>\n\
+         Declaration(Class(<http://example.org/x/X_1>))\n\
+         Declaration(Class(<http://example.org/x/X_2>))\n\
+         Declaration(Class(<http://example.org/x/X_3>))\n\
+         SubClassOf(<http://example.org/x/X_1> <http://example.org/x/X_2>)\n\
+         AnnotationAssertion(rdfs:label <http://example.org/x/X_1> \"x one\")\n\
+         AnnotationAssertion(rdfs:label <http://example.org/x/X_2> \"x two\")\n\
+         AnnotationAssertion(rdfs:label <http://example.org/x/X_3> \"x three\")\n\
+         )\n";
+    write(&ont.join("mirror/x.owl"), mirror);
+    write(&ont.join("mirror/merged.owl"), mirror);
+    write(
+        &root.join("src/sparql/terms.sparql"),
+        "SELECT DISTINCT ?term WHERE { { ?s ?p ?term . } UNION { ?term ?p2 ?o . } FILTER(isIRI(?term)) }\n",
+    );
+    let om = |args: &[&str]| bin().arg("make").args(args).args(["MIR=false", "-C"]).arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let plan = || {
+        let out = om(&["--plan-only", "TODAY=2020-01-01"]);
+        assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+    let terms = ont.join("imports/x_terms.txt");
+    let merged = ont.join("imports/merged_import.owl");
+
+    let without = plan();
+    write(&terms, "http://example.org/x/X_1\n");
+    let with = plan();
+    assert_eq!(without, with, "the plan changed with the term list");
+    assert!(with.contains("seed: imports/x_terms.txt"), "the product is not seeded from its term list:\n{with}");
+
+    let out = om(&["imports/merged_import.owl", "--rebuild", "imports"]);
+    assert!(out.status.success(), "the merged import did not build with its term list:\n{}", err(&out));
+    let module = std::fs::read_to_string(&merged).unwrap();
+    assert!(
+        module.contains("X_1") && module.contains("X_2") && !module.contains("X_3"),
+        "the merged import is not the module the term list seeds:\n{module}"
+    );
+
+    std::fs::remove_file(&merged).unwrap();
+    std::fs::remove_file(&terms).unwrap();
+    let out = om(&["imports/merged_import.owl", "--rebuild", "imports"]);
+    assert!(
+        !out.status.success()
+            && err(&out).contains("no rule to make target `imports/x_terms.txt`, needed by `imports/merged_import.owl`"),
+        "the merged import built without its term list:\n{}",
+        err(&out)
+    );
+    assert!(!merged.exists(), "a merged import was written without its term list");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A merged import is made from every term list the plan names, and reads
+/// them as it is built, whatever route reaches it. One that is not there, and
+/// that nothing in the plan makes, stops the build, naming the list and the
+/// merged import: it is not read as a list with nothing in it.
+#[test]
+fn a_merged_import_stops_at_a_term_list_that_is_not_there() {
+    let root = scratch("mergedmissing");
+    let ont = root.join("src/ontology");
+    let mirror = ont.join("mirror/a.owl");
+    write(
+        &mirror,
+        "Ontology(<http://example.org/a.owl>\n\
+         Declaration(Class(<http://example.org/a/A_1>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("x-edit.ofn"),
+        "Ontology(<http://example.org/x-edit.owl>\n\
+         Declaration(Class(<http://example.org/x/X_9>))\n\
+         )\n",
+    );
+    write(
+        &root.join("owlmake.yaml"),
+        &format!(
+            "use_builtin_rules: false\n\
+             id: x\n\
+             version: '1'\n\
+             ontology_iri: http://example.org/x.owl\n\
+             reasoner: elk\n\
+             use_base_merging: true\n\
+             merged_import: src/ontology/imports/merged_import.owl\n\
+             edit_file: src/ontology/x-edit.ofn\n\
+             imports:\n\
+             - id: a\n\
+             \x20 source: file://{mirror}\n\
+             \x20 output: src/ontology/imports/a_import.owl\n\
+             \x20 steps:\n\
+             \x20 - op: extract\n\
+             \x20   method: BOT\n\
+             \x20   term_files:\n\
+             \x20   - src/ontology/imports/a_terms.txt\n\
+             \x20 product:\n\
+             \x20   id: a\n\
+             \x20   mirror_from: file://{mirror}\n",
+            mirror = mirror.display(),
+        ),
+    );
+    let out = bin()
+        .args(["make", "imports/merged_import.owl", "--rebuild", "imports", "--keep", "mirrors", "-C"])
+        .arg(&ont)
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success()
+            && err.contains("no rule to make target `imports/a_terms.txt`, needed by `imports/merged_import.owl`"),
+        "the merged import built without a term list its plan names:\n{err}"
+    );
+    assert!(!ont.join("imports/merged_import.owl").exists(), "a merged import was written without its term list");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// With `merged_import_shards`, the merged import is one functional-syntax
 /// document per source ontology plus an index that `owl:imports` them, and a
 /// single `rewriteURI` catalog line resolves the lot. Ontology-level components

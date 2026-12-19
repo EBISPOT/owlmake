@@ -3470,10 +3470,10 @@ fn build_import_module_steps(
     // `<…/GOCHE_*>`).
     model = drop_excluded(model, plan)?;
 
-    // Fallback seed: an extract that declares no seed term file is seeded from the
-    // edit ontology's signature, which is what an import with no committed terms
-    // file relies on. Materialized as a temp term file injected into the first
-    // extract.
+    // Fallback seed: an extract or filter that declares no seed term file is
+    // seeded from the edit ontology's signature, materialized as a temp term
+    // file injected into the first of them. A synthesized pipeline always
+    // declares its product's term list, so it never comes here.
     let needs_editsig = imp.seed_term_files().is_empty()
         && imp
             .steps
@@ -5002,17 +5002,25 @@ fn drop_excluded(model: crate::model::Model, plan: &Plan) -> Result<crate::model
 /// a product no longer configured can't leak into the seed. A seed list the plan
 /// makes by a rule of its own (EFO's `imports/<id>_terms.txt`, a `cat` of its
 /// `iri_dependencies/` lists) is brought up to date before it is read, as it is
-/// before a module's own pipeline reads it.
+/// before a module's own pipeline reads it. One the plan does not make is read
+/// as it stands, and one that is not there stops the build, naming the list and
+/// the merged import that needs it.
 fn import_seed(repo: &Repo, plan: &Plan) -> Result<std::collections::HashSet<String>> {
     let mut seed = std::collections::HashSet::new();
     let mut seen = std::collections::HashSet::new();
+    let merged = plan.merged_import.as_deref().unwrap_or("imports/merged_import.owl");
     for imp in &plan.imports {
         for tf in imp.seed_term_files() {
+            let path = repo.dir.join(&tf);
             if repo.target(&tf).is_some() {
                 run_target_recipe_inner(repo, &tf, &mut seen)
                     .with_context(|| format!("import `{}`: building its seed {tf}", imp.id))?;
+            } else if !path.exists() && !assumed_new(repo, &tf) {
+                bail!("no rule to make target `{tf}`, needed by `{merged}`");
             }
-            for line in std::fs::read_to_string(repo.dir.join(&tf)).unwrap_or_default().lines() {
+            let text = std::fs::read_to_string(&path)
+                .with_context(|| format!("import `{}`: reading its seed {tf}", imp.id))?;
+            for line in text.lines() {
                 // A `*_terms.txt` lists seed terms as OBO CURIEs (`GO:0000279`),
                 // not IRIs — `extract --term-file` expands them via the prefix
                 // map. Accepting only `http…` here silently drops every committed

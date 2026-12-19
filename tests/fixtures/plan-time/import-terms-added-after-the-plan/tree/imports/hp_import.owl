@@ -1,0 +1,6 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Ontology(<http://purl.obolibrary.org/obo/hp/imports/hp_import.owl>
+Declaration(Class(:HP_1))
+Declaration(Class(:HP_2))
+SubClassOf(:HP_1 :HP_2)
+)
