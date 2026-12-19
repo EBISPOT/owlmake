@@ -47,7 +47,6 @@ targets:
     - {property: owl:versionInfo, value: "{version}"}
   - {op: convert, format: ofn, output: chebi_slim.owl}
   - {op: convert, format: obo, clean_obo: "strict drop-untranslatable-axioms", output: chebi_slim.obo, check: false}
-  when: [imports]
 - target: clean
   steps:
   - {op: remove-file, paths: [mirror/chebi.owl.gz, mirror/chebi.owl], force: true}
@@ -56,7 +55,6 @@ targets:
   needs: [mirror/chebi.owl.gz]
   steps:
   - op: convert
-  when: [imports]
 - target: mirror/chebi.owl.gz
   input: clean
   needs: [clean]
