@@ -2272,6 +2272,82 @@ fn a_rebuild_of_the_imports_makes_what_make_makes_in_its_sequence() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A table made from a mirror the build fetches by a rule follows that mirror,
+/// as make has it follow: once the mirror is newer than the table, the next
+/// build makes the table again, with the Makefile and from the file alone
+/// (EFO's `build/mondo-mirror-obsoletes.tsv`, read from `mirror/mondo.owl`,
+/// which `mondo_mirror_version.txt` pins). The imports group keeps its other
+/// members by default, but this one is the product of rules that exist in
+/// every run.
+#[test]
+fn a_table_made_from_a_mirror_with_a_rule_follows_the_mirror() {
+    let root = scratch("mirror_table");
+    let ont = root.join("src/ontology");
+    let extra = "\na-table.tsv: mirror/a.owl\n\t$(ROBOT) query --input $< --select terms.sparql $@\n";
+    let laid_out = |plan: Option<&str>| {
+        efo_imports_fixture(&root, plan);
+        let makefile = std::fs::read_to_string(ont.join("Makefile")).unwrap();
+        write(&ont.join("Makefile"), &format!("{makefile}{extra}"));
+        dated(&root, std::time::SystemTime::now() - std::time::Duration::from_secs(3600));
+    };
+    // The mirror after upstream adds a class: newer than the table made before.
+    let renewed = || {
+        write(
+            &ont.join("mirror/a.owl"),
+            "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+             Ontology(<http://example.org/a.owl>\n\
+             Declaration(Class(<http://example.org/a/1>))\n\
+             Declaration(Class(<http://example.org/a/2>))\n\
+             )\n",
+        );
+    };
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    laid_out(None);
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+
+    // Where GNU make is installed it is asked: a table as old as its mirror is
+    // up to date, and one older than its mirror is made again.
+    laid_out(Some(&plan));
+    write(&ont.join("a-table.tsv"), "?s\n<http://example.org/a/1>\n");
+    dated(&root, std::time::SystemTime::now() - std::time::Duration::from_secs(3600));
+    let asked = || Command::new("make").args(["-n", "a-table.tsv", "-C"]).arg(&ont).output();
+    if let Ok(before) = asked() {
+        if before.status.success() {
+            let remade = |out: &std::process::Output| String::from_utf8_lossy(&out.stdout).contains("query --input mirror/a.owl");
+            assert!(!remade(&before), "GNU make remakes a table as old as its mirror");
+            renewed();
+            let after = asked().unwrap();
+            assert!(remade(&after), "GNU make does not make the table again after its mirror changed");
+        }
+    }
+
+    for how in ["with the Makefile", "from the file alone"] {
+        laid_out(Some(&plan));
+        if how != "with the Makefile" {
+            std::fs::remove_file(ont.join("Makefile")).unwrap();
+        }
+        let out = om(&["a-table.tsv"]);
+        assert!(out.status.success(), "{how}: the table was not made:\n{}", err(&out));
+        let table = std::fs::read_to_string(ont.join("a-table.tsv")).unwrap();
+        assert!(table.contains("http://example.org/a/1") && !table.contains("/a/2"), "{how}: {table}");
+        renewed();
+        let out = om(&["a-table.tsv"]);
+        assert!(out.status.success(), "{how}: the second build failed:\n{}", err(&out));
+        let table = std::fs::read_to_string(ont.join("a-table.tsv")).unwrap();
+        assert!(
+            table.contains("http://example.org/a/2"),
+            "{how}: the table was kept though its mirror is newer:\n{table}\n{}",
+            err(&out)
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// `ONT` names the ontology only where the Makefile reads it. Given to a
 /// Makefile that never reads it, on the command line or in the Makefile's own
 /// assignment, it changes nothing the plan does: the plan is the same file

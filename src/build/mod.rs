@@ -637,6 +637,15 @@ fn mirror_import_for<'p>(repo: &Repo<'p>, path: &str) -> Option<&'p crate::plan:
     repo.plan.imports.iter().find(|i| parts(&format!("{dir}/{}.owl", i.id)) == want)
 }
 
+/// Whether `a` is made from the mirror of an import whose mirror the build makes
+/// by a rule of its own (the plan records the rule's steps): EFO's
+/// `mirror/mondo.owl: mondo_mirror_version.txt`.
+fn made_from_a_mirror_with_a_rule(repo: &Repo, a: &ArtefactPlan) -> bool {
+    a.needs
+        .iter()
+        .any(|n| mirror_import_for(repo, n).is_some_and(|imp| !imp.mirror_steps.is_empty()))
+}
+
 /// Whether a path names one of the DOSDP products owlmake writes natively
 /// (`write_pattern_seed_files` / `regenerate_patterns_planned`), and which
 /// therefore has no plan rule to build it.
@@ -2515,7 +2524,17 @@ fn run_target_recipe_inner(
     // an absent mirror and stops with "No rule to make target"; downloading it
     // instead is a silent substitution of a different input (P5), and it is how a
     // `MIR=false` run came to overwrite pinned copies with today's upstream.
-    if let Some(pin) = pinned_by(repo, target) {
+    //
+    // A target the run keeps only because that is its group's default is still
+    // the product of its own rule where the build has a rule for the mirror it
+    // is made from, as an import module cut from such a mirror is
+    // ([`ensure_import_module`]): it is an ordinary file target, made again when
+    // what it is made from is newer than it. EFO's
+    // `build/mondo-mirror-obsoletes.tsv` reads `mirror/mondo.owl`, which
+    // `mondo_mirror_version.txt` pins, so a new MONDO release there leaves the
+    // table out of date. A target the caller pinned stands whatever its age.
+    let pin = pinned_by(repo, target).filter(|pin| pin.explicit || !made_from_a_mirror_with_a_rule(repo, a));
+    if let Some(pin) = pin {
         if repo.dir.join(target).exists() {
             status!("make: `{target}` pinned ({pin})");
             return Ok(());
