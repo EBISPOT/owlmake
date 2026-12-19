@@ -13,12 +13,19 @@
 //! that would never end is known before it begins. The target is then
 //! [`Circular`]: the claimant goes on without it and says so, and a step that
 //! reads the file reads it as it stands.
+//!
+//! A target whose build failed is not built again in that run, and nothing
+//! that needs it is made: whatever file of its name is on disk is not what this
+//! run made of it. A builder whose build of a target fails records that
+//! ([`Claim::build`], [`Claim::fail`]) before it lets the target go, and a claim
+//! of the target answers [`Claimed::Failed`] from then on, on every path that
+//! reaches it, to a builder that waited for it as well.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
-use super::{memo_has, same_target, Repo};
+use super::{failed_in_run, memo_has, same_target, Repo};
 
 /// A thread that builds targets.
 #[derive(Clone)]
@@ -162,6 +169,23 @@ impl Claim<'_> {
     pub(crate) fn succeed(&mut self) {
         self.succeeded = true;
     }
+
+    /// Record the target as failed in this run, while it is still held.
+    pub(crate) fn fail(&mut self) {
+        self.repo.failed.lock().unwrap().insert(self.key.clone());
+    }
+
+    /// Build the target with `build`. It is visited whatever comes of that, so
+    /// no later visit builds it again, and where `build` fails it is failed in
+    /// this run.
+    pub(crate) fn build<T>(mut self, build: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
+        self.succeed();
+        let made = build();
+        if made.is_err() {
+            self.fail();
+        }
+        made
+    }
 }
 
 impl Drop for Claim<'_> {
@@ -183,8 +207,16 @@ pub(crate) enum Claimed<'a> {
     Held(Claim<'a>),
     /// It is built: by this run earlier, or by the builder this one waited for.
     Built,
+    /// Its build failed in this run: earlier, or in the builder this one waited
+    /// for. It is not built again, and nothing that needs it is made.
+    Failed,
     /// It is being built by a builder that waits for this one.
     Circular(Circular),
+}
+
+/// Why a target that needs `key`, whose build failed in this run, is not made.
+pub(crate) fn not_remade(key: &str) -> anyhow::Error {
+    anyhow::anyhow!("not remade because of errors: `{}` failed in this run", shown(key))
 }
 
 /// The ontology directory as a path from the repository root, which is how a
@@ -200,6 +232,9 @@ pub(crate) fn claim<'a>(repo: &'a Repo<'a>, key: &str) -> Claimed<'a> {
     let me = Builder::current();
     let mut state = repo.claims.state.lock().unwrap();
     loop {
+        if failed_in_run(repo, key) {
+            return Claimed::Failed;
+        }
         if memo_has(repo, key) {
             return Claimed::Built;
         }
