@@ -2272,6 +2272,156 @@ fn a_rebuild_of_the_imports_makes_what_make_makes_in_its_sequence() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A table made from a mirror the build fetches by a rule follows that mirror,
+/// as make has it follow: once the mirror is newer than the table, the next
+/// build makes the table again, with the Makefile and from the file alone
+/// (EFO's `build/mondo-mirror-obsoletes.tsv`, read from `mirror/mondo.owl`,
+/// which `mondo_mirror_version.txt` pins). The imports group keeps its other
+/// members by default, but this one is the product of rules that exist in
+/// every run.
+#[test]
+fn a_table_made_from_a_mirror_with_a_rule_follows_the_mirror() {
+    let root = scratch("mirror_table");
+    let ont = root.join("src/ontology");
+    let extra = "\na-table.tsv: mirror/a.owl\n\t$(ROBOT) query --input $< --select terms.sparql $@\n";
+    let laid_out = |plan: Option<&str>| {
+        efo_imports_fixture(&root, plan);
+        let makefile = std::fs::read_to_string(ont.join("Makefile")).unwrap();
+        write(&ont.join("Makefile"), &format!("{makefile}{extra}"));
+        dated(&root, std::time::SystemTime::now() - std::time::Duration::from_secs(3600));
+    };
+    // The mirror after upstream adds a class: newer than the table made before.
+    let renewed = || {
+        write(
+            &ont.join("mirror/a.owl"),
+            "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+             Ontology(<http://example.org/a.owl>\n\
+             Declaration(Class(<http://example.org/a/1>))\n\
+             Declaration(Class(<http://example.org/a/2>))\n\
+             )\n",
+        );
+    };
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    laid_out(None);
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+
+    // Where GNU make is installed it is asked: a table as old as its mirror is
+    // up to date, and one older than its mirror is made again.
+    laid_out(Some(&plan));
+    write(&ont.join("a-table.tsv"), "?s\n<http://example.org/a/1>\n");
+    dated(&root, std::time::SystemTime::now() - std::time::Duration::from_secs(3600));
+    let asked = || Command::new("make").args(["-n", "a-table.tsv", "-C"]).arg(&ont).output();
+    if let Ok(before) = asked() {
+        if before.status.success() {
+            let remade = |out: &std::process::Output| String::from_utf8_lossy(&out.stdout).contains("query --input mirror/a.owl");
+            assert!(!remade(&before), "GNU make remakes a table as old as its mirror");
+            renewed();
+            let after = asked().unwrap();
+            assert!(remade(&after), "GNU make does not make the table again after its mirror changed");
+        }
+    }
+
+    for how in ["with the Makefile", "from the file alone"] {
+        laid_out(Some(&plan));
+        if how != "with the Makefile" {
+            std::fs::remove_file(ont.join("Makefile")).unwrap();
+        }
+        let out = om(&["a-table.tsv"]);
+        assert!(out.status.success(), "{how}: the table was not made:\n{}", err(&out));
+        let table = std::fs::read_to_string(ont.join("a-table.tsv")).unwrap();
+        assert!(table.contains("http://example.org/a/1") && !table.contains("/a/2"), "{how}: {table}");
+        // The table just made is dated back, so that the mirror written next
+        // is newer whatever the clock's resolution: written in the same tick,
+        // the two would have one time, and a table as old as its mirror is up
+        // to date.
+        dated(&root, std::time::SystemTime::now() - std::time::Duration::from_secs(3600));
+        renewed();
+        let out = om(&["a-table.tsv"]);
+        assert!(out.status.success(), "{how}: the second build failed:\n{}", err(&out));
+        let table = std::fs::read_to_string(ont.join("a-table.tsv")).unwrap();
+        assert!(
+            table.contains("http://example.org/a/2"),
+            "{how}: the table was kept though its mirror is newer:\n{table}\n{}",
+            err(&out)
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A missing intermediate is left unmade only while the target that needs it
+/// is otherwise up to date; once that target is to be made again, every
+/// intermediate it depends on is made first, as GNU make makes them. EFO's
+/// `qc/diff_efo.owl_entities.txt` is the shape: committed, made from
+/// `qc/current_efo.owl_entities.txt` (rebuilt from the release) and
+/// `qc/latest_efo.owl_entities.txt`, which is fetched and depends on nothing,
+/// so its own prerequisites never make the diff out of date. Both
+/// intermediates are `.PRECIOUS`, and stay. With the Makefile and from the
+/// file alone.
+#[test]
+fn a_missing_intermediate_is_made_when_the_target_needing_it_is_made() {
+    let root = scratch("intermediate");
+    let makefile = "all: diff_x.txt\n\
+                    \n\
+                    cur_%.txt: src_%.txt\n\
+                    \tcp $< $@\n\
+                    \n\
+                    lat_%.txt:\n\
+                    \techo latest > $@\n\
+                    \n\
+                    .PRECIOUS: cur_%.txt lat_%.txt\n\
+                    \n\
+                    diff_%.txt: cur_%.txt lat_%.txt\n\
+                    \tcat $^ > $@\n";
+    let hour_ago = || std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    // The committed diff, newer than its source (`fresh`) or older (`stale`).
+    let laid_out = |stale: bool, plan: Option<&str>| {
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root.join("Makefile"), makefile);
+        write(&root.join("diff_x.txt"), "committed\n");
+        write(&root.join("src_x.txt"), "source\n");
+        if let Some(plan) = plan {
+            write(&root.join("owlmake.yaml"), plan);
+        }
+        let older = if stale { "diff_x.txt" } else { "src_x.txt" };
+        let file = std::fs::OpenOptions::new().write(true).open(root.join(older)).unwrap();
+        file.set_times(std::fs::FileTimes::new().set_modified(hour_ago())).unwrap();
+    };
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    laid_out(true, None);
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+
+    for how in ["with the Makefile", "from the file alone"] {
+        let run = |stale: bool| {
+            laid_out(stale, Some(&plan));
+            if how != "with the Makefile" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            om(&["diff_x.txt"])
+        };
+        // Up to date: neither intermediate is made, and the diff stands.
+        let out = run(false);
+        assert!(out.status.success(), "{how}, up to date: the build failed:\n{}", err(&out));
+        assert_eq!(std::fs::read_to_string(root.join("diff_x.txt")).unwrap(), "committed\n", "{how}");
+        assert!(!root.join("cur_x.txt").exists() && !root.join("lat_x.txt").exists(), "{how}: an intermediate was made");
+        // Out of date through one intermediate: both are made, and kept.
+        let out = run(true);
+        assert!(out.status.success(), "{how}, out of date: the build failed:\n{}", err(&out));
+        assert_eq!(std::fs::read_to_string(root.join("diff_x.txt")).unwrap(), "source\nlatest\n", "{how}");
+        assert!(root.join("cur_x.txt").exists() && root.join("lat_x.txt").exists(), "{how}: a precious intermediate was removed");
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// `ONT` names the ontology only where the Makefile reads it. Given to a
 /// Makefile that never reads it, on the command line or in the Makefile's own
 /// assignment, it changes nothing the plan does: the plan is the same file
@@ -2413,6 +2563,82 @@ fn a_run_names_the_ontology_command_another_way() {
     std::fs::rename(root.join("Makefile"), root.join("Makefile.stash")).unwrap();
     run("from the file alone");
     assert_eq!(std::fs::read_to_string(root.join("owlmake.yaml")).unwrap(), plan, "the plan file was rewritten");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// An ontology command of a recipe that names the plan's own catalog
+/// (EFO's `$(ROBOT) merge --catalog catalog-v001.xml -i $< …`) resolves its
+/// imports by the file every command of the plan reads, so the target is
+/// built, with its import merged through the catalog, with the Makefile and
+/// from the file alone. A command that names another catalog is refused by
+/// name where it would run.
+#[test]
+fn a_command_naming_the_plans_own_catalog_is_run() {
+    let root = scratch("own-catalog");
+    write(
+        &root.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Import(<http://example.org/dep.owl>)\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    write(
+        &root.join("dep.ofn"),
+        "Prefix(:=<http://example.org/dep/>)\n\
+         Ontology(<http://example.org/dep.owl>\n\
+         Declaration(Class(<http://example.org/dep/DEP_0000001>))\n\
+         )\n",
+    );
+    write(
+        &root.join("catalog-v001.xml"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n\
+         <catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+         \x20 <uri name=\"http://example.org/dep.owl\" uri=\"dep.ofn\"/>\n\
+         </catalog>\n",
+    );
+    write(
+        &root.join("Makefile"),
+        "ROBOT = robot\n\
+         \n\
+         merged.owl: source.ofn\n\
+         \t$(ROBOT) merge --catalog catalog-v001.xml -i $< -o $@\n\
+         \n\
+         other.owl: source.ofn\n\
+         \t$(ROBOT) merge --catalog other.xml -i $< -o $@\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let entry = |name: &str| {
+        plan.split("- target: ")
+            .find(|t| t.starts_with(&format!("{name}\n")))
+            .unwrap_or_else(|| panic!("no target {name}:\n{plan}"))
+            .to_string()
+    };
+    assert!(!entry("merged.owl").contains("unsupported-options"), "the plan's own catalog is refused:\n{plan}");
+    assert!(entry("other.owl").contains("--catalog other.xml"), "another catalog is not refused:\n{plan}");
+
+    let run = |what: &str| {
+        let _ = std::fs::remove_file(root.join("merged.owl"));
+        let out = om(&["merged.owl"]);
+        assert!(out.status.success(), "{what}: the build failed:\n{}", err(&out));
+        let merged = std::fs::read_to_string(root.join("merged.owl")).unwrap();
+        assert!(merged.contains("DEP_0000001"), "{what}: the import was not merged through the catalog:\n{merged}");
+        let out = om(&["other.owl"]);
+        assert!(
+            !out.status.success() && err(&out).contains("--catalog other.xml") && !root.join("other.owl").exists(),
+            "{what}: a command naming another catalog was not refused:\n{}",
+            err(&out)
+        );
+    };
+    run("with the Makefile");
+    std::fs::rename(root.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    run("from the file alone");
 
     let _ = std::fs::remove_dir_all(&root);
 }

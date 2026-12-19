@@ -637,6 +637,15 @@ fn mirror_import_for<'p>(repo: &Repo<'p>, path: &str) -> Option<&'p crate::plan:
     repo.plan.imports.iter().find(|i| parts(&format!("{dir}/{}.owl", i.id)) == want)
 }
 
+/// Whether `a` is made from the mirror of an import whose mirror the build makes
+/// by a rule of its own (the plan records the rule's steps): EFO's
+/// `mirror/mondo.owl: mondo_mirror_version.txt`.
+fn made_from_a_mirror_with_a_rule(repo: &Repo, a: &ArtefactPlan) -> bool {
+    a.needs
+        .iter()
+        .any(|n| mirror_import_for(repo, n).is_some_and(|imp| !imp.mirror_steps.is_empty()))
+}
+
 /// Whether a path names one of the DOSDP products owlmake writes natively
 /// (`write_pattern_seed_files` / `regenerate_patterns_planned`), and which
 /// therefore has no plan rule to build it.
@@ -2549,7 +2558,17 @@ fn visit_target_recipe(
     // an absent mirror and stops with "No rule to make target"; downloading it
     // instead is a silent substitution of a different input (P5), and it is how a
     // `MIR=false` run came to overwrite pinned copies with today's upstream.
-    if let Some(pin) = pinned_by(repo, target) {
+    //
+    // A target the run keeps only because that is its group's default is still
+    // the product of its own rule where the build has a rule for the mirror it
+    // is made from, as an import module cut from such a mirror is
+    // ([`ensure_import_module`]): it is an ordinary file target, made again when
+    // what it is made from is newer than it. EFO's
+    // `build/mondo-mirror-obsoletes.tsv` reads `mirror/mondo.owl`, which
+    // `mondo_mirror_version.txt` pins, so a new MONDO release there leaves the
+    // table out of date. A target the caller pinned stands whatever its age.
+    let pin = pinned_by(repo, target).filter(|pin| pin.explicit || !made_from_a_mirror_with_a_rule(repo, a));
+    if let Some(pin) = pin {
         if repo.dir.join(target).exists() {
             status!("make: `{target}` pinned ({pin})");
             return Ok(());
@@ -2601,6 +2620,8 @@ fn visit_target_recipe(
     let mut failures: Vec<(String, anyhow::Error)> = Vec::new();
     // The prerequisites this target builds, after the ones it leaves alone.
     let mut to_build: Vec<&String> = Vec::new();
+    // Missing intermediates the target needs only if it is made again.
+    let mut unmade_intermediates: Vec<&String> = Vec::new();
     for pre in &a.needs {
         // `all_robot_plugins` provisions plugin JARs (kgcl, uberon, …) into a
         // plugin directory. owlmake implements every one of those commands itself
@@ -2624,6 +2645,7 @@ fn visit_target_recipe(
             continue;
         }
         if skip_missing_intermediate(repo, target, pre) {
+            unmade_intermediates.push(pre);
             continue;
         }
         to_build.push(pre);
@@ -2775,6 +2797,18 @@ fn visit_target_recipe(
                 .with_context(|| format!("building prerequisite `{pre}` of `{target}`"))?;
         }
     }
+    // A missing intermediate is left unmade only while the target that needs it
+    // is otherwise up to date. Once the target is to be made again, every
+    // intermediate it depends on is made first: EFO's committed
+    // `qc/diff_efo.owl_entities.txt` is made again from a newer
+    // `qc/current_efo.owl_entities.txt`, and reads `qc/latest_efo.owl_entities.txt`,
+    // which depends on nothing and so never made the diff out of date itself.
+    if !unmade_intermediates.is_empty() && remade(repo, target, a) {
+        for pre in unmade_intermediates {
+            run_target_recipe_inner(repo, pre, seen)
+                .with_context(|| format!("building prerequisite `{pre}` of `{target}`"))?;
+        }
+    }
     run_own_steps(repo, target, a)
 }
 
@@ -2810,6 +2844,27 @@ pub fn run_target_steps(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOp
     ran
 }
 
+/// Whether `target` is made again, once what it needs is up to date: a phony
+/// target, one `-B` or a rebuild of its group forces, a file target that does
+/// not exist, and one older than a prerequisite that exists or is assumed new.
+fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
+    // Asking for a group to be rebuilt is asking for its recipes to run, not for
+    // them to be considered: `--rebuild imports` says "even where their outputs
+    // are present", so a module already on disk is no answer.
+    let forced = repo.always_make
+        || (repo.rebuild_imports && is_import_target(repo, target))
+        || (repo.refresh_mirrors && is_mirror_target(repo, target));
+    if forced || repo.plan.is_phony(target) {
+        return true;
+    }
+    let Some(made) = repo.made_at(target) else { return true };
+    a.needs.iter().any(|pre| assumed_new(repo, pre))
+        || a.needs.iter().any(|pre| {
+            let p = repo.target_file(pre).unwrap_or_else(|| repo.dir.join(pre));
+            std::fs::metadata(&p).and_then(|m| m.modified()).is_ok_and(|pm| pm > made)
+        })
+}
+
 /// What a target's rule does once its prerequisites are made: refuse a step
 /// the plan could not model, leave a file target that is up to date, and
 /// otherwise run its steps.
@@ -2831,24 +2886,10 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan) -> Result<()> {
     //
     // A phony target names no file and is always out of date; a file target is
     // skipped when it exists and is newer than every prerequisite that is itself
-    // a file. `-B`/`--always-make` overrides that.
-    // Asking for a group to be rebuilt is asking for its recipes to run, not for
-    // them to be considered: `--rebuild imports` says "even where their outputs
-    // are present", so a module already on disk is no answer.
-    let forced = repo.always_make
-        || (repo.rebuild_imports && is_import_target(repo, target))
-        || (repo.refresh_mirrors && is_mirror_target(repo, target));
-    if !a.steps.is_empty() && !forced && !repo.plan.is_phony(target) {
-        if let Some(made) = repo.made_at(target) {
-            let newer = a.needs.iter().any(|pre| assumed_new(repo, pre)) || a.needs.iter().any(|pre| {
-                let p = repo.target_file(pre).unwrap_or_else(|| repo.dir.join(pre));
-                std::fs::metadata(&p).and_then(|m| m.modified()).is_ok_and(|pm| pm > made)
-            });
-            if !newer {
-                status!("make: `{target}` is up to date");
-                return Ok(());
-            }
-        }
+    // a file. `-B`/`--always-make` overrides that ([`remade`]).
+    if !a.steps.is_empty() && !remade(repo, target, a) {
+        status!("make: `{target}` is up to date");
+        return Ok(());
     }
 
     // Run this target's own steps (a no-op for pure aggregate targets that only
@@ -6496,11 +6537,13 @@ fn ensure_prerequisite(
     // set eight months stale, with 893 obsolete terms labelled `"OBSOLETE"@ja` that
     // the release must not carry. Building the tsv first makes it newer, so the
     // translation is regenerated every run.
+    let mut unmade_intermediates: Vec<&String> = Vec::new();
     for need in &p.needs {
         if assumed_new(repo, need) {
             continue;
         }
         if skip_missing_intermediate(repo, target, need) {
+            unmade_intermediates.push(need);
             continue;
         }
         ensure_prerequisite(repo, need, by_target, done, catalog, work, opts)?;
@@ -6515,6 +6558,11 @@ fn ensure_prerequisite(
         && !prereq_is_newer(repo, target, by_target, &opts.output_dir)
     {
         return Ok(());
+    }
+    // The target is made again, so the missing intermediates it depends on are
+    // made first, as in `run_target_recipe_inner`.
+    for need in unmade_intermediates {
+        ensure_prerequisite(repo, need, by_target, done, catalog, work, opts)?;
     }
     build_prerequisite(repo, p, catalog, work, &opts.output_dir)
         .with_context(|| format!("building prerequisite {target}"))
