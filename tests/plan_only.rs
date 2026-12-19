@@ -2417,6 +2417,82 @@ fn a_run_names_the_ontology_command_another_way() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// An ontology command of a recipe that names the plan's own catalog
+/// (EFO's `$(ROBOT) merge --catalog catalog-v001.xml -i $< …`) resolves its
+/// imports by the file every command of the plan reads, so the target is
+/// built, with its import merged through the catalog, with the Makefile and
+/// from the file alone. A command that names another catalog is refused by
+/// name where it would run.
+#[test]
+fn a_command_naming_the_plans_own_catalog_is_run() {
+    let root = scratch("own-catalog");
+    write(
+        &root.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Import(<http://example.org/dep.owl>)\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    write(
+        &root.join("dep.ofn"),
+        "Prefix(:=<http://example.org/dep/>)\n\
+         Ontology(<http://example.org/dep.owl>\n\
+         Declaration(Class(<http://example.org/dep/DEP_0000001>))\n\
+         )\n",
+    );
+    write(
+        &root.join("catalog-v001.xml"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n\
+         <catalog prefer=\"public\" xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+         \x20 <uri name=\"http://example.org/dep.owl\" uri=\"dep.ofn\"/>\n\
+         </catalog>\n",
+    );
+    write(
+        &root.join("Makefile"),
+        "ROBOT = robot\n\
+         \n\
+         merged.owl: source.ofn\n\
+         \t$(ROBOT) merge --catalog catalog-v001.xml -i $< -o $@\n\
+         \n\
+         other.owl: source.ofn\n\
+         \t$(ROBOT) merge --catalog other.xml -i $< -o $@\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let entry = |name: &str| {
+        plan.split("- target: ")
+            .find(|t| t.starts_with(&format!("{name}\n")))
+            .unwrap_or_else(|| panic!("no target {name}:\n{plan}"))
+            .to_string()
+    };
+    assert!(!entry("merged.owl").contains("unsupported-options"), "the plan's own catalog is refused:\n{plan}");
+    assert!(entry("other.owl").contains("--catalog other.xml"), "another catalog is not refused:\n{plan}");
+
+    let run = |what: &str| {
+        let _ = std::fs::remove_file(root.join("merged.owl"));
+        let out = om(&["merged.owl"]);
+        assert!(out.status.success(), "{what}: the build failed:\n{}", err(&out));
+        let merged = std::fs::read_to_string(root.join("merged.owl")).unwrap();
+        assert!(merged.contains("DEP_0000001"), "{what}: the import was not merged through the catalog:\n{merged}");
+        let out = om(&["other.owl"]);
+        assert!(
+            !out.status.success() && err(&out).contains("--catalog other.xml") && !root.join("other.owl").exists(),
+            "{what}: a command naming another catalog was not refused:\n{}",
+            err(&out)
+        );
+    };
+    run("with the Makefile");
+    std::fs::rename(root.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    run("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A release built at the repository root is already where it is published:
 /// the product is left as it is and the build succeeds, however the directory
 /// is spelled (the current directory, a symlink to it), with the Makefile and
