@@ -2170,7 +2170,8 @@ pub fn step(
         load_preserving_literals(&store, &rdf)?;
         crate::sparql::type_list_cells(&store)?;
         for upath in &args.update {
-            let sparql = std::fs::read_to_string(upath)?;
+            let sparql = std::fs::read_to_string(upath)
+                .with_context(|| format!("reading update {}", upath.display()))?;
             crate::sparql::update(&store, &sparql)
                 .map_err(|e| anyhow!("SPARQL UPDATE error in {}: {e}", upath.display()))?;
         }

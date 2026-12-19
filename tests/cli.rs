@@ -12515,3 +12515,33 @@ fn gzip_reads_combined_options_and_acts_on_force() {
     assert_eq!((status, err.as_str()), (1, "gzip: option -l, --list is not implemented\n"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A `--update` file that is not there fails the command naming the file, as
+/// ROBOT's `MISSING FILE ERROR file '…' does not exist` does: EFO's
+/// `remove-fbbt-self-xref` names `../sparql/remove-fbbt-xrefs.ru`, which the
+/// repository does not have.
+#[test]
+fn a_missing_update_file_is_named() {
+    let input = tmp("missing-update.ofn");
+    std::fs::write(&input, "Prefix(:=<http://example.org/>)\nOntology(<http://example.org/o>\nDeclaration(Class(:A))\n)\n").unwrap();
+    let missing = tmp("no-such-update.ru");
+    let _ = std::fs::remove_file(&missing);
+    let out = tmp("missing-update.out.ofn");
+    let run = bin()
+        .args(["query", "-i"])
+        .arg(&input)
+        .arg("--update")
+        .arg(&missing)
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(!run.status.success(), "a missing update file was taken:\n{stderr}");
+    assert!(
+        stderr.contains(&missing.display().to_string()),
+        "the error does not name the missing update file:\n{stderr}"
+    );
+    assert!(!out.exists(), "an output was written");
+    let _ = std::fs::remove_file(&input);
+}
