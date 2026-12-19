@@ -7,20 +7,25 @@ Part 1 of EBISPOT/owlmake#172. Measured on 2026-12-19 (UTC).
 - **The repository's CI line, `make all`, gives the same files from `owlmake.yaml`
   alone as ODK gives with the Makefile.** All seven files the build writes are
   byte-identical to ODK v1.6.1's, and every one of them was rebuilt by both sides.
-  This was measured twice: with owlmake as it was on `dev` (3de70e6) and again
-  with the two fixes below (27120a6).
+  This was measured three times: with owlmake as `dev` was when the work began
+  (3de70e6), with this branch's two fixes (27120a6), and on this branch merged with
+  today's `dev` (8fb96db), which is what the pull request ships.
 - **The plan freezes no release date.** Built from the plan alone with
   `TODAY=2026-12-15`, owlmake writes the `pr_slim.owl` and `pr_slim.obo` committed
   at 98464e6 byte for byte, and so does ODK v1.6.1.
 - **The repository releases with ODK v1.6.1** (the image `odk.sh` runs), not the
   v1.2.30 its workflow names. The plan's `emulate_odk_version: 1.6.1` matches.
-- **Two defects found and fixed in owlmake**, each with a test that fails without
-  the fix:
+- **Two defects found**, each fixed here with a test that fails without the fix:
   1. a target whose prerequisite failed in the same run was built from the stale
-     file of that name (4e9f48d);
+     file of that name (fixed here in 4e9f48d);
   2. the plan declared an `imports` switch the Makefile never tests, so
      `IMP=false` kept `pr_slim.owl` and its chain where make rebuilds them
-     (27120a6).
+     (fixed here in 27120a6).
+
+  The chebi_obo_slim measurement found the same two defects at the same time, and
+  its fixes (46b5eda, 2c965b0) reached `dev` first. The merge takes dev's
+  implementation of both. This branch's tests stay, and now guard dev's code for
+  pro_obo_slim's shapes.
 - Things for the owner to decide are listed at the end.
 
 ## What was measured
@@ -28,7 +33,7 @@ Part 1 of EBISPOT/owlmake#172. Measured on 2026-12-19 (UTC).
 | | |
 |---|---|
 | Repository | obophenotype/pro_obo_slim `98464e68ba4c272b70b487f80272efb2817252e1`, the head of its default branch on 2026-12-19 (merge of #89; the issue looked at 1998082). Makefile at the root. |
-| owlmake | `3de70e6` (origin/dev), binary sha256 `07cf2204…9bbc`. Re-measured with `4e9f48d` (sha256 `12a81890…3dad`) and `27120a6` (sha256 `3626be04…afd9`). Each built with `cargo build --profile fast` from exactly the tree of its commit and copied out of `target/` before use, so no rebuild could replace it during a run. Each was shown to carry its change by what it does: 4e9f48d's refuses `pr_slim.obo` in the case of defect 1, and 27120a6's writes the plan without `when: [imports]`. |
+| owlmake | `3de70e6` (origin/dev), binary sha256 `07cf2204…9bbc`. Also run: `4e9f48d` (sha256 `12a81890…3dad`; the defect 1 checks, and two full runs an upstream outage cut off), `27120a6` (sha256 `3626be04…afd9`) and the merge with `dev`, `8fb96db` (sha256 `0f095a82…51b4`). Each built with `cargo build --profile fast` from exactly the tree of its commit and copied out of `target/` before use, so no rebuild could replace it during a run. Each was shown to carry its change by what it does: 4e9f48d's and 8fb96db's refuse the target that needs a failed one (defect 1), and 27120a6's and 8fb96db's write the plan without `when: [imports]`. |
 | ODK | `obolibrary/odklite:v1.6.1` (`sha256:655068c3994b92a8ecbc52866b902000f4a9bed8bbd27d2109e226f9680e5353`): ROBOT 1.9.10, GNU Make 4.3, OpenJDK 11.0.30, curl 8.5.0. Also `obolibrary/odklite:v1.2.30` (`sha256:3b55f1641d40ecd1ea595192cd7fa3eae754bb327367e81aa28c478299b0892f`): ROBOT 1.8.1, GNU Make 4.2.1, OpenJDK 1.8.0_292. |
 | Upstream input | `http://purl.obolibrary.org/obo/pr.owl.gz` → `https://proconsortium.org/download/current/pro_reasoned.owl.gz`, Last-Modified 2026-09-15 19:44:00 GMT: 40,041,498 bytes, sha256 `5c6f66fd226fb15e617315f40b055dc370b848944a7f6d178336c4160dd80b98` in every download on either side. |
 | Machine | 4 cores, 15 GB RAM. |
@@ -122,73 +127,86 @@ nine targets and the files they name.
 
 ## `make all`: ODK v1.6.1 against `om make all` from the plan alone
 
-| Target | File | ODK v1.6.1 | owlmake 3de70e6 | owlmake 27120a6 | Verdict |
-|---|---|---|---|---|---|
-| `mirror/pr.owl.gz` | same | 40,041,498, rebuilt | 40,041,498, rebuilt | 40,041,498, rebuilt | identical |
-| `mirror/pr.owl` | same | 1,005,288,163, rebuilt | identical, rebuilt | identical, rebuilt | identical |
-| `mirror/pr-mapping-filtered.owl` | same | 495,901,870, rebuilt | identical, rebuilt | identical, rebuilt | identical |
-| `human-pr-mapping.ttl` | same | 1,426,351, rebuilt | identical, rebuilt | identical, rebuilt | identical |
-| `mirror/pr-pre.owl` | same | 1,007,161,775, rebuilt | identical, rebuilt | identical, rebuilt | identical |
-| `pr_slim.owl` | same | 100,712,797, rebuilt | identical, rebuilt | identical, rebuilt | identical |
-| `pr_slim.obo` | same | 25,983,185, rebuilt | identical, rebuilt | identical, rebuilt | identical |
-| `clean` | none | ran | ran | ran | phony (`.PHONY: clean`): names no file on either side |
-| `all` | none | — | — | — | no recipe: names no file on either side |
+| Target | File | ODK v1.6.1 | owlmake 3de70e6 | owlmake 27120a6 | owlmake 8fb96db | Verdict |
+|---|---|---|---|---|---|---|
+| `mirror/pr.owl.gz` | same | 40,041,498, rebuilt | rebuilt | rebuilt | rebuilt | identical |
+| `mirror/pr.owl` | same | 1,005,288,163, rebuilt | rebuilt | rebuilt | rebuilt | identical |
+| `mirror/pr-mapping-filtered.owl` | same | 495,901,870, rebuilt | rebuilt | rebuilt | rebuilt | identical |
+| `human-pr-mapping.ttl` | same | 1,426,351, rebuilt | rebuilt | rebuilt | rebuilt | identical |
+| `mirror/pr-pre.owl` | same | 1,007,161,775, rebuilt | rebuilt | rebuilt | rebuilt | identical |
+| `pr_slim.owl` | same | 100,712,797, rebuilt | rebuilt | rebuilt | rebuilt | identical |
+| `pr_slim.obo` | same | 25,983,185, rebuilt | rebuilt | rebuilt | rebuilt | identical |
+| `clean` | none | ran | ran | ran | ran | phony (`.PHONY: clean`): names no file on either side |
+| `all` | none | — | — | — | — | no recipe: names no file on either side |
+
+Each owlmake column is a fresh checkout built with that binary and compared with
+the ODK build file by file (sha256 of every file).
 
 No file was carried: each of the seven was written after its tree's checkout by
 both sides. Neither side left a temporary file (`pr_slim.owl.tmp.owl`,
 `pr_slim.obo.tmp.obo`).
 
-| | ODK v1.6.1 | owlmake 3de70e6 | owlmake 27120a6 |
-|---|---|---|---|
-| exit status | 0 | 0 | 0 |
-| wall time | 1,110 s ¹ | 896 s | 845 s |
-| memory | 9,923 MB cgroup peak (page cache included) | 11,552 MB peak RSS | 11,547 MB peak RSS |
+| | ODK v1.6.1 | owlmake 3de70e6 | owlmake 27120a6 | owlmake 8fb96db |
+|---|---|---|---|---|
+| exit status | 0 | 0 | 0 | 0 |
+| wall time | 1,110 s ¹ | 896 s | 845 s | 859 s |
+| memory | 9,923 MB cgroup peak (page cache included) | 11,552 MB peak RSS | 11,547 MB peak RSS | 11,544 MB peak RSS |
 
 ¹ The ODK run shared the CPU with an owlmake compile for its first few minutes.
 
 ## Other command lines
 
 Each was run on both sides in the same tree state, ODK first, owlmake from the
-plan alone with the 27120a6 binary unless said otherwise.
+plan alone with the 27120a6 binary. The whole sequence (`make all`, then A to D)
+was run again with the merge's binary, 8fb96db, in a fresh checkout, and compared
+with the ODK files by their recorded sha256: every file came out the same as
+with 27120a6.
 
 **A. `-W human-pr-mapping.ttl all MIR=false IMP=false TODAY=2026-12-15`**, after the
 `make all` above. This checks three things at once: the release date as a run
 input, `IMP` (a name the Makefile never reads), and the incremental rebuild below
 a file assumed new.
 
-| File | ODK v1.6.1 | owlmake 27120a6 | Verdict |
-|---|---|---|---|
-| `mirror/pr-pre.owl` | 1,007,161,775, rebuilt | rebuilt | identical |
-| `pr_slim.owl` | 100,712,797, rebuilt | rebuilt | identical, and identical to the file committed at 98464e6 |
-| `pr_slim.obo` | 25,983,185, rebuilt | rebuilt | identical, and identical to the file committed at 98464e6 |
-| `mirror/pr.owl.gz`, `mirror/pr.owl`, `mirror/pr-mapping-filtered.owl`, `human-pr-mapping.ttl` | carried | carried | identical: up to date (or assumed new) on both sides, rebuilt by neither |
+| File | ODK v1.6.1 | owlmake 27120a6 | owlmake 8fb96db | Verdict |
+|---|---|---|---|---|
+| `mirror/pr-pre.owl` | 1,007,161,775, rebuilt | rebuilt | rebuilt | identical |
+| `pr_slim.owl` | 100,712,797, rebuilt | rebuilt | rebuilt | identical, and identical to the file committed at 98464e6 |
+| `pr_slim.obo` | 25,983,185, rebuilt | rebuilt | rebuilt | identical, and identical to the file committed at 98464e6 |
+| `mirror/pr.owl.gz`, `mirror/pr.owl`, `mirror/pr-mapping-filtered.owl`, `human-pr-mapping.ttl` | carried | carried | carried | identical: up to date (or assumed new) on both sides, rebuilt by neither |
 
-Exit 0 on both sides; ODK 461 s, owlmake 405 s (10,222 MB). owlmake 3de70e6's plan
+Exit 0 on all three; ODK 461 s, owlmake 405 s (10,222 MB) and 405 s (10,223 MB). owlmake 3de70e6's plan
 would have kept `pr_slim.owl` here (defect 2).
 
 **B. The readme's curator line after a curation edit.** `PR:000000005` (TGF-beta
 receptor type II, a PRO class not yet seeded) inserted into `seed.txt` in sorted
 order, the same bytes on both sides (sha256 `24dca36b…`), then `all MIR=false`.
 
-| File | ODK v1.6.1 | owlmake 27120a6 | Verdict |
-|---|---|---|---|
-| `mirror/pr-mapping-filtered.owl` | 495,925,351, rebuilt | rebuilt | identical |
-| `human-pr-mapping.ttl` | 1,426,577, rebuilt | rebuilt | identical |
-| `mirror/pr-pre.owl` | 1,007,162,070, rebuilt | rebuilt | identical |
-| `pr_slim.owl` | 100,712,965, rebuilt | rebuilt | identical (holds the new term) |
-| `pr_slim.obo` | 25,983,267, rebuilt | rebuilt | identical (holds the new term) |
-| `mirror/pr.owl.gz`, `mirror/pr.owl` | carried | carried | identical: kept under `MIR=false` by both |
+| File | ODK v1.6.1 | owlmake 27120a6 | owlmake 8fb96db | Verdict |
+|---|---|---|---|---|
+| `mirror/pr-mapping-filtered.owl` | 495,925,351, rebuilt | rebuilt | rebuilt | identical |
+| `human-pr-mapping.ttl` | 1,426,577, rebuilt | rebuilt | rebuilt | identical |
+| `mirror/pr-pre.owl` | 1,007,162,070, rebuilt | rebuilt | rebuilt | identical |
+| `pr_slim.owl` | 100,712,965, rebuilt | rebuilt | rebuilt | identical (holds the new term) |
+| `pr_slim.obo` | 25,983,267, rebuilt | rebuilt | rebuilt | identical (holds the new term) |
+| `mirror/pr.owl.gz`, `mirror/pr.owl` | carried | carried | carried | identical: kept under `MIR=false` by all |
 
-Exit 0 on both sides; ODK 780 s, owlmake 640 s (10,221 MB).
+Exit 0; ODK 780 s, owlmake 27120a6 640 s (10,221 MB). The 8fb96db run was
+stopped by this session's 30-minute limit on a background job after it had
+rebuilt the first three files, while it was reading `mirror/pr-pre.owl` for
+`pr_slim.owl` (nothing half-written); the same command line run again found those
+three up to date and built the slim files (exit 0, 156 s). Its column counts
+everything written since the first of the two runs started.
 
 **C. Bare `make`** (the default goal: `mirror/pr.owl.gz`, which needs `clean`).
 Both sides removed `mirror/pr.owl` and `mirror/pr-mapping-filtered.owl` and fetched
 `mirror/pr.owl.gz` again (identical, 40,041,498 bytes); both left
-`mirror/pr-pre.owl` and the slim files as they were. Exit 0 on both sides.
+`mirror/pr-pre.owl` and the slim files as they were. Exit 0 on both sides, with
+either owlmake binary.
 
 **D. `make clean`.** Both sides removed `mirror/pr.owl.gz`; afterwards the two
 trees hold the same files, apart from the build files themselves (`Makefile` and
-`odk.sh` on one side, `owlmake.yaml` and `.owlmake-odk-tmp/` on the other).
+`odk.sh` on one side, `owlmake.yaml` and `.owlmake-odk-tmp/` on the other). The
+same with either owlmake binary.
 
 **E. `make all MIR=false` in a fresh checkout** (the curator line before any mirror
 exists): both fail and write nothing, with the fix; see defect 1. GNU Make 4.3 on
@@ -209,13 +227,23 @@ target 'refresh-imports'`, as make does.
   on all five attempts, while curl, direct and through the proxy, also failed).
   Both stopped at the download and wrote nothing else; the run was repeated once
   the host answered again, and that run is the one reported above. They did show
-  the first fix at work: `pr_slim.obo` was refused ("not remade because of errors:
-  `pr_slim.owl` failed in this run") and stayed the committed file (sha256
-  `c76a10d2…2b73`).
+  the first fix at work (4e9f48d's binary): `pr_slim.obo` was refused ("not
+  remade because of errors: `pr_slim.owl` failed in this run") and stayed the
+  committed file (sha256 `c76a10d2…2b73`).
 
-## Defects found and fixed
+## Defects found, and the fixes that ship
 
-### 1. A target whose prerequisite failed was built from the stale file (4e9f48d)
+Both defects were found on pro_obo_slim and fixed on this branch. The
+chebi_obo_slim measurement (#279) found the same two at the same time, and its
+fixes reached `dev` while this branch was measuring. Merging `dev` (8fb96db) took
+dev's implementation of both as it is, so the code this pull request adds is its
+tests, which cover pro_obo_slim's shapes. Each of those tests failed without its
+fix on this branch, fails on the merge with dev's fix taken out, and passes on the
+merge. The measurements were then run again with the merge's binary.
+
+### 1. A target whose prerequisite failed was built from the stale file
+
+Fixed here in 4e9f48d; ships as dev's 46b5eda.
 
 `om make all MIR=false` in a fresh checkout, the readme's curator line run before
 any mirror exists:
@@ -226,21 +254,24 @@ any mirror exists:
 - owlmake 3de70e6: `pr_slim.owl` failed (`mirror/pr.owl.gz` is pinned by MIR=false
   but is not present), and then `pr_slim.obo` was rebuilt from the committed
   `pr_slim.owl`; exit 1.
-- owlmake 4e9f48d: `pr_slim.obo: not remade because of errors: pr_slim.owl failed
-  in this run`; exit 1; `pr_slim.owl` and `pr_slim.obo` unchanged (sha256).
+- owlmake 4e9f48d and 8fb96db: `pr_slim.obo` fails as well (8fb96db's words:
+  `` `pr_slim.owl` failed earlier in this run ``); exit 1; `pr_slim.owl` and
+  `pr_slim.obo` unchanged (sha256).
 
 Cause: `all` splices into the goals `pr_slim.owl` and `pr_slim.obo`. The recipe
-path marked a target built before running it and never consulted the run's set of
-failed targets, which only the release-artefact loop maintained, so the second
-goal found the first "built" and compared mtimes against the committed file. The
-fix puts the failure into the claim on a target: once a target's build fails, a
-claim of it answers `Failed` on every path, and each place that marks a target
-visited before building it records the failure before letting it go. Tests:
-`tests/recipe.rs` `a_target_that_needs_one_that_failed_is_not_remade` and
-`targets_that_share_a_failed_prerequisite_are_not_remade`, both failing on
-3de70e6 and passing with the fix.
+path marked a target built before running it and did not record its failure, so
+the second goal found the first "built" and compared mtimes against the committed
+file. A failed target is now recorded, and a claim of it answers `Failed` on every
+later path. Tests: `tests/recipe.rs`
+`a_target_that_needs_one_that_failed_is_not_remade` (the PRO shape, with and
+without `-k`, one job and two, with the Makefile and from the plan alone) and
+`targets_that_share_a_failed_prerequisite_are_not_remade` (two goals sharing a
+prerequisite whose recipe fails, under `-k`).
 
-### 2. An `imports` switch the Makefile never tests (27120a6)
+### 2. An `imports` switch the Makefile never tests
+
+Fixed here in 27120a6; ships as dev's 2c965b0, which covers `PAT` and the run's
+`IMP=`, `MIR=` and `PAT=` as well.
 
 The Makefile tests `MIR` and never `IMP`, and the repository has no imports. The
 plan nevertheless stated `when: [imports]` on `mirror/pr.owl`,
@@ -252,13 +283,14 @@ into the imports group. On PRO, with `human-pr-mapping.ttl` assumed new:
   merge, the extract and the OBO conversion (`IMP` is a name it never reads).
 - owlmake 3de70e6 with its plan: `` `pr_slim.owl` pinned (IMP=false) ``,
   `` `pr_slim.obo` is up to date ``, exit 0, nothing rebuilt.
-- owlmake 27120a6: the regenerated plan loses exactly those five `when: [imports]`
-  lines (92 lines → 87, nothing else changes), and the same command line rebuilds
-  the three files, byte-identical to ODK's (scenario A).
+- owlmake 27120a6 and 8fb96db: the regenerated plan loses exactly those five
+  `when: [imports]` lines (92 lines → 87, nothing else changes; the two binaries
+  write the same plan), and the same command line rebuilds the three files,
+  byte-identical to ODK's (scenario A).
 
-Test: `tests/plan_only.rs` `a_switch_the_configuration_never_tests_pins_nothing`,
-failing on 4e9f48d and passing with the fix. The group is still recorded where the
-configuration tests `IMP` or the plan has import modules.
+Test: `tests/plan_only.rs` `a_switch_the_configuration_never_tests_pins_nothing`
+(a Makefile that tests `MIR` but not `IMP`, with the Makefile and from the plan
+alone).
 
 ## Observations and decisions for the owner
 
@@ -283,13 +315,14 @@ configuration tests `IMP` or the plan has import modules.
    added so that ROBOT 1.9 would read the `.gz` input (94c6bc6). Since dc1c948
    every plan names the conventional catalog and an absent one is read as none, so
    this changes nothing here: the mirror catalog is empty and PRO imports nothing.
-4. **The other two standard groups follow the shape of the targets, not the
-   configuration's switches.** Defect 2 was fixed for `imports` only. `mirrors`
-   and `patterns` are still recorded from target names where the configuration
-   tests no `MIR` or `PAT`. Here that is harmless (`MIR` is tested), and EFO's
-   `mirrors` group is what lets `--rebuild mirrors` re-fetch the mirrors its
-   `get_mirrors.sh` names. Decision: should a group without its switch be
-   recorded only where owlmake can rebuild what it covers on its own?
+4. **A failure is recorded by fewer paths than answer it.** On the merge, a
+   recipe target, a target's own steps and a release artefact record their own
+   failure; the release path's prerequisite walk, mirrors, the pattern stage and
+   pipeline inputs answer `Failed` for a recorded target but mark a target visited
+   before building it and do not record a failure of their own. This branch's
+   4e9f48d recorded those too, while the claim was still held; the merge dropped
+   that for dev's version. No pro_obo_slim command line reaches those paths, and
+   no failing case was constructed, so this is a question, not a finding.
 5. **owlmake goes on after a failed goal without `-k`.** This is deliberate (so a
    QC roll-up reports every check), and after defect 1 the files written are
    make's: nothing is built from a failed target. owlmake exits 1 where make
