@@ -18,7 +18,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
-use super::{memo_has, same_target, Repo};
+use super::{failed_has, memo_has, same_target, Repo};
 
 /// A thread that builds targets.
 #[derive(Clone)]
@@ -183,8 +183,18 @@ pub(crate) enum Claimed<'a> {
     Held(Claim<'a>),
     /// It is built: by this run earlier, or by the builder this one waited for.
     Built,
+    /// Its build failed earlier in this run. It is not tried again, and what
+    /// needs it fails with it ([`Claimed::failed`]).
+    Failed,
     /// It is being built by a builder that waits for this one.
     Circular(Circular),
+}
+
+impl Claimed<'_> {
+    /// The error a path that reaches a target whose build failed answers with.
+    pub(crate) fn failed(key: &str) -> anyhow::Error {
+        anyhow::anyhow!("`{}` failed earlier in this run", shown(key))
+    }
 }
 
 /// The ontology directory as a path from the repository root, which is how a
@@ -200,6 +210,11 @@ pub(crate) fn claim<'a>(repo: &'a Repo<'a>, key: &str) -> Claimed<'a> {
     let me = Builder::current();
     let mut state = repo.claims.state.lock().unwrap();
     loop {
+        // A target whose build failed is recorded as visited too, so that no
+        // later path builds it again: that path is told it failed.
+        if failed_has(repo, key) {
+            return Claimed::Failed;
+        }
         if memo_has(repo, key) {
             return Claimed::Built;
         }
