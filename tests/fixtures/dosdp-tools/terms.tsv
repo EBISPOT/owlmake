@@ -15,3 +15,4 @@ terms-listed.txt	terms-listed.yaml	terms-header.tsv
 repeated-vars.txt	repeated-vars.yaml	repeated.tsv
 merged-vars.txt	merged-vars.yaml	repeated.tsv
 repeated-elsewhere.txt	repeated-elsewhere.yaml	repeated.tsv
+collisions.txt	collisions.yaml	collisions.tsv

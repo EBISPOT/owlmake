@@ -4527,6 +4527,78 @@ fn definitions_are_generated_again_after_the_imports_are_refreshed() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A target made from the definitions has them brought up to date before its
+/// recipe runs, as it has any other prerequisite. `tmp/pre_seed.txt` is a query
+/// over the merged edit file, and the merge reads `../patterns/definitions.owl`:
+/// a row added to a pattern table puts the table's module out of date, so the
+/// module, the definitions and the merge are made again before the query, and
+/// the query lists the row's class. With nothing changed the definitions
+/// stand; with `-B` they are made again.
+#[test]
+fn a_target_made_from_the_definitions_has_them_brought_up_to_date_first() {
+    let root = scratch("definitions_before_their_readers");
+    let ont = root.join("src/ontology");
+    let definitions = root.join("src/patterns/definitions.owl");
+    let module = root.join("src/patterns/data/default/part_of_x.ofn");
+    let table = root.join("src/patterns/data/default/part_of_x.tsv");
+    let seed = ont.join("tmp/pre_seed.txt");
+    pattern_fixture(&root, "http://127.0.0.1:9/uberon.owl");
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        assert!(out.status.success(), "`om make {}` failed:\n{}", args.join(" "), String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stderr).to_string()
+    };
+    let made = || std::fs::metadata(&definitions).unwrap().modified().unwrap();
+    om(&["../patterns/definitions.owl"]);
+
+    // A row is added to the table after its module and the definitions were made.
+    age(&module, 60);
+    age(&definitions, 60);
+    std::fs::write(&table, "defined_class\tpart\nCL:1000001\tUBERON:0000955\nCL:1000002\tUBERON:0001062\n").unwrap();
+    let said = om(&["tmp/pre_seed.txt", "IMP=false", "MIR=false"]);
+    let listed = std::fs::read_to_string(&seed).unwrap();
+    assert!(
+        listed.contains("CL_1000002"),
+        "the seed was queried from definitions made before the row was added:\n{listed}\n{said}"
+    );
+
+    // Nothing changed since: the definitions stand.
+    let current = made();
+    let said = om(&["tmp/pre_seed.txt", "IMP=false", "MIR=false"]);
+    assert_eq!(made(), current, "the definitions were generated again though nothing changed:\n{said}");
+
+    // `-B` makes every target again, the definitions among them.
+    let said = om(&["-B", "tmp/pre_seed.txt", "IMP=false", "MIR=false"]);
+    assert!(made() > current, "`-B` left the definitions as they were:\n{said}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A pattern table without its template stops the definitions before any
+/// module is written, whichever table it is: the module of a table ahead of it
+/// is not made either, and the error names the template.
+#[test]
+fn a_table_without_its_template_stops_the_definitions_with_no_module_made() {
+    let root = scratch("table_without_template");
+    let ont = root.join("src/ontology");
+    pattern_fixture(&root, "http://127.0.0.1:9/uberon.owl");
+    // After `part_of_x.tsv` in name order, so that table's module comes first.
+    write(
+        &root.join("src/patterns/data/default/zz_copy.tsv"),
+        "defined_class\tpart\nCL:1000003\tUBERON:0000955\n",
+    );
+    let out = bin().args(["make", "../patterns/definitions.owl", "-C"]).arg(&ont).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "a table without its template was built:\n{said}");
+    assert!(said.contains("zz_copy.yaml"), "the error does not name the missing template:\n{said}");
+    assert!(
+        !root.join("src/patterns/data/default/part_of_x.ofn").exists(),
+        "a module was written before the stage stopped:\n{said}"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// `pattern_clean` removes `all_pattern_terms.txt` and the pattern modules
 /// with their term files. The lists that name the modules exist only while
 /// patterns are generated, so with patterns kept (`PAT=false`) it removes

@@ -120,6 +120,32 @@ fn annotate_sets_metadata() {
     assert!(out.contains("# mapping_set_title: My Mappings"), "{out}");
 }
 
+/// A text a YAML 1.1 reader would take for a date, a truth value or a number
+/// is written in single quotes in the header, and any other text as it is.
+/// The expected lines are what `sssom annotate` 0.4.16 (ODK v1.6) writes for
+/// these options.
+#[test]
+fn annotate_quotes_a_text_that_would_read_as_another_value() {
+    let f = tmp("dated.sssom.tsv", SAMPLE);
+    let (out, err, rc) = run(
+        &[
+            "sssom", "annotate", "--mapping_date", "2026-12-19", "--mapping_set_title", "yes",
+            "--mapping_set_version", "1.10", f.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(rc, 0, "stderr: {err}");
+    for line in [
+        "# license: https://creativecommons.org/publicdomain/zero/1.0/\n",
+        "# mapping_date: '2026-12-19'\n",
+        "# mapping_set_id: https://example.org/set1\n",
+        "# mapping_set_title: 'yes'\n",
+        "# mapping_set_version: '1.10'\n",
+    ] {
+        assert!(out.contains(line), "no line `{}` in:\n{out}", line.trim_end());
+    }
+}
+
 #[test]
 fn dedupe_keeps_highest_confidence() {
     let f = tmp("g.sssom.tsv", SAMPLE);
