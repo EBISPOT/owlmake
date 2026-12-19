@@ -1729,12 +1729,40 @@ fn has_import_rules(repo: &Repo) -> bool {
     !agg.needs.is_empty() && agg.needs.iter().all(|p| repo.target(p).is_some())
 }
 
-/// `patterns` (`PAT=true`): regenerate `patterns/definitions.owl` from the repo's
-/// DOSDP patterns + their `data/default/*.tsv` tables, using owlmake's own dosdp
-/// engine. Per-pattern `generate` (with the edit ontology supplying labels /
-/// permutation values) → merge → annotate(ontology+version IRI). Returns
-/// `Ok(false)` when the repo has no DOSDP pattern set (nothing to do).
+/// `patterns` (`PAT=true`): bring `patterns/definitions.owl` and the modules it is
+/// merged from up to date, once in a run. Returns `Ok(false)` when the repo has
+/// no DOSDP pattern set (nothing to do).
+///
+/// A run settles the definitions as it settles any target: at the first target
+/// that needs them, and never again. A build reaches them more than once — the
+/// merged edit file, the import seed, the release — and a module does not need
+/// the import closure: generating them again later in the run, `-B` or not,
+/// would read labels the import closure did not hold the first time, and what
+/// was made from the first file would ship beside the second.
 fn regenerate_patterns_planned(repo: &Repo, plan: &Plan) -> Result<bool> {
+    if plan.dosdp.as_ref().is_none_or(|d| d.patterns.is_empty()) {
+        return Ok(false);
+    }
+    match claim(repo, "\u{1}patterns") {
+        Claimed::Held(mut held) => {
+            held.succeed();
+            generate_patterns(repo, plan)
+        }
+        Claimed::Built => Ok(true),
+        // Made by a build that waits for this one: the products are read as
+        // they stand.
+        Claimed::Circular(c) => {
+            status!("make: {}", c.dropped());
+            Ok(true)
+        }
+    }
+}
+
+/// Regenerate `patterns/definitions.owl` from the repo's DOSDP patterns + their
+/// `data/default/*.tsv` tables when they are out of date, using owlmake's own
+/// dosdp engine. Per-pattern `generate` (with the edit ontology supplying labels
+/// / permutation values) → merge → annotate(ontology+version IRI).
+fn generate_patterns(repo: &Repo, plan: &Plan) -> Result<bool> {
     // The pattern SET comes from the plan, never from an `is_dir()` probe of
     // `../patterns/{dosdp-patterns,data/default}` and a `read_dir`: a repo whose
     // layout differed would then silently build nothing while the step reported
@@ -1778,15 +1806,9 @@ fn regenerate_patterns_planned(repo: &Repo, plan: &Plan) -> Result<bool> {
     // carries its own up-to-date answer on disk: a fresh clone has no module and
     // regenerates; so does a tree whose edit file changed, or whose `clean` took
     // away what is built from it, since the ontology the modules need is then
-    // made again and is newer than they are. A second request inside one build
-    // finds every module newer than what it needs and older than the
-    // `definitions.owl` just written, and leaves it alone.
-    //
-    // That last half matters as much. A build reaches the patterns twice — once
-    // for the import seed, once for the release — and a module does not need
-    // the import closure: regenerating the second time would read labels the
-    // first pass did not have, and the release would be built from the first
-    // file and publish the second.
+    // made again and is newer than they are; so does a tree where a table or a
+    // template is newer than its module. A run comes here once
+    // ([`regenerate_patterns_planned`]).
     let out = repo.dir.join(&dosdp.output);
     let modules: Vec<PathBuf> =
         dosdp.patterns.iter().map(|p| repo.dir.join(&p.data).with_extension("ofn")).collect();
@@ -1940,9 +1962,21 @@ fn regenerate_patterns_planned(repo: &Repo, plan: &Plan) -> Result<bool> {
 ///
 /// Only a build that needs the seed comes here: the release build, which
 /// writes it before the imports read it, and a target that needs one of these
-/// files. A request for `definitions.owl` alone writes none of them.
+/// files. A request for `definitions.owl` alone writes none of them. A run
+/// writes them once, at the first of these that needs them.
 fn pattern_seed_planned(repo: &Repo, plan: &Plan) -> Result<()> {
     let Some(dosdp) = plan.dosdp.as_ref() else { return Ok(()) };
+    let mut held = match claim(repo, "\u{1}pattern-seed") {
+        Claimed::Held(held) => held,
+        Claimed::Built => return Ok(()),
+        // Made by a build that waits for this one: the files are read as they
+        // stand.
+        Claimed::Circular(c) => {
+            status!("make: {}", c.dropped());
+            return Ok(());
+        }
+    };
+    held.succeed();
     if !repo.regenerate_patterns {
         return write_pattern_terms_from_definitions(repo, dosdp);
     }
@@ -2681,11 +2715,20 @@ fn run_target_recipe_inner(
     }
 
     // Patterns are native, so their products carry no plan rule — but a target
-    // that NEEDS one still has to find it there. `execute_plan` runs the pattern
-    // stage up front; a single-target invocation (`om make tmp/seed.txt`) does
-    // not, and would build a seed missing all 317 pattern terms. Run it on
-    // demand, once per run (`repo.built`). A product the plan DOES carry a rule
-    // for is that rule's to build, not the pattern stage's.
+    // that NEEDS one has it made first, as it has any prerequisite. `execute_plan`
+    // runs the pattern stage up front; a single-target invocation (`om make
+    // tmp/seed.txt`) does not, and would build a seed missing all 317 pattern
+    // terms. Run it on demand; each stage runs once per run. A product the plan
+    // DOES carry a rule for is that rule's to build, not the pattern stage's.
+    //
+    // The definitions and their modules are the pattern stage's, and with
+    // patterns generated they are brought up to date whether or not they are
+    // there: the stage makes them again when a table, a template or what a
+    // module is made from is newer, or under `-B`, so the merged edit file and
+    // the import seed hold the classes the tables state now. Any other product
+    // is a file of the import seed, which the seed stage writes after bringing
+    // the definitions up to date, when it is not there. With patterns kept,
+    // every one of them is the seed stage's.
     let ruled = |n: &str| {
         repo.plan
             .artefacts
@@ -2693,38 +2736,21 @@ fn run_target_recipe_inner(
             .chain(repo.plan.prerequisites.iter())
             .any(|a| a.target == n && !a.missing_rule)
     };
-    let missing: Vec<&str> = a
+    let definitions = |n: &str| n.ends_with(".ofn") || n.ends_with("definitions.owl");
+    let wanted: Vec<&str> = a
         .needs
         .iter()
         .map(String::as_str)
-        .filter(|n| is_native_pattern_product(repo, n) && !ruled(n) && !repo.dir.join(n).exists())
+        .filter(|n| is_native_pattern_product(repo, n) && !ruled(n))
+        .filter(|n| (repo.regenerate_patterns && definitions(n)) || !repo.dir.join(n).exists())
         .collect();
-    if !missing.is_empty() {
-        // The definitions and their modules are the pattern stage's; any other
-        // product is a file of the import seed, which the seed stage writes after
-        // bringing the definitions up to date. With patterns kept, every one of
-        // them is the seed stage's.
-        let seed = !repo.regenerate_patterns
-            || missing.iter().any(|n| !n.ends_with(".ofn") && !n.ends_with("definitions.owl"));
-        match claim(repo, if seed { "\u{1}pattern-seed" } else { "\u{1}patterns" }) {
-            Claimed::Held(mut held) => {
-                held.succeed();
-                if seed {
-                    pattern_seed_planned(repo, repo.plan)
-                        .with_context(|| "building the pattern half of the import seed")?;
-                } else {
-                    regenerate_patterns_planned(repo, repo.plan)
-                        .with_context(|| "regenerating the DOSDP pattern products")?;
-                }
-            }
-            Claimed::Built => {}
-            // The stage that writes them waits for this target: the products
-            // are read as they stand.
-            Claimed::Circular(_) => {
-                for product in &missing {
-                    status!("make: Circular {target} <- {product} dependency dropped.");
-                }
-            }
+    if !wanted.is_empty() {
+        if !repo.regenerate_patterns || wanted.iter().any(|n| !definitions(n)) {
+            pattern_seed_planned(repo, repo.plan)
+                .with_context(|| "building the pattern half of the import seed")?;
+        } else {
+            regenerate_patterns_planned(repo, repo.plan)
+                .with_context(|| "regenerating the DOSDP pattern products")?;
         }
     }
 
