@@ -974,6 +974,29 @@ fn a_failed_command_is_reported_by_its_exit_status_or_its_signal() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A target that failed is reported failed by every path that reaches it in the
+/// same run, and is not built again. `broken.obo` is made by the recipe of
+/// `broken.txt` (`made_by`), as chebi_obo_slim's `chebi_slim.obo` is by that of
+/// `chebi_slim.owl`, so `all` reaches `broken.txt` once as its own prerequisite
+/// and again through `broken.obo`. The second is the same failure, not a pass.
+#[test]
+fn a_target_that_failed_is_reported_failed_wherever_it_is_reached_again() {
+    let root = workdir("failed-reached-again");
+    let targets = "  - target: broken.txt\n    steps:\n      - op: shell\n        command: echo tried >> tries.txt && exit 3\n\
+                   \x20 - target: broken.obo\n    needs: [broken.txt]\n    made_by: broken.txt\n\
+                   \x20 - target: all\n    needs: [broken.txt, broken.obo]\n";
+    let (ok, err) = make_own_plan_stating(&root, "phony: [all]\n", targets, &["all"]);
+    assert!(!ok, "the build succeeded:\n{err}");
+    assert!(!err.contains("[PASS] broken.txt"), "a target that failed was reported passed:\n{err}");
+    assert!(err.contains("[FAIL] broken.txt: `broken.txt` failed earlier in this run"), "the second path to the target that failed did not report it:\n{err}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("tries.txt")).unwrap_or_default(),
+        "tried\n",
+        "a target that failed was built again in the same run:\n{err}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The prefix options a chain states before its first command bind for every
 /// command of it, as a command line's own do: what `--add-prefixes` (read from
 /// its file as the step runs) and `--add-prefix` bind is declared by the
