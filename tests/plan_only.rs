@@ -2348,6 +2348,75 @@ fn a_table_made_from_a_mirror_with_a_rule_follows_the_mirror() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A missing intermediate is left unmade only while the target that needs it
+/// is otherwise up to date; once that target is to be made again, every
+/// intermediate it depends on is made first, as GNU make makes them. EFO's
+/// `qc/diff_efo.owl_entities.txt` is the shape: committed, made from
+/// `qc/current_efo.owl_entities.txt` (rebuilt from the release) and
+/// `qc/latest_efo.owl_entities.txt`, which is fetched and depends on nothing,
+/// so its own prerequisites never make the diff out of date. Both
+/// intermediates are `.PRECIOUS`, and stay. With the Makefile and from the
+/// file alone.
+#[test]
+fn a_missing_intermediate_is_made_when_the_target_needing_it_is_made() {
+    let root = scratch("intermediate");
+    let makefile = "all: diff_x.txt\n\
+                    \n\
+                    cur_%.txt: src_%.txt\n\
+                    \tcp $< $@\n\
+                    \n\
+                    lat_%.txt:\n\
+                    \techo latest > $@\n\
+                    \n\
+                    .PRECIOUS: cur_%.txt lat_%.txt\n\
+                    \n\
+                    diff_%.txt: cur_%.txt lat_%.txt\n\
+                    \tcat $^ > $@\n";
+    let hour_ago = || std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    // The committed diff, newer than its source (`fresh`) or older (`stale`).
+    let laid_out = |stale: bool, plan: Option<&str>| {
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root.join("Makefile"), makefile);
+        write(&root.join("diff_x.txt"), "committed\n");
+        write(&root.join("src_x.txt"), "source\n");
+        if let Some(plan) = plan {
+            write(&root.join("owlmake.yaml"), plan);
+        }
+        let older = if stale { "diff_x.txt" } else { "src_x.txt" };
+        let file = std::fs::OpenOptions::new().write(true).open(root.join(older)).unwrap();
+        file.set_times(std::fs::FileTimes::new().set_modified(hour_ago())).unwrap();
+    };
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    laid_out(true, None);
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+
+    for how in ["with the Makefile", "from the file alone"] {
+        let run = |stale: bool| {
+            laid_out(stale, Some(&plan));
+            if how != "with the Makefile" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            om(&["diff_x.txt"])
+        };
+        // Up to date: neither intermediate is made, and the diff stands.
+        let out = run(false);
+        assert!(out.status.success(), "{how}, up to date: the build failed:\n{}", err(&out));
+        assert_eq!(std::fs::read_to_string(root.join("diff_x.txt")).unwrap(), "committed\n", "{how}");
+        assert!(!root.join("cur_x.txt").exists() && !root.join("lat_x.txt").exists(), "{how}: an intermediate was made");
+        // Out of date through one intermediate: both are made, and kept.
+        let out = run(true);
+        assert!(out.status.success(), "{how}, out of date: the build failed:\n{}", err(&out));
+        assert_eq!(std::fs::read_to_string(root.join("diff_x.txt")).unwrap(), "source\nlatest\n", "{how}");
+        assert!(root.join("cur_x.txt").exists() && root.join("lat_x.txt").exists(), "{how}: a precious intermediate was removed");
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// `ONT` names the ontology only where the Makefile reads it. Given to a
 /// Makefile that never reads it, on the command line or in the Makefile's own
 /// assignment, it changes nothing the plan does: the plan is the same file
