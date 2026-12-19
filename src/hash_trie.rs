@@ -37,9 +37,10 @@ fn walk<T: Clone + Ord>(group: &[(T, u32)], shift: u32, out: &mut Vec<T>) {
         out.push(group[0].0.clone());
         return;
     }
-    // Past the 32 bits a hash has, equal-hash elements share a collision node and
-    // keep the order they were added in; the sets are small enough that the
-    // elements' own order stands in for it.
+    // Past the 32 bits a hash has, equal-hash elements share a collision node,
+    // which keeps them in the order they were added. A caller that keys each
+    // element by the position it was added at gets that order; any other gets
+    // the elements' own order.
     if shift >= 32 {
         let mut rest: Vec<T> = group.iter().map(|(v, _)| v.clone()).collect();
         rest.sort();

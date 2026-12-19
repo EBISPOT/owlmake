@@ -742,7 +742,8 @@ pub fn terms(pattern_yaml: &str, data: &str) -> Result<Vec<String>> {
 /// with no `defined_class` cell is an error.
 ///
 /// The terms are a set: up to four in the order they were found, beyond that
-/// in the order a hash set of the IRIs iterates (see [`crate::hash_trie`]).
+/// in the order a hash set of the IRIs iterates (see [`crate::hash_trie`]),
+/// IRIs of one hash in the order they were found.
 /// They are found axiom by axiom, each axiom's entities in the order a mutable
 /// hash set of their IRIs iterates (see `scala_mutable_set_order`), and then
 /// row by row.
@@ -793,14 +794,11 @@ pub fn terms_with(pattern_yaml: &str, data: &str, prefixes: &Prefixes, format: T
     if found.len() <= 4 {
         return Ok(found);
     }
-    let items: Vec<(String, i32)> = found
-        .into_iter()
-        .map(|t| {
-            let h = crate::owlapi_hash::java_string_hash(&t);
-            (t, h)
-        })
-        .collect();
-    Ok(crate::hash_trie::order(&items))
+    // Keyed by the position each IRI was found at: IRIs of one hash share a
+    // node of the set, and it keeps them in the order they were added.
+    let keyed: Vec<(usize, i32)> =
+        found.iter().enumerate().map(|(i, t)| (i, crate::owlapi_hash::java_string_hash(t))).collect();
+    Ok(crate::hash_trie::order(&keyed).into_iter().map(|i| found[i].clone()).collect())
 }
 
 /// Every entity an axiom names, its annotations' properties and the datatypes
