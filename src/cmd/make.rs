@@ -492,6 +492,38 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         );
     }
 
+    // `IMP`, `MIR` and `PAT` steer this run only where the plan has the switch:
+    // its configuration consults it in a conditional (`gating_flags`), or a
+    // target of its own exists only under it (`when`). Anywhere else the
+    // assignment is a name the build never reads. It reaches the environment of
+    // every step, as every assignment does, and pins nothing — not the imports
+    // and mirrors the plan keeps by default, which a configuration that never
+    // mentions the switch builds under every value of it.
+    {
+        let has_switch = |flag: &str| {
+            full_plan.gating_flags.contains_key(flag)
+                || full_plan.refresh_groups.iter().filter(|g| g.flag == flag).any(|g| {
+                    g.targets.iter().any(|t| {
+                        full_plan
+                            .artefacts
+                            .iter()
+                            .chain(&full_plan.prerequisites)
+                            .chain(&full_plan.pattern_targets)
+                            .any(|a| &a.target == t)
+                    })
+                })
+        };
+        if !has_switch("IMP") {
+            make_vars.imports = None;
+        }
+        if !has_switch("MIR") {
+            make_vars.mir = None;
+        }
+        if !has_switch("PAT") {
+            make_vars.patterns = None;
+        }
+    }
+
     // An `IMP=`/`MIR=`/`PAT=` assignment overrides the flag default; otherwise the
     // `--imports`/`--patterns` flags apply.
     // `IMP` and `MIR` are INDEPENDENT switches: `IMP` decides whether the import

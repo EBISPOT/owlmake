@@ -1412,6 +1412,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         }
         plan.version_file = Some(file);
     }
+    read_own_catalog(&mut plan);
     drop_inert_targets(&mut plan);
     drop_unspelled_robot_launcher(&mut plan);
     // Planning the targets expanded their recipes, and may have met more that
@@ -1870,6 +1871,46 @@ fn drop_inert_targets(plan: &mut Plan) {
     plan.native_targets.retain(keep);
     for g in &mut plan.refresh_groups {
         g.targets.retain(keep);
+    }
+}
+
+/// Read the catalog an ontology command names where it is the plan's own
+/// (EFO's `merge --catalog catalog-v001.xml`): every ontology command of the
+/// plan resolves its imports by that file, so naming it changes nothing a step
+/// does, and the option is no longer one the step cannot carry out. A command
+/// that names another catalog is still refused, by name, where it would run.
+fn read_own_catalog(plan: &mut Plan) {
+    let Some(own) = plan.catalog_file.clone() else { return };
+    let path = |p: &str| p.trim().trim_start_matches("./").to_string();
+    let own = path(&own);
+    let names_own = |option: &str| {
+        option
+            .split_once(' ')
+            .is_some_and(|(name, value)| name == "--catalog" && path(value) == own)
+    };
+    fn read(steps: &mut Vec<Step>, names_own: &dyn Fn(&str) -> bool) {
+        steps.retain_mut(|s| match s {
+            Step::UnsupportedOptions { options, .. } => {
+                options.retain(|o| !names_own(o));
+                !options.is_empty()
+            }
+            Step::Branch { then_steps, else_steps, .. } => {
+                read(then_steps, names_own);
+                read(else_steps, names_own);
+                true
+            }
+            Step::MayFail(steps) => {
+                read(steps, names_own);
+                true
+            }
+            _ => true,
+        });
+    }
+    for a in plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
+        read(&mut a.steps, &names_own);
+        for b in &mut a.branches {
+            read(&mut b.steps, &names_own);
+        }
     }
 }
 
@@ -2834,20 +2875,29 @@ fn refresh_groups(
             && !a.side_effect_only
             && !crate::plan::steps_write_nothing(&a.target, &a.steps)
     };
-    for a in prerequisites {
-        let from_mirror = a
-            .needs
-            .iter()
-            .any(|n| Path::new(n).parent().is_some_and(|p| p == Path::new(&mirrordir)));
-        if from_mirror && leaves_a_file(a) && !import_targets.contains(&a.target) {
-            import_targets.push(a.target.clone());
+    //
+    // Only where the configuration reads `IMP`. One that never mentions it
+    // builds a file made from a mirror under every value a run gives `IMP`:
+    // chebi_obo_slim's `chebi_slim.owl` is made from `mirror/chebi.owl` by an
+    // ordinary rule that no switch touches.
+    if make.reads_variable("IMP") {
+        for a in prerequisites {
+            let from_mirror = a
+                .needs
+                .iter()
+                .any(|n| Path::new(n).parent().is_some_and(|p| p == Path::new(&mirrordir)));
+            if from_mirror && leaves_a_file(a) && !import_targets.contains(&a.target) {
+                import_targets.push(a.target.clone());
+            }
         }
     }
 
+    // A configuration that never reads `PAT` has no target `PAT` covers, whatever
+    // the targets are called.
     let pattern_targets: Vec<String> = prerequisites
         .iter()
         .map(|a| a.target.clone())
-        .filter(|t| t.contains("pattern") || t.ends_with("definitions.owl"))
+        .filter(|t| make.reads_variable("PAT") && (t.contains("pattern") || t.ends_with("definitions.owl")))
         .collect();
 
     // Whether an ORDINARY build re-fetches the mirrors — a different question
