@@ -12475,6 +12475,28 @@
           "defaults": [],
           "hidden": true,
           "help": "Accepted for `dicer-cli policy` compatibility and ignored: owlmake reports its own diagnostics rather than a loader stack trace"
+        },
+        {
+          "id": "json",
+          "longs": [
+            "json"
+          ],
+          "shorts": [],
+          "action": "set_true",
+          "value_names": [
+            "JSON"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "Print each policy that passes as one line of JSON on standard output: `file`, what it allocates for (`idsfor`), the IRI stem (`idprefix`), the digit width (`iddigits`) and its `ranges`, each with its `id`, its `owner` (the `allocatedto:` name) and its inclusive `low` and `high`. For a program that hands out IDs and must know where a range ends"
         }
       ]
     },

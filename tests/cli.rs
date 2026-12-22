@@ -12545,3 +12545,73 @@ fn a_missing_update_file_is_named() {
     assert!(!out.exists(), "an output was written");
     let _ = std::fs::remove_file(&input);
 }
+
+/// `validate-id-ranges --json` prints a policy that passes as one line of JSON
+/// on standard output, the ranges in file order with inclusive bounds (a `<`
+/// facet is one less), and nothing there for a policy that fails.
+#[test]
+fn validate_id_ranges_prints_the_policy_as_json() {
+    let good = tmp("xx-idranges.owl");
+    std::fs::write(
+        &good,
+        "Prefix: idrange: <http://purl.obolibrary.org/obo/xx/idrange/>\n\
+         Prefix: allocatedto: <http://purl.obolibrary.org/obo/IAO_0000597>\n\
+         Prefix: iddigits: <http://purl.obolibrary.org/obo/IAO_0000596>\n\
+         Prefix: idprefix: <http://purl.obolibrary.org/obo/IAO_0000599>\n\
+         Prefix: idsfor: <http://purl.obolibrary.org/obo/IAO_0000598>\n\
+         \n\
+         Ontology: <http://purl.obolibrary.org/obo/xx/xx-idranges.owl>\n\
+         \n\
+         Annotations:\n\
+         \x20   idprefix: \"http://purl.obolibrary.org/obo/XX_\",\n\
+         \x20   iddigits: 7,\n\
+         \x20   idsfor: \"XX\"\n\
+         \n\
+         AnnotationProperty: allocatedto:\n\
+         \n\
+         Datatype: idrange:1\n\
+         \x20   Annotations:\n\
+         \x20       allocatedto: \"Alice\"\n\
+         \x20   EquivalentTo:\n\
+         \x20       xsd:integer[>= 1, < 2000]\n\
+         \n\
+         Datatype: idrange:2\n\
+         \x20   Annotations:\n\
+         \x20       allocatedto: \"AI Agent\"\n\
+         \x20   EquivalentTo:\n\
+         \x20       xsd:integer[>= 2100000 , <= 2109999]\n",
+    )
+    .unwrap();
+    let out = bin().args(["validate-id-ranges", "--json"]).arg(&good).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let printed = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(printed.lines().count(), 1, "one line for the one file:\n{printed}");
+    let policy: serde_json::Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(policy["file"], good.display().to_string());
+    assert_eq!(policy["idsfor"], "XX");
+    assert_eq!(policy["idprefix"], "http://purl.obolibrary.org/obo/XX_");
+    assert_eq!(policy["iddigits"], 7);
+    assert_eq!(
+        policy["ranges"],
+        serde_json::json!([
+            {"id": "1", "owner": "Alice", "low": 1, "high": 1999},
+            {"id": "2", "owner": "AI Agent", "low": 2100000, "high": 2109999},
+        ])
+    );
+
+    // Without the option nothing is on standard output.
+    let plain = bin().arg("validate-id-ranges").arg(&good).output().unwrap();
+    assert!(plain.status.success() && plain.stdout.is_empty());
+
+    // A range with no owner fails the policy: an error, and no JSON to act on.
+    let bad = tmp("bad-idranges.owl");
+    let text = std::fs::read_to_string(&good).unwrap().replace(
+        "\x20   Annotations:\n\x20       allocatedto: \"AI Agent\"\n",
+        "",
+    );
+    assert!(!text.contains("AI Agent"));
+    std::fs::write(&bad, text).unwrap();
+    let out = bin().args(["validate-id-ranges", "--json"]).arg(&bad).output().unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty(), "{}", String::from_utf8_lossy(&out.stdout));
+}

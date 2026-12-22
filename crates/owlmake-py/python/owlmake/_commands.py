@@ -2984,29 +2984,33 @@ def _chain_validate_profile(self, *, input: Optional[StrOrPath] = None, profile:
 Chain.validate_profile = _chain_validate_profile
 
 
-def validate_id_ranges(*, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def validate_id_ranges(*, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None, json: bool = False, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Check an OBO ID-policy file (`<ont>-idranges.owl`) — the ID-policy check a repo's `test` target runs
 
     Flags:
     files: The ID-policy file(s) to check (`<ont>-idranges.owl`)
     input: (--input / -i) Same, spelled as an option (`-i`), so the command reads like every other owlmake command in a recipe
+    json: (--json) Print each policy that passes as one line of JSON on standard output: `file`, what it allocates for (`idsfor`), the IRI stem (`idprefix`), the digit width (`iddigits`) and its `ranges`, each with its `id`, its `owner` (the `allocatedto:` name) and its inclusive `low` and `high`. For a program that hands out IDs and must know where a range ends
     """
     return _rt.run_command('validate-id-ranges', {
         "files": files,
         "input": input,
+        "json": json,
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_validate_id_ranges(self, *, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None) -> 'Chain':
+def _chain_validate_id_ranges(self, *, files: Optional[Sequence[StrOrPath]] = None, input: Optional[Sequence[StrOrPath]] = None, json: bool = False) -> 'Chain':
     """Check an OBO ID-policy file (`<ont>-idranges.owl`) — the ID-policy check a repo's `test` target runs
 
     Flags:
     files: The ID-policy file(s) to check (`<ont>-idranges.owl`)
     input: (--input / -i) Same, spelled as an option (`-i`), so the command reads like every other owlmake command in a recipe
+    json: (--json) Print each policy that passes as one line of JSON on standard output: `file`, what it allocates for (`idsfor`), the IRI stem (`idprefix`), the digit width (`iddigits`) and its `ranges`, each with its `id`, its `owner` (the `allocatedto:` name) and its inclusive `low` and `high`. For a program that hands out IDs and must know where a range ends
     """
     return self._add('validate-id-ranges', {
         "files": files,
         "input": input,
+        "json": json,
     })
 
 

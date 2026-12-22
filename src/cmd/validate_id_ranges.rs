@@ -41,6 +41,14 @@ pub struct Args {
     /// its own diagnostics rather than a loader stack trace.
     #[arg(long = "show-owlapi-error", hide = true)]
     pub show_owlapi_error: bool,
+
+    /// Print each policy that passes as one line of JSON on standard output:
+    /// `file`, what it allocates for (`idsfor`), the IRI stem (`idprefix`), the
+    /// digit width (`iddigits`) and its `ranges`, each with its `id`, its
+    /// `owner` (the `allocatedto:` name) and its inclusive `low` and `high`.
+    /// For a program that hands out IDs and must know where a range ends.
+    #[arg(long = "json")]
+    pub json: bool,
 }
 
 impl Args {
@@ -67,8 +75,12 @@ pub fn run(a: &Args) -> Result<()> {
         // also be run directly; a missing file is an error, not a silent pass.
         let violations = crate::idpolicy::check_file(path)?;
         if violations.is_empty() {
-            let n = crate::idpolicy::parse(&std::fs::read_to_string(path)?).ranges.len();
+            let policy = crate::idpolicy::parse(&std::fs::read_to_string(path)?);
+            let n = policy.ranges.len();
             status!("validate-id-ranges: {} — {n} range(s), policy OK", path.display());
+            if a.json {
+                println!("{}", as_json(path, &policy));
+            }
             continue;
         }
         failed += 1;
@@ -85,6 +97,30 @@ pub fn run(a: &Args) -> Result<()> {
         bail!("{failed} ID-policy file(s) failed validation");
     }
     Ok(())
+}
+
+/// A policy as `--json` prints it. The ranges are in file order, and their
+/// bounds are the inclusive ones the parser normalises every facet to.
+fn as_json(path: &std::path::Path, policy: &crate::idpolicy::IdPolicy) -> serde_json::Value {
+    let ranges: Vec<serde_json::Value> = policy
+        .ranges
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "id": r.id,
+                "owner": r.owner,
+                "low": r.low,
+                "high": r.high,
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "file": path.display().to_string(),
+        "idsfor": policy.idsfor,
+        "idprefix": policy.idprefix,
+        "iddigits": policy.iddigits,
+        "ranges": ranges,
+    })
 }
 
 /// Entry point for the `dicer-cli` command name: `dicer-cli policy [flags] <FILE>`.
@@ -147,6 +183,7 @@ fn dicer_run(args: &[String]) -> Result<()> {
         input: Vec::new(),
         assume_manchester: false,
         show_owlapi_error: false,
+        json: false,
     })
 }
 
@@ -160,6 +197,7 @@ mod tests {
             input: Vec::new(),
             assume_manchester: false,
             show_owlapi_error: false,
+            json: false,
         }
     }
 
