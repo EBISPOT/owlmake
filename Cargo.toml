@@ -307,11 +307,13 @@ sparopt = { path = "deps/sparopt" }
 # that appear in real query files and a repo's own QC query still runs. See
 # deps/spargebra/src/parser.rs.
 spargebra = { path = "deps/spargebra" }
-# spareval (the SPARQL evaluator) — vendored for the order `ORDER BY`, `MIN` and
-# `MAX` put terms in: by value within one kind of literal, as written across
-# kinds (a plain string before a language-tagged one before a typed one), sorted
-# by a merge sort that takes a comparison which is not a total order. See
-# `cmp_terms` in deps/spareval/src/eval.rs.
+# spareval (the SPARQL evaluator) — vendored for two things, both in
+# deps/spareval/src/eval.rs. The order `ORDER BY`, `MIN` and `MAX` put terms in
+# (`cmp_terms`): by value within one kind of literal, as written across kinds (a
+# plain string before a language-tagged one before a typed one), sorted by a
+# merge sort that takes a comparison which is not a total order. And
+# `GROUP_CONCAT` (`GroupConcatAccumulator`), which joins the text of an IRI or of
+# any literal.
 spareval = { path = "deps/spareval" }
 # sed (uutils' POSIX/GNU sed; embedded for recipe steps, see src/util/mod.rs).
 # Kept in-tree under deps/sed solely to drop sed 0.1.1's unused `sysinfo` dependency,

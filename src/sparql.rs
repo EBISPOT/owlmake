@@ -1728,93 +1728,9 @@ pub enum QueryOutput {
     Graph(Vec<u8>),
 }
 
-
-/// Wrap a bare variable inside `GROUP_CONCAT(…)` in `STR(…)`.
-///
-/// SPARQL 1.1 leaves GROUP_CONCAT over a non-string literal to the
-/// implementation, and oxigraph makes the whole aggregate UNBOUND rather than
-/// concatenating the lexical form. Curated queries are written expecting the
-/// lexical form: MONDO's `obsoletioncandidates-withcomment.sparql` concatenates
-/// `IAO:0000233` values, which are `xsd:anyURI`, so without this rewrite all 420
-/// issue links come out blank instead of populating the column. Rewriting
-/// `GROUP_CONCAT(DISTINCT ?issue_)` to `GROUP_CONCAT(DISTINCT STR(?issue_))`
-/// makes the lexical form explicit.
-///
-/// Deliberately narrow: only a bare `?var`/`$var` as the sole argument is
-/// rewritten (optionally after `DISTINCT`, optionally before `;SEPARATOR=…`).
-/// Any more complex expression is left exactly as written. One behaviour
-/// difference remains and is accepted: `DISTINCT` then dedupes on the lexical
-/// form rather than on the term, so two values differing only in datatype
-/// collapse. No MONDO query has such a pair.
-pub fn coerce_group_concat(sparql: &str) -> String {
-    let bytes = sparql.as_bytes();
-    let lower = sparql.to_ascii_lowercase();
-    let mut out = String::with_capacity(sparql.len() + 32);
-    let mut i = 0usize;
-    while let Some(rel) = lower[i..].find("group_concat") {
-        let start = i + rel;
-        // Must be a whole token, not the tail of a longer name.
-        let prev_ok = start == 0 || !is_name_char(bytes[start - 1]);
-        let mut j = start + "group_concat".len();
-        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-            j += 1;
-        }
-        if !prev_ok || j >= bytes.len() || bytes[j] != b'(' {
-            out.push_str(&sparql[i..start + "group_concat".len()]);
-            i = start + "group_concat".len();
-            continue;
-        }
-        j += 1; // past '('
-        let arg_open = j;
-        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-            j += 1;
-        }
-        // Optional DISTINCT.
-        if lower[j..].starts_with("distinct") {
-            let after = j + "distinct".len();
-            if after < bytes.len() && (bytes[after].is_ascii_whitespace() || bytes[after] == b'?' || bytes[after] == b'$') {
-                j = after;
-                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                    j += 1;
-                }
-            }
-        }
-        let var_start = j;
-        if j < bytes.len() && (bytes[j] == b'?' || bytes[j] == b'$') {
-            j += 1;
-            while j < bytes.len() && is_name_char(bytes[j]) {
-                j += 1;
-            }
-            let var_end = j;
-            let mut k = j;
-            while k < bytes.len() && bytes[k].is_ascii_whitespace() {
-                k += 1;
-            }
-            // The variable must be the WHOLE argument: `)` or the separator follows.
-            if var_end > var_start + 1 && k < bytes.len() && (bytes[k] == b')' || bytes[k] == b';') {
-                out.push_str(&sparql[i..arg_open]);
-                out.push_str(&sparql[arg_open..var_start]);
-                out.push_str("STR(");
-                out.push_str(&sparql[var_start..var_end]);
-                out.push(')');
-                i = var_end;
-                continue;
-            }
-        }
-        out.push_str(&sparql[i..arg_open]);
-        i = arg_open;
-    }
-    out.push_str(&sparql[i..]);
-    out
-}
-
-fn is_name_char(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
-}
-
 /// A query parsed the way owlmake evaluates every query: its text through
-/// [`prepare`], and each `REGEX` and `REPLACE` in it evaluated by owlmake
-/// ([`patterns`]).
+/// [`coerce_having_aliases`], and each `REGEX` and `REPLACE` in it evaluated by
+/// owlmake ([`patterns`]).
 /// [`update`] parses an update the same way. No other path hands a query or an
 /// update to the engine (`tests/architecture.rs`), so no command reads one
 /// differently from another.
@@ -1825,8 +1741,9 @@ pub(crate) struct PreparedQuery {
 
 impl PreparedQuery {
     pub(crate) fn parse(sparql: &str) -> Result<PreparedQuery> {
-        let mut query =
-            SparqlParser::new().parse_query(&prepare(sparql)).map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
+        let mut query = SparqlParser::new()
+            .parse_query(&coerce_having_aliases(sparql))
+            .map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
         patterns::route_query(&mut query).map_err(|why| anyhow!("{why}"))?;
         let patterns = Arc::new(patterns::Patterns::default());
         Ok(PreparedQuery { query: patterns.register(SparqlEvaluator::new()).for_query(query), patterns })
@@ -1858,8 +1775,9 @@ impl PreparedQuery {
 /// Apply the update `sparql` to `store`, parsed as [`PreparedQuery`] parses a
 /// query.
 pub(crate) fn update(store: &Store, sparql: &str) -> Result<()> {
-    let mut update =
-        SparqlParser::new().parse_update(&prepare(sparql)).map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
+    let mut update = SparqlParser::new()
+        .parse_update(&coerce_having_aliases(sparql))
+        .map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
     patterns::route_update(&mut update).map_err(|why| anyhow!("{why}"))?;
     let patterns = Arc::new(patterns::Patterns::default());
     let applied = patterns.register(SparqlEvaluator::new()).for_update(update).on_store(store).execute();
@@ -1867,22 +1785,8 @@ pub(crate) fn update(store: &Store, sparql: &str) -> Result<()> {
     applied.map_err(|e| anyhow!("{e}"))
 }
 
-/// Everything a query or update's text goes through before it is parsed.
-///
-/// Two textual rewrites accept query shapes curated repo queries rely on but
-/// oxigraph reads strictly, and each has its own failure mode without them:
-/// without [`coerce_group_concat`] the rows still come back but the aggregate is
-/// UNBOUND, so the column is blank in every one; without
-/// [`coerce_having_aliases`] the comparison errors, the group is filtered out,
-/// and the query returns no rows at all. Composed here, and reached only
-/// through [`PreparedQuery::parse`] and [`update`], so that no two ways of
-/// running SPARQL can drift apart.
-fn prepare(sparql: &str) -> String {
-    coerce_having_aliases(&coerce_group_concat(sparql))
-}
-
 // ---------------------------------------------------------------------------
-// Lexical scaffolding shared by the textual rewrites
+// Lexical scaffolding for reading a query as text
 // ---------------------------------------------------------------------------
 
 /// Which byte positions of `sparql` are *code* — i.e. outside a string literal,
@@ -2131,6 +2035,11 @@ pub fn coerce_having_aliases(sparql: &str) -> String {
     apply_edits(sparql, edits)
 }
 
+/// A byte of a variable's name.
+fn is_name_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
 /// The `(<expr> AS ?alias)` bindings of one SELECT clause, as `(alias, expr)`.
 fn select_aliases(
     sparql: &str,
@@ -2263,11 +2172,9 @@ pub(crate) fn solution_modifiers(sparql: &str) -> SolutionModifiers {
         }
     }
 
-    // The textual rewrite of the aggregates, and not the one that inlines a
-    // SELECT alias into `ORDER BY`: the condition is wanted as the query wrote
-    // it.
-    let text = coerce_group_concat(sparql);
-    let Ok(query) = SparqlParser::new().parse_query(&text) else {
+    // Parsed as it stands, without the rewrite that inlines a SELECT alias into
+    // `ORDER BY`: the condition is wanted as the query wrote it.
+    let Ok(query) = SparqlParser::new().parse_query(sparql) else {
         return SolutionModifiers::default();
     };
     let (Query::Select { pattern, .. }
@@ -2433,45 +2340,6 @@ fn escape_csv(s: &str) -> String {
 /// Validate that the SPARQL string is parseable (so callers can fail fast).
 pub fn check_query(sparql: &str) -> Result<()> {
     PreparedQuery::parse(sparql).map(|_| ())
-}
-
-#[cfg(test)]
-mod group_concat_tests {
-    use super::coerce_group_concat;
-
-    #[test]
-    fn wraps_a_bare_variable() {
-        let q = "SELECT (GROUP_CONCAT(DISTINCT ?issue_;SEPARATOR=\"|\") AS ?issue) WHERE {}";
-        assert!(coerce_group_concat(q).contains("GROUP_CONCAT(DISTINCT STR(?issue_);SEPARATOR=\"|\")"));
-    }
-
-    #[test]
-    fn wraps_without_distinct_or_separator() {
-        assert_eq!(
-            coerce_group_concat("(GROUP_CONCAT(?x) AS ?y)"),
-            "(GROUP_CONCAT(STR(?x)) AS ?y)"
-        );
-    }
-
-    #[test]
-    fn leaves_a_complex_argument_alone() {
-        let q = "(GROUP_CONCAT(CONCAT(?a, ?b)) AS ?y)";
-        assert_eq!(coerce_group_concat(q), q);
-        let q2 = "(GROUP_CONCAT(STR(?a)) AS ?y)";
-        assert_eq!(coerce_group_concat(q2), q2);
-    }
-
-    #[test]
-    fn leaves_other_aggregates_and_names_alone() {
-        let q = "SELECT (COUNT(?x) AS ?n) (SUM(?y) AS ?s) WHERE { ?x ?p ?group_concat_thing }";
-        assert_eq!(coerce_group_concat(q), q);
-    }
-
-    #[test]
-    fn handles_several_in_one_query() {
-        let out = coerce_group_concat("(GROUP_CONCAT(DISTINCT ?a;SEPARATOR=\"|\") AS ?x) (GROUP_CONCAT(DISTINCT ?b;SEPARATOR=\"|\") AS ?y)");
-        assert!(out.contains("STR(?a)") && out.contains("STR(?b)"));
-    }
 }
 
 #[cfg(test)]

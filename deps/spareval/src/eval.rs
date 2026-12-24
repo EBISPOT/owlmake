@@ -15,7 +15,7 @@ use json_event_parser::{JsonEvent, WriterJsonSerializer};
 use oxiri::Iri;
 use oxrdf::vocab::xsd;
 #[cfg(feature = "sparql-12")]
-use oxrdf::{BaseDirection, NamedOrBlankNode};
+use oxrdf::NamedOrBlankNode;
 use oxrdf::{BlankNode, GraphName, Literal, NamedNode, Term, Triple, Variable};
 use oxsdatatypes::{DateTime, DayTimeDuration, Decimal, Double, Float, Integer};
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet, FxHasher};
@@ -2192,72 +2192,6 @@ impl<'a, D: QueryableDataset<'a>> ExpressionEvaluatorContext<'a>
     }
 }
 
-#[cfg(feature = "sparql-12")]
-type LanguageWithMaybeBaseDirection = (String, Option<BaseDirection>);
-#[cfg(not(feature = "sparql-12"))]
-type LanguageWithMaybeBaseDirection = String;
-
-#[cfg(feature = "sparql-12")]
-fn to_string_and_language(
-    term: ExpressionTerm,
-) -> Option<(String, Option<LanguageWithMaybeBaseDirection>)> {
-    match term {
-        ExpressionTerm::StringLiteral(value) => Some((value, None)),
-        ExpressionTerm::LangStringLiteral { value, language } => {
-            Some((value, Some((language, None))))
-        }
-        ExpressionTerm::DirLangStringLiteral {
-            value,
-            language,
-            direction,
-        } => Some((value, Some((language, Some(direction))))),
-        _ => None,
-    }
-}
-
-#[cfg(not(feature = "sparql-12"))]
-fn to_string_and_language(
-    term: ExpressionTerm,
-) -> Option<(String, Option<LanguageWithMaybeBaseDirection>)> {
-    match term {
-        ExpressionTerm::StringLiteral(value) => Some((value, None)),
-        ExpressionTerm::LangStringLiteral { value, language } => Some((value, Some(language))),
-        _ => None,
-    }
-}
-
-#[cfg(feature = "sparql-12")]
-fn build_plain_literal(
-    value: String,
-    language: Option<LanguageWithMaybeBaseDirection>,
-) -> ExpressionTerm {
-    if let Some((language, direction)) = language {
-        if let Some(direction) = direction {
-            ExpressionTerm::DirLangStringLiteral {
-                value,
-                language,
-                direction,
-            }
-        } else {
-            ExpressionTerm::LangStringLiteral { value, language }
-        }
-    } else {
-        ExpressionTerm::StringLiteral(value)
-    }
-}
-
-#[cfg(not(feature = "sparql-12"))]
-fn build_plain_literal(
-    value: String,
-    language: Option<LanguageWithMaybeBaseDirection>,
-) -> ExpressionTerm {
-    if let Some(language) = language {
-        ExpressionTerm::LangStringLiteral { value, language }
-    } else {
-        ExpressionTerm::StringLiteral(value)
-    }
-}
-
 fn decode_bindings<'a, D: QueryableDataset<'a>>(
     dataset: EvalDataset<'a, D>,
     iter: InternalTuplesIterator<'a, D::InternalTerm>,
@@ -2600,10 +2534,13 @@ impl Accumulator for MaxAccumulator {
     }
 }
 
-#[expect(clippy::option_option)]
+/// Joins values as text: an IRI as itself and a literal by its lexical form,
+/// whatever its datatype or language tag, into a plain string. A blank node has
+/// no text and leaves the aggregate unbound.
 struct GroupConcatAccumulator {
+    /// `None` once a value without text has been met.
     concat: Option<String>,
-    language: Option<Option<LanguageWithMaybeBaseDirection>>,
+    is_empty: bool,
     separator: Rc<str>,
 }
 
@@ -2611,7 +2548,7 @@ impl GroupConcatAccumulator {
     fn new(separator: Rc<str>) -> Self {
         Self {
             concat: Some(String::new()),
-            language: None,
+            is_empty: true,
             separator,
         }
     }
@@ -2622,25 +2559,23 @@ impl Accumulator for GroupConcatAccumulator {
         let Some(concat) = self.concat.as_mut() else {
             return;
         };
-        let Some((value, e_language)) = to_string_and_language(element) else {
-            self.concat = None;
-            return;
-        };
-        if let Some(lang) = &self.language {
-            if *lang != e_language {
-                self.language = Some(None)
+        let value = match Term::from(element) {
+            Term::NamedNode(iri) => iri.into_string(),
+            Term::Literal(literal) => literal.value().to_owned(),
+            _ => {
+                self.concat = None;
+                return;
             }
+        };
+        if !self.is_empty {
             concat.push_str(&self.separator);
-        } else {
-            self.language = Some(e_language)
         }
+        self.is_empty = false;
         concat.push_str(&value);
     }
 
     fn finish(&mut self) -> Option<ExpressionTerm> {
-        self.concat
-            .take()
-            .map(|result| build_plain_literal(result, self.language.take().flatten()))
+        self.concat.take().map(ExpressionTerm::StringLiteral)
     }
 }
 
