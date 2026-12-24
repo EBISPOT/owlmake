@@ -139,7 +139,8 @@ fn run(args: &[String]) -> Result<()> {
                 writeln!(w, "{b}")?;
             }
             QueryResults::Solutions(solutions) => {
-                // Tab-separated, the shape recipes consume when they pipe a SELECT.
+                // Tab-separated, the shape recipes consume when they pipe a SELECT:
+                // a cell for each variable, empty where the row leaves it unbound.
                 let mut printed_header = false;
                 for s in solutions {
                     let s = s.map_err(|e| anyhow!("solution: {e}"))?;
@@ -150,8 +151,9 @@ fn run(args: &[String]) -> Result<()> {
                         printed_header = true;
                     }
                     let vals: Vec<String> = s
+                        .values()
                         .iter()
-                        .map(|(_, term)| term.to_string())
+                        .map(|term| term.as_ref().map(|t| t.to_string()).unwrap_or_default())
                         .collect();
                     writeln!(w, "{}", vals.join("\t"))?;
                 }

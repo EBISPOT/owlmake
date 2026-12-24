@@ -12477,6 +12477,37 @@ fn arq_reads_a_replacement_group_by_group() {
     assert_eq!(String::from_utf8_lossy(&run.stdout), "?s\n\"level of X in Y\"\n");
 }
 
+/// `arq` writes one cell for each variable in every row, empty where the row
+/// leaves the variable unbound, so a value stays under its own heading. The
+/// expected bytes are Jena arq 4.9.0's.
+#[test]
+fn arq_writes_an_empty_cell_for_an_unbound_variable() {
+    let (data, rq) = (tmp("arq-unbound.ttl"), tmp("arq-unbound.rq"));
+    std::fs::write(&data, "@prefix : <http://example.org/> .\n:A :label \"a\" .\n:L :label \"l\" ; :n \"n\" .\n").unwrap();
+    for (query, want) in [
+        (
+            "SELECT ?c ?x ?l WHERE { ?c :label ?l OPTIONAL { ?c :n ?x } } ORDER BY ?c",
+            "?c\t?x\t?l\n<http://example.org/A>\t\t\"a\"\n<http://example.org/L>\t\"n\"\t\"l\"\n",
+        ),
+        (
+            "SELECT ?never ?c ?x WHERE { ?c :label ?l OPTIONAL { ?c :n ?x } } ORDER BY ?c",
+            "?never\t?c\t?x\n\t<http://example.org/A>\t\n\t<http://example.org/L>\t\"n\"\n",
+        ),
+    ] {
+        std::fs::write(&rq, format!("PREFIX : <http://example.org/> {query}\n")).unwrap();
+        let run = bin()
+            .args(["arq", "--data"])
+            .arg(&data)
+            .arg("--query")
+            .arg(&rq)
+            .args(["--results", "tsv"])
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(String::from_utf8_lossy(&run.stdout), want, "{query}");
+    }
+}
+
 /// `gzip`, `gunzip` and `zcat` take their options combined in one word, and
 /// `-f` acts: with `-d` and `-c` it copies input that is not gzip, and without
 /// `-c` it replaces an output file that exists. As GNU gzip 1.12 does.
