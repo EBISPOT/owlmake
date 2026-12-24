@@ -12615,3 +12615,49 @@ fn validate_id_ranges_prints_the_policy_as_json() {
     assert!(!out.status.success());
     assert!(out.stdout.is_empty(), "{}", String::from_utf8_lossy(&out.stdout));
 }
+
+/// `om ubergraph` over one input writes the same bytes every time: a blank node
+/// has a label of its own document's making, and the dataset states when it was
+/// made only where `--created` says so.
+#[test]
+fn ubergraph_writes_the_same_dataset_from_the_same_input() {
+    let input = tmp("ubergraph.ofn");
+    std::fs::write(
+        &input,
+        "Prefix(e:=<http://example.org/>)\n\
+         Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://example.org/o>\n\
+         Declaration(Class(e:A))\n\
+         Declaration(Class(e:B))\n\
+         Declaration(ObjectProperty(e:p))\n\
+         AnnotationAssertion(Annotation(rdfs:comment \"c\") rdfs:label e:A \"a\")\n\
+         SubClassOf(e:A ObjectSomeValuesFrom(e:p e:B))\n\
+         EquivalentClasses(e:B ObjectIntersectionOf(e:A ObjectSomeValuesFrom(e:p e:A)))\n\
+         )\n",
+    )
+    .unwrap();
+    let dataset = |run: &str, options: &[&str]| {
+        let out = tmp(&format!("ubergraph-{run}"));
+        let ran = bin().args(["ubergraph", "--offline", "-i"]).arg(&input).arg("-o").arg(&out).args(options).output().unwrap();
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+        std::fs::read_to_string(out.join("ubergraph.nq")).unwrap()
+    };
+    let first = dataset("first", &[]);
+    assert!(first.contains(" _:b0 "), "the restrictions are blank nodes:\n{first}");
+    assert_eq!(first, dataset("second", &[]));
+    assert!(!first.contains("http://purl.org/dc/terms/created"), "{first}");
+
+    let dated = dataset("dated", &["--created", "2026-01-31T09:00:00Z"]);
+    let created: Vec<&str> = dated.lines().filter(|l| !first.lines().any(|f| f == *l)).collect();
+    let graph = "<https://www.ebi.ac.uk/spot/owlmake/ubergraph/ontology>";
+    assert_eq!(
+        created,
+        [format!(
+            "{graph} <http://purl.org/dc/terms/created> \
+             \"2026-01-31T09:00:00Z\"^^<http://www.w3.org/2001/XMLSchema#dateTime> {graph} ."
+        )]
+    );
+    // A value that is no date and time is refused.
+    let refused = bin().args(["ubergraph", "--offline", "--created", "2026-01-31", "-i"]).arg(&input).output().unwrap();
+    assert!(!refused.status.success());
+}

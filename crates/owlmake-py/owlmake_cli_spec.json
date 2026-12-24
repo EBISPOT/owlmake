@@ -16483,6 +16483,25 @@
           "help": "Annotate every term with `rdfs:isDefinedBy = <its source ontology IRI>` during the merge, so each term is attributed to the ontology it actually came from (works for any IRI scheme, including non-OBO like EFO). Default true. Pass `--annotate-defined-by false` to fall back to the legacy post-hoc OBO-PURL heuristic (which silently drops non-OBO terms)"
         },
         {
+          "id": "created",
+          "longs": [
+            "created"
+          ],
+          "shorts": [],
+          "action": "set",
+          "value_names": [
+            "DATETIME"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "When the dataset was made, an `xsd:dateTime` such as `2026-01-31T09:00:00Z`: stated in `ubergraph.nq` as the ontology graph's `dcterms:created`. Without it the dataset states no creation time"
+        },
+        {
           "id": "input_iri",
           "longs": [
             "input-iri"
