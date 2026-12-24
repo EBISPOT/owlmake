@@ -129,6 +129,12 @@ fn is_pn_chars(c: char) -> bool {
         || ('\u{203F}'..='\u{2040}').contains(&c)
 }
 
+/// The characters of a name between its first and its last. A name of one or two
+/// characters has none.
+fn between_ends(chars: &[char]) -> &[char] {
+    chars.get(1..chars.len().saturating_sub(1)).unwrap_or_default()
+}
+
 /// Whether a local name can follow `prefix:` in this layout.
 fn safe_local(s: &str) -> bool {
     let chars: Vec<char> = s.chars().collect();
@@ -143,9 +149,7 @@ fn safe_local(s: &str) -> bool {
     if chars.len() > 1 && !(is_pn_chars(last) || last == ':') {
         return false;
     }
-    chars[1..chars.len().saturating_sub(1)]
-        .iter()
-        .all(|&c| is_pn_chars(c) || c == '.' || c == ':')
+    between_ends(&chars).iter().all(|&c| is_pn_chars(c) || c == '.' || c == ':')
 }
 
 /// Whether a prefix name is usable in this layout.
@@ -161,7 +165,7 @@ fn safe_prefix(s: &str) -> bool {
     if chars.len() > 1 && !is_pn_chars(last) {
         return false;
     }
-    chars[1..chars.len().saturating_sub(1)].iter().all(|&c| is_pn_chars(c) || c == '.')
+    between_ends(&chars).iter().all(|&c| is_pn_chars(c) || c == '.')
 }
 
 /// An IRI as this layout prints it: `prefix:local` when the namespace up to the

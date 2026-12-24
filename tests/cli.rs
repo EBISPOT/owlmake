@@ -10094,6 +10094,52 @@ fn query_writes_a_constructed_graph_as_turtle_in_the_order_its_leading_path_is_w
     assert_eq!(got, want);
 }
 
+/// A local name or a prefix of one character is a name like any other: written
+/// after its prefix where the character may start a name (`:B`, `:1`, `:_`,
+/// `o:a`), and as a whole IRI where it may not (`<…/->`). The expected bytes are
+/// ROBOT 1.9.10's (ODK v1.6.1).
+#[test]
+fn query_writes_names_and_prefixes_of_one_character_as_turtle() {
+    let input = tmp("one-character-names.ttl");
+    std::fs::write(
+        &input,
+        "@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<http://example.org/o> a owl:Ontology .
+:B a owl:Class ; rdfs:label \"X amount\" ; rdfs:seeAlso <http://example.org/_> , <http://example.org/1> , <http://example.org/-> , <http://example.org/é> , <http://example.org/.>, <http://example.org/a.>, <http://example.org/> , <http://example.org/ab> , <http://other.org/a>, <http://other.org/->  .
+:AB a owl:Class ; rdfs:label \"two\" .
+",
+    )
+    .unwrap();
+    let prologue = "PREFIX : <http://example.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX o: <http://other.org/>
+";
+    let prefixes = "@prefix :      <http://example.org/> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix o:     <http://other.org/> .
+";
+    for (name, query, graph) in [
+        (
+            "literal",
+            "CONSTRUCT { ?c :m ?l } WHERE { ?c rdfs:label ?l . FILTER(?c = :B) }",
+            ":B      :m      \"X amount\" .",
+        ),
+        (
+            "iris",
+            "CONSTRUCT { ?c rdfs:seeAlso ?l } WHERE { ?c rdfs:seeAlso ?l }",
+            ":B      rdfs:seeAlso  <http://example.org/.> , :1 , : , <http://example.org/-> , o:a , <http://other.org/-> , :ab , :_ , :é , <http://example.org/a.> .",
+        ),
+    ] {
+        let (rq, out) = (tmp(&format!("one-character-{name}.rq")), tmp(&format!("one-character-{name}.ttl")));
+        std::fs::write(&rq, format!("{prologue}{query}\n")).unwrap();
+        let run = bin().args(["query", "-i"]).arg(&input).arg("--query").arg(&rq).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), format!("{prefixes}\n{graph}\n"), "{name}");
+    }
+}
+
 /// Numbers sort by value among themselves and as written against a string, so
 /// over values of several kinds the comparison is no total order: `2` comes
 /// before `10`, `10` before `"1x"`, and `"1x"` before `2`. Such a query is
