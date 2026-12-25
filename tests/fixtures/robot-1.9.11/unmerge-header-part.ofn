@@ -1,0 +1,9 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+Ontology(<http://example.org/unmerge-header.owl>
+Import(<http://example.org/unmerge-header/import.owl>)
+Annotation(rdfs:comment "shared")
+Declaration(Class(<http://example.org/B>))
+SubClassOf(<http://example.org/B> <http://example.org/S>)
+)

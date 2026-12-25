@@ -8871,6 +8871,28 @@ fn annotate_refuses_what_robot_refuses() {
     }
 }
 
+/// `unmerge` subtracts axioms alone: the ontology keeps its own annotations and
+/// imports where the subtracted ontology states the same ones. As ROBOT 1.9.10
+/// (ODK v1.6.1) subtracts `unmerge-header-part.ofn` from `unmerge-header.ofn`.
+#[test]
+fn unmerge_keeps_the_ontologys_own_annotations_and_imports() {
+    let out = tmp("unmerge-header.ofn");
+    let run = bin()
+        .args(["unmerge", "--catalog"])
+        .arg(robot_fixture("unmerge-header-catalog.xml"))
+        .arg("-i")
+        .arg(robot_fixture("unmerge-header.ofn"))
+        .arg("-i")
+        .arg(robot_fixture("unmerge-header-part.ofn"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("unmerge-header.robot.ofn"));
+    let _ = std::fs::remove_file(&out);
+}
+
 /// A template's `LABEL` and `A` cells make their text an `xsd:string` literal,
 /// which sorts after a language-tagged literal of the same property whatever the
 /// two say. As ROBOT 1.9.11 builds `text-literals.tsv`.

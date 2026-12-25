@@ -45,12 +45,11 @@ pub fn run(args: Args) -> anyhow::Result<()> {
 /// The ONE implementation of unmerge — `om unmerge` and a plan's unmerge step
 /// both come through here, so the two cannot say different things.
 ///
-/// Ontology identity is never subtracted. A merge skips a secondary input's
-/// `OntologyID`/`DocIRI`, so those cannot have arrived from a subtrahend, and
-/// removing them would take away something the base asserts about itself. It
-/// matters whenever the two share an IRI, which is the shape of any component
-/// EXTRACTED from the ontology it is later subtracted from: the result keeps its
-/// own name rather than becoming anonymous.
+/// Only axioms are subtracted. What the base says of itself — its IRI, its
+/// ontology annotations and its imports — stays, whatever a subtrahend says of
+/// itself. It matters whenever the two say the same, which is the shape of any
+/// component EXTRACTED from the ontology it is later subtracted from: the result
+/// keeps its own name and annotations rather than becoming anonymous.
 ///
 /// Matching is on the WHOLE annotated component, not the bare component: in OWL
 /// an axiom and the same axiom carrying different annotations are different
@@ -63,8 +62,11 @@ pub(crate) fn subtract(
     let mut ont = SetOntology::new();
     let mut removed = 0usize;
     for ac in base.ont.iter() {
-        let is_meta = matches!(ac.component, Component::OntologyID(_) | Component::DocIRI(_));
-        if !is_meta && to_remove.contains(ac) {
+        let axiom = !matches!(
+            ac.component,
+            Component::OntologyID(_) | Component::DocIRI(_) | Component::OntologyAnnotation(_) | Component::Import(_)
+        );
+        if axiom && to_remove.contains(ac) {
             removed += 1;
             continue;
         }
