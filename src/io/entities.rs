@@ -302,6 +302,14 @@ fn signature_of<'a>(
     walk.into_visit().out
 }
 
+/// The `kind\0IRI` keys of the entities `model` mentions in the annotations of
+/// the ontology and in no axiom.
+pub(crate) fn header_only(model: &Model) -> HashSet<String> {
+    let axioms = model.ont.iter().filter(|ac| !matches!(ac.component, Component::OntologyAnnotation(_)));
+    let stated = signature_of(model, axioms);
+    signature(model).difference(&stated).map(|(kind, iri)| closure_key(*kind, iri)).collect()
+}
+
 /// The entity a declaration declares.
 pub fn declaration(c: &Component<RcStr>) -> Option<(Kind, &str)> {
     match c {
