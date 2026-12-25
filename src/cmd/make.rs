@@ -256,6 +256,12 @@ enum Kind {
     Unknown,
 }
 
+/// Whether `name` is a phony name the plan has no target for: nothing is to be done
+/// for one.
+fn is_a_name_alone(plan: &Plan, name: &str) -> bool {
+    plan.is_phony(name) && !plan.artefacts.iter().chain(&plan.prerequisites).any(|a| a.target == name)
+}
+
 /// Every mirror target, in the two spellings [`mirror_target_id`] accepts. Named
 /// off the `mirrors` refresh group, which is where the plan writes down what the
 /// mirror switch covers.
@@ -850,8 +856,11 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     };
     // A goal that is neither a target nor a file fails when its turn comes: what
     // is named before it is built, as is what comes after it under `-k`. One
-    // owlmake does not run is refused before anything is.
-    let is_file = |t: &String| files_are_goals && targets.contains(t) && repo.dir.join(t).exists();
+    // owlmake does not run is refused before anything is. There is nothing to be
+    // done for a phony name with no rule, as for a file.
+    let is_file = |t: &String| {
+        files_are_goals && targets.contains(t) && (repo.dir.join(t).exists() || is_a_name_alone(&full_plan, t))
+    };
     let kinds: Vec<(String, Kind)> = selection
         .iter()
         .map(|g| match g {
@@ -1011,7 +1020,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             Kind::ImportModule(id) => build::build_import_module(repo, plan, id, &run_opts),
             Kind::Recipe => build::run_target_recipe(repo, plan, t, &run_opts),
             Kind::Steps { .. } => build::run_target_steps(repo, plan, t, &run_opts),
-            Kind::Source if repo.dir.join(t).exists() => {
+            Kind::Source if repo.dir.join(t).exists() || is_a_name_alone(&full_plan, t) => {
                 if !defaulted {
                     status!("make: nothing to be done for `{t}`");
                 }
@@ -2442,7 +2451,7 @@ fn splice(
     }
     if let Some(by) = needed_by {
         if matches!(classify(plan, t), Kind::Unknown) {
-            if repo.dir.join(t).exists() {
+            if repo.dir.join(t).exists() || is_a_name_alone(plan, t) {
                 return Ok(());
             }
             add(out, Goal::File(t.to_string(), by.to_string()));

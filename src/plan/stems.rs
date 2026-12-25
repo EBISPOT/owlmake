@@ -285,10 +285,11 @@ fn read_in(value: &mut serde_json::Value, read: &dyn Fn(&str) -> String) {
 ///
 /// Returns the names added, or `None` where no pattern target builds `goal`
 /// and the plan is as it was. A name the plan already holds a target for,
-/// whether or not it has a rule, is the plan's to build and gets none. `goals` is
-/// what the run was asked for by name ([`PatternMade::of`]).
+/// whether or not it has a rule, is the plan's to build and gets none, and no
+/// pattern target is for a phony name. `goals` is what the run was asked for by
+/// name ([`PatternMade::of`]).
 pub fn add_targets_for(plan: &mut Plan, goal: &str, goals: &[String], dir: &Path) -> Result<Option<Vec<String>>> {
-    if target_of(plan, goal).is_some() || fits(&plan.pattern_targets, goal).is_empty() {
+    if target_of(plan, goal).is_some() || plan.is_phony(goal) || fits(&plan.pattern_targets, goal).is_empty() {
         return Ok(None);
     }
     let known = PatternMade::of(plan, HashSet::new(), goals)?;

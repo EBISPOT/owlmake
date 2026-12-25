@@ -1475,8 +1475,11 @@ impl MakeModel {
     /// them: the shortest stem first, and of stems of one length the rule that
     /// is defined first. A pattern with no `/` fits a name in any folder by its
     /// last part. One that is `%` alone, with one colon, is for the names no other
-    /// pattern fits.
+    /// pattern fits. A phony name is no file, and no pattern rule is for it.
     pub(super) fn pattern_rules_for(&self, name: &str) -> Vec<(&Rule, Stem)> {
+        if self.phony.contains(name) {
+            return Vec::new();
+        }
         let mut fits: Vec<(&Rule, &String, Stem)> = self
             .pattern_rules
             .iter()

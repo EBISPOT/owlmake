@@ -998,6 +998,30 @@ fn a_mirror_name_another_target_needs_runs_for_it() {
     }
 }
 
+/// No pattern rule is for a phony name, and nothing is to be done for one that has no
+/// rule: as a goal, as a prerequisite and as the default goal's only one. The files are
+/// GNU Make 4.3's.
+#[test]
+fn no_pattern_rule_is_for_a_phony_name() {
+    let rules = "get-%: n.src\n\tcp n.src $@.txt\n.PHONY: get-n\n";
+    for (name, first, args, made) in [
+        ("only-one", "all: get-n\n", &[][..], &[][..]),
+        ("beside-another", "all: get-n get-k\n", &["all"], &["get-k.txt"]),
+        ("asked-for", "all: n.src\n", &["get-n"], &[]),
+        ("needed-by-a-file", "all: out\nout: get-n\n\tcp n.src $@\n", &["all"], &["out"]),
+        ("needs-of-its-own", "all: get-n\nget-n: a\na:\n\tcp n.src $@\n", &["all"], &["a"]),
+        ("needed-by-a-pattern-rule", "all: n.out\n%.out: get-%\n\tcp n.src $@\n", &["all"], &["n.out"]),
+    ] {
+        let mut left: Vec<(String, String)> = made.iter().chain(&["n.src"]).map(|file| (file.to_string(), "n".to_string())).collect();
+        left.sort();
+        for (how, there) in
+            ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, &format!("{first}{rules}"), &[("n.src", "n")], args))
+        {
+            assert_eq!(there, left, "{name}, {how}");
+        }
+    }
+}
+
 /// A build given no goal makes what the first rule's recipe makes where that does
 /// nothing but run make.
 #[test]

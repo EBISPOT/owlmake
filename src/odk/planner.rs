@@ -2755,7 +2755,8 @@ fn given_to_what_it_needs(
 /// beside other products — is built as that part and no more.
 ///
 /// Falls back to the release artefacts when the repo declares no goal, or a goal
-/// with no recipe that names nothing the plan runs on its own.
+/// with no recipe that names nothing the plan runs on its own, and to that goal
+/// where there are none.
 fn default_targets(
     repo: &OdkRepo,
     make: &super::makefile::MakeModel,
@@ -3004,7 +3005,9 @@ fn default_targets(
     // them. (EFO's `all` lists five prerequisites and carries no recipe, so it does
     // not reach this; a stock `all: release` does.)
     if out.is_empty() && !goal_runs {
-        return release;
+        // A goal of names there is nothing to be done for is asked for itself.
+        let names_nothing_to_do = release.is_empty() && nameable.contains(goal.as_str());
+        return if names_nothing_to_do { vec![goal] } else { release };
     }
     if goal_runs && !out.contains(&goal) {
         out.push(goal);
