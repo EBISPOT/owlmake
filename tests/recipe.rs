@@ -1141,6 +1141,64 @@ fn a_target_that_failed_is_reported_failed_wherever_it_is_reached_again() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A file that needs a phony target is made again on every run of a release, as
+/// GNU Make makes it: a release artefact (`forced.txt`), and a file one is made
+/// from (`note.txt`, under a standard build's `tiny.owl`). One that needs the
+/// phony target only to be there first is left as it is.
+#[test]
+fn a_release_makes_again_what_needs_a_phony_target() {
+    let build = |dir: &Path, plan: &str, goals: &[&str]| -> String {
+        std::fs::write(dir.join("owlmake.yaml"), plan).unwrap();
+        let out = std::process::Command::new(BIN).arg("make").args(goals).current_dir(dir).output().expect("running om");
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "the build failed:\n{said}");
+        said
+    };
+    let holds = |dir: &Path, file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
+
+    let dir = workdir("phony-need-of-an-artefact");
+    for file in ["forced.txt", "kept.txt"] {
+        std::fs::write(dir.join(file), "stale\n").unwrap();
+    }
+    let step = |file: &str| format!("  steps:\n  - {{op: shell, command: 'echo fresh > {file}'}}\n");
+    let said = build(
+        &dir,
+        &format!(
+            "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+             use_builtin_rules: false\nphony: [.FORCE]\ntargets:\n- target: .FORCE\n\
+             - target: forced.txt\n  artefact: true\n  needs: [.FORCE]\n{}\
+             - target: kept.txt\n  artefact: true\n  needs: [.FORCE]\n  order_only: [.FORCE]\n{}",
+            step("forced.txt"),
+            step("kept.txt"),
+        ),
+        &["forced.txt", "kept.txt"],
+    );
+    assert_eq!(holds(&dir, "forced.txt"), "fresh\n", "{said}");
+    assert_eq!(holds(&dir, "kept.txt"), "stale\n", "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let dir = workdir("phony-need-under-an-artefact");
+    std::fs::write(dir.join("note.txt"), "stale\n").unwrap();
+    std::fs::write(
+        dir.join("tiny-edit.owl"),
+        "Ontology(<http://purl.obolibrary.org/obo/tiny.owl>\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/TINY_1>))\n)\n",
+    )
+    .unwrap();
+    let said = build(
+        &dir,
+        &format!(
+            "id: tiny\nphony: [.FORCE]\ntargets:\n- target: .FORCE\n\
+             - target: note.txt\n  needs: [.FORCE]\n{}\
+             - target: tiny.owl\n  extends: true\n  needs: [note.txt]\n",
+            step("note.txt"),
+        ),
+        &["tiny.owl"],
+    );
+    assert_eq!(holds(&dir, "note.txt"), "fresh\n", "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The prefix options a chain states before its first command bind for every
 /// command of it, as a command line's own do: what `--add-prefixes` (read from
 /// its file as the step runs) and `--add-prefix` bind is declared by the

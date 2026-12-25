@@ -278,6 +278,27 @@ impl<'a> Repo<'a> {
         Some(oldest)
     }
 
+    /// Whether `a` needs a target that is no file once it is made: a phony one,
+    /// or one whose rule leaves nothing of its name (`FORCE:`). No file is as
+    /// new as that, so what needs it is made again on every run. Asked once what
+    /// `a` needs is up to date.
+    ///
+    /// An order-only prerequisite says when `a` may be made and never that it
+    /// must be. A missing intermediate is made only for a target that is out of
+    /// date without it, and a circular prerequisite is dropped.
+    fn needs_what_is_no_file(&self, a: &ArtefactPlan) -> bool {
+        let leaves_none = |need: &String| {
+            self.plan.is_phony(need)
+                || (self.target(need).is_some_and(|t| !t.missing_rule && !t.intermediate)
+                    && !self.plan.transient_targets.contains(need)
+                    && self.target_file(need).is_none())
+        };
+        a.needs
+            .iter()
+            .filter(|need| !a.order_only.contains(need))
+            .any(|need| leaves_none(need) && circular(self, need).is_none())
+    }
+
     /// A build-time variable the plan recorded (`SRC`, `OTHER_SRC`, `ROBOT`,
     /// `OBOBASE`, …); `""` when the plan does not carry it.
     fn var(&self, name: &str) -> &str {
@@ -1335,6 +1356,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         // recipe regardless, here as on the target-recipe path.
         if !opts.always_make
             && !plan.is_phony(&a.target)
+            && !repo.needs_what_is_no_file(a)
             && std::iter::once(&out).chain(&repo.made_with(&a.target)).all(|made| {
                 is_up_to_date(made, &a.needs, &a.order_only, a.input.as_deref(), &opts.output_dir)
             })
@@ -2894,7 +2916,8 @@ pub fn run_target_steps(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOp
 
 /// Whether `target` is made again, once what it needs is up to date: a phony
 /// target, one `-B` or a rebuild of its group forces, a file target that does
-/// not exist, and one older than a prerequisite that exists or is assumed new.
+/// not exist, one that needs a target that is no file, and one older than a
+/// prerequisite that exists or is assumed new.
 fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
     // Asking for a group to be rebuilt is asking for its recipes to run, not for
     // them to be considered: `--rebuild imports` says "even where their outputs
@@ -2906,7 +2929,8 @@ fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
         return true;
     }
     let Some(made) = repo.made_at(target) else { return true };
-    a.needs.iter().any(|pre| assumed_new(repo, pre))
+    repo.needs_what_is_no_file(a)
+        || a.needs.iter().any(|pre| assumed_new(repo, pre))
         || a.needs.iter().any(|pre| {
             let p = repo.target_file(pre).unwrap_or_else(|| repo.dir.join(pre));
             std::fs::metadata(&p).and_then(|m| m.modified()).is_ok_and(|pm| pm > made)
@@ -6628,9 +6652,10 @@ fn ensure_prerequisite(
 /// "neurocirculatory asthenia" where the `mondo-base.owl` built moments earlier
 /// says "orthostatic intolerance").
 ///
-/// A prerequisite that does not exist contributes nothing here — but only
-/// because `ensure_prerequisite` has already built every prerequisite that has a
-/// rule, so anything still absent is one nothing can build. Absence is not
+/// A prerequisite whose rule made no file of its name is one no file is as new
+/// as ([`Repo::needs_what_is_no_file`]). Any other that does not exist contributes
+/// nothing here — but only because `ensure_prerequisite` has already built every
+/// prerequisite that has a rule, so it is one nothing can build. Absence is not
 /// a licence to skip the rule: read that way, MP's committed `mp-ja.babelon.owl`
 /// never gets rebuilt.
 fn prereq_is_newer(
@@ -6644,6 +6669,9 @@ fn prereq_is_newer(
     let Some(t) = repo.made_at(target).or(own) else {
         return false;
     };
+    if repo.needs_what_is_no_file(p) {
+        return true;
+    }
     for need in p.needs.iter().map(String::as_str).chain(p.input.as_deref()) {
         if assumed_new(repo, need) {
             return true;
