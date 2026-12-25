@@ -96,11 +96,11 @@ pub struct Repo<'a> {
     ///
     /// A command-line assignment reaches the environment of every shelled-out
     /// recipe, which is what lets a repo's CI pass `ROBOT_ENV='…'` into a QC run.
-    /// They are carried here and applied with `Command::env` at each spawn instead
-    /// of being written into owlmake's own process environment with
-    /// `std::env::set_var`, which would make one run's invocation visible to every
-    /// later read in the process — including jq's `$ENV` — and is a bypass channel
-    /// around the plan by construction.
+    /// They are carried here and applied with `Command::env` at each spawn
+    /// ([`Repo::environment`]) instead of being written into owlmake's own
+    /// process environment with `std::env::set_var`, which would make one run's
+    /// invocation visible to every later read in the process — including jq's
+    /// `$ENV` — and is a bypass channel around the plan by construction.
     pub run_env: Vec<(String, String)>,
     /// `-B`: run every step even when its target is up to date.
     pub always_make: bool,
@@ -1075,13 +1075,11 @@ fn redirect_console(path: PathBuf) -> ConsoleRedirect {
 /// Build the plan. The ingested repo supplies its directories and nothing else —
 /// from here down, [`Repo`] is the whole world.
 pub fn execute(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
-    // `of_with`, not `of`: the run's options have to reach the executor. `of`
-    // hardcodes `always_make: false` and `refresh_mirrors: true`, which would
-    // leave `-B` inert and make `MIR=false` unable to pin the mirrors — a
-    // `MIR=false` build would then re-download every mirror and overwrite the
-    // pinned copies with the result.
-    let repo = Repo::of_with(repo, plan, opts);
-    plan_captures(&repo)?;
+    // The run's options have to reach the executor: without them `-B` would be
+    // inert and `MIR=false` unable to pin the mirrors — a `MIR=false` build would
+    // then re-download every mirror and overwrite the pinned copies with the
+    // result.
+    let repo = started(repo, plan, opts)?;
     execute_plan(&repo, plan, opts)
 }
 
@@ -1101,19 +1099,35 @@ pub fn refresh_imports(
 ) -> Result<()> {
     // `refresh-imports` IS the request to rebuild the modules, whatever
     // `--imports` says — the same reason `refresh_imports_planned` treats the
-    // mirrors as refreshed by definition here. Without this the `IMP=false`
-    // pinning below would skip the very target that was asked for, and the run
-    // would report success having rebuilt nothing.
-    let mut r = Repo::of_with(repo, plan, opts);
+    // mirrors as refreshed by definition here.
+    let mut r = started(repo, plan, opts)?;
     r.refresh_imports = !opts.imports_pinned;
     // The target's recipe is a make of its own: it assigns the switches the
     // imports are rebuilt under, and may name goals ahead of `all_imports`.
     if let Some((given, ahead)) = refresh_make(&r, target) {
+        // What the recipe assigns a switch outranks what this run says of it, as
+        // the command line of any make a recipe starts outranks what it is handed
+        // down: the standard recipe says `IMP=true MIR=true`, so the mirrors are
+        // fetched and the modules made also in a run given `MIR=false`. A switch
+        // the recipe does not assign is as this run says.
+        let assigned = |switch: &str| {
+            given
+                .iter()
+                .rev()
+                .find_map(|a| a.strip_prefix(switch)?.strip_prefix('='))
+                .map(crate::plan::is_on)
+        };
+        if let Some(on) = assigned("IMP") {
+            (r.refresh_imports, r.imports_pinned, r.imports_off) = (on, !on, !on);
+        }
+        if let Some(on) = assigned("MIR") {
+            (r.refresh_mirrors, r.mirrors_pinned) = (on, !on);
+        }
         // The patterns are as that make is told: the standard recipe says
         // `PAT=false`, so the seed's pattern terms are read out of the
         // definitions as they stand and nothing is generated on the way.
-        if let Some(value) = given.iter().rev().find_map(|a| a.strip_prefix("PAT=")) {
-            r.regenerate_patterns = crate::plan::is_on(value);
+        if let Some(on) = assigned("PAT") {
+            r.regenerate_patterns = on;
         }
         // The goals ahead of the imports come first: the standard
         // `refresh-imports` is `clean`, then `all_imports`. The import modules
@@ -1122,14 +1136,14 @@ pub fn refresh_imports(
         // the preprocessed edit file, and with it the pattern modules — is out
         // of date for the builds that follow.
         //
-        // A run that pins the mirrors or the modules keeps the files it pinned:
-        // the pin outranks the recipe here as it does for the rebuild itself.
-        if !ahead.is_empty() && !opts.mirrors_pinned && !opts.imports_pinned {
+        // Where the mirrors or the modules are pinned the files there are stand,
+        // and nothing is cleaned away.
+        if !ahead.is_empty() && !r.mirrors_pinned && !r.imports_pinned {
             let mut argv = vec!["make".to_string()];
             argv.extend(given);
             argv.extend(ahead);
             status!("make: {}", argv.join(" "));
-            recipe::run_owlmake_args(&argv, &r.dir, &r.run_env)
+            recipe::run_owlmake_args(&argv, &r.dir, &r.environment()?)
                 .with_context(|| format!("running what `{target}` builds ahead of the imports"))?;
         }
     }
@@ -1168,7 +1182,7 @@ fn refresh_make(repo: &Repo, target: &str) -> Option<(Vec<String>, Vec<String>)>
 /// (`PAT=false`) none of these rules exists: the file there is stands, and one
 /// that is absent is an error, as for any target its switch keeps.
 pub fn build_pattern_product(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOpts) -> Result<bool> {
-    let r = Repo::of_with(repo, plan, opts);
+    let r = started(repo, plan, opts)?;
     let Some(dosdp) = plan.dosdp.as_ref().filter(|d| !d.patterns.is_empty()) else {
         return Ok(false);
     };
@@ -1206,7 +1220,7 @@ pub fn build_all_imports(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result
     // Naming `all_imports` is asking for the modules, so a group the plan keeps
     // by default is looked at — unless the same command line pinned it, which
     // outranks the request.
-    let mut r = Repo::of_with(repo, plan, opts);
+    let mut r = started(repo, plan, opts)?;
     r.refresh_imports = !opts.imports_pinned;
     build_all_imports_planned(&r, plan)
 }
@@ -1249,7 +1263,7 @@ fn build_named_module(
 /// own `source` and `mirror_steps` — so without this the only way to ask for one
 /// is to ask for everything that reads it.
 pub fn refresh_one_mirror(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpts) -> Result<()> {
-    let r = Repo::of_with(repo, plan, opts);
+    let r = started(repo, plan, opts)?;
     let Some(imp) = plan.imports.iter().find(|i| i.id == id) else {
         bail!("no import `{id}` in the plan");
     };
@@ -1262,7 +1276,7 @@ pub fn refresh_one_mirror(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpts
 /// statement of how the module is built, so they are what runs (see
 /// `refresh_imports_planned`).
 pub fn build_import_module(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpts) -> Result<()> {
-    let mut r = Repo::of_with(repo, plan, opts);
+    let mut r = started(repo, plan, opts)?;
     let Some(imp) = plan.imports.iter().find(|i| i.id == id) else {
         bail!("no import `{id}` in the plan");
     };
@@ -1285,8 +1299,7 @@ pub fn run_target_recipe(
     target: &str,
     opts: &ExecOpts,
 ) -> Result<()> {
-    let repo = Repo::of_with(repo, plan, opts);
-    plan_captures(&repo)?;
+    let repo = started(repo, plan, opts)?;
     run_target_recipe_planned(&repo, target)
 }
 
@@ -2136,9 +2149,8 @@ fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool, named:
             if imp.steps.is_empty() {
                 continue;
             }
-            // Re-mirrored by definition — unless the same command line pinned the
-            // mirrors (`MIR=false`), which outranks the request exactly as a
-            // pinned import does above.
+            // Re-mirrored by definition, unless the mirrors are pinned: the
+            // recipe says `MIR=false`, or leaves the switch to a run that does.
             ensure_mirror(repo, imp, !repo.mirrors_pinned)?;
             build_one_import(repo, plan, imp, &catalog, &work)
                 .with_context(|| format!("rebuilding import module `{}`", imp.id))?;
@@ -3425,8 +3437,7 @@ fn visit_target_recipe(
 /// prerequisites built where they stand in the run, so its steps are all that is
 /// left of it, and they run once, as any target's do.
 pub fn run_target_steps(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOpts) -> Result<()> {
-    let repo = Repo::of_with(repo, plan, opts);
-    plan_captures(&repo)?;
+    let repo = started(repo, plan, opts)?;
     let mut held = match claim(&repo, target) {
         Claimed::Held(held) => held,
         Claimed::Built => return Ok(()),
@@ -4386,12 +4397,12 @@ fn is_output_flag(tok: &str) -> bool {
 
 fn run_shell_step(repo: &Repo, step: &Step) -> Result<()> {
     let robot_prefix = repo.var("ROBOT").to_string();
-    let args_run = |args: &[String]| recipe::run_owlmake_args(args, &repo.dir, &repo.run_env);
+    let args_run = |args: &[String]| recipe::run_owlmake_args(args, &repo.dir, &repo.environment()?);
     match step {
         Step::Shell { command: cmd, .. } => {
             let cmd = &resolve_published_targets(repo, cmd);
             repo.launcher(cmd)?;
-            recipe::run_step_command(cmd, &repo.dir, &robot_prefix, &repo.run_env)
+            recipe::run_step_command(cmd, &repo.dir, &robot_prefix, &repo.environment()?)
                 .with_context(|| format!("step: {cmd}"))
         }
         Step::Jq(args) => {
@@ -4500,6 +4511,132 @@ fn is_one_shell_word(text: &str) -> bool {
     !text.is_empty() && !text.chars().any(|c| c.is_whitespace() || "\"'$`\\;&|<>(){}*?[]#~!".contains(c))
 }
 
+/// What each of the captures `own`, which `target` makes as its recipe is about
+/// to run, prints: run in order, each given what those before it printed and
+/// what the plan's own captures (`named`) did.
+fn run_captures(
+    repo: &Repo,
+    target: &str,
+    own: &[&crate::plan::step::Capture],
+    named: &[(String, String)],
+) -> Result<Vec<String>> {
+    use crate::plan::step::bind_captures;
+    let mut printed: Vec<String> = Vec::with_capacity(own.len());
+    for capture in own {
+        let command = bind_captures(&capture.command, &|n| match n.parse::<usize>() {
+            Ok(i) => printed.get(i.wrapping_sub(1)).cloned(),
+            Err(_) => named.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()),
+        });
+        let text = match capture.words.is_empty() {
+            true => capture.given(
+                recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
+                    .with_context(|| format!("target `{target}`: capturing what `{command}` prints"))?,
+            ),
+            // The files a pattern names, read now: the recipe is about to run.
+            false => capture.listed(&repo.dir).with_context(|| format!("target `{target}`"))?,
+        };
+        let command = capture.shown();
+        if capture.as_assignment && text.contains(['#', '$', '\\']) {
+            bail!(
+                "target `{target}`: `{command}` printed `{text}`, which is read as the text of a variable \
+                 assignment before the steps use it, where `#`, `$` and `\\` do not stand for themselves"
+            );
+        }
+        printed.push(text);
+    }
+    Ok(printed)
+}
+
+thread_local! {
+    /// What the plan exports while a target's recipe runs, where a command makes
+    /// part of it ([`Repo::exports_made`]).
+    static EXPORTS: std::cell::RefCell<Option<Vec<(String, String)>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Holds what the plan exports to one target's recipe for as long as it lives.
+struct ExportsHeld(Option<Vec<(String, String)>>);
+
+impl Drop for ExportsHeld {
+    fn drop(&mut self) {
+        EXPORTS.with(|held| *held.borrow_mut() = self.0.take());
+    }
+}
+
+impl Repo<'_> {
+    /// The environment every process a step starts is given beside owlmake's
+    /// own: the variables the plan exports and the run's assignments, which
+    /// stand in the place of an exported variable they name unless its value
+    /// overrides them.
+    fn environment(&self) -> Result<Vec<(String, String)>> {
+        let mut environment = match EXPORTS.with(|held| held.borrow().clone()) {
+            Some(made) => made,
+            None => self.exports("")?,
+        };
+        let overrides = |name: &str| self.plan.exported.get(name).is_some_and(|exported| exported.overrides());
+        environment.extend(self.run_env.iter().filter(|(name, _)| !overrides(name)).cloned());
+        Ok(environment)
+    }
+
+    /// The variables the plan exports, with their values as the recipe of
+    /// `target` is about to run: the commands that make one run now. One the run
+    /// assigns is left out, and its commands do not run.
+    ///
+    /// In a run that has no release version, a value made of it has nothing in its
+    /// place. Which programs read a variable of their environment is not known, so
+    /// no target is refused for one, as a target whose steps use the version is
+    /// ([`refuse_without_a_version`]).
+    fn exports(&self, target: &str) -> Result<Vec<(String, String)>> {
+        let versioned = |text: &str| match self.plan.version.is_empty() {
+            true => text.replace(crate::plan::VERSION_REF, ""),
+            false => text.to_string(),
+        };
+        let mut out = Vec::new();
+        for (name, exported) in &self.plan.exported {
+            if !exported.overrides() && self.run_env.iter().any(|(given, _)| given == name) {
+                continue;
+            }
+            let named = plan_captures(self)?;
+            let commands: Vec<crate::plan::step::Capture> = exported
+                .commands()
+                .iter()
+                .map(|c| crate::plan::step::Capture { command: versioned(&c.command), ..c.clone() })
+                .collect();
+            let printed = run_captures(self, target, &commands.iter().collect::<Vec<_>>(), &named)?;
+            let value = crate::plan::step::bind_captures(&versioned(exported.value()), &|n| match n.parse::<usize>() {
+                Ok(i) => printed.get(i.wrapping_sub(1)).cloned(),
+                Err(_) => named.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()),
+            });
+            out.push((name.clone(), value));
+        }
+        Ok(out)
+    }
+
+    /// Run the commands that make what the plan exports, for the recipe of
+    /// `target`, and hold what they gave for every process it starts. `None`
+    /// where no command makes any of it.
+    fn exports_made(&self, target: &str) -> Result<Option<ExportsHeld>> {
+        if self.plan.exported.values().all(|exported| exported.commands().is_empty()) {
+            return Ok(None);
+        }
+        let made = self.exports(target)?;
+        let held = ExportsHeld(EXPORTS.with(|held| held.borrow_mut().replace(made)));
+        crate::io::net::set_run_assignments(&self.environment()?);
+        Ok(Some(held))
+    }
+}
+
+/// The executor's view of `repo` for this invocation ([`Repo::of_with`]), its
+/// build started: the plan's captures have run, and the proxies a download goes
+/// through are the ones a process a step starts would find in its environment.
+fn started<'a>(repo: &'a OdkRepo, plan: &'a Plan, opts: &ExecOpts) -> Result<Repo<'a>> {
+    let repo = Repo::of_with(repo, plan, opts);
+    plan_captures(&repo)?;
+    if plan.exported.values().all(|exported| exported.commands().is_empty()) {
+        crate::io::net::set_run_assignments(&repo.environment()?);
+    }
+    Ok(repo)
+}
+
 /// The steps of `target` as they run, once the commands its capture step
 /// names have run: `None` when it has no capture step and refers to no
 /// capture of the plan.
@@ -4531,29 +4668,7 @@ fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Opti
         return Ok(None);
     }
     let named = plan_captures(repo)?;
-    let mut printed: Vec<String> = Vec::with_capacity(own.len());
-    for capture in &own {
-        let command = bind_captures(&capture.command, &|n| match n.parse::<usize>() {
-            Ok(i) => printed.get(i.wrapping_sub(1)).cloned(),
-            Err(_) => named.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()),
-        });
-        let text = match capture.words.is_empty() {
-            true => capture.given(
-                recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
-                    .with_context(|| format!("target `{target}`: capturing what `{command}` prints"))?,
-            ),
-            // The files a pattern names, read now: the recipe is about to run.
-            false => capture.listed(&repo.dir).with_context(|| format!("target `{target}`"))?,
-        };
-        let command = capture.shown();
-        if capture.as_assignment && text.contains(['#', '$', '\\']) {
-            bail!(
-                "target `{target}`: `{command}` printed `{text}`, which is read as the text of a variable \
-                 assignment before the steps use it, where `#`, `$` and `\\` do not stand for themselves"
-            );
-        }
-        printed.push(text);
-    }
+    let printed = run_captures(repo, target, &own, &named)?;
     let lookup = |n: &str| -> Option<(String, Option<&Capture>)> {
         match n.parse::<usize>() {
             Ok(i) => {
@@ -4842,7 +4957,7 @@ fn run_cli_robot_step(
         argv.push(arg_path(&piped_out));
     }
 
-    recipe::run_owlmake_args_printing_to(&argv, &repo.dir, &repo.run_env, console_file())
+    recipe::run_owlmake_args_printing_to(&argv, &repo.dir, &repo.environment()?, console_file())
         .with_context(|| format!("step: robot {name}"))?;
 
     if terminal || !piped_out.exists() {
@@ -5038,7 +5153,7 @@ fn eval_condition(repo: &Repo, cond: &crate::plan::step::Condition) -> Result<bo
         Condition::FileNonEmpty(f) => std::fs::metadata(p(f)).map(|m| m.len() > 0).unwrap_or(false),
         Condition::FileMissing(f) => !p(f).exists(),
         Condition::DirExists(f) => p(f).is_dir(),
-        Condition::Shell(c) => recipe::shell_test(c, &repo.dir, repo.launcher(c)?, &repo.run_env)?,
+        Condition::Shell(c) => recipe::shell_test(c, &repo.dir, repo.launcher(c)?, &repo.environment()?)?,
     })
 }
 
@@ -6350,6 +6465,8 @@ fn run_artefact_steps(
 ) -> Result<()> {
     repo.own_variables_hold(a)?;
     refuse_steps_without_a_version(repo, &a.target, &a.steps)?;
+    // What the plan exports is made for this target's recipe as it starts.
+    let _exports = repo.exports_made(&a.target)?;
     // The commands whose output this target's steps take run first, now that
     // its prerequisites are made, and the files they refer to are read; the steps
     // run as they read with both.
