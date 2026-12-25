@@ -1859,14 +1859,19 @@ fn load_rdfxml(buf: Vec<u8>) -> Result<Model> {
     // through the writer that consumes them. Anything that made the scans
     // conditional would leave that writer with no record of the source on an
     // ordinary build.
-    let (owl_genid_refs, owl_label_order) = (scan_owl_body_genids(&buf), scan_label_order(&buf));
-    // The reader numbers this document's blank nodes from the run's own
-    // counter, so an anonymous individual carries the name it is
-    // written with — `_:genid2147483648` onwards — and two documents
-    // merged in one step keep their nodes apart. The counter comes back
-    // out where the reading left it.
-    let trace = std::env::var_os("OM_RDF_TRACE").is_some();
-    let read = rdfxml::read(&buf, anon_counter(), trace, document_iri())?;
+    let ((owl_genid_refs, owl_label_order), read) = crate::side_by_side(
+        || (scan_owl_body_genids(&buf), scan_label_order(&buf)),
+        || {
+            // The reader numbers this document's blank nodes from the run's own
+            // counter, so an anonymous individual carries the name it is
+            // written with — `_:genid2147483648` onwards — and two documents
+            // merged in one step keep their nodes apart. The counter comes back
+            // out where the reading left it.
+            let trace = std::env::var_os("OM_RDF_TRACE").is_some();
+            rdfxml::read(&buf, anon_counter(), trace, document_iri())
+        },
+    );
+    let read = read?;
     let rdf_prefixes = rdfxml_prefixes(&read.prefixes);
     let idspaces = rdfxml_idspaces(&rdf_prefixes);
     // The SHARING scans are read on the same terms as the two above:

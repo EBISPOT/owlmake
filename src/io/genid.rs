@@ -1346,7 +1346,15 @@ impl Genids {
 }
 
 /// Run the numbering pass over the model, in the writer's graph-build order.
-pub fn compute(model: &Model, debug_lo: u64, debug_hi: u64) -> Genids {
+/// A class frame holding a plain/`xsd:string` twin numbers its annotation
+/// assertions in the order the frame writes them, which `frame_orders` gives
+/// ([`crate::io::frame_twins::assertion_orders`]).
+pub fn compute(
+    model: &Model,
+    frame_orders: &std::collections::HashMap<String, Vec<&AnnotatedComponent<RcStr>>>,
+    debug_lo: u64,
+    debug_hi: u64,
+) -> Genids {
     // An ANONYMOUS ontology is itself a blank node, so it takes the first id and
     // every other node in the document shifts by one. (A 25-line fixture through
     // both writers: the same shared restriction is `genid2` when the ontology is
@@ -1558,10 +1566,6 @@ pub fn compute(model: &Model, debug_lo: u64, debug_hi: u64) -> Genids {
             g.ontology_nested.push((oa.clone(), ids));
         }
     }
-
-    // A class frame holding a plain/`xsd:string` twin numbers its annotation
-    // assertions in the order the frame writes them (see `io::frame_twins`).
-    let frame_orders = crate::io::frame_twins::assertion_orders(model);
 
     // Entities in render order; each entity's axioms by axiom-type index, then
     // per-type field order.
@@ -3456,8 +3460,10 @@ pub(crate) fn referenced_anonymous(ac: &AnnotatedComponent<RcStr>) -> Vec<String
         anns(&oa.0.ann, &mut out);
     }
     anns(&ac.ann, &mut out);
-    let mut seen = std::collections::HashSet::new();
-    out.retain(|x| seen.insert(x.clone()));
+    if out.len() > 1 {
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|x| seen.insert(x.clone()));
+    }
     out
 }
 
@@ -3665,7 +3671,7 @@ mod tests {
                    Declaration(ObjectProperty(:r))\n\
                    SubClassOf(:A ObjectSomeValuesFrom(:r :D))\n\
                    SubClassOf(Annotation(oio:source \"x\") :B ObjectSomeValuesFrom(:r :D))";
-        let plain = compute(&model(ofn), 0, 0);
+        let plain = compute(&model(ofn), &Default::default(), 0, 0);
         let mut grouped = model(ofn);
         let b = horned_owl::model::Build::new();
         let sup = CE::ObjectSomeValuesFrom {
@@ -3674,7 +3680,7 @@ mod tests {
         };
         grouped.span_shared.insert(format!("http://x/A\u{1}{}", ce_sig(&sup)), 7);
         grouped.cross_shared.insert("http://x/B\u{1}http://x/r\u{1}http://x/D".to_string(), 7);
-        let shared = compute(&grouped, 0, 0);
+        let shared = compute(&grouped, &Default::default(), 0, 0);
         assert_eq!(shared.counter, plain.counter - 1);
         let a_node = shared.entity_start["http://x/A"];
         assert_eq!(shared.shared["http://x/B"][&ce_sig(&sup)], a_node);
@@ -3726,7 +3732,7 @@ mod tests {
                 }
             }
             let m = crate::cmd::relax::relax(m);
-            compute(&m, 0, 0)
+            compute(&m, &Default::default(), 0, 0)
         };
         let plain = numbered(false);
         let shared = numbered(true);

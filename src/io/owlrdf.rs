@@ -1641,23 +1641,19 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
             }
             _ => {}
         }
-        // `ncname_split`, not `iri_namespace`: this namespace has to be the one an
-        // element name will be abbreviated against, and the two rules part company
-        // on an IRI whose last `#`/`/` segment is not an XML name.
-        for iri in crate::sig::annotation_properties(&ac.component) {
-            sig_ns.insert(ncname_split(&iri).0.to_string());
-            sig_ents.insert((PRIME_ANNOTATION_PROPERTY, iri));
-        }
-        // …and the properties of the axiom's OWN annotations, which are part of
-        // the signature too but are not reachable from the component. EFO's
-        // `cl`/`uberon` imports use `sssom:mapping_justification` only inside
-        // `owl:Axiom` reifications; without this sweep `xmlns:sssom` goes
-        // undeclared and the writer emits the raw IRI as an element name, which
-        // is not well-formed XML.
-        for a in ac.ann.iter() {
-            sig_ns.insert(ncname_split(a.ap.0.as_ref()).0.to_string());
-            sig_ents.insert((PRIME_ANNOTATION_PROPERTY, a.ap.0.as_ref().to_string()));
-        }
+    }
+    // `ncname_split`, not `iri_namespace`: this namespace has to be the one an
+    // element name will be abbreviated against, and the two rules part company
+    // on an IRI whose last `#`/`/` segment is not an XML name.
+    //
+    // The properties of an axiom's OWN annotations are part of the signature too
+    // but are not reachable from the component. EFO's `cl`/`uberon` imports use
+    // `sssom:mapping_justification` only inside `owl:Axiom` reifications; without
+    // them `xmlns:sssom` goes undeclared and the writer emits the raw IRI as an
+    // element name, which is not well-formed XML.
+    for iri in crate::sig::annotation_properties_of(model.ont.iter()) {
+        sig_ns.insert(ncname_split(&iri).0.to_string());
+        sig_ents.insert((PRIME_ANNOTATION_PROPERTY, iri));
     }
     // …and the same collection runs over the IMPORT CLOSURE, which is how MONDO's
     // `filtered.owl` declares `xmlns:doap`/`xmlns:protege` without using either:
@@ -4135,6 +4131,18 @@ pub(crate) fn try_save<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<Str
     if has_iri && !anonymous {
         return save_inner(model, w);
     }
+    const UNWRITTEN: &str = "RDF/XML writer: an anonymous individual was not written";
+    // A graph is read as it is written, so a document with anonymous individuals
+    // streams too, checked as it goes; a file is only written once it is known
+    // to be whole.
+    if has_iri && READ_AS_GRAPH.with(|c| c.get()) {
+        let mut checked = PlaceholderCheck { out: w, last: [0; 2], found: false };
+        let unstated = save_inner(model, &mut checked)?;
+        if checked.found {
+            bail!("{UNWRITTEN}");
+        }
+        return Ok(unstated);
+    }
     let mut buf: Vec<u8> = Vec::new();
     let unstated = save_inner(model, &mut buf)?;
     if !unstated.is_empty() {
@@ -4143,11 +4151,47 @@ pub(crate) fn try_save<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<Str
     let doc = String::from_utf8(buf)
         .map_err(|e| anyhow::anyhow!("RDF/XML output is not valid UTF-8: {e}"))?;
     if anonymous && doc.contains([ANON_SLOT, ANON_SEP, ROOT_KEY]) {
-        bail!("RDF/XML writer: an anonymous individual was not written");
+        bail!("{UNWRITTEN}");
     }
     let doc = if has_iri { doc } else { strip_default_owl_prefix(&doc) };
     w.write_all(doc.as_bytes())?;
     Ok(unstated)
+}
+
+/// A writer that notes whether a placeholder of an anonymous individual
+/// ([`ANON_SLOT`], [`ANON_SEP`], [`ROOT_KEY`]) goes through it.
+struct PlaceholderCheck<'a, W> {
+    out: &'a mut W,
+    /// The last two bytes written: a placeholder is three, and may be split
+    /// over two writes.
+    last: [u8; 2],
+    found: bool,
+}
+
+impl<W: Write> Write for PlaceholderCheck<'_, W> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.write_all(bytes)?;
+        Ok(bytes.len())
+    }
+
+    fn write_all(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        // U+E000, U+E001 and U+E002 are EE 80 followed by 80, 81 and 82.
+        let placeholder = |w: &[u8]| matches!(w, [0xEE, 0x80, 0x80..=0x82]);
+        let mut joined = [self.last[0], self.last[1], 0, 0];
+        let head = bytes.len().min(2);
+        joined[2..2 + head].copy_from_slice(&bytes[..head]);
+        self.found |= joined[..2 + head].windows(3).any(placeholder)
+            || (bytes.contains(&0xEE) && bytes.windows(3).any(placeholder));
+        self.last = [joined[head], joined[head + 1]];
+        if let [.., a, b] = bytes {
+            self.last = [*a, *b];
+        }
+        self.out.write_all(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.out.flush()
+    }
 }
 
 /// Report a document written without this layout because of `unstated`.
@@ -4178,11 +4222,12 @@ fn save_inner<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
     // The class frames holding a plain/`xsd:string` twin, each with its
     // annotation assertions in the order it writes them; read after the datatype
     // key above is set, which they are ordered by.
-    let frame_orders: std::collections::HashMap<String, Vec<Ann>> = crate::io::frame_twins::assertion_orders(model)
-        .into_iter()
+    let twin_orders = crate::io::frame_twins::assertion_orders(model);
+    let frame_orders: std::collections::HashMap<String, Vec<Ann>> = twin_orders
+        .iter()
         .map(|(subject, acs)| {
             let anns = acs
-                .into_iter()
+                .iter()
                 .filter_map(|ac| match &ac.component {
                     Component::AnnotationAssertion(aa) => {
                         Some((aa.ann.ap.0.as_ref().to_string(), aa.ann.av.clone(), ax_anns(ac)))
@@ -4190,7 +4235,7 @@ fn save_inner<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
                     _ => None,
                 })
                 .collect();
-            (subject, anns)
+            (subject.clone(), anns)
         })
         .collect();
     // Debug: dump genid pre-pass results for a window of ids
@@ -4223,7 +4268,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         let (lo, hi) = spec.split_once(':').unwrap_or(("940", "971"));
         let lo: u64 = lo.parse().unwrap_or(940);
         let hi: u64 = hi.parse().unwrap_or(971);
-        let g = crate::io::genid::compute(model, lo, hi);
+        let g = crate::io::genid::compute(model, &twin_orders, lo, hi);
         eprintln!(
             "[genid] evidence: owl_shared_owners={} entries, shared_anon={} entries",
             model.owl_shared_owners.len(),
@@ -4360,8 +4405,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     let genid_pass = if model.owlapi_456 {
         crate::io::genid::Genids::default()
     } else {
-        crate::io::genid::compute(model, 0, 0)
+        crate::io::genid::compute(model, &twin_orders, 0, 0)
     };
+    drop(twin_orders);
     // Publish which anonymous expressions ended up sharing ONE blank node, so the
     // OFN cache written right after this can carry the fact to the next build step.
     // Without it the identity is lost and the next RDF/XML write renumbers.
@@ -7729,4 +7775,31 @@ fn write_rules<W: Write>(
     let text = place_defs(&sorted_blocks(blocks), Some(&defs));
     write!(w, "{}", resolve_anon(crate::io::genid::RULES_GRAPH, &text))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod placeholder_tests {
+    use super::*;
+
+    /// A placeholder is found however the writes cut it up, and what is close to
+    /// one is not taken for it.
+    #[test]
+    fn a_placeholder_is_found_across_writes() {
+        let found = |text: &str, size: usize| {
+            let mut out = Vec::new();
+            let mut check = PlaceholderCheck { out: &mut out, last: [0; 2], found: false };
+            for part in text.as_bytes().chunks(size) {
+                check.write_all(part).unwrap();
+            }
+            let found = check.found;
+            assert_eq!(out, text.as_bytes());
+            found
+        };
+        for size in 1..9 {
+            for placeholder in [ANON_SLOT, ANON_SEP, ROOT_KEY] {
+                assert!(found(&format!("<a>é{placeholder}</a>"), size), "{placeholder:?} by {size}");
+            }
+            assert!(!found("<a>\u{E003}\u{E100}é</a>", size), "by {size}");
+        }
+    }
 }

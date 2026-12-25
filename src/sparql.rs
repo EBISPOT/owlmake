@@ -444,6 +444,21 @@ fn attr_value(tag: &str, attr: &str) -> Option<String> {
 
 pub struct Queryable {
     store: Store,
+    /// The orders the document states its triples in, which some answers are
+    /// given in, read from the rendering when an answer first needs them.
+    orders: std::cell::OnceCell<Orders>,
+    /// The rendering of the ontology, until `orders` is read from it. Empty for
+    /// a graph that was not read from one.
+    rendering: std::cell::Cell<Vec<u8>>,
+    /// The documents queried as named graphs under `--use-graphs`, whose union
+    /// the query's default graph is: built from `graph_docs` when first needed.
+    named_graphs: std::cell::OnceCell<Vec<Queryable>>,
+    graph_docs: Vec<GraphDoc>,
+}
+
+/// The order a document states its triples in, by what a pattern can bind.
+#[derive(Default)]
+struct Orders {
     /// Per `rdf:type` object IRI, the subjects the source document typed with it,
     /// in the order the document states them — `None` for a blank node, whose
     /// label is not reproducible but which still fills a slot.
@@ -452,14 +467,10 @@ pub struct Queryable {
     /// the store in one bunch, and the bunch's layout follows the order they went
     /// in. Nothing else recovers that order: the store answers by value, not by
     /// position.
-    type_order: std::collections::HashMap<String, Vec<Option<String>>>,
+    types: std::collections::HashMap<String, Vec<Option<String>>>,
     /// Every triple with a NAMED object, grouped by that object, in the order the
     /// document states them — what a pattern with a bound object is answered from.
-    object_order: ObjectOrder,
-    /// The documents queried as named graphs under `--use-graphs`, whose union
-    /// the query's default graph is: built from `graph_docs` when first needed.
-    named_graphs: std::cell::OnceCell<Vec<Queryable>>,
-    graph_docs: Vec<GraphDoc>,
+    objects: ObjectOrder,
 }
 
 /// A document queried as a named graph of its own.
@@ -555,9 +566,9 @@ impl ObjectOrder {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-use threaded::{render_and_load, side_by_side};
+use threaded::render_and_load;
 #[cfg(target_arch = "wasm32")]
-use unthreaded::{render_and_load, side_by_side};
+use unthreaded::render_and_load;
 
 /// A model's rendering and the store read from it, on a platform with threads:
 /// the renderer writes the document front to back (see `io::rendering_to`), so
@@ -672,19 +683,10 @@ mod threaded {
             }
         })
     }
-
-    /// `a` and `b`, run on two threads.
-    pub(super) fn side_by_side<A: Send, B>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B) -> (A, B) {
-        std::thread::scope(|scope| {
-            let a = scope.spawn(a);
-            let b = b();
-            (a.join().expect("scanning the rendering"), b)
-        })
-    }
 }
 
 /// The same on a platform without threads (wasm32): the document is rendered
-/// whole and read afterwards, and the scans run one after the other.
+/// whole and read afterwards.
 #[cfg(target_arch = "wasm32")]
 mod unthreaded {
     use super::*;
@@ -694,11 +696,6 @@ mod unthreaded {
         let rdf = crate::io::rendering(model)?;
         let store = load_rendering(rdf.as_slice())?;
         Ok((rdf, store))
-    }
-
-    /// `a` and `b`, run one after the other.
-    pub(super) fn side_by_side<A, B>(a: impl FnOnce() -> A, b: impl FnOnce() -> B) -> (A, B) {
-        (a(), b())
     }
 }
 
@@ -785,19 +782,27 @@ impl Queryable {
     /// `mondo-simple.owl`.
     pub fn from_model(model: &Model) -> Result<Queryable> {
         // The graph is read from the rendering (see `render_and_load`), which
-        // is then kept whole for the two scans.
+        // is then kept for the orders an answer may be given in.
         let (rdf, store) = render_and_load(model)?;
         type_list_cells(&store)?;
-        let (type_order, object_order) = side_by_side(|| scan_type_order(&rdf), || scan_object_order(&rdf));
         let q = Queryable {
             store,
-            type_order,
-            object_order,
+            orders: Default::default(),
+            rendering: std::cell::Cell::new(rdf),
             named_graphs: Default::default(),
             graph_docs: Vec::new(),
         };
         q.drop_synthesised_types(model)?;
         Ok(q)
+    }
+
+    /// The orders the document states its triples in.
+    fn orders(&self) -> &Orders {
+        self.orders.get_or_init(|| {
+            let rdf = self.rendering.take();
+            let (types, objects) = crate::side_by_side(|| scan_type_order(&rdf), || scan_object_order(&rdf));
+            Orders { types, objects }
+        })
     }
 
     /// Remove the rendering's `rdf:type` triples for entities the model does not
@@ -1005,9 +1010,9 @@ impl Queryable {
     /// run, or a typed literal whose hash keys on the parsed value rather than the
     /// lexical form.
     /// The subjects the source document typed with `type_iri`, in document order.
-    /// See [`Queryable::type_order`].
+    /// See [`Orders::types`].
     pub fn typed_in_order(&self, type_iri: &str) -> Option<&[Option<String>]> {
-        self.type_order.get(type_iri).map(|v| v.as_slice())
+        self.orders().types.get(type_iri).map(|v| v.as_slice())
     }
 
     /// The nodes a `<start> <predicate>* ?x` path reaches, in the order the
@@ -1053,15 +1058,16 @@ impl Queryable {
     /// hash: it holds its place in the bunch but names no subject.
     pub fn object_subjects(&self, object: &str, predicate: &str) -> Option<Vec<String>> {
         use crate::sparql::jena_order as jo;
-        let bunch = self.object_order.bunch(object)?;
+        let objects = &self.orders().objects;
+        let bunch = objects.bunch(object)?;
         let oh = jo::node_hash(object);
         let hashes: Vec<Option<i32>> = bunch
             .iter()
             .map(|(s, p)| {
                 (*s != NO_SUBJECT).then(|| {
                     jo::triple_hash(
-                        jo::node_hash(self.object_order.name(*s)),
-                        jo::node_hash(self.object_order.name(*p)),
+                        jo::node_hash(objects.name(*s)),
+                        jo::node_hash(objects.name(*p)),
                         oh,
                     )
                 })
@@ -1070,8 +1076,8 @@ impl Queryable {
         Some(
             jo::bunch_order(&hashes)
                 .into_iter()
-                .filter(|&i| self.object_order.name(bunch[i].1) == predicate)
-                .map(|i| self.object_order.name(bunch[i].0).to_string())
+                .filter(|&i| objects.name(bunch[i].1) == predicate)
+                .map(|i| objects.name(bunch[i].0).to_string())
                 .collect(),
         )
     }
@@ -1083,7 +1089,8 @@ impl Queryable {
     /// the table's growth but names no pair in the result.
     pub fn predicate_pairs(&self, predicate: &str) -> Option<Vec<(String, String)>> {
         use crate::sparql::jena_order as jo;
-        let bunch = self.object_order.pred_bunch(predicate)?;
+        let objects = &self.orders().objects;
+        let bunch = objects.pred_bunch(predicate)?;
         let ph = jo::node_hash(predicate);
         let hashes: Vec<Option<i32>> = bunch
             .iter()
@@ -1092,11 +1099,11 @@ impl Queryable {
                     return None;
                 }
                 let oh = match o {
-                    PObj::Named(id) => Some(jo::node_hash(self.object_order.name(*id))),
+                    PObj::Named(id) => Some(jo::node_hash(objects.name(*id))),
                     PObj::Lit(h, _) => *h,
                     PObj::Anon => None,
                 }?;
-                Some(jo::triple_hash(jo::node_hash(self.object_order.name(*s)), ph, oh))
+                Some(jo::triple_hash(jo::node_hash(objects.name(*s)), ph, oh))
             })
             .collect();
         Some(
@@ -1106,8 +1113,8 @@ impl Queryable {
                     let (s, o) = &bunch[i];
                     let PObj::Named(oid) = o else { return None };
                     Some((
-                        self.object_order.name(*s).to_string(),
-                        self.object_order.name(*oid).to_string(),
+                        objects.name(*s).to_string(),
+                        objects.name(*oid).to_string(),
                     ))
                 })
                 .collect(),
@@ -1121,7 +1128,8 @@ impl Queryable {
     /// slot but names no pair.
     pub fn predicate_terms(&self, predicate: &str) -> Option<Vec<(String, String)>> {
         use crate::sparql::jena_order as jo;
-        let bunch = self.object_order.pred_bunch(predicate)?;
+        let objects = &self.orders().objects;
+        let bunch = objects.pred_bunch(predicate)?;
         let p = oxigraph::model::NamedNodeRef::new(predicate).ok()?;
         let ph = jo::node_hash(predicate);
         let hashes: Vec<Option<i32>> = bunch
@@ -1131,11 +1139,11 @@ impl Queryable {
                     return None;
                 }
                 let oh = match o {
-                    PObj::Named(id) => Some(jo::node_hash(self.object_order.name(*id))),
+                    PObj::Named(id) => Some(jo::node_hash(objects.name(*id))),
                     PObj::Lit(h, _) => *h,
                     PObj::Anon => None,
                 }?;
-                Some(jo::triple_hash(jo::node_hash(self.object_order.name(*s)), ph, oh))
+                Some(jo::triple_hash(jo::node_hash(objects.name(*s)), ph, oh))
             })
             .collect();
         // Each subject's literals under the predicate, each with its cell, handed
@@ -1144,10 +1152,10 @@ impl Queryable {
         let mut out = Vec::new();
         for i in jo::bunch_order(&hashes) {
             let (s, o) = &bunch[i];
-            let subject = self.object_order.name(*s);
+            let subject = objects.name(*s);
             match o {
                 PObj::Named(oid) => {
-                    out.push((subject.to_string(), format!("<{}>", self.object_order.name(*oid))))
+                    out.push((subject.to_string(), format!("<{}>", objects.name(*oid))))
                 }
                 PObj::Lit(Some(h), written) => {
                     let values = held.entry(*s).or_insert_with(|| {
@@ -2568,8 +2576,8 @@ SELECT ?entity ?property ?value WHERE {
             .unwrap();
         let q = Queryable {
             store,
-            type_order: Default::default(),
-            object_order: Default::default(),
+            orders: Default::default(),
+            rendering: Default::default(),
             named_graphs: Default::default(),
             graph_docs: Vec::new(),
         };

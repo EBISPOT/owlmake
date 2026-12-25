@@ -28,6 +28,22 @@ pub mod time {
     pub use std::time::{Instant, SystemTime, UNIX_EPOCH};
 }
 
+/// `a` and `b`, run on two threads, `b` on this one.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn side_by_side<A: Send, B>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B) -> (A, B) {
+    std::thread::scope(|scope| {
+        let a = scope.spawn(a);
+        let b = b();
+        (a.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), b)
+    })
+}
+
+/// `a` and `b`, run one after the other: this platform has no threads.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn side_by_side<A: Send, B>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B) -> (A, B) {
+    (a(), b())
+}
+
 /// The stable function API every frontend (CLI, Python, JS) wraps.
 pub mod api;
 /// The bundled SPARQL CLI (`om arq`): a query evaluated over RDF files.
