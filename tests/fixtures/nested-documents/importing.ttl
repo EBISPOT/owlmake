@@ -1,0 +1,7 @@
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<http://example.org/importing> a owl:Ontology ;
+    owl:imports <http://example.org/relative.ttl> .
+<#own> a owl:Class ;
+    rdfs:subClassOf <#other> .
+<#other> a owl:Class .

@@ -110,35 +110,69 @@ fn url_decode_local(local: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| local.to_string())
 }
 
-thread_local! {
-    /// The `idspace:` prefix map declared by the OBO document currently being
-    /// parsed. It is a thread-local rather than a parameter because the tag
-    /// handlers that need it (every id a frame names, and every `qualifier_anns`
-    /// call site) sit several layers below `load`, and only the reader ever
-    /// touches it.
-    static IDSPACES: std::cell::RefCell<HashMap<String, String>> =
-        std::cell::RefCell::new(HashMap::new());
-    /// The annotation properties a tag or qualifier of the document being
-    /// parsed has introduced; [`load`] declares these and no other annotation
-    /// property. A property met only as a `property_value:` predicate, as a
-    /// subset or synonym-type id, or as the `rdfs:label` of an xref's
-    /// description is named, not introduced.
-    static TAG_PROPERTIES: std::cell::RefCell<BTreeSet<String>> =
-        const { std::cell::RefCell::new(BTreeSet::new()) };
-    /// The first reason the document being parsed cannot be read, met where a
-    /// tag is translated; [`load`] fails with it.
-    static READ_ERROR: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
-    /// The namespace an unprefixed id of the document being parsed lives in:
+/// What a document being parsed says of its ids, and what its tags have made so
+/// far.
+#[derive(Default)]
+struct Document {
+    /// Its `idspace:` lines: the namespace each prefix stands for.
+    id_spaces: HashMap<String, String>,
+    /// The annotation properties a tag or qualifier has introduced; [`load`]
+    /// declares these and no other annotation property. A property met only as a
+    /// `property_value:` predicate, as a subset or synonym-type id, or as the
+    /// `rdfs:label` of an xref's description is named, not introduced.
+    tag_properties: BTreeSet<String>,
+    /// The first reason the document cannot be read, met where a tag is
+    /// translated; [`load`] fails with it.
+    error: Option<String>,
+    /// The namespace an unprefixed id lives in:
     /// `http://purl.obolibrary.org/obo/<ontology>#`, the ontology being the
     /// header's `ontology:` id as written, or `TEMP`.
-    static DEFAULT_ID_SPACE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
-    /// The bare `[Typedef]` ids of the document being parsed that an `xref`
-    /// renames, with the IRI each names. OWL API resolves an unprefixed tag or
-    /// qualifier key through such a typedef (its relation-shorthand rule), so
-    /// UBERON's `{seeAlso="…"}` is `rdfs:seeAlso`, the xref of its `seeAlso`
-    /// typedef, not `oboInOwl:seeAlso`. Empty outside a read.
-    static TYPEDEF_XREF_IRIS: std::cell::RefCell<HashMap<String, String>> =
-        std::cell::RefCell::new(HashMap::new());
+    default_id_space: String,
+    /// The bare `[Typedef]` ids that an `xref` renames, with the IRI each names.
+    /// OWL API resolves an unprefixed tag or qualifier key through such a typedef
+    /// (its relation-shorthand rule), so UBERON's `{seeAlso="…"}` is
+    /// `rdfs:seeAlso`, the xref of its `seeAlso` typedef, not `oboInOwl:seeAlso`.
+    typedef_xref_iris: HashMap<String, String>,
+}
+
+/// Holds [`DOCUMENT`] for one document from its first line to its last. What the
+/// document imports is parsed in between, where it names it, and leaves the
+/// document as it was.
+struct Parsing {
+    outer: Document,
+}
+
+impl Parsing {
+    fn begin() -> Self {
+        Parsing { outer: DOCUMENT.take() }
+    }
+}
+
+impl Drop for Parsing {
+    fn drop(&mut self) {
+        DOCUMENT.set(std::mem::take(&mut self.outer));
+    }
+}
+
+/// `f` of the document being parsed.
+fn document<T>(f: impl FnOnce(&mut Document) -> T) -> T {
+    DOCUMENT.with(|d| f(&mut d.borrow_mut()))
+}
+
+/// Fail the read of the document being parsed with what `why` says, unless
+/// something fails it already.
+fn refuse_document(why: impl FnOnce() -> String) {
+    document(|d| {
+        d.error.get_or_insert_with(why);
+    });
+}
+
+thread_local! {
+    /// The document being parsed. It is a thread-local rather than a parameter
+    /// because the tag handlers that go by it (every id a frame names, and every
+    /// `qualifier_anns` call site) sit several layers below [`load`], and only
+    /// the reader ever touches it.
+    static DOCUMENT: std::cell::RefCell<Document> = std::cell::RefCell::new(Document::default());
     /// Whether documents are read in the OWL API 4.5.6 profile ([`reading_456`]).
     static READS_456: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -167,7 +201,7 @@ fn reads_456() -> bool {
 
 /// `prop`, recorded as introduced by a tag of the document being parsed.
 fn tag_prop(prop: &str) -> &str {
-    TAG_PROPERTIES.with(|t| t.borrow_mut().insert(prop.to_string()));
+    document(|d| d.tag_properties.insert(prop.to_string()));
     prop
 }
 
@@ -192,13 +226,13 @@ fn expand_curie(id: &str) -> String {
             format!("{OBO_BASE}{pre}#_{}", url_encode_local(local))
         }
         Some((pre, local)) => {
-            if let Some(ns) = IDSPACES.with(|m| m.borrow().get(pre).cloned()) {
+            if let Some(ns) = document(|d| d.id_spaces.get(pre).cloned()) {
                 return format!("{ns}{local}");
             }
             expand_obo_id(id)
         }
         // An unprefixed id lives in the document's own id space.
-        None => format!("{}{}", DEFAULT_ID_SPACE.with(|d| d.borrow().clone()), url_encode_local(id)),
+        None => format!("{}{}", document(|d| d.default_id_space.clone()), url_encode_local(id)),
     }
 }
 
@@ -303,13 +337,11 @@ fn tag_iri(tag: &str) -> String {
         return format!("{OIO}{tag}");
     }
     if tag.contains(' ') {
-        READ_ERROR.with(|e| {
-            e.borrow_mut().get_or_insert_with(|| format!("spaces not allowed: '{tag}'"));
-        });
+        refuse_document(|| format!("spaces not allowed: '{tag}'"));
     }
     if tag.contains(':') {
         expand_curie(tag)
-    } else if let Some(iri) = TYPEDEF_XREF_IRIS.with(|t| t.borrow().get(tag).cloned()) {
+    } else if let Some(iri) = document(|d| d.typedef_xref_iris.get(tag).cloned()) {
         iri
     } else {
         format!("{OIO}{}", url_encode_local(tag))
@@ -802,16 +834,12 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
 
     // `idspace: PREFIX NAMESPACE [description]` header lines: the document's own
     // CURIE bindings, consulted by `expand_curie` for the rest of the parse.
-    TAG_PROPERTIES.with(|t| t.borrow_mut().clear());
-    TYPEDEF_XREF_IRIS.with(|t| t.borrow_mut().clear());
-    READ_ERROR.with(|e| e.borrow_mut().take());
-    IDSPACES.with(|m| {
-        let mut m = m.borrow_mut();
-        m.clear();
+    let _parsing = Parsing::begin();
+    document(|d| {
         for line in header.all("idspace").into_iter().filter(|_| !reads_456()) {
             let mut it = line.split_whitespace();
             if let (Some(prefix), Some(ns)) = (it.next(), it.next()) {
-                m.insert(prefix.to_string(), ns.to_string());
+                d.id_spaces.insert(prefix.to_string(), ns.to_string());
             }
         }
     });
@@ -820,7 +848,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     // is the ontology `TEMP`, and `TEMP` is the idspace its bare local names
     // resolve in.
     let ontology_id: &str = header.get("ontology").unwrap_or("TEMP");
-    DEFAULT_ID_SPACE.with(|d| *d.borrow_mut() = format!("{OBO_BASE}{ontology_id}#"));
+    document(|d| d.default_id_space = format!("{OBO_BASE}{ontology_id}#"));
     {
         let ont_id = ontology_id;
         let iri = if ont_id.starts_with("http") {
@@ -950,7 +978,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
                     let i = typedef_iri(id, xref.as_deref(), onto_ns.as_deref());
                     rel_map.insert(id.to_string(), i.clone());
                     if xref.is_some() {
-                        TYPEDEF_XREF_IRIS.with(|t| t.borrow_mut().insert(id.to_string(), i.clone()));
+                        document(|d| d.typedef_xref_iris.insert(id.to_string(), i.clone()));
                     }
                     i
                 };
@@ -1090,8 +1118,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
         }
     }
 
-    TYPEDEF_XREF_IRIS.with(|t| t.borrow_mut().clear());
-    if let Some(e) = READ_ERROR.with(|e| e.borrow_mut().take()) {
+    if let Some(e) = document(|d| d.error.take()) {
         anyhow::bail!("could not read the OBO document: {e}");
     }
     declare_tag_properties(&b, &mut ont);
@@ -1115,7 +1142,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     // a build step re-reads the written target and re-serialises that model, so a
     // declaration lost on read never comes back.
     let declared: Vec<(String, String)> =
-        IDSPACES.with(|m| m.borrow().iter().map(|(p, n)| (p.clone(), n.clone())).collect());
+        document(|d| std::mem::take(&mut d.id_spaces)).into_iter().collect();
     // They are what this document's own construction bound, so a functional
     // or RDF/XML write of it declares them too.
     for (prefix, ns) in declared {
@@ -1175,7 +1202,7 @@ fn obo_builtin_annotation_properties() -> [(String, &'static str); 31] {
 }
 
 /// Declare every annotation property a tag of the document introduced (see
-/// `TAG_PROPERTIES`), and give each built-in one among them its canonical
+/// [`Document::tag_properties`]), and give each built-in one among them its canonical
 /// `rdfs:label` unless the document labels it itself. Nothing else is declared
 /// here: a class named only by `is_a:` or `disjoint_from:`, a relation with no
 /// `[Typedef]` frame and a `property_value:` predicate stay undeclared, and a
@@ -1196,7 +1223,7 @@ fn declare_tag_properties(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>) {
             _ => None,
         })
         .collect();
-    for prop in TAG_PROPERTIES.with(|t| t.borrow().clone()) {
+    for prop in document(|d| d.tag_properties.clone()) {
         ont.insert(Component::DeclareAnnotationProperty(DeclareAnnotationProperty(
             b.annotation_property(prop.as_str()),
         )));
@@ -1512,9 +1539,7 @@ fn parse_bracket_xrefs(rest: &str) -> Vec<String> {
     match read_bracket_xrefs(&mut Cursor::new(&rest[start + 1..])) {
         Ok(ids) => ids,
         Err(e) => {
-            READ_ERROR.with(|r| {
-                r.borrow_mut().get_or_insert_with(|| format!("{e}: {rest}"));
-            });
+            refuse_document(|| format!("{e}: {rest}"));
             Vec::new()
         }
     }
@@ -1590,9 +1615,7 @@ fn parse_qualifiers(rest: &str) -> Vec<(String, String)> {
     let mut quals = Vec::new();
     if let Some(start) = qualifier_block_start(rest) {
         if let Err(e) = Cursor::new(&rest[start..]).qualifier_block(&mut quals) {
-            READ_ERROR.with(|r| {
-                r.borrow_mut().get_or_insert_with(|| format!("{e}: {rest}"));
-            });
+            refuse_document(|| format!("{e}: {rest}"));
         }
     }
     quals
@@ -1696,9 +1719,7 @@ fn relation_ce(
 /// value fails the read ([`load`] reports it).
 fn qualifier_int(v: &str) -> i32 {
     v.parse().unwrap_or_else(|_| {
-        READ_ERROR.with(|e| {
-            e.borrow_mut().get_or_insert_with(|| format!("a cardinality is not an integer: \"{v}\""));
-        });
+        refuse_document(|| format!("a cardinality is not an integer: \"{v}\""));
         -1
     })
 }
@@ -1719,9 +1740,7 @@ fn clause_subject(
     let term = CE::Class(b.class(iri));
     let Some(rel) = first("gci_relation").filter(|r| !r.is_empty()) else { return term };
     let Some(filler) = first("gci_filler") else {
-        READ_ERROR.with(|e| {
-            e.borrow_mut().get_or_insert_with(|| format!("a gci_relation qualifier with no gci_filler: {rel}"));
-        });
+        refuse_document(|| format!("a gci_relation qualifier with no gci_filler: {rel}"));
         return term;
     };
     CE::ObjectIntersectionOf(vec![term, relation_ce(b, ont, rel, filler, &[], rel_map, class_level)])
@@ -2169,9 +2188,7 @@ fn frame_namespace(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>, subj: &str, s
 fn frame_subsets(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>, subj: &str, st: &Stanza, onto_ns: Option<&str>) {
     for c in st.clauses("subset") {
         if c.value.contains(' ') {
-            READ_ERROR.with(|e| {
-                e.borrow_mut().get_or_insert_with(|| format!("spaces not allowed: '{}'", c.value));
-            });
+            refuse_document(|| format!("spaces not allowed: '{}'", c.value));
         }
         let sid = c.value.as_str();
         insert_annotated(

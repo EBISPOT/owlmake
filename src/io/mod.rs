@@ -263,11 +263,9 @@ fn read_document(path: &Path, format: Option<Format>) -> Result<Model> {
 
 /// Parse `bytes`, the document at `path`, as the document being read.
 fn read_bytes(path: &Path, bytes: Vec<u8>, fmt: Format) -> Result<Model> {
-    let outer = IN_PATH.with(|c| c.borrow_mut().replace(path.to_path_buf()));
-    let r = parse_bytes(bytes, fmt, &display_name(path))
-        .with_context(|| format!("parsing {}", path.display()));
-    IN_PATH.with(|c| *c.borrow_mut() = outer);
-    r
+    as_document(Some(path.to_path_buf()), None, || {
+        parse_bytes(bytes, fmt, &display_name(path)).with_context(|| format!("parsing {}", path.display()))
+    })
 }
 
 /// Read the document at `path` as an import of a document read before it:
@@ -549,10 +547,9 @@ fn fetch_document(iri: &str, format: Option<&str>) -> Result<Model> {
         .or_else(|| sniff(&bytes))
         .with_context(|| format!("cannot determine ontology format of {iri}"))?,
     };
-    IN_IRI.with(|c| *c.borrow_mut() = Some(iri.to_string()));
-    let r = load_from(std::io::Cursor::new(bytes), fmt).with_context(|| format!("parsing {iri}"));
-    IN_IRI.with(|c| *c.borrow_mut() = None);
-    r
+    as_document(None, Some(iri.to_string()), || {
+        load_from(std::io::Cursor::new(bytes), fmt).with_context(|| format!("parsing {iri}"))
+    })
 }
 
 /// What a fetch does with the content coding a server applies to its answer
@@ -3012,7 +3009,7 @@ thread_local! {
 
 thread_local! {
     /// The file currently being READ, so the Functional reader can look for its
-    /// companion. Set by [`read_bytes`]; empty for input that has no path of
+    /// companion. Set by [`as_document`]; empty for input that has no path of
     /// its own (an IRI, a pipe).
     static IN_PATH: std::cell::RefCell<Option<std::path::PathBuf>> =
         const { std::cell::RefCell::new(None) };
@@ -3025,8 +3022,19 @@ fn in_path() -> Option<std::path::PathBuf> {
 
 thread_local! {
     /// The IRI of the document currently being read when it was fetched by IRI
-    /// rather than read from a file. Set by [`load_iri`].
+    /// rather than read from a file. Set by [`as_document`].
     static IN_IRI: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Read a document as the one being read, from the file `path` or fetched by
+/// `iri`. An import is read in the middle of the document that names it, which
+/// is the one being read again after it.
+fn as_document<T>(path: Option<std::path::PathBuf>, iri: Option<String>, read: impl FnOnce() -> T) -> T {
+    let outer = (IN_PATH.replace(path), IN_IRI.replace(iri));
+    let read = read();
+    IN_PATH.set(outer.0);
+    IN_IRI.set(outer.1);
+    read
 }
 
 /// The IRI of the document being read, which its relative IRIs resolve
