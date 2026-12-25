@@ -914,9 +914,35 @@ impl OdkRepo {
         short.variables.clear();
         let implied = resolve(&short)?;
         short.state_what_is_not_implied(&spec, &implied);
-        match builtin::comparable(&resolve(&short)?) == builtin::comparable(&whole) {
-            true => Ok(short),
-            false => Ok(spec),
+        let whole = builtin::comparable(&whole);
+        let stated = match builtin::comparable(&resolve(&short)?) == whole {
+            true => short,
+            false => spec,
+        };
+        // A target one of the file's pattern targets makes is stated by its name,
+        // and the rule once, by the pattern target. Any that comes out otherwise
+        // that way is stated whole.
+        let patterns = resolve(&stated)?.pattern_targets;
+        let mut whole_ones: std::collections::HashSet<String> = Default::default();
+        loop {
+            let (named, count) = stated.naming_what_patterns_make(&patterns, &whole_ones)?;
+            if count == 0 {
+                return Ok(stated);
+            }
+            let got = builtin::comparable(&resolve(&named)?);
+            let differ: Vec<String> = whole
+                .iter()
+                .filter(|(key, value)| got.get(*key) != Some(*value))
+                .filter_map(|(key, _)| key.strip_prefix("target ").map(str::to_string))
+                .filter(|target| !whole_ones.contains(target))
+                .collect();
+            if got == whole {
+                return Ok(named);
+            }
+            if differ.is_empty() {
+                return Ok(stated);
+            }
+            whole_ones.extend(differ);
         }
     }
 
@@ -1192,6 +1218,9 @@ impl OdkRepo {
         // result.
         if let Some(spec) = &self.spec {
             spec.overlay(&mut plan);
+            for t in spec.targets.iter().filter(|t| t.is_named_alone()) {
+                crate::plan::stems::hold_named(&mut plan, &t.target, t.intermediate, only.is_empty())?;
+            }
             // A target the file states is a target of the plan. `only` narrows
             // the plan to what the named artefacts need, so the whole plan is
             // where every stated target has to stand.

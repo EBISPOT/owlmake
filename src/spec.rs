@@ -786,6 +786,16 @@ impl ArtefactSpec {
         })
     }
 
+    /// Whether the entry says a target is there and nothing of how it is made:
+    /// one it `extends` makes it, and it adds nothing to that.
+    pub fn is_named_alone(&self) -> bool {
+        self.extends
+            && self.steps.is_empty()
+            && self.needs.is_empty()
+            && self.order_only.is_empty()
+            && !crate::plan::stems::holds_stem(&self.target)
+    }
+
     /// The target as the planner and executor hold it.
     pub fn into_plan(self) -> ArtefactPlan {
         let steps: Vec<Step> = self.steps.into_iter().map(StepSpec::into_step).collect();
@@ -4788,6 +4798,39 @@ impl OwlmakeSpec {
             .emulate_robot_version
             .filter(|_| mine.emulate_robot_version != implied_robot_version(mine.emulate_odk_version))
             .map(format_version);
+    }
+
+    /// This file with each target that the first of `patterns` its name fits
+    /// makes stated by its name alone, but for those `whole` names, and how many
+    /// that is.
+    pub fn naming_what_patterns_make(
+        &self,
+        patterns: &[ArtefactPlan],
+        whole: &std::collections::HashSet<String>,
+    ) -> Result<(OwlmakeSpec, usize)> {
+        let mut named = self.clone();
+        let mut count = 0;
+        for t in &mut named.targets {
+            if t.extends || t.artefact || crate::plan::stems::holds_stem(&t.target) || whole.contains(&t.target) {
+                continue;
+            }
+            let Some((made, _)) = crate::plan::stems::first_made(patterns, &t.target)? else { continue };
+            let made = ArtefactSpec {
+                intermediate: t.intermediate,
+                when: t.when.clone(),
+                ..ArtefactSpec::from_plan(&made)
+            };
+            if serde_json::to_value(&made)? == serde_json::to_value(&*t)? {
+                *t = ArtefactSpec {
+                    extends: true,
+                    intermediate: t.intermediate,
+                    when: t.when.clone(),
+                    ..ArtefactSpec::named(&t.target)
+                };
+                count += 1;
+            }
+        }
+        Ok((named, count))
     }
 
     /// State in this file, which is `whole` without the switches its targets

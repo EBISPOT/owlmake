@@ -226,6 +226,34 @@ fn add(plan: &mut Plan, mut target: ArtefactPlan, from: usize, intermediate: boo
     plan.prerequisites.push(target);
 }
 
+/// What the first pattern target of `patterns` that `name` fits makes for it,
+/// with which one that is, or `None` where it fits none the plan can state.
+pub fn first_made(patterns: &[ArtefactPlan], name: &str) -> Result<Option<(ArtefactPlan, usize)>> {
+    match fits(patterns, name).into_iter().next() {
+        Some((from, stem)) if !is_refused(&patterns[from]) => Ok(Some((made_for(&patterns[from], &stem)?, from))),
+        _ => Ok(None),
+    }
+}
+
+/// Hold `name`, which a plan file states by its name alone, as the target the
+/// first pattern target it fits makes: `intermediate` where the file says so.
+/// With `add`, a name nothing in the plan asks for becomes a target too. A name
+/// no pattern target makes is left as it is.
+pub fn hold_named(plan: &mut Plan, name: &str, intermediate: bool, add_it: bool) -> Result<()> {
+    let Some((made, from)) = first_made(&plan.pattern_targets, name)? else { return Ok(()) };
+    if let Some(held) = plan.prerequisites.iter_mut().find(|a| a.target == name) {
+        held.intermediate = intermediate;
+        return Ok(());
+    }
+    if add_it && !plan.artefacts.iter().any(|a| a.target == name) {
+        add(plan, made, from, intermediate);
+        plan.prerequisites.sort_by(|a, b| a.target.cmp(&b.target));
+        plan.transient_targets.sort();
+        plan.transient_targets.dedup();
+    }
+    Ok(())
+}
+
 /// Settle which pattern target makes each target of `plan` that one makes, for
 /// the files there are under `dir`.
 ///
