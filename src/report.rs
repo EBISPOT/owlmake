@@ -92,7 +92,7 @@ const QUERIES: &[(&str, &str)] = &[
 ];
 
 /// The default `report_profile.txt`, embedded at compile time.
-const PROFILE: &str = include_str!("report_queries/report_profile.txt");
+pub(crate) const PROFILE: &str = include_str!("report_queries/report_profile.txt");
 
 /// The built-in prefix map, `obo_context.jsonld`, in each of its versions: the
 /// one of the 1.9.8 release, the one 1.9.9 and 1.9.10 carry, and the one of 1.9.11

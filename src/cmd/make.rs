@@ -262,7 +262,7 @@ fn mirror_targets(plan: &Plan) -> Vec<String> {
     for t in &g.targets {
         if let Some(id) = mirror_target_id(plan, t) {
             out.push(t.clone());
-            out.push(format!("mirror-{id}"));
+            out.extend(Some(format!("mirror-{id}")).filter(|name| mirror_target_id(plan, name).is_some()));
         }
     }
     out
@@ -294,17 +294,23 @@ fn pattern_product_targets(plan: &Plan) -> Vec<String> {
 /// The import id `target` names, when it is one of that import's mirror targets:
 /// `mirror-<id>`, or `<mirrordir>/<id>.owl` under whichever directory the plan's
 /// `mirrors` group puts them in. The merged mirror is NOT one of these — it has a
-/// rule of its own and runs as an ordinary recipe.
+/// rule of its own and runs as an ordinary recipe. Neither is a mirror nothing in
+/// the build makes, which is a file, nor the `mirror-<id>` of a mirror that no
+/// phony fetches: the plan's `native_targets` hold each one that it has steps for.
 fn mirror_target_id(plan: &Plan, target: &str) -> Option<String> {
     let name = std::path::Path::new(target).file_name()?.to_str()?;
-    let id = match name.strip_prefix("mirror-") {
-        Some(rest) if target == name => rest.to_string(),
-        _ => name.strip_suffix(".owl")?.to_string(),
+    let (id, phony) = match name.strip_prefix("mirror-") {
+        Some(rest) if target == name => (rest.to_string(), true),
+        _ => (name.strip_suffix(".owl")?.to_string(), false),
     };
     if id == "merged" {
         return None;
     }
-    plan.imports.iter().any(|i| i.id == id).then_some(id)
+    let made = |i: &crate::plan::ImportPlan| {
+        !i.has_no_mirror_rule()
+            && (!phony || i.mirror_steps.is_empty() || plan.native_targets.iter().any(|t| t == target))
+    };
+    plan.imports.iter().any(|i| i.id == id && made(i)).then_some(id)
 }
 
 /// Whether `target` names one of the DOSDP products the pattern stage writes.
@@ -463,8 +469,8 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         obtain_plan(OdkRepo::load(&args.repo)?, plan_format, plan_write, &make_vars, &goals)?;
     // The plan's recorded `emulate_robot_version` selects the two version-dependent byte
     // behaviours — whether OBO Graphs JSON nests axiom-annotation `meta`, and
-    // whether a SPARQL update inherits the document's prefixes — and its
-    // `emulate_odk_version` whether OBO `[Instance]` frames are written and read.
+    // whether a SPARQL update inherits the document's prefixes — and, by being
+    // stated at all, whether OBO `[Instance]` frames are written and read.
     // Read from the plan, so a plan-only repo produces the same bytes as the repo
     // it came from.
     crate::build::set_robot_behaviours(&full_plan);
@@ -694,22 +700,23 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         }
         v
     };
-    // A target that opens the edit file reads the import modules it declares. One
-    // that is not on disk is made first. One that is there is read as it stands,
-    // however old it is: no rule names it as something the target is made from,
-    // so it is not the target's to bring up to date, and EFO's
+    // A target that opens the edit file reads the import modules it declares, as
+    // they stand. No rule names them as something the target is made from, so
+    // they are not the target's to make or to bring up to date: EFO's
     // `allocate-definitive-ids`, which needs the edit file and nothing else,
-    // rewrites it without fetching a mirror.
+    // rewrites it without fetching a mirror, and where a module is not on disk
+    // the step that opens the edit file fails for want of it.
     //
     // Asked for by the group's name, the imports are rebuilt wherever a target of
     // the run reads them; `IMP=true` and `MIR=true` only make the groups' rules
     // exist, and a target that names no module rebuilds none under them.
     let rebuild_what_is_read = args.rebuild.iter().any(|g| g == "imports" || g == "mirrors")
         || matches!(flag_imports, Some(ImportsMode::Fresh));
-    let to_make = |module: &str| rebuild_what_is_read || !repo.dir.join(module).exists();
     let as_this_run_builds = |plan: Plan| -> Plan {
         let mut plan = spec::bind_switches(plan, &switches);
-        crate::odk::planner::closure_module_needs(&repo.dir, &mut plan, &to_make);
+        if rebuild_what_is_read {
+            crate::odk::planner::closure_module_needs(&repo.dir, &mut plan);
+        }
         plan
     };
     let full_plan = as_this_run_builds(full_plan);
@@ -796,6 +803,8 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         .collect();
     for (t, kind) in &kinds {
         match kind {
+            // A file with no rule is there for the asking.
+            Kind::Unknown if repo.dir.join(t).exists() => {}
             Kind::Unknown => bail!(
                 "no rule to make target `{t}`\navailable targets: {}",
                 known_targets(&repo, &full_plan)?
@@ -839,10 +848,8 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // cannot satisfy. Asking to KEEP one is a no-op with a note: preserving
     // something the plan cannot rebuild is trivially satisfied, and refusing it
     // would break `MIR=false` on a repo that declares no such group at all.
-    // (EFO does declare a `mirrors` group — owlmake knows its URLs from
-    // `get_mirrors.sh` — but with `default: keep`, since no make rule fetches
-    // them. Membership says what CAN be re-fetched, the default says whether an
-    // ordinary build DOES.)
+    // Membership says what CAN be re-fetched, the default says whether an
+    // ordinary build DOES.
     // `--rebuild imports` and `--imports fresh` are one request.
     let mut rebuild_groups = args.rebuild.clone();
     if matches!(imports_mode, ImportsMode::Fresh)
@@ -955,7 +962,11 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
                 Ok(())
             }
             Kind::Source => bail!("no rule to make target `{t}`, needed by the default build"),
-            Kind::Unsupported(_) | Kind::Unknown => unreachable!(),
+            Kind::Unknown => {
+                status!("make: nothing to be done for `{t}`: it is there, and no rule makes it");
+                Ok(())
+            }
+            Kind::Unsupported(_) => unreachable!(),
         }
     };
 
@@ -1008,6 +1019,15 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             if let Err(e) = run_one(t, kind, &repo, &full_plan) {
                 status!("make: [FAIL] {t}: {e:#}");
                 failures.push(t.to_string());
+                // A check that fails says nothing of whether the release can be
+                // built. A target there is no rule for does: the build is not
+                // made as the plan states it, and nothing after it is.
+                if !keep_going && (matches!(kind, Kind::Source) || build::lacks_a_rule(&e)) {
+                    if i < kinds.len() {
+                        status!("make: stopping here: what comes after it is not made (`-k` goes on)");
+                    }
+                    break;
+                }
             }
             continue;
         }
@@ -1314,21 +1334,19 @@ fn bind_run_version(
     today: Option<&str>,
     clock: Option<&str>,
 ) -> Result<Plan> {
-    // A plan that names a version FILE is asking for the version the file holds
-    // on the day of the build, not the one it held when the plan was written —
-    // bumping it is ordinary curation, and it must not require regenerating the
-    // plan. An explicit `VERSION=` still wins, and a file that has gone missing
-    // falls back to the default the plan recorded rather than failing the build.
-    let from_file = requested.is_none().then(|| plan.version_file.as_deref()).flatten().and_then(
-        |rel| {
-            let text = std::fs::read_to_string(repo.dir.join(rel)).ok()?;
-            let v = text.trim().to_string();
-            (!v.is_empty()).then_some(v)
-        },
-    );
-    // The plan's own version may be the day (`{today}`), which is this run's.
-    let version = from_file.or_else(|| requested.map(str::to_string)).unwrap_or_else(|| plan.version.clone());
-    spec::bind_version(plan, &version, today, clock, &repo.dir)
+    let version = match (requested, &plan.version_file) {
+        (Some(requested), _) => Some(requested.to_string()),
+        // The version is what the file holds as the build starts. One that is
+        // not there, or holds nothing, gives none, and it is the target that
+        // uses the version that fails: the others are built without it.
+        (None, Some(file)) => std::fs::read_to_string(repo.dir.join(file))
+            .ok()
+            .map(|text| crate::plan::file_contents(&text))
+            .filter(|version| !version.is_empty()),
+        // The plan's own version may be the day (`{today}`), which is this run's.
+        (None, None) => Some(plan.version.clone()),
+    };
+    spec::bind_version(plan, version.as_deref(), today, clock, &repo.dir)
 }
 
 /// Generate the plan from the repo's build configuration, and settle which plan
@@ -1414,22 +1432,8 @@ fn check_plan_file(path: &Path, fresh: &OwlmakeSpec) -> Result<()> {
     // such value, on a plan owlmake itself had just written.
     let fresh = round_trip(fresh, path)?;
 
-    let mut old = serde_json::to_value(&on_disk)?;
-    let mut new = serde_json::to_value(&fresh)?;
-    // A plan that names a `version_file` records the version as a DEFAULT read
-    // from that file, and the run re-reads it. Bumping the file for a release is
-    // therefore a run input, and a run input must never make the plan stale: the
-    // repo a "regenerate it" instruction points at is exactly what the plan
-    // exists to replace, so answering that to `3.92.0 -> 3.93.0` would demand a
-    // plan rewrite for every release. The two plans still have to agree on WHICH
-    // file the version comes from, which is what the comparison keeps.
-    if fresh.version_file.is_some() && on_disk.version_file == fresh.version_file {
-        for v in [&mut old, &mut new] {
-            if let Some(obj) = v.as_object_mut() {
-                obj.remove("version");
-            }
-        }
-    }
+    let old = serde_json::to_value(&on_disk)?;
+    let new = serde_json::to_value(&fresh)?;
     if old == new {
         return Ok(());
     }

@@ -1189,16 +1189,16 @@ fn odk_checks_the_plan_file_against_the_build_config() {
     let good = String::from_utf8(before.clone()).unwrap();
     let doctored: String = good
         .lines()
-        .map(|l| if l.starts_with("reasoner:") { "reasoner: whelk" } else { l })
+        .map(|l| if l.starts_with("version:") { "version: 2026-02-02" } else { l })
         .collect::<Vec<_>>()
         .join("\n");
-    assert_ne!(doctored, good, "fixture plan has no `reasoner:` line to doctor");
+    assert_ne!(doctored, good, "fixture plan has no `version:` line to doctor");
     std::fs::write(&plan, &doctored).unwrap();
     let out = bin().arg("make").arg("-C").arg(&root).arg("--plan-only").output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "a plan describing another build must fail:\n{err}");
     assert!(
-        err.contains("reasoner") && err.contains("--regenerate"),
+        err.contains("2026-02-02") && err.contains("--regenerate"),
         "the error must name the field that moved and how to fix it:\n{err}"
     );
     assert!(!err.contains("committed"), "nothing says this file was committed:\n{err}");
@@ -3486,6 +3486,354 @@ fn context2csv_writes_the_prefix_table() {
         String::from_utf8_lossy(&out.stdout),
         "prefix,base\nobo,http://purl.obolibrary.org/obo/\nEX,http://example.org/EX_\n"
     );
+}
+
+/// Serve what `odk-helper download` is measured against: the last part of the
+/// path picks the answer. `kept.owl` is given with the tag `"k1"` and answers
+/// 304 to a request that has the tag; every request is recorded, as its path
+/// and the two headers that ask whether a document is current.
+fn serve_downloads() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let gzip = |bytes: &[u8]| {
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(bytes).unwrap();
+        enc.finish().unwrap()
+    };
+    let gz = gzip(HELLO.as_bytes());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = asked.clone();
+    std::thread::spawn(move || {
+        let mut busy = 0;
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            let _ = reader.read_line(&mut request);
+            let path = request.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let mut said = path.clone();
+            let mut has_tag = false;
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
+                    break;
+                }
+                let (name, value) = header.trim().split_once(": ").unwrap_or_default();
+                if ["If-None-Match", "If-Modified-Since"].iter().any(|n| n.eq_ignore_ascii_case(name)) {
+                    said.push_str(&format!(" {}: {value}", name.to_ascii_lowercase()));
+                    has_tag |= value == "\"k1\"";
+                }
+            }
+            record.lock().unwrap().push(said);
+            let zeros = [gz.clone(), vec![0, 0, 0]].concat();
+            let garbage = [gz.clone(), b"garbage".to_vec()].concat();
+            let hop = |from: &str, to: &str| path.strip_prefix(from).and_then(|n| n.parse::<u32>().ok()).map(|n| match n {
+                0 => to.to_string(),
+                n => format!("{from}{}", n - 1),
+            });
+            let moved = hop("/hop/", "/plain.owl").map(|to| format!("Location: {to}\r\n"));
+            let (status, headers, body): (&str, &str, &[u8]) = match path.split('?').next().unwrap_or("").rsplit('/').next().unwrap_or("") {
+                _ if moved.is_some() => ("302 Found", moved.as_deref().unwrap(), b""),
+                "plain.owl" | "page.owl" | "garbage.owl" | "cut.owl" | "coded-gz.owl" => ("200 OK", "", HELLO.as_bytes()),
+                "gz.owl.gz" => ("200 OK", "ETag: \"g1\"\r\n", &gz),
+                "page.owl.gz" | "page-alone.owl.gz" => ("200 OK", "", b"<html>no such file</html>"),
+                "cut.owl.gz" => ("200 OK", "", &gz[..20]),
+                "empty.owl.gz" => ("200 OK", "", b""),
+                "twice.owl.gz" => ("200 OK", "", &[gz.clone(), gz.clone()].concat()),
+                "zeros.owl.gz" => ("200 OK", "", &zeros),
+                "garbage.owl.gz" => ("200 OK", "", &garbage),
+                "coded.owl" | "coded-gz.owl.gz" => ("200 OK", "Content-Encoding: gzip\r\n", &gz),
+                "hello.owl.bz2" => ("200 OK", "", HELLO_BZ2),
+                "page.owl.bz2" => ("200 OK", "", b"<html>no such file</html>"),
+                "kept.owl" if has_tag => ("304 Not Modified", "ETag: \"k1\"\r\n", b""),
+                "kept.owl" => ("200 OK", "ETag: \"k1\"\r\n", HELLO.as_bytes()),
+                "busy.owl" => {
+                    busy += 1;
+                    if busy % 3 == 0 { ("200 OK", "", HELLO.as_bytes()) } else { ("503 Service Unavailable", "", b"busy") }
+                }
+                "down.owl" => ("503 Service Unavailable", "", b"busy"),
+                "refused.owl" => ("403 Forbidden", "", b"no"),
+                "part.owl" => ("206 Partial Content", "", b"hello"),
+                _ => ("404 Not Found", "", b"no such file"),
+            };
+            let _ = write!(stream, "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(body);
+        }
+    });
+    (port, asked)
+}
+
+const HELLO: &str = "hello world\n";
+/// `HELLO`, as bzip2 1.0.8 writes it.
+const HELLO_BZ2: &[u8] = &[0x42, 0x5a, 0x68, 0x39, 0x31, 0x41, 0x59, 0x26, 0x53, 0x59, 0x4e, 0xec, 0xe8, 0x36, 0x00, 0x00, 0x02, 0x51, 0x80, 0x00, 0x10, 0x40, 0x00, 0x06, 0x44, 0x90, 0x80, 0x20, 0x00, 0x31, 0x06, 0x4c, 0x41, 0x01, 0xa7, 0xa9, 0xa5, 0x80, 0xbb, 0x94, 0x31, 0xf8, 0xbb, 0x92, 0x29, 0xc2, 0x84, 0x82, 0x77, 0x67, 0x41, 0xb0];
+const HELLO_SHA256: &str = "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447";
+
+/// `odk-helper download`: what is left behind and the exit status, as the
+/// `odk-helper` of ODK 1.7 has them, for each kind of answer. Where that one
+/// leaves a part of a download that stopped (`a.owl.tmp`), and where it asks for
+/// ever for a document answered with a status that is neither a document nor a
+/// failure, the download fails and leaves nothing.
+#[test]
+fn odk_helper_downloads_what_a_server_gives() {
+    let (port, asked) = serve_downloads();
+    let at = |name: &str| format!("http://127.0.0.1:{port}/{name}");
+    let dir = tmp("odk-helper-download");
+    let run = |args: &[&str]| -> (i32, Vec<String>, String) {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = bin().arg("odk-helper").arg("download").args(args).current_dir(&dir).output().unwrap();
+        let mut left: Vec<String> =
+            std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        let text = std::fs::read_to_string(dir.join("a.owl")).unwrap_or_default();
+        (out.status.code().unwrap(), left, text)
+    };
+    let twice = HELLO.repeat(2);
+    for (name, options, text) in [
+        ("plain.owl", &[][..], HELLO),
+        ("gz.owl", &[], HELLO),
+        ("gz.owl.gz", &[], HELLO),
+        ("page.owl", &[], HELLO),
+        ("empty.owl", &[], ""),
+        ("twice.owl", &[], &twice),
+        ("zeros.owl", &[], HELLO),
+        ("garbage.owl", &[], HELLO),
+        ("coded.owl", &[], HELLO),
+        ("coded-gz.owl", &[], HELLO),
+        ("hello.owl.bz2", &[], HELLO),
+        ("busy.owl", &["--max-retry", "2"], HELLO),
+        ("hop/10", &[], HELLO),
+    ] {
+        let (status, left, got) = run(&[options, &["--output", "a.owl", &at(name)]].concat());
+        assert_eq!((status, left.join(" ").as_str(), got.as_str()), (0, "a.owl a.owl.info", text), "{name}");
+    }
+    for (name, options) in [
+        ("none.owl", &[][..]),
+        ("refused.owl", &[]),
+        ("page-alone.owl", &[]),
+        ("page.owl.bz2", &[]),
+        ("cut.owl", &[]),
+        ("part.owl", &[]),
+        ("gz.owl", &["--no-try-gzip"]),
+        ("down.owl", &["--max-retry", "0"]),
+        ("hop/31", &["--no-try-gzip"]),
+        ("", &[]),
+    ] {
+        let (status, left, _) = run(&[options, &["--output", "a.owl", &at(name)]].concat());
+        assert_eq!((status, left.join(" ").as_str()), (1, ""), "{name}");
+    }
+    // Named after its URL, without the query; and nothing to name it by.
+    assert_eq!(run(&[&at("x/plain.owl?v=1")]).1.join(" "), "plain.owl plain.owl.info");
+    assert_eq!(run(&[&at("")]), (1, vec![], String::new()));
+    // A command line it cannot read.
+    for args in [&[][..], &["--bogus", "x"], &["--max-retry", "x", "y"]] {
+        assert_eq!(run(args).0, 2, "{args:?}");
+    }
+    asked.lock().unwrap().clear();
+    run(&["--max-retry", "1", "-o", "a.owl", &at("down.owl")]);
+    assert_eq!(*asked.lock().unwrap(), ["/down.owl.gz", "/down.owl", "/down.owl"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `odk-helper download --reference`: a document is fetched where there is
+/// something newer than the reference was made from, and otherwise the output
+/// an earlier download left is taken away, so that a recipe that asks for the
+/// file makes nothing. As the `odk-helper` of ODK 1.7 does.
+#[test]
+fn odk_helper_fetches_nothing_that_is_current() {
+    let (port, asked) = serve_downloads();
+    let kept = format!("http://127.0.0.1:{port}/kept.owl");
+    let plain = format!("http://127.0.0.1:{port}/plain.owl");
+    let dir = tmp("odk-helper-current");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+    let download = |url: &str| {
+        asked.lock().unwrap().clear();
+        let args = ["odk-helper", "download", "--no-try-gzip", "--output", "a.owl", "--reference", "m.owl", url];
+        let out = bin().args(args).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let said = asked.lock().unwrap().join("; ");
+        said
+    };
+    let tag = "sha256: x\netag: \"k1\"\ntime: Tue, 01 Dec 2020 00:00:00 GMT\n";
+
+    // With no reference, what the last download was counts for nothing.
+    write("a.owl.info", tag);
+    assert_eq!(download(&kept), "/kept.owl");
+    assert_eq!(read("a.owl").as_deref(), Some(HELLO));
+    let info = read("a.owl.info").unwrap();
+    let lines: Vec<&str> = info.lines().collect();
+    assert_eq!(lines[..2], [format!("sha256: {HELLO_SHA256}").as_str(), "etag: \"k1\""], "{info}");
+    assert!(lines.len() == 3 && lines[2].starts_with("time: ") && lines[2].ends_with(" GMT"), "{info}");
+
+    // The server says the document is the one it was.
+    write("m.owl", "made from it");
+    write("a.owl.info", tag);
+    assert_eq!(download(&kept), "/kept.owl if-modified-since: Tue, 01 Dec 2020 00:00:00 GMT if-none-match: \"k1\"");
+    assert_eq!((read("a.owl"), read("a.owl.info").as_deref()), (None, Some(tag)));
+
+    // The server says nothing, and the document has the checksum it had.
+    write("a.owl", "left by the last run");
+    let sha = format!("# the last one\nsha256: {HELLO_SHA256}\n");
+    write("a.owl.info", &sha);
+    assert_eq!(download(&plain), "/plain.owl");
+    assert_eq!((read("a.owl"), read("a.owl.info")), (None, Some(sha)));
+
+    // Another document.
+    write("a.owl.info", "sha256: another\n");
+    download(&plain);
+    assert_eq!(read("a.owl").as_deref(), Some(HELLO));
+
+    // A time that is none is no date to ask by.
+    write("a.owl.info", "time: yesterday\n");
+    let out = bin().args(["odk-helper", "download", "-o", "a.owl", "-r", "m.owl", &plain]).current_dir(&dir).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `odk-helper`'s other commands: what they print, and the exit status of a
+/// file that fails, of one that is not there and of a line that cannot be read.
+#[test]
+fn odk_helper_checks_and_prints() {
+    let dir = tmp("odk-helper-checks");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let run = |args: &[&str]| -> (i32, String) {
+        let out = bin().arg("odk-helper").args(args).current_dir(&dir).output().unwrap();
+        (out.status.code().unwrap(), String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    write(
+        "good.owl",
+        "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmlns:owl=\"http://www.w3.org/2002/07/owl#\">\
+         <owl:Ontology rdf:about=\"http://example.org/a\"/></rdf:RDF>\n",
+    );
+    write("bad.owl", "Ontology(<http://example.org/a>)\n");
+    let rdf = "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmlns:owl=\"http://www.w3.org/2002/07/owl#\">";
+    write("relative.owl", &format!("{rdf}<owl:Class rdf:about=\"#A\"/></rdf:RDF>\n"));
+    write("part.owl", &format!("{rdf}<owl:Class rdf:about=\"http://example.org/A\"/>\n"));
+    write("empty.owl", "");
+    for (args, status) in [
+        (&["check-rdfxml", "relative.owl"][..], 1),
+        (&["check-rdfxml", "--no-lightrdf", "--jena", "relative.owl"], 0),
+        (&["check-rdfxml", "part.owl"], 0),
+        (&["check-rdfxml", "--jena", "--rdflib", "part.owl"], 1),
+        (&["check-rdfxml", "empty.owl"], 0),
+        (&["check-rdfxml", "--jena", "--rdflib", "empty.owl"], 1),
+        (&["check-rdfxml", "good.owl"], 0),
+        (&["check-rdfxml", "--jena", "--rdflib", "good.owl"], 0),
+        (&["check-rdfxml", "bad.owl"], 1),
+        (&["check-rdfxml", "--jena", "--rdflib", "bad.owl"], 1),
+        (&["check-rdfxml", "--no-lightrdf", "bad.owl"], 0),
+        (&["check-rdfxml", "--no-lightrdf", "--jena", "bad.owl"], 1),
+        (&["check-rdfxml", "none.owl"], 2),
+        (&["check-rdfxml", "good.owl", "bad.owl"], 2),
+        (&["check-rdfxml"], 2),
+        (&["frob"], 2),
+        (&[], 2),
+        (&["--help"], 0),
+        (&["info", "--tools"], 0),
+        (&["info", "--no-tools"], 0),
+    ] {
+        assert_eq!(run(args).0, status, "{args:?}");
+    }
+
+    // The rules of the standard profile that a repository's leaves out, which is
+    // no failure.
+    assert_eq!(run(&["check-robot-profile"]), (1, String::new()));
+    write("profile.txt", "");
+    let (status, all) = run(&["check-robot-profile"]);
+    assert!(status == 0 && all.starts_with("Missing rules in current ROBOT profile:\n"), "{all}");
+    assert_eq!(all.lines().count(), 33, "{all}");
+    let rules: Vec<&str> = all.lines().skip(1).collect();
+    write("own.txt", &format!(" {} \nERROR\tfile:own.rq\n", rules[1..].join("\n")));
+    assert_eq!(
+        run(&["check-robot-profile", "--profile", "own.txt"]),
+        (0, format!("Missing rules in current ROBOT profile:\n{}\n", rules[0]))
+    );
+    write("own.txt", &rules.join("\n"));
+    assert_eq!(run(&["check-robot-profile", "-p", "own.txt"]), (0, String::new()));
+
+    write("context.json", r#"{"@context": {"a": "http://a/", "b": {"@id": "http://b/", "@prefix": true}}}"#);
+    assert_eq!(
+        run(&["context2csv", "context.json"]),
+        (0, "prefix,base\na,http://a/\nb,{'@id': 'http://b/', '@prefix': True}\n".to_string())
+    );
+    write("context.json", "{}");
+    assert_eq!(run(&["context2csv", "context.json"]).0, 1);
+    assert_eq!(run(&["context2csv", "none.json"]).0, 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `odk-helper apply-patches`: each patch is worked into the ontology in the
+/// order of their names and taken away, and one that cannot be is left where it
+/// is and changes nothing, which fails nothing. The bytes are what the
+/// `odk-helper` of ODK 1.7 writes (`scripts/gen_odk_helper_fixture.sh`). A folder
+/// that holds a kind of patch owlmake does not apply is refused by the patch's
+/// name with none of them applied.
+#[test]
+fn odk_helper_applies_the_patches_of_a_folder() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-helper/apply-patches");
+    let dir = tmp("odk-helper-patches");
+    let _ = std::fs::remove_dir_all(&dir);
+    let patches = |at: &std::path::Path| -> Vec<String> {
+        let mut names: Vec<String> =
+            std::fs::read_dir(at).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    };
+    let lay = |name: &str| -> std::path::PathBuf {
+        let work = dir.join(name);
+        std::fs::create_dir_all(work.join("patches/folder.obo")).unwrap();
+        for patch in patches(&fixture.join("patches")) {
+            std::fs::copy(fixture.join("patches").join(&patch), work.join("patches").join(&patch)).unwrap();
+        }
+        std::fs::write(work.join("patches/note.txt"), "no patch").unwrap();
+        work
+    };
+    for (format, options) in [("ofn", &["--format", "ofn"][..]), ("obo", &[])] {
+        let work = lay(format);
+        let edit = format!("edit.{format}");
+        let made = bin()
+            .args(["convert", "--input"])
+            .arg(fixture.join("edit.owl"))
+            .args(["--format", format, "--output", &edit])
+            .current_dir(&work)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let out = bin()
+            .args(["odk-helper", "apply-patches"])
+            .args(options)
+            .args([&edit, "patches"])
+            .current_dir(&work)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{err}");
+        assert!(err.contains("failed to apply patches/c-fails.tsv"), "{err}");
+        assert_eq!(patches(&work.join("patches")), ["c-fails.tsv", "folder.obo", "note.txt"]);
+        let expected = std::fs::read_to_string(fixture.join(format!("expect.{format}"))).unwrap();
+        assert_eq!(std::fs::read_to_string(work.join(&edit)).unwrap(), expected, "{format}");
+    }
+
+    let work = lay("kgcl");
+    std::fs::copy(fixture.join("edit.owl"), work.join("edit.owl")).unwrap();
+    std::fs::write(work.join("patches/d.kgcl"), "rename EX:0000001 from 'one' to 'uno'\n").unwrap();
+    let out = bin().args(["odk-helper", "apply-patches", "edit.owl", "patches"]).current_dir(&work).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("patches/d.kgcl: owlmake does not apply KGCL patches"), "{err}");
+    assert_eq!(patches(&work.join("patches")).len(), 6);
+    assert_eq!(
+        std::fs::read(work.join("edit.owl")).unwrap(),
+        std::fs::read(fixture.join("edit.owl")).unwrap(),
+        "a refused folder changed the ontology"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `make-release-assets.py` — against a stand-in for GitHub's API, which records
@@ -7904,6 +8252,38 @@ fn annotate_interpolates_the_ontology_iris_as_robot_does() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// `reason -r hermit` writes every subsumption the ontology entails, those that
+/// follow through a property chain among them. In this one the chain is on a
+/// sub-property of a property that has a declared inverse: a disease of the
+/// eyelid, which is part of the head, is a disease of the head. The properties
+/// carry EFO's IRIs, then another IRI for one of them: the answer does not
+/// depend on how a property is named.
+#[test]
+fn reason_with_hermit_derives_through_a_chain_below_a_property_with_an_inverse() {
+    let ontology = "Prefix(:=<http://x/>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(efo:=<http://www.ebi.ac.uk/efo/>)
+Ontology(<http://x/chain.owl>
+SubObjectPropertyOf(obo:RO_0004027 efo:EFO_0000784)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004027 obo:BFO_0000050) obo:RO_0004027)
+InverseObjectProperties(efo:EFO_0000784 efo:EFO_0000785)
+EquivalentClasses(:HeadDisorder ObjectSomeValuesFrom(efo:EFO_0000784 :Head))
+SubClassOf(:Blepharitis ObjectSomeValuesFrom(obo:RO_0004027 :Eyelid))
+SubClassOf(:Eyelid ObjectSomeValuesFrom(obo:BFO_0000050 :Head))
+)
+";
+    let (src, out) = (tmp("hermit-chain.ofn"), tmp("hermit-chain-out.ofn"));
+    for ontology in [ontology.to_string(), ontology.replace("efo:EFO_0000784", ":disease_location")] {
+        std::fs::write(&src, &ontology).unwrap();
+        let run =
+            bin().args(["reason", "-r", "hermit", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let reasoned = std::fs::read_to_string(&out).unwrap();
+        assert!(reasoned.contains("SubClassOf(<http://x/Blepharitis> <http://x/HeadDisorder>)"), "{reasoned}");
+    }
+    let _ = (std::fs::remove_file(&src), std::fs::remove_file(&out));
+}
+
 /// `reason --annotate-inferred-axioms true` asserts each inferred `SubClassOf`
 /// annotated `is_inferred "true"`, in place of the same axiom asserted without
 /// annotations, and refuses to annotate an inferred axiom of any other type.
@@ -9877,6 +10257,33 @@ fn extract_refuses_and_forces_as_robot_does() {
         assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("extract-missing.force.robot.ofn"), "--force {force}");
     }
     let _ = std::fs::remove_file(&out);
+}
+
+/// `query --queries` writes each result into the folder it is given, and fails
+/// where the folder is not there, as ROBOT 1.9.10 does.
+#[test]
+fn query_makes_no_folder_for_its_results() {
+    let folder = tmp("query-folder");
+    let _ = std::fs::remove_dir_all(&folder);
+    let run = || {
+        bin()
+            .args(["query", "-i"])
+            .arg(robot_fixture("selection-options.ofn"))
+            .arg("--queries")
+            .arg(robot_fixture("select-classes.rq"))
+            .arg("--output-dir")
+            .arg(&folder)
+            .output()
+            .unwrap()
+    };
+    let out = run();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && stderr.contains("select-classes.csv"), "{stderr}");
+    assert!(!folder.exists());
+    std::fs::create_dir(&folder).unwrap();
+    assert!(run().status.success());
+    assert!(folder.join("select-classes.csv").is_file());
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 /// A command reads its switches as ROBOT 1.9.11 reads them. One read as `true`
@@ -13546,7 +13953,7 @@ fn an_ontology_command_with_no_input_fails_and_writes_nothing() {
     std::fs::remove_file(root.join("template.owl")).unwrap();
     std::fs::write(
         root.join("owlmake.yaml"),
-        "use_builtin_rules: false\nid: tiny\nversion: '1'\nontology_iri: http://example.org/tiny.owl\nreasoner: ELK\n\
+        "use_builtin_rules: false\nid: tiny\nversion: '1'\n\
          targets:\n\
          - target: convert.owl\n  steps:\n  - op: convert\n\
          - target: relaxed.owl\n  steps:\n  - op: relax\n  - {op: write, output: side.owl}\n\

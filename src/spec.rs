@@ -98,12 +98,6 @@ fn is_as_sent(c: &crate::io::Coding) -> bool {
     *c == crate::io::Coding::AsSent
 }
 
-/// The newest artefact-format generation owlmake models — what a plan that names
-/// no version is read as. Kept equal to the default ingest records
-/// (`odk::planner::CURRENT_ROBOT`); `Plan → Spec → Plan` is the identity only if
-/// both ends agree on the default.
-const CURRENT_ROBOT: (u32, u32, u32) = (1, 9, 10);
-
 /// `(1, 9, 10)` → `"1.9.10"`.
 fn format_version(v: (u32, u32, u32)) -> String {
     format!("{}.{}.{}", v.0, v.1, v.2)
@@ -174,15 +168,17 @@ pub struct OwlmakeSpec {
     /// map is baked into the image, and the two releases' maps differ by 388
     /// prefixes — and a release neither writes nor reads OBO `[Instance]` frames.
     /// Absent, the artefacts are written under owlmake's own conventions: the
-    /// current tool generation, and `[Instance]` frames written and read. A
-    /// repository migrating from the release records it; one that wants its
-    /// individuals in its OBO export deletes the line and keeps everything else.
+    /// current tool generation, and `[Instance]` frames written and read, unless
+    /// `emulate_robot_version` states a tool version. A repository migrating from
+    /// the release records it; one that wants its individuals in its OBO export
+    /// deletes the line and keeps everything else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emulate_odk_version: Option<String>,
     /// The artefact-format generation this build emulates, e.g. `"1.9.8"`. Two
     /// byte-level behaviours flip at 1.9.9 — see `Plan::emulate_robot_version`
-    /// for both. Absent, it follows from `emulate_odk_version`, or is the current
-    /// generation when that is absent too.
+    /// for both — and no version writes or reads OBO `[Instance]` frames. Absent,
+    /// it follows from `emulate_odk_version`; where that is absent too the
+    /// artefacts are written under owlmake's own conventions, as it says.
     ///
     /// Stated by a repository that ships its own tool — EFO launches
     /// `../../bin/robot` at 1.9.7 — and so emulates a tool version and no
@@ -199,23 +195,23 @@ pub struct OwlmakeSpec {
     pub id: String,
     /// The release version to stamp, as a default (typically `{today}`, the date
     /// of the build). Stated, it replaces the one the standard build derives; a
-    /// build of the repository's own must state it.
+    /// build of the repository's own must state it, or the
+    /// [`version_file`](Self::version_file) it is read from.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub version: String,
-    /// Optional: the repo file the release version is read from, relative to the
-    /// repo root. When present a run that names no version reads it, and
-    /// [`version`](Self::version) is only the fallback.
+    /// The file the release version is read from, relative to the repo root,
+    /// stated in place of [`version`](Self::version). A run that names no version
+    /// reads it, and a target that stamps the version fails where the file is
+    /// missing or empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version_file: Option<String>,
-    /// The ontology IRI of the primary product. Stated, it replaces the one the
-    /// standard build derives from `uribase` and `id`; a build of the
-    /// repository's own must state it.
+    /// The ontology's IRI, which the IRIs of its merged import are made from.
+    /// Stated, it replaces the one the standard build derives from `uribase` and
+    /// `id`; a build of the repository's own that merges its imports must state
+    /// it. Nothing else reads it, so a build that merges none leaves it out: the
+    /// IRI of a product is stated by the step that annotates it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub ontology_iri: String,
-    /// Reasoner backend (`ELK`, `whelk`, …). An option of the standard build as
-    /// well as a plan field; a build of the repository's own must state it.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub reasoner: String,
     /// The repository's options for the standard build, held as written and in the
     /// order they were written.
     #[serde(flatten)]
@@ -367,11 +363,6 @@ pub struct OwlmakeSpec {
     /// standard build's rules are built, so they read it too.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub variables: std::collections::BTreeMap<String, String>,
-    /// Steps in the rules that BUILD declared components which owlmake cannot
-    /// reproduce (e.g. uPheno's `python3 upheno_build.py`). Release-blocking, so
-    /// recorded rather than silently re-derived as empty on load.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub component_gaps: Vec<String>,
     /// The targets the repository builds in a way of its own — or, in a build of
     /// the repository's own, every target. Each replaces the standard target of
     /// that name, or is one the standard build does not have — unless it says
@@ -1312,6 +1303,15 @@ pub enum StepSpec {
         selects: Vec<QueryResult>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         constructs: Vec<QueryResult>,
+        /// Query files whose results go to `output_dir`, each in a file named
+        /// after its query with the extension the query's form gives: `csv` for
+        /// a SELECT, `txt` for an ASK, `ttl` for a CONSTRUCT or a DESCRIBE.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        queries: Vec<String>,
+        /// The folder the results of `queries` go to. Without one it is the
+        /// directory the build runs in.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output_dir: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         format: Option<String>,
         /// `-g,--use-graphs`: query the import closure, not just the root.
@@ -1612,9 +1612,10 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         requires: Vec<String>,
     },
-    /// One command whose failure is not the build's — a recipe's `cmd || true`
-    /// — as the steps it is made of. They run in order, and the first that
-    /// fails ends the command. See [`crate::plan::step::Step::MayFail`].
+    /// One command whose failure is not the build's — a recipe's `cmd || true`,
+    /// or a `cmd` a `;` ends with more of the line to come — as the steps it is
+    /// made of. They run in order, and the first that fails ends the command. See
+    /// [`crate::plan::step::Step::MayFail`].
     MayFail { steps: Vec<StepSpec> },
     /// The bundled jq engine (`owlmake jq`) with its argument tokens.
     Jq { args: Vec<String> },
@@ -1883,9 +1884,10 @@ impl OwlmakeSpec {
             emulate_odk_version: plan.emulate_odk_version.map(format_version),
             // The tool generation is written only where the release does not
             // already imply it, so a file never says one thing twice.
-            emulate_robot_version: (plan.emulate_robot_version
-                != implied_robot_version(plan.emulate_odk_version))
-            .then(|| format_version(plan.emulate_robot_version)),
+            emulate_robot_version: plan
+                .emulate_robot_version
+                .filter(|_| plan.emulate_robot_version != implied_robot_version(plan.emulate_odk_version))
+                .map(format_version),
             strict: plan.strict,
             xml_entities: plan.xml_entities,
             refresh_groups: Some(plan.refresh_groups.clone()),
@@ -1902,7 +1904,6 @@ impl OwlmakeSpec {
             version: plan.version.clone(),
             version_file: plan.version_file.clone(),
             ontology_iri: plan.ontology_iri.clone(),
-            reasoner: plan.reasoner.clone(),
             use_base_merging: plan.use_base_merging,
             exclude_iri_patterns: plan.exclude_iri_patterns.clone(),
             slme_individuals: plan.slme_individuals.clone(),
@@ -1914,7 +1915,6 @@ impl OwlmakeSpec {
             targets,
             options: Default::default(),
             variables: plan.variables.clone(),
-            component_gaps: plan.component_gaps.clone(),
         }
     }
 
@@ -1988,13 +1988,17 @@ impl OwlmakeSpec {
             let phony: std::collections::HashSet<String> = self.phony.iter().cloned().collect();
             let products: Vec<String> =
                 imports.iter().filter(|i| !i.steps.is_empty()).map(|i| i.output.clone()).collect();
+            let recipes = crate::plan::gaps::Recipes::of(artefacts.iter().chain(prerequisites.iter()));
             for a in artefacts.iter_mut().chain(prerequisites.iter_mut()) {
-                a.gaps.extend(crate::plan::gaps::term_file_gaps(dir, &a.steps, &planned));
+                a.gaps.extend(crate::plan::gaps::term_file_gaps(dir, &a.steps, &planned, &recipes));
                 a.gaps.extend(crate::plan::gaps::prerequisite_gaps(
-                    dir, &a.needs, &planned, &phony, &products,
+                    dir, &a.target, &a.needs, &planned, &phony, &products, &recipes,
                 ));
             }
         }
+        let target = |name: &str| artefacts.iter().chain(&prerequisites).find(|a| a.target == name);
+        let component_gaps =
+            crate::plan::gaps::component_gaps(dir, &crate::plan::components_of(&self.variables), &target);
 
         let emulate_odk_version = self.emulate_odk_version.as_deref().and_then(parse_version);
         Plan {
@@ -2013,7 +2017,7 @@ impl OwlmakeSpec {
                 .emulate_robot_version
                 .as_deref()
                 .and_then(parse_version)
-                .unwrap_or_else(|| implied_robot_version(emulate_odk_version)),
+                .or_else(|| implied_robot_version(emulate_odk_version)),
             strict: self.strict,
             xml_entities: self.xml_entities,
             refresh_groups: self.refresh_groups.unwrap_or_default(),
@@ -2024,7 +2028,6 @@ impl OwlmakeSpec {
             version: self.version,
             version_file: self.version_file,
             ontology_iri: self.ontology_iri,
-            reasoner: self.reasoner,
             use_base_merging: self.use_base_merging,
             exclude_iri_patterns: self.exclude_iri_patterns,
             slme_individuals: self.slme_individuals,
@@ -2034,7 +2037,7 @@ impl OwlmakeSpec {
             merged_import_shards: self.merged_import_shards,
             merged_import_shard_bytes: self.merged_import_shard_bytes,
             variables: self.variables,
-            component_gaps: self.component_gaps,
+            component_gaps,
             prerequisites,
             artefacts,
             pattern_targets,
@@ -2051,17 +2054,13 @@ impl OwlmakeSpec {
     /// they are owlmake's own, which is what a repository that deletes its
     /// `emulate_odk_version` line is asking for.
     pub fn overlay(&self, plan: &mut Plan) {
-        if !self.version.is_empty() {
+        // The version is stated or read from a file, and the file says which.
+        if !self.version.is_empty() || self.version_file.is_some() {
             plan.version = self.version.clone();
-        }
-        if self.version_file.is_some() {
             plan.version_file = self.version_file.clone();
         }
         if !self.ontology_iri.is_empty() {
             plan.ontology_iri = self.ontology_iri.clone();
-        }
-        if !self.reasoner.is_empty() {
-            plan.reasoner = self.reasoner.clone();
         }
         if self.edit_file.is_some() {
             plan.edit_file = self.edit_file.clone();
@@ -2117,11 +2116,6 @@ impl OwlmakeSpec {
             plan.parameters.insert(name.clone(), parameter.clone());
         }
         join(&mut plan.native_targets, &self.native_targets);
-        for gap in &self.component_gaps {
-            if !plan.component_gaps.contains(gap) {
-                plan.component_gaps.push(gap.clone());
-            }
-        }
         plan.strict |= self.strict;
         plan.xml_entities |= self.xml_entities;
         plan.emulate_odk_version = self.emulate_odk_version.as_deref().and_then(parse_version);
@@ -2129,7 +2123,7 @@ impl OwlmakeSpec {
             .emulate_robot_version
             .as_deref()
             .and_then(parse_version)
-            .unwrap_or_else(|| implied_robot_version(plan.emulate_odk_version));
+            .or_else(|| implied_robot_version(plan.emulate_odk_version));
         if self.use_base_merging {
             plan.use_base_merging = true;
         }
@@ -2156,8 +2150,8 @@ impl OwlmakeSpec {
 
 /// The tool generation an emulated release implies, or the current one where no
 /// release is emulated.
-fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> (u32, u32, u32) {
-    odk.map_or(CURRENT_ROBOT, crate::odk::workflows::odk_robot_version)
+fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> Option<(u32, u32, u32)> {
+    odk.map(crate::odk::workflows::odk_robot_version)
 }
 
 /// Bind a run's release version into a plan.
@@ -2172,9 +2166,13 @@ fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> (u32, u32, u32) {
 /// The substitution runs over the SERIALIZED plan rather than over a list of
 /// fields, so a step or an option added later is covered without anyone
 /// remembering to add it here.
+///
+/// `None` is a run that names no version of a plan whose
+/// [`version_file`](Plan::version_file) gives none: the references stay, and
+/// the target that comes to use one fails (`build::refuse_without_a_version`).
 pub fn bind_version(
     plan: &Plan,
-    version: &str,
+    version: Option<&str>,
     today: Option<&str>,
     clock: Option<&str>,
     dir: &Path,
@@ -2199,16 +2197,20 @@ pub fn bind_version(
     let at = crate::plan::run_clock(clock)?;
     // The version itself may be stated in terms of either (`v{today}`, or what
     // a `date` command prints), and it is put in place resolved.
-    let version = crate::plan::bind_clock(&version.replace(crate::plan::VERSION_TODAY, &today), &at)?;
-    substitute(&mut value, crate::plan::VERSION_REF, &version);
+    let version = version
+        .map(|v| crate::plan::bind_clock(&v.replace(crate::plan::VERSION_TODAY, &today), &at))
+        .transpose()?;
+    if let Some(version) = &version {
+        substitute(&mut value, crate::plan::VERSION_REF, version);
+    }
+    value["version"] = version.unwrap_or_default().into();
     substitute(&mut value, crate::plan::VERSION_TODAY, &today);
     bind_clocks(&mut value, &at)?;
     // …and a file holds what it holds when the build runs: every reference to
     // one is replaced by its contents, read once.
     bind_files(&mut value, dir, &mut Default::default())?;
-    let mut bound: OwlmakeSpec = serde_json::from_value(value)
+    let bound: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while binding its release version")?;
-    bound.version = version;
     Ok(bound.into_plan(dir))
 }
 
@@ -2398,25 +2400,21 @@ pub(crate) fn stamped_version_file(plan: &Plan) -> Option<String> {
 
 /// `plan` with every reference to what `file` holds written as a reference to
 /// the release version ([`crate::plan::VERSION_REF`]), or `None` where it
-/// refers to the file nowhere. The plan's own default version is left as it
-/// is: it is what the references are to.
+/// refers to the file nowhere.
 ///
 /// Over the serialized plan, as [`bind_version`] binds, so that a reference is
 /// rewritten wherever a string holds one.
 pub(crate) fn refer_to_version(plan: &Plan, file: &str, dir: &Path) -> Result<Option<Plan>> {
     let reference = crate::plan::file_ref(file);
-    let spec = OwlmakeSpec::from_plan(plan);
-    let version = spec.version.clone();
-    let mut value = serde_json::to_value(&spec)
+    let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))
         .context("internal: a plan did not serialize while its version file was settled")?;
     let before = value.clone();
     substitute(&mut value, &reference, crate::plan::VERSION_REF);
     if value == before {
         return Ok(None);
     }
-    let mut referred: OwlmakeSpec = serde_json::from_value(value)
+    let referred: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while its version file was settled")?;
-    referred.version = version;
     Ok(Some(referred.into_plan(dir)))
 }
 
@@ -2625,7 +2623,7 @@ const DATA_FIELDS: [&str; 9] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 101] = [
+const STATED_FIELDS: [&str; 102] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -2691,6 +2689,7 @@ const STATED_FIELDS: [&str; 101] = [
     "options",
     "outdir",
     "output",
+    "output_dir",
     "output_not_translated",
     "output_source_changed",
     "paths",
@@ -3176,10 +3175,12 @@ impl StepSpec {
                 synonym_decls: *synonym_decls,
                 add_source: *add_source,
             },
-            Op::Query { updates, selects, constructs, format, use_graphs, tdb } => StepSpec::Query {
+            Op::Query { updates, selects, constructs, queries, output_dir, format, use_graphs, tdb } => StepSpec::Query {
                 updates: updates.clone(),
                 selects: selects.iter().map(QueryResult::from_pair).collect(),
                 constructs: constructs.iter().map(QueryResult::from_pair).collect(),
+                queries: queries.clone(),
+                output_dir: output_dir.clone(),
                 format: format.clone(),
                 use_graphs: *use_graphs,
                 tdb: *tdb,
@@ -3372,10 +3373,12 @@ impl StepSpec {
             StepSpec::Convert { format, clean_obo, output, check } => {
                 Step::Op(Op::Convert { format, clean_obo, output, check })
             }
-            StepSpec::Query { updates, selects, constructs, format, use_graphs, tdb } => Step::Op(Op::Query {
+            StepSpec::Query { updates, selects, constructs, queries, output_dir, format, use_graphs, tdb } => Step::Op(Op::Query {
                 updates,
                 selects: selects.into_iter().map(QueryResult::into_pair).collect(),
                 constructs: constructs.into_iter().map(QueryResult::into_pair).collect(),
+                queries,
+                output_dir,
                 format,
                 use_graphs,
                 tdb,
@@ -4267,9 +4270,6 @@ impl OwlmakeSpec {
     pub fn options(&self) -> serde_json::Value {
         let mut all = serde_json::Map::new();
         all.insert("id".into(), self.id.clone().into());
-        if !self.reasoner.is_empty() {
-            all.insert("reasoner".into(), self.reasoner.clone().into());
-        }
         if let Some(catalog) = &self.catalog_file {
             all.insert("catalog_file".into(), catalog.clone().into());
         }
@@ -4280,7 +4280,7 @@ impl OwlmakeSpec {
     /// A key that is a field of the plan as well as an option, and is read as the
     /// field: both mean the same thing.
     fn is_plan_key(key: &str) -> bool {
-        matches!(key, "id" | "reasoner" | "catalog_file")
+        matches!(key, "id" | "catalog_file")
     }
 
     /// Refuse a file that holds a key nothing reads, or that says something its
@@ -4290,10 +4290,17 @@ impl OwlmakeSpec {
     /// so the file states it, and the merged import is decided by `import_group`,
     /// so the fields that would state it a second way are refused. Without it, an
     /// option of the standard build sets nothing and is refused by name, the
-    /// release version, ontology IRI and reasoner have to be stated because
-    /// nothing else can derive them, and an `id` is stated only where the build
-    /// has one.
+    /// release version has to be stated because nothing else can derive it, and
+    /// an `id` is stated only where the build has one. In either, the ontology
+    /// IRI is what the merged import's is made from, and is stated only where
+    /// there is one.
     pub fn check(&self) -> Result<()> {
+        if let Some(file) = self.version_file.as_ref().filter(|_| !self.version.is_empty()) {
+            bail!(
+                "the file states both a `version` and a `version_file`, and the version is what `{file}` holds \
+                 when a build starts: nothing would read `version`. State one of them"
+            );
+        }
         for key in self.options.keys() {
             if let Some(reason) = crate::odk::builtin::tool_only_reason(key) {
                 bail!("`{key}` sets {reason}; leave it out");
@@ -4329,18 +4336,28 @@ impl OwlmakeSpec {
                      its rules (`use_builtin_rules: false`): nothing would read it"
                 );
             }
-            for (name, value) in [
-                ("version", &self.version),
-                ("ontology_iri", &self.ontology_iri),
-                ("reasoner", &self.reasoner),
-            ] {
-                if value.is_empty() {
-                    bail!(
-                        "a build of the repository's own (`use_builtin_rules: false`) must state \
-                         `{name}`: there is no standard build to derive it from"
-                    );
-                }
+            if self.version.is_empty() && self.version_file.is_none() {
+                bail!(
+                    "a build of the repository's own (`use_builtin_rules: false`) must state `version`, or the \
+                     `version_file` it is read from: there is no standard build to derive it from"
+                );
             }
+            if self.merged_import.is_some() && self.ontology_iri.is_empty() {
+                bail!(
+                    "a build of the repository's own (`use_builtin_rules: false`) that states a `merged_import` \
+                     must state the `ontology_iri` its IRIs are made from: there is no standard build to derive \
+                     it from"
+                );
+            }
+        }
+        let merges = self.merged_import.is_some()
+            || self.options.get("import_group").and_then(|g| g.get("use_base_merging")).and_then(|m| m.as_bool())
+                == Some(true);
+        if !self.ontology_iri.is_empty() && !merges {
+            bail!(
+                "`ontology_iri` is what the IRIs of the merged import are made from, and this build merges no \
+                 imports: nothing would read it. The IRI of a product is stated by the step that annotates it"
+            );
         }
         // A pattern target names every target of one shape, so it is no one
         // release artefact. One that `extends` is used beside the standard ones
@@ -4689,9 +4706,6 @@ impl OwlmakeSpec {
         if mine.dosdp.as_ref().map(|d| json(d)) != base.dosdp.as_ref().map(|d| json(d)) {
             self.dosdp = mine.dosdp.clone();
         }
-        if mine.reasoner != base.reasoner {
-            self.reasoner = mine.reasoner.clone();
-        }
         if mine.edit_file != base.edit_file {
             self.edit_file = mine.edit_file.clone();
         }
@@ -4701,6 +4715,7 @@ impl OwlmakeSpec {
         if !self.use_builtin_rules {
             // Nothing derives these; the file is the whole build.
             self.version = mine.version.clone();
+            self.version_file = mine.version_file.clone();
             self.ontology_iri = mine.ontology_iri.clone();
             self.use_base_merging = mine.use_base_merging;
             self.exclude_iri_patterns = mine.exclude_iri_patterns.clone();
@@ -4714,11 +4729,10 @@ impl OwlmakeSpec {
 
     /// State in this file what `mine` says that `derived` — the plan this file
     /// resolves to as it stands — does not: what a bare build makes, the switches
-    /// the plan exposes, the natively built paths, the component gaps, the
-    /// variables the build reads that no rule of the file reads, and the
-    /// settings no rule decides. Each is written only where the derivation falls
-    /// short, so the file carries what the repository decided and nothing that
-    /// follows from it.
+    /// the plan exposes, the natively built paths, the variables the build reads
+    /// that no rule of the file reads, and the settings no rule decides. Each is
+    /// written only where the derivation falls short, so the file carries what
+    /// the repository decided and nothing that follows from it.
     pub fn state_rest(&mut self, mine: &Plan, derived: &Plan) {
         if mine.default_targets != derived.default_targets {
             self.default_targets = Some(mine.default_targets.clone());
@@ -4748,12 +4762,6 @@ impl OwlmakeSpec {
             .filter(|t| !derived.native_targets.contains(t))
             .cloned()
             .collect();
-        self.component_gaps = mine
-            .component_gaps
-            .iter()
-            .filter(|g| !derived.component_gaps.contains(g))
-            .cloned()
-            .collect();
         // A target this file states holds the values of the variables its
         // steps were written from, not their names, so the build no longer
         // reads them there: `public_release` written out with its file list
@@ -4766,10 +4774,8 @@ impl OwlmakeSpec {
                 self.assigned.insert(name.clone(), value.clone());
             }
         }
-        if mine.version != derived.version {
+        if (&mine.version, &mine.version_file) != (&derived.version, &derived.version_file) {
             self.version = mine.version.clone();
-        }
-        if mine.version_file != derived.version_file {
             self.version_file = mine.version_file.clone();
         }
         if mine.ontology_iri != derived.ontology_iri {
@@ -4778,9 +4784,10 @@ impl OwlmakeSpec {
         self.strict = mine.strict && !derived.strict;
         self.xml_entities = mine.xml_entities && !derived.xml_entities;
         self.emulate_odk_version = mine.emulate_odk_version.map(format_version);
-        self.emulate_robot_version = (mine.emulate_robot_version
-            != implied_robot_version(mine.emulate_odk_version))
-        .then(|| format_version(mine.emulate_robot_version));
+        self.emulate_robot_version = mine
+            .emulate_robot_version
+            .filter(|_| mine.emulate_robot_version != implied_robot_version(mine.emulate_odk_version))
+            .map(format_version);
     }
 }
 
@@ -4885,7 +4892,7 @@ mod tests {
         for (stated, resolved) in [("{clock:%Y%m%d}", "20010203"), ("v{today}", "v2001-02-04")] {
             plan.version = stated.to_string();
             let bound =
-                bind_version(&plan, stated, Some("2001-02-04"), Some("2001-02-03T04:05"), Path::new(".")).unwrap();
+                bind_version(&plan, Some(stated), Some("2001-02-04"), Some("2001-02-03T04:05"), Path::new(".")).unwrap();
             assert_eq!(bound.version, resolved);
             assert_eq!(bound.ontology_iri, format!("http://example.org/x/{resolved}"));
         }
@@ -4982,18 +4989,22 @@ mod tests {
         let plan = plan_reading_two_files();
         let text = |plan: &Plan| serde_yaml::to_string(&OwlmakeSpec::from_plan(plan)).unwrap();
 
-        let bound = text(&bind_version(&plan, "9", None, None, &dir).unwrap());
+        let bound = text(&bind_version(&plan, Some("9"), None, None, &dir).unwrap());
         assert!(bound.contains("url: http://example.org/releases/2026-11-03/up.owl\n"), "{bound}");
         assert!(bound.contains("version_iri: http://example.org/x/releases/v3.96.0/x.owl"), "{bound}");
         assert!(!bound.contains("{file:"), "{bound}");
 
         // The file edited, the same plan fetches the address it holds now.
         std::fs::write(dir.join("pin.txt"), "http://example.org/releases/2026-12-01/up.owl\n").unwrap();
-        let bound = text(&bind_version(&plan, "9", None, None, &dir).unwrap());
+        let bound = text(&bind_version(&plan, Some("9"), None, None, &dir).unwrap());
         assert!(bound.contains("url: http://example.org/releases/2026-12-01/up.owl\n"), "{bound}");
 
+        // A version may be made of what a file holds.
+        let bound = bind_version(&plan, Some("v{file:version.txt}"), None, None, &dir).unwrap();
+        assert_eq!(bound.version, "v3.96.0");
+
         std::fs::remove_file(dir.join("pin.txt")).unwrap();
-        let Err(e) = bind_version(&plan, "9", None, None, &dir) else { panic!("a missing file bound") };
+        let Err(e) = bind_version(&plan, Some("9"), None, None, &dir) else { panic!("a missing file bound") };
         let message = format!("{e:#}");
         assert!(message.contains("pin.txt") && message.contains("cannot be read"), "{message}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -5015,8 +5026,6 @@ mod tests {
             FormField { name: "data.ttl".into(), value: Some("g/data.ttl".into()), file: None, join_lines: false },
         ];
         let mut plan = plan_reading_two_files();
-        plan.ontology_iri = "http://example.org/x.owl".into();
-        plan.reasoner = "ELK".into();
         plan.prerequisites[0].steps = vec![Step::File(FileOp::Fetch {
             url: "https://example.org/sparql/".into(),
             dst: "tmp/q.ttl".into(),
@@ -5132,8 +5141,6 @@ imports:
 ");
         own_build.use_builtin_rules = false;
         own_build.version = "2026-01-01".into();
-        own_build.ontology_iri = "http://example.com/tiny.owl".into();
-        own_build.reasoner = "elk".into();
         let err = own_build.check().unwrap_err().to_string();
         assert!(err.contains("no standard"), "{err}");
     }
@@ -5159,8 +5166,7 @@ imports:
         let beside = "- target: diffr-{stem}\n  extends: true\n  steps:\n  - {op: shell, command: 'diff {stem}'}\n";
         let mut file = yaml(beside);
         file.check().expect("a pattern target beside the standard one is well-formed");
-        (file.use_builtin_rules, file.version, file.ontology_iri, file.reasoner) =
-            (false, "1".into(), "http://example.org/tiny.owl".into(), "ELK".into());
+        (file.use_builtin_rules, file.version) = (false, "1".into());
         let err = file.check().unwrap_err().to_string();
         assert!(err.contains("no standard target"), "{err}");
         let err = yaml("- target: d-{stem}-{stem}\n").check().unwrap_err().to_string();
@@ -5340,12 +5346,11 @@ imports:
             version: "1".into(),
             version_file: None,
             ontology_iri: "http://example.org/tiny.owl".into(),
-            reasoner: "ELK".into(),
             use_base_merging: false,
             exclude_iri_patterns: vec![],
             slme_individuals: None,
             imports: vec![],
-            merged_import: None,
+            merged_import: Some("imports/merged_import.owl".into()),
             merged_import_iri: None,
             merged_import_shards: None,
             merged_import_shard_bytes: None,
@@ -5367,7 +5372,7 @@ imports:
             catalog_file: Some("catalog-v001.xml".into()),
             dosdp: None,
             emulate_odk_version: Some((1, 6, 0)),
-            emulate_robot_version: (1, 9, 8),
+            emulate_robot_version: Some((1, 9, 8)),
             strict: false,
             xml_entities: false,
             refresh_groups: vec![],
@@ -6092,6 +6097,32 @@ mod format_floor_tests {
         // the mirror is made from. An older build runs each target the field
         // names, as this one does, so the floor stays.
         //
+        // `may-fail` is said of a command a `;` ends as well as of `cmd || true`:
+        // the step is as it was and its description says so. An older build runs
+        // such a step as this one does, so the floor stays.
+        //
+        // A file that names a `version_file` states no `version` beside it. An
+        // older build refuses such a file of a repository's own build by name,
+        // and reads the version from the file for a standard one, so the floor
+        // stays. This build refuses a file that states both.
+        //
+        // A query step names queries whose results go to a folder (`queries`,
+        // `output_dir`), where the plan named the file each one writes. A step's
+        // unknown keys are ignored, so an older build runs none of them and says
+        // nothing. As for `netrc`, no released build reads the fields, so the
+        // floor stays, and the release that ships them is the version to raise it
+        // to.
+        //
+        // `component_gaps` goes: which components have to be made is found where
+        // the plan is resolved over the checkout. An older build reads a file
+        // without the key, and this one refuses a file with it as an unknown
+        // key, so the floor stays.
+        //
+        // `reasoner` is an option of the standard build and no field of a plan,
+        // and `ontology_iri` is stated only where imports are merged. An older
+        // build refuses a file of a repository's own build that leaves either
+        // out, by name, so the floor stays.
+        //
         // A target may be made each time a run reaches it (`always`), be used only
         // for a name whose needs are there (`terminal`), and be written under
         // variables of its own (`own_variables`); so may a branch. A target and a
@@ -6101,7 +6132,13 @@ mod format_floor_tests {
         // The step of a release runner (`oort`) says of itself that it is refused.
         // Its fields are as they were, and an older build stops at the step too, so
         // the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "4aa34d17a301993e";
+        //
+        // `emulate_robot_version` says that a stated version, whichever it is,
+        // writes no OBO `[Instance]` frames, and a file states it also where it is
+        // the generation a build that states none follows. The field is as it was.
+        // An older build reads the file and writes the frames, which it does for
+        // any stated version, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "4f033f3438cf0bde";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6134,7 +6171,6 @@ mod round_trip_tests {
             version: "2026-08-07".into(),
             version_file: None,
             ontology_iri: "http://example.org/tiny.owl".into(),
-            reasoner: "ELK".into(),
             use_base_merging: true,
             exclude_iri_patterns: vec!["http://example.org/x*".into()],
             slme_individuals: Some("minimal".into()),
@@ -6260,7 +6296,7 @@ mod round_trip_tests {
             catalog_file: Some("catalog-v001.xml".into()),
             dosdp: None,
             emulate_odk_version: Some((1, 6, 1)),
-            emulate_robot_version: (1, 9, 10),
+            emulate_robot_version: Some((1, 9, 10)),
             strict: true,
             xml_entities: true,
             refresh_groups: vec![crate::plan::RefreshGroup {
@@ -6315,7 +6351,6 @@ mod round_trip_tests {
         );
         assert_eq!(back.version, plan.version);
         assert_eq!(back.ontology_iri, plan.ontology_iri);
-        assert_eq!(back.reasoner, plan.reasoner);
         assert_eq!(back.use_base_merging, plan.use_base_merging);
         assert_eq!(back.exclude_iri_patterns, plan.exclude_iri_patterns);
         assert_eq!(back.slme_individuals, plan.slme_individuals);
@@ -6571,7 +6606,6 @@ mod round_trip_tests {
             version: "1".into(),
             version_file: None,
             ontology_iri: "http://example.org/x.owl".into(),
-            reasoner: "ELK".into(),
             use_base_merging: false,
             exclude_iri_patterns: vec![],
             slme_individuals: None,
@@ -6596,7 +6630,7 @@ mod round_trip_tests {
             catalog_file: None,
             dosdp: None,
             emulate_odk_version: Some((1, 6, 0)),
-            emulate_robot_version: (1, 9, 8),
+            emulate_robot_version: Some((1, 9, 8)),
             strict: false,
             xml_entities: false,
             refresh_groups: vec![],
@@ -6615,7 +6649,6 @@ mod parameter_tests {
     fn plan(steps: &str) -> Plan {
         let text = format!(
             "min_owlmake_version: 0.4.27\nuse_builtin_rules: false\nversion: '{{today}}'\n\
-             ontology_iri: http://example.org/t.owl\nreasoner: ELK\n\
              parameters:\n  WHO: {{}}\n  TAG:\n    word: true\n\
              targets:\n- target: out.txt\n  steps:\n{steps}"
         );
