@@ -96,6 +96,7 @@ pub mod obo;
 pub mod obograph;
 pub mod ofncache;
 pub mod frame_twins;
+pub mod frame_literals;
 pub mod owlfunc;
 pub mod owlapi_ttl;
 pub mod owlrdf;

@@ -4169,7 +4169,21 @@ fn annotation_body(
 ///
 /// When the model holds axioms whose shape this layout cannot state, nothing is
 /// written and they come back, in functional syntax.
+///
+/// The OWL API 4.5.6 profile spells the literals of an entity's frame its own way
+/// (see [`crate::io::frame_literals`]).
 pub(crate) fn try_save<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
+    if !model.owlapi_456 {
+        return save_document(model, w);
+    }
+    let respelled = crate::io::frame_literals::respell(model);
+    let saved = save_document(model, w);
+    crate::io::frame_literals::restore(model, &respelled);
+    saved
+}
+
+/// [`try_save`], of a model whose literals are spelled as they are written.
+fn save_document<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
     if !READ_AS_GRAPH.with(|c| c.get()) {
         check_xml_literals(model)?;
     }
