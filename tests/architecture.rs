@@ -910,7 +910,7 @@ fn ingest_reads_of_the_tree_are_counted() {
         // The Makefile and what it includes; whether a pattern rule's
         // prerequisite is there to build from.
         ("odk/makefile.rs", 4),
-        ("odk/planner.rs", 14),
+        ("odk/planner.rs", 10),
         // `update_repo`, which writes the repository's files, reads them first.
         ("odk/update.rs", 6),
         // The workflows and the wrapper that name the releases a build runs.

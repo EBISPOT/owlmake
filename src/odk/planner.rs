@@ -1265,9 +1265,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         pattern_targets: stated_patterns,
         captures: make.plan_captures(),
         parameters: make.parameters(),
-        // `$(SRC)` when the Makefile sets it, else the ODK `<id>-edit.*`
-        // convention applied ONCE, here — not by the executor probing extensions
-        // in order at build time.
+        // `$(SRC)` when the configuration sets it, else the file its rules
+        // read under an edit file's name.
         edit_file: {
             // One file: a `$(SRC)` that lists the files of a pattern names no edit file.
             let src = make.expand("$(SRC)").trim().to_string();
@@ -1276,7 +1275,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             } else if repo.own_build() {
                 None
             } else {
-                crate::odk::find_edit_file(&repo.dir)
+                edit_file_in_use(artefacts.iter().chain(&with_patterns))
             }
         },
         // The catalog the rules read, as the configuration names it (`CATALOG`,
@@ -2624,6 +2623,21 @@ fn default_targets(
         out.push(goal);
     }
     out
+}
+
+/// The edit ontology of a configuration that names none (`SRC`): the file its
+/// `targets` are made from, and none of them makes, whose name says it is one —
+/// `<id>-edit.obo` before `.owl` before `.ofn`. What no target is made from no
+/// rule reads, whatever files the repository holds.
+fn edit_file_in_use<'a>(targets: impl Iterator<Item = &'a ArtefactPlan> + Clone) -> Option<String> {
+    let rank = |name: &str| ["-edit.obo", "-edit.owl", "-edit.ofn"].iter().position(|end| name.ends_with(end));
+    targets
+        .clone()
+        .flat_map(|a| a.input.iter().chain(&a.needs))
+        .filter(|need| !need.contains('/') && !targets.clone().any(|a| a.target == **need))
+        .filter_map(|need| Some((rank(need)?, need)))
+        .min()
+        .map(|(_, need)| need.clone())
 }
 
 /// The components the configuration declares, as paths relative to the ontology
@@ -4114,10 +4128,9 @@ fn rewrite_oort(
 /// Build the conventional release plan for a repo that ships only an edit
 /// ontology (no Makefile/config): the primary `<id>.owl` is `merge → reason →
 /// relax → reduce → annotate`, and `<id>-base.owl` is `merge → reason →
-/// remove-external → annotate`, plus the configured exports. Declared imports of
-/// the edit that cannot be resolved (no catalog entry / local module) are
-/// surfaced as gaps rather than silently dropped, so a thin "release" is flagged,
-/// not faked.
+/// remove-external → annotate`, plus the configured exports. An import the edit
+/// file declares is read where the catalog says it is, and one that is found
+/// nowhere fails the build, so a release is never made without it.
 fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
     use super::robot::{AnnotateSpec, Op, SelectionSpec};
 
@@ -4152,8 +4165,6 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             components.push(d.output.clone());
         }
     }
-
-    let imports = edit_only_imports(repo, &edit);
 
     let reason = || Op::Reason {
         reasoner: Some(reasoner.clone()),
@@ -4335,7 +4346,10 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         use_base_merging: false,
         exclude_iri_patterns: vec![],
         slme_individuals: None,
-        imports,
+        // The edit file declares what it imports, and the catalog the plan names
+        // says where each is: both are the curator's to edit, and the build
+        // reads them when it opens the edit file.
+        imports: Vec::new(),
         merged_import: None,
         merged_import_iri: None,
         merged_import_shards: None,
@@ -4917,89 +4931,6 @@ pub(crate) fn exec_variables(repo: &OdkRepo) -> std::collections::BTreeMap<Strin
         }
     }
     out
-}
-
-/// Declared imports of the edit ontology, each with whether it resolves to a
-/// local module (via `catalog-v001.xml` or a conventional path). Unresolved ones
-/// carry a gap so the release is honestly flagged as incomplete.
-fn edit_only_imports(repo: &OdkRepo, edit: &str) -> Vec<ImportPlan> {
-    let text = std::fs::read_to_string(repo.dir.join(edit)).unwrap_or_default();
-    let mut iris: Vec<String> = Vec::new();
-    for line in text.lines() {
-        let l = line.trim();
-        if let Some(rest) = l.strip_prefix("import:") {
-            // OBO header `import: <IRI>`
-            let iri = rest.trim().split_whitespace().next().unwrap_or("").to_string();
-            if !iri.is_empty() {
-                iris.push(iri);
-            }
-        } else if let Some(rest) = l.strip_prefix("Import(") {
-            // OWL functional `Import(<IRI>)`
-            let iri = rest.trim_start_matches('<').trim_end_matches(')').trim_end_matches('>');
-            if !iri.is_empty() {
-                iris.push(iri.to_string());
-            }
-        } else if l.contains("owl:imports") {
-            // RDF/XML `<owl:imports rdf:resource="IRI"/>`
-            if let Some(p) = l.find("rdf:resource=\"") {
-                let rest = &l[p + 14..];
-                if let Some(end) = rest.find('"') {
-                    iris.push(rest[..end].to_string());
-                }
-            }
-        }
-    }
-    iris.sort();
-    iris.dedup();
-
-    let catalog = crate::build::load_catalog(&repo.dir);
-    iris.into_iter()
-        .map(|iri| {
-            let resolved = resolve_import(&iri, &catalog, &repo.dir);
-            let short = iri.rsplit('/').next().unwrap_or(&iri).to_string();
-            let gaps = if resolved.is_some() {
-                vec![]
-            } else {
-                vec!["declared import is not resolvable (no catalog entry or local module); the release would be missing it".to_string()]
-            };
-            // A declared `owl:imports` is resolved to an existing local module and
-            // merged as-is — there is no mirror→module pipeline to run.
-            ImportPlan {
-                id: short,
-                source: iri,
-                output: resolved.clone().unwrap_or_default(),
-                steps: Vec::new(),
-                cached: resolved.is_some(),
-                gaps,
-                product: None,
-                mirror_steps: Vec::new(),
-                mirror_inputs: Vec::new(),
-            }
-        })
-        .collect()
-}
-
-/// Resolve an import IRI to a local module path: via the catalog, or a
-/// conventional location (the IRI's trailing `imports/<x>` or basename under the
-/// ontology dir). Returns the repo-relative path string when found on disk.
-fn resolve_import(
-    iri: &str,
-    catalog: &std::collections::BTreeMap<String, std::path::PathBuf>,
-    dir: &std::path::Path,
-) -> Option<String> {
-    if let Some(p) = catalog.get(iri) {
-        if p.exists() {
-            return p.strip_prefix(dir).ok().map(|r| r.display().to_string());
-        }
-    }
-    // Fallback: trailing `imports/<file>` of the IRI, then the bare basename.
-    let base = iri.rsplit('/').next().unwrap_or("");
-    for cand in [format!("imports/{base}"), base.to_string()] {
-        if !cand.is_empty() && dir.join(&cand).exists() {
-            return Some(cand);
-        }
-    }
-    None
 }
 
 /// Build the mirror→module pipeline for one import product.

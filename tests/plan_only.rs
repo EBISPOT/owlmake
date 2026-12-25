@@ -2092,6 +2092,57 @@ fn a_component_file_added_after_the_plan_is_in_the_release() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// What an edit file imports, and where the catalog says each import is, are a
+/// curator's to edit. A repository with an edit file and no build configuration
+/// has neither in its plan file: an import added after it was written is in the
+/// release, and one whose file is not there fails the build by its name.
+#[test]
+fn an_import_added_to_the_edit_file_after_the_plan_is_in_the_release() {
+    let root = scratch("edit_imports");
+    let ont = root.join("src/ontology");
+    let holding = |modules: &[&str]| {
+        let iri = |m: &str| format!("http://purl.obolibrary.org/obo/tiny/{m}.owl");
+        let class = |id: &str| format!("Declaration(Class(<http://purl.obolibrary.org/obo/{id}_0000001>))");
+        let imports: String = modules.iter().map(|m| format!("Import(<{}>)\n", iri(m))).collect();
+        write(
+            &ont.join("tiny-edit.ofn"),
+            &format!("Ontology(<http://purl.obolibrary.org/obo/tiny.owl>\n{imports}{}\n)\n", class("TINY")),
+        );
+        let entries: String =
+            modules.iter().map(|m| format!("  <uri name=\"{}\" uri=\"modules/{m}.ofn\"/>\n", iri(m))).collect();
+        write(
+            &ont.join("catalog-v001.xml"),
+            &format!("<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n{entries}</catalog>\n"),
+        );
+        for m in modules {
+            write(&ont.join(format!("modules/{m}.ofn")), &format!("Ontology(<{}>\n{}\n)\n", iri(m), class(m)));
+        }
+    };
+    let om = |args: &[&str]| {
+        let out = bin().args(args).arg("-C").arg(&root).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    holding(&["ONE"]);
+    let (ok, said) = om(&["make", "--regenerate", "--plan-only"]);
+    assert!(ok, "{said}");
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(!plan.contains("ONE") && !plan.contains("imports:"), "the plan names what the edit file imports:\n{plan}");
+
+    holding(&["ONE", "TWO"]);
+    let (ok, said) = om(&["make", "tiny.owl"]);
+    assert!(ok, "{said}");
+    let released = std::fs::read_to_string(ont.join("tiny.owl")).unwrap();
+    for class in ["TINY_0000001", "ONE_0000001", "TWO_0000001"] {
+        assert!(released.contains(class), "the release lacks {class}:\n{released}");
+    }
+
+    std::fs::remove_file(ont.join("tiny.owl")).unwrap();
+    std::fs::remove_file(ont.join("modules/TWO.ofn")).unwrap();
+    let (ok, said) = om(&["make", "tiny.owl"]);
+    assert!(!ok && said.contains("tiny/TWO.owl") && !ont.join("tiny.owl").exists(), "{said}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A configuration names a component by its file name, and the file is the one
 /// in `components/`. The plan names it there whether or not it is there yet,
 /// and whatever file of that name stands elsewhere.

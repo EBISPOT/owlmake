@@ -259,12 +259,6 @@ pub fn component_gaps<'a>(dir: &Path, components: &[&str], target: &dyn Fn(&str)
 /// Gaps that block building one import module, and whether its output is already
 /// on disk.
 ///
-/// An import whose `output` is EMPTY is the recorded statement "ingest could not
-/// resolve this declared `owl:imports`". That must stay a gap, and it must not
-/// count as cached: `Path::join("")` is the directory itself, which always
-/// exists, so an unguarded existence test marks every unresolvable import as
-/// present and lets the release build without it.
-///
 /// A module is cut from its mirror, `<mirror_dir>/<id>.owl`, and a mirror nothing
 /// makes is a file the repository holds, as any prerequisite with no rule is:
 /// it is a gap only where it is absent.
@@ -275,15 +269,9 @@ pub fn import_state(dir: &Path, mirror_dir: &str, imp: &ImportPlan, merged_cache
         // make it.
         return (dir.join(mirror).exists(), Vec::new());
     }
-    let cached = (!imp.output.is_empty() && dir.join(&imp.output).exists()) || merged_cached;
+    let cached = dir.join(&imp.output).exists() || merged_cached;
     let mut gaps = Vec::new();
-    if imp.output.is_empty() {
-        gaps.push(format!(
-            "declared import `{}` is not resolvable (no catalog entry or local module); \
-             the release would be missing it",
-            imp.source
-        ));
-    } else if imp.has_no_mirror_rule() && !cached && !dir.join(&mirror).exists() {
+    if imp.has_no_mirror_rule() && !cached && !dir.join(&mirror).exists() {
         gaps.push(format!(
             "no `{}`, and nothing to make it from: `{mirror}` is absent and has no rule to build",
             imp.output
@@ -332,24 +320,6 @@ mod tests {
         std::fs::write(dir.join("components/a.owl"), "").unwrap();
         assert!(gaps().is_empty(), "{:?}", gaps());
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn an_unresolvable_import_is_not_cached_and_carries_one_gap() {
-        let imp = ImportPlan {
-            id: "mondo".into(),
-            source: "http://example.org/mondo.owl".into(),
-            output: String::new(),
-            steps: vec![],
-            cached: false,
-            gaps: vec![],
-            product: None,
-            mirror_steps: vec![],
-                    mirror_inputs: Vec::new(),
-        };
-        let (cached, gaps) = import_state(Path::new("."), "mirror", &imp, false);
-        assert!(!cached, "an empty output must not resolve to the directory");
-        assert_eq!(gaps.len(), 1);
     }
 
     /// A module cut from a custom mirror is no gap when the plan records the
