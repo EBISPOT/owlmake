@@ -1364,6 +1364,81 @@ fn the_imports_are_refreshed_without_their_mirrors() {
     }
 }
 
+/// An import module holds what its recipe asks for, and nothing the edit file
+/// adds: the terms of an `extract` or a `filter` are the ones its options name,
+/// whether by `--term`, by a term file or by a `--select` alone, and an `extract`
+/// that names none is refused. The expected classes are those of the modules
+/// ROBOT 1.9.10 writes under GNU Make 4.3.
+#[test]
+fn an_import_is_seeded_by_its_recipe_alone() {
+    let term = "http://purl.obolibrary.org/obo/F_2";
+    let cases: [(&str, String, Result<&[&str], &str>); 6] = [
+        ("bot", format!("extract -i $< --method BOT --term {term} -o $@"), Ok(&["F_0", "F_1", "F_2"])),
+        ("subset", format!("extract -i $< --method subset --term {term} -o $@"), Ok(&["F_2"])),
+        ("mireot", format!("extract -i $< --method MIREOT --lower-term {term} -o $@"), Ok(&["F_0", "F_1", "F_2"])),
+        (
+            "filter",
+            format!("filter -i $< --term {term} --select \"self ancestors annotations\" -o $@"),
+            Ok(&["F_0", "F_1", "F_2"]),
+        ),
+        ("select", "filter -i $< --select classes -o $@".to_string(), Ok(&["F_0", "F_1", "F_2", "F_3"])),
+        ("no_terms", "extract -i $< --method BOT -o $@".to_string(), Err("MISSING TERMS ERROR")),
+    ];
+    for (name, command, expected) in cases {
+        let root = scratch(&format!("import_seed_{name}"));
+        write(
+            &root.join("Makefile"),
+            &format!(
+                "ONT = x\nSRC = x-edit.ofn\nIMPORTS = f\nROBOT = robot\n\n\
+                 all_imports: imports/f_import.owl\n\n\
+                 imports/f_import.owl: mirror/f.owl\n\
+                 \t$(ROBOT) {command}\n\n\
+                 x.owl: $(SRC)\n\
+                 \t$(ROBOT) convert -i $< -o $@\n"
+            ),
+        );
+        // The edit file uses `F_3`, which no recipe names.
+        write(
+            &root.join("x-edit.ofn"),
+            "Prefix(:=<http://purl.obolibrary.org/obo/>)\n\
+             Ontology(<http://purl.obolibrary.org/obo/x.owl>\n\
+             Declaration(Class(:X_1))\n\
+             SubClassOf(:X_1 :F_3)\n\
+             )\n",
+        );
+        write(
+            &root.join("mirror/f.owl"),
+            "Prefix(:=<http://purl.obolibrary.org/obo/>)\n\
+             Ontology(<http://purl.obolibrary.org/obo/f.owl>\n\
+             Declaration(Class(:F_0))\n\
+             Declaration(Class(:F_1))\n\
+             Declaration(Class(:F_2))\n\
+             Declaration(Class(:F_3))\n\
+             SubClassOf(:F_1 :F_0)\n\
+             SubClassOf(:F_2 :F_1)\n\
+             SubClassOf(:F_3 :F_1)\n\
+             )\n",
+        );
+        let out = bin().args(["make", "imports/f_import.owl", "-C"]).arg(&root).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).to_string();
+        let module = std::fs::read_to_string(root.join("imports/f_import.owl"));
+        match expected {
+            Ok(classes) => {
+                assert!(out.status.success(), "`{command}` failed:\n{said}");
+                let module = module.unwrap();
+                let held: Vec<&str> =
+                    ["F_0", "F_1", "F_2", "F_3"].into_iter().filter(|c| module.contains(c)).collect();
+                assert_eq!(held, classes, "`{command}` made another module:\n{module}");
+            }
+            Err(text) => {
+                assert!(!out.status.success() && said.contains(text), "`{command}` was not refused:\n{said}");
+                assert!(module.is_err(), "`{command}` wrote a module:\n{said}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// Under base merging no product's module has a rule of its own, and each
 /// product is extracted over its term list, `imports/<id>_terms.txt`. The plan
 /// names the list whether or not the tree holds it, so the plan resolved
