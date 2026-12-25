@@ -889,6 +889,40 @@ c42.owl: a.owl
     }
 }
 
+/// An ontology command whose input is not there fails its target and writes
+/// nothing, wherever it stands in its recipe and whatever else the rule needs:
+/// after a command that makes no file, and in an `if`. As GNU Make 4.3 builds
+/// each goal with ROBOT 1.9.10 (odklite v1.6.1), from the Makefile and from the
+/// plan alone.
+#[test]
+fn an_ontology_command_whose_input_is_not_there_writes_nothing() {
+    let makefile = "\
+after-a-folder.owl:
+\tmkdir d && robot convert -i missing.owl -o $@
+in-an-if.owl: a.owl
+\tif [ -f a.owl ]; then robot convert -i missing.owl -o $@; fi
+in-an-else.owl: a.owl
+\tif [ -f missing.owl ]; then echo there; else robot merge -i missing.owl -i a.owl -o $@; fi
+";
+    for goal in ["after-a-folder.owl", "in-an-if.owl", "in-an-else.owl"] {
+        let dir = workdir(&format!("absent-input-{goal}"));
+        std::fs::write(dir.join("a.owl"), A_OWL).unwrap();
+        std::fs::write(dir.join("Makefile"), makefile).unwrap();
+        for from in ["the Makefile", "the plan alone"] {
+            if from == "the plan alone" {
+                let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate"], 60).expect("a plan");
+                assert!(wrote, "writing the plan failed:\n{err}");
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+                let _ = std::fs::remove_dir_all(dir.join("d"));
+            }
+            let (ok, err) = make_within(&dir, &[goal], 60).expect("a build that ends");
+            assert!(!ok, "`{goal}` from {from}: the build succeeded\n{err}");
+            assert!(!dir.join(goal).exists(), "`{goal}` from {from}: the target was written\n{err}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A comment at the end of an ontology command is no part of it: what it says
 /// is neither an argument nor a command, and a target only it names is not
 /// written. As GNU Make 4.3 builds each goal with ROBOT 1.9.10 (odklite v1.6.1):

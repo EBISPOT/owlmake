@@ -4815,6 +4815,9 @@ fn run_steps(
     let mut pipe: Option<PathBuf> = pipeline_input.map(|p| p.to_path_buf());
     for (step_ix, step) in steps.iter().enumerate() {
         let before = *made;
+        // Whether the caller's write stands in for this step's own write of the
+        // target. It does unless a later invocation reads the target back.
+        let closing_write_follows = writes_model_after && !target.is_some_and(|t| read_back_by(&steps[step_ix + 1..], t));
         match step {
             // A new invocation. It shares nothing with the last but files, so the
             // model it starts from is its OWN `--input` — never what the previous
@@ -4857,7 +4860,7 @@ fn run_steps(
                 if let Some(t) = target {
                     dump_step(t, &model);
                 }
-                write_step_output(repo, op, &mut model, target, writes_model_after)?;
+                write_step_output(repo, op, &mut model, target, closing_write_follows)?;
             }
             Step::Branch { condition, then_steps, else_steps } => {
                 let body = if eval_condition(repo, condition)? { then_steps } else { else_steps };
@@ -4868,7 +4871,7 @@ fn run_steps(
                     catalog,
                     work,
                     target,
-                    writes_model_after,
+                    closing_write_follows,
                     model_read_after || model_read_by(&steps[step_ix + 1..]),
                     pipe.as_deref(),
                     made,
@@ -4973,6 +4976,12 @@ fn run_steps(
         }
     }
     Ok(model)
+}
+
+/// Whether an invocation among `steps`, on its own, in a branch or in a command
+/// the recipe lets fail, opens the target those steps go on from.
+fn read_back_by(steps: &[Step], target: &str) -> bool {
+    steps.iter().any(|s| s.opens(&|file| same_path(file, target)))
 }
 
 /// Return a copy of `steps` with the edit-signature term file appended to the
@@ -5795,14 +5804,24 @@ fn strip_import_annotation_properties(
 
 /// The step at which an artefact's steps write its target themselves, if they do:
 /// a command's `-o $@` part way through a chain, which the chain goes on from to
-/// write other files. The target holds the document as it stood at that step.
+/// write other files, or one a branch after it reads back. The target holds the
+/// document as it stood at that step, or as a branch after it left the file.
 ///
-/// Only the last write of the target is one, and only when nothing after it reads
-/// the file back or writes it again: then the target is written at the end, from
-/// the model the steps end with — as it is too when a later `convert` names no
-/// output, which leaves the closing write its format.
+/// Only the last write of the target is one, and only when nothing after it, but
+/// for a branch, reads the file back or writes it again: then the target is
+/// written at the end, from the model the steps end with — as it is too when a
+/// later `convert` names no output, which leaves the closing write its format.
 fn target_written_at(target: &str, steps: &[Step]) -> Option<usize> {
-    let at = steps.iter().rposition(|s| matches!(s, Step::Op(Op::Write { path }) if same_path(path, target)))?;
+    let read_in_a_branch = |later: &[Step]| {
+        later.iter().any(|s| matches!(s, Step::Branch { .. }) && s.opens(&|file| same_path(file, target)))
+    };
+    let at = steps.iter().enumerate().rposition(|(i, s)| match s {
+        Step::Op(Op::Write { path }) => same_path(path, target),
+        Step::Op(Op::Convert { output: Some(path), .. }) => {
+            same_path(path, target) && read_in_a_branch(&steps[i + 1..])
+        }
+        _ => false,
+    })?;
     let later = &steps[at + 1..];
     let written_at_end = step_built_paths(later).iter().any(|p| same_path(p, target))
         || Step::flattened(later).any(|s| match s {
@@ -5922,6 +5941,17 @@ fn works_on_model(step: &Step) -> bool {
     }
 }
 
+/// Whether the ontology one of `steps` works on is the pipeline's own, handed
+/// from step to step: an op or a command on its own, outside any branch and any
+/// command the recipe lets fail.
+fn threads_a_model(steps: &[Step]) -> bool {
+    steps.iter().any(|s| match s {
+        Step::Op(_) | Step::Partial { .. } => true,
+        Step::OwlmakeCli { name, .. } => !is_sub_make(name),
+        _ => false,
+    })
+}
+
 /// Whether the command `name` is a sub-make: it runs targets, and neither reads
 /// the ontology in memory nor leaves one.
 fn is_sub_make(name: &str) -> bool {
@@ -6039,8 +6069,15 @@ fn run_artefact_steps(
         }
         None => None,
     };
-    let input_path =
-        a.input.as_deref().and_then(|i| resolve_input(repo, Some(i), out_dir, work, &a.target).ok());
+    //
+    // Where every ontology command of the recipe stands in a branch or a list
+    // that may fail and opens a file of its own, there is no input to look for:
+    // each command asks for its file where it stands, and one that is not
+    // reached needs none.
+    let each_opens_its_own =
+        a.steps.iter().any(works_on_model) && !threads_a_model(&a.steps) && !model_read_by(&a.steps);
+    let input = a.input.as_deref().filter(|_| !each_opens_its_own);
+    let input_path = input.and_then(|i| resolve_input(repo, Some(i), out_dir, work, &a.target).ok());
     // …but an input the plan can BUILD and that is still missing is a failed
     // prerequisite, not "this rule has no input". The cases above are all rules
     // whose input the plan never claims to make; discarding the error for those
@@ -6054,7 +6091,7 @@ fn run_artefact_steps(
     // stops, and `make` does not build a target whose prerequisite failed.
     let mut first_command_fails = false;
     if input_path.is_none() {
-        if let Some(i) = a.input.as_deref() {
+        if let Some(i) = input {
             let names_ontology = crate::io::Format::from_path(Path::new(i)).is_ok();
             // …unless the input IS the target, which is not a prerequisite at all
             // but a file this recipe's own earlier step writes (`wget … -O $@` /
@@ -6133,17 +6170,14 @@ fn run_artefact_steps(
     // prerequisite walk — a prerequisite built on the way in is a run of its own
     // and leaves the counter wherever its last parse did.
     crate::io::reset_anon_counter();
-    let threads_model = a.steps.iter().any(|s| match s {
-        Step::Op(_) | Step::Partial { .. } => true,
-        Step::OwlmakeCli { name, .. } => !is_sub_make(name),
-        _ => false,
-    });
+    let threads_model = threads_a_model(&a.steps);
     // A recipe none of whose steps works on an ontology — file operations, shell
     // lines, `jq` — opens none and builds none, so no write stands in for
     // anything. Its files are data to its commands, whatever their names say they
     // hold: `cp $< $@` is a byte copy of a file that is never parsed, and the
-    // `in.json` of `jq . $< > $@` is any JSON at all.
-    let needs_model = a.steps.iter().any(works_on_model);
+    // `in.json` of `jq . $< > $@` is any JSON at all. Nor is the input read where
+    // each of the recipe's ontology commands opens a file of its own.
+    let needs_model = model_read_by(&a.steps);
     // A *source* op (`babelon convert`) reads a non-OWL input — `$<` is a TSV — and
     // builds the model itself, so `!input_is_ontology` must NOT divert it into the
     // branch below. That branch writes the target only when it does not already
@@ -6235,6 +6269,9 @@ fn run_artefact_steps(
         // `--output` puts it, and writing it under the target's name as well leaves
         // a file the build configuration says does not exist.
         //
+        // …and never where a step part way through writes the target and what
+        // follows leaves it as that step or a branch wrote it.
+        //
         // …and never where a `cp` or `mv` of the recipe puts a file at the target:
         // the target is that file, and a command that writes it again after that
         // has a write of its own among the steps.
@@ -6242,6 +6279,7 @@ fn run_artefact_steps(
             && threads_model
             && !repo.plan.is_phony(&a.target)
             && !step_writes_target(&a.steps, &a.target)
+            && target_written_at(&a.target, &a.steps).is_none()
             && !a.steps.iter().any(|s| matches!(s, Step::File(op) if copied_onto(repo, op, &a.target).is_some()));
         let mut model = run_steps(
             repo,
@@ -6379,7 +6417,13 @@ fn run_artefact_steps(
     for (ix, step) in a.steps.iter().enumerate() {
         let read_back =
             (model_written && !put_on_disk && written_at.is_none_or(|w| ix < w)) || model_read_by(&a.steps[ix + 1..]);
+        // Whether the write at the end stands in for this step's own write of
+        // the target, as in `run_steps`.
+        let closing_write_follows = written_at.is_none_or(|w| ix < w) && !read_back_by(&a.steps[ix + 1..], &a.target);
         if written_at == Some(ix) {
+            if let Step::Op(op @ Op::Convert { .. }) = step {
+                model = apply_op(repo, op, model, catalog, work, None, threaded_from.as_deref())?;
+            }
             // The steps after it go on with the model the command wrote, so the
             // write that declares what the document needs takes a copy when one
             // of them reads it.
@@ -6463,7 +6507,7 @@ fn run_artefact_steps(
                     catalog,
                     work,
                     Some(&a.target),
-                    true,
+                    closing_write_follows,
                     read_back,
                     threaded_from.as_deref(),
                     &mut made,
@@ -6539,7 +6583,7 @@ fn run_artefact_steps(
             model.banner_docs = docs;
         }
         dump_step(&a.target, &model);
-        write_step_output(repo, op, &mut model, Some(&a.target), !put_on_disk)?;
+        write_step_output(repo, op, &mut model, Some(&a.target), closing_write_follows && !put_on_disk)?;
         made = made.after(repo, step, &a.target);
         if exclude_external && matches!(op, Op::Reduce { .. }) {
             model = strip_external_subject_axioms(model, &internal_classes);

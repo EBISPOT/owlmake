@@ -401,6 +401,16 @@ fn runs_without_a_shell(s: &Step) -> bool {
 
 /// Parse one shell command line (already variable-expanded) into steps.
 pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
+    parse_commands(cmd, robot_prefix, false)
+}
+
+/// [`parse_command`], for a line of a recipe or, `in_branch`, for a command of
+/// an `if`'s body.
+///
+/// The ontology a recipe opens is the target's input, which the plan states
+/// beside its steps. What a branch opens is known when its test is answered, so
+/// each ontology command in one says itself which file or IRI it reads.
+fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
     // A shell `if … then … [else …] fi` construct is one logical command whose
     // internal `;` separators bind the block together — splitting it on `;` would
     // strand an `if` from its `then`/`fi`. Decompose it into a structured
@@ -418,7 +428,7 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     if shares_shell_state(whole) {
         return vec![shell_step(whole.to_string())];
     }
-    if whole.split_whitespace().next() == Some("if") || whole.starts_with("if[") {
+    if opens_with_an_if(whole) {
         if let Some(step) = parse_shell_if(whole, robot_prefix) {
             return vec![step];
         }
@@ -508,7 +518,7 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
                 let toks = tokenize(sub);
                 let skip = toks.iter().take_while(|t| is_env_assignment(t)).count();
                 if skip < toks.len() && is_robot(&toks[skip..], robot_prefix) {
-                    if steps.iter().chain(&command).any(may_write_a_file) {
+                    if in_branch || steps.iter().chain(&command).any(may_write_a_file) {
                         if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
                             parsed.insert(0, Step::Boundary { input: Some(input) });
                         }
@@ -612,7 +622,7 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
                 // that file. One the plan cannot carry out is still named as such.
                 if errors_go_to_a_file(&command.redirections) && chain.iter().all(|s| s.gaps().is_empty()) {
                     chain = vec![shell_step(sub.to_string())];
-                } else if steps.iter().any(may_write_a_file) && !chain.is_empty() {
+                } else if (in_branch || steps.iter().any(may_write_a_file)) && !chain.is_empty() {
                     if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
                         chain.insert(0, Step::Boundary { input: Some(input) });
                     }
@@ -693,6 +703,12 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
         }
     }
     steps
+}
+
+/// Whether a recipe line is a shell `if`.
+pub(super) fn opens_with_an_if(line: &str) -> bool {
+    let line = line.trim().trim_start_matches(['@', '+']).trim();
+    line.split_whitespace().next() == Some("if") || line.starts_with("if[")
 }
 
 /// Whether a step may write a file a later command of its line reads: any but a
@@ -2454,7 +2470,7 @@ fn parse_if_body(toks: &[IfTok], pos: &mut usize, robot_prefix: &str) -> Option<
             IfTok::Else | IfTok::Fi => break,
             IfTok::If => steps.push(parse_if_at(toks, pos, robot_prefix)?),
             IfTok::Stmt(s) => {
-                steps.extend(parse_command(s, robot_prefix));
+                steps.extend(parse_commands(s, robot_prefix, true));
                 *pos += 1;
             }
             // A stray `then` inside a body is malformed.
@@ -3092,6 +3108,33 @@ mod tests {
         assert_eq!(opened("robot convert -i x.obo -o y.obo"), [false]);
         let steps = parse_command("cp a.obo x.obo && robot convert -i x.obo -o y.obo || true", "robot");
         assert!(matches!(&steps[..], [Step::MayFail(list)] if matches!(&list[1], Step::Boundary { input: Some(i) } if i == "x.obo")), "{steps:?}");
+    }
+
+    /// An ontology command in a branch says which file it opens, wherever it
+    /// stands there: a branch that is not taken opens none.
+    #[test]
+    fn a_command_of_a_branch_opens_its_own_file() {
+        fn opened(steps: &[Step]) -> Vec<&str> {
+            steps
+                .iter()
+                .flat_map(|s| match s {
+                    Step::Boundary { input } => vec![input.as_deref().unwrap_or("nothing")],
+                    Step::Branch { then_steps, else_steps, .. } => [opened(then_steps), opened(else_steps)].concat(),
+                    Step::MayFail(steps) => opened(steps),
+                    _ => vec![],
+                })
+                .collect()
+        }
+        for (line, expected) in [
+            ("if [ -f f ]; then robot convert -i a.owl -o x.owl; fi", &["a.owl"][..]),
+            ("if [ -f f ]; then echo no; else robot convert -i a.owl -o x.owl; fi", &["a.owl"]),
+            ("if [ -f f ]; then robot convert -i a.owl -o t.owl; robot merge -i t.owl -i b.owl -o x.owl; fi", &["a.owl", "t.owl"]),
+            ("if [ -f f ]; then robot convert -I http://example.org/a.owl -o x.owl; fi", &["http://example.org/a.owl"]),
+            ("if [ -f f ]; then robot convert -i a.owl -o x.owl || true; fi", &["a.owl"]),
+            ("robot convert -i a.owl -o x.owl || true", &[]),
+        ] {
+            assert_eq!(opened(&parse_command(line, "robot")), expected, "{line}");
+        }
     }
 
     /// A `#` that opens a word, outside quotes and substitutions, makes the rest

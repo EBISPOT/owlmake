@@ -840,6 +840,20 @@ impl Step {
         })
     }
 
+    /// Whether the step opens the file `is_file` names as an ontology command's
+    /// input, or may: a new invocation over it, on its own, in a command the
+    /// recipe lets fail or in either body of a branch.
+    pub fn opens(&self, is_file: &dyn Fn(&str) -> bool) -> bool {
+        match self {
+            Step::Boundary { input: Some(input) } => is_file(input),
+            Step::MayFail(cmd) => cmd.iter().any(|s| s.opens(is_file)),
+            Step::Branch { then_steps, else_steps, .. } => {
+                then_steps.iter().chain(else_steps).any(|s| s.opens(is_file))
+            }
+            _ => false,
+        }
+    }
+
     /// Human-readable gaps contributed by this step (empty when fully covered).
     pub fn gaps(&self) -> Vec<String> {
         match self {
