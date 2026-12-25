@@ -89,7 +89,8 @@ fn is_make(tok: &str) -> bool {
 /// goes on past one that fails. What says how make reports and schedules is
 /// dropped, alone or among letters written together (`-sB`): silence, directory
 /// chatter, the rules make brings of its own, and the number of jobs, which is the
-/// run's to say.
+/// run's to say. So is the build configuration the line names (`-f`), which is what
+/// the plan stands in for; another file is a build of its own, and stays.
 fn make_args(words: &[String]) -> Vec<String> {
     const DROPPED: &[&str] = &[
         "--silent",
@@ -101,29 +102,56 @@ fn make_args(words: &[String]) -> Vec<String> {
         "--no-print-directory",
         "--jobs",
     ];
+    // Named beside a directory, a file is that directory's.
+    let elsewhere = words.iter().any(|w| w.starts_with("-C") || w == "--directory" || w.starts_with("--directory="));
+    let file = |named: &str| match !elsewhere && super::names_the_build_configuration(named) {
+        true => Vec::new(),
+        false => vec!["-f".to_string(), named.to_string()],
+    };
+    let number = |text: &str| text.chars().all(|c| c.is_ascii_digit());
     let mut out: Vec<String> = Vec::new();
     let mut words = words.iter().peekable();
-    while let Some(word) = words.next() {
+    'words: while let Some(word) = words.next() {
         if DROPPED.contains(&word.as_str()) || word.starts_with("--jobs=") {
             continue;
         }
-        let letters = word.strip_prefix('-').filter(|rest| !rest.is_empty() && !rest.starts_with('-'));
-        // The letters that take no value, then `-j`, which may take a number.
-        let (alone, jobs) = match letters.map(|letters| (letters, letters.find('j'))) {
-            Some((letters, Some(at))) => (Some(&letters[..at]), Some(&letters[at + 1..])),
-            Some((letters, None)) => (Some(letters), None),
-            None => (None, None),
+        if let Some(named) = ["--file", "--makefile"].iter().find_map(|option| word.strip_prefix(option)) {
+            match named.strip_prefix('=') {
+                Some(named) => out.extend(file(named)),
+                None if named.is_empty() => out.extend(words.next().map(|named| file(named)).unwrap_or_default()),
+                None => out.push(word.clone()),
+            }
+            continue;
+        }
+        let Some(letters) = word.strip_prefix('-').filter(|rest| !rest.is_empty() && !rest.starts_with('-')) else {
+            out.push(word.clone());
+            continue;
         };
-        let number = |text: &str| text.chars().all(|c| c.is_ascii_digit());
-        match alone {
-            Some(alone) if alone.chars().all(|c| "BkisrRw".contains(c)) && jobs.is_none_or(number) => {
-                out.extend(alone.chars().filter(|c| matches!(c, 'B' | 'k')).map(|c| format!("-{c}")));
-                if jobs == Some("") {
-                    words.next_if(|word| number(word));
+        let mut kept: Vec<String> = Vec::new();
+        for (at, letter) in letters.char_indices() {
+            // What stands after a letter that takes a value is its value.
+            let value = &letters[at + letter.len_utf8()..];
+            match letter {
+                'B' | 'k' => kept.push(format!("-{letter}")),
+                'i' | 's' | 'r' | 'R' | 'w' => {}
+                'j' if number(value) => {
+                    if value.is_empty() {
+                        words.next_if(|word| number(word));
+                    }
+                    break;
+                }
+                'f' => {
+                    let named = if value.is_empty() { words.next().map(String::as_str) } else { Some(value) };
+                    kept.extend(named.map(file).unwrap_or_default());
+                    break;
+                }
+                _ => {
+                    out.push(word.clone());
+                    continue 'words;
                 }
             }
-            _ => out.push(word.clone()),
         }
+        out.extend(kept);
     }
     out
 }
@@ -3192,7 +3220,16 @@ mod tests {
         // The number of `-j` is told from a target by being one.
         assert_eq!(args("-j a.txt"), "a.txt");
         // A letter that takes a value, and what stands after it.
-        assert_eq!(args("-C sub -W in.txt -Bf other.mk"), "-C sub -W in.txt -Bf other.mk");
+        assert_eq!(args("-C sub -W in.txt"), "-C sub -W in.txt");
+        // The configuration the plan is written from is what a make reads anyway, and
+        // another file is another build, as is one of another directory.
+        for named in ["-f Makefile", "-fMakefile", "-sf ./Makefile", "--file=Makefile", "--makefile Makefile", "--file Makefile"] {
+            assert_eq!(args(&format!("a.txt {named} b.txt")), "a.txt b.txt", "{named}");
+        }
+        assert_eq!(args("-Bf Makefile a.txt"), "-B a.txt");
+        assert_eq!(args("-Bf other.mk a.txt"), "-B -f other.mk a.txt");
+        assert_eq!(args("--makefile=../Makefile a.txt"), "-f ../Makefile a.txt");
+        assert_eq!(args("-C sub -f Makefile a.txt"), "-C sub -f Makefile a.txt");
     }
     use crate::plan::step::Op;
 

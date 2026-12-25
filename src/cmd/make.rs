@@ -63,6 +63,12 @@ pub struct Args {
     #[arg(short = 'C', long = "directory", visible_alias = "repo", value_name = "DIR", default_value = ".")]
     pub repo: PathBuf,
 
+    /// The build configuration to read, as `make` takes it. The one of the
+    /// repository says nothing, since that is the build the plan states; any
+    /// other file is a build of its own and is refused.
+    #[arg(short = 'f', long = "file", visible_alias = "makefile", value_name = "FILE")]
+    pub build_files: Vec<PathBuf>,
+
     /// Rebuild these target groups even where their outputs are present, e.g.
     /// `--rebuild imports --rebuild mirrors`.
     ///
@@ -480,6 +486,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let goals: Vec<String> = targets.iter().chain(args.artefacts.iter()).cloned().collect();
     let (repo, full_plan) =
         obtain_plan(OdkRepo::load(&args.repo)?, plan_format, plan_write, &make_vars, &goals)?;
+    refuse_another_build(&args.build_files, &args.repo, &repo.dir)?;
     // The plan's recorded `emulate_robot_version` selects the two version-dependent byte
     // behaviours — whether OBO Graphs JSON nests axiom-annotation `meta`, and
     // whether a SPARQL update inherits the document's prefixes — and, by being
@@ -1183,6 +1190,7 @@ fn make_target(
     let mut args = Args {
         targets: std::iter::once(target.to_string()).chain(assignments.iter().cloned()).collect(),
         always_make: false,
+        build_files: Vec::new(),
         keep_going: false,
         jobs: 1,
         assume_new: Vec::new(),
@@ -1390,6 +1398,24 @@ fn bind_run_inputs(repo: &OdkRepo, mut plan: Plan, run: &MakeVars) -> Result<Pla
     // The values a recipe gives may be made of the version, which is now the
     // run's.
     bind_assigned(plan, &run.all)
+}
+
+/// Refuse each of `files`, which this run is told to read its build from (`-f`), that is
+/// not the configuration of the build in `dir`. Each is named from the directory `from`,
+/// which the run is started in or given (`-C`).
+fn refuse_another_build(files: &[PathBuf], from: &std::path::Path, dir: &std::path::Path) -> Result<()> {
+    let whole = |path: &std::path::Path| -> Result<PathBuf> { Ok(spec::normalize(&std::path::absolute(path)?)) };
+    for file in files {
+        let named = whole(&from.join(file))?;
+        if !named.strip_prefix(whole(dir)?).is_ok_and(crate::odk::names_the_build_configuration) {
+            bail!(
+                "`-f {}` names a build of its own, and this repository's plan states one build: name the targets \
+                 of that one without it.",
+                file.display()
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Refuse a value this run gives a switch that is not as good, to the build, as one of

@@ -1476,6 +1476,13 @@ fn repo_root(dir: &Path) -> PathBuf {
     abs
 }
 
+/// Whether `file` is the build configuration of a build that runs in the directory it
+/// is named from. A command line may name it (`make -f FILE`), which says nothing: it is
+/// what a make reads by itself, and what the plan stands in for once it is gone.
+pub(crate) fn names_the_build_configuration(file: impl AsRef<Path>) -> bool {
+    crate::spec::normalize(file.as_ref()) == Path::new("Makefile")
+}
+
 /// Whether `path` (or its `src/ontology`) holds something owlmake can build — an ODK
 /// Makefile/config, an edit ontology, or a seedable `<id>.owl`/`.obo`. Used so a bare
 /// `om` outside such a directory can show help instead of erroring.
