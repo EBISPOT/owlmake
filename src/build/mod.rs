@@ -3160,19 +3160,10 @@ fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
             .any(|pre| assumed_new(repo, pre) || (!a.order_only.contains(pre) && newer_than(repo, pre, made)))
 }
 
-/// What a target's rule does once its prerequisites are made: refuse a step
-/// the plan could not model, leave a file target that is up to date, and
+/// What a target's rule does once its prerequisites are made: leave a file
+/// target that is up to date, refuse a step owlmake cannot perform, and
 /// otherwise run its steps.
 fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan) -> Result<()> {
-    // A step owlmake cannot model is a planning failure, not a build failure:
-    // say so before running anything, with the gaps the planner recorded. (The
-    // release path refuses the same way, via `Plan::blocking_gaps`.)
-    if !a.gaps.is_empty() {
-        bail!(
-            "cannot run target `{target}`: {}",
-            a.gaps.join("; ")
-        );
-    }
     // The up-to-date rule, on the step-replay path. The artefact loop uses
     // `is_up_to_date` and the prerequisite walk uses `prereq_is_newer`; without the
     // same check here a replayed target runs its recipe unconditionally, and a
@@ -3185,6 +3176,17 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan) -> Result<()> {
     if !a.steps.is_empty() && !remade(repo, target, a) {
         status!("make: `{target}` is up to date");
         return Ok(());
+    }
+
+    // A step owlmake cannot perform is known before anything runs: say so with
+    // the gaps the plan has. (The release path refuses the same way, via
+    // `Plan::blocking_gaps`.) A file that is there and up to date needs none of
+    // its steps.
+    if !a.gaps.is_empty() {
+        bail!(
+            "cannot run target `{target}`: {}",
+            a.gaps.join("; ")
+        );
     }
 
     // Run this target's own steps (a no-op for pure aggregate targets that only

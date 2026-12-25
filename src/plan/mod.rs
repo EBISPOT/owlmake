@@ -848,9 +848,11 @@ pub struct Plan {
     /// A `NAME=value` for a name that is neither one of these nor a switch
     /// of the plan is refused.
     pub parameters: std::collections::BTreeMap<String, Parameter>,
-    /// Gaps in the repo's own rules that *build* declared components (e.g.
-    /// uPheno's `python3 upheno_build.py …`): steps owlmake can't reproduce.
-    /// Empty when components are shipped pre-built (nothing to build).
+    /// The steps owlmake cannot perform that this checkout has to make a
+    /// component by ([`gaps::component_gaps`]). Whether one has to be made is a
+    /// fact about the checkout — a component that is there is merged as it
+    /// stands — so this is found where the plan is resolved over it, and no plan
+    /// file states it.
     pub component_gaps: Vec<String>,
     /// Generated files the artefacts and imports depend on (`all_robot_plugins`,
     /// `tmp/simple_seed.txt`, `subsets/<x>-tags.ofn`, generated components, …),
@@ -1114,6 +1116,12 @@ impl Plan {
         }
         g
     }
+}
+
+/// The components a build merges with the edit file: what the `OTHER_SRC` of
+/// its `variables` lists.
+pub fn components_of(variables: &std::collections::BTreeMap<String, String>) -> Vec<&str> {
+    variables.get("OTHER_SRC").map(|v| v.split_whitespace().collect()).unwrap_or_default()
 }
 
 /// The release artefacts, and after them what their pipelines are fed: the
@@ -1399,11 +1407,7 @@ impl fmt::Display for Plan {
             writeln!(f, "║   exclusions  : {} IRI pattern(s)", self.exclude_iri_patterns.len())?;
         }
         // The components are what the build merges with the edit file.
-        let components: Vec<&str> = self
-            .variables
-            .get("OTHER_SRC")
-            .map(|v| v.split_whitespace().collect())
-            .unwrap_or_default();
+        let components = components_of(&self.variables);
         if !components.is_empty() {
             writeln!(f, "╠─ components")?;
             for c in &components {

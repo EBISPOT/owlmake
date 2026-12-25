@@ -2092,6 +2092,30 @@ fn a_component_file_added_after_the_plan_is_in_the_release() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A configuration names a component by its file name, and the file is the one
+/// in `components/`. The plan names it there whether or not it is there yet,
+/// and whatever file of that name stands elsewhere.
+#[test]
+fn a_declared_component_is_named_whatever_files_there_are() {
+    let root = scratch("declared-component");
+    let ont = root.join("src/ontology");
+    write(&ont.join("tiny-edit.ofn"), "Ontology(<http://purl.obolibrary.org/obo/tiny.owl>)\n");
+    write(&ont.join("tiny-odk.yaml"), "id: tiny\ncomponents:\n  products:\n    - filename: made.owl\n");
+    let plan = || {
+        let out = bin().args(["make", "--regenerate", "--plan-only", "-C"]).arg(&root).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        std::fs::read_to_string(root.join("owlmake.yaml")).unwrap()
+    };
+    let absent = plan();
+    assert!(absent.contains("components/made.owl"), "{absent}");
+    let component = "Ontology(<http://purl.obolibrary.org/obo/tiny/made.owl>)\n";
+    write(&ont.join("made.owl"), component);
+    assert_eq!(plan(), absent, "the plan changed with a file beside the edit file");
+    write(&ont.join("components/made.owl"), component);
+    assert_eq!(plan(), absent, "the plan changed with the component");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A `mint` command that names no ID-range file draws from the one file named
 /// `*-idranges.owl` beside the edit file, whatever there was when the plan was
 /// written: the plan states the pattern, and a run where it names no file, or

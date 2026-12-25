@@ -369,11 +369,6 @@ pub struct OwlmakeSpec {
     /// standard build's rules are built, so they read it too.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub variables: std::collections::BTreeMap<String, String>,
-    /// Steps in the rules that BUILD declared components which owlmake cannot
-    /// reproduce (e.g. uPheno's `python3 upheno_build.py`). Release-blocking, so
-    /// recorded rather than silently re-derived as empty on load.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub component_gaps: Vec<String>,
     /// The targets the repository builds in a way of its own — or, in a build of
     /// the repository's own, every target. Each replaces the standard target of
     /// that name, or is one the standard build does not have — unless it says
@@ -1887,7 +1882,6 @@ impl OwlmakeSpec {
             targets,
             options: Default::default(),
             variables: plan.variables.clone(),
-            component_gaps: plan.component_gaps.clone(),
         }
     }
 
@@ -1968,6 +1962,9 @@ impl OwlmakeSpec {
                 ));
             }
         }
+        let target = |name: &str| artefacts.iter().chain(&prerequisites).find(|a| a.target == name);
+        let component_gaps =
+            crate::plan::gaps::component_gaps(dir, &crate::plan::components_of(&self.variables), &target);
 
         let emulate_odk_version = self.emulate_odk_version.as_deref().and_then(parse_version);
         Plan {
@@ -2007,7 +2004,7 @@ impl OwlmakeSpec {
             merged_import_shards: self.merged_import_shards,
             merged_import_shard_bytes: self.merged_import_shard_bytes,
             variables: self.variables,
-            component_gaps: self.component_gaps,
+            component_gaps,
             prerequisites,
             artefacts,
             pattern_targets,
@@ -2089,11 +2086,6 @@ impl OwlmakeSpec {
             plan.parameters.insert(name.clone(), parameter.clone());
         }
         join(&mut plan.native_targets, &self.native_targets);
-        for gap in &self.component_gaps {
-            if !plan.component_gaps.contains(gap) {
-                plan.component_gaps.push(gap.clone());
-            }
-        }
         plan.strict |= self.strict;
         plan.xml_entities |= self.xml_entities;
         plan.emulate_odk_version = self.emulate_odk_version.as_deref().and_then(parse_version);
@@ -4680,7 +4672,7 @@ impl OwlmakeSpec {
 
     /// State in this file what `mine` says that `derived` — the plan this file
     /// resolves to as it stands — does not: what a bare build makes, the switches
-    /// the plan exposes, the natively built paths, the component gaps, the
+    /// the plan exposes, the natively built paths, the
     /// variables the build reads that no rule of the file reads, and the
     /// settings no rule decides. Each is written only where the derivation falls
     /// short, so the file carries what the repository decided and nothing that
@@ -4712,12 +4704,6 @@ impl OwlmakeSpec {
             .native_targets
             .iter()
             .filter(|t| !derived.native_targets.contains(t))
-            .cloned()
-            .collect();
-        self.component_gaps = mine
-            .component_gaps
-            .iter()
-            .filter(|g| !derived.component_gaps.contains(g))
             .cloned()
             .collect();
         // A target this file states holds the values of the variables its
@@ -6056,7 +6042,12 @@ mod format_floor_tests {
         // nothing. As for `netrc`, no released build reads the fields, so the
         // floor stays, and the release that ships them is the version to raise it
         // to.
-        const PLAN_SCHEMA_DIGEST: &str = "7909e44641848408";
+        //
+        // `component_gaps` goes: which components have to be made is found where
+        // the plan is resolved over the checkout. An older build reads a file
+        // without the key, and this one refuses a file with it as an unknown
+        // key, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "9f1ca19bb5a67d2b";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

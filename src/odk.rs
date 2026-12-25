@@ -1203,9 +1203,7 @@ fn resolve(symbolic: &crate::plan::Plan, dir: &Path, root: &Path) -> Result<crat
     listing::expand(&mut document, Some(dir))?;
     listing::holds_none(&document)?;
     let spec: OwlmakeSpec = serde_json::from_value(document)?;
-    let mut plan = spec.into_plan(dir);
-    plan.component_gaps = symbolic.component_gaps.clone();
-    Ok(plan)
+    Ok(spec.into_plan(dir))
 }
 
 /// Refuse a pattern that reads outside the repository: the plan would be made

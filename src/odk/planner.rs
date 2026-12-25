@@ -943,8 +943,6 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     imports.extend(own);
     let merged_import = use_base_merging.then(|| "imports/merged_import.owl".to_string());
 
-    let components: Vec<String> = declared_components(repo);
-
     // --- Release artefacts -------------------------------------------------
     // Candidate targets: each release artefact `<id>-<art>.owl`, the primary
     // `<id>.owl`, and the configured export formats of the primary — the
@@ -990,21 +988,6 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // A pattern-rule target (`tmp/collected-%.owl`) is a template, never a concrete
     // release artefact — drop any that slipped in.
     targets.retain(|t| !t.contains('%'));
-
-    // Components are normally shipped pre-built and merged as-is. But some repos
-    // (e.g. uPheno) *build* their components through custom Makefile rules that
-    // call tooling owlmake can't reproduce (`python3 …`). When a component is not
-    // present on disk and has such a rule, surface those steps as real gaps —
-    // otherwise the plan would silently "pass" over a build it cannot perform.
-    let mut component_gaps: Vec<String> = Vec::new();
-    for c in &components {
-        if repo.dir.join(c).exists() {
-            continue; // shipped pre-built — nothing to build
-        }
-        for gap in component_build_gaps(make, &robot_prefix, c.as_str()) {
-            component_gaps.push(format!("component {c}: {gap}"));
-        }
-    }
 
     let mut artefacts = Vec::new();
     for target in targets {
@@ -1346,7 +1329,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         merged_import_shards: None,
             merged_import_shard_bytes: None,
         variables: exec_variables(repo),
-        component_gaps,
+        component_gaps: Vec::new(),
         prerequisites,
         artefacts,
     };
@@ -2643,37 +2626,13 @@ fn default_targets(
     out
 }
 
-/// The components the repo declares, as paths RELATIVE TO THE ONTOLOGY DIRECTORY.
-///
-/// An ODK yaml and a `$(COMPONENTS)` variable both name a component by bare
-/// filename (`subclasses.owl`), while the file itself lives in `components/` —
-/// and the rule that builds it is `components/%.owl`. Recording the bare name
-/// would put a path in the plan that does not exist, which is exactly the plan
-/// naming something it cannot read.
-///
-/// Declared-first matters, and discovery only supplements: a repo whose
-/// component sits somewhere other than `components/` would have it silently
-/// dropped, because answering by `read_dir` says "what is on disk", not "what did
-/// the repo ask for".
+/// The components the configuration declares, as paths relative to the ontology
+/// directory. It names a component by its bare file name (`subclasses.owl`), and
+/// the file lives in `components/`, which is where the rule that makes it puts
+/// it, whether or not it is there yet.
 fn declared_components(repo: &OdkRepo) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let declared: Vec<String> = repo
-        .yaml
-        .components
-        .as_ref()
-        .map(|c| c.products.iter().map(|p| p.filename.clone()).collect())
-        .unwrap_or_default();
-    for c in &declared {
-        let nested = format!("components/{c}");
-        // An undeclared-on-disk component still enters the plan under the path
-        // its rule would build, so `component_gaps` can report what is missing.
-        out.push(if repo.dir.join(c).exists() && !repo.dir.join(&nested).exists() {
-            c.clone()
-        } else {
-            nested
-        });
-    }
-    out
+    let products = repo.yaml.components.iter().flat_map(|c| &c.products);
+    products.map(|p| format!("components/{}", p.filename)).collect()
 }
 
 /// The artefact-format generation this repo's own build resolves to, as the repo
@@ -4045,86 +4004,6 @@ fn plan_prerequisites(
         p.intermediate = false;
     }
     (out, goals, files)
-}
-
-/// Inspect the Makefile rule that builds a declared `component` (and its
-/// transitive prerequisites) for recipe steps owlmake can't reproduce, returning
-/// distinct gap descriptions. The ODK yaml lists a bare filename, but the rule
-/// target is usually `$(COMPONENTSDIR)/<filename>`; we try the common forms. The
-/// walk is bounded so a pathological dependency graph can't blow up.
-fn component_build_gaps(make: &super::makefile::MakeModel, robot_prefix: &str, filename: &str) -> Vec<String> {
-    use std::collections::{HashSet, VecDeque};
-    let compdir = make.expand("$(COMPONENTSDIR)");
-    let compdir = compdir.trim();
-    let candidates = [
-        filename.to_string(),
-        format!("components/{filename}"),
-        if compdir.is_empty() { String::new() } else { format!("{compdir}/{filename}") },
-    ];
-    let Some(start) = candidates
-        .iter()
-        .find(|t| !t.is_empty() && make.rule_for(t.as_str()).is_some())
-        .cloned()
-    else {
-        return Vec::new();
-    };
-
-    let mut seen: HashSet<String> = HashSet::new();
-    seen.insert(start.clone());
-    let mut queue: VecDeque<String> = VecDeque::new();
-    queue.push_back(start);
-    let mut gaps: Vec<String> = Vec::new();
-    let mut budget = 2000usize;
-    while let Some(target) = queue.pop_front() {
-        let Some((rule, stem)) = make.rule_for(&target) else { continue };
-        let mut autos = Autos::default();
-        autos.set("@", &target);
-        let prereqs: Vec<String> = match &stem {
-            Some(s) => rule.prereqs.iter().map(|p| s.names(p, "%")).collect(),
-            None => rule.prereqs.clone(),
-        };
-        if let Some(first) = prereqs.first() {
-            autos.set("<", first);
-        }
-        autos.set("^", &prereqs.join(" "));
-        if let Some(s) = &stem {
-            autos.set("*", &s.whole());
-        }
-        // As in `plan_rule`: an import module's own recipe runs only when owlmake
-        // has already decided to build imports, so its `$(IMP)`/`$(MIR)` guard is
-        // answered by that decision, not by the plan.
-        for line in &rule.recipe {
-            if budget == 0 {
-                break;
-            }
-            budget -= 1;
-            // Same `$(eval VAR := VALUE)` handling as `plan_rule`: consume the
-            // assignment rather than expanding it. Expanding it instead reports
-            // `eval` as an unimplemented function and refuses the whole plan —
-            // UBERON's fourteen `$(SUBSETCMD)` subsets set `TERM_ID` this way.
-            if let Some((name, value)) = parse_eval_assignment(line.trim(), make, &autos) {
-                autos.set(&name, &value);
-                continue;
-            }
-            let expanded = make.line_words(line, &autos, &target);
-            for step in reading_files_when_run(recorded_steps(&expanded, robot_prefix), &expanded) {
-                for g in step.gaps() {
-                    if !gaps.contains(&g) {
-                        gaps.push(g);
-                    }
-                }
-            }
-        }
-        for p in prereqs {
-            // A pattern rule does not make what it needs itself.
-            let made = make.rule_for(&p).is_some_and(|(r, _)| r.targets != rule.targets || r.recipe != rule.recipe);
-            if seen.len() < 500 && !seen.contains(&p) && made {
-                seen.insert(p.clone());
-                queue.push_back(p);
-            }
-        }
-    }
-    gaps
 }
 
 /// Collapse a directory-producing release rule into direct artefacts.
