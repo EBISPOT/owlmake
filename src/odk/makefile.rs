@@ -881,7 +881,7 @@ impl MakeModel {
                 let targets: Vec<String> = self
                     .expand_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s))
                     .split_whitespace()
-                    .map(str::to_string)
+                    .map(|name| crate::plan::plain_name(name).to_string())
                     .collect();
                 // `target: normal… | order-only…` — split on the separator
                 // token. `|` is punctuation, never a filename.
@@ -898,7 +898,8 @@ impl MakeModel {
                     needs = rest;
                     pattern
                 });
-                let all: Vec<String> = needs.split_whitespace().map(str::to_string).collect();
+                let all: Vec<String> =
+                    needs.split_whitespace().map(|name| crate::plan::plain_name(name).to_string()).collect();
                 let bar = all.iter().position(|t| t == "|");
                 let (prereqs, order_only) = match bar {
                     Some(i) => (all[..i].to_vec(), all[i + 1..].to_vec()),
@@ -1375,15 +1376,28 @@ impl MakeModel {
     /// The pattern rules `name` is of the shape of, in the order make takes
     /// them: the shortest stem first, and of stems of one length the rule that
     /// is defined first. A pattern with no `/` fits a name in any folder by its
-    /// last part.
+    /// last part. One that is `%` alone, with one colon, is for the names no other
+    /// pattern fits.
     pub(super) fn pattern_rules_for(&self, name: &str) -> Vec<(&Rule, Stem)> {
-        let mut fits: Vec<(&Rule, Stem)> = self
+        let mut fits: Vec<(&Rule, &String, Stem)> = self
             .pattern_rules
             .iter()
-            .flat_map(|rule| rule.targets.iter().filter_map(move |t| Some((rule, Stem::of(t, "%", name)?))))
+            .flat_map(|rule| rule.targets.iter().filter_map(move |t| Some((rule, t, Stem::of(t, "%", name)?))))
             .collect();
-        fits.sort_by_key(|(_, stem)| stem.whole().len());
-        fits
+        // A rule that gives prerequisites and no recipe makes no name.
+        let makes = |rule: &Rule| !rule.recipe.is_empty() || rule.prereqs.is_empty() || self.states(rule);
+        let for_any_name = |rule: &Rule, pattern: &str| pattern == "%" && !rule.double_colon;
+        if fits.iter().any(|(rule, pattern, _)| *pattern != "%" && makes(rule)) {
+            fits.retain(|(rule, pattern, _)| !for_any_name(rule, pattern));
+        }
+        fits.sort_by_key(|(_, _, stem)| stem.whole().len());
+        fits.into_iter().map(|(rule, _, stem)| (rule, stem)).collect()
+    }
+
+    /// Whether `rule` stands for a target a plan file states whole, whose steps
+    /// are the file's and no recipe.
+    fn states(&self, rule: &Rule) -> bool {
+        rule.targets.iter().any(|t| self.stated.contains(t))
     }
 
     /// The ways a pattern rule makes `target`, whose own rules give it
@@ -1416,7 +1430,6 @@ impl MakeModel {
     ///
     /// Asked once, when every rule has been read.
     pub(super) fn join_pattern_rules(&mut self) {
-        let states = |rule: &Rule| rule.targets.iter().any(|t| self.stated.contains(t));
         let mut joined = HashMap::new();
         for (target, own) in &self.rules {
             if !own.recipe.is_empty()
@@ -1432,9 +1445,7 @@ impl MakeModel {
                 let Some(by) = self.pattern_rules.iter().position(|r| std::ptr::eq(r, rule)) else { continue };
                 let fits = |t: &&String| Stem::of(t, "%", target).as_ref() == Some(&stem);
                 let Some(pattern) = rule.targets.iter().find(fits) else { continue };
-                // A pattern that is `%` alone is for the names no other fits.
-                let last = pattern == "%" && !ways.is_empty();
-                if (rule.recipe.is_empty() && !states(rule)) || last || self.never_used(by, pattern) {
+                if (rule.recipe.is_empty() && !self.states(rule)) || self.never_used(by, pattern) {
                     continue;
                 }
                 ways.push(Joined { rule: rule.with_own(own, &stem), stem, by });
@@ -1456,12 +1467,19 @@ impl MakeModel {
             })
     }
 
+    /// Whether no rule is for `name` but those for any name (`%: %.gen`), or one of
+    /// those comes first.
+    pub(super) fn fits_as_any_name(&self, name: &str) -> bool {
+        !self.rules.contains_key(name)
+            && self.pattern_rules_for(name).first().is_some_and(|(rule, _)| rule.targets.iter().any(|t| t == "%"))
+    }
+
     /// Whether the `nth` pattern rule makes no name by `pattern`, whatever files
-    /// there are: a rule defined before it for the same pattern needs no file
-    /// that it does not need too.
+    /// there are and whatever switches a run gives: a rule defined before it for
+    /// the same pattern needs no file that it does not need too.
     pub(super) fn never_used(&self, nth: usize, pattern: &str) -> bool {
         let needs = |rule: &Rule| -> std::collections::BTreeSet<String> {
-            let of_the_name = |p: &&String| p.contains('%') || !self.is_named(p);
+            let of_the_name = |p: &&String| p.contains('%') || !self.is_named_under_every_switch(p);
             rule.prereqs.iter().chain(&rule.order_only).filter(of_the_name).cloned().collect()
         };
         let wanted = needs(&self.pattern_rules[nth]);
@@ -1476,6 +1494,16 @@ impl MakeModel {
     /// phony target, or in an explicit rule.
     pub(super) fn is_named(&self, file: &str) -> bool {
         self.phony.contains(file) || self.mentioned_explicitly(file)
+    }
+
+    /// Whether the configuration names `file` outside the pattern rules
+    /// ([`MakeModel::is_named`]) whichever value a run gives each switch: a rule
+    /// that stands inside a conditional names nothing under the other value.
+    fn is_named_under_every_switch(&self, file: &str) -> bool {
+        self.phony.contains(file)
+            || self.rules.iter().any(|(target, rule)| {
+                rule.guards.is_empty() && (target == file || rule.prereqs.iter().chain(&rule.order_only).any(|p| p == file))
+            })
     }
 
     /// The target a rule of the configuration states that `name` names,
@@ -1649,7 +1677,8 @@ impl MakeModel {
     /// makes a file its target matches when each prerequisite the match gives
     /// it is there to build from: a file the repository holds, a name the
     /// configuration spells out, or a file some rule makes in turn. A `.PHONY`
-    /// name is no file, and a rule whose target is a bare `%` names none.
+    /// name is no file, and a rule whose target is a bare `%`, with one colon, names
+    /// none.
     fn makes(&self, file: &str) -> bool {
         self.makes_within(file, 4)
     }
@@ -1667,7 +1696,7 @@ impl MakeModel {
                 || (chain > 0 && self.makes_within(p, chain - 1))
         };
         self.pattern_rules.iter().filter(|r| !r.recipe.is_empty()).any(|r| {
-            r.targets.iter().filter(|t| t.as_str() != "%").any(|t| {
+            r.targets.iter().filter(|t| t.as_str() != "%" || r.double_colon).any(|t| {
                 Stem::of(t, "%", file).is_some_and(|stem| {
                     r.prereqs.iter().filter(|p| p.contains('%')).all(|p| there(&stem.names(p, "%")))
                 })
@@ -1753,26 +1782,68 @@ impl MakeModel {
             }
         }
         // Variable reference (the name itself may be computed, e.g. `$($(x))`).
+        let name = self.expand_inner(inner, autos, depth + 1);
+        if let Some(made) = self.substitution_reference(inner, &name, autos, depth) {
+            return made;
+        }
         // Which variable a computed name reads is decided while the plan is
         // written, so a parameter the name is made of is held to its default.
-        let name = self.expand_inner(inner, autos, depth + 1);
         let name = self.settle_parameters(&name, &|| super::gate::Structural::variable_name(inner));
-        if let Some(v) = autos.get(&name) {
-            return self.automatic(&name, v, autos);
+        self.named_value(&name, autos, depth)
+    }
+
+    /// What `$(NAME:FROM=TO)` gives: each word of what `$(NAME)` gives with the FROM it
+    /// ends in replaced by TO, or, with a `%` in FROM, what `$(patsubst FROM,TO,$(NAME))`
+    /// gives. `inner` is what stands between the parentheses and `expanded` what that
+    /// expands to. `None` where it is no such reference: it has no `:`, or no `=` after
+    /// one, and is the name of a variable.
+    fn substitution_reference(&self, inner: &str, expanded: &str, autos: &Autos, depth: usize) -> Option<String> {
+        let parts = |text: &str| {
+            let (name, change) = text.split_once(':')?;
+            let (from, to) = change.split_once('=')?;
+            Some((name.to_string(), from.to_string(), to.to_string()))
+        };
+        // What a command prints says nothing of how the reference is written.
+        let written: String = pieces(&self.at_defaults(expanded))
+            .into_iter()
+            .map(|piece| match piece {
+                Piece::Text(text) => text,
+                Piece::Held(_) => "",
+            })
+            .collect();
+        parts(&written)?;
+        let why = || super::gate::Structural::function(inner);
+        let (name, from, to) = parts(&self.settle(expanded, &why))?;
+        let (from, to) = if from.contains('%') { (from, to) } else { (format!("%{from}"), format!("%{to}")) };
+        let of = self.settle(&self.named_value(&name, autos, depth), &why);
+        if [&from, &to, &of].iter().any(|text| text.contains(crate::plan::stems::MARK))
+            && reads_the_stem("patsubst", &[&from, &to, &of])
+        {
+            self.stem_use(format!("is read by `$({expanded})`"));
+        }
+        let made = self.words_renamed(inner, &from, &to, &of);
+        Some(self.hold_computed(inner, made))
+    }
+
+    /// What `$(NAME)` gives, NAME being a name and no text to expand.
+    fn named_value(&self, name: &str, autos: &Autos, depth: usize) -> String {
+        if let Some(v) = autos.get(name) {
+            return self.automatic(name, v, autos);
         }
         // `$(@D)` and `$(@F)`: the folder of each name an automatic variable
         // gives, with no slash at its end, and the name in that folder.
-        if let Some(of) = name.strip_suffix(['D', 'F']).filter(|of| of.chars().count() == 1 && autos.get(of).is_some()) {
+        let has_parts = |of: &&str| of.chars().count() == 1 && *of != "|" && autos.get(of).is_some();
+        if let Some(of) = name.strip_suffix(['D', 'F']).filter(has_parts) {
             let made = if name.ends_with('D') { format!("$(patsubst %/,%,$(dir $({of})))") } else { format!("$(notdir $({of}))") };
             return self.expand_inner(&made, autos, depth + 1);
         }
         if name.contains(crate::plan::stems::MARK) {
             self.stem_use(format!("names the variable `$({name})`"));
         }
-        if let Some(value) = self.own_value(&name, autos, depth) {
+        if let Some(value) = self.own_value(name, autos, depth) {
             return value;
         }
-        self.value_of_the_builds(&name, autos, depth)
+        self.value_of_the_builds(name, autos, depth)
     }
 
     /// What the target being read for has as the value of the variable `name`,
@@ -1798,11 +1869,10 @@ impl MakeModel {
     /// What the variable `name` is for a target no line gives one of its own.
     fn value_of_the_builds(&self, name: &str, autos: &Autos, depth: usize) -> String {
         self.read.borrow_mut().insert(name.to_string());
-        let name = name.to_string();
-        match self.vars.get(&name) {
+        match self.vars.get(name) {
             Some(var) => {
-                if !self.reads.borrow().contains(&name) {
-                    self.reads.borrow_mut().insert(name.clone());
+                if !self.reads.borrow().contains(name) {
+                    self.reads.borrow_mut().insert(name.to_string());
                 }
                 let value = self.value_of(var, autos, depth + 1);
                 // Each reference to a variable is a place of its own: what the
@@ -1810,13 +1880,13 @@ impl MakeModel {
                 let value = crate::plan::listing::read_again(&value, &mut || self.next_reading());
                 // A default that is itself left to the run, or computed by a
                 // command, is no value a plan can state as one.
-                let left_to_the_run = self.defaulted.contains(&name) || self.recipe_only.contains(&name);
+                let left_to_the_run = self.defaulted.contains(name) || self.recipe_only.contains(name);
                 if left_to_the_run && !holds_command(&value) {
-                    return hold(HeldKind::Param, &name, "");
+                    return hold(HeldKind::Param, name, "");
                 }
                 value
             }
-            None => self.unassigned(&name),
+            None => self.unassigned(name),
         }
     }
 
@@ -1828,11 +1898,36 @@ impl MakeModel {
         let value = self.function_value(name, args, autos, depth);
         // What `foreach` and `call` give is made of what their bodies gave,
         // each held as it is; a listing is held as itself.
-        if matches!(name, "shell" | "wildcard" | "foreach" | "call" | "eval") || !unheld_stand_in(&value) {
+        if matches!(name, "shell" | "wildcard" | "foreach" | "call" | "eval") {
             return value;
         }
-        let value = self.settle(&value, &|| super::gate::Structural::function(&format!("{name} {args}")));
-        hold(HeldKind::Computed, &format!("$({name} {})", args.trim()), &value)
+        self.hold_computed(&format!("{name} {}", args.trim()), value)
+    }
+
+    /// `value`, which `$(call)` gives, held where it is made of a listing.
+    fn hold_computed(&self, call: &str, value: String) -> String {
+        if !unheld_stand_in(&value) {
+            return value;
+        }
+        let value = self.settle(&value, &|| super::gate::Structural::function(call));
+        hold(HeldKind::Computed, &format!("$({call})"), &value)
+    }
+
+    /// The words of `text`, each that fits `pattern` made into `to`: the first `%` of `to`
+    /// is what the `%` of `pattern` stands for in the word, and any other is a `%`. A
+    /// pattern with no `%` fits the word it is, and `to` is then the word it becomes.
+    /// `call` is the reference that asks for it.
+    fn words_renamed(&self, call: &str, pattern: &str, to: &str, text: &str) -> String {
+        let renamed = |word: &str| match fit(pattern, word) {
+            Fit::Matches(stem) if pattern.contains('%') => self.made_for_one(call, word, to.replacen('%', &stem, 1)),
+            Fit::Matches(_) => self.made_for_one(call, word, to.to_string()),
+            Fit::No => word.to_string(),
+            Fit::Undecided => {
+                self.refuse_of_listing(call, "whether the pattern matches depends on the name");
+                word.to_string()
+            }
+        };
+        text.split_whitespace().map(renamed).collect::<Vec<_>>().join(" ")
     }
 
     /// Record that the text a pattern rule's `%` stands for decides `what`
@@ -1896,7 +1991,7 @@ impl MakeModel {
         // `foreach VAR,LIST,BODY`: expand LIST now, BODY once per item with VAR
         // bound (BODY must NOT be pre-expanded).
         if name == "foreach" {
-            let a = split_top_commas(args);
+            let a = arguments(name, args);
             if a.len() == 3 {
                 let var = self.expand_inner(a[0], autos, depth + 1).trim().to_string();
                 let list = self.expand_inner(a[1], autos, depth + 1);
@@ -1965,8 +2060,9 @@ impl MakeModel {
             }
             return value;
         }
-        // All other functions: expand their arguments first.
-        let eargs = self.expand_inner(args, autos, depth + 1);
+        // All other functions: expand each argument first.
+        let given = arguments(name, args);
+        let expanded: Vec<String> = given.iter().map(|a| self.expand_inner(a, autos, depth + 1)).collect();
         // A function computes on text, so a command its arguments hold is
         // answered now. `shell` takes one as part of its own command, `eval`
         // computes nothing, and `wildcard` is itself held: what its patterns
@@ -1975,16 +2071,21 @@ impl MakeModel {
         // lists the files.
         // `strip` changes nothing but the blanks of what a command prints, so
         // the build does it where it runs the command.
-        if let Some(held) = (name == "strip").then(|| stripped_command(&eargs)).flatten() {
+        if let Some(held) = (name == "strip").then(|| stripped_command(&expanded[0])).flatten() {
             return held;
         }
-        let eargs = match name {
-            "shell" | "eval" | "wildcard" => eargs,
-            _ => self.settle(&eargs, &|| super::gate::Structural::function(&format!("{name} {args}"))),
+        let expanded: Vec<String> = match name {
+            "shell" | "eval" | "wildcard" => expanded,
+            _ => expanded
+                .iter()
+                .map(|a| self.settle(a, &|| super::gate::Structural::function(&format!("{name} {args}"))))
+                .collect(),
         };
-        let a = split_top_commas(&eargs);
-        if eargs.contains(crate::plan::stems::MARK) && reads_the_stem(name, &a) {
-            self.stem_use(format!("is given to `$({name} {})`", eargs.trim()));
+        let a: Vec<&str> = expanded.iter().map(String::as_str).collect();
+        // What a function of one argument is given.
+        let eargs = a[0];
+        if a.iter().any(|a| a.contains(crate::plan::stems::MARK)) && reads_the_stem(name, &a) {
+            self.stem_use(format!("is given to `$({name} {})`", a.join(",").trim()));
         }
         use crate::plan::listing;
         let call = format!("{name} {}", args.trim());
@@ -2035,7 +2136,7 @@ impl MakeModel {
             }
             "subst" => {
                 if a.len() == 3 {
-                    let (from, to) = (a[0].trim(), a[1].trim());
+                    let (from, to) = (a[0], a[1]);
                     // A text replaced in every name is replaced in the stand-in
                     // only where no name could hold it in the part the
                     // stand-in stands for.
@@ -2049,43 +2150,32 @@ impl MakeModel {
                             let (head, tail) = listing::literal_ends(w);
                             !from.contains('/') || inside(head, true) || inside(tail, false)
                         });
-                    if unsure {
+                    if unsure && from.contains(char::is_whitespace) {
+                        self.refuse_of_listing(&call, "it replaces the blank between one name and the next");
+                    } else if unsure {
                         self.refuse_of_listing(&call, "a name may hold the replaced text where no plan can see it");
                     }
-                    a[2].replace(from, to)
+                    match from {
+                        // With nothing to replace, the text put in is put at the end.
+                        "" => format!("{}{to}", a[2]),
+                        _ => a[2].replace(from, to),
+                    }
                 } else {
                     String::new()
                 }
             }
-            "patsubst" => {
-                if a.len() == 3 {
-                    let (pat, repl) = (a[0].trim(), a[1].trim());
-                    a[2]
-                        .split_whitespace()
-                        .map(|w| match fit(pat, w) {
-                            Fit::Matches(stem) => self.made_for_one(&call, w, repl.replace('%', &stem)),
-                            Fit::No => w.to_string(),
-                            Fit::Undecided => {
-                                self.refuse_of_listing(&call, "whether the pattern matches depends on the name");
-                                w.to_string()
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                } else {
-                    String::new()
-                }
-            }
-            // The affix keeps its TRAILING whitespace: only the whitespace before
-            // a function's first argument is stripped, never inside or after one.
-            // So the prefix in `merge $(addprefix -i , $^)` is `-i ` WITH the
+            "patsubst" => match a[..] {
+                [pattern, to, text] => self.words_renamed(&call, pattern, to, text),
+                _ => String::new(),
+            },
+            // The affix keeps its TRAILING whitespace ([`arguments`]). So the prefix in `merge $(addprefix -i , $^)` is `-i ` WITH the
             // space, and the expansion is `-i a -i b -i c` — a list of flags and
             // their values. Trimmed it would read `-ia -ib -ic`, which is not
             // `-i <file>`, and such a merge would be planned with none of its
             // inputs.
             "addprefix" => {
                 if a.len() == 2 {
-                    let pre = a[0].trim_start();
+                    let pre = a[0];
                     a[1].split_whitespace()
                         .map(|w| self.made_for_one(&call, w, format!("{pre}{w}")))
                         .collect::<Vec<_>>()
@@ -2094,7 +2184,7 @@ impl MakeModel {
             }
             "addsuffix" => {
                 if a.len() == 2 {
-                    let suf = a[0].trim_start();
+                    let suf = a[0];
                     a[1].split_whitespace()
                         .map(|w| self.made_for_one(&call, w, format!("{w}{suf}")))
                         .collect::<Vec<_>>()
@@ -2193,7 +2283,7 @@ impl MakeModel {
             // term-file recipe only gets an `--infile=` path at all once `word`
             // expands.
             "word" => {
-                let (n, rest) = eargs.split_once(',').unwrap_or((eargs.as_str(), ""));
+                let (n, rest) = (a[0], a.get(1).copied().unwrap_or(""));
                 match n.trim().parse::<usize>() {
                     // Words are indexed from 1; out of range is empty.
                     Ok(i) if i >= 1 => {
@@ -2206,10 +2296,8 @@ impl MakeModel {
                 }
             }
             "wordlist" => {
-                let mut it = eargs.splitn(3, ',');
-                let s = it.next().unwrap_or("").trim().parse::<usize>().unwrap_or(0);
-                let e = it.next().unwrap_or("").trim().parse::<usize>().unwrap_or(0);
-                let rest = it.next().unwrap_or("");
+                let number = |n: usize| a.get(n).and_then(|a| a.trim().parse::<usize>().ok()).unwrap_or(0);
+                let (s, e, rest) = (number(0), number(1), a.get(2).copied().unwrap_or(""));
                 if s == 0 || e < s {
                     String::new()
                 } else {
@@ -2224,13 +2312,13 @@ impl MakeModel {
                 }
             }
             "words" => {
-                if names_a_listing_for(&eargs, autos.target().unwrap_or("")) {
+                if names_a_listing_for(eargs, autos.target().unwrap_or("")) {
                     self.refuse_of_listing(&call, "it counts the names");
                 }
                 eargs.split_whitespace().count().to_string()
             }
             "firstword" => {
-                if counted_among_names(&eargs, 1, autos.target().unwrap_or("")) {
+                if counted_among_names(eargs, 1, autos.target().unwrap_or("")) {
                     self.refuse_of_listing(&call, "it takes one of the names");
                 }
                 eargs.split_whitespace().next().unwrap_or("").to_string()
@@ -2266,6 +2354,32 @@ impl Autos {
         autos
     }
 
+    /// What a recipe for `target` reads: its name, what it needs of each kind as
+    /// the rule names it, and what the `%` of a pattern rule stands for in the name.
+    /// The order-only prerequisites are `$|` and no other list; a name given as
+    /// both is a normal one.
+    pub(super) fn of_rule(target: &str, prereqs: &[String], order_only: &[String], stem: Option<&Stem>) -> Autos {
+        let mut autos = Autos::default();
+        autos.set("@", target);
+        autos.set_needs(prereqs);
+        let mut last: Vec<&str> = Vec::new();
+        for name in order_only {
+            if !prereqs.contains(name) && !last.contains(&name.as_str()) {
+                last.push(name);
+            }
+        }
+        autos.set("|", &last.join(" "));
+        if let Some(stem) = stem {
+            autos.set("*", &stem.whole());
+        }
+        autos
+    }
+    /// Bind what the target needs, those of its prerequisites that are not
+    /// order-only.
+    pub(super) fn set_needs(&mut self, prereqs: &[String]) {
+        self.set("<", prereqs.first().map_or("", String::as_str));
+        self.set("^", &prereqs.join(" "));
+    }
     pub fn set(&mut self, k: &str, v: &str) {
         self.map.insert(k.to_string(), v.to_string());
     }
@@ -2757,7 +2871,7 @@ fn static_pattern(needs: &str) -> Option<(String, String)> {
     let (pattern, rest) = needs.split_once(':')?;
     let pattern = pattern.trim();
     let one = pattern.contains('%') && !pattern.contains(char::is_whitespace);
-    one.then(|| (pattern.to_string(), rest.to_string()))
+    one.then(|| (crate::plan::plain_name(pattern).to_string(), rest.to_string()))
 }
 
 /// Read a balanced `(...)`/`{...}` starting at `open` (index of the bracket).
@@ -2779,6 +2893,27 @@ fn read_balanced(s: &str, open: usize) -> (String, usize) {
         i += 1;
     }
     (s[open + 1..].to_string(), bytes.len())
+}
+
+/// The arguments `args` gives the function `name`, as they are written: each is
+/// expanded by itself, so a comma or a blank that a reference in one gives parts
+/// nothing. The blanks after the function's name belong to no argument, and every
+/// other blank to the one it is written in: `$(subst +, ,a+b)` puts a blank in. The
+/// last argument a function takes holds each comma after it.
+fn arguments<'a>(name: &str, args: &'a str) -> Vec<&'a str> {
+    let takes = match name {
+        "subst" | "patsubst" | "foreach" | "wordlist" => 3,
+        "filter" | "filter-out" | "addprefix" | "addsuffix" | "word" => 2,
+        _ => 1,
+    };
+    let args = args.trim_start();
+    let mut out = split_top_commas(args);
+    if out.len() > takes {
+        out.truncate(takes);
+        let before: usize = out[..takes - 1].iter().map(|a| a.len() + 1).sum();
+        out[takes - 1] = &args[before..];
+    }
+    out
 }
 
 /// Split on top-level commas (commas not inside nested `$(...)`).
@@ -2877,7 +3012,7 @@ fn reads_the_stem(name: &str, args: &[&str]) -> bool {
         // A word is replaced or not by the text around the stem, as long as
         // the pattern's own text reaches no further into the word than that.
         "patsubst" => {
-            let (Some(pattern), Some(text)) = (args.first().map(|p| p.trim()), args.get(2)) else { return true };
+            let (Some(pattern), Some(text)) = (args.first(), args.get(2)) else { return true };
             pattern.contains(MARK)
                 || text.split_whitespace().filter(|w| w.contains(MARK)).any(|word| {
                     let Some((before, after)) = word.split_once(MARK) else { return true };
@@ -5186,7 +5321,7 @@ impl MakeModel {
     fn give_targets_a_variable(&mut self, targets: &str, rest: &str) -> bool {
         let Some((how, name, op, value)) = parse_target_variable(rest) else { return false };
         let targets = self.expand_for(targets, &|| super::gate::Structural::target_names(targets));
-        for of in targets.split_whitespace().map(str::to_string).collect::<Vec<_>>() {
+        for of in targets.split_whitespace().map(|name| crate::plan::plain_name(name).to_string()).collect::<Vec<_>>() {
             // What is read now is read with what the lines before gave this target
             // by name: those for a pattern, and one's own, are the recipe's.
             let so_far = match of.contains('%') {

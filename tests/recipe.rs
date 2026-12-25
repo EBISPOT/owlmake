@@ -640,6 +640,153 @@ fn a_circular_prerequisite_is_dropped_as_make_drops_it() {
     }
 }
 
+/// A missing `.INTERMEDIATE` file is no reason to make again what needs it, unless a
+/// file behind it is to be made: one that is missing, or older than what it is made
+/// from, is newer than the target once it is made. As GNU Make 4.3 does, with the
+/// files of each case dated as given, in hours before now.
+#[test]
+fn a_change_behind_a_missing_declared_intermediate_makes_its_target_again() {
+    let makefile = ".INTERMEDIATE: mid\n\
+                    top: mid\n\tcat $< > $@\n\
+                    mid: part\n\tcat $< > $@\n\
+                    part: src\n\tcat $< > $@\n";
+    let cases: [(&str, &[(&str, u64)], bool); 4] = [
+        ("nothing is newer", &[("src", 3), ("part", 2), ("top", 1)], false),
+        ("the file it is made from is missing", &[("src", 3), ("top", 1)], true),
+        ("that file is older than its source", &[("part", 3), ("src", 2), ("top", 1)], true),
+        ("that file is newer", &[("src", 3), ("top", 2), ("part", 1)], true),
+    ];
+    for (case, files, remade) in cases {
+        let dir = workdir("behind-an-intermediate");
+        for (file, hours) in files {
+            let path = dir.join(file);
+            std::fs::write(&path, format!("committed {file}\n")).unwrap();
+            let at = std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600);
+            std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(at).unwrap();
+        }
+        let (ok, said) = make_from_makefile(&dir, makefile, &["top"]);
+        assert!(ok, "{case}:\n{said}");
+        let top = std::fs::read_to_string(dir.join("top")).unwrap();
+        assert_eq!(top != "committed top\n", remade, "{case}: `top` holds {top:?}\n{said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A rule for one target that repeats what a pattern rule does for its name, as
+/// UBERON's `composite-metazoan.owl` does, is a rule all the same: without the file
+/// it needs the build fails, where a file only the pattern rule makes stands. As GNU
+/// Make 4.3 does, from the Makefile and from the plan alone.
+#[test]
+fn a_rule_that_repeats_a_pattern_rule_fails_for_want_of_what_it_needs() {
+    let dir = workdir("repeated-rule");
+    let makefile = "made-%.txt: src-%.txt\n\tcat $< > $@\n\
+                    made-own.txt: src-own.txt\n\tcat $< > $@\n\
+                    own: made-own.txt\n\
+                    other: made-other.txt\n";
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    for file in ["made-own.txt", "made-other.txt"] {
+        std::fs::write(dir.join(file), "committed\n").unwrap();
+    }
+    let (ok, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+    assert!(ok, "{said}");
+    for how in ["with the Makefile", "from the plan alone"] {
+        if how == "from the plan alone" {
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        let (ok, said) = make_within(&dir, &["other"], 30).expect("building `other`");
+        assert!(ok, "{how}: `made-other.txt` did not stand:\n{said}");
+        let (ok, said) = make_within(&dir, &["own"], 30).expect("building `own`");
+        assert!(!ok, "{how}: `made-own.txt` stood without `src-own.txt`:\n{said}");
+        assert!(said.contains("no rule to make target `src-own.txt`, needed by `made-own.txt`"), "{how}:\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `%.y: a.y` makes `a.y` too, without itself, where something names `a.y`: a rule of
+/// the build, or the command line. Reached only through another pattern rule, it has
+/// no rule, and nor has what is made from it. As GNU Make 4.3 does, from the Makefile
+/// and from the plan alone.
+#[test]
+fn a_pattern_rule_that_needs_its_own_target_makes_it_only_where_it_is_named() {
+    let rules = "%.z: %.y\n\techo made-$@ > $@\n%.y: a.y\n\techo made-$@ > $@\n";
+    // What the first rule names, what is asked for, and the files that leaves or
+    // what is missing.
+    let cases: [(&str, &[&str], Result<&[&str], &str>); 6] = [
+        ("a.z", &["all"], Err("no rule to make target `a.z`")),
+        ("b.y", &["all"], Err("no rule to make target `b.y`")),
+        ("a.y", &["all"], Ok(&["a.y"])),
+        ("a.y b.y", &["all"], Ok(&["a.y", "b.y"])),
+        ("a.z", &["a.y"], Ok(&["a.y"])),
+        ("other.txt", &["a.y"], Ok(&["a.y"])),
+    ];
+    for (named, asked, made) in cases {
+        let dir = workdir("own-target");
+        std::fs::write(dir.join("Makefile"), format!("all: {named}\n{rules}")).unwrap();
+        std::fs::write(dir.join("other.txt"), "").unwrap();
+        let (ok, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+        assert!(ok, "{said}");
+        for how in ["with the Makefile", "from the plan alone"] {
+            let (ok, said) = make_within(&dir, asked, 30).expect("building");
+            let how = format!("`all: {named}`, asked for {asked:?}, {how}");
+            assert_eq!(ok, made.is_ok(), "{how}:\n{said}");
+            for file in ["a.y", "a.z", "b.y"] {
+                let there = std::fs::remove_file(dir.join(file)).is_ok();
+                assert_eq!(there, made.is_ok_and(|m| m.contains(&file)), "{how}: {file}\n{said}");
+            }
+            if let Err(missing) = made {
+                assert!(said.contains(missing), "{how}:\n{said}");
+            }
+            let _ = std::fs::remove_file(dir.join("Makefile"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A rule for any name at all (`%: %.gen`) that stands under a switch gives a name one
+/// more to be made from without end, and a plan that names such a target is written.
+#[test]
+fn a_plan_is_written_with_a_rule_for_any_name_under_a_switch() {
+    let dir = workdir("any-name-under-a-switch");
+    let makefile = "X = false\nall: a.out\nifeq ($(X),true)\n%: %.gen\n\tcp $< $@\nendif\n";
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    std::fs::write(dir.join("a.out.gen"), "").unwrap();
+    let planned = make_within(&dir, &["--regenerate", "--plan-only"], 30);
+    let (ok, said) = planned.expect("the plan is not written after 30 seconds");
+    assert!(ok, "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// There is nothing to be done for a goal that is a file no rule makes, as GNU Make 4.3
+/// says of it. A name nothing makes and that is no file is refused, and so is what an
+/// option or a command of owlmake's own asks for: a folder `test` is not the
+/// repository's QC.
+#[test]
+fn nothing_is_to_be_done_for_a_file_no_rule_makes() {
+    let dir = workdir("no-rule-goal");
+    std::fs::write(dir.join("Makefile"), "out.txt: in.txt\n\tcp $< $@\n").unwrap();
+    std::fs::write(dir.join("in.txt"), "in\n").unwrap();
+    std::fs::create_dir(dir.join("test")).unwrap();
+    let (ok, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+    assert!(ok, "{said}");
+    let nothing = |name: &str| format!("nothing to be done for `{name}`");
+    for how in ["with the Makefile", "from the plan alone"] {
+        for (args, said_of) in [(&["in.txt", "out.txt"][..], "in.txt"), (&["./test"], "test")] {
+            let (ok, said) = make_within(&dir, args, 30).expect("building");
+            assert!(ok && said.contains(&nothing(said_of)), "`om make {args:?}` {how}:\n{said}");
+        }
+        assert!(std::fs::remove_file(dir.join("out.txt")).is_ok(), "`out.txt` {how}");
+        for args in [&["absent.txt"][..], &["-a", "in.txt"]] {
+            let (ok, said) = make_within(&dir, args, 30).expect("building");
+            assert!(!ok && said.contains("no rule to make target"), "`om make {args:?}` {how}:\n{said}");
+        }
+        let test = std::process::Command::new(BIN).arg("test").current_dir(&dir).output().expect("running om");
+        let said = String::from_utf8_lossy(&test.stderr);
+        assert!(!test.status.success() && said.contains("no rule to make target `test`"), "`om test` {how}:\n{said}");
+        let _ = std::fs::remove_file(dir.join("Makefile"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A target whose build fails is not built again in that run, and nothing that
 /// needs it is built either: the file of its name on disk is not this run's,
 /// however much newer than what needs it. As GNU Make 4.3 builds `all` here, with

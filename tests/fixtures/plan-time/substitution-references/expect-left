@@ -1,0 +1,12 @@
+Makefile
+src/one.in
+src/one.out
+src/three.other
+src/two.in
+src/two.out
+tables.txt
+tables/a.made
+tables/a.tsv
+tables/b.made
+tables/b.tsv
+words.txt

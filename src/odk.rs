@@ -374,6 +374,7 @@ fn configuration_under(
                         order_only: t.order_only.iter().map(pattern).collect(),
                         recipe: Vec::new(),
                         guards,
+                        double_colon: t.terminal,
                         ..Default::default()
                     });
                     continue;
