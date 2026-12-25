@@ -1,0 +1,2 @@
+b.txt from src/b.txt of src/b.txt extra.txt
+b

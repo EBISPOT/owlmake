@@ -245,6 +245,7 @@ fn parse_configuration_under(
     // The release version is a run input too, so the configuration resolves it to
     // a reference and records what it defaults to.
     make.name_prerequisites_as_ruled();
+    make.join_pattern_rules();
     make.bind_release_version();
     Ok(make)
 }
@@ -352,6 +353,9 @@ fn configuration_under(
                 make.switch_vars.extend(guards.iter().cloned());
                 if crate::plan::stems::holds_stem(&t.target) {
                     let target = pattern(&t.target);
+                    if !t.steps.is_empty() {
+                        make.stated.insert(target.clone());
+                    }
                     // What a build makes from it on the way to something else
                     // stays, unless the file says it goes.
                     if !spec.transient_targets.contains(&t.target) {
@@ -396,12 +400,14 @@ fn configuration_under(
                     make.add_rule(rule);
                 } else {
                     // The whole of how the target is built, prerequisites and all.
+                    make.stated.insert(t.target.clone());
                     make.rules.insert(t.target.clone(), rule);
                 }
             }
         }
     }
     make.name_prerequisites_as_ruled();
+    make.join_pattern_rules();
     make.bind_release_version();
     Ok(make)
 }

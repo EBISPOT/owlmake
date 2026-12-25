@@ -50,7 +50,9 @@ pub struct Rule {
     /// for `all_robot_plugins`. Splitting them off here also keeps the separator
     /// itself, which is punctuation and never a filename, out of `prereqs`.
     pub order_only: Vec<String>,
-    /// Raw (unexpanded) recipe lines.
+    /// Raw (unexpanded) recipe lines, the one the rule's own line holds after a
+    /// `;` first. A rule that gives none has no recipe; one that gives an empty
+    /// line (`target: ;`) has a recipe that does nothing.
     pub recipe: Vec<String>,
     /// The variables consulted by the `ifeq`/`ifneq` conditionals enclosing the
     /// rule line that supplied this rule's RECIPE.
@@ -65,6 +67,31 @@ pub struct Rule {
     /// The rule's targets are made together (`a b &: c`): its recipe runs once
     /// and writes every one of them.
     pub grouped: bool,
+}
+
+impl Rule {
+    /// This pattern rule for the target `stem` stands for, with what `own`, the
+    /// target's own rule, gives it to need after what the pattern rule does. A
+    /// name both give stands where the pattern rule gives it, and is order-only
+    /// only where each says so.
+    fn with_own(&self, own: &Rule, stem: &Stem) -> Rule {
+        let gives = |list: &[String], name: &String| list.iter().any(|p| stem.names(p, "%") == *name);
+        let (needed_too, order_only): (Vec<String>, Vec<String>) =
+            self.order_only.iter().cloned().partition(|p| own.prereqs.contains(&stem.names(p, "%")));
+        let mut rule = Rule { order_only, ..self.clone() };
+        rule.prereqs.extend(needed_too);
+        for name in &own.prereqs {
+            if !gives(&rule.prereqs, name) {
+                rule.prereqs.push(name.clone());
+            }
+        }
+        for name in &own.order_only {
+            if !gives(&rule.prereqs, name) && !gives(&rule.order_only, name) {
+                rule.order_only.push(name.clone());
+            }
+        }
+        rule
+    }
 }
 
 /// A variable of the build configuration: the text it holds, and how a
@@ -91,6 +118,19 @@ impl Variable {
     pub fn simple(value: impl Into<String>) -> Variable {
         Variable { value: value.into(), simple: true }
     }
+}
+
+/// One way a pattern rule makes a target whose own rules give it prerequisites
+/// and no recipe ([`MakeModel::join_pattern_rules`]).
+#[derive(Debug)]
+pub struct Joined {
+    /// The pattern rule, with the prerequisites the target's own rules give it
+    /// after its own.
+    pub rule: Rule,
+    /// What the rule's `%` stands for in the target's name.
+    pub stem: Stem,
+    /// Which of [`MakeModel::pattern_rules`] it is.
+    pub by: usize,
 }
 
 #[derive(Debug, Default)]
@@ -160,6 +200,13 @@ pub struct MakeModel {
     pub made_by: HashMap<String, String>,
     /// Pattern rules in declaration order; last matching wins.
     pub pattern_rules: Vec<Rule>,
+    /// The targets with a rule of their own that gives them prerequisites and no
+    /// recipe, and pattern rules that give one: the ways each is made, in the
+    /// order they are tried ([`MakeModel::join_pattern_rules`]).
+    joined: HashMap<String, Vec<Joined>>,
+    /// The targets a plan file states as the whole of how each is made, steps or
+    /// none: no pattern rule makes one that has no steps.
+    pub stated: std::collections::HashSet<String>,
     /// Directory the Makefile lives in (`src/ontology`). Its relative paths are
     /// written against this directory, so a `$(wildcard …)` lists from here and
     /// a listing the plan's shape depends on is read from here, wherever
@@ -583,6 +630,10 @@ impl MakeModel {
                 self.apply_assignment(name, op, val);
                 continue;
             }
+            // The recipe line a rule's own line holds is the recipe's first, and a
+            // `#` in it is the shell's to read.
+            let own_recipe = own_line_recipe(raw);
+            let line = own_recipe.map_or(line, |at| strip_comment(&raw[..at]));
             if let Some(colon) = rule_colon(&line) {
                 // `a b &: c` groups its targets: the `&` belongs to the
                 // separator and names nothing.
@@ -631,7 +682,8 @@ impl MakeModel {
                     }
                     g
                 };
-                let mut recipe = Vec::new();
+                let mut recipe: Vec<String> =
+                    own_recipe.map(|at| before_comment(raw[at + 1..].trim_start()).to_string()).into_iter().collect();
                 while i < logical.len() {
                     let l = &logical[i];
                     if let Some(stripped) = l.strip_prefix('\t') {
@@ -671,11 +723,16 @@ impl MakeModel {
                     .collect();
                 // `target: normal… | order-only…` — split on the separator
                 // token. `|` is punctuation, never a filename.
-                let all: Vec<String> = self
-                    .expand_for(&rest, &|| super::gate::Structural::prerequisites(&targets.join(" ")))
-                    .split_whitespace()
-                    .map(str::to_string)
-                    .collect();
+                let mut needs =
+                    self.expand_for(&rest, &|| super::gate::Structural::prerequisites(&targets.join(" ")));
+                // A variable among the prerequisites may bring the `;` and the
+                // recipe line after it.
+                let may_bring_one = own_recipe.is_none() && parse_assignment(&rest).is_none();
+                if let Some(at) = may_bring_one.then(|| unquoted_semicolon(&needs)).flatten() {
+                    recipe.insert(0, before_comment(needs[at + 1..].trim_start()).to_string());
+                    needs.truncate(at);
+                }
+                let all: Vec<String> = needs.split_whitespace().map(str::to_string).collect();
                 let bar = all.iter().position(|t| t == "|");
                 let (prereqs, order_only) = match bar {
                     Some(i) => (all[..i].to_vec(), all[i + 1..].to_vec()),
@@ -1100,12 +1157,16 @@ impl MakeModel {
 
     /// The rule that makes a target, with what the `%` of a pattern rule stands
     /// for in its name: an explicit rule first, then the first of the pattern
-    /// rules its name fits ([`MakeModel::pattern_rules_for`]).
+    /// rules its name fits ([`MakeModel::pattern_rules_for`]). An explicit rule
+    /// that gives prerequisites and no recipe adds them to the first pattern rule
+    /// that gives one ([`MakeModel::joined_rules`]).
     pub fn rule_for<'a>(&'a self, target: &str) -> Option<(&'a Rule, Option<Stem>)> {
-        if let Some(r) = self.rules.get(target) {
-            return Some((r, None));
+        let ruled = self.ruled_name(target);
+        let name = ruled.as_deref().unwrap_or(target);
+        if let Some(first) = self.joined_rules(name).first() {
+            return Some((&first.rule, Some(first.stem.clone())));
         }
-        if let Some(r) = self.ruled_name(target).and_then(|name| self.rules.get(&name)) {
+        if let Some(r) = self.rules.get(name) {
             return Some((r, None));
         }
         self.pattern_rules_for(target).into_iter().next().map(|(rule, stem)| (rule, Some(stem)))
@@ -1123,6 +1184,66 @@ impl MakeModel {
             .collect();
         fits.sort_by_key(|(_, stem)| stem.whole().len());
         fits
+    }
+
+    /// The ways a pattern rule makes `target`, whose own rules give it
+    /// prerequisites and no recipe, in the order they are tried. None for any
+    /// other target.
+    pub(super) fn joined_rules(&self, target: &str) -> &[Joined] {
+        self.joined.get(target).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// The pattern rules that make `name`, each with the rule to plan it by and
+    /// what its `%` stands for: that rule itself, or, where the name has a rule of
+    /// its own that gives no recipe, the two joined.
+    pub(super) fn made_by_patterns(&self, name: &str) -> Vec<(&Rule, &Rule, Stem)> {
+        if self.rules.contains_key(name) {
+            return self
+                .joined_rules(name)
+                .iter()
+                .map(|way| (&self.pattern_rules[way.by], &way.rule, way.stem.clone()))
+                .collect();
+        }
+        self.pattern_rules_for(name).into_iter().map(|(rule, stem)| (rule, rule, stem)).collect()
+    }
+
+    /// Settle which targets a pattern rule makes though they have a rule of their
+    /// own: one whose rules give it prerequisites and no recipe is made by a
+    /// pattern rule its name fits, whose recipe then has those prerequisites after
+    /// the pattern rule's own. A phony name is no file and no pattern rule is for
+    /// it, a rule whose recipe is empty (`target: ;`) has one, and a target a plan
+    /// file states whole is made as the file says.
+    ///
+    /// Asked once, when every rule has been read.
+    pub(super) fn join_pattern_rules(&mut self) {
+        let states = |rule: &Rule| rule.targets.iter().any(|t| self.stated.contains(t));
+        let mut joined = HashMap::new();
+        for (target, own) in &self.rules {
+            if !own.recipe.is_empty()
+                || self.phony.contains(target)
+                || self.stated.contains(target)
+                || self.made_by.contains_key(target)
+                || declares_about_targets(target)
+            {
+                continue;
+            }
+            let mut ways: Vec<Joined> = Vec::new();
+            for (rule, stem) in self.pattern_rules_for(target) {
+                let Some(by) = self.pattern_rules.iter().position(|r| std::ptr::eq(r, rule)) else { continue };
+                let fits = |t: &&String| Stem::of(t, "%", target).as_ref() == Some(&stem);
+                let Some(pattern) = rule.targets.iter().find(fits) else { continue };
+                // A pattern that is `%` alone is for the names no other fits.
+                let last = pattern == "%" && !ways.is_empty();
+                if (rule.recipe.is_empty() && !states(rule)) || last || self.never_used(by, pattern) {
+                    continue;
+                }
+                ways.push(Joined { rule: rule.with_own(own, &stem), stem, by });
+            }
+            if !ways.is_empty() {
+                joined.insert(target.clone(), ways);
+            }
+        }
+        self.joined = joined;
     }
 
     /// Whether no rule is for `name` but pattern rules for names in no folder,
@@ -1996,7 +2117,7 @@ fn join_continuations(text: &str) -> Vec<String> {
     let mut cont = false;
     for line in text.split('\n') {
         let line = line.strip_suffix('\r').unwrap_or(line);
-        if cont && !cur.starts_with('\t') {
+        if cont && !cur.starts_with('\t') && own_line_recipe(&cur).is_none() {
             cur.truncate(cur.trim_end_matches([' ', '\t']).len());
             cur.push(' ');
             cur.push_str(line.trim_start_matches([' ', '\t']));
@@ -2327,6 +2448,36 @@ fn rule_colon(line: &str) -> Option<usize> {
             _ => {}
         }
         i += 1;
+    }
+    None
+}
+
+/// Index of the `;` that ends the prerequisites of a rule whose line holds the
+/// first line of its recipe: `target: needs ; command`. `None` for any other line,
+/// a variable a rule sets for its target (`target: NAME = a; b`) among them.
+fn own_line_recipe(line: &str) -> Option<usize> {
+    if line.starts_with('\t') || parse_assignment(line).is_some() {
+        return None;
+    }
+    let colon = rule_colon(line)?;
+    let at = unquoted_semicolon(line)?;
+    (at > colon && parse_assignment(&line[colon + 1..]).is_none()).then_some(at)
+}
+
+/// Index of the first `;` of `text` that stands for itself: one before any
+/// comment, outside every variable reference, with no backslash in front of it.
+fn unquoted_semicolon(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b';' => return Some(i),
+            b'#' => return None,
+            b'\\' => i += 2,
+            b'$' if matches!(bytes.get(i + 1), Some(b'(' | b'{')) => i = read_balanced(text, i + 1).1,
+            b'$' => i += 2,
+            _ => i += 1,
+        }
     }
     None
 }
@@ -3671,6 +3822,40 @@ mod tests {
         for (name, value) in [("A", "x  y"), ("B", "a b"), ("C", ""), ("D", "p q"), ("ASSETS", "a.owl  r.tsv")] {
             assert_eq!(m.expand(&format!("$({name})")), value, "`{name}`");
         }
+    }
+
+    /// What follows the `;` on a rule's own line is the first line of its recipe,
+    /// ahead of the lines under it, and an empty one is a recipe that does
+    /// nothing. A `;` in a variable reference, in a comment or in the value of a
+    /// variable the rule sets for its target is none.
+    #[test]
+    fn a_rules_own_line_holds_the_first_line_of_its_recipe() {
+        let mut m = MakeModel::default();
+        m.ingest(concat!(
+            "S = in.txt ; one\n",
+            "a: b | c ; one; two # note\n\tthree\n",
+            "b:;one\n",
+            "c: ;\n",
+            "d: $(filter-out ;,x ; y)\n\tone\n",
+            "e: x # not ; one\n\ttwo\n",
+            "f: $(S)\n\ttwo\n",
+            "g: x ; one && \\\n  two # note \\\n  three\n",
+            "h: V = p ; q\n",
+        ))
+        .unwrap();
+        let rule = |t: &str| {
+            let r = &m.rules[t];
+            (r.prereqs.join(" "), r.order_only.join(" "), r.recipe.iter().map(|l| l.trim_end()).collect::<Vec<_>>())
+        };
+        let read = |needs: &str, after: &str, recipe: &[&'static str]| (needs.to_string(), after.to_string(), recipe.to_vec());
+        assert_eq!(rule("a"), read("b", "c", &["one; two", "three"]));
+        assert_eq!(rule("b"), read("", "", &["one"]));
+        assert_eq!(rule("c"), read("", "", &[""]));
+        assert_eq!(rule("d"), read("x y", "", &["one"]));
+        assert_eq!(rule("e"), read("x", "", &["two"]));
+        assert_eq!(rule("f"), read("in.txt", "", &["one", "two"]));
+        assert_eq!(rule("g"), read("x", "", &["one &&  two ; three"]));
+        assert!(rule("h").2.is_empty());
     }
 
     /// A rule that can only say the repository has to write it sends its
