@@ -1024,7 +1024,7 @@ pub fn step(
             model.import_sources.iter().filter(|s| s.direct).cloned().collect();
         if !direct.is_empty() {
             let mut root = model.clone();
-            crate::cmd::restore_root_for_save(&mut root);
+            crate::cmd::set_imports_apart(&mut root);
             let mut docs = vec![crate::sparql::GraphDoc::Root(root)];
             docs.extend(direct.into_iter().map(crate::sparql::GraphDoc::Import));
             q.set_graph_docs(docs);

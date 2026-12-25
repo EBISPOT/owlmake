@@ -2859,21 +2859,23 @@ impl Ctx {
     /// different one.
     fn individual_id(&self, iri: &str) -> String {
         let id = self.curie(iri);
-        let expands_back = if id.starts_with("http://") || id.starts_with("https://") {
-            id == iri
-        } else {
-            match id.split_once(':') {
-                Some((prefix, local)) => match self.idspaces.iter().find(|(p, _)| p == prefix) {
-                    Some((_, ns)) => format!("{ns}{local}") == iri,
-                    None => expand_obo_id(&id) == iri,
-                },
-                None => expand_obo_id(&id) == iri,
-            }
-        };
-        if expands_back {
+        if self.expands_to(&id, iri) {
             id
         } else {
             iri.to_string()
+        }
+    }
+    /// Whether the reader expands `id` to `iri`.
+    fn expands_to(&self, id: &str, iri: &str) -> bool {
+        if id.starts_with("http://") || id.starts_with("https://") {
+            return id == iri;
+        }
+        let declared = id
+            .split_once(':')
+            .and_then(|(prefix, local)| Some((self.idspaces.iter().find(|(p, _)| p == prefix)?, local)));
+        match declared {
+            Some(((_, ns), local)) => iri.strip_prefix(ns.as_str()) == Some(local),
+            None => expand_obo_id(id) == iri,
         }
     }
     /// The IRI shortened against a namespace the DOCUMENT declares, or `None` when
@@ -4159,14 +4161,21 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             }
         }
     }
-    // A clause target with no stanza of its own — an entity declared and
-    // labelled by an import — is commented from the closure's labels, while the
-    // document imports them. The document's own label wins where both exist.
+    // A clause target with no label here — an entity its import declares and
+    // labels — is commented from the labels of the closure, while the document
+    // imports it and its id says which entity it is. A cleaned document is
+    // written from its own frames and names nothing else. The ids are only
+    // compared, so they use none of the document's prefixes.
     let importing = model.ont.iter().any(|ac| matches!(ac.component, horned_owl::model::Component::Import(_)));
-    if importing {
-        for (iri, label) in &model.banner_labels {
-            labels.entry(ctx.id(iri)).or_insert_with(|| label.clone());
+    if importing && !model.obo_cleaned {
+        let used = ctx.used.borrow().clone();
+        for (iri, label) in crate::cmd::closure_labels(model) {
+            let id = ctx.id(&iri);
+            if ctx.expands_to(&id, &iri) {
+                labels.entry(id).or_insert(label);
+            }
         }
+        *ctx.used.borrow_mut() = used;
     }
 
     // The body is buffered because the header's `idspace:` lines can only be

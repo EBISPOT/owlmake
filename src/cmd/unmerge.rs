@@ -93,12 +93,12 @@ pub fn step(
     let mut files = args.input.iter();
     let mut iris = args.common.input_iri.iter();
     let mut base = match piped {
-        Some(piped) => piped,
+        Some(piped) => crate::cmd::take_or_load_no_imports(Some(piped), None, &args.common)?,
         None => {
             let file = files.next();
             let input_iri = if file.is_none() { iris.next().cloned().into_iter().collect() } else { Vec::new() };
             let common = crate::cmd::CommonArgs { input_iri, ..args.common.clone() };
-            crate::cmd::take_or_load(None, file.map(PathBuf::as_path), &common)?
+            crate::cmd::take_or_load_no_imports(None, file.map(PathBuf::as_path), &common)?
         }
     };
     let mut subtrahends: Vec<PathBuf> = files.cloned().collect();

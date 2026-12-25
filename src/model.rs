@@ -247,6 +247,16 @@ pub struct Model {
     /// [`Model::detach_import_closure`], and then what came from an import is its
     /// own content and is written.
     pub imported_components: std::collections::HashSet<AnnotatedComponent<RcStr>>,
+    /// The components an import states and the root asserts as well. They are the
+    /// root's, and once the root drops one the closure still holds it.
+    pub also_imported: std::collections::HashSet<AnnotatedComponent<RcStr>>,
+    /// The content of the imports closure while it is held apart from the root:
+    /// a command that works on the root alone, and a save, leave it here for the
+    /// next command that works on the closure.
+    pub imports_apart: Option<ImportsApart>,
+    /// Where the imports of this document are found, for a command that works on
+    /// the closure of a document read without it.
+    pub imports_from: Option<ImportsFrom>,
     /// Whether this model came from a source that EXPRESSES blank-node identity
     /// at all — an RDF/XML document, where two occurrences are one node only if
     /// the document says so with an `rdf:nodeID`.
@@ -455,6 +465,26 @@ pub struct Model {
     /// `DisjointClasses` is PARTIALLY translatable, and OBA's `oba.obo` carries
     /// its `disjoint_from:` clause while having no `owl-axioms:` line at all.
     pub obo_drop_untranslatable: bool,
+    /// Written as OBO, this document is a cleaned one (`convert --clean-obo`).
+    pub obo_cleaned: bool,
+}
+
+/// The content a document's imports closure holds, apart from the document (see
+/// [`Model::imports_apart`]).
+#[derive(Clone)]
+pub struct ImportsApart {
+    /// The imports the document declares: those the content stands for.
+    pub iris: Vec<String>,
+    pub sources: Vec<ImportSource>,
+    pub components: std::collections::HashSet<AnnotatedComponent<RcStr>>,
+}
+
+/// Where the imports of a document are found: through the catalog a command
+/// names, else through the one beside the document.
+#[derive(Clone, Debug, Default)]
+pub struct ImportsFrom {
+    pub catalog: Option<std::path::PathBuf>,
+    pub input: Option<std::path::PathBuf>,
 }
 
 /// Where a document was read from.
@@ -486,6 +516,9 @@ impl Model {
             inlined_imports: Vec::new(),
             import_sources: Vec::new(),
             imported_components: Default::default(),
+            also_imported: Default::default(),
+            imports_apart: None,
+            imports_from: None,
             rdf_blank_node_identity: false,
             owl_shared_owners: std::collections::HashMap::new(),
             import_order: Vec::new(),
@@ -509,6 +542,7 @@ impl Model {
             format_is_new: false,
             obo_source: false,
             obo_drop_untranslatable: false,
+            obo_cleaned: false,
         }
     }
 
@@ -533,6 +567,9 @@ impl Model {
             inlined_imports: Vec::new(),
             import_sources: Vec::new(),
             imported_components: Default::default(),
+            also_imported: Default::default(),
+            imports_apart: None,
+            imports_from: None,
             rdf_blank_node_identity: false,
             owl_shared_owners: std::collections::HashMap::new(),
             import_order: Vec::new(),
@@ -556,6 +593,7 @@ impl Model {
             format_is_new: false,
             obo_source: false,
             obo_drop_untranslatable: false,
+            obo_cleaned: false,
         }
     }
 
@@ -575,6 +613,9 @@ impl Model {
         self.inlined_imports = other.inlined_imports.clone();
         self.import_sources = other.import_sources.clone();
         self.imported_components = other.imported_components.clone();
+        self.also_imported = other.also_imported.clone();
+        self.imports_apart = other.imports_apart.clone();
+        self.imports_from = other.imports_from.clone();
         self.rdf_blank_node_identity = other.rdf_blank_node_identity;
         self.owl_shared_owners = other.owl_shared_owners.clone();
         self.import_order = other.import_order.clone();
@@ -598,6 +639,7 @@ impl Model {
         self.format_is_new = other.format_is_new;
         self.obo_source = other.obo_source;
         self.obo_drop_untranslatable = other.obo_drop_untranslatable;
+        self.obo_cleaned = other.obo_cleaned;
     }
 
     /// Declare that this model is a brand-new ontology, whose document format
@@ -621,7 +663,9 @@ impl Model {
     pub fn detach_import_closure(&mut self) {
         self.inlined_imports.clear();
         self.imported_components.clear();
+        self.also_imported.clear();
         self.import_sources.clear();
+        self.imports_apart = None;
         // The closure's entities described a document that still imported;
         // once the closure's axioms are the document's own, an entity the
         // closure declared is declared HERE, and suppressing its stub or its
@@ -718,6 +762,9 @@ impl Clone for Model {
         m.inlined_imports = self.inlined_imports.clone();
         m.import_sources = self.import_sources.clone();
         m.imported_components = self.imported_components.clone();
+        m.also_imported = self.also_imported.clone();
+        m.imports_apart = self.imports_apart.clone();
+        m.imports_from = self.imports_from.clone();
         m.owl_shared_owners = self.owl_shared_owners.clone();
         m.import_order = self.import_order.clone();
         m.idspaces = self.idspaces.clone();
@@ -739,6 +786,7 @@ impl Clone for Model {
         m.format_prefixes_cleared = self.format_prefixes_cleared;
         m.format_is_new = self.format_is_new;
         m.obo_drop_untranslatable = self.obo_drop_untranslatable;
+        m.obo_cleaned = self.obo_cleaned;
         m
     }
 }

@@ -2662,14 +2662,10 @@ fn write_to_with<W: Write>(
             // A document merged in after the pipeline opened is one more the
             // banners draw from, so the labels are settled now, under the
             // identity the document is written with.
-            let labels = if !model.banner_docs.is_empty() {
-                let (iri, version) = crate::build::model_ontology_id(model);
-                let own = crate::cmd::doc_labels(model);
-                crate::cmd::fold_banner_docs(&model.banner_docs, iri.as_deref(), version.as_deref(), &own)
-            } else if !model.banner_labels.is_empty() {
-                model.banner_labels.clone()
-            } else {
+            let labels = if model.banner_docs.is_empty() && model.banner_labels.is_empty() {
                 crate::cmd::rdfs_labels(model)
+            } else {
+                crate::cmd::closure_labels(model)
             };
             if let Ok(dbg) = std::env::var("OM_BANNER_DEBUG") {
                 eprintln!(

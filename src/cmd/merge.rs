@@ -223,7 +223,11 @@ impl Source {
             Source::Iri(_) => None,
         };
         let (map, base) = crate::cmd::import_resolution(catalog, path)?;
-        let doc = io::imports::through(&map, || self.load(format, iri_catalog))?;
+        let mut doc = io::imports::through(&map, || self.load(format, iri_catalog))?;
+        doc.imports_from = Some(crate::model::ImportsFrom {
+            catalog: catalog.map(PathBuf::from),
+            input: path.map(PathBuf::from),
+        });
         let mut read = Vec::new();
         crate::cmd::for_each_import(
             crate::cmd::imports_of(&doc),
@@ -320,18 +324,20 @@ impl Input {
     ///
     /// A closure an earlier command lent it stays lent, unless the merge
     /// attributes provenance: then each ontology of it is read again, on its
-    /// own. Imports nothing lent yet are read here.
+    /// own. Imports nothing lent yet are read here, from where the document they
+    /// belong to finds them, or through `catalog` for one that does not say.
     fn piped(
         mut doc: Model,
         provenance: bool,
         catalog: Option<&std::path::Path>,
     ) -> anyhow::Result<(Input, bool)> {
+        crate::cmd::take_imports_back(&mut doc);
         if !doc.import_sources.is_empty() {
             if !provenance {
                 return Ok((Input { doc, imports: Vec::new(), fresh: false }, true));
             }
             let sources = std::mem::take(&mut doc.import_sources);
-            crate::cmd::restore_root_for_save(&mut doc);
+            crate::cmd::set_imports_apart(&mut doc);
             doc.detach_import_closure();
             doc.banner_docs.truncate(1);
             let mut read = Vec::new();
@@ -344,7 +350,11 @@ impl Input {
             }
             return Ok((Input::new(doc, read, false), false));
         }
-        let (map, base) = crate::cmd::import_resolution(catalog, None)?;
+        let from = doc.imports_from.clone().unwrap_or_else(|| crate::model::ImportsFrom {
+            catalog: catalog.map(PathBuf::from),
+            input: None,
+        });
+        let (map, base) = crate::cmd::import_resolution(from.catalog.as_deref(), from.input.as_deref())?;
         let mut read = Vec::new();
         crate::cmd::for_each_import(
             crate::cmd::imports_of(&doc),
