@@ -100,6 +100,17 @@ pub struct ArtefactPlan {
     /// ([`stems::choose_for_the_files`]); what this says of the target is true
     /// whichever it is, and is all there is to it where there is none.
     pub own_rule: Option<OwnRule>,
+    /// Whether a pattern target makes this target, said where the steps the plan
+    /// states for the two would tell it wrong; otherwise a target with the steps of
+    /// a pattern target its name fits is made by it, and any other is not.
+    ///
+    /// `true` where the pattern target is one the plan cannot state for every name
+    /// ([`Step::Refused`]), or what is known of this name lets its steps say more.
+    /// Such a target has no rule of its own: while what it needs is not there it
+    /// has none, and a file of its name is a file of the repository. `false` for a
+    /// rule of the target's own that does what the pattern target would: it is there
+    /// whatever is missing, and the build fails for want of it.
+    pub by_pattern: Option<bool>,
     /// The target is made each time a run reaches it, however new its file is: its
     /// rule needs nothing and is run all the same (`log::`, a double colon).
     pub always: bool,
@@ -351,7 +362,8 @@ impl ArtefactPlan {
         self.always = branch.always;
         self.terminal = branch.terminal;
         self.own_variables = branch.own_variables;
-        // A branch says the whole of what the target needs.
+        // A branch says the whole of what the target needs. Whether a pattern
+        // target makes it is asked of the needs the branch gives it.
         self.own_rule = None;
     }
 }
@@ -578,7 +590,9 @@ pub fn bind_clock(text: &str, at: &jiff::Zoned) -> anyhow::Result<String> {
 
 /// How a string in a plan refers to what a repository file holds when the
 /// build runs: `{file:PATH}`, PATH as a recipe names the file, from the
-/// directory the build runs in.
+/// directory the build runs in. The file is read when the recipe of the target
+/// whose step holds the reference is about to run, and as the run starts where
+/// the reference is outside any step.
 ///
 /// The file is repository content a curator edits — EFO pins the MONDO release
 /// its import is cut from as one address in `mondo_mirror_version.txt`, and
@@ -587,6 +601,11 @@ pub fn bind_clock(text: &str, at: &jiff::Zoned) -> anyhow::Result<String> {
 /// said on the day the plan was written. A run binds the reference
 /// ([`bind_files`]), so moving the pin changes what the next build fetches
 /// without the plan changing.
+///
+/// The reference is to the one plain word the file holds, and a step fails where
+/// the file holds anything else, or is not there. What a recipe reads any other
+/// way — as the words of a command line, or from a file its own steps write — is a
+/// command of the line's shell or a capture, as every other command is.
 ///
 /// The release version is the one thing a file holds that the plan refers to
 /// otherwise: it is a run input a caller may name, so references to
@@ -761,6 +780,16 @@ pub fn bind_params(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -
 /// program its recipe lines open with, and the options every chain of
 /// commands opens with.
 pub const LAUNCHER: &str = "ROBOT";
+
+/// `name` as the name of a target or of a file one needs: without the `./` it opens
+/// with, which names the same file. A `./` that nothing follows is the directory itself.
+pub fn plain_name(name: &str) -> &str {
+    let mut plain = name;
+    while let Some(rest) = plain.strip_prefix("./").map(|rest| rest.trim_start_matches('/')).filter(|rest| !rest.is_empty()) {
+        plain = rest;
+    }
+    plain
+}
 
 /// Whether `given` is the ontology command `planned` is, to every step of a
 /// plan whose catalog is `catalog` (relative to the directory the build runs
@@ -1564,6 +1593,22 @@ impl fmt::Display for Plan {
 
 #[cfg(test)]
 mod tests {
+    /// As GNU Make 4.3 reads each of these as a goal.
+    #[test]
+    fn a_name_is_read_without_the_folder_it_is_in_anyway() {
+        for (name, plain) in [
+            ("./a.txt", "a.txt"),
+            (".//./a.txt", "a.txt"),
+            ("./", "./"),
+            ("././", "./"),
+            ("../a.txt", "../a.txt"),
+            (".a/b", ".a/b"),
+            ("a/./b", "a/./b"),
+        ] {
+            assert_eq!(super::plain_name(name), plain, "{name}");
+        }
+    }
+
     /// A launcher is the same command to a plan's steps under another path to
     /// the same program, other logging, and a catalog that is the plan's own;
     /// another program, another catalog or another option is another command.
