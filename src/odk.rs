@@ -331,14 +331,19 @@ fn configuration_under(
                     grouped: false,
                 });
             }
-            // A pattern target is a pattern rule, with `%` where its text stands,
-            // and it replaces the rules the standard build has for the same
-            // pattern. The file may state one pattern more than once, each with
-            // needs of its own.
+            // A pattern target is a pattern rule, with `%` where its text stands.
+            // One that `extends` comes after the rules the standard build has for
+            // the same pattern, as a rule in a repository's own Makefile does;
+            // any other replaces them. The file may state one pattern more than
+            // once, each with needs of its own.
             let pattern = |text: &String| text.replacen(crate::plan::stems::STEM, "%", 1);
-            let patterns: Vec<String> =
-                spec.targets.iter().filter(|t| crate::plan::stems::holds_stem(&t.target)).map(|t| pattern(&t.target)).collect();
-            make.pattern_rules.retain(|r| !patterns.iter().any(|p| r.targets.contains(p)));
+            let replaced: Vec<String> = spec
+                .targets
+                .iter()
+                .filter(|t| crate::plan::stems::holds_stem(&t.target) && !t.extends)
+                .map(|t| pattern(&t.target))
+                .collect();
+            make.pattern_rules.retain(|r| !replaced.iter().any(|p| r.targets.contains(p)));
             for t in &spec.targets {
                 // A target that exists only under a group's switch makes the
                 // switch one of the build's, as the conditional around its rule
