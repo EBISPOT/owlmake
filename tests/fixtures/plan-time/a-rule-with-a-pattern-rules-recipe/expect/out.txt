@@ -1,0 +1,11 @@
+p.out: 0
+x.out: 2
+absent.out: 2
+e.out: 2
+x.end: 2
+y.out: 0
+y.out BRI=true: 2
+w.res: 2
+late.out: 0
+sub/o-x: 2
+sub/o-z: 0
