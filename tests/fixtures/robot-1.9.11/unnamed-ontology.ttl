@@ -1,0 +1,17 @@
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+[ a owl:Ontology ;
+  owl:versionInfo "2026-01-01", "typed"^^xsd:string ;
+  owl:deprecated true ;
+  owl:priorVersion <http://example.org/prior.owl> ;
+  owl:backwardCompatibleWith <http://example.org/back.owl> ;
+  owl:incompatibleWith <http://example.org/not.owl> ;
+  rdfs:comment "a comment" ] .
+
+<http://example.org/A> a owl:Class .
+
+[ a <http://example.org/A> ;
+  owl:versionInfo "of an individual" ;
+  rdfs:label "one" ] .

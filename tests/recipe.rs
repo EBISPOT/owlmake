@@ -380,6 +380,64 @@ fn an_unmerge_keeps_its_first_input_and_subtracts_the_others() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A recipe line opens over what its first command to name an input reads: that
+/// command's first `--input`, or its first `--input-iri` where it is given no
+/// `--input`. Every other input is merged into it or subtracted from it. The
+/// first line of a recipe, a later one, and a command after another on one line
+/// all open so, with the Makefile there and from the plan alone. As ROBOT
+/// 1.9.10 (ODK v1.6.1) runs the same commands over the same two ontologies.
+#[test]
+fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11");
+    let dir = workdir("input-order");
+    for name in ["input-order-a.ofn", "input-order-b.ofn"] {
+        std::fs::copy(fixtures.join(name), dir.join(name)).unwrap();
+    }
+    std::fs::copy(fixtures.join("input-order-catalog.xml"), dir.join("catalog-v001.xml")).unwrap();
+    let iri = "http://example.org/input-order/a.owl";
+    let commands = [
+        ("merge", format!("robot merge -I {iri} -i input-order-b.ofn -o $@")),
+        ("unmerge", format!("robot unmerge -I {iri} --input=input-order-b.ofn -o $@")),
+        ("chain", format!("robot merge -I {iri} merge -i input-order-b.ofn -o $@")),
+    ];
+    let before = "robot convert -i input-order-b.ofn -o before.ofn";
+    let mut makefile = String::from("all:");
+    let mut rules = String::new();
+    let mut targets = Vec::new();
+    for (name, command) in &commands {
+        for (at, recipe) in [
+            ("first", format!("\t{command}\n")),
+            ("later", format!("\t{before}\n\t{command}\n")),
+            ("after", format!("\t{before} && {command}\n")),
+            ("tolerated", format!("\t{before} && {command} || true\n")),
+        ] {
+            let target = format!("{name}-{at}.ofn");
+            makefile += &format!(" {target}");
+            rules += &format!("\n{target}: input-order-a.ofn input-order-b.ofn\n{recipe}");
+            targets.push((target, format!("input-order.{name}.robot.ofn")));
+        }
+    }
+    makefile += &format!("\n{rules}");
+    std::fs::write(dir.join("Makefile"), &makefile).unwrap();
+    let planned = std::process::Command::new(BIN)
+        .args(["make", "--plan-only", "--regenerate"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    let built = std::process::Command::new(BIN).args(["make", "all"]).current_dir(&dir).output().expect("running om");
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    for (target, robot) in &targets {
+        assert_eq!(
+            std::fs::read_to_string(dir.join(target)).unwrap(),
+            std::fs::read_to_string(fixtures.join(robot)).unwrap(),
+            "{target}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `om make <args>` in `dir`, given `secs` seconds to finish: whether the build
 /// succeeded and what it said, or `None` where it was still running then and
 /// was stopped. A build that never ends fails a test instead of holding it up.
