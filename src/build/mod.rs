@@ -15,6 +15,7 @@ use crate::cmd;
 
 mod claims;
 pub mod fetch;
+pub mod held_fetch;
 pub mod recipe;
 pub mod schedule;
 
@@ -4062,6 +4063,37 @@ fn run_shell_step(repo: &Repo, step: &Step) -> Result<()> {
     }
 }
 
+/// [`run_shell_step`] for a step of `target`'s recipe. A command line that
+/// fetches and fails leaves no target it had begun: `( curl URL | sort ) > $@`
+/// opens the file before the fetch, and an empty file is one a later run takes
+/// for the download. A target the line did not touch is left as it was.
+fn run_shell_step_of(repo: &Repo, step: &Step, target: Option<&str>) -> Result<()> {
+    let fetches = matches!(step, Step::Shell { command, .. } if held_fetch::fetches(command));
+    let Some(file) = target.filter(|_| fetches).map(|t| repo.dir.join(t)) else {
+        return run_shell_step(repo, step);
+    };
+    let state = || std::fs::symlink_metadata(&file).ok().filter(|m| m.is_file()).map(|m| (m.len(), m.modified().ok()));
+    let before = state();
+    run_shell_step(repo, step).inspect_err(|_| {
+        if state().is_some_and(|now| before != Some(now)) {
+            let _ = std::fs::remove_file(&file);
+        }
+    })
+}
+
+/// Whether a step is a command line that fetches and that the recipe lets fail,
+/// `curl URL | sort > $@ || true`.
+fn lets_a_fetch_fail(step: &Step) -> bool {
+    use crate::odk::robot::{split_shell_seq, ShellSep};
+    let Step::Shell { command, .. } = step else { return false };
+    match split_shell_seq(command).as_slice() {
+        [tried @ .., (last, None)] if matches!(last.trim(), "true" | ":") => {
+            matches!(tried.last(), Some((_, Some(ShellSep::Or)))) && tried.iter().any(|(c, _)| held_fetch::fetches(c))
+        }
+        _ => false,
+    }
+}
+
 /// What the plan's own captures printed for this run, each by its name: run
 /// in the order the plan lists them when the invocation starts building,
 /// whatever it builds, and held for the rest of it.
@@ -4513,7 +4545,7 @@ fn run_shell_step_in_pipeline(
         _ => false,
     };
     if !touches_target {
-        run_shell_step(repo, step)?;
+        run_shell_step_of(repo, step, target)?;
         return Ok(model);
     }
     let path = repo.dir.join(target.expect("target present when touched"));
@@ -4530,7 +4562,7 @@ fn run_shell_step_in_pipeline(
             None => crate::io::save(&mut model, &path)?,
         }
     }
-    if let Err(e) = run_shell_step(repo, step) {
+    if let Err(e) = run_shell_step_of(repo, step, target) {
         // What was handed to the command is not the target, and left in place it
         // would count as one built.
         if handed_over {
@@ -6708,7 +6740,7 @@ fn surface_produced(repo: &Repo, target: &str, steps: &[Step], out: &Path) -> Re
         // Nor is one whose command failed where the recipe lets it fail
         // (`cmd || true`) before it wrote the target: the recipe asked for
         // nothing more, and the failure is reported where it happened.
-        if repo.unwritten.lock().unwrap().contains(target) {
+        if repo.unwritten.lock().unwrap().contains(target) || Step::flattened(steps).any(lets_a_fetch_fail) {
             return Ok(());
         }
         bail!("steps completed but did not produce {}", produced.display());

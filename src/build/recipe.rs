@@ -1442,7 +1442,9 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
 /// directory is first on its `PATH`, so a script the line starts that calls a
 /// served tool by name reaches this binary too, as does a served program that
 /// `java` or `perl` is handed, and the run's assignments are in its
-/// environment ([`exported`]).
+/// environment ([`exported`]). What a fetch of the line feeds waits for the
+/// fetch, so one that fails fails its pipeline and leaves no file
+/// ([`hold`](super::held_fetch::hold)).
 ///
 /// A recipe line, a captured command and a condition a shell decides all start
 /// here, so no command of a step reaches a program of the machine's under a
@@ -1450,6 +1452,8 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
 fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(String, String)]) -> Result<(Command, String)> {
     let shims = shim_dir(exe)?;
     let rewritten = served_in_assignments(&rewrite_tools(sub, exe, robot_prefix), dir, &shims)?;
+    let om = format!("'{}'", shims.join("om").display().to_string().replace('\'', r"'\''"));
+    let rewritten = super::held_fetch::hold(&rewritten, &om);
     let mut cmd = Command::new("sh");
     cmd.arg("-c").arg(&rewritten).current_dir(dir);
     // The shim directory leads whichever `PATH` the shell is to have: the
