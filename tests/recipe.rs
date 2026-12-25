@@ -742,6 +742,74 @@ fn a_pattern_rule_that_needs_its_own_target_makes_it_only_where_it_is_named() {
     }
 }
 
+/// What a build leaves of `files`, each written an hour later than the one before it:
+/// `om make` with `args` over `makefile`, and then from the plan alone. Each build has the
+/// files afresh, and both have to succeed.
+fn left_of_dated_files(name: &str, makefile: &str, files: &[(&str, &str)], args: &[&str]) -> [Vec<(String, String)>; 2] {
+    use std::time::{Duration, SystemTime};
+    let dir = workdir(name);
+    let lay_out = || {
+        for file in std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().path()) {
+            let kept = file.ends_with("Makefile") || file.ends_with("owlmake.yaml") || file.is_dir();
+            if !kept {
+                std::fs::remove_file(file).unwrap();
+            }
+        }
+        for (file, age) in files.iter().zip((1..=files.len() as u64).rev()) {
+            std::fs::write(dir.join(file.0), file.1).unwrap();
+            let dated = std::fs::File::options().write(true).open(dir.join(file.0)).unwrap();
+            dated.set_modified(SystemTime::now() - Duration::from_secs(3600 * age)).unwrap();
+        }
+    };
+    let left = || {
+        let mut left: Vec<(String, String)> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|file| file.is_file() && !file.ends_with("Makefile") && !file.ends_with("owlmake.yaml"))
+            .map(|file| (file.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&file).unwrap()))
+            .collect();
+        left.sort();
+        left
+    };
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    lay_out();
+    let (ok, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+    assert!(ok, "{name}: {said}");
+    let made = ["with the Makefile", "from the plan alone"].map(|how| {
+        lay_out();
+        let (ok, said) = make_within(&dir, args, 30).expect("building");
+        assert!(ok, "{name}, {how}:\n{said}");
+        let _ = std::fs::remove_file(dir.join("Makefile"));
+        left()
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    made
+}
+
+/// A file that is there is a target like any other where a pattern rule makes it: one
+/// a target made for a goal of the command line needs is made again when what it is
+/// made from is newer, and so is what that needs. The files are GNU Make 4.3's.
+#[test]
+fn a_file_a_goal_is_made_from_is_made_again_when_it_is_old() {
+    let rules = "all: other\n%.out: %.txt\n\tcp $< $@\n%.txt: %.tsv\n\tcp $< $@\n%.tsv: %.raw\n\tcp $< $@\n";
+    let left = |files: &[&str]| -> Vec<(String, String)> {
+        files.iter().map(|f| (f.to_string(), "new".to_string())).chain([("other".to_string(), String::new())]).collect()
+    };
+    for (name, files, made) in [
+        ("old-file", &[("other", ""), ("a.txt", "old"), ("a.tsv", "new")][..], left(&["a.out", "a.tsv", "a.txt"])),
+        (
+            "old-files",
+            &[("other", ""), ("a.txt", "old"), ("a.tsv", "old"), ("a.raw", "new")],
+            left(&["a.out", "a.raw", "a.tsv", "a.txt"]),
+        ),
+        ("old-goal", &[("other", ""), ("a.txt", "old"), ("a.out", "old"), ("a.tsv", "new")], left(&["a.out", "a.tsv", "a.txt"])),
+    ] {
+        for (how, left) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, rules, files, &["a.out"])) {
+            assert_eq!(left, made, "{name}, {how}");
+        }
+    }
+}
+
 /// A rule for any name at all (`%: %.gen`) that stands under a switch gives a name one
 /// more to be made from without end, and a plan that names such a target is written.
 #[test]

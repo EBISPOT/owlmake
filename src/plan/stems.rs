@@ -209,14 +209,16 @@ fn read_in(value: &mut serde_json::Value, read: &dyn Fn(&str) -> String) {
 /// Add to `plan` the targets that build `goal` from its pattern targets: the
 /// target made for `goal`, and before it each intermediate made to build it
 /// from. `dir` is the directory the build runs in, which the repository's
-/// files are named from.
+/// files are named from. What one of these needs and is there may be older than
+/// what a pattern target makes it from, so that is a target of the build too,
+/// looked for as a goal is.
 ///
 /// Returns the names added, or `None` where no pattern target builds `goal`
 /// and the plan is as it was. A name the plan already holds a target for,
 /// whether or not it has a rule, is the plan's to build and gets none. `goals` is
 /// what the run was asked for by name ([`PatternMade::of`]).
 pub fn add_targets_for(plan: &mut Plan, goal: &str, goals: &[String], dir: &Path) -> Result<Option<Vec<String>>> {
-    if plan.pattern_targets.is_empty() || target_of(plan, goal).is_some() {
+    if target_of(plan, goal).is_some() || fits(&plan.pattern_targets, goal).is_empty() {
         return Ok(None);
     }
     let known = PatternMade::of(plan, HashSet::new(), goals)?;
@@ -224,13 +226,28 @@ pub fn add_targets_for(plan: &mut Plan, goal: &str, goals: &[String], dir: &Path
     if !(Search { plan, dir, known: &known }).makes(goal, &mut Vec::new(), &mut made)? {
         return Ok(None);
     }
-    let names = made.iter().map(|(target, _)| target.target.clone()).collect();
+    let mut names: Vec<String> = made.iter().map(|(target, _)| target.target.clone()).collect();
     for (target, from) in made {
         // The target that was asked for is a goal, never an intermediate.
         let intermediate = target.target != goal;
         add(plan, target, from, intermediate);
     }
+    names.extend(add_files_needed(plan, &names, goals, dir)?);
     Ok(Some(names))
+}
+
+/// Add to `plan` the targets that make again, from its pattern targets, the files
+/// that are there and that the targets `names`, made in this run, need. Returns the
+/// names added.
+fn add_files_needed(plan: &mut Plan, names: &[String], goals: &[String], dir: &Path) -> Result<Vec<String>> {
+    let needs: Vec<String> = names.iter().filter_map(|n| target_of(plan, n)).flat_map(|t| t.needs.clone()).collect();
+    let mut added = Vec::new();
+    for need in needs {
+        if !built_otherwise(plan, &need) && dir.join(&need).exists() {
+            added.extend(add_targets_for(plan, &need, goals, dir)?.into_iter().flatten());
+        }
+    }
+    Ok(added)
 }
 
 /// Give each pattern target of `plan` that has a rule under one value of a switch
@@ -299,7 +316,9 @@ pub fn choose_for_the_files(plan: &mut Plan, dir: &Path, ruleless: HashSet<Strin
             Choice::NoneFits | Choice::AsStated => {}
         }
     }
+    let mut settled: Vec<String> = Vec::new();
     for (name, was, made) in changed {
+        settled.extend(made.iter().map(|(target, _)| target.target.clone()));
         for (target, from) in made {
             if target.target != name {
                 if target_of(plan, &target.target).is_none() {
@@ -329,6 +348,7 @@ pub fn choose_for_the_files(plan: &mut Plan, dir: &Path, ruleless: HashSet<Strin
         }
         replace(plan, ArtefactPlan { own_rule: None, ..target }, &own, dir);
     }
+    add_files_needed(plan, &settled, goals, dir)?;
     // What a target with a rule of its own needs is looked for afresh.
     let mut unstated: Vec<String> = known
         .named
