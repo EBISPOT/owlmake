@@ -50,7 +50,9 @@ pub struct Rule {
     /// for `all_robot_plugins`. Splitting them off here also keeps the separator
     /// itself, which is punctuation and never a filename, out of `prereqs`.
     pub order_only: Vec<String>,
-    /// Raw (unexpanded) recipe lines.
+    /// Raw (unexpanded) recipe lines, the one the rule's own line holds after a
+    /// `;` first. A rule that gives none has no recipe; one that gives an empty
+    /// line (`target: ;`) has a recipe that does nothing.
     pub recipe: Vec<String>,
     /// The variables consulted by the `ifeq`/`ifneq` conditionals enclosing the
     /// rule line that supplied this rule's RECIPE.
@@ -583,6 +585,10 @@ impl MakeModel {
                 self.apply_assignment(name, op, val);
                 continue;
             }
+            // The recipe line a rule's own line holds is the recipe's first, and a
+            // `#` in it is the shell's to read.
+            let own_recipe = own_line_recipe(raw);
+            let line = own_recipe.map_or(line, |at| strip_comment(&raw[..at]));
             if let Some(colon) = rule_colon(&line) {
                 // `a b &: c` groups its targets: the `&` belongs to the
                 // separator and names nothing.
@@ -631,7 +637,8 @@ impl MakeModel {
                     }
                     g
                 };
-                let mut recipe = Vec::new();
+                let mut recipe: Vec<String> =
+                    own_recipe.map(|at| before_comment(raw[at + 1..].trim_start()).to_string()).into_iter().collect();
                 while i < logical.len() {
                     let l = &logical[i];
                     if let Some(stripped) = l.strip_prefix('\t') {
@@ -671,11 +678,16 @@ impl MakeModel {
                     .collect();
                 // `target: normal… | order-only…` — split on the separator
                 // token. `|` is punctuation, never a filename.
-                let all: Vec<String> = self
-                    .expand_for(&rest, &|| super::gate::Structural::prerequisites(&targets.join(" ")))
-                    .split_whitespace()
-                    .map(str::to_string)
-                    .collect();
+                let mut needs =
+                    self.expand_for(&rest, &|| super::gate::Structural::prerequisites(&targets.join(" ")));
+                // A variable among the prerequisites may bring the `;` and the
+                // recipe line after it.
+                let may_bring_one = own_recipe.is_none() && parse_assignment(&rest).is_none();
+                if let Some(at) = may_bring_one.then(|| unquoted_semicolon(&needs)).flatten() {
+                    recipe.insert(0, before_comment(needs[at + 1..].trim_start()).to_string());
+                    needs.truncate(at);
+                }
+                let all: Vec<String> = needs.split_whitespace().map(str::to_string).collect();
                 let bar = all.iter().position(|t| t == "|");
                 let (prereqs, order_only) = match bar {
                     Some(i) => (all[..i].to_vec(), all[i + 1..].to_vec()),
@@ -1991,7 +2003,7 @@ fn join_continuations(text: &str) -> Vec<String> {
     let mut cont = false;
     for line in text.split('\n') {
         let line = line.strip_suffix('\r').unwrap_or(line);
-        if cont && !cur.starts_with('\t') {
+        if cont && !cur.starts_with('\t') && own_line_recipe(&cur).is_none() {
             cur.truncate(cur.trim_end_matches([' ', '\t']).len());
             cur.push(' ');
             cur.push_str(line.trim_start_matches([' ', '\t']));
@@ -2322,6 +2334,36 @@ fn rule_colon(line: &str) -> Option<usize> {
             _ => {}
         }
         i += 1;
+    }
+    None
+}
+
+/// Index of the `;` that ends the prerequisites of a rule whose line holds the
+/// first line of its recipe: `target: needs ; command`. `None` for any other line,
+/// a variable a rule sets for its target (`target: NAME = a; b`) among them.
+fn own_line_recipe(line: &str) -> Option<usize> {
+    if line.starts_with('\t') || parse_assignment(line).is_some() {
+        return None;
+    }
+    let colon = rule_colon(line)?;
+    let at = unquoted_semicolon(line)?;
+    (at > colon && parse_assignment(&line[colon + 1..]).is_none()).then_some(at)
+}
+
+/// Index of the first `;` of `text` that stands for itself: one before any
+/// comment, outside every variable reference, with no backslash in front of it.
+fn unquoted_semicolon(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b';' => return Some(i),
+            b'#' => return None,
+            b'\\' => i += 2,
+            b'$' if matches!(bytes.get(i + 1), Some(b'(' | b'{')) => i = read_balanced(text, i + 1).1,
+            b'$' => i += 2,
+            _ => i += 1,
+        }
     }
     None
 }
@@ -3627,6 +3669,40 @@ mod tests {
         for (name, value) in [("A", "x  y"), ("B", "a b"), ("C", ""), ("D", "p q"), ("ASSETS", "a.owl  r.tsv")] {
             assert_eq!(m.expand(&format!("$({name})")), value, "`{name}`");
         }
+    }
+
+    /// What follows the `;` on a rule's own line is the first line of its recipe,
+    /// ahead of the lines under it, and an empty one is a recipe that does
+    /// nothing. A `;` in a variable reference, in a comment or in the value of a
+    /// variable the rule sets for its target is none.
+    #[test]
+    fn a_rules_own_line_holds_the_first_line_of_its_recipe() {
+        let mut m = MakeModel::default();
+        m.ingest(concat!(
+            "S = in.txt ; one\n",
+            "a: b | c ; one; two # note\n\tthree\n",
+            "b:;one\n",
+            "c: ;\n",
+            "d: $(filter-out ;,x ; y)\n\tone\n",
+            "e: x # not ; one\n\ttwo\n",
+            "f: $(S)\n\ttwo\n",
+            "g: x ; one && \\\n  two # note \\\n  three\n",
+            "h: V = p ; q\n",
+        ))
+        .unwrap();
+        let rule = |t: &str| {
+            let r = &m.rules[t];
+            (r.prereqs.join(" "), r.order_only.join(" "), r.recipe.iter().map(|l| l.trim_end()).collect::<Vec<_>>())
+        };
+        let read = |needs: &str, after: &str, recipe: &[&'static str]| (needs.to_string(), after.to_string(), recipe.to_vec());
+        assert_eq!(rule("a"), read("b", "c", &["one; two", "three"]));
+        assert_eq!(rule("b"), read("", "", &["one"]));
+        assert_eq!(rule("c"), read("", "", &[""]));
+        assert_eq!(rule("d"), read("x y", "", &["one"]));
+        assert_eq!(rule("e"), read("x", "", &["two"]));
+        assert_eq!(rule("f"), read("in.txt", "", &["one", "two"]));
+        assert_eq!(rule("g"), read("x", "", &["one &&  two ; three"]));
+        assert!(rule("h").2.is_empty());
     }
 
     /// A rule that can only say the repository has to write it sends its
