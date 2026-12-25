@@ -419,9 +419,10 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         );
     }
     // A make a recipe starts runs under what the make that started it was
-    // given: its assignments, ahead of the ones on this command line, and
-    // its flags.
+    // given: its assignments, ahead of the ones on this command line, its
+    // flags, and what its options said of the rebuild switches.
     let handed_down = handed_down();
+    let mut options = GroupOptions::of(args)?;
     let always_make = args.always_make || handed_down.always_make;
     let keep_going = args.keep_going || handed_down.keep_going;
     let given: Vec<String> = handed_down
@@ -431,7 +432,6 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         .chain(args.targets.iter().cloned())
         .collect();
     let (targets, mut make_vars) = partition_make_args(&given);
-    make_vars.env.push((MAKEFLAGS.to_string(), makeflags(always_make, keep_going, &make_vars.all)));
     // The assignments are NOT written into owlmake's own environment. They belong
     // to the recipes that read them, so they are carried on `ExecOpts` and applied
     // per spawn — a process-global `set_var` would make this run's invocation
@@ -499,30 +499,38 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // every step, as every assignment does, and pins nothing — not the imports
     // and mirrors the plan keeps by default, which a configuration that never
     // mentions the switch builds under every value of it.
-    {
-        let has_switch = |flag: &str| {
-            full_plan.gating_flags.contains_key(flag)
-                || full_plan.refresh_groups.iter().filter(|g| g.flag == flag).any(|g| {
-                    g.targets.iter().any(|t| {
-                        full_plan
-                            .artefacts
-                            .iter()
-                            .chain(&full_plan.prerequisites)
-                            .chain(&full_plan.pattern_targets)
-                            .any(|a| &a.target == t)
-                    })
+    let has_switch = |flag: &str| {
+        full_plan.gating_flags.contains_key(flag)
+            || full_plan.refresh_groups.iter().filter(|g| g.flag == flag).any(|g| {
+                g.targets.iter().any(|t| {
+                    full_plan
+                        .artefacts
+                        .iter()
+                        .chain(&full_plan.prerequisites)
+                        .chain(&full_plan.pattern_targets)
+                        .any(|a| &a.target == t)
                 })
-        };
-        if !has_switch("IMP") {
-            make_vars.imports = None;
-        }
-        if !has_switch("MIR") {
-            make_vars.mir = None;
-        }
-        if !has_switch("PAT") {
-            make_vars.patterns = None;
-        }
+            })
+    };
+    if !has_switch("IMP") {
+        make_vars.imports = None;
     }
+    if !has_switch("MIR") {
+        make_vars.mir = None;
+    }
+    if !has_switch("PAT") {
+        make_vars.patterns = None;
+    }
+    // What the make that started this one said of a switch by an option holds
+    // here too, unless this run says something of the same switch itself.
+    options.take_up(handed_down.options, |group| {
+        let flag = match full_plan.refresh_groups.iter().find(|g| g.name == group) {
+            Some(g) => g.flag.clone(),
+            None => crate::odk::planner::switch_flag(group),
+        };
+        has_switch(&flag) && make_vars.all.iter().any(|(name, _)| *name == flag)
+    });
+    make_vars.env.push((MAKEFLAGS.to_string(), makeflags(always_make, keep_going, &options, &make_vars.all)));
 
     // An `IMP=`/`MIR=`/`PAT=` assignment overrides the flag default; otherwise the
     // `--imports`/`--patterns` flags apply.
@@ -548,19 +556,19 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         .find(|g| g.name == "imports")
         .map(|g| matches!(g.default, crate::plan::Freshness::Rebuild))
         .unwrap_or(false);
-    let flag_imports = args.imports.as_deref().map(parse_imports).transpose()?;
+    let flag_imports = options.imports.as_deref().map(parse_imports).transpose()?;
     let imports_mode = match (make_vars.imports, make_vars.mir) {
         (Some(m), _) => m,
+        // `--keep imports` says of the modules what `IMP=false` says, whatever
+        // is said of the mirrors beside it.
+        (None, _) if options.keeps("imports") => ImportsMode::Cached,
         // `MIR=true` alone still implies the import path runs.
         (None, Some(true)) => ImportsMode::Fresh,
         (None, _) => match flag_imports {
             Some(m) => m,
             // `--rebuild mirrors` implies it for the reason `MIR=true` does: a
             // re-fetched mirror is a new input to the module built from it.
-            None if args.rebuild.iter().any(|g| g == "imports" || g == "mirrors") => {
-                ImportsMode::Fresh
-            }
-            None if args.keep.iter().any(|g| g == "imports") => ImportsMode::Cached,
+            None if options.rebuilds("imports") || options.rebuilds("mirrors") => ImportsMode::Fresh,
             None if plan_rebuilds_imports => ImportsMode::Fresh,
             None => ImportsMode::Cached,
         },
@@ -590,13 +598,16 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         .unwrap_or(true);
     let refresh_mirrors = match make_vars.mir {
         Some(v) => v,
-        None if args.rebuild.iter().any(|g| g == "mirrors") => true,
-        None if args.keep.iter().any(|g| g == "mirrors") => false,
+        None if options.rebuilds("mirrors") => true,
+        None if options.keeps("mirrors") => false,
         None => plan_refreshes_mirrors,
     };
+    // `PAT=` is the assignment spelling, `--rebuild patterns` / `--keep
+    // patterns` the group spelling and `--patterns` the older one.
     let patterns_mode = match make_vars.patterns {
         Some(m) => m,
-        None => parse_patterns(&args.patterns)?,
+        None if options.keeps("patterns") => PatternsMode::Cached,
+        None => PatternsMode::Regenerate,
     };
     // Which recipe each target takes, decided from those same switches.
     //
@@ -622,22 +633,37 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
                 make_vars.all.iter().rev().find(|(n, _)| n == &g.flag).map(|(_, x)| crate::plan::is_on(x));
             let on = match assigned {
                 Some(x) => x,
-                None if args.rebuild.iter().any(|r| r == &g.name) => true,
-                None if args.keep.iter().any(|k| k == &g.name) => false,
+                None if options.rebuilds(&g.name) => true,
+                None if options.keeps(&g.name) => false,
                 None => matches!(g.default, crate::plan::Freshness::Rebuild),
             };
             v.push((g.flag.clone(), onoff(on)));
         }
         v
     };
-    let full_plan = spec::bind_switches(full_plan, &switches);
+    // A target that opens the edit file reads the import modules it declares. One
+    // that is not on disk is made first. One that is there is read as it stands,
+    // however old it is: no rule names it as something the target is made from,
+    // so it is not the target's to bring up to date, and EFO's
+    // `allocate-definitive-ids`, which needs the edit file and nothing else,
+    // rewrites it without fetching a mirror.
+    //
+    // Asked for by the group's name, the imports are rebuilt wherever a target of
+    // the run reads them; `IMP=true` and `MIR=true` only make the groups' rules
+    // exist, and a target that names no module rebuilds none under them.
+    let rebuild_what_is_read = args.rebuild.iter().any(|g| g == "imports" || g == "mirrors")
+        || matches!(flag_imports, Some(ImportsMode::Fresh));
+    let to_make = |module: &str| rebuild_what_is_read || !repo.dir.join(module).exists();
+    let as_this_run_builds = |plan: Plan| -> Plan {
+        let mut plan = spec::bind_switches(plan, &switches);
+        crate::odk::planner::closure_module_needs(&repo.dir, &mut plan, &to_make);
+        plan
+    };
+    let full_plan = as_this_run_builds(full_plan);
 
     if args.list_targets || args.list_files {
-        let mut names: Vec<String> = full_plan
-            .artefacts
-            .iter()
-            .chain(full_plan.prerequisites.iter())
-            .filter(|a| !a.missing_rule)
+        let mut names: Vec<String> = stated_targets(&repo, &full_plan)?
+            .into_iter()
             .filter(|a| !args.list_files || full_plan.writes_target(a))
             .map(|a| a.target.clone())
             .chain(pattern_product_targets(&full_plan))
@@ -678,7 +704,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         if selection.is_empty() {
             bail!(
                 "this plan names no default targets and none were given\navailable targets: {}",
-                known_targets(&full_plan)
+                known_targets(&repo, &full_plan)?
             );
         }
     }
@@ -707,7 +733,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         match kind {
             Kind::Unknown => bail!(
                 "no rule to make target `{t}`\navailable targets: {}",
-                known_targets(&full_plan)
+                known_targets(&repo, &full_plan)?
             ),
             Kind::Unsupported(why) => {
                 bail!("`{t}` is an ODK-infrastructure target owlmake does not run ({why})")
@@ -722,10 +748,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         let plan = if selection.is_empty() || (artefacts.is_empty() && !kinds.is_empty()) {
             full_plan
         } else {
-            spec::bind_switches(
-                bind_run_inputs(&repo, repo.plan(&artefacts)?, &make_vars)?,
-                &switches,
-            )
+            as_this_run_builds(bind_run_inputs(&repo, repo.plan(&artefacts)?, &make_vars)?)
         };
         println!("{plan}");
         for (t, kind) in &kinds {
@@ -781,9 +804,9 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         }
     }
 
-    // Every OTHER group the plan declares — the ones a repository invented, like
-    // UBERON's `bridges` — that this run KEEPS. `mirrors`, `imports` and
-    // `patterns` are above; they steer the import machinery as well as the pins,
+    // Every OTHER group the plan declares — `patterns`, and the ones a repository
+    // invented, like UBERON's `bridges` — that this run KEEPS. `mirrors` and
+    // `imports` are above; they steer the import machinery as well as the pins,
     // so they keep their own fields rather than becoming names in a list.
     //
     // Read off the same resolution the branch selection used, so a switch cannot
@@ -791,7 +814,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let kept_groups: Vec<String> = full_plan
         .refresh_groups
         .iter()
-        .filter(|g| !["mirrors", "imports", "patterns"].contains(&g.name.as_str()))
+        .filter(|g| !["mirrors", "imports"].contains(&g.name.as_str()))
         .filter(|g| {
             switches.iter().any(|(f, v)| *f == g.flag && !crate::plan::is_on(v))
         })
@@ -819,10 +842,9 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // `IMP=false` / `--keep imports` is the caller pinning the imports group for
     // THIS run. It has to travel with the other run inputs, because the entry
     // points that mean "rebuild the imports" would otherwise overrule it.
-    let imports_pinned = matches!(make_vars.imports, Some(ImportsMode::Cached))
-        || args.keep.iter().any(|g| g == "imports");
-    let mirrors_pinned =
-        make_vars.mir == Some(false) || args.keep.iter().any(|g| g == "mirrors");
+    let imports_pinned =
+        matches!(make_vars.imports, Some(ImportsMode::Cached)) || options.keep.iter().any(|g| g == "imports");
+    let mirrors_pinned = make_vars.mir == Some(false) || options.keep.iter().any(|g| g == "mirrors");
     let run_opts = ExecOpts {
         imports_mode,
         patterns_mode,
@@ -837,7 +859,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         jobs: args.jobs,
         assume_new: args.assume_new.clone(),
         goals: artefacts.clone(),
-        rebuild_imports: args.rebuild.iter().any(|g| g == "imports"),
+        rebuild_imports: options.rebuilds("imports"),
     };
     let run_one = |t: &str, kind: &Kind, repo: &OdkRepo, plan: &Plan| -> Result<()> {
         match kind {
@@ -935,10 +957,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         let r = if whole_release {
             build_plan(&repo, &full_plan, &batch_opts, publish)
         } else {
-            let plan = spec::bind_switches(
-                bind_run_inputs(&repo, repo.plan(&batch)?, &make_vars)?,
-                &switches,
-            );
+            let plan = as_this_run_builds(bind_run_inputs(&repo, repo.plan(&batch)?, &make_vars)?);
             build_plan(&repo, &plan, &batch_opts, publish)
         };
         // Under `-k` an artefact failure is reported and the targets AFTER the
@@ -1635,6 +1654,56 @@ fn parameter_in_environment(name: &str) -> Option<String> {
 /// then ` -- ` and each assignment.
 const MAKEFLAGS: &str = "MAKEFLAGS";
 
+/// What the options of a run say of the rebuild switches, by the group each
+/// names.
+#[derive(Default, Debug, PartialEq)]
+struct GroupOptions {
+    /// `--rebuild`.
+    rebuild: Vec<String>,
+    /// `--keep`, and `--patterns cached`, which says it of `patterns`.
+    keep: Vec<String>,
+    /// `--imports`. `cached` keeps the modules there are and makes one that is
+    /// absent, and `fresh` makes one again only where it is out of date, so
+    /// neither is `--keep imports` or `--rebuild imports`.
+    imports: Option<String>,
+}
+
+impl GroupOptions {
+    fn of(args: &Args) -> Result<GroupOptions> {
+        let mut keep = args.keep.clone();
+        if parse_patterns(&args.patterns)? == PatternsMode::Cached {
+            keep.push("patterns".to_string());
+        }
+        Ok(GroupOptions { rebuild: args.rebuild.clone(), keep, imports: args.imports.clone() })
+    }
+
+    fn rebuilds(&self, group: &str) -> bool {
+        self.rebuild.iter().any(|g| g == group)
+    }
+
+    /// Whether `group` is kept. One named to be rebuilt as well is rebuilt.
+    fn keeps(&self, group: &str) -> bool {
+        self.keep.iter().any(|g| g == group) && !self.rebuilds(group)
+    }
+
+    /// Take what `handed` says of each group these options do not name and
+    /// this run has not `assigned` the switch of.
+    fn take_up(&mut self, handed: GroupOptions, assigned: impl Fn(&str) -> bool) {
+        let open = |group: &str| {
+            !(self.rebuilds(group)
+                || self.keep.iter().any(|g| g == group)
+                || (group == "imports" && self.imports.is_some())
+                || assigned(group))
+        };
+        let imports = handed.imports.filter(|_| open("imports"));
+        let rebuild: Vec<String> = handed.rebuild.into_iter().filter(|g| open(g)).collect();
+        let keep: Vec<String> = handed.keep.into_iter().filter(|g| open(g)).collect();
+        self.imports = self.imports.take().or(imports);
+        self.rebuild.extend(rebuild);
+        self.keep.extend(keep);
+    }
+}
+
 /// What the make that started this one hands down to it.
 #[derive(Default, Debug, PartialEq)]
 struct HandedDown {
@@ -1643,6 +1712,9 @@ struct HandedDown {
     assignments: Vec<(String, String)>,
     always_make: bool,
     keep_going: bool,
+    /// What its options say of the rebuild switches, which holds here for
+    /// each switch this run's own command line says nothing of.
+    options: GroupOptions,
 }
 
 /// What this run is handed down: what `MAKEFLAGS` holds in its environment.
@@ -1657,8 +1729,9 @@ fn handed_down() -> HandedDown {
 /// and `$$` is one `$`. A word `NAME=value` is an assignment wherever it
 /// stands. Before the word `--` the others are flags: the first word as it
 /// stands and a later one after its dash are single letters, and a word that
-/// opens with two dashes is a flag by its name. A flag this command has none
-/// for is passed over.
+/// opens with two dashes is a flag by its name: `--rebuild=`, `--keep=` and
+/// `--imports=` are this command's own. A flag this command has none for is
+/// passed over, as make passes over these three.
 fn read_makeflags(flags: &str) -> HandedDown {
     let mut words: Vec<String> = Vec::new();
     let (mut word, mut open) = (String::new(), false);
@@ -1690,6 +1763,7 @@ fn read_makeflags(flags: &str) -> HandedDown {
         words.push(word);
     }
     let mut out = HandedDown::default();
+    let groups = |names: &str| -> Vec<String> { names.split(',').map(str::to_string).collect() };
     let mut flags_ended = false;
     for (i, word) in words.iter().enumerate() {
         if let Some((name, value)) = word.split_once('=').filter(|(name, _)| crate::plan::is_parameter_name(name)) {
@@ -1704,7 +1778,12 @@ fn read_makeflags(flags: &str) -> HandedDown {
             "--always-make" => out.always_make = true,
             "--keep-going" => out.keep_going = true,
             "--no-keep-going" | "--stop" => out.keep_going = false,
-            long if long.starts_with("--") => {}
+            long if long.starts_with("--") => match long.split_once('=') {
+                Some(("--rebuild", names)) => out.options.rebuild.extend(groups(names)),
+                Some(("--keep", names)) => out.options.keep.extend(groups(names)),
+                Some(("--imports", mode)) => out.options.imports = Some(mode.to_string()),
+                _ => {}
+            },
             _ => {
                 let letters = match word.strip_prefix('-') {
                     Some(letters) => letters,
@@ -1728,32 +1807,20 @@ fn read_makeflags(flags: &str) -> HandedDown {
     out
 }
 
-/// The `MAKEFLAGS` of a run with these flags and `assignments`: the flags as
-/// single letters, then ` -- ` and one assignment of each variable, the
-/// variable named last standing first. A variable named more than once
+/// The `MAKEFLAGS` of a run with these flags, `options` and `assignments`: the
+/// flags as single letters, then each of `options` as a word (`--keep=imports`),
+/// then ` -- ` and one assignment of each variable, the variable named last
+/// standing first. A variable named more than once
 /// stands where it was first named, with the last value it was given, which
 /// is the one the run takes. In a value a blank and a backslash follow a
 /// backslash and a `$` is doubled, which [`read_makeflags`] reads back as
 /// the value.
-fn makeflags(always_make: bool, keep_going: bool, assignments: &[(String, String)]) -> String {
-    let mut flags = String::new();
-    if always_make {
-        flags.push('B');
-    }
-    if keep_going {
-        flags.push('k');
-    }
-    let mut taken: Vec<(&str, &str)> = Vec::new();
-    for (name, value) in assignments {
-        match taken.iter_mut().find(|(taken, _)| taken == name) {
-            Some(held) => held.1 = value,
-            None => taken.push((name, value)),
-        }
-    }
-    taken.reverse();
-    if taken.is_empty() {
-        return flags;
-    }
+fn makeflags(
+    always_make: bool,
+    keep_going: bool,
+    options: &GroupOptions,
+    assignments: &[(String, String)],
+) -> String {
     let quoted = |value: &str| -> String {
         let mut out = String::with_capacity(value.len());
         for c in value.chars() {
@@ -1768,6 +1835,32 @@ fn makeflags(always_make: bool, keep_going: bool, assignments: &[(String, String
         }
         out
     };
+    let mut flags = String::new();
+    if always_make {
+        flags.push('B');
+    }
+    if keep_going {
+        flags.push('k');
+    }
+    for (option, names) in [("rebuild", &options.rebuild), ("keep", &options.keep)] {
+        if !names.is_empty() {
+            flags.push_str(&format!(" --{option}={}", quoted(&names.join(","))));
+        }
+    }
+    if let Some(mode) = &options.imports {
+        flags.push_str(&format!(" --imports={}", quoted(mode)));
+    }
+    let mut taken: Vec<(&str, &str)> = Vec::new();
+    for (name, value) in assignments {
+        match taken.iter_mut().find(|(taken, _)| taken == name) {
+            Some(held) => held.1 = value,
+            None => taken.push((name, value)),
+        }
+    }
+    taken.reverse();
+    if taken.is_empty() {
+        return flags;
+    }
     let assignments: Vec<String> = taken.iter().map(|(name, value)| format!("{name}={}", quoted(value))).collect();
     format!("{flags} -- {}", assignments.join(" "))
 }
@@ -1981,12 +2074,9 @@ fn publish_release(repo: &OdkRepo, plan: &Plan, output_dir: &Path) -> Result<()>
     Ok(())
 }
 
-fn known_targets(plan: &Plan) -> String {
-    let mut names: Vec<String> = plan
-        .artefacts
-        .iter()
-        .chain(plan.prerequisites.iter())
-        .filter(|a| !a.missing_rule)
+fn known_targets(repo: &OdkRepo, plan: &Plan) -> Result<String> {
+    let mut names: Vec<String> = stated_targets(repo, plan)?
+        .into_iter()
         .map(|a| a.target.clone())
         .chain(pattern_product_targets(plan))
         .chain(plan.merged_import.clone())
@@ -1994,7 +2084,23 @@ fn known_targets(plan: &Plan) -> String {
         .collect();
     names.sort();
     names.dedup();
-    names.join(", ")
+    Ok(names.join(", "))
+}
+
+/// The targets the plan states and the build has a rule for as the tree stands,
+/// and those whose file is there already. A target its pattern target makes
+/// from a file that is not there and that nothing makes is none until the file
+/// is ([`crate::plan::stems::PatternMade`]).
+fn stated_targets<'a>(repo: &OdkRepo, plan: &'a Plan) -> Result<Vec<&'a crate::plan::ArtefactPlan>> {
+    let exists = |file: &str| repo.dir.join(file).exists();
+    let made = crate::plan::stems::PatternMade::of(plan)?;
+    Ok(plan
+        .artefacts
+        .iter()
+        .chain(plan.prerequisites.iter())
+        .filter(|a| !a.missing_rule)
+        .filter(|a| exists(&a.target) || made.missing_for(&a.target, &exists).is_none())
+        .collect())
 }
 
 /// Whether the plan defines `target` as something it can build.
@@ -2254,7 +2360,9 @@ mod tests {
             assignments: pairs(assignments),
             always_make,
             keep_going,
+            options: GroupOptions::default(),
         };
+        let none = GroupOptions::default();
         // What `make show`, `make show X=1`, `make -B show X=1 'Y=a b'`,
         // `make -k -B show 'Y=a$$b' "Z=it's"` and their recursive makes hold.
         assert_eq!(read_makeflags(""), HandedDown::default());
@@ -2266,20 +2374,51 @@ mod tests {
         assert_eq!(read_makeflags("-j8 -k"), handed(&[], false, true));
         assert_eq!(read_makeflags("--always-make --jobs=4"), handed(&[], true, false));
 
-        assert_eq!(makeflags(false, false, &[]), "");
-        assert_eq!(makeflags(true, true, &[]), "Bk");
-        assert_eq!(makeflags(false, false, &pairs(&[("X", "1")])), " -- X=1");
-        assert_eq!(makeflags(true, false, &pairs(&[("X", "1"), ("Y", "a b")])), "B -- Y=a\\ b X=1");
-        assert_eq!(makeflags(true, true, &pairs(&[("Y", "a$$b"), ("Z", "it's")])), "Bk -- Z=it's Y=a$$$$b");
+        assert_eq!(makeflags(false, false, &none, &[]), "");
+        assert_eq!(makeflags(true, true, &none, &[]), "Bk");
+        assert_eq!(makeflags(false, false, &none, &pairs(&[("X", "1")])), " -- X=1");
+        assert_eq!(makeflags(true, false, &none, &pairs(&[("X", "1"), ("Y", "a b")])), "B -- Y=a\\ b X=1");
+        assert_eq!(makeflags(true, true, &none, &pairs(&[("Y", "a$$b"), ("Z", "it's")])), "Bk -- Z=it's Y=a$$$$b");
         // What `make show X=1 X=2` and `make show X=1 Y=2 X=3` hold: the last
         // value of a variable, where the variable was first named.
-        assert_eq!(makeflags(false, false, &pairs(&[("X", "1"), ("X", "2")])), " -- X=2");
-        assert_eq!(makeflags(false, false, &pairs(&[("X", "1"), ("Y", "2"), ("X", "3")])), " -- Y=2 X=3");
+        assert_eq!(makeflags(false, false, &none, &pairs(&[("X", "1"), ("X", "2")])), " -- X=2");
+        assert_eq!(makeflags(false, false, &none, &pairs(&[("X", "1"), ("Y", "2"), ("X", "3")])), " -- Y=2 X=3");
         // Whatever a value holds, it is read back as it was given.
         let given = pairs(&[("A", "a b\tc"), ("B", "back\\slash"), ("C", "$(X) $$ `x`"), ("D", "")]);
-        let back = read_makeflags(&makeflags(true, false, &given));
+        let back = read_makeflags(&makeflags(true, false, &none, &given));
         assert_eq!(back.assignments.iter().rev().cloned().collect::<Vec<_>>(), given);
         assert!(back.always_make && !back.keep_going);
+    }
+
+    /// What a run's options say of the rebuild switches is handed down as
+    /// words of `MAKEFLAGS` and read back as it was said. A make that has an
+    /// option or an assignment of its own for a switch goes by that.
+    #[test]
+    fn options_for_the_switches_are_handed_down() {
+        let names = |given: &[&str]| -> Vec<String> { given.iter().map(|g| g.to_string()).collect() };
+        let options = |rebuild: &[&str], keep: &[&str], imports: Option<&str>| GroupOptions {
+            rebuild: names(rebuild),
+            keep: names(keep),
+            imports: imports.map(str::to_string),
+        };
+        let given = vec![("X".to_string(), "1".to_string())];
+        let flags = makeflags(false, true, &options(&["mirrors"], &["patterns", "bridges"], Some("cached")), &given);
+        assert_eq!(flags, "k --rebuild=mirrors --keep=patterns,bridges --imports=cached -- X=1");
+        let back = read_makeflags(&flags);
+        assert_eq!(back.options, options(&["mirrors"], &["patterns", "bridges"], Some("cached")));
+        assert!(back.keep_going && back.assignments == given);
+        assert_eq!(makeflags(false, false, &options(&[], &["imports"], None), &[]), " --keep=imports");
+
+        let handed = || options(&["mirrors"], &["imports", "bridges"], None);
+        let taken = |mut own: GroupOptions, assigned: &str| {
+            own.take_up(handed(), |group| group == assigned);
+            own
+        };
+        assert_eq!(taken(options(&[], &[], None), ""), handed());
+        assert_eq!(taken(options(&[], &[], None), "imports"), options(&["mirrors"], &["bridges"], None));
+        assert_eq!(taken(options(&["imports"], &[], None), ""), options(&["imports", "mirrors"], &["bridges"], None));
+        assert_eq!(taken(options(&[], &["mirrors"], None), ""), options(&[], &["mirrors", "imports", "bridges"], None));
+        assert_eq!(taken(options(&[], &[], Some("fresh")), ""), options(&["mirrors"], &["bridges"], Some("fresh")));
     }
 
     /// `MIR=false` pins the mirrors and says nothing about the modules: the

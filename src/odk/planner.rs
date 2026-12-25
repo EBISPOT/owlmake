@@ -1441,13 +1441,18 @@ fn unrun_commands(value: &serde_json::Value, found: &mut std::collections::BTree
     }
 }
 
-/// An artefact that opens the edit file as an ontology reads its import
-/// closure, so the plan-built modules that closure names are prerequisites
-/// of it: the artefact is built after them, as after anything else it
-/// needs. A module whose own pipeline is seeded from such an artefact — the
-/// merged module, drawn from the merged edit file — is left out, since
-/// neither could then be built first; it is read as it stands.
-pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan) {
+/// Give each target that opens the edit file as an ontology the modules of its
+/// import closure that this run has to make before the target can read them:
+/// those the plan builds and `to_make` says are the run's to make, by the
+/// module's path. Any other is read as it stands.
+///
+/// A module whose own pipeline is seeded from such a target — the merged
+/// module, drawn from the merged edit file — is left out, since neither could
+/// then be built first; it is read as it stands.
+///
+/// What this adds is a fact about the checkout and the run, so it is worked out
+/// for a plan that is about to run and never written into one.
+pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan, to_make: &dyn Fn(&str) -> bool) {
     let dbg = std::env::var_os("OM_CLOSURE_DEBUG").is_some();
     let Some(edit) = plan.edit_file.clone() else {
         if dbg {
@@ -1485,11 +1490,12 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan) {
         .filter_map(|iri| crate::cmd::catalog_resolve(&catalog, iri))
         .filter_map(|p| Some((dir_rel(&p)?, p.display().to_string())))
         .filter(|(out, _)| plan.imports.iter().any(|i| !i.is_mirror_only() && i.output == *out))
+        .filter(|(out, _)| to_make(out))
         .collect();
     modules.sort_by_key(|(out, _)| plan.imports.iter().position(|i| i.output == *out));
     if modules.is_empty() {
         if dbg {
-            eprintln!("[closure-needs] no plan-built module in the closure");
+            eprintln!("[closure-needs] no module of the closure is this run's to make");
         }
         return;
     }
@@ -2157,27 +2163,23 @@ fn plan_rule_by(
         //    given, so it is not a boundary either. Every case that motivated this
         //    — uPheno's bridge, OBA's PATO construct, EFO's legal_diseases — names
         //    its input explicitly.
-        if !shell_line && command_lines > 0 && !line_steps.is_empty() && is_robot_line(&expanded, robot_prefix) {
-            if let Some(opens_with) = first_robot_input(&expanded, robot_prefix) {
-                // Where the line opens over the names of a listing, it opens
-                // over the first of them and reads the others as its inputs.
-                let opens_with = super::makefile::first_prerequisite(&opens_with, target);
-                first_command(&mut line_steps).insert(0, Step::Boundary { input: Some(opens_with) });
-            }
-        }
+        //
         // A line that opens over a REMOTE ontology is a boundary on ANY line,
         // including the first: an IRI cannot become the rule's `$<`, which is
         // resolved to a path, so the boundary is how the plan names it. Only
-        // the input the line opens WITH counts: `merge -i a.owl -I <b>` opens
+        // the input the line opens WITH counts: `merge -I <b> -i a.owl` opens
         // over `a.owl`, and `<b>` is one more input merged into it.
         if !shell_line && !line_steps.is_empty() && is_robot_line(&expanded, robot_prefix) {
-            if let Some(iri) = first_robot_iri_input(&expanded, robot_prefix) {
-                let opens_with_iri = first_robot_input_of_any_kind(&expanded, robot_prefix)
-                    .is_some_and(|v| v == iri);
-                let opening = first_command(&mut line_steps);
-                if opens_with_iri && !matches!(opening.first(), Some(Step::Boundary { .. })) {
-                    opening.insert(0, Step::Boundary { input: Some(iri) });
-                }
+            let opens_with = match first_robot_iri_input(&expanded, robot_prefix) {
+                Some(iri) => Some(iri),
+                // Where the line opens over the names of a listing, it opens
+                // over the first of them and reads the others as its inputs.
+                None if command_lines > 0 => first_robot_input(&expanded, robot_prefix)
+                    .map(|file| super::makefile::first_prerequisite(&file, target)),
+                None => None,
+            };
+            if let Some(input) = opens_with {
+                first_command(&mut line_steps).insert(0, Step::Boundary { input: Some(input) });
             }
         }
         // Each command the line holds for the build to run, and each parameter
@@ -2863,14 +2865,6 @@ fn refresh_groups(
         }
     }
 
-    // A configuration that never reads `PAT` has no target `PAT` covers, whatever
-    // the targets are called.
-    let pattern_targets: Vec<String> = prerequisites
-        .iter()
-        .map(|a| a.target.clone())
-        .filter(|t| make.reads_variable("PAT") && (t.contains("pattern") || t.ends_with("definitions.owl")))
-        .collect();
-
     // Whether an ORDINARY build re-fetches the mirrors — a different question
     // from whether owlmake CAN, which is what membership above answers.
     //
@@ -2942,7 +2936,6 @@ fn refresh_groups(
     let mut groups: Vec<RefreshGroup> = [
         ("mirrors", "MIR", mirrors, mirrors_default),
         ("imports", "IMP", import_targets, imports_default),
-        ("patterns", "PAT", pattern_targets, Freshness::Rebuild),
     ]
     .into_iter()
     .filter(|(_, _, t, _)| !t.is_empty())
@@ -2982,10 +2975,16 @@ fn refresh_groups(
 /// or its prerequisites may name a variable that only the conditional defines.
 /// `pattern_clean` removes `$(PATTERN_CLEAN_FILES)`, which lists the pattern
 /// modules only while `PAT` is on, so under `PAT=false` it removes
-/// `all_pattern_terms.txt` alone. So a target is read under the other value
-/// when the switch guards its rule, and when its rule names a variable the
-/// switch changes ([`changed_variables`]); no other rule can come out
-/// differently.
+/// `all_pattern_terms.txt` alone. And a line inside the conditional may give a
+/// rule outside it a prerequisite (`test: pattern_schema_checks`), which it has
+/// under that value alone. So a target is read under the other value when the
+/// switch guards its rule, when its rule names a variable the switch changes
+/// ([`changed_variables`]), and when the configuration gives it another rule
+/// there; no other rule can come out differently.
+///
+/// A target with no rule on the other side is its refresh group's to keep, as a
+/// file that stands — unless it is declared phony there. A phony name with no
+/// rule is made by doing nothing, and that is its branch.
 ///
 /// The other branch is read by resolving the SAME configuration again with the
 /// switch bound to its other value, so the two models differ by that binding and
@@ -3027,18 +3026,23 @@ fn attach_branches(
                 // variable at all.
                 text.contains("$($") || text.contains("${$") || super::makefile::references(text).any(|r| changed.contains(r))
             });
-            if !rule.guards.iter().any(|g| *g == flag) && !names_changed {
+            let redefined = alt.rule_for(&a.target).is_some_and(|(other, _)| {
+                (&other.prereqs, &other.order_only, &other.recipe) != (&rule.prereqs, &rule.order_only, &rule.recipe)
+            });
+            if !rule.guards.iter().any(|g| *g == flag) && !names_changed && !redefined {
                 continue;
             }
             // `plan_rule` is the same seam ingest used for the branch that was
             // taken, so a branch's steps are built exactly as the recorded ones
             // were and cannot drift from them.
-            let Some(alt_plan) = plan_rule(repo, &alt, robot_prefix, &a.target, false) else {
+            let alt_plan = match plan_rule(repo, &alt, robot_prefix, &a.target, false) {
+                Some(alt_plan) => alt_plan,
+                None if alt.phony.contains(&a.target) => crate::spec::ArtefactSpec::named(&a.target).into_plan(),
                 // No rule on the other side: the target is not built under that
                 // value, which is what its refresh group already says.
-                continue;
+                None => continue,
             };
-            if !crate::spec::steps_differ(&alt_plan.steps, &a.steps) && alt_plan.needs == a.needs {
+            if built_alike(&alt_plan, a) {
                 continue;
             }
             a.branches.push(crate::plan::Branch::of(
@@ -3049,6 +3053,19 @@ fn attach_branches(
         read.push((flag, other.to_string(), alt));
     }
     read
+}
+
+/// Whether two resolutions of the configuration build a target from the same
+/// prerequisites by the same steps, as a plan writes both. A folder each lists
+/// is one listing, whatever number each gave its reading of it.
+fn built_alike(a: &ArtefactPlan, b: &ArtefactPlan) -> bool {
+    let written = |a: &ArtefactPlan| {
+        let spec = crate::spec::ArtefactSpec::from_plan(a);
+        let mut said = serde_json::json!([a.needs, spec.steps]);
+        crate::plan::listing::canonical(&mut said);
+        said
+    };
+    written(a) == written(b)
 }
 
 /// The variables a switch changes: those `make` and `alt` (the configuration
@@ -3120,8 +3137,9 @@ fn switch_goals(
     goals
 }
 
-/// The switch groups above are the three the ODK layout always has; a repository
-/// invents its own, and they are found the same way.
+/// `mirrors` and `imports`, above, cover what is made from an import's mirror as
+/// well as what their switch guards. Every other switch — `PAT`, and each one a
+/// repository invents — covers exactly the targets it guards.
 ///
 /// A switch is a variable a conditional tests against a boolean word
 /// (`MakeModel::switch_vars`), and its group is the targets whose RECIPE exists
@@ -3129,8 +3147,14 @@ fn switch_goals(
 /// that regenerate the bridges — `tmp/bridges.rules`, `tmp/bridges` and the two
 /// externally-curated `bridge/uberon-bridge-to-*.owl` — and under `BRI=false`
 /// none of them exists and the committed `bridge/*.owl` are used as they stand.
-/// That is "refresh this group or keep it", the same question the other three
-/// answer, so it is recorded as the same kind of answer.
+/// That is "refresh this group or keep it", the same question the mirrors and the
+/// imports answer, so it is recorded as the same kind of answer.
+///
+/// What a target is called decides nothing. A README under `src/patterns/` whose
+/// rule stands outside `ifeq ($(PAT),true)` is made under `PAT=false`, and a file
+/// of any name whose rule stands inside it is not. Nor is a target covered for
+/// being made from one that is: its own rule exists under either value, and
+/// makes it again when the kept file is newer than it.
 ///
 /// The default is what the configuration's own value says: UBERON sets
 /// `BRI = true`, so an ordinary build regenerates and only a run that says
@@ -3179,8 +3203,8 @@ fn switch_groups(
 /// What a switch's group is CALLED. The abbreviations are the build
 /// configuration's; the group name is what a person types, so the three whose
 /// meaning is established are spelled out and anything else keeps its own name,
-/// lowercased. (`MIR`, `IMP` and `PAT` never reach here — their groups are built
-/// above, from more than the guards alone.)
+/// lowercased. (`MIR` and `IMP` never reach here — their groups are built above,
+/// from more than the guards alone.)
 ///
 /// A name in this table is not a promise that the group EXISTS. A switch earns a
 /// group by gating a rule, and `IMP_LARGE` is the case where none is earned:
@@ -4598,7 +4622,8 @@ fn is_robot_line(cmd: &str, robot_prefix: &str) -> bool {
     })
 }
 
-/// The REMOTE ontology a robot line opens over (`--input-iri` / `-I`).
+/// The REMOTE ontology a robot line opens over (`--input-iri` / `-I`), where
+/// what it opens over is one ([`opening_robot_input`]).
 ///
 /// Kept apart from [`first_robot_input`] because the two answers are used
 /// differently: a file input becomes the rule's `$<` and is resolved to a path,
@@ -4608,50 +4633,45 @@ fn is_robot_line(cmd: &str, robot_prefix: &str) -> bool {
 /// has no other input, so the line's own IRI is the only thing that says what the
 /// pipeline opens over.
 pub(super) fn first_robot_iri_input(cmd: &str, robot_prefix: &str) -> Option<String> {
-    for seg in cmd.split(['|', ';', '&']) {
-        let toks = robot::tokenize(seg);
-        if toks.is_empty() || !robot::is_robot(&toks, robot_prefix) {
-            continue;
-        }
-        let mut it = toks.iter();
-        while let Some(t) = it.next() {
-            let v = match t.as_str() {
-                "-I" | "--input-iri" => it.next().cloned(),
-                _ => t.strip_prefix("--input-iri=").map(str::to_string),
-            };
-            let Some(v) = v else { continue };
-            if v.starts_with("http://") || v.starts_with("https://") {
-                return Some(v);
-            }
-        }
-    }
-    None
+    opening_robot_input(cmd, robot_prefix).filter(|v| v.starts_with("http://") || v.starts_with("https://"))
 }
 
-/// The first input of any kind — a file or an IRI — the first `robot`
-/// invocation on this recipe line names, in command-line order.
-pub(super) fn first_robot_input_of_any_kind(cmd: &str, robot_prefix: &str) -> Option<String> {
+/// The input, a file or an IRI, the first `robot` invocation on this recipe
+/// line opens its chain over: that of the chain's first command to name one. A
+/// command reads every `--input` before any `--input-iri`, whichever it is
+/// given first, so it opens over its first `--input`, or over its first
+/// `--input-iri` where it is given no `--input`.
+pub(super) fn opening_robot_input(cmd: &str, robot_prefix: &str) -> Option<String> {
     for seg in cmd.split(['|', ';', '&']) {
         let toks = robot::tokenize(seg);
         if toks.is_empty() || !robot::is_robot(&toks, robot_prefix) {
             continue;
         }
+        // The first `--input-iri` of the command being read.
+        let mut iri: Option<String> = None;
         let mut it = toks.iter();
         while let Some(t) = it.next() {
-            let v = match t.as_str() {
-                "-i" | "--input" | "-I" | "--input-iri" => it.next().cloned(),
-                _ => t
-                    .strip_prefix("--input=")
-                    .or_else(|| t.strip_prefix("--input-iri="))
-                    .map(str::to_string),
+            let (option, value) = match t.split_once('=') {
+                Some((option @ ("--input" | "--input-iri"), value)) => (option, Some(value.to_string())),
+                _ => (t.as_str(), None),
             };
-            if let Some(v) = v {
-                if !v.starts_with('-') {
-                    return Some(v);
+            match option {
+                "-i" | "--input" => {
+                    if let Some(file) = value.or_else(|| it.next().cloned()).filter(|v| !v.starts_with('-')) {
+                        return Some(file);
+                    }
                 }
+                "-I" | "--input-iri" => {
+                    let named = value.or_else(|| it.next().cloned()).filter(|v| !v.starts_with('-'));
+                    iri = iri.or(named);
+                }
+                // The next command: the one before it opens the chain if it
+                // names an input.
+                _ if iri.is_some() && robot::is_subcommand_token(t) => return iri,
+                _ => {}
             }
         }
-        return None;
+        return iri;
     }
     None
 }
