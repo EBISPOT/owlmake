@@ -2406,19 +2406,16 @@ fn default_targets(
     // Follow a pure ALIAS to the goal that actually lists the work: ODK's
     // `all: all_odk`, whose own prerequisites are the ordered phases
     // (`odkversion config_check test custom_reports all_assets`). Stopping at
-    // `all` would hide that ordering and emit the artefacts first.
+    // `all` would hide that ordering and emit the artefacts first. A goal that
+    // needs anything besides, order-only prerequisites among them, or that a
+    // pattern rule makes, is no alias.
     for _ in 0..8 {
-        match make.rules.get(&goal) {
-            Some(r) if r.recipe.is_empty() && r.prereqs.len() == 1 && make.joined_rules(&goal).is_empty() => {
-                let next = r.prereqs[0].clone();
-                if make.rules.contains_key(&next) {
-                    goal = next;
-                    continue;
-                }
-                break;
-            }
-            _ => break,
+        let Some(rule) = make.rules.get(&goal).filter(|r| r.recipe.is_empty() && r.order_only.is_empty()) else { break };
+        let [next] = &rule.prereqs[..] else { break };
+        if !make.rules.contains_key(next) || !make.joined_rules(&goal).is_empty() {
+            break;
         }
+        goal = next.clone();
     }
     let Some(rule) = make.rules.get(&goal) else { return release };
 
