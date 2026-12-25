@@ -1950,7 +1950,7 @@ fn generate_patterns(repo: &Repo, plan: &Plan) -> Result<bool> {
     let steps: Vec<crate::plan::step::Step> =
         dosdp.steps.iter().cloned().map(crate::spec::StepSpec::into_step).collect();
     let work = made_work_dir(&repo.dir).unwrap_or_else(|_| work_dir(&repo.dir));
-    let mut defs = run_steps(repo, &steps, defs, &catalog, &work, Some(&dosdp.output), true, true, None)?;
+    let mut defs = run_steps(repo, &steps, defs, &catalog, &work, Some(&dosdp.output), true, true, None, &mut false)?;
     // `definitions.owl` declares only the default prefixes (`:` bound to the
     // ontology IRI plus `owl`/`rdf`/`xml`/`xsd`/`rdfs`), so OBO entity IRIs render
     // in full. That is the shape released pattern files carry; changing it would
@@ -3620,7 +3620,7 @@ fn build_import_module_steps(
         Some(f) => inject_editsig_seed(recorded, f),
         None => recorded.to_vec(),
     };
-    model = run_steps(repo, &steps, model, catalog, work, Some(&imp.output), true, true, Some(&src_path))
+    model = run_steps(repo, &steps, model, catalog, work, Some(&imp.output), true, true, Some(&src_path), &mut false)
         .with_context(|| format!("building import {}", imp.id))?;
 
     // The module is written in the format its pipeline converts to; one that
@@ -3977,6 +3977,44 @@ fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Opti
     Ok(Some(bound))
 }
 
+/// Whether a chained command hands on the ontology it was given as it was.
+///
+/// Terminality is a property of the COMMAND, not of a flag scan. These write
+/// their own non-ontology output (a report, a diff, a directory of query
+/// results) and pass the model through untouched; several have no `--output`
+/// at all, so scanning for `-o` mis-classifies them and appends one. `verify`
+/// is the case that matters: a `sparql_test` rule is `verify -i <src>
+/// --queries … -O $(REPORTDIR)`, and `-O` does not match the scan, so
+/// `--output <tmp>` would be appended to a command that has no such option and
+/// clap would exit 2 — the QC check could not run at all.
+/// `explain` is NOT terminal: the model it hands the next command is the
+/// ontology of its justification axioms (empty when nothing needed
+/// explaining), so the chain file it writes through the appended `--output`
+/// is exactly that ontology and the pass-through would be wrong.
+fn is_terminal_command(name: &str, args: &[String]) -> bool {
+    const TERMINAL_COMMANDS: &[&str] = &[
+        "report",
+        "verify",
+        "measure",
+        "validate-profile",
+        "diff",
+        "export",
+        "export-prefixes",
+        "mirror",
+        "check-rdfxml",
+        "validate-id-ranges",
+        "validate-patterns",
+        // A sub-make runs targets for their side effects; it threads no model
+        // and takes no `--input`/`--output` of its own.
+        "make",
+    ];
+    // `explain` is never terminal, whatever it names: its own `--output` saves
+    // the ontology it was given, and the next command still receives its
+    // justifications.
+    TERMINAL_COMMANDS.contains(&name)
+        || (name != "explain" && args.iter().any(|a| a == "-o" || a == "--output"))
+}
+
 /// Run a `OwlmakeCli` step *inside* a model pipeline.
 ///
 /// owlmake exposes these as chained CLI commands that thread a model — UBERON's
@@ -4001,39 +4039,7 @@ fn run_cli_robot_step(
     pipeline_input: Option<&Path>,
 ) -> Result<crate::model::Model> {
     let mut model = model;
-    // Terminality is a property of the COMMAND, not of a flag scan. These write
-    // their own non-ontology output (a report, a diff, a directory of query
-    // results) and pass the model through untouched; several have no `--output`
-    // at all, so scanning for `-o` mis-classifies them and appends one. `verify`
-    // is the case that matters: a `sparql_test` rule is `verify -i <src>
-    // --queries … -O $(REPORTDIR)`, and `-O` does not match the scan, so
-    // `--output <tmp>` would be appended to a command that has no such option and
-    // clap would exit 2 — the QC check could not run at all.
-    // `explain` is NOT terminal: the model it hands the next command is the
-    // ontology of its justification axioms (empty when nothing needed
-    // explaining), so the chain file it writes through the appended `--output`
-    // is exactly that ontology and the pass-through would be wrong.
-    const TERMINAL_COMMANDS: &[&str] = &[
-        "report",
-        "verify",
-        "measure",
-        "validate-profile",
-        "diff",
-        "export",
-        "export-prefixes",
-        "mirror",
-        "check-rdfxml",
-        "validate-id-ranges",
-        "validate-patterns",
-        // A sub-make runs targets for their side effects; it threads no model
-        // and takes no `--input`/`--output` of its own.
-        "make",
-    ];
-    // `explain` is never terminal, whatever it names: its own `--output` saves
-    // the ontology it was given, and the next command still receives its
-    // justifications.
-    let terminal = TERMINAL_COMMANDS.contains(&name)
-        || (name != "explain" && args.iter().any(|a| a == "-o" || a == "--output"));
+    let terminal = is_terminal_command(name, args);
 
     let piped_in = work.join(format!("{name}-chain-in.ofn"));
     crate::io::save_as(&mut model, &piped_in, crate::io::Format::Functional)?;
@@ -4195,6 +4201,62 @@ fn read_operands(cmd: &str) -> impl Iterator<Item = &str> + '_ {
         .filter(move |t| !t.is_empty() && !dests.contains(t))
 }
 
+/// Whether a word of the command line `cmd` is `target`, by its path or by its
+/// file name: a command that works on the target, or writes it.
+fn command_names(cmd: &str, target: &str) -> bool {
+    let base = Path::new(target).file_name().and_then(|s| s.to_str()).unwrap_or(target);
+    cmd.split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '(' | ')' | ';' | ',' | '<' | '>' | '|' | '`'))
+        .any(|tok| tok == target || tok == base)
+}
+
+/// Whether what the recipe has made of `target` is in the model, and on disk
+/// nowhere, once `step` has run — given whether it was before it.
+///
+/// An ontology command makes the target in the model, its `-o $@` being the
+/// write at the end of the steps, so a shell command that works on the target
+/// before that write is handed the model (see [`run_shell_step_in_pipeline`]).
+/// Whatever else a recipe makes of its target is a file from the start — moved
+/// there, redirected there, written by a script — and so is what a shell command
+/// that was handed the model leaves. A command that works on such a target is
+/// given the file as it stands: the model is then the recipe's INPUT, or an
+/// ontology some other command line read, and writing it there would undo what
+/// the steps before it did.
+fn target_left_in_model(repo: &Repo, step: &Step, target: &str, before: bool) -> bool {
+    use recipe::FileOp;
+    let is_target = |path: &str| names_one_file(repo, path, target);
+    match step {
+        // The model is the ontology a new invocation opens over.
+        Step::Boundary { .. } => false,
+        Step::Op(op) | Step::Partial { op, .. } => match op {
+            Op::Write { path } => before && !is_target(path),
+            Op::Query { updates, selects, constructs, .. } => {
+                let written = selects.iter().chain(constructs).any(|(_, out)| is_target(out));
+                !written && (before || !updates.is_empty())
+            }
+            _ => true,
+        },
+        Step::OwlmakeCli { name, args } => {
+            let written = step_built_paths(std::slice::from_ref(step)).iter().any(|p| is_target(p));
+            !written && (before || !is_terminal_command(name, args))
+        }
+        Step::File(op) => {
+            let written = match op {
+                FileOp::Copy { dst, .. } | FileOp::Move { dst, .. } | FileOp::Fetch { dst, .. } => Some(dst),
+                FileOp::Concat { dst, append: false, .. } => Some(dst),
+                FileOp::Print { dst, append: false, .. } => dst.as_ref(),
+                FileOp::Sort { output, .. } => Some(output),
+                _ => None,
+            };
+            before && !written.is_some_and(|dst| is_target(dst))
+        }
+        // A test asks whether the target is there and makes nothing of it.
+        _ => match step_command_text(step) {
+            Some(cmd) if !recipe::is_status_test(&cmd) => before && !command_names(&cmd, target),
+            _ => before,
+        },
+    }
+}
+
 /// Whether `steps` read the model they are handed: an op, a command step that
 /// threads it, or a branch or tolerated command holding one, before the next
 /// invocation boundary (whose steps start from a model of their own). A
@@ -4225,10 +4287,11 @@ fn model_read_by(steps: &[Step]) -> bool {
 /// Run an out-of-pipeline step from *inside* a model pipeline.
 ///
 /// The pipeline holds the ontology in memory while a shell command works on
-/// files. When the command names the rule's own target, the model is flushed to
-/// it first and, where something after the command reads the model, re-read
-/// afterwards, so a `perl`/`sed` pass can sit between two native ops instead of
-/// forcing the whole rule out to a recipe replay. When the command only touches
+/// files. When the command names the rule's own target and the steps before it
+/// left the target in the model ([`target_left_in_model`]), the model is flushed
+/// to it first; where something after the command reads the model, the target is
+/// re-read afterwards. So a `perl`/`sed` pass can sit between two native ops
+/// instead of forcing the whole rule out to a recipe replay. When the command only touches
 /// side files — which is the common case, e.g. EFO's mondo import deriving its
 /// HGNC exclusion list — nothing is serialized and the model passes through
 /// untouched.
@@ -4238,12 +4301,11 @@ fn run_shell_step_in_pipeline(
     model: crate::model::Model,
     target: Option<&str>,
     work: &Path,
-    // Whether the model was loaded FROM the target and no op has touched it since,
-    // in which case the pre-write below would only re-render what is already there
-    // — through owlmake's writer rather than the bytes the previous shell step
-    // produced. MONDO's second `filtered.obo` perl reads `$@`, and re-rendering it
-    // would hand that perl owlmake's OBO output instead of the first perl's.
-    model_on_disk: bool,
+    // Whether the target is in the model rather than on disk. Where it is on disk
+    // the command is given the bytes the steps before it left there: MONDO's second
+    // `filtered.obo` perl reads `$@`, and rendering the model over it would hand
+    // that perl owlmake's OBO output instead of the first perl's.
+    target_in_model: bool,
     pipeline_input: Option<&Path>,
     // The format the recipe writes its target in. A command that edits the target
     // in place was written against THAT text — `sed` over functional syntax finds
@@ -4290,10 +4352,7 @@ fn run_shell_step_in_pipeline(
             // preceding convert already finished writing.
             let redirect_only = redirect_targets(&cmd).any(names)
                 && !read_operands(&cmd).any(names);
-            !redirect_only
-                && cmd
-                    .split(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '(' | ')' | ';' | ',' | '<' | '>' | '|' | '`'))
-                    .any(names)
+            !redirect_only && command_names(&cmd, t)
         }
         _ => false,
     };
@@ -4305,10 +4364,10 @@ fn run_shell_step_in_pipeline(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    // The command gets the ontology the pipeline holds — when it holds one. With
-    // nothing loaded and nothing built, the target is the command's own to write
+    // The command gets the ontology the steps before it made. With none made, the
+    // target is as those steps left it on disk, or the command's own to write
     // (UBERON's `… && ln -f -s ../mirror/ncbitaxondisjoints.owl $@`).
-    let handed_over = !model_on_disk && !model.is_empty();
+    let handed_over = target_in_model && !model.is_empty();
     if handed_over {
         match format {
             Some(f) => crate::io::save_as(&mut model, &path, f)?,
@@ -4325,7 +4384,7 @@ fn run_shell_step_in_pipeline(
     }
     // The command may have rewritten the target in place; if it did not, this
     // re-reads exactly what was handed over.
-    if !read_back || (!handed_over && !model_on_disk && !path.exists()) {
+    if !read_back || (!handed_over && !path.exists()) {
         return Ok(model);
     }
     crate::io::load(&path)
@@ -4395,6 +4454,9 @@ fn run_steps(
     model_read_after: bool,
     // The file the model handed in was loaded from, if any — see `apply_op`.
     pipeline_input: Option<&Path>,
+    // Whether the target is in the model rather than on disk, as the steps before
+    // these left it and then as these leave it ([`target_left_in_model`]).
+    target_in_model: &mut bool,
 ) -> Result<crate::model::Model> {
     // A `Fallback` runs only when what precedes it failed (shell `||`). Split there
     // and recurse: the head is the "try" block, and its failure — not its success —
@@ -4404,6 +4466,7 @@ fn run_steps(
         let (head, rest) = steps.split_at(pos);
         let Step::Fallback { command, .. } = &rest[0] else { unreachable!() };
         let spare = model.clone();
+        let spare_holds_target = *target_in_model;
         let after = match run_steps(
             repo,
             head,
@@ -4414,6 +4477,7 @@ fn run_steps(
             writes_model_after,
             model_read_after || model_read_by(&rest[1..]),
             pipeline_input,
+            target_in_model,
         ) {
             Ok(m) => m,
             Err(head_err) => {
@@ -4422,6 +4486,7 @@ fn run_steps(
                 // `|| <recovery>` that succeeds means the recipe line succeeded.
                 recipe::run_step_command(command, &repo.dir, repo.launcher(command)?, &repo.run_env)
                     .map_err(|_| head_err)?;
+                *target_in_model = spare_holds_target;
                 spare
             }
         };
@@ -4435,19 +4500,20 @@ fn run_steps(
             writes_model_after,
             model_read_after,
             pipeline_input,
+            target_in_model,
         );
     }
     let mut model = model;
     if let Some(t) = target {
         prime_banner_docs(repo, &mut model, catalog, t, steps)?;
     }
-    let mut model_on_disk = false;
     let mut staged_by_shell = false;
     // The file the CURRENT invocation's model was loaded from. It changes at every
     // `Boundary`, so it is state rather than a parameter: the ops after a boundary
     // must see the new invocation's input, not the one the caller opened with.
     let mut pipe: Option<PathBuf> = pipeline_input.map(|p| p.to_path_buf());
     for (step_ix, step) in steps.iter().enumerate() {
+        let held_target = *target_in_model;
         match step {
             // A new invocation. It shares nothing with the last but files, so the
             // model it starts from is its OWN `--input` — never what the previous
@@ -4475,7 +4541,6 @@ fn run_steps(
                         pipe = None;
                     }
                 }
-                model_on_disk = false;
                 staged_by_shell = false;
                 if let Some(t) = target {
                     prime_banner_docs(repo, &mut model, catalog, t, steps)?;
@@ -4493,7 +4558,6 @@ fn run_steps(
                     dump_step(t, &model);
                 }
                 write_step_output(repo, op, &mut model, target, writes_model_after)?;
-                model_on_disk = false;
                 staged_by_shell = false;
             }
             Step::Branch { condition, then_steps, else_steps } => {
@@ -4508,7 +4572,9 @@ fn run_steps(
                     writes_model_after,
                     model_read_after || model_read_by(&steps[step_ix + 1..]),
                     pipe.as_deref(),
+                    target_in_model,
                 )?;
+                continue;
             }
             // `cmd || true`: one command, which the first of its steps to fail
             // ends. The model is kept aside so a failed command leaves the
@@ -4532,6 +4598,7 @@ fn run_steps(
                     false,
                     model_read_after || model_read_by(&steps[step_ix + 1..]),
                     pipe.as_deref(),
+                    target_in_model,
                 ) {
                     Ok(m) => m,
                     Err(e) => {
@@ -4540,9 +4607,11 @@ fn run_steps(
                         if let Some(t) = target.filter(|t| command_writes(cmd, t)) {
                             repo.unwritten.lock().unwrap().insert(t.to_string());
                         }
+                        *target_in_model = held_target;
                         spare
                     }
                 };
+                continue;
             }
             // A file operation runs where it stands (see `runs_in_place`). A
             // `cp`/`mv` onto this target is output bookkeeping, which the model
@@ -4582,8 +4651,11 @@ fn run_steps(
                     if read_back && crate::io::Format::from_path(Path::new(&dst)).is_ok() {
                         model = crate::io::load(&repo.dir.join(&dst))
                             .with_context(|| format!("re-reading {dst} after a staged move"))?;
-                        model_on_disk = true;
                     }
+                } else {
+                    // The model stands for the file the copy would have made.
+                    *target_in_model = true;
+                    continue;
                 }
             }
             Step::Inert(_) => {} // no observable effect; never reaches a plan
@@ -4604,12 +4676,11 @@ fn run_steps(
                     model,
                     target,
                     work,
-                    model_on_disk,
+                    held_target,
                     pipeline_input,
                     target.and_then(|t| steps_format(t, steps)),
                     model_read_after || model_read_by(&steps[step_ix + 1..]),
                 )?;
-                model_on_disk = false;
                 staged_by_shell = true;
             }
             // A recorded subcommand owlmake cannot run fails by NAME, not as an
@@ -4619,6 +4690,9 @@ fn run_steps(
                 bail!("unsupported ontology subcommand `{name}`: this step has no owlmake implementation")
             }
             other => bail!("internal: uncovered step reached executor: {}", other.label()),
+        }
+        if let Some(t) = target {
+            *target_in_model = target_left_in_model(repo, step, t, held_target);
         }
     }
     Ok(model)
@@ -4956,7 +5030,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     // and `install_staged_mirror` puts it in place; the model is written there
     // only for a pipeline that names no output of its own.
     // The model is saved below only where the steps wrote no mirror in this run.
-    let mut model = run_steps(repo, rest, model, &catalog, &work, Some(&rel), false, false, src.as_deref())
+    let mut model = run_steps(repo, rest, model, &catalog, &work, Some(&rel), false, false, src.as_deref(), &mut false)
         .with_context(|| format!("building mirror for import `{}`", imp.id))?;
     if written(&staged) == staged_before && written(dest) == dest_before {
         if let Some(parent) = staged.parent() {
@@ -5889,6 +5963,7 @@ fn run_artefact_steps(
             writes_model_after,
             writes_model_after,
             threaded_from.as_deref(),
+            &mut false,
         )
         .with_context(|| format!("building {}", a.target))?;
         if writes_model_after {
@@ -5994,7 +6069,9 @@ fn run_artefact_steps(
         std::collections::HashSet::new()
     };
 
-    let mut model_on_disk = false;
+    // Whether the target is in the model rather than on disk
+    // ([`target_left_in_model`]).
+    let mut target_in_model = false;
     // See `run_steps`: where this loop writes the model at the end, a `mv`/`cp`
     // onto the target counts only when a SHELL step staged the file. Where it
     // writes none, the copy is the only thing that puts the file there.
@@ -6027,7 +6104,7 @@ fn run_artefact_steps(
             };
             write_artefact(repo, a, doc, &mut closure, &mut closure_loaded, catalog, work, out, false, false)?;
             // A command after it that works on the target finds it as written here.
-            model_on_disk = out == repo.dir.join(&a.target);
+            target_in_model = out != repo.dir.join(&a.target);
             staged_by_shell = false;
             continue;
         }
@@ -6064,7 +6141,7 @@ fn run_artefact_steps(
                         threaded_from = None;
                     }
                 }
-                model_on_disk = false;
+                target_in_model = false;
                 staged_by_shell = false;
                 continue;
             }
@@ -6087,10 +6164,12 @@ fn run_artefact_steps(
                         model = crate::io::load(&repo.dir.join(&dst))
                             .with_context(|| format!("re-reading {dst} after a staged move"))?;
                     }
-                    // The target now holds what the recipe put there, and a
-                    // command that edits it in place edits those bytes.
-                    model_on_disk = true;
+                } else {
+                    // The model stands for the file the copy would have made.
+                    target_in_model = true;
+                    continue;
                 }
+                target_in_model = target_left_in_model(repo, step, &a.target, target_in_model);
                 continue;
             }
             // A branch: decide on the (natively-evaluated) condition and run the
@@ -6107,6 +6186,7 @@ fn run_artefact_steps(
                     true,
                     read_back,
                     threaded_from.as_deref(),
+                    &mut target_in_model,
                 )?;
                 continue;
             }
@@ -6123,8 +6203,8 @@ fn run_artefact_steps(
                     true,
                     read_back,
                     threaded_from.as_deref(),
+                    &mut target_in_model,
                 )?;
-                model_on_disk = false;
                 continue;
             }
             // An out-of-pipeline step (perl/sed/jq/`report`/…) runs where it
@@ -6145,12 +6225,12 @@ fn run_artefact_steps(
                     model,
                     Some(&a.target),
                     work,
-                    model_on_disk,
+                    target_in_model,
                     threaded_from.as_deref(),
                     recipe_format(a),
                     read_back,
                 )?;
-                model_on_disk = false;
+                target_in_model = target_left_in_model(repo, s, &a.target, target_in_model);
                 staged_by_shell = true;
                 continue;
             }
@@ -6181,7 +6261,7 @@ fn run_artefact_steps(
         }
         dump_step(&a.target, &model);
         write_step_output(repo, op, &mut model, Some(&a.target), true)?;
-        model_on_disk = false;
+        target_in_model = target_left_in_model(repo, step, &a.target, target_in_model);
         staged_by_shell = false;
         if exclude_external && matches!(op, Op::Reduce { .. }) {
             model = strip_external_subject_axioms(model, &internal_classes);

@@ -2155,11 +2155,12 @@ fn a_shell_step_changes_directory_for_the_rest_of_its_line() {
 
 /// …while a target a command edits in place, with an op after it that reads the
 /// model, is read back: the op sees the edit. One target is put on disk from the
-/// rule's input, the other by a command of its own.
+/// ontology an op before the command made, the other by a command of its own.
 #[test]
 fn a_target_edited_by_a_command_is_read_back_for_the_op_after_it() {
     let root = workdir("shell-edit");
     let targets = "  - target: edited.ofn\n    input: source.ofn\n    needs: [source.ofn]\n    steps:\n\
+         \x20     - op: annotate\n        ontology_iri: http://example.org/edited.ofn\n\
          \x20     - op: shell\n        command: \"sed -i 's/a thing/a widget/' edited.ofn\"\n\
          \x20     - op: annotate\n        version_iri: http://example.org/ex/v1/edited.ofn\n\
          \x20 - target: copied.ofn\n    steps:\n\
