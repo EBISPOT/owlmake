@@ -3478,6 +3478,95 @@ fn a_missing_intermediate_is_made_when_the_target_needing_it_is_made() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// What a missing intermediate is made from is brought up to date before the
+/// target that needs it is looked at, as GNU make brings it: with `a.mid`
+/// missing, a newer `raw.txt` makes `a.src` again, and `a.mid` and `a.out` after
+/// it. Where nothing behind the intermediate has changed, none of them is made;
+/// and a source a switch keeps (`GEN=false`) stands however new what it is made
+/// from is. The same holds of a target asked for by name, of one a release
+/// artefact needs, and of files behind two intermediates. With the Makefile and
+/// from the file alone.
+#[test]
+fn a_change_behind_a_missing_intermediate_makes_the_target_again() {
+    let root = scratch("behind_an_intermediate");
+    let makefile = "ONT = x\n\
+                    ROBOT = robot\n\
+                    GEN = true\n\
+                    \n\
+                    all: $(ONT).owl\n\
+                    \n\
+                    $(ONT).owl: source.ofn a.out\n\
+                    \t$(ROBOT) convert -i $< -o $@\n\
+                    \n\
+                    %.out: %.mid\n\
+                    \tcp $< $@\n\
+                    \n\
+                    %.mid: %.pre\n\
+                    \tcp $< $@\n\
+                    \n\
+                    %.pre: %.src\n\
+                    \tcp $< $@\n\
+                    \n\
+                    ifeq ($(GEN),true)\n\
+                    a.src: raw.txt\n\
+                    \tcp $< $@\n\
+                    endif\n";
+    let ontology = "Prefix(:=<http://example.org/x/>)\n\
+                    Ontology(<http://example.org/source.owl>\n\
+                    Declaration(Class(<http://example.org/x/X_0000001>))\n\
+                    )\n";
+    // Each file older than the one after it, and `raw.txt` the newest or the oldest.
+    let laid_out = |changed: bool, plan: Option<&str>| {
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root.join("Makefile"), makefile);
+        write(&root.join("raw.txt"), "new\n");
+        write(&root.join("a.src"), "old\n");
+        write(&root.join("a.out"), "old\n");
+        write(&root.join("source.ofn"), ontology);
+        write(&root.join("x.owl"), "committed\n");
+        if let Some(plan) = plan {
+            write(&root.join("owlmake.yaml"), plan);
+        }
+        let hours_ago = [("raw.txt", if changed { 0 } else { 9 }), ("source.ofn", 5), ("a.src", 4), ("a.out", 3), ("x.owl", 2)];
+        for (file, hours) in hours_ago {
+            let at = std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600);
+            let file = std::fs::OpenOptions::new().write(true).open(root.join(file)).unwrap();
+            file.set_times(std::fs::FileTimes::new().set_modified(at)).unwrap();
+        }
+    };
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
+
+    laid_out(true, None);
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = read("owlmake.yaml");
+    assert!(plan.contains("artefact: true"), "the plan releases nothing:\n{plan}");
+
+    for how in ["with the Makefile", "from the file alone"] {
+        for args in [&["a.out"][..], &["x.owl"], &[], &["a.out", "GEN=false"], &["x.owl", "GEN=false"]] {
+            for changed in [true, false] {
+                laid_out(changed, Some(&plan));
+                if how != "with the Makefile" {
+                    std::fs::remove_file(root.join("Makefile")).unwrap();
+                }
+                let out = om(args);
+                let told = format!("{how}, {args:?}, changed {changed}:\n{}", err(&out));
+                assert!(out.status.success(), "{told}");
+                let made = changed && !args.contains(&"GEN=false");
+                let expected = if made { "new\n" } else { "old\n" };
+                assert_eq!(read("a.src"), expected, "{told}");
+                assert_eq!(read("a.out"), expected, "{told}");
+                assert_eq!(read("x.owl") != "committed\n", made && args != ["a.out"], "{told}");
+                assert!(!root.join("a.mid").exists() && !root.join("a.pre").exists(), "an intermediate was left: {told}");
+            }
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// `ONT` names the ontology only where the Makefile reads it. Given to a
 /// Makefile that never reads it, on the command line or in the Makefile's own
 /// assignment, it changes nothing the plan does: the plan is the same file
@@ -4121,6 +4210,359 @@ fn an_out_of_date_target_of_a_switch_no_run_mentions_is_made_again() {
 
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_file(root.with_extension("Makefile.stash"));
+}
+
+/// A target only the other value of a switch has a rule for may use what a
+/// command prints that a build runs once, as it starts, under that value alone
+/// (`NOW := $(shell …)`). A plan's own commands of that kind are run by every
+/// build, so it cannot state that one: the target is refused, by the command, in
+/// a run that turns the switch on and has to make it, and every other target of
+/// that run is made. A run that leaves the switch off never runs the command.
+/// With the Makefile and from the file alone.
+#[test]
+fn a_command_one_value_of_a_switch_starts_a_build_with_is_refused_where_it_is_used() {
+    let root = scratch("command_of_a_half");
+    let makefile = "X = false\n\
+                    \n\
+                    all: out.txt\n\
+                    \n\
+                    out.txt:\n\
+                    \techo out > $@\n\
+                    \n\
+                    ifeq ($(X),true)\n\
+                    NOW := $(shell touch ran; cat now.txt)\n\
+                    dated.txt: in.txt\n\
+                    \techo \"$(NOW)\" > $@\n\
+                    \n\
+                    plain.txt: in.txt\n\
+                    \tcp $< $@\n\
+                    endif\n";
+    let laid_out = |plan: Option<&str>| {
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root.join("Makefile"), makefile);
+        write(&root.join("in.txt"), "in\n");
+        write(&root.join("now.txt"), "now\n");
+        if let Some(plan) = plan {
+            write(&root.join("owlmake.yaml"), plan);
+        }
+    };
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    laid_out(None);
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+
+    for how in ["with the Makefile", "from the file alone"] {
+        for (args, refused, made) in
+            [(&["X=true", "dated.txt", "plain.txt"][..], true, "plain.txt"), (&["all"][..], false, "out.txt")]
+        {
+            laid_out(Some(&plan));
+            if how != "with the Makefile" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let out = om(args);
+            let told = format!("{how}, {args:?}:\n{}", err(&out));
+            assert_eq!(out.status.success(), !refused, "{told}");
+            let why = "how `X=true` makes `dated.txt` cannot be stated in the plan: it uses what `touch ran; cat now.txt` prints";
+            assert_eq!(err(&out).contains(why), refused, "{told}");
+            assert!(root.join(made).exists() && !root.join("dated.txt").exists() && !root.join("ran").exists(), "{told}");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A pattern rule that only a switch turned off has makes nothing in a run that
+/// turns the switch on: neither a target asked for by name nor one another target
+/// needs. A run that leaves the switch off makes both by it. With the Makefile and
+/// from the file alone.
+#[test]
+fn a_pattern_rule_only_the_off_half_has_makes_nothing_with_the_switch_on() {
+    let root = scratch("off_half_pattern");
+    let makefile = "MIR = false\n\
+                    all: a.out\n\
+                    ifeq ($(MIR),true)\n\
+                    fetched.txt:\n\
+                    \techo fetched > $@\n\
+                    else\n\
+                    %.out: %.in\n\
+                    \tcp $< $@\n\
+                    endif\n";
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    for (goal, made, on) in [("all", "a.out", true), ("b.out", "b.out", true), ("all", "a.out", false), ("b.out", "b.out", false)] {
+        for how in ["with the Makefile", "from the file alone"] {
+            let _ = std::fs::remove_dir_all(&root);
+            write(&root.join("Makefile"), makefile);
+            write(&root.join("a.in"), "a\n");
+            write(&root.join("b.in"), "b\n");
+            let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+            assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+            if how != "with the Makefile" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let mut run = bin();
+            run.args(["make", goal, "-C"]).arg(&root);
+            if on {
+                run.arg("MIR=true");
+            }
+            let out = run.output().unwrap();
+            let told = format!("{goal}, MIR on {on}, {how}:\n{}", err(&out));
+            assert_eq!(out.status.success(), !on, "{told}");
+            assert_eq!(root.join(made).exists(), !on, "{told}");
+            assert_eq!(on, err(&out).contains(&format!("no rule to make target `{made}`")), "{told}");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// What make does with a rule and no plan states is refused by name, for the
+/// target it is about: nothing is made on the way to it, it is refused however new
+/// a file of its name is, and every other target is made. With the Makefile and
+/// from the file alone.
+#[test]
+fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
+    let root = scratch("refused_target");
+    // Each Makefile makes `other.txt`; the target refused; what the refusal says.
+    let cases = [
+        // `V` is given to what `x.txt` needs as well, whose recipe is another for it.
+        (
+            "x.txt: V = one\nx.txt: mid.txt Makefile\n\tcp $< $@\nmid.txt: need.txt\n\tcp $< $@\nneed.txt:\n\techo $(V) > $@\n",
+            "the line `x.txt: … V = …` gives `V` to all it needs as well, and the recipe of `need.txt` reads it",
+        ),
+        // Each rule is run by the age of what it needs itself.
+        (
+            "x.txt:: need.txt\n\techo a >> $@\nx.txt:: other.txt\n\techo b >> $@\nneed.txt:\n\techo need > $@\n",
+            "`x.txt` has 2 double-colon rules",
+        ),
+        // What the second needs is made once the first has run.
+        (
+            ".PHONY: x.txt\nx.txt::\n\techo a\nx.txt:: need.txt\n\techo b\nneed.txt:\n\techo need > $@\n",
+            "`x.txt` has 2 double-colon rules",
+        ),
+        (
+            "x.txt: export V = one\nx.txt: need.txt\n\techo $$V > $@\nneed.txt:\n\techo need > $@\n",
+            "puts `V` in the environment of its recipe (`export`)",
+        ),
+        (
+            "x.txt: V ?= one\nx.txt: need.txt\n\techo $(V) > $@\nneed.txt:\n\techo need > $@\n",
+            "gives it a value only where the run has none (`?=`)",
+        ),
+        (
+            "x.txt: VERSION = one\nx.txt: need.txt\n\techo $(VERSION) > $@\nneed.txt:\n\techo need > $@\n",
+            "gives it a value of its own for an input of every run",
+        ),
+    ];
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    for (rules, why) in cases {
+        for there in [false, true] {
+            for how in ["with the Makefile", "from the file alone"] {
+                let _ = std::fs::remove_dir_all(&root);
+                write(&root.join("Makefile"), &format!("other.txt:\n\techo other > $@\n{rules}"));
+                if there {
+                    write(&root.join("x.txt"), "committed\n");
+                }
+                let out = om(&["--plan-only", "--regenerate"]);
+                assert!(out.status.success(), "{rules}: the build did not plan:\n{}", err(&out));
+                if how != "with the Makefile" {
+                    std::fs::remove_file(root.join("Makefile")).unwrap();
+                }
+                let out = om(&["x.txt", "other.txt"]);
+                let told = format!("{rules}\n{how}, there {there}:\n{}", err(&out));
+                assert!(!out.status.success() && err(&out).contains(why), "{told}");
+                assert!(err(&out).contains("no plan can state how `x.txt` is made"), "{told}");
+                assert!(root.join("other.txt").exists() && !root.join("need.txt").exists(), "{told}");
+                let held = std::fs::read_to_string(root.join("x.txt")).ok();
+                assert_eq!(held.as_deref(), there.then_some("committed\n"), "{told}");
+            }
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A variable a line gives one target is not what a run's command line gives
+/// every target: a run that gives it another value is refused where it would make
+/// that target, by the variable, and makes any other with the run's value. One
+/// that gives the value the target has, one whose environment gives another, and
+/// one that gives a variable the line marks `override`, make what make makes.
+/// With the Makefile and from the file alone.
+#[test]
+fn a_variable_of_one_target_is_not_the_runs_to_give() {
+    let root = scratch("own_variable_given");
+    let makefile = "V = of the build\n\
+                    own.txt: V = its own\n\
+                    own.txt:\n\
+                    \techo \"$(V)\" > $@\n\
+                    kept.txt: override V = its own\n\
+                    kept.txt:\n\
+                    \techo \"$(V)\" > $@\n\
+                    other.txt:\n\
+                    \techo \"$(V)\" > $@\n";
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    // The target, what the run gives it, and what it then holds.
+    for (target, given, holds) in [
+        ("own.txt", "V=given", None),
+        ("own.txt", "V=its own", Some("its own\n")),
+        ("own.txt", "V=of the build", None),
+        ("own.txt", "env", Some("its own\n")),
+        ("kept.txt", "V=given", Some("its own\n")),
+        ("other.txt", "V=given", Some("given\n")),
+    ] {
+        for how in ["with the Makefile", "from the file alone"] {
+            let _ = std::fs::remove_dir_all(&root);
+            write(&root.join("Makefile"), makefile);
+            let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+            assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+            if how != "with the Makefile" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let mut run = bin();
+            run.args(["make", target, "-C"]).arg(&root);
+            if given == "env" {
+                run.env("V", "given");
+            } else {
+                run.arg(given);
+            }
+            let out = run.output().unwrap();
+            let told = format!("{target} {given}, {how}:\n{}", err(&out));
+            assert_eq!(out.status.success(), holds.is_some(), "{told}");
+            assert_eq!(std::fs::read_to_string(root.join(target)).ok().as_deref(), holds, "{told}");
+            let refused = format!("`{given}` asks for a build of `own.txt` this plan does not describe");
+            assert_eq!(err(&out).contains(&refused), holds.is_none(), "{told}");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A release artefact may be made from a target that only the other value of a
+/// switch has a rule for. The run that turns the switch on makes the target and
+/// then the artefact; one that leaves it off has no rule for the target, and
+/// stops where the file is not there, naming it, as make does. With the Makefile
+/// and from the file alone.
+#[test]
+fn a_release_made_from_a_target_of_the_other_value_stops_without_it() {
+    let root = scratch("release_from_a_half");
+    let makefile = "ONT = x\n\
+                    ROBOT = robot\n\
+                    X = false\n\
+                    \n\
+                    all: $(ONT).owl\n\
+                    \n\
+                    $(ONT).owl: source.ofn extra.txt\n\
+                    \t$(ROBOT) convert -i $< -o $@\n\
+                    \n\
+                    ifeq ($(X),true)\n\
+                    extra.txt:\n\
+                    \techo extra > $@\n\
+                    endif\n";
+    let laid_out = |plan: Option<&str>| {
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root.join("Makefile"), makefile);
+        write(&root.join("source.ofn"), "Ontology(<http://example.org/source.owl>)\n");
+        if let Some(plan) = plan {
+            write(&root.join("owlmake.yaml"), plan);
+        }
+    };
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    laid_out(None);
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(plan.contains("artefact: true"), "the plan releases nothing:\n{plan}");
+
+    for how in ["with the Makefile", "from the file alone"] {
+        for (args, on) in [(&["x.owl"][..], false), (&[], false), (&["x.owl", "X=true"], true), (&["X=true"], true)] {
+            laid_out(Some(&plan));
+            if how != "with the Makefile" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let out = om(args);
+            let told = format!("{how}, {args:?}:\n{}", err(&out));
+            assert_eq!(out.status.success(), on, "{told}");
+            assert_eq!((root.join("x.owl").exists(), root.join("extra.txt").exists()), (on, on), "{told}");
+            assert_eq!(err(&out).contains("no rule to make target `extra.txt`, needed by `x.owl`"), !on, "{told}");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A target only `ifeq ($(IMP),true)` has a rule for is of the imports, also
+/// where the build has other files made from a mirror: `IMP=false` keeps it
+/// however old it is. It is made by an ordinary rule of its own, though, so a run
+/// that says nothing of `IMP` makes it again when what it is made from is newer,
+/// where one made from the mirror is kept unless the run asks for the imports.
+/// With the Makefile and from the file alone.
+#[test]
+fn a_target_the_imports_switch_guards_is_kept_only_when_the_run_says_so() {
+    let root = scratch("guarded_beside_a_mirror");
+    let makefile = "IMP = true\n\
+                    MIR = true\n\
+                    \n\
+                    all: made.txt imports/local-a.txt\n\
+                    \n\
+                    ifeq ($(MIR),true)\n\
+                    mirror/a.txt: upstream.txt\n\
+                    \tcp $< $@\n\
+                    endif\n\
+                    \n\
+                    imports/local-a.txt: mirror/a.txt\n\
+                    \tcp $< $@\n\
+                    \n\
+                    ifeq ($(IMP),true)\n\
+                    made.txt: in.txt\n\
+                    \tcp $< $@\n\
+                    endif\n";
+    let laid_out = |plan: Option<&str>| {
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root.join("Makefile"), makefile);
+        if let Some(plan) = plan {
+            write(&root.join("owlmake.yaml"), plan);
+        }
+        let hours_ago = [("upstream.txt", 5), ("mirror/a.txt", 4), ("imports/local-a.txt", 3), ("made.txt", 2), ("in.txt", 0)];
+        for (file, hours) in hours_ago {
+            write(&root.join(file), &format!("{file} as committed\n"));
+            let at = std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600);
+            let file = std::fs::OpenOptions::new().write(true).open(root.join(file)).unwrap();
+            file.set_times(std::fs::FileTimes::new().set_modified(at)).unwrap();
+        }
+    };
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    laid_out(None);
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+
+    for how in ["with the Makefile", "from the file alone"] {
+        for (args, made) in [
+            (&["made.txt", "IMP=false"][..], false),
+            (&["made.txt", "--keep", "imports"], false),
+            (&["made.txt", "IMP=true"], true),
+            (&["made.txt"], true),
+            (&[], true),
+        ] {
+            laid_out(Some(&plan));
+            if how != "with the Makefile" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let out = om(args);
+            let told = format!("{how}, {args:?}:\n{}", err(&out));
+            assert!(out.status.success(), "{told}");
+            let holds = std::fs::read_to_string(root.join("made.txt")).unwrap();
+            assert_eq!(holds, if made { "in.txt as committed\n" } else { "made.txt as committed\n" }, "{told}");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// The default goal is the first rule a configuration defines, so one that sits
