@@ -7839,6 +7839,72 @@ SubClassOf(:Eyelid ObjectSomeValuesFrom(obo:BFO_0000050 :Head))
     let _ = (std::fs::remove_file(&src), std::fs::remove_file(&out));
 }
 
+/// Under a plan that states the ROBOT release it emulates, `reason -r hermit`
+/// writes what HermiT derives through property chains, as ROBOT 1.9.7 and
+/// 1.9.11 write it. Under one that states none it writes what the ontology
+/// entails, as with no plan. In `reason-hermit-chain.ofn` that leaves
+/// out a subsumption the ontology entails, and `-r jfact` writes. Nothing but
+/// the IRI of one property differs in `reason-hermit-chain-renamed.ofn`, where
+/// HermiT derives it. The others each lose something through another construct:
+/// a type, a domain, a range, an inverse, a rule, a disjoint union, a key, a
+/// nominal, the top property.
+#[test]
+fn reason_with_hermit_emulates_what_hermit_derives_through_chains() {
+    let types: &[&str] = &["--axiom-generators", "ClassAssertion"];
+    let cases: &[(&str, &str, &[&str], &str)] = &[
+        ("reason-hermit-chain.ofn", "hermit", &[], "reason-hermit-chain.robot.ofn"),
+        ("reason-hermit-chain.ofn", "jfact", &[], "reason-hermit-chain.jfact.robot.ofn"),
+        ("reason-hermit-chain-renamed.ofn", "hermit", &[], "reason-hermit-chain-renamed.robot.ofn"),
+        ("reason-hermit-types.ofn", "hermit", types, "reason-hermit-types.robot.ofn"),
+        ("reason-hermit-domain.ofn", "hermit", &[], "reason-hermit-domain.robot.ofn"),
+        ("reason-hermit-range.ofn", "hermit", &[], "reason-hermit-range.robot.ofn"),
+        ("reason-hermit-inverse.ofn", "hermit", &[], "reason-hermit-inverse.robot.ofn"),
+        ("reason-hermit-rule.ofn", "hermit", &[], "reason-hermit-rule.robot.ofn"),
+        ("reason-hermit-disjoint-union.ofn", "hermit", &[], "reason-hermit-disjoint-union.robot.ofn"),
+        ("reason-hermit-key.ofn", "hermit", &[], "reason-hermit-key.robot.ofn"),
+        ("reason-hermit-one-of.ofn", "hermit", &[], "reason-hermit-one-of.robot.ofn"),
+        ("reason-hermit-top-property.ofn", "hermit", &[], "reason-hermit-top-property.robot.ofn"),
+    ];
+    let subsumption = "SubClassOf(<http://x/M> <http://x/C>)";
+    assert!(!fixture_text("reason-hermit-chain.robot.ofn").contains(subsumption));
+    assert!(fixture_text("reason-hermit-chain.jfact.robot.ofn").contains(subsumption));
+    assert!(fixture_text("reason-hermit-chain-renamed.robot.ofn").contains(subsumption));
+    let out = tmp("reason-hermit.ofn");
+    // What a build puts ahead of a command: a release stated, then none.
+    let chain = robot_fixture("reason-hermit-chain.ofn");
+    for (emulation, complete) in [
+        (vec!["__emulate-robot-version=1.9.7"], false),
+        (vec!["__emulate-robot-version=1.9.8", "__emulate-odk-version=1.6.0"], false),
+        (vec!["__emulate-robot-version=1.9.10"], true),
+        (vec![], true),
+    ] {
+        let run = bin()
+            .args(&emulation)
+            .args(["reason", "--reasoner", "hermit", "--input"])
+            .arg(&chain)
+            .arg("--output")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{emulation:?}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(&out).unwrap().contains(subsumption), complete, "{emulation:?}");
+    }
+    for (src, reasoner, args, robot) in cases {
+        let run = bin()
+            .args(["__emulate-robot-version=1.9.7", "reason", "--input"])
+            .arg(robot_fixture(src))
+            .args(["--reasoner", reasoner])
+            .args(*args)
+            .arg("--output")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{robot}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(robot), "{robot}");
+    }
+    let _ = std::fs::remove_file(&out);
+}
+
 /// `reason --annotate-inferred-axioms true` asserts each inferred `SubClassOf`
 /// annotated `is_inferred "true"`, in place of the same axiom asserted without
 /// annotations, and refuses to annotate an inferred axiom of any other type.

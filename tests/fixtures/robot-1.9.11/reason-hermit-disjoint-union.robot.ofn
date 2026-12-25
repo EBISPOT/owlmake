@@ -1,0 +1,110 @@
+Prefix(:=<http://x/o742#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x/o742>
+
+Declaration(Class(<http://x/C0>))
+Declaration(Class(<http://x/C1>))
+Declaration(Class(<http://x/C2>))
+Declaration(Class(<http://x/C3>))
+Declaration(Class(<http://x/C4>))
+Declaration(Class(<http://x/C5>))
+Declaration(Class(<http://x/C6>))
+Declaration(Class(<http://x/C7>))
+Declaration(Class(<http://x/C8>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/BFO_0004003>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/RO_0002287>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/RO_0004033>))
+Declaration(ObjectProperty(<http://x/p2322>))
+Declaration(ObjectProperty(<http://x/p2384>))
+Declaration(ObjectProperty(<http://x/p2449>))
+Declaration(NamedIndividual(<http://x/i0>))
+Declaration(NamedIndividual(<http://x/i1>))
+Declaration(NamedIndividual(<http://x/i2>))
+Declaration(NamedIndividual(<http://x/i3>))
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://purl.obolibrary.org/obo/BFO_0004003> (<http://purl.obolibrary.org/obo/BFO_0004003>)
+
+InverseObjectProperties(<http://purl.obolibrary.org/obo/BFO_0004003> <http://purl.obolibrary.org/obo/RO_0004033>)
+
+# Object Property: <http://purl.obolibrary.org/obo/RO_0002287> (<http://purl.obolibrary.org/obo/RO_0002287>)
+
+SubObjectPropertyOf(<http://purl.obolibrary.org/obo/RO_0002287> <http://purl.obolibrary.org/obo/BFO_0004003>)
+InverseObjectProperties(<http://purl.obolibrary.org/obo/RO_0002287> <http://x/p2384>)
+
+# Object Property: <http://x/p2449> (<http://x/p2449>)
+
+SubObjectPropertyOf(<http://x/p2449> <http://purl.obolibrary.org/obo/RO_0002287>)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x/C0> (<http://x/C0>)
+
+SubClassOf(<http://x/C0> owl:Thing)
+SubClassOf(<http://x/C0> ObjectSomeValuesFrom(<http://x/p2449> <http://x/C1>))
+DisjointUnion(<http://x/C0> <http://x/C5> ObjectSomeValuesFrom(ObjectInverseOf(<http://purl.obolibrary.org/obo/BFO_0004003>) <http://x/C0>))
+
+# Class: <http://x/C1> (<http://x/C1>)
+
+SubClassOf(<http://x/C1> owl:Thing)
+SubClassOf(<http://x/C1> ObjectSomeValuesFrom(<http://x/p2322> <http://x/C2>))
+
+# Class: <http://x/C2> (<http://x/C2>)
+
+SubClassOf(<http://x/C2> owl:Thing)
+SubClassOf(<http://x/C2> ObjectSomeValuesFrom(<http://x/p2322> <http://x/C3>))
+
+# Class: <http://x/C3> (<http://x/C3>)
+
+SubClassOf(<http://x/C3> owl:Thing)
+SubClassOf(<http://x/C3> ObjectSomeValuesFrom(<http://x/p2449> <http://x/C4>))
+
+# Class: <http://x/C4> (<http://x/C4>)
+
+SubClassOf(<http://x/C4> owl:Thing)
+SubClassOf(<http://x/C4> ObjectSomeValuesFrom(<http://x/p2322> <http://x/C5>))
+
+# Class: <http://x/C5> (<http://x/C5>)
+
+SubClassOf(<http://x/C5> <http://x/C0>)
+SubClassOf(<http://x/C5> ObjectSomeValuesFrom(<http://x/p2449> <http://x/C6>))
+
+# Class: <http://x/C6> (<http://x/C6>)
+
+SubClassOf(<http://x/C6> owl:Thing)
+
+# Class: <http://x/C7> (<http://x/C7>)
+
+EquivalentClasses(<http://x/C7> ObjectIntersectionOf(<http://x/C7> ObjectSomeValuesFrom(<http://x/p2449> <http://x/C7>)))
+EquivalentClasses(<http://x/C7> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/BFO_0004003> ObjectUnionOf(<http://x/C5> <http://x/C8>)))
+SubClassOf(<http://x/C7> owl:Thing)
+
+# Class: <http://x/C8> (<http://x/C8>)
+
+EquivalentClasses(<http://x/C8> ObjectIntersectionOf(<http://x/C8> ObjectSomeValuesFrom(<http://x/p2384> <http://x/C4>)))
+SubClassOf(<http://x/C8> owl:Thing)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://x/i2> (<http://x/i2>)
+
+ClassAssertion(ObjectAllValuesFrom(<http://x/p2449> <http://x/C4>) <http://x/i2>)
+
+
+SubClassOf(ObjectAllValuesFrom(<http://x/p2384> <http://x/C1>) <http://x/C1>)
+SubObjectPropertyOf(ObjectPropertyChain(<http://x/p2449> <http://x/p2322>) <http://x/p2449>)
+)

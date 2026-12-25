@@ -1,0 +1,797 @@
+# reduced example
+-efo:EFO_0000784	0: -efo:EFO_0000784>1 efo:EFO_0000785>1;1*:;
+-efo:EFO_0000785	0: -efo:EFO_0000785>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0004027	0: -obo:BFO_0000050>0 -obo:RO_0004027>1;1*:;
+efo:EFO_0000784	0: -efo:EFO_0000785>1 efo:EFO_0000784>1;1*:;
+efo:EFO_0000785	0: -efo:EFO_0000784>1 efo:EFO_0000785>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0004027	0: obo:RO_0004027>1;1*: obo:BFO_0000050>1;
+
+# reduced example, one property renamed
+-:p0	0: -:p0>1 -obo:BFO_0000050>2 -obo:RO_0004027>1;1*:;2: -obo:BFO_0000050>2 -obo:RO_0004027>1;
+-efo:EFO_0000785	0: -efo:EFO_0000785>1 :p0>1 obo:RO_0004027>2;1*:;2*: obo:BFO_0000050>2;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0004027	0: -obo:BFO_0000050>0 -obo:RO_0004027>1;1*:;
+:p0	0: -efo:EFO_0000785>1 :p0>1 obo:RO_0004027>2;1*:;2*: obo:BFO_0000050>2;
+efo:EFO_0000785	0: -:p0>1 -obo:BFO_0000050>2 -obo:RO_0004027>1 efo:EFO_0000785>1;1*:;2: -obo:BFO_0000050>2 -obo:RO_0004027>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0004027	0: obo:RO_0004027>1;1*: obo:BFO_0000050>1;
+
+# EFO 3.97.0
+-efo:EFO_0000784	0: -efo:EFO_0000784>1 -obo:RO_0004027>1 efo:EFO_0000785>1;1*: -efo:EFO_0000784>1 -obo:RO_0004027>1 efo:EFO_0000785>1;
+-efo:EFO_0000785	0: -efo:EFO_0000785>1 efo:EFO_0000784>1 obo:RO_0004027>1;1*: -efo:EFO_0000785>1 efo:EFO_0000784>1 obo:RO_0004027>1;
+-efo:EFO_0000824	0: -efo:EFO_0000824>1 -efo:EFO_0001697>1 -efo:EFO_0001698>2 efo:EFO_0001698>3;1*:;2*: -efo:EFO_0001698>2;3*: efo:EFO_0001698>3;
+-efo:EFO_0001697	0: -efo:EFO_0001697>1 efo:EFO_0001698>2;1*:;2*: efo:EFO_0001698>2;
+-efo:EFO_0001698	0: -efo:EFO_0001698>1;1*: -efo:EFO_0001698>1;
+-efo:is_executed_in	0: -efo:is_executed_in>1;1*: -efo:is_executed_in>1;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000050	0: -obo:BFO_0000050>1 obo:BFO_0000051>1;1*: -obo:BFO_0000050>1 obo:BFO_0000051>1;
+-obo:BFO_0000051	0: -obo:BFO_0000051>1 obo:BFO_0000050>1;1*: -obo:BFO_0000051>1 obo:BFO_0000050>1;
+-obo:RO_0001000	0: -obo:RO_0001000>1 obo:RO_0001001>1;1*: -obo:RO_0001000>1 obo:RO_0001001>1;
+-obo:RO_0001001	0: -obo:RO_0001001>1 obo:RO_0001000>1;1*: -obo:RO_0001001>1 obo:RO_0001000>1;
+-obo:RO_0001015	0: -efo:EFO_0000785>1 -obo:RO_0001015>2 efo:EFO_0000784>1 obo:RO_0004027>1;1*: -efo:EFO_0000785>1 efo:EFO_0000784>1 obo:RO_0004027>1;2*:;
+-obo:RO_0001025	0: -efo:EFO_0000784>1 -obo:RO_0001025>2 -obo:RO_0004027>1 efo:EFO_0000785>1 obo:RO_0001015>2;1*: -efo:EFO_0000784>1 -obo:RO_0004027>1 efo:EFO_0000785>1;2*:;
+-obo:RO_0002131	0: -obo:BFO_0000050>1 -obo:BFO_0000051>2 -obo:RO_0002131>2 obo:BFO_0000050>2 obo:BFO_0000051>1 obo:RO_0002131>2;1*: -obo:BFO_0000050>1 -obo:BFO_0000051>2 -obo:RO_0002131>2 obo:BFO_0000050>2 obo:BFO_0000051>1 obo:RO_0002131>2;2*: -obo:BFO_0000051>2 obo:BFO_0000050>2;
+-obo:RO_0002202	0: -obo:BFO_0000050>0 -obo:RO_0002202>1 obo:BFO_0000051>0;1*: -obo:BFO_0000050>1 -obo:RO_0002202>1 obo:BFO_0000051>1;
+-obo:RO_0002314	0: -obo:BFO_0000050>1 -obo:RO_0002314>2 obo:BFO_0000051>1;1: -obo:BFO_0000050>1 -obo:RO_0000052>2 -obo:RO_0002314>2 obo:BFO_0000051>1;2*:;
+-obo:RO_0002323	0: -obo:BFO_0000050>1 -obo:BFO_0000051>2 -obo:RO_0002131>2 -obo:RO_0002323>3 obo:BFO_0000050>2 obo:BFO_0000051>1 obo:RO_0002131>2;1*: -obo:BFO_0000050>1 -obo:BFO_0000051>2 -obo:RO_0002131>2 obo:BFO_0000050>2 obo:BFO_0000051>1 obo:RO_0002131>2;2*: -obo:BFO_0000051>2 obo:BFO_0000050>2;3*:;
+-obo:RO_0002502	0: -obo:BFO_0000050>1 -obo:RO_0002314>2 -obo:RO_0002502>2 obo:BFO_0000051>1;1: -obo:BFO_0000050>1 -obo:RO_0000052>2 -obo:RO_0002314>2 obo:BFO_0000051>1;2*:;
+-obo:RO_0004024	0: -obo:BFO_0000050>0 -obo:RO_0004024>1 obo:BFO_0000051>0;1*:;
+-obo:RO_0004025	0: -obo:BFO_0000050>0 -obo:RO_0004025>1 obo:BFO_0000051>0;1*:;
+-obo:RO_0004026	0: -obo:BFO_0000050>0 -obo:RO_0004026>1 obo:BFO_0000051>0;1*:;
+-obo:RO_0004027	0: -obo:BFO_0000050>0 -obo:RO_0004027>1;1*:;
+efo:EFO_0000784	0: -efo:EFO_0000785>1 efo:EFO_0000784>1 obo:RO_0004027>1;1*: -efo:EFO_0000785>1 efo:EFO_0000784>1 obo:RO_0004027>1;
+efo:EFO_0000785	0: -efo:EFO_0000784>1 -obo:RO_0004027>1 efo:EFO_0000785>1;1*: -efo:EFO_0000784>1 -obo:RO_0004027>1 efo:EFO_0000785>1;
+efo:EFO_0000824	0: -efo:EFO_0001698>1 efo:EFO_0000824>2 efo:EFO_0001697>2 efo:EFO_0001698>3;1*: -efo:EFO_0001698>1;2*:;3*: efo:EFO_0001698>3;
+efo:EFO_0001697	0: -efo:EFO_0001698>1 efo:EFO_0001697>1;1*: -efo:EFO_0001698>1 efo:EFO_0001697>1;
+efo:EFO_0001698	0: -efo:EFO_0001697>1 efo:EFO_0001698>1;1*: -efo:EFO_0001697>1 efo:EFO_0001698>1;
+efo:is_executed_in	0: efo:is_executed_in>1;1*: efo:is_executed_in>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000050	0: -obo:BFO_0000051>1 obo:BFO_0000050>1;1*: -obo:BFO_0000051>1 obo:BFO_0000050>1;
+obo:BFO_0000051	0: -obo:BFO_0000050>1 obo:BFO_0000051>1;1*: -obo:BFO_0000050>1 obo:BFO_0000051>1;
+obo:RO_0001000	0: -obo:RO_0001001>1 obo:RO_0001000>1;1*: -obo:RO_0001001>1 obo:RO_0001000>1;
+obo:RO_0001001	0: -obo:RO_0001000>1 obo:RO_0001001>1;1*: -obo:RO_0001000>1 obo:RO_0001001>1;
+obo:RO_0001015	0: -efo:EFO_0000784>1 -obo:RO_0001025>2 -obo:RO_0004027>1 efo:EFO_0000785>1 obo:RO_0001015>2;1*: -efo:EFO_0000784>1 -obo:RO_0004027>1 efo:EFO_0000785>1;2*:;
+obo:RO_0001025	0: -efo:EFO_0000785>1 -obo:RO_0001015>2 efo:EFO_0000784>1 obo:RO_0001025>2 obo:RO_0004027>1;1*: -efo:EFO_0000785>1 efo:EFO_0000784>1 obo:RO_0004027>1;2*:;
+obo:RO_0002131	0: -obo:BFO_0000050>1 -obo:BFO_0000051>2 -obo:RO_0002131>2 obo:BFO_0000050>2 obo:BFO_0000051>1 obo:RO_0002131>2;1*: -obo:BFO_0000050>1 -obo:BFO_0000051>2 -obo:RO_0002131>2 obo:BFO_0000050>2 obo:BFO_0000051>1 obo:RO_0002131>2;2*: -obo:BFO_0000051>2 obo:BFO_0000050>2;
+obo:RO_0002202	0: -obo:BFO_0000051>0 obo:BFO_0000050>0 obo:RO_0002202>1;1*: -obo:BFO_0000051>1 obo:BFO_0000050>1 obo:RO_0002202>1;
+obo:RO_0002314	0: obo:RO_0000052>1 obo:RO_0002314>2;1: -obo:BFO_0000051>2 obo:BFO_0000050>2;2*: -obo:BFO_0000051>2 obo:BFO_0000050>2;
+obo:RO_0002323	0: -obo:BFO_0000050>1 -obo:BFO_0000051>2 -obo:RO_0002131>2 obo:BFO_0000050>2 obo:BFO_0000051>1 obo:RO_0002131>2 obo:RO_0002323>3;1*: -obo:BFO_0000050>1 -obo:BFO_0000051>2 -obo:RO_0002131>2 obo:BFO_0000050>2 obo:BFO_0000051>1 obo:RO_0002131>2;2*: -obo:BFO_0000051>2 obo:BFO_0000050>2;3*:;
+obo:RO_0002502	0: obo:RO_0000052>1 obo:RO_0002314>2 obo:RO_0002502>3;1: -obo:BFO_0000051>2 obo:BFO_0000050>2;2*: -obo:BFO_0000051>2 obo:BFO_0000050>2;3*:;
+obo:RO_0004024	0: obo:RO_0004024>1;1*: -obo:BFO_0000051>1 obo:BFO_0000050>1;
+obo:RO_0004025	0: obo:RO_0004025>1;1*: -obo:BFO_0000051>1 obo:BFO_0000050>1;
+obo:RO_0004026	0: obo:RO_0004026>1;1*: -obo:BFO_0000051>1 obo:BFO_0000050>1;
+obo:RO_0004027	0: obo:RO_0004027>1;1*: obo:BFO_0000050>1;
+
+# t00010
+-:p4029	0: -:p4029>1 efo:EFO_0004033>2 obo:BFO_0004026>2;1*:;2*: efo:EFO_0004033>2 obo:BFO_0004026>2;
+-:p797	0: -:p797>1;1*: -:p797>1;
+-efo:EFO_0004033	0: -:p797>0 -efo:EFO_0004033>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0004026	0: -efo:EFO_0004033>1 -obo:BFO_0004026>1 :p4029>1;1*: -efo:EFO_0004033>1 -obo:BFO_0004026>1 :p4029>1;
+:p4029	0: -efo:EFO_0004033>1 -obo:BFO_0004026>1 :p4029>1;1*: -efo:EFO_0004033>1 -obo:BFO_0004026>1 :p4029>1;
+:p797	0: :p797>1;1*: :p797>1;
+efo:EFO_0004033	0: efo:EFO_0004033>1;1*: :p797>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0004026	0: -:p4029>1 efo:EFO_0004033>1 obo:BFO_0004026>1;1*: -:p4029>1 efo:EFO_0004033>1 obo:BFO_0004026>1;
+
+# t00021
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000811	0: -obo:BFO_0000811>1 -obo:BFO_0000821>1 obo:RO_0004031>1;1*: -obo:BFO_0000811>1 -obo:BFO_0000821>1 obo:RO_0004031>1;
+-obo:BFO_0000821	0: -:p797>0 -obo:BFO_0000821>1;1*:;
+-obo:RO_0004031	0: -obo:RO_0004031>1 obo:BFO_0000811>2 obo:BFO_0000821>2;1*:;2*: obo:BFO_0000811>2 obo:BFO_0000821>2;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000811	0: -obo:RO_0004031>1 obo:BFO_0000811>1 obo:BFO_0000821>1;1*: -obo:RO_0004031>1 obo:BFO_0000811>1 obo:BFO_0000821>1;
+obo:BFO_0000821	0: obo:BFO_0000821>1;1*: :p797>1;
+obo:RO_0004031	0: -obo:BFO_0000811>1 -obo:BFO_0000821>1 obo:RO_0004031>1;1*: -obo:BFO_0000811>1 -obo:BFO_0000821>1 obo:RO_0004031>1;
+
+# t00024
+-:p4031	0: -:p4031>1 -efo:EFO_0000002>1 efo:EFO_0000040>1;1*: -:p4031>1 -efo:EFO_0000002>1 efo:EFO_0000040>1;
+-efo:EFO_0000002	0: -efo:EFO_0000002>1 -obo:BFO_0000028>0;1*:;
+-efo:EFO_0000040	0: -efo:EFO_0000040>1 :p4031>2 efo:EFO_0000002>2;1*:;2*: :p4031>2 efo:EFO_0000002>2;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+:p4031	0: -efo:EFO_0000040>1 :p4031>1 efo:EFO_0000002>1;1*: -efo:EFO_0000040>1 :p4031>1 efo:EFO_0000002>1;
+efo:EFO_0000002	0: efo:EFO_0000002>1;1*: obo:BFO_0000028>1;
+efo:EFO_0000040	0: -:p4031>1 -efo:EFO_0000002>1 efo:EFO_0000040>1;1*: -:p4031>1 -efo:EFO_0000002>1 efo:EFO_0000040>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+
+# t00031
+-:p2401	0: -:p2401>1;1*: -:p2401>1;
+-:p68	0: -:p68>1 -obo:BFO_0002275>1 obo:RO_0004012>1;1*: -:p68>1 -obo:BFO_0002275>1 obo:RO_0004012>1;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0002275	0: -:p2401>0 -obo:BFO_0002275>1;1*:;
+-obo:RO_0004012	0: -obo:RO_0004012>1 :p68>2 obo:BFO_0002275>2;1*:;2*: :p68>2 obo:BFO_0002275>2;
+:p2401	0: :p2401>1;1*: :p2401>1;
+:p68	0: -obo:RO_0004012>1 :p68>1 obo:BFO_0002275>1;1*: -obo:RO_0004012>1 :p68>1 obo:BFO_0002275>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0002275	0: obo:BFO_0002275>1;1*: :p2401>1;
+obo:RO_0004012	0: -:p68>1 -obo:BFO_0002275>1 obo:RO_0004012>1;1*: -:p68>1 -obo:BFO_0002275>1 obo:RO_0004012>1;
+
+# t00036
+-:p784	0: -:p784>1 obo:BFO_0000797>1;1*:;
+-:p799	0: -:p799>1 obo:RO_0004013>1;1*:;
+-efo:EFO_0000056	0: -efo:EFO_0000056>1 -obo:RO_0002345>0;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000797	0: -obo:BFO_0000797>1;1*:;
+-obo:RO_0002345	0: -obo:RO_0002345>1;1*: -obo:RO_0002345>1;
+-obo:RO_0004013	0: -obo:RO_0004013>1;1*:;
+:p784	0: -obo:BFO_0000797>1 :p784>1;1*:;
+:p799	0: -obo:RO_0004013>1 :p799>1;1*:;
+efo:EFO_0000056	0: efo:EFO_0000056>1;1*: obo:RO_0002345>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000797	0: -:p784>1 obo:BFO_0000797>1;1*:;
+obo:RO_0002345	0: obo:RO_0002345>1;1*: obo:RO_0002345>1;
+obo:RO_0004013	0: -:p799>1 obo:RO_0004013>1;1*:;
+
+# t00037
+-:p55	0: -:p55>1 -obo:RO_0000790>0;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000065	0: -obo:BFO_0000065>1 :p55>2 obo:RO_0004027>2;1*:;2*: :p55>2 obo:RO_0004027>2;
+-obo:RO_0004027	0: -:p55>1 -obo:RO_0004027>1 obo:BFO_0000065>1;1*: -:p55>1 -obo:RO_0004027>1 obo:BFO_0000065>1;
+:p55	0: :p55>1;1*: obo:RO_0000790>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000065	0: -:p55>1 -obo:RO_0004027>1 obo:BFO_0000065>1;1*: -:p55>1 -obo:RO_0004027>1 obo:BFO_0000065>1;
+obo:RO_0004027	0: -obo:BFO_0000065>1 :p55>1 obo:RO_0004027>1;1*: -obo:BFO_0000065>1 :p55>1 obo:RO_0004027>1;
+
+# t00068
+-efo:EFO_0000786	0: -efo:EFO_0000786>1 -obo:RO_0004030>0;1*:;
+-efo:EFO_0002247	0: -efo:EFO_0002247>1 obo:RO_0000818>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0000019	0: -efo:EFO_0002247>1 -obo:RO_0000019>1 obo:RO_0000818>1;1*:;
+-obo:RO_0000818	0: -obo:RO_0000818>1;1*:;
+-obo:RO_0004030	0: -obo:RO_0004030>1;1*: -obo:RO_0004030>1;
+efo:EFO_0000786	0: efo:EFO_0000786>1;1*: obo:RO_0004030>1;
+efo:EFO_0002247	0: -obo:RO_0000818>1 efo:EFO_0002247>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0000019	0: -obo:RO_0000818>1 efo:EFO_0002247>1 obo:RO_0000019>1;1*:;
+obo:RO_0000818	0: -efo:EFO_0002247>1 obo:RO_0000818>1;1*:;
+obo:RO_0004030	0: obo:RO_0004030>1;1*: obo:RO_0004030>1;
+
+# t00073
+-:p64	0: -:p64>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0002437	0: -obo:BFO_0002437>1 -obo:RO_0000785>1 :p64>1;1*:;
+-obo:RO_0000785	0: -obo:RO_0000785>1 :p64>1;1*:;
+-obo:RO_0000795	0: -obo:RO_0000795>1;1*: -obo:RO_0000795>1;
+-obo:RO_0002406	0: -obo:RO_0000795>0 -obo:RO_0002406>1;1*:;
+:p64	0: -obo:RO_0000785>1 :p64>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0002437	0: -:p64>1 obo:BFO_0002437>1 obo:RO_0000785>1;1*:;
+obo:RO_0000785	0: -:p64>1 obo:RO_0000785>1;1*:;
+obo:RO_0000795	0: obo:RO_0000795>1;1*: obo:RO_0000795>1;
+obo:RO_0002406	0: obo:RO_0002406>1;1*: obo:RO_0000795>1;
+
+# t00087
+-efo:EFO_0000789	0: -efo:EFO_0000789>1 -obo:BFO_0004021>2 obo:RO_0004001>1;1*:;2: -efo:EFO_0000789>1 -obo:BFO_0004021>2;
+-efo:EFO_0002421	0: -efo:EFO_0002421>1 efo:EFO_0000789>2 obo:BFO_0004035>2;1*:;2*: efo:EFO_0000789>2 obo:BFO_0004035>2;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0004035	0: -efo:EFO_0000789>1 -obo:BFO_0004035>1 efo:EFO_0002421>1;1*: -efo:EFO_0000789>1 -obo:BFO_0004035>1 efo:EFO_0002421>1;
+-obo:RO_0004001	0: -obo:RO_0004001>1 efo:EFO_0000789>2;1*:;2*: obo:BFO_0004021>2;
+efo:EFO_0000789	0: -obo:RO_0004001>1 efo:EFO_0000789>2;1*:;2*: obo:BFO_0004021>2;
+efo:EFO_0002421	0: -efo:EFO_0000789>1 -obo:BFO_0004035>1 efo:EFO_0002421>1;1*: -efo:EFO_0000789>1 -obo:BFO_0004035>1 efo:EFO_0002421>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0004035	0: -efo:EFO_0002421>1 efo:EFO_0000789>1 obo:BFO_0004035>1;1*: -efo:EFO_0002421>1 efo:EFO_0000789>1 obo:BFO_0004035>1;
+obo:RO_0004001	0: -efo:EFO_0000789>1 -obo:BFO_0004021>2 obo:RO_0004001>1;1*:;2: -efo:EFO_0000789>1 -obo:BFO_0004021>2;
+
+# t00114
+-:p807	0: -:p807>1 obo:BFO_0004021>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0004021	0: -obo:BFO_0004021>1;1*:;
+-obo:RO_0000069	0: -obo:RO_0000069>1 -obo:RO_0002324>0;1*:;
+:p807	0: -obo:BFO_0004021>1 :p807>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0004021	0: -:p807>1 obo:BFO_0004021>1;1*:;
+obo:RO_0000069	0: obo:RO_0000069>1;1*: obo:RO_0002324>1;
+
+# t00119
+-:p2420	0: -:p2420>1 :p815>1;1*:;
+-:p815	0: -:p815>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000069	0: -obo:BFO_0000069>1;1*: -obo:BFO_0000069>1;
+-obo:BFO_0000797	0: -obo:BFO_0000069>0 -obo:BFO_0000797>1;1*:;
+:p2420	0: -:p815>1 :p2420>1;1*:;
+:p815	0: -:p2420>1 :p815>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000069	0: obo:BFO_0000069>1;1*: obo:BFO_0000069>1;
+obo:BFO_0000797	0: obo:BFO_0000797>1;1*: obo:BFO_0000069>1;
+
+# t00134
+-:p32	0: -:p32>1 -obo:BFO_0000791>0;1*:;
+-efo:EFO_0000800	0: -:p32>1 -efo:EFO_0000800>1 efo:EFO_0004033>1;1*: -:p32>1 -efo:EFO_0000800>1 efo:EFO_0004033>1;
+-efo:EFO_0004033	0: -efo:EFO_0004033>1 :p32>2 efo:EFO_0000800>2;1*:;2*: :p32>2 efo:EFO_0000800>2;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+:p32	0: :p32>1;1*: obo:BFO_0000791>1;
+efo:EFO_0000800	0: -efo:EFO_0004033>1 :p32>1 efo:EFO_0000800>1;1*: -efo:EFO_0004033>1 :p32>1 efo:EFO_0000800>1;
+efo:EFO_0004033	0: -:p32>1 -efo:EFO_0000800>1 efo:EFO_0004033>1;1*: -:p32>1 -efo:EFO_0000800>1 efo:EFO_0004033>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+
+# t00153
+-efo:EFO_0002383	0: -efo:EFO_0002383>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0002462	0: -obo:BFO_0002462>1 -obo:RO_0004026>0;1*:;
+-obo:BFO_0002490	0: -obo:BFO_0002490>1 efo:EFO_0002383>1;1*:;
+efo:EFO_0002383	0: -obo:BFO_0002490>1 efo:EFO_0002383>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0002462	0: obo:BFO_0002462>1;1*: obo:RO_0004026>1;
+obo:BFO_0002490	0: -efo:EFO_0002383>1 obo:BFO_0002490>1;1*:;
+
+# t00154
+-:p53	0: -:p53>1 -efo:EFO_0000787>1 efo:EFO_0000022>1;1*: -:p53>1 -efo:EFO_0000787>1 efo:EFO_0000022>1;
+-efo:EFO_0000022	0: -efo:EFO_0000022>1 :p53>2 efo:EFO_0000787>2;1*:;2*: :p53>2 efo:EFO_0000787>2;
+-efo:EFO_0000787	0: -:p63>0 -efo:EFO_0000787>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0002463	0: -:p53>1 -efo:EFO_0000787>1 -obo:BFO_0002463>2 efo:EFO_0000022>1;1*: -:p53>1 -efo:EFO_0000787>1 efo:EFO_0000022>1;2*:;
+:p53	0: -efo:EFO_0000022>1 :p53>1 efo:EFO_0000787>1;1*: -efo:EFO_0000022>1 :p53>1 efo:EFO_0000787>1;
+efo:EFO_0000022	0: -:p53>1 -efo:EFO_0000787>1 efo:EFO_0000022>1;1*: -:p53>1 -efo:EFO_0000787>1 efo:EFO_0000022>1;
+efo:EFO_0000787	0: efo:EFO_0000787>1;1*: :p63>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0002463	0: -efo:EFO_0000022>1 :p53>1 efo:EFO_0000787>1 obo:BFO_0002463>2;1*: -efo:EFO_0000022>1 :p53>1 efo:EFO_0000787>1;2*:;
+
+# t00163
+-:p21	0: -:p21>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000008	0: -obo:BFO_0000008>1 :p21>1;1*:;
+-obo:BFO_0000019	0: -obo:BFO_0000019>1 -obo:BFO_0002345>0;1*:;
+:p21	0: -obo:BFO_0000008>1 :p21>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000008	0: -:p21>1 obo:BFO_0000008>1;1*:;
+obo:BFO_0000019	0: obo:BFO_0000019>1;1*: obo:BFO_0002345>1;
+
+# t00167
+-:p2229	0: -:p2229>1 -obo:RO_0000043>2 obo:RO_0002330>1;1*:;2: -:p2229>1 -obo:RO_0000043>2;
+-:p42	0: -:p42>1 -:p8>1 obo:RO_0000009>1;1*:;
+-:p8	0: -:p8>1 obo:RO_0000009>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0000009	0: -obo:RO_0000009>1;1*:;
+-obo:RO_0000043	0: -obo:RO_0000043>1;1*: -obo:RO_0000043>1;
+-obo:RO_0002330	0: -obo:RO_0002330>1 :p2229>2;1*:;2*: obo:RO_0000043>2;
+:p2229	0: -obo:RO_0002330>1 :p2229>2;1*:;2*: obo:RO_0000043>2;
+:p42	0: -obo:RO_0000009>1 :p42>1 :p8>1;1*:;
+:p8	0: -obo:RO_0000009>1 :p8>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0000009	0: -:p8>1 obo:RO_0000009>1;1*:;
+obo:RO_0000043	0: obo:RO_0000043>1;1*: obo:RO_0000043>1;
+obo:RO_0002330	0: -:p2229>1 -obo:RO_0000043>2 obo:RO_0002330>1;1*:;2: -:p2229>1 -obo:RO_0000043>2;
+
+# t00173
+-:p66	0: -:p66>1;1*: -:p66>1;
+-:p801	0: -:p801>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0000065	0: -obo:RO_0000065>1 -obo:RO_0000804>1 :p801>1;1*:;
+-obo:RO_0000804	0: -obo:RO_0000804>1 :p801>1;1*:;
+-obo:RO_0002431	0: -:p66>0 -obo:RO_0002431>1;1*:;
+:p66	0: :p66>1;1*: :p66>1;
+:p801	0: -obo:RO_0000804>1 :p801>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0000065	0: -:p801>1 obo:RO_0000065>1 obo:RO_0000804>1;1*:;
+obo:RO_0000804	0: -:p801>1 obo:RO_0000804>1;1*:;
+obo:RO_0002431	0: obo:RO_0002431>1;1*: :p66>1;
+
+# t00187
+-:p2498	0: -:p2498>1;1*: -:p2498>1;
+-:p4022	0: -:p2498>0 -:p4022>1;1*:;
+-efo:EFO_0000806	0: -efo:EFO_0000806>1 obo:BFO_0002446>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0002446	0: -obo:BFO_0002446>1;1*:;
+:p2498	0: :p2498>1;1*: :p2498>1;
+:p4022	0: :p4022>1;1*: :p2498>1;
+efo:EFO_0000806	0: -obo:BFO_0002446>1 efo:EFO_0000806>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0002446	0: -efo:EFO_0000806>1 obo:BFO_0002446>1;1*:;
+
+# t00329
+-:p2303	0: -:p2303>1 :p4028>2 obo:RO_0000062>2;1*:;2*: :p4028>2 obo:RO_0000062>2;
+-:p4028	0: -:p4028>1 -obo:RO_0000062>1 :p2303>1;1*: -:p4028>1 -obo:RO_0000062>1 :p2303>1;
+-efo:EFO_0004014	0: -efo:EFO_0004014>1;1*: -efo:EFO_0004014>1;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0000062	0: -efo:EFO_0004014>0 -obo:RO_0000062>1;1*:;
+-obo:RO_0004006	0: -:p4028>1 -obo:RO_0000062>1 -obo:RO_0004006>2 :p2303>1;1*: -:p4028>1 -obo:RO_0000062>1 :p2303>1;2*:;
+:p2303	0: -:p4028>1 -obo:RO_0000062>1 :p2303>1;1*: -:p4028>1 -obo:RO_0000062>1 :p2303>1;
+:p4028	0: -:p2303>1 :p4028>1 obo:RO_0000062>1;1*: -:p2303>1 :p4028>1 obo:RO_0000062>1;
+efo:EFO_0004014	0: efo:EFO_0004014>1;1*: efo:EFO_0004014>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0000062	0: obo:RO_0000062>1;1*: efo:EFO_0004014>1;
+obo:RO_0004006	0: -:p2303>1 :p4028>1 obo:RO_0000062>1 obo:RO_0004006>2;1*: -:p2303>1 :p4028>1 obo:RO_0000062>1;2*:;
+
+# t00341
+-:p804	0: -:p804>1 -obo:BFO_0000008>0;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0000036	0: -obo:RO_0000036>1 obo:RO_0000808>1;1*:;
+-obo:RO_0000808	0: -obo:RO_0000808>1;1*:;
+:p804	0: :p804>1;1*: obo:BFO_0000008>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0000036	0: -obo:RO_0000808>1 obo:RO_0000036>1;1*:;
+obo:RO_0000808	0: -obo:RO_0000036>1 obo:RO_0000808>1;1*:;
+
+# t00358
+-:p788	0: -:p788>1 -obo:BFO_0004020>1 obo:BFO_0000795>1;1*: -:p788>1 -obo:BFO_0004020>1 obo:BFO_0000795>1;
+-efo:EFO_0000040	0: -:p788>1 -efo:EFO_0000040>2 -obo:BFO_0004020>1 obo:BFO_0000795>1;1*: -:p788>1 -obo:BFO_0004020>1 obo:BFO_0000795>1;2*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000051	0: -obo:BFO_0000051>1;1*: -obo:BFO_0000051>1;
+-obo:BFO_0000795	0: -obo:BFO_0000795>1 :p788>2 obo:BFO_0004020>2;1*:;2*: :p788>2 obo:BFO_0004020>2;
+-obo:BFO_0004020	0: -obo:BFO_0000051>0 -obo:BFO_0004020>1;1*:;
+:p788	0: -obo:BFO_0000795>1 :p788>1 obo:BFO_0004020>1;1*: -obo:BFO_0000795>1 :p788>1 obo:BFO_0004020>1;
+efo:EFO_0000040	0: -obo:BFO_0000795>1 :p788>1 efo:EFO_0000040>2 obo:BFO_0004020>1;1*: -obo:BFO_0000795>1 :p788>1 obo:BFO_0004020>1;2*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000051	0: obo:BFO_0000051>1;1*: obo:BFO_0000051>1;
+obo:BFO_0000795	0: -:p788>1 -obo:BFO_0004020>1 obo:BFO_0000795>1;1*: -:p788>1 -obo:BFO_0004020>1 obo:BFO_0000795>1;
+obo:BFO_0004020	0: obo:BFO_0004020>1;1*: obo:BFO_0000051>1;
+
+# t00369
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0002235	0: -efo:EFO_0002216>0 -obo:BFO_0002235>1;1*:;
+-obo:RO_0000007	0: -obo:RO_0000007>1 obo:RO_0000804>1;1*:;
+-obo:RO_0000804	0: -obo:RO_0000804>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0002235	0: obo:BFO_0002235>1;1*: efo:EFO_0002216>1;
+obo:RO_0000007	0: -obo:RO_0000804>1 obo:RO_0000007>1;1*:;
+obo:RO_0000804	0: -obo:RO_0000007>1 obo:RO_0000804>1;1*:;
+
+# t00384
+-:p820	0: -:p820>1 :p821>2 obo:RO_0002394>2;1*:;2*: :p821>2 obo:RO_0002394>2;
+-:p821	0: -:p821>1 -obo:RO_0002394>1 :p820>1;1*: -:p821>1 -obo:RO_0002394>1 :p820>1;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0002394	0: -obo:RO_0000799>0 -obo:RO_0002394>1;1*:;
+:p820	0: -:p821>1 -obo:RO_0002394>1 :p820>1;1*: -:p821>1 -obo:RO_0002394>1 :p820>1;
+:p821	0: -:p820>1 :p821>1 obo:RO_0002394>1;1*: -:p820>1 :p821>1 obo:RO_0002394>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0002394	0: obo:RO_0002394>1;1*: obo:RO_0000799>1;
+
+# t00433
+-:p4031	0: -:p4031>1;1*: -:p4031>1;
+-:p50	0: -:p50>1 -efo:EFO_0002221>1 obo:RO_0004007>1;1*:;
+-efo:EFO_0002221	0: -efo:EFO_0002221>1 obo:RO_0004007>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0000796	0: -:p4031>0 -obo:RO_0000796>1;1*:;
+-obo:RO_0004007	0: -obo:RO_0004007>1;1*:;
+:p4031	0: :p4031>1;1*: :p4031>1;
+:p50	0: -obo:RO_0004007>1 :p50>1 efo:EFO_0002221>1;1*:;
+efo:EFO_0002221	0: -obo:RO_0004007>1 efo:EFO_0002221>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0000796	0: obo:RO_0000796>1;1*: :p4031>1;
+obo:RO_0004007	0: -efo:EFO_0002221>1 obo:RO_0004007>1;1*:;
+
+# t00467
+-:p33	0: -:p33>1 -obo:RO_0000029>1 obo:RO_0000047>1;1*:;
+-efo:EFO_0002249	0: -:p52>0 -efo:EFO_0002249>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0000029	0: -obo:RO_0000029>1 obo:RO_0000047>1;1*:;
+-obo:RO_0000047	0: -obo:RO_0000047>1;1*:;
+:p33	0: -obo:RO_0000047>1 :p33>1 obo:RO_0000029>1;1*:;
+efo:EFO_0002249	0: efo:EFO_0002249>1;1*: :p52>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0000029	0: -obo:RO_0000047>1 obo:RO_0000029>1;1*:;
+obo:RO_0000047	0: -obo:RO_0000029>1 obo:RO_0000047>1;1*:;
+
+# t00528
+-:p51	0: -:p51>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0002317	0: -efo:EFO_0002440>0 -obo:BFO_0002317>1;1*:;
+-obo:RO_0002240	0: -obo:RO_0002240>1 :p51>1;1*:;
+:p51	0: -obo:RO_0002240>1 :p51>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0002317	0: obo:BFO_0002317>1;1*: efo:EFO_0002440>1;
+obo:RO_0002240	0: -:p51>1 obo:RO_0002240>1;1*:;
+
+# t00540
+-:p4025	0: -:p4025>1 -efo:EFO_0000050>1 -obo:RO_0000813>2;1*:;2: -efo:EFO_0000050>1 -obo:RO_0000813>2;
+-efo:EFO_0000050	0: -efo:EFO_0000050>1 -obo:RO_0000813>0;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000807	0: -obo:BFO_0000807>1;1*:;
+-obo:RO_0000015	0: -obo:RO_0000015>1 :p4025>1 efo:EFO_0000050>2;1*:;2*: obo:RO_0000813>2;
+-obo:RO_0002382	0: -obo:RO_0002382>1 obo:BFO_0000807>1;1*:;
+:p4025	0: -obo:RO_0000015>1 :p4025>1 efo:EFO_0000050>2;1*:;2*: obo:RO_0000813>2;
+efo:EFO_0000050	0: efo:EFO_0000050>1;1*: obo:RO_0000813>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000807	0: -obo:RO_0002382>1 obo:BFO_0000807>1;1*:;
+obo:RO_0000015	0: -:p4025>1 -efo:EFO_0000050>1 -obo:RO_0000813>2 obo:RO_0000015>1;1*:;2: -efo:EFO_0000050>1 -obo:RO_0000813>2;
+obo:RO_0002382	0: -obo:BFO_0000807>1 obo:RO_0002382>1;1*:;
+
+# t00541
+-:p4037	0: -:p4037>1 -obo:RO_0004009>0;1*:;
+-efo:EFO_0000798	0: -efo:EFO_0000798>1 obo:BFO_0000793>1;1*:;
+-efo:EFO_0004013	0: -efo:EFO_0000798>1 -efo:EFO_0004013>1 obo:BFO_0000793>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000793	0: -obo:BFO_0000793>1;1*:;
+:p4037	0: :p4037>1;1*: obo:RO_0004009>1;
+efo:EFO_0000798	0: -obo:BFO_0000793>1 efo:EFO_0000798>1;1*:;
+efo:EFO_0004013	0: -obo:BFO_0000793>1 efo:EFO_0000798>1 efo:EFO_0004013>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000793	0: -efo:EFO_0000798>1 obo:BFO_0000793>1;1*:;
+
+# t00542
+-:p51	0: -:p51>1;1*:;
+-efo:EFO_0002321	0: -efo:EFO_0002321>1 -obo:RO_0000807>1 :p51>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000036	0: -obo:BFO_0000036>1 -obo:RO_0000794>0;1*:;
+-obo:RO_0000794	0: -obo:RO_0000794>1;1*: -obo:RO_0000794>1;
+-obo:RO_0000807	0: -obo:RO_0000807>1 :p51>1;1*:;
+:p51	0: -obo:RO_0000807>1 :p51>1;1*:;
+efo:EFO_0002321	0: -:p51>1 efo:EFO_0002321>1 obo:RO_0000807>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000036	0: obo:BFO_0000036>1;1*: obo:RO_0000794>1;
+obo:RO_0000794	0: obo:RO_0000794>1;1*: obo:RO_0000794>1;
+obo:RO_0000807	0: -:p51>1 obo:RO_0000807>1;1*:;
+
+# t00601
+-:p32	0: -:p32>1 efo:EFO_0000799>2 efo:EFO_0002467>2;1*:;2*: efo:EFO_0000799>2 efo:EFO_0002467>2;
+-efo:EFO_0000799	0: -efo:EFO_0000799>1 -efo:EFO_0002467>1 :p32>1;1*: -efo:EFO_0000799>1 -efo:EFO_0002467>1 :p32>1;
+-efo:EFO_0000800	0: -efo:EFO_0000799>1 -efo:EFO_0000800>2 -efo:EFO_0002467>1 :p32>1;1*: -efo:EFO_0000799>1 -efo:EFO_0002467>1 :p32>1;2*:;
+-efo:EFO_0002467	0: -efo:EFO_0002467>1 -obo:RO_0000014>0;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+:p32	0: -efo:EFO_0000799>1 -efo:EFO_0002467>1 :p32>1;1*: -efo:EFO_0000799>1 -efo:EFO_0002467>1 :p32>1;
+efo:EFO_0000799	0: -:p32>1 efo:EFO_0000799>1 efo:EFO_0002467>1;1*: -:p32>1 efo:EFO_0000799>1 efo:EFO_0002467>1;
+efo:EFO_0000800	0: -:p32>1 efo:EFO_0000799>1 efo:EFO_0000800>2 efo:EFO_0002467>1;1*: -:p32>1 efo:EFO_0000799>1 efo:EFO_0002467>1;2*:;
+efo:EFO_0002467	0: efo:EFO_0002467>1;1*: obo:RO_0000014>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+
+# t00620
+-:p4003	0: -:p4003>1 obo:BFO_0004032>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000038	0: -:p65>0 -obo:BFO_0000038>1;1*:;
+-obo:BFO_0004032	0: -obo:BFO_0004032>1;1*:;
+-obo:RO_0004009	0: -obo:RO_0004009>1 obo:RO_0004030>1;1*:;
+-obo:RO_0004030	0: -obo:RO_0004030>1;1*:;
+:p4003	0: -obo:BFO_0004032>1 :p4003>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000038	0: obo:BFO_0000038>1;1*: :p65>1;
+obo:BFO_0004032	0: -:p4003>1 obo:BFO_0004032>1;1*:;
+obo:RO_0004009	0: -obo:RO_0004030>1 obo:RO_0004009>1;1*:;
+obo:RO_0004030	0: -obo:RO_0004009>1 obo:RO_0004030>1;1*:;
+
+# t00651
+-:p2221	0: -:p2221>1 obo:BFO_0000046>2 obo:BFO_0002471>2;1*:;2*: obo:BFO_0000046>2 obo:BFO_0002471>2;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000046	0: -obo:BFO_0000046>1 -obo:BFO_0002256>0;1*:;
+-obo:BFO_0002256	0: -obo:BFO_0002256>1;1*: -obo:BFO_0002256>1;
+-obo:BFO_0002471	0: -obo:BFO_0000046>1 -obo:BFO_0002471>1 :p2221>1;1*: -obo:BFO_0000046>1 -obo:BFO_0002471>1 :p2221>1;
+:p2221	0: -obo:BFO_0000046>1 -obo:BFO_0002471>1 :p2221>1;1*: -obo:BFO_0000046>1 -obo:BFO_0002471>1 :p2221>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000046	0: obo:BFO_0000046>1;1*: obo:BFO_0002256>1;
+obo:BFO_0002256	0: obo:BFO_0002256>1;1*: obo:BFO_0002256>1;
+obo:BFO_0002471	0: -:p2221>1 obo:BFO_0000046>1 obo:BFO_0002471>1;1*: -:p2221>1 obo:BFO_0000046>1 obo:BFO_0002471>1;
+
+# t00663
+-:p2432	0: -:p2432>1 -obo:RO_0000004>1 obo:BFO_0002363>1;1*:;
+-:p790	0: -:p790>1;1*: -:p790>1;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0002357	0: -:p790>0 -obo:BFO_0002357>1;1*:;
+-obo:BFO_0002363	0: -obo:BFO_0002363>1;1*:;
+-obo:RO_0000004	0: -obo:RO_0000004>1 obo:BFO_0002363>1;1*:;
+:p2432	0: -obo:BFO_0002363>1 :p2432>1 obo:RO_0000004>1;1*:;
+:p790	0: :p790>1;1*: :p790>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0002357	0: obo:BFO_0002357>1;1*: :p790>1;
+obo:BFO_0002363	0: -obo:RO_0000004>1 obo:BFO_0002363>1;1*:;
+obo:RO_0000004	0: -obo:BFO_0002363>1 obo:RO_0000004>1;1*:;
+
+# t00671
+-efo:EFO_0000786	0: -efo:EFO_0000786>1 -efo:EFO_0000820>1 efo:EFO_0004034>1;1*:;
+-efo:EFO_0000820	0: -efo:EFO_0000820>1 efo:EFO_0004034>1;1*:;
+-efo:EFO_0004034	0: -efo:EFO_0004034>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0000809	0: -:p784>0 -obo:RO_0000809>1;1*:;
+efo:EFO_0000786	0: -efo:EFO_0004034>1 efo:EFO_0000786>1 efo:EFO_0000820>1;1*:;
+efo:EFO_0000820	0: -efo:EFO_0004034>1 efo:EFO_0000820>1;1*:;
+efo:EFO_0004034	0: -efo:EFO_0000820>1 efo:EFO_0004034>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0000809	0: obo:RO_0000809>1;1*: :p784>1;
+
+# r100087
+-efo:EFO_0000789	0: -efo:EFO_0000789>1;1*: -obo:RO_0004012>1;
+-efo:EFO_0000804	0: -efo:EFO_0000789>1;1*: -obo:RO_0004012>1;
+-efo:EFO_0000822	0: -efo:EFO_0000822>1 -obo:RO_0002396>1 -obo:RO_0004012>0;1*:;
+-efo:EFO_0004026	0: -efo:EFO_0000822>1 -efo:EFO_0004026>1 -obo:RO_0002396>1 -obo:RO_0004012>2;1*:;2: -efo:EFO_0000822>1 -obo:RO_0002396>1 -obo:RO_0004012>2;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000016	0: -efo:EFO_0000822>1 -obo:BFO_0000016>1 -obo:RO_0002396>1 -obo:RO_0004012>2;1*:;2: -efo:EFO_0000822>1 -obo:RO_0002396>1 -obo:RO_0004012>2;
+-obo:RO_0002396	0: -efo:EFO_0000822>1 -obo:RO_0002396>1;1*: -efo:EFO_0000804>1;
+-obo:RO_0002459	0: -obo:RO_0002459>1 -obo:RO_0004012>0;1*:;
+efo:EFO_0000789	0: efo:EFO_0000789>1 obo:RO_0004012>0;1*:;
+efo:EFO_0000804	0: efo:EFO_0000789>1 obo:RO_0004012>0;1*:;
+efo:EFO_0000822	0: efo:EFO_0000822>1 obo:RO_0002396>1;1*: obo:RO_0004012>1;
+efo:EFO_0004026	0: efo:EFO_0000822>1 efo:EFO_0004026>2 obo:RO_0002396>1;1*: obo:RO_0004012>1;2*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000016	0: efo:EFO_0000822>1 obo:BFO_0000016>2 obo:RO_0002396>1;1*: obo:RO_0004012>1;2*:;
+obo:RO_0002396	0: efo:EFO_0000804>0 efo:EFO_0000822>1 obo:RO_0002396>1;1*:;
+obo:RO_0002459	0: obo:RO_0002459>1;1*: obo:RO_0004012>1;
+
+# r100517
+-efo:EFO_0000801	0: -efo:EFO_0000801>1 -obo:BFO_0002417>2;1*:;2*: -obo:BFO_0002417>2;
+-efo:EFO_0000822	0: -efo:EFO_0000801>1 -efo:EFO_0000822>1;1*: -efo:EFO_0000822>1;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0002417	0: -obo:BFO_0002417>1;1*: -obo:BFO_0002417>1;
+-obo:RO_0002454	0: -efo:EFO_0000801>1 -obo:BFO_0002417>2;1*:;2*: -obo:BFO_0002417>2;
+efo:EFO_0000801	0: efo:EFO_0000801>1 obo:BFO_0002417>2;1*:;2*: obo:BFO_0002417>2;
+efo:EFO_0000822	0: efo:EFO_0000801>1 efo:EFO_0000822>2;1*:;2*: efo:EFO_0000801>1 efo:EFO_0000822>2;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0002417	0: obo:BFO_0002417>1;1*: obo:BFO_0002417>1;
+obo:RO_0002454	0: efo:EFO_0000801>1 obo:BFO_0002417>2;1*:;2*: obo:BFO_0002417>2;
+
+# r00005
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0000795	0: -efo:EFO_0000807>0 -obo:RO_0000795>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0000795	0: obo:RO_0000795>1;1*: efo:EFO_0000807>1;
+
+# r00009
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000036	0: -efo:EFO_0000048>1 -obo:BFO_0000036>2;1: -efo:EFO_0000812>2;2*:;
+-obo:RO_0000055	0: -obo:RO_0000055>1;1*: -obo:RO_0000055>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000036	0: efo:EFO_0000812>1 obo:BFO_0000036>2;1: efo:EFO_0000048>2;2*:;
+obo:RO_0000055	0: obo:RO_0000055>1;1*: obo:RO_0000055>1;
+
+# r00037
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000056	0: -obo:BFO_0000056>1 -obo:RO_0004026>2;1*:;2: -efo:EFO_0000066>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000056	0: efo:EFO_0000066>1 obo:BFO_0000056>2;1: obo:RO_0004026>2;2*:;
+
+# r00059
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000006	0: -efo:EFO_0004024>0 -obo:BFO_0000006>1;1*:;
+-obo:BFO_0004038	0: -obo:BFO_0004038>1 -obo:RO_0004039>2 obo:BFO_0000006>3 obo:BFO_0004038>1;1*:;2: -efo:EFO_0004024>2 -obo:BFO_0000006>1;3: efo:EFO_0004024>3 obo:RO_0004039>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000006	0: obo:BFO_0000006>1;1*: efo:EFO_0004024>1;
+obo:BFO_0004038	0: -obo:BFO_0004038>1 -obo:RO_0004039>2 obo:BFO_0000006>3 obo:BFO_0004038>1;1*:;2: -efo:EFO_0004024>2 -obo:BFO_0000006>1;3: efo:EFO_0004024>3 obo:RO_0004039>1;
+
+# r00102
+-efo:EFO_0002286	0: -efo:EFO_0002426>1 -obo:RO_0000820>2 efo:EFO_0002478>3 obo:BFO_0000038>4;1: -efo:EFO_0002426>1 -obo:RO_0000820>2;2*: -efo:EFO_0002426>2;3*:;4: -efo:EFO_0002426>1 -obo:RO_0000820>2 efo:EFO_0002286>3 efo:EFO_0002478>3 obo:BFO_0000038>4;
+-efo:EFO_0002478	0: -efo:EFO_0002286>1 -efo:EFO_0002478>2 efo:EFO_0002426>3 obo:RO_0000820>4;1: -obo:BFO_0000038>2;2*: -obo:BFO_0000038>2;3: efo:EFO_0002426>3 obo:RO_0000820>4;4*: -obo:BFO_0000038>2 efo:EFO_0002426>4;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000038	0: -efo:EFO_0002426>1 -obo:RO_0000820>2 efo:EFO_0002478>3 obo:BFO_0000038>4;1: -efo:EFO_0002426>1 -obo:RO_0000820>2;2*: -efo:EFO_0002426>2;3*:;4: -efo:EFO_0002426>1 -obo:RO_0000820>2 efo:EFO_0002286>3 efo:EFO_0002478>3 obo:BFO_0000038>4;
+-obo:RO_0000820	0: -efo:EFO_0002426>1 -obo:RO_0000820>2 efo:EFO_0002478>3 obo:BFO_0000038>4;1: -efo:EFO_0002426>1 -obo:RO_0000820>2;2*: -efo:EFO_0002426>2;3*:;4: -efo:EFO_0002426>1 -obo:RO_0000820>2 efo:EFO_0002286>3 efo:EFO_0002478>3 obo:BFO_0000038>4;
+efo:EFO_0002286	0: -efo:EFO_0002286>1 -efo:EFO_0002478>2 efo:EFO_0002426>3 obo:RO_0000820>4;1: -obo:BFO_0000038>2;2*: -obo:BFO_0000038>2;3: efo:EFO_0002426>3 obo:RO_0000820>4;4*: -obo:BFO_0000038>2 efo:EFO_0002426>4;
+efo:EFO_0002478	0: -efo:EFO_0002426>1 -obo:RO_0000820>2 efo:EFO_0002478>3 obo:BFO_0000038>4;1: -efo:EFO_0002426>1 -obo:RO_0000820>2;2*: -efo:EFO_0002426>2;3*:;4: -efo:EFO_0002426>1 -obo:RO_0000820>2 efo:EFO_0002286>3 efo:EFO_0002478>3 obo:BFO_0000038>4;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000038	0: -efo:EFO_0002286>1 -efo:EFO_0002478>2 efo:EFO_0002426>3 obo:RO_0000820>4;1: -obo:BFO_0000038>2;2*: -obo:BFO_0000038>2;3: efo:EFO_0002426>3 obo:RO_0000820>4;4*: -obo:BFO_0000038>2 efo:EFO_0002426>4;
+obo:RO_0000820	0: -efo:EFO_0002286>1 -efo:EFO_0002478>2 efo:EFO_0002426>3 obo:RO_0000820>4;1: -obo:BFO_0000038>2;2*: -obo:BFO_0000038>2;3: efo:EFO_0002426>3 obo:RO_0000820>4;4*: -obo:BFO_0000038>2 efo:EFO_0002426>4;
+
+# r00105
+-efo:EFO_0000033	0: -efo:EFO_0000033>1 -obo:BFO_0000021>2;1*:;2*: -obo:BFO_0000021>2;
+-efo:EFO_0000066	0: -efo:EFO_0000066>1;1*: -efo:EFO_0004019>1;
+-efo:EFO_0000811	0: -efo:EFO_0000811>1 -obo:BFO_0000021>2;1*:;2*: -obo:BFO_0000021>2;
+-efo:EFO_0002304	0: -efo:EFO_0002304>1 -obo:BFO_0000021>2 -obo:BFO_0004011>1 obo:BFO_0000021>3 obo:BFO_0004011>1;1*:;2*: -obo:BFO_0000021>2;3*: obo:BFO_0000021>3;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000021	0: -obo:BFO_0000021>1;1*: -obo:BFO_0000021>1;
+-obo:BFO_0004011	0: -obo:BFO_0000021>1 -obo:BFO_0004011>2 obo:BFO_0000021>3 obo:BFO_0004011>2;1*: -obo:BFO_0000021>1;2*:;3*: obo:BFO_0000021>3;
+efo:EFO_0000033	0: efo:EFO_0000033>1 obo:BFO_0000021>2;1*:;2*: obo:BFO_0000021>2;
+efo:EFO_0000066	0: efo:EFO_0000066>1 efo:EFO_0004019>0;1*:;
+efo:EFO_0000811	0: efo:EFO_0000811>1 obo:BFO_0000021>2;1*:;2*: obo:BFO_0000021>2;
+efo:EFO_0002304	0: -obo:BFO_0000021>1 -obo:BFO_0004011>2 efo:EFO_0002304>2 obo:BFO_0000021>3 obo:BFO_0004011>2;1*: -obo:BFO_0000021>1;2*:;3*: obo:BFO_0000021>3;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000021	0: -obo:BFO_0000021>1 -obo:BFO_0004011>1 obo:BFO_0000021>1 obo:BFO_0004011>1;1*: -obo:BFO_0000021>1 -obo:BFO_0004011>1 obo:BFO_0000021>1 obo:BFO_0004011>1;
+obo:BFO_0004011	0: -obo:BFO_0000021>1 -obo:BFO_0004011>2 obo:BFO_0000021>3 obo:BFO_0004011>2;1*: -obo:BFO_0000021>1;2*:;3*: obo:BFO_0000021>3;
+
+# r00115
+-efo:EFO_0002373	0: -efo:EFO_0002373>1 obo:BFO_0004012>1 obo:RO_0002274>1 obo:RO_0002345>2 obo:RO_0004007>3;1*:;2*: obo:BFO_0004012>1 obo:RO_0002274>1 obo:RO_0002345>2 obo:RO_0004007>3;3*: obo:RO_0002345>3 obo:RO_0004007>3;
+-efo:EFO_0004012	0: -efo:EFO_0004012>1 -obo:RO_0002345>1;1*: -efo:EFO_0004012>1 -obo:RO_0002345>1;
+-efo:EFO_0004038	0: -efo:EFO_0004038>1 efo:EFO_0004012>2 obo:RO_0002345>2;1*:;2*: efo:EFO_0004012>2 obo:RO_0002345>2;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0004012	0: -obo:BFO_0004012>1 -obo:RO_0002274>1 -obo:RO_0002345>2 -obo:RO_0004007>2 efo:EFO_0002373>3;1*: -obo:RO_0002345>1;2*: -obo:RO_0002345>2 -obo:RO_0004007>2;3*:;
+-obo:RO_0002274	0: -obo:BFO_0004012>1 -obo:RO_0002274>1 -obo:RO_0002345>2 -obo:RO_0004007>2 efo:EFO_0002373>3;1*: -obo:RO_0002345>1;2*: -obo:RO_0002345>2 -obo:RO_0004007>2;3*:;
+-obo:RO_0002345	0: -obo:BFO_0004012>1 -obo:RO_0002274>1 -obo:RO_0002345>2 -obo:RO_0004007>2 efo:EFO_0002373>3;1*: -obo:RO_0002345>1;2*: -obo:RO_0002345>2 -obo:RO_0004007>2;3*:;
+-obo:RO_0002493	0: -obo:RO_0002493>1;1*: -obo:RO_0002493>1;
+-obo:RO_0004007	0: -obo:BFO_0004012>1 -obo:RO_0002274>1 -obo:RO_0002345>1 -obo:RO_0004007>1 efo:EFO_0002373>1;1*: -obo:BFO_0004012>1 -obo:RO_0002274>1 -obo:RO_0002345>1 -obo:RO_0004007>1 efo:EFO_0002373>1;
+efo:EFO_0002373	0: -obo:BFO_0004012>1 -obo:RO_0002274>1 -obo:RO_0002345>1 -obo:RO_0004007>1 efo:EFO_0002373>1;1*: -obo:BFO_0004012>1 -obo:RO_0002274>1 -obo:RO_0002345>1 -obo:RO_0004007>1 efo:EFO_0002373>1;
+efo:EFO_0004012	0: -efo:EFO_0004038>1 efo:EFO_0004012>1 obo:RO_0002345>1;1*: -efo:EFO_0004038>1 efo:EFO_0004012>1 obo:RO_0002345>1;
+efo:EFO_0004038	0: -efo:EFO_0004012>1 -obo:RO_0002345>1 efo:EFO_0004038>2;1*: -efo:EFO_0004012>1 -obo:RO_0002345>1;2*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0004012	0: -efo:EFO_0002373>1 obo:BFO_0004012>1 obo:RO_0002274>1 obo:RO_0002345>2 obo:RO_0004007>3;1*:;2*: obo:BFO_0004012>1 obo:RO_0002274>1 obo:RO_0002345>2 obo:RO_0004007>3;3*: obo:RO_0002345>3 obo:RO_0004007>3;
+obo:RO_0002274	0: -efo:EFO_0002373>1 obo:BFO_0004012>1 obo:RO_0002274>1 obo:RO_0002345>2 obo:RO_0004007>3;1*:;2*: obo:BFO_0004012>1 obo:RO_0002274>1 obo:RO_0002345>2 obo:RO_0004007>3;3*: obo:RO_0002345>3 obo:RO_0004007>3;
+obo:RO_0002345	0: -efo:EFO_0002373>1 obo:BFO_0004012>1 obo:RO_0002274>1 obo:RO_0002345>2 obo:RO_0004007>3;1*:;2*: obo:BFO_0004012>1 obo:RO_0002274>1 obo:RO_0002345>2 obo:RO_0004007>3;3*: obo:RO_0002345>3 obo:RO_0004007>3;
+obo:RO_0002493	0: obo:RO_0002493>1;1*: obo:RO_0002493>1;
+obo:RO_0004007	0: -efo:EFO_0002373>1 obo:BFO_0004012>1 obo:RO_0002274>1 obo:RO_0002345>1 obo:RO_0004007>1;1*: -efo:EFO_0002373>1 obo:BFO_0004012>1 obo:RO_0002274>1 obo:RO_0002345>1 obo:RO_0004007>1;
+
+# r00121
+-efo:EFO_0000795	0: -efo:EFO_0000795>1 -obo:RO_0000805>2 -obo:RO_0002290>3 efo:EFO_0000795>1 obo:BFO_0000787>3 obo:RO_0002290>3;1*:;2: -obo:BFO_0000787>4 -obo:RO_0002290>4 obo:RO_0002290>1;3: obo:BFO_0000787>3 obo:RO_0000805>1 obo:RO_0002290>3;4*: -obo:BFO_0000787>4 -obo:RO_0002290>4 obo:RO_0002290>1;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000787	0: -obo:BFO_0000787>1 -obo:RO_0002290>1;1*: -obo:BFO_0000787>1 -obo:RO_0002290>1;
+-obo:RO_0000805	0: -obo:RO_0000805>1;1*: -obo:BFO_0000787>1 -obo:RO_0002290>1;
+-obo:RO_0002290	0: -obo:RO_0002290>1 obo:BFO_0000787>2 obo:RO_0002290>2;1*:;2*: obo:BFO_0000787>2 obo:RO_0002290>2;
+efo:EFO_0000795	0: -efo:EFO_0000795>1 -obo:RO_0000805>2 -obo:RO_0002290>3 efo:EFO_0000795>1 obo:BFO_0000787>3 obo:RO_0002290>3;1*:;2: -obo:BFO_0000787>4 -obo:RO_0002290>4 obo:RO_0002290>1;3: obo:BFO_0000787>3 obo:RO_0000805>1 obo:RO_0002290>3;4*: -obo:BFO_0000787>4 -obo:RO_0002290>4 obo:RO_0002290>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000787	0: -obo:RO_0002290>1 obo:BFO_0000787>1 obo:RO_0002290>1;1*: -obo:RO_0002290>1 obo:BFO_0000787>1 obo:RO_0002290>1;
+obo:RO_0000805	0: obo:BFO_0000787>0 obo:RO_0000805>1 obo:RO_0002290>0;1*:;
+obo:RO_0002290	0: -obo:BFO_0000787>1 -obo:RO_0002290>1 obo:RO_0002290>2;1*: -obo:BFO_0000787>1 -obo:RO_0002290>1;2*:;
+
+# r00124
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0004010	0: -efo:EFO_0004003>0 -obo:BFO_0004010>1 efo:EFO_0004003>0 obo:BFO_0004010>2;1*:;2*: -efo:EFO_0004003>2 efo:EFO_0004003>2;
+-obo:RO_0002472	0: -efo:EFO_0004003>1 -obo:BFO_0004010>2 -obo:RO_0002472>3 -obo:RO_0004012>4 efo:EFO_0004003>5 obo:BFO_0004010>2 obo:RO_0002472>3;1: -efo:EFO_0004003>1 -obo:BFO_0004010>2 efo:EFO_0004003>1;2: -efo:EFO_0004003>6 efo:EFO_0004003>2;3*:;4: -efo:EFO_0004003>3;5: -efo:EFO_0004003>7 -obo:BFO_0004010>6 efo:EFO_0004003>7 obo:BFO_0004010>8 obo:RO_0004012>3;6*: -efo:EFO_0004003>6 efo:EFO_0004003>2;7: -efo:EFO_0004003>7 -obo:BFO_0004010>6 efo:EFO_0004003>7 obo:BFO_0004010>8;8*: -efo:EFO_0004003>8 efo:EFO_0004003>8;
+-obo:RO_0004012	0: -efo:EFO_0004003>1 -obo:BFO_0004010>2 -obo:RO_0004012>3 efo:EFO_0004003>1 obo:BFO_0004010>2;1: -efo:EFO_0004003>1 -obo:BFO_0004010>2 efo:EFO_0004003>1;2*: -efo:EFO_0004003>2 efo:EFO_0004003>2;3*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0004010	0: -efo:EFO_0004003>1 -obo:BFO_0004010>2 -obo:RO_0004012>2 efo:EFO_0004003>1 obo:BFO_0004010>2;1: -efo:EFO_0004003>1 -obo:BFO_0004010>2 efo:EFO_0004003>1 obo:BFO_0004010>2;2*: -efo:EFO_0004003>2 efo:EFO_0004003>2;
+obo:RO_0002472	0: -efo:EFO_0004003>1 -obo:BFO_0004010>2 -obo:RO_0002472>3 -obo:RO_0004012>4 efo:EFO_0004003>5 obo:BFO_0004010>2 obo:RO_0002472>3;1: -efo:EFO_0004003>1 -obo:BFO_0004010>2 efo:EFO_0004003>1;2: -efo:EFO_0004003>6 efo:EFO_0004003>2;3*:;4: -efo:EFO_0004003>3;5: -efo:EFO_0004003>7 -obo:BFO_0004010>6 efo:EFO_0004003>7 obo:BFO_0004010>8 obo:RO_0004012>3;6*: -efo:EFO_0004003>6 efo:EFO_0004003>2;7: -efo:EFO_0004003>7 -obo:BFO_0004010>6 efo:EFO_0004003>7 obo:BFO_0004010>8;8*: -efo:EFO_0004003>8 efo:EFO_0004003>8;
+obo:RO_0004012	0: -efo:EFO_0004003>0 -obo:BFO_0004010>1 efo:EFO_0004003>0 obo:BFO_0004010>1 obo:RO_0004012>2;1*: -efo:EFO_0004003>1 efo:EFO_0004003>1;2*:;
+
+# r00125
+-efo:EFO_0002419	0: -efo:EFO_0002251>0 -efo:EFO_0002419>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0004009	0: -obo:BFO_0004009>1 -obo:RO_0002490>2 obo:RO_0000009>3;1*: -obo:BFO_0004009>1 -obo:RO_0002490>2 obo:RO_0000009>3;2: -efo:EFO_0002251>1;3: -efo:EFO_0002251>1 obo:RO_0000009>3;
+-obo:RO_0000009	0: -obo:RO_0000009>1 -obo:RO_0002490>1 obo:RO_0000009>1 obo:RO_0002490>1;1*: -obo:RO_0000009>1 -obo:RO_0002490>1 obo:RO_0000009>1 obo:RO_0002490>1;
+-obo:RO_0002490	0: -obo:RO_0002490>1 obo:RO_0000009>2;1*:;2*: obo:RO_0000009>2;
+efo:EFO_0002419	0: efo:EFO_0002419>1;1*: efo:EFO_0002251>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0004009	0: efo:EFO_0002251>1 obo:BFO_0004009>2;1: -obo:RO_0000009>3 obo:RO_0002490>2;2*: efo:EFO_0002251>1 obo:BFO_0004009>2;3*: -obo:RO_0000009>3 efo:EFO_0002251>1 obo:BFO_0004009>2;
+obo:RO_0000009	0: -obo:RO_0000009>1 -obo:RO_0002490>1 obo:RO_0000009>1 obo:RO_0002490>1;1*: -obo:RO_0000009>1 -obo:RO_0002490>1 obo:RO_0000009>1 obo:RO_0002490>1;
+obo:RO_0002490	0: -obo:RO_0000009>1 -obo:RO_0002490>1 obo:RO_0000009>1 obo:RO_0002490>1;1*: -obo:RO_0000009>1 -obo:RO_0002490>1 obo:RO_0000009>1 obo:RO_0002490>1;
+
+# r00131
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0002205	0: -obo:BFO_0002205>1 obo:BFO_0002462>1;1*: -obo:BFO_0002205>1 obo:BFO_0002462>1;
+-obo:BFO_0002244	0: -obo:BFO_0002244>1;1*: -obo:BFO_0000066>1;
+-obo:BFO_0002401	0: -obo:BFO_0002401>1;1*: -obo:BFO_0002401>1;
+-obo:BFO_0002462	0: -obo:BFO_0002462>1 obo:BFO_0002205>2;1*:;2*: obo:BFO_0002205>2;
+-obo:RO_0000823	0: -obo:BFO_0000066>1 -obo:RO_0000823>2;1: -obo:BFO_0002244>3;2*:;3*: -obo:BFO_0000066>3;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0002205	0: -obo:BFO_0002462>1 obo:BFO_0002205>1;1*: -obo:BFO_0002462>1 obo:BFO_0002205>1;
+obo:BFO_0002244	0: obo:BFO_0000066>0 obo:BFO_0002244>1;1*:;
+obo:BFO_0002401	0: obo:BFO_0002401>1;1*: obo:BFO_0002401>1;
+obo:BFO_0002462	0: -obo:BFO_0002205>1 obo:BFO_0002462>1;1*: -obo:BFO_0002205>1 obo:BFO_0002462>1;
+obo:RO_0000823	0: obo:BFO_0000066>1 obo:BFO_0002244>2 obo:RO_0000823>3;1: obo:BFO_0000066>1 obo:BFO_0002244>2;2: obo:BFO_0000066>3;3*:;
+
+# r00146
+-efo:EFO_0000055	0: -efo:EFO_0000055>1;1*:;
+-efo:EFO_0002299	0: -efo:EFO_0002299>1 efo:EFO_0000055>1;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0002427	0: -obo:RO_0002427>1 -obo:RO_0004010>2 -obo:RO_0004013>0;1*: -obo:RO_0002427>1 -obo:RO_0004010>2 -obo:RO_0004013>0;2: -obo:RO_0004013>3;3*: -obo:RO_0002427>1 -obo:RO_0004010>2 -obo:RO_0004013>3;
+-obo:RO_0004010	0: -obo:RO_0004013>1;1*: -obo:RO_0004013>1;
+-obo:RO_0004013	0: -obo:RO_0004013>1;1*: -obo:RO_0004013>1;
+efo:EFO_0000055	0: efo:EFO_0000055>1;1*:;
+efo:EFO_0002299	0: -efo:EFO_0000055>1 efo:EFO_0002299>1;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0002427	0: obo:RO_0002427>1 obo:RO_0004013>2;1*: obo:RO_0002427>1 obo:RO_0004013>3;2: obo:RO_0004010>1 obo:RO_0004013>2;3*: obo:RO_0002427>1 obo:RO_0004010>1 obo:RO_0004013>3;
+obo:RO_0004010	0: obo:RO_0004013>1;1*: obo:RO_0004013>1;
+obo:RO_0004013	0: obo:RO_0004013>1;1*: obo:RO_0004013>1;
+
+# r00158
+-efo:EFO_0004007	0: -efo:EFO_0004007>1 -obo:RO_0000027>1;1*: -efo:EFO_0004007>1 -obo:RO_0000027>1;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000041	0: -efo:EFO_0004007>0 -obo:BFO_0000041>1 -obo:RO_0000027>0;1*:;
+-obo:RO_0000027	0: -obo:RO_0000027>1 -obo:RO_0004038>2;1*:;2*: -obo:RO_0004038>2;
+-obo:RO_0000805	0: -obo:RO_0000805>1 obo:RO_0004038>2;1*:;2*: obo:RO_0004038>2;
+-obo:RO_0004038	0: -obo:RO_0004038>1;1*: -obo:RO_0004038>1;
+efo:EFO_0004007	0: efo:EFO_0004007>1 obo:RO_0000027>1;1*: efo:EFO_0004007>1 obo:RO_0000027>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000041	0: obo:BFO_0000041>1;1*: efo:EFO_0004007>1 obo:RO_0000027>1;
+obo:RO_0000027	0: obo:RO_0000027>1 obo:RO_0004038>2;1*:;2*: obo:RO_0004038>2;
+obo:RO_0000805	0: -obo:RO_0004038>1 obo:RO_0000805>2;1*: -obo:RO_0004038>1;2*:;
+obo:RO_0004038	0: -obo:RO_0000805>1 obo:RO_0004038>1;1*: -obo:RO_0000805>1 obo:RO_0004038>1;
+
+# r00164
+-efo:EFO_0000815	0: -obo:RO_0000040>1 efo:EFO_0004023>2;1*: -obo:RO_0000040>1;2*:;
+-efo:EFO_0004023	0: -efo:EFO_0004023>1 obo:RO_0000040>2;1*:;2*: obo:RO_0000040>2;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0000040	0: -obo:RO_0000040>1 efo:EFO_0004023>2;1*: -obo:RO_0000040>1;2*:;
+-obo:RO_0002412	0: -obo:RO_0002412>1;1*: -obo:RO_0002412>1;
+efo:EFO_0000815	0: -efo:EFO_0004023>1 obo:RO_0000040>2;1*:;2*: obo:RO_0000040>2;
+efo:EFO_0004023	0: -obo:RO_0000040>1 efo:EFO_0004023>2;1*: -obo:RO_0000040>1;2*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0000040	0: -efo:EFO_0004023>1 obo:RO_0000040>2;1*:;2*: obo:RO_0000040>2;
+obo:RO_0002412	0: obo:RO_0002412>1;1*: obo:RO_0002412>1;
+
+# r00167
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0002383	0: -obo:RO_0002383>1;1*: -obo:BFO_0000064>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0002383	0: obo:BFO_0000064>0 obo:RO_0002383>1;1*:;
+
+# r00186
+-efo:EFO_0000011	0: -efo:EFO_0000011>1 efo:EFO_0000016>2;1*:;2*: efo:EFO_0000790>2;
+-efo:EFO_0000016	0: -efo:EFO_0000016>1 -efo:EFO_0000790>2 efo:EFO_0000011>1;1*:;2: -efo:EFO_0000016>1 -efo:EFO_0000790>2;
+-efo:EFO_0004036	0: -efo:EFO_0000016>1 -efo:EFO_0000790>2 -efo:EFO_0004036>3 efo:EFO_0000011>1;1: -efo:EFO_0000790>3;2: -efo:EFO_0000016>1 -efo:EFO_0000790>2;3*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0004027	0: -obo:RO_0004027>1;1*: -obo:BFO_0004025>1;
+efo:EFO_0000011	0: -efo:EFO_0000016>1 -efo:EFO_0000790>2 efo:EFO_0000011>1;1*:;2: -efo:EFO_0000016>1 -efo:EFO_0000790>2;
+efo:EFO_0000016	0: -efo:EFO_0000011>1 efo:EFO_0000016>2;1*:;2*: efo:EFO_0000790>2;
+efo:EFO_0004036	0: efo:EFO_0000790>1 efo:EFO_0004036>2;1: -efo:EFO_0000011>2 efo:EFO_0000016>3;2*:;3*: efo:EFO_0000790>3;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0004027	0: obo:BFO_0004025>0 obo:RO_0004027>1;1*:;
+
+# r00190
+-efo:EFO_0004033	0: -efo:EFO_0004033>1 obo:RO_0000798>2;1*:;2*: obo:RO_0000798>2;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000007	0: -obo:BFO_0000007>1;1*: -obo:BFO_0000007>1 -obo:BFO_0000010>1 -obo:RO_0000798>2;2: -obo:RO_0000798>3;3*: -obo:BFO_0000007>1 -obo:BFO_0000010>1 -obo:RO_0000798>3;
+-obo:BFO_0000010	0: -obo:BFO_0000010>1 -obo:RO_0000798>2;1*:;2: -obo:RO_0000798>3;3*: -obo:RO_0000798>3;
+-obo:RO_0000798	0: -obo:RO_0000798>1;1*: -obo:RO_0000798>1;
+efo:EFO_0004033	0: -obo:RO_0000798>1 efo:EFO_0004033>1;1*: -obo:RO_0000798>1 efo:EFO_0004033>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000007	0: obo:BFO_0000007>1 obo:BFO_0000010>0 obo:RO_0000798>2;1*: obo:BFO_0000007>1 obo:BFO_0000010>0 obo:RO_0000798>2;2: obo:RO_0000798>3;3: obo:BFO_0000007>1 obo:BFO_0000010>0 obo:RO_0000798>3;
+obo:BFO_0000010	0: obo:BFO_0000010>1 obo:RO_0000798>2;1*:;2: obo:RO_0000798>3;3*: obo:RO_0000798>3;
+obo:RO_0000798	0: -efo:EFO_0004033>1 obo:RO_0000798>1;1*: -efo:EFO_0004033>1 obo:RO_0000798>1;
+
+# r00203
+-efo:EFO_0000031	0: -efo:EFO_0000031>1 -obo:RO_0004001>1 efo:EFO_0004006>2;1*: -obo:RO_0004001>1 efo:EFO_0004006>2;2*: -efo:EFO_0000031>2 -obo:RO_0004001>1 efo:EFO_0004006>2;
+-efo:EFO_0004006	0: -efo:EFO_0004006>1 -obo:RO_0004001>1 efo:EFO_0000031>2 efo:EFO_0004006>3 obo:RO_0004001>1;1*:;2: -efo:EFO_0004006>1 efo:EFO_0000031>2;3*: -efo:EFO_0000031>3;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0004001	0: -obo:RO_0004001>1 efo:EFO_0004006>2;1*:;2*: -efo:EFO_0000031>2;
+efo:EFO_0000031	0: -efo:EFO_0004006>1 efo:EFO_0000031>2 obo:RO_0004001>1;1*: -efo:EFO_0004006>1 efo:EFO_0000031>2 obo:RO_0004001>1;2*: -efo:EFO_0004006>1 efo:EFO_0000031>3;3: -efo:EFO_0004006>1 efo:EFO_0000031>3;
+efo:EFO_0004006	0: -efo:EFO_0004006>1 -obo:RO_0004001>1 efo:EFO_0000031>2 efo:EFO_0004006>3 obo:RO_0004001>1;1*:;2: -efo:EFO_0004006>1 efo:EFO_0000031>2;3*: -efo:EFO_0000031>3;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0004001	0: -efo:EFO_0004006>1 -obo:RO_0004001>1 efo:EFO_0000031>2 efo:EFO_0004006>3 obo:RO_0004001>1;1*:;2: -efo:EFO_0004006>1 efo:EFO_0000031>2;3*: -efo:EFO_0000031>3;
+
+# r00204
+-efo:EFO_0004037	0: -efo:EFO_0004037>1;1*: -efo:EFO_0004037>1;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000788	0: -obo:BFO_0000788>1 -obo:RO_0002468>0 obo:BFO_0000788>2 obo:RO_0002468>3;1*: -obo:RO_0002468>1;2*: -obo:RO_0002468>1 obo:RO_0002468>2;3: obo:BFO_0000788>2 obo:RO_0002468>3;
+-obo:BFO_0004007	0: -obo:BFO_0004007>1;1*: -obo:BFO_0002305>1;
+-obo:RO_0000821	0: -obo:BFO_0004001>1 -obo:RO_0000821>2;1: -obo:RO_0000788>2;2*:;
+efo:EFO_0004037	0: efo:EFO_0004037>1;1*: efo:EFO_0004037>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000788	0: -obo:BFO_0000788>1 -obo:RO_0002468>2 obo:BFO_0000788>3 obo:RO_0002468>0;1*: -obo:RO_0002468>1 obo:RO_0002468>4;2: -obo:BFO_0000788>1 -obo:RO_0002468>2 obo:BFO_0000788>3 obo:RO_0002468>5;3*: -obo:RO_0002468>1 obo:RO_0002468>3;4*: obo:RO_0002468>4;5: obo:BFO_0000788>3 obo:RO_0002468>5;
+obo:BFO_0004007	0: obo:BFO_0002305>0 obo:BFO_0004007>1;1*:;
+obo:RO_0000821	0: obo:RO_0000788>1 obo:RO_0000821>2;1: obo:BFO_0004001>2;2*:;
+
+# r00205
+-efo:EFO_0000039	0: -efo:EFO_0000039>1 -efo:EFO_0002314>2;1*:;2: -efo:EFO_0002314>1;
+-efo:EFO_0004023	0: -efo:EFO_0002250>0 -efo:EFO_0004023>1 -obo:BFO_0000036>0;1*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:RO_0000823	0: -efo:EFO_0002250>1 -obo:RO_0000823>2;1: -efo:EFO_0002250>1 -efo:EFO_0004023>2 -obo:BFO_0000036>1;2*:;
+efo:EFO_0000039	0: efo:EFO_0000039>1 efo:EFO_0002314>2;1*:;2: efo:EFO_0002314>1;
+efo:EFO_0004023	0: efo:EFO_0004023>1;1*: efo:EFO_0002250>1 obo:BFO_0000036>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:RO_0000823	0: efo:EFO_0004023>1 obo:RO_0000823>2;1: efo:EFO_0002250>3 obo:BFO_0000036>1;2*:;3*: efo:EFO_0002250>3 obo:BFO_0000036>1;
+
+# r00207
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0004009	0: -obo:BFO_0004009>1 obo:RO_0002361>2;1*:;2*: obo:RO_0002361>2;
+-obo:BFO_0004018	0: -obo:BFO_0004009>1 -obo:BFO_0004018>2 obo:RO_0000796>3 obo:RO_0002361>1;1: -efo:EFO_0000793>2 -obo:BFO_0004009>1 -obo:BFO_0004018>2 obo:RO_0000796>3 obo:RO_0002361>1;2*:;3*: efo:EFO_0000793>3;
+-obo:RO_0000796	0: -efo:EFO_0000793>1 -obo:RO_0000796>2 efo:EFO_0000793>3 obo:BFO_0004018>2;1: -efo:EFO_0000793>1 -obo:RO_0000796>2;2*: -obo:RO_0002361>2 obo:BFO_0004009>2;3: -obo:RO_0002361>2 obo:BFO_0004009>2;
+-obo:RO_0002361	0: -obo:BFO_0004009>1 -obo:RO_0002361>1 obo:BFO_0004009>1 obo:RO_0002361>1;1*: -obo:BFO_0004009>1 -obo:RO_0002361>1 obo:BFO_0004009>1 obo:RO_0002361>1;
+-obo:RO_0004006	0: -efo:EFO_0000793>1 -obo:RO_0000796>2 -obo:RO_0004006>3 efo:EFO_0000793>4 obo:BFO_0004018>2;1: -efo:EFO_0000793>1 -obo:RO_0000796>2;2: -efo:EFO_0000793>1 -obo:RO_0000796>2 -obo:RO_0002361>2 -obo:RO_0004006>3 efo:EFO_0000793>4 obo:BFO_0004009>2 obo:BFO_0004018>2;3*:;4: -obo:RO_0002361>2 obo:BFO_0004009>2;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0004009	0: -obo:BFO_0004009>1 -obo:RO_0002361>1 obo:BFO_0004009>1 obo:RO_0002361>1;1*: -obo:BFO_0004009>1 -obo:RO_0002361>1 obo:BFO_0004009>1 obo:RO_0002361>1;
+obo:BFO_0004018	0: -efo:EFO_0000793>1 -obo:RO_0000796>2 efo:EFO_0000793>3 obo:BFO_0004018>2;1: -efo:EFO_0000793>1 -obo:RO_0000796>2;2*: -obo:RO_0002361>2 obo:BFO_0004009>2;3: -obo:RO_0002361>2 obo:BFO_0004009>2;
+obo:RO_0000796	0: -obo:BFO_0004009>1 -obo:BFO_0004018>2 obo:RO_0000796>3 obo:RO_0002361>1;1: -efo:EFO_0000793>2 -obo:BFO_0004009>1 -obo:BFO_0004018>2 obo:RO_0000796>3 obo:RO_0002361>1;2*:;3*: efo:EFO_0000793>3;
+obo:RO_0002361	0: -obo:BFO_0004009>1 -obo:RO_0002361>1 obo:BFO_0004009>1 obo:RO_0002361>1;1*: -obo:BFO_0004009>1 -obo:RO_0002361>1 obo:BFO_0004009>1 obo:RO_0002361>1;
+obo:RO_0004006	0: obo:RO_0004006>1;1*: -obo:BFO_0004009>2 -obo:BFO_0004018>1 obo:RO_0000796>3 obo:RO_0002361>2;2: -efo:EFO_0000793>1 -obo:BFO_0004009>2 -obo:BFO_0004018>1 obo:RO_0000796>3 obo:RO_0002361>2;3*: -obo:BFO_0004009>2 -obo:BFO_0004018>1 efo:EFO_0000793>3 obo:RO_0000796>3 obo:RO_0002361>2;
+
+# r00241
+-efo:EFO_0000034	0: -efo:EFO_0000034>1 efo:EFO_0000046>2;1*:;2*: efo:EFO_0000046>2;
+-efo:EFO_0000046	0: -efo:EFO_0000046>1 efo:EFO_0000034>2;1*: -efo:EFO_0000046>1;2*:;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0002320	0: -efo:EFO_0000046>1 efo:EFO_0000034>2;1*: -efo:EFO_0000046>1;2*:;
+-obo:RO_0002461	0: -efo:EFO_0000034>1 -obo:RO_0002461>1 efo:EFO_0000046>2;1*:;2*: efo:EFO_0000046>2;
+efo:EFO_0000034	0: -efo:EFO_0000046>1 efo:EFO_0000034>2;1*: -efo:EFO_0000046>1;2*:;
+efo:EFO_0000046	0: -efo:EFO_0000034>1 efo:EFO_0000046>2;1*:;2*: efo:EFO_0000046>2;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0002320	0: -efo:EFO_0000046>1 efo:EFO_0000034>2;1*: -efo:EFO_0000046>1;2*:;
+obo:RO_0002461	0: -efo:EFO_0000046>1 efo:EFO_0000034>2 obo:RO_0002461>2;1*: -efo:EFO_0000046>1;2*:;
+
+# r00242
+-efo:EFO_0000804	0: -obo:RO_0004011>1;1*: -obo:RO_0004011>1;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000819	0: -efo:EFO_0000804>1 -obo:BFO_0000819>2 obo:RO_0002471>3;1: -obo:RO_0002330>2;2*: -efo:EFO_0000804>1 -obo:BFO_0000819>2 obo:RO_0002471>3;3: -obo:RO_0002471>2;
+-obo:BFO_0000822	0: -efo:EFO_0000804>1 -obo:BFO_0000822>2 -obo:BFO_0002471>2;1: -efo:EFO_0000804>1 -obo:BFO_0002471>2;2*:;
+-obo:BFO_0002471	0: -efo:EFO_0000804>0 -obo:BFO_0002471>1;1*:;
+-obo:RO_0004011	0: -obo:RO_0004011>1;1*: -obo:RO_0004011>1;
+efo:EFO_0000804	0: obo:RO_0004011>1;1*: obo:RO_0004011>1;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000819	0: obo:BFO_0000819>1 obo:RO_0002330>2 obo:RO_0002471>3;1*: obo:BFO_0000819>1 obo:RO_0002330>2 obo:RO_0002471>3;2: efo:EFO_0000804>1;3: -obo:RO_0002471>1;
+obo:BFO_0000822	0: obo:BFO_0000822>1 obo:BFO_0002471>2;1*:;2*: efo:EFO_0000804>2;
+obo:BFO_0002471	0: obo:BFO_0002471>1;1*: efo:EFO_0000804>1;
+obo:RO_0004011	0: obo:RO_0004011>1;1*: obo:RO_0004011>1;
+
+# r00249
+-efo:EFO_0000036	0: -efo:EFO_0000036>1;1*:;
+-efo:EFO_0000793	0: -efo:EFO_0000036>1 -efo:EFO_0000793>2 -obo:BFO_0000065>3 -obo:BFO_0004029>3 efo:EFO_0000036>4 efo:EFO_0000793>5 obo:BFO_0000065>6 obo:BFO_0004029>7;1: -efo:EFO_0000036>8 -efo:EFO_0000793>2 -obo:BFO_0000065>3 -obo:BFO_0004029>3 efo:EFO_0000036>4 efo:EFO_0000793>5 obo:BFO_0000065>6 obo:BFO_0004029>7;2*:;3*: -obo:BFO_0000065>3 -obo:BFO_0004029>3 efo:EFO_0000036>5;4: efo:EFO_0000036>5;5*: efo:EFO_0000036>5;6*: efo:EFO_0000036>5 obo:BFO_0000065>7 obo:BFO_0004029>7;7*: obo:BFO_0000065>7 obo:BFO_0004029>7;8*: -efo:EFO_0000036>8 -efo:EFO_0000793>2 -obo:BFO_0000065>3 -obo:BFO_0004029>3 efo:EFO_0000036>4 efo:EFO_0000793>5 obo:BFO_0000065>6 obo:BFO_0004029>7;
+-efo:EFO_0002208	0: -efo:EFO_0002208>1;1*: -obo:BFO_0002481>1;
+-http://www.w3.org/2002/07/owl#topObjectProperty	0: -http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: -http://www.w3.org/2002/07/owl#topObjectProperty>1;
+-obo:BFO_0000065	0: -efo:EFO_0000036>1 -obo:BFO_0000065>2;1: -efo:EFO_0000036>3 -obo:BFO_0000065>2;2*:;3*: -efo:EFO_0000036>3 -obo:BFO_0000065>2;
+-obo:BFO_0000801	0: -obo:BFO_0000801>1 efo:EFO_0000036>1;1*:;
+-obo:BFO_0004029	0: -efo:EFO_0000036>1 -efo:EFO_0000793>2 -obo:BFO_0000065>2 -obo:BFO_0004029>2 efo:EFO_0000036>3 efo:EFO_0000793>2 obo:BFO_0000065>2 obo:BFO_0004029>2;1: -efo:EFO_0000036>4 -efo:EFO_0000793>2 -obo:BFO_0000065>2 obo:BFO_0000065>2 obo:BFO_0004029>2;2*: -efo:EFO_0000036>1 -efo:EFO_0000793>2 -obo:BFO_0000065>2 -obo:BFO_0004029>2 efo:EFO_0000036>2 efo:EFO_0000793>2 obo:BFO_0000065>2 obo:BFO_0004029>2;3: efo:EFO_0000036>2;4*: -efo:EFO_0000036>4 -efo:EFO_0000793>2 -obo:BFO_0000065>2 -obo:BFO_0004029>2 efo:EFO_0000036>2 efo:EFO_0000793>2 obo:BFO_0000065>2 obo:BFO_0004029>2;
+-obo:RO_0002221	0: -efo:EFO_0000036>1 -obo:BFO_0000065>2 -obo:RO_0002221>2;1: -efo:EFO_0000036>3 -obo:BFO_0000065>2;2*:;3*: -efo:EFO_0000036>3 -obo:BFO_0000065>2;
+efo:EFO_0000036	0: -obo:BFO_0000801>1 efo:EFO_0000036>1;1*:;
+efo:EFO_0000793	0: -efo:EFO_0000036>1 -efo:EFO_0000793>2 -obo:BFO_0000065>2 -obo:BFO_0004029>2 efo:EFO_0000036>3 efo:EFO_0000793>2 obo:BFO_0000065>2 obo:BFO_0004029>2;1: -efo:EFO_0000036>4 -efo:EFO_0000793>2 -obo:BFO_0000065>2 -obo:BFO_0004029>5 efo:EFO_0000036>6 efo:EFO_0000793>7 obo:BFO_0000065>2 obo:BFO_0004029>2;2*: -efo:EFO_0000036>8 -efo:EFO_0000793>2 -obo:BFO_0000065>2 -obo:BFO_0004029>2 efo:EFO_0000036>2 efo:EFO_0000793>2 obo:BFO_0000065>2 obo:BFO_0004029>2;3: efo:EFO_0000036>2;4*: -efo:EFO_0000036>4 -efo:EFO_0000793>2 -obo:BFO_0000065>2 -obo:BFO_0004029>2 efo:EFO_0000036>2 efo:EFO_0000793>2 obo:BFO_0000065>2 obo:BFO_0004029>2;5*: -obo:BFO_0000065>5 -obo:BFO_0004029>5 efo:EFO_0000036>7;6: efo:EFO_0000036>7;7*: efo:EFO_0000036>7;8: -efo:EFO_0000036>4 -efo:EFO_0000793>2 -obo:BFO_0000065>2 obo:BFO_0000065>2 obo:BFO_0004029>2;
+efo:EFO_0002208	0: efo:EFO_0002208>1 obo:BFO_0002481>0;1*:;
+http://www.w3.org/2002/07/owl#topObjectProperty	0: http://www.w3.org/2002/07/owl#topObjectProperty>1;1*: http://www.w3.org/2002/07/owl#topObjectProperty>1;
+obo:BFO_0000065	0: efo:EFO_0000036>1 obo:BFO_0000065>2;1: efo:EFO_0000036>2;2*: efo:EFO_0000036>2;
+obo:BFO_0000801	0: -efo:EFO_0000036>1 obo:BFO_0000801>1;1*:;
+obo:BFO_0004029	0: -efo:EFO_0000036>1 -efo:EFO_0000793>2 -obo:BFO_0000065>2 -obo:BFO_0004029>2 efo:EFO_0000036>3 efo:EFO_0000793>2 obo:BFO_0000065>2 obo:BFO_0004029>2;1: -efo:EFO_0000036>4 -efo:EFO_0000793>2 -obo:BFO_0000065>2 -obo:BFO_0004029>2 efo:EFO_0000036>3 efo:EFO_0000793>2 obo:BFO_0000065>2 obo:BFO_0004029>2;2*: -efo:EFO_0000036>1 -efo:EFO_0000793>2 -obo:BFO_0000065>2 -obo:BFO_0004029>2 efo:EFO_0000036>2 efo:EFO_0000793>2 obo:BFO_0000065>2 obo:BFO_0004029>2;3: efo:EFO_0000036>2;4*: -efo:EFO_0000036>4 -efo:EFO_0000793>2 -obo:BFO_0000065>2 -obo:BFO_0004029>2 efo:EFO_0000036>2 efo:EFO_0000793>2 obo:BFO_0000065>2 obo:BFO_0004029>2;
+obo:RO_0002221	0: efo:EFO_0000036>1 obo:BFO_0000065>2 obo:RO_0002221>3;1: efo:EFO_0000036>2;2*: efo:EFO_0000036>2;3*:;
+
+# not regular
+The given property hierarchy is not regular.
+

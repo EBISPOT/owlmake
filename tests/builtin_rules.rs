@@ -1463,6 +1463,40 @@ fn a_file_states_its_version_and_iri_over_the_standard_build() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A `reason` step with HermiT leaves out what ROBOT's HermiT misses through a
+/// property chain where the file states the ROBOT release it emulates, or the
+/// ODK release that carries one. Where it states neither, the step writes what
+/// the ontology entails.
+#[test]
+fn a_reason_step_misses_what_hermit_does_only_under_a_stated_release() {
+    let edit = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11/reason-hermit-chain.ofn");
+    for (name, release, complete) in [
+        ("hermit-none", "", true),
+        ("hermit-robot", "emulate_robot_version: 1.9.7\n", false),
+        ("hermit-odk", "emulate_odk_version: 1.6.0\n", false),
+    ] {
+        let root = file_repo(
+            name,
+            &format!(
+                "{release}use_builtin_rules: false\nid: tiny\nversion: '1'\n\
+                 ontology_iri: http://x/o\nreasoner: ELK\ntargets:\n\
+                 - target: src/ontology/reasoned.ofn\n\
+                 \x20 input: src/ontology/chain.ofn\n\
+                 \x20 needs: [src/ontology/chain.ofn]\n\
+                 \x20 steps:\n\
+                 \x20 - {{op: reason, reasoner: hermit}}\n"
+            ),
+        );
+        std::fs::copy(&edit, root.join("src/ontology/chain.ofn")).unwrap();
+        let (out, said) = om_in(&root, &["make", "reasoned.ofn"]);
+        assert!(out.status.success(), "{name}:\n{said}");
+        let reasoned = std::fs::read_to_string(root.join("src/ontology/reasoned.ofn")).unwrap();
+        let derived = reasoned.contains("SubClassOf(<http://x/M> <http://x/C>)");
+        assert_eq!(derived, complete, "{name}:\n{reasoned}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// What a file cannot say is refused by name: an option of the standard build in
 /// a build of the repository's own, a build of its own that leaves its identity
 /// out, the merged import stated beside `import_group`, an import stated its own

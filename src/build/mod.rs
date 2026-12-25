@@ -1219,6 +1219,10 @@ const ROBOT_1_9_9: (u32, u32, u32) = (1, 9, 9);
 /// every report, export and term expansion writes or reads, so it is selected from
 /// the same recorded version.
 ///
+/// Whether `reason -r hermit` leaves out what HermiT misses reads whether a
+/// release is stated at all ([`Emulation::states_a_release`]), not which: ROBOT
+/// 1.9.7 and 1.9.11 carry the same HermiT, 1.4.5.456.
+///
 /// One convention reads the ODK release instead: a build that emulates one neither
 /// writes nor reads OBO `[Instance]` frames, because that release does neither.
 ///
@@ -1240,6 +1244,15 @@ pub struct Emulation {
     pub odk: Option<(u32, u32, u32)>,
 }
 
+impl Emulation {
+    /// Whether the plan states a release to emulate: an ODK release, which
+    /// carries a ROBOT release, or a ROBOT release other than the generation a
+    /// plan that states none is under.
+    fn states_a_release(&self) -> bool {
+        self.odk.is_some() || self.robot != crate::spec::implied_robot_version(None)
+    }
+}
+
 /// The emulation this process runs under: `None` while no plan governs the run.
 /// [`set_emulation`] is its only writer, and sets it together with the switches
 /// it decides.
@@ -1254,6 +1267,7 @@ pub fn set_emulation(emulation: Option<Emulation>) {
     crate::cmd::query::set_update_keeps_prefixes(post_1_9_9.unwrap_or(true));
     crate::sssom::converter::set_obo_epm(post_1_9_9.unwrap_or(true));
     crate::report::set_obo_context(emulation.map(|e| e.robot));
+    crate::reason::dl::set_emulates_hermit(emulation.is_some_and(|e| e.states_a_release()));
     crate::io::obo::set_instance_frames(emulation.is_none_or(|e| e.odk.is_none()));
     crate::io::obograph::set_individual_restrictions(emulation.is_none_or(|e| e.odk.is_none()));
     *EMULATION.lock().unwrap_or_else(|e| e.into_inner()) = emulation;

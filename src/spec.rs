@@ -2156,7 +2156,7 @@ impl OwlmakeSpec {
 
 /// The tool generation an emulated release implies, or the current one where no
 /// release is emulated.
-fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> (u32, u32, u32) {
+pub(crate) fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> (u32, u32, u32) {
     odk.map_or(CURRENT_ROBOT, crate::odk::workflows::odk_robot_version)
 }
 

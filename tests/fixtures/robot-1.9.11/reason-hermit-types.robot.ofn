@@ -1,0 +1,84 @@
+Prefix(:=<http://x/o#>)
+Prefix(efo:=<http://www.ebi.ac.uk/efo/>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x/o>
+
+Declaration(Class(<http://x/C>))
+Declaration(Class(<http://x/M>))
+Declaration(Class(<http://x/Y1>))
+Declaration(Class(<http://x/Y2>))
+Declaration(Class(<http://x/Z>))
+Declaration(ObjectProperty(obo:BFO_0000050))
+Declaration(ObjectProperty(obo:RO_0004027))
+Declaration(ObjectProperty(efo:EFO_0000784))
+Declaration(ObjectProperty(efo:EFO_0000785))
+Declaration(NamedIndividual(<http://x/m>))
+Declaration(NamedIndividual(<http://x/y>))
+Declaration(NamedIndividual(<http://x/y2>))
+Declaration(NamedIndividual(<http://x/z>))
+############################
+#   Object Properties
+############################
+
+# Object Property: obo:RO_0004027 (obo:RO_0004027)
+
+SubObjectPropertyOf(obo:RO_0004027 efo:EFO_0000784)
+
+# Object Property: efo:EFO_0000784 (efo:EFO_0000784)
+
+InverseObjectProperties(efo:EFO_0000784 efo:EFO_0000785)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x/C> (<http://x/C>)
+
+EquivalentClasses(<http://x/C> ObjectSomeValuesFrom(efo:EFO_0000784 <http://x/Z>))
+
+# Class: <http://x/M> (<http://x/M>)
+
+SubClassOf(<http://x/M> ObjectSomeValuesFrom(obo:RO_0004027 <http://x/Y1>))
+
+# Class: <http://x/Y1> (<http://x/Y1>)
+
+SubClassOf(<http://x/Y1> ObjectSomeValuesFrom(obo:BFO_0000050 <http://x/Y2>))
+
+# Class: <http://x/Y2> (<http://x/Y2>)
+
+SubClassOf(<http://x/Y2> ObjectSomeValuesFrom(obo:BFO_0000050 <http://x/Z>))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: <http://x/m> (<http://x/m>)
+
+ClassAssertion(owl:Thing <http://x/m>)
+ObjectPropertyAssertion(obo:RO_0004027 <http://x/m> <http://x/y>)
+
+# Individual: <http://x/y> (<http://x/y>)
+
+ClassAssertion(owl:Thing <http://x/y>)
+ObjectPropertyAssertion(obo:BFO_0000050 <http://x/y> <http://x/z>)
+
+# Individual: <http://x/y2> (<http://x/y2>)
+
+ClassAssertion(owl:Thing <http://x/y2>)
+
+# Individual: <http://x/z> (<http://x/z>)
+
+ClassAssertion(<http://x/Z> <http://x/z>)
+
+
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004027 obo:BFO_0000050) obo:RO_0004027)
+)

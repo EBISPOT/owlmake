@@ -1,0 +1,65 @@
+Prefix(:=<http://x/o#>)
+Prefix(efo:=<http://www.ebi.ac.uk/efo/>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://x/o>
+
+Declaration(Class(<http://x/C>))
+Declaration(Class(<http://x/M>))
+Declaration(Class(<http://x/Y1>))
+Declaration(Class(<http://x/Y2>))
+Declaration(Class(<http://x/Z>))
+Declaration(ObjectProperty(obo:BFO_0000050))
+Declaration(ObjectProperty(obo:RO_0004027))
+Declaration(ObjectProperty(efo:EFO_0000784))
+Declaration(ObjectProperty(efo:EFO_0000785))
+############################
+#   Object Properties
+############################
+
+# Object Property: obo:RO_0004027 (obo:RO_0004027)
+
+SubObjectPropertyOf(obo:RO_0004027 efo:EFO_0000784)
+
+# Object Property: efo:EFO_0000784 (efo:EFO_0000784)
+
+InverseObjectProperties(efo:EFO_0000784 efo:EFO_0000785)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://x/C> (<http://x/C>)
+
+EquivalentClasses(<http://x/C> ObjectSomeValuesFrom(efo:EFO_0000784 <http://x/Z>))
+SubClassOf(<http://x/C> owl:Thing)
+
+# Class: <http://x/M> (<http://x/M>)
+
+SubClassOf(<http://x/M> <http://x/C>)
+SubClassOf(<http://x/M> ObjectSomeValuesFrom(obo:RO_0004027 <http://x/Y1>))
+
+# Class: <http://x/Y1> (<http://x/Y1>)
+
+SubClassOf(<http://x/Y1> owl:Thing)
+SubClassOf(<http://x/Y1> ObjectSomeValuesFrom(obo:BFO_0000050 <http://x/Y2>))
+
+# Class: <http://x/Y2> (<http://x/Y2>)
+
+SubClassOf(<http://x/Y2> owl:Thing)
+SubClassOf(<http://x/Y2> ObjectSomeValuesFrom(obo:BFO_0000050 <http://x/Z>))
+
+# Class: <http://x/Z> (<http://x/Z>)
+
+SubClassOf(<http://x/Z> owl:Thing)
+
+
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004027 obo:BFO_0000050) obo:RO_0004027)
+)

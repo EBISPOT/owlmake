@@ -1,0 +1,583 @@
+# reduced example
+SubObjectPropertyOf(obo:RO_0004027 efo:EFO_0000784)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004027 obo:BFO_0000050) obo:RO_0004027)
+InverseObjectProperties(efo:EFO_0000784 efo:EFO_0000785)
+
+# reduced example, one property renamed
+SubObjectPropertyOf(obo:RO_0004027 :p0)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004027 obo:BFO_0000050) obo:RO_0004027)
+InverseObjectProperties(:p0 efo:EFO_0000785)
+
+# EFO 3.97.0
+SubObjectPropertyOf(efo:EFO_0000742 efo:EFO_0000824)
+SubObjectPropertyOf(obo:RO_0002151 obo:RO_0002131)
+SubObjectPropertyOf(obo:BFO_0000051 obo:RO_0002131)
+SubObjectPropertyOf(obo:RO_0002314 obo:RO_0002502)
+SubObjectPropertyOf(obo:RO_0001018 obo:RO_0000053)
+SubObjectPropertyOf(obo:OBI_0000293 obo:RO_0000057)
+SubObjectPropertyOf(obo:RO_0002473 obo:BFO_0000051)
+SubObjectPropertyOf(obo:RO_0000081 obo:RO_0000052)
+SubObjectPropertyOf(efo:EFO_0000794 efo:EFO_0000824)
+SubObjectPropertyOf(obo:RO_0000086 obo:RO_0000053)
+SubObjectPropertyOf(obo:RO_0000080 obo:RO_0000052)
+SubObjectPropertyOf(obo:OBI_0000295 obo:RO_0000056)
+SubObjectPropertyOf(obo:RO_0004009 obo:RO_0002233)
+SubObjectPropertyOf(efo:EFO_0000741 efo:EFO_0000824)
+SubObjectPropertyOf(obo:RO_0000052 obo:RO_0002314)
+SubObjectPropertyOf(obo:RO_0004027 efo:EFO_0000784)
+SubObjectPropertyOf(obo:OBI_0000299 obo:RO_0000057)
+SubObjectPropertyOf(efo:EFO_0001698 efo:EFO_0000824)
+SubObjectPropertyOf(<http://purl.obolibrary.org/obo#has_role> obo:RO_0000053)
+SubObjectPropertyOf(obo:RO_0002180 obo:BFO_0000051)
+SubObjectPropertyOf(obo:BFO_0000050 obo:RO_0002131)
+SubObjectPropertyOf(efo:EFO_0000785 obo:RO_0001015)
+SubObjectPropertyOf(efo:EFO_0000784 obo:RO_0001025)
+SubObjectPropertyOf(obo:RO_0002131 obo:RO_0002323)
+SubObjectPropertyOf(obo:RO_0020337 obo:RO_0002180)
+SubObjectPropertyOf(obo:pr#has_gene_template obo:RO_0002330)
+SubObjectPropertyOf(obo:RO_0020339 obo:RO_0002436)
+SubObjectPropertyOf(efo:EFO_0001697 efo:EFO_0000824)
+SubObjectPropertyOf(obo:HANCESTRO_0301 obo:RO_0000086)
+SymmetricObjectProperty(obo:RO_0002131)
+SymmetricObjectProperty(obo:RO_0020339)
+InverseObjectProperties(obo:OBI_0000293 obo:OBI_0000295)
+InverseObjectProperties(obo:RO_0002200 obo:RO_0002201)
+InverseObjectProperties(obo:HANCESTRO_0329 obo:HANCESTRO_0330)
+InverseObjectProperties(obo:RO_0000052 obo:RO_0000053)
+InverseObjectProperties(obo:RO_0001000 obo:RO_0001001)
+InverseObjectProperties(obo:AfPO_0000447 obo:HANCESTRO_0308)
+InverseObjectProperties(efo:EFO_0000784 efo:EFO_0000785)
+InverseObjectProperties(obo:RO_0000056 obo:RO_0000057)
+InverseObjectProperties(efo:EFO_0001697 efo:EFO_0001698)
+InverseObjectProperties(obo:IAO_0000136 efo:EFO_0006351)
+InverseObjectProperties(<http://purl.obolibrary.org/obo#has_role> obo:RO_0000081)
+InverseObjectProperties(obo:RO_0000080 obo:RO_0000086)
+InverseObjectProperties(obo:RO_0001018 obo:RO_0001019)
+InverseObjectProperties(obo:RO_0001015 obo:RO_0001025)
+InverseObjectProperties(efo:EFO_0000741 efo:EFO_0000742)
+InverseObjectProperties(obo:BFO_0000050 obo:BFO_0000051)
+TransitiveObjectProperty(obo:RO_0001001)
+TransitiveObjectProperty(efo:is_executed_in)
+TransitiveObjectProperty(obo:BFO_0000051)
+TransitiveObjectProperty(efo:EFO_0000785)
+TransitiveObjectProperty(obo:RO_0002202)
+TransitiveObjectProperty(efo:EFO_0001698)
+TransitiveObjectProperty(obo:BFO_0000050)
+TransitiveObjectProperty(efo:EFO_0000784)
+TransitiveObjectProperty(obo:RO_0001000)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0002314 obo:BFO_0000050) obo:RO_0002314)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000051 obo:RO_0002131) obo:RO_0002131)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004025 obo:BFO_0000050) obo:RO_0004025)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004027 obo:BFO_0000050) obo:RO_0004027)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0000052 obo:BFO_0000050) obo:RO_0002314)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0002131 obo:BFO_0000050) obo:RO_0002131)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0002202 obo:BFO_0000050) obo:RO_0002202)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004024 obo:BFO_0000050) obo:RO_0004024)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000050 obo:BFO_0000050) obo:RO_0002131)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004026 obo:BFO_0000050) obo:RO_0004026)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000050 obo:RO_0002202) obo:RO_0002202)
+
+# t00010
+SubObjectPropertyOf(efo:EFO_0004033 obo:BFO_0004026)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0004033 :p797) efo:EFO_0004033)
+InverseObjectProperties(obo:BFO_0004026 :p4029)
+TransitiveObjectProperty(:p797)
+TransitiveObjectProperty(obo:BFO_0004026)
+
+# t00021
+SubObjectPropertyOf(obo:BFO_0000821 obo:BFO_0000811)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000821 :p797) obo:BFO_0000821)
+InverseObjectProperties(obo:BFO_0000811 obo:RO_0004031)
+TransitiveObjectProperty(obo:BFO_0000811)
+
+# t00024
+SubObjectPropertyOf(efo:EFO_0000002 :p4031)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000002 obo:BFO_0000028) efo:EFO_0000002)
+InverseObjectProperties(efo:EFO_0000040 :p4031)
+TransitiveObjectProperty(:p4031)
+
+# t00031
+SubObjectPropertyOf(obo:BFO_0002275 :p68)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0002275 :p2401) obo:BFO_0002275)
+InverseObjectProperties(:p68 obo:RO_0004012)
+TransitiveObjectProperty(:p2401)
+TransitiveObjectProperty(:p68)
+
+# t00036
+SubObjectPropertyOf(efo:EFO_0000056 :p799)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000056 obo:RO_0002345) efo:EFO_0000056)
+InverseObjectProperties(:p799 obo:RO_0004013)
+TransitiveObjectProperty(obo:RO_0002345)
+SubObjectPropertyOf(:p799 :p784)
+InverseObjectProperties(obo:BFO_0000797 :p784)
+
+# t00037
+SubObjectPropertyOf(:p55 obo:RO_0004027)
+SubObjectPropertyOf(ObjectPropertyChain(:p55 obo:RO_0000790) :p55)
+InverseObjectProperties(obo:RO_0004027 obo:BFO_0000065)
+TransitiveObjectProperty(obo:RO_0004027)
+
+# t00068
+SubObjectPropertyOf(efo:EFO_0000786 efo:EFO_0002247)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000786 obo:RO_0004030) efo:EFO_0000786)
+InverseObjectProperties(obo:RO_0000818 efo:EFO_0002247)
+TransitiveObjectProperty(obo:RO_0004030)
+SubObjectPropertyOf(efo:EFO_0002247 obo:RO_0000019)
+
+# t00073
+SubObjectPropertyOf(obo:RO_0002406 obo:RO_0000785)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0002406 obo:RO_0000795) obo:RO_0002406)
+InverseObjectProperties(obo:RO_0000785 :p64)
+TransitiveObjectProperty(obo:RO_0000795)
+SubObjectPropertyOf(obo:RO_0000785 obo:BFO_0002437)
+
+# t00087
+SubObjectPropertyOf(efo:EFO_0000789 obo:BFO_0004035)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000789 obo:BFO_0004021) efo:EFO_0000789)
+InverseObjectProperties(obo:BFO_0004035 efo:EFO_0002421)
+TransitiveObjectProperty(obo:BFO_0004035)
+InverseObjectProperties(obo:RO_0004001 efo:EFO_0000789)
+SubObjectPropertyOf(obo:RO_0004007 efo:EFO_0000789)
+
+# t00114
+SubObjectPropertyOf(obo:RO_0000069 :p807)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0000069 obo:RO_0002324) obo:RO_0000069)
+InverseObjectProperties(:p807 obo:BFO_0004021)
+
+# t00119
+SubObjectPropertyOf(obo:BFO_0000797 :p2420)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000797 obo:BFO_0000069) obo:BFO_0000797)
+InverseObjectProperties(:p2420 :p815)
+TransitiveObjectProperty(obo:BFO_0000069)
+
+# t00134
+SubObjectPropertyOf(:p32 efo:EFO_0000800)
+SubObjectPropertyOf(ObjectPropertyChain(:p32 obo:BFO_0000791) :p32)
+InverseObjectProperties(efo:EFO_0000800 efo:EFO_0004033)
+TransitiveObjectProperty(efo:EFO_0000800)
+
+# t00153
+SubObjectPropertyOf(obo:BFO_0002462 obo:BFO_0002490)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0002462 obo:RO_0004026) obo:BFO_0002462)
+InverseObjectProperties(obo:BFO_0002490 efo:EFO_0002383)
+
+# t00154
+SubObjectPropertyOf(efo:EFO_0000787 :p53)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000787 :p63) efo:EFO_0000787)
+InverseObjectProperties(efo:EFO_0000022 :p53)
+TransitiveObjectProperty(:p53)
+SubObjectPropertyOf(:p53 obo:BFO_0002463)
+
+# t00163
+SubObjectPropertyOf(obo:BFO_0000019 obo:BFO_0000008)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000019 obo:BFO_0002345) obo:BFO_0000019)
+InverseObjectProperties(:p21 obo:BFO_0000008)
+
+# t00167
+SubObjectPropertyOf(:p2229 :p8)
+SubObjectPropertyOf(ObjectPropertyChain(:p2229 obo:RO_0000043) :p2229)
+InverseObjectProperties(obo:RO_0000009 :p8)
+TransitiveObjectProperty(obo:RO_0000043)
+SubObjectPropertyOf(:p8 :p42)
+InverseObjectProperties(obo:RO_0002330 :p2229)
+SubObjectPropertyOf(obo:RO_0002211 :p2229)
+
+# t00173
+SubObjectPropertyOf(obo:RO_0002431 obo:RO_0000804)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0002431 :p66) obo:RO_0002431)
+InverseObjectProperties(obo:RO_0000804 :p801)
+TransitiveObjectProperty(:p66)
+SubObjectPropertyOf(obo:RO_0000804 obo:RO_0000065)
+
+# t00187
+SubObjectPropertyOf(:p4022 efo:EFO_0000806)
+SubObjectPropertyOf(ObjectPropertyChain(:p4022 :p2498) :p4022)
+InverseObjectProperties(obo:BFO_0002446 efo:EFO_0000806)
+TransitiveObjectProperty(:p2498)
+
+# t00329
+SubObjectPropertyOf(obo:RO_0000062 :p4028)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0000062 efo:EFO_0004014) obo:RO_0000062)
+InverseObjectProperties(:p2303 :p4028)
+TransitiveObjectProperty(efo:EFO_0004014)
+TransitiveObjectProperty(:p4028)
+SubObjectPropertyOf(:p4028 obo:RO_0004006)
+
+# t00341
+SubObjectPropertyOf(:p804 obo:RO_0000036)
+SubObjectPropertyOf(ObjectPropertyChain(:p804 obo:BFO_0000008) :p804)
+InverseObjectProperties(obo:RO_0000808 obo:RO_0000036)
+
+# t00358
+SubObjectPropertyOf(obo:BFO_0004020 :p788)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0004020 obo:BFO_0000051) obo:BFO_0004020)
+InverseObjectProperties(:p788 obo:BFO_0000795)
+TransitiveObjectProperty(obo:BFO_0000051)
+TransitiveObjectProperty(:p788)
+SubObjectPropertyOf(:p788 efo:EFO_0000040)
+
+# t00369
+SubObjectPropertyOf(obo:BFO_0002235 obo:RO_0000007)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0002235 efo:EFO_0002216) obo:BFO_0002235)
+InverseObjectProperties(obo:RO_0000804 obo:RO_0000007)
+
+# t00384
+SubObjectPropertyOf(obo:RO_0002394 :p821)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0002394 obo:RO_0000799) obo:RO_0002394)
+InverseObjectProperties(:p820 :p821)
+TransitiveObjectProperty(:p821)
+
+# t00433
+SubObjectPropertyOf(obo:RO_0000796 efo:EFO_0002221)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0000796 :p4031) obo:RO_0000796)
+InverseObjectProperties(efo:EFO_0002221 obo:RO_0004007)
+TransitiveObjectProperty(:p4031)
+SubObjectPropertyOf(efo:EFO_0002221 :p50)
+
+# t00467
+SubObjectPropertyOf(efo:EFO_0002249 obo:RO_0000029)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0002249 :p52) efo:EFO_0002249)
+InverseObjectProperties(obo:RO_0000047 obo:RO_0000029)
+SubObjectPropertyOf(obo:RO_0000029 :p33)
+
+# t00528
+SubObjectPropertyOf(obo:BFO_0002317 obo:RO_0002240)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0002317 efo:EFO_0002440) obo:BFO_0002317)
+InverseObjectProperties(:p51 obo:RO_0002240)
+InverseObjectProperties(obo:BFO_0000047 obo:RO_0004002)
+
+# t00540
+SubObjectPropertyOf(efo:EFO_0000050 :p4025)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000050 obo:RO_0000813) efo:EFO_0000050)
+InverseObjectProperties(obo:RO_0000015 :p4025)
+SubObjectPropertyOf(:p4025 obo:RO_0002382)
+InverseObjectProperties(obo:BFO_0000807 obo:RO_0002382)
+
+# t00541
+SubObjectPropertyOf(:p4037 efo:EFO_0000798)
+SubObjectPropertyOf(ObjectPropertyChain(:p4037 obo:RO_0004009) :p4037)
+InverseObjectProperties(efo:EFO_0000798 obo:BFO_0000793)
+SubObjectPropertyOf(efo:EFO_0000798 efo:EFO_0004013)
+
+# t00542
+SubObjectPropertyOf(obo:BFO_0000036 obo:RO_0000807)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000036 obo:RO_0000794) obo:BFO_0000036)
+InverseObjectProperties(obo:RO_0000807 :p51)
+TransitiveObjectProperty(obo:RO_0000794)
+SubObjectPropertyOf(obo:RO_0000807 efo:EFO_0002321)
+
+# t00601
+SubObjectPropertyOf(efo:EFO_0002467 efo:EFO_0000799)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0002467 obo:RO_0000014) efo:EFO_0002467)
+InverseObjectProperties(efo:EFO_0000799 :p32)
+TransitiveObjectProperty(efo:EFO_0000799)
+SubObjectPropertyOf(efo:EFO_0000799 efo:EFO_0000800)
+
+# t00620
+SubObjectPropertyOf(obo:BFO_0000038 :p4003)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000038 :p65) obo:BFO_0000038)
+InverseObjectProperties(:p4003 obo:BFO_0004032)
+SubObjectPropertyOf(:p4003 obo:RO_0004009)
+InverseObjectProperties(obo:RO_0004030 obo:RO_0004009)
+
+# t00651
+SubObjectPropertyOf(obo:BFO_0000046 obo:BFO_0002471)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000046 obo:BFO_0002256) obo:BFO_0000046)
+InverseObjectProperties(obo:BFO_0002471 :p2221)
+TransitiveObjectProperty(obo:BFO_0002256)
+TransitiveObjectProperty(obo:BFO_0002471)
+
+# t00663
+SubObjectPropertyOf(obo:BFO_0002357 obo:RO_0000004)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0002357 :p790) obo:BFO_0002357)
+InverseObjectProperties(obo:RO_0000004 obo:BFO_0002363)
+TransitiveObjectProperty(:p790)
+SubObjectPropertyOf(obo:RO_0000004 :p2432)
+
+# t00671
+SubObjectPropertyOf(obo:RO_0000809 efo:EFO_0000820)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0000809 :p784) obo:RO_0000809)
+InverseObjectProperties(efo:EFO_0000820 efo:EFO_0004034)
+SubObjectPropertyOf(efo:EFO_0000820 efo:EFO_0000786)
+
+# r100087
+SubObjectPropertyOf(efo:EFO_0002317 efo:EFO_0000822)
+SubObjectPropertyOf(efo:EFO_0000804 obo:RO_0004012)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0002459 obo:RO_0004012) obo:RO_0002459)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004012 efo:EFO_0000789) efo:EFO_0000789)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000804 obo:RO_0002396) obo:RO_0002396)
+SubObjectPropertyOf(efo:EFO_0000822 obo:BFO_0000016)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000822 obo:RO_0004012) efo:EFO_0000822)
+SubObjectPropertyOf(efo:EFO_0000822 efo:EFO_0004026)
+InverseObjectProperties(efo:EFO_0000804 obo:RO_0004012)
+SubObjectPropertyOf(efo:EFO_0000804 efo:EFO_0000822)
+SubObjectPropertyOf(obo:RO_0004012 efo:EFO_0004026)
+EquivalentObjectProperties(obo:RO_0002396 efo:EFO_0000822)
+EquivalentObjectProperties(efo:EFO_0000804 efo:EFO_0000789)
+
+# r100517
+TransitiveObjectProperty(obo:BFO_0002417)
+SubObjectPropertyOf(obo:RO_0004024 obo:RO_0002454)
+SubObjectPropertyOf(obo:RO_0002454 efo:EFO_0000822)
+EquivalentObjectProperties(efo:EFO_0000801 efo:EFO_0000822)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0002454 efo:EFO_0000822) efo:EFO_0000822)
+InverseObjectProperties(obo:RO_0004024 obo:BFO_0004039)
+SubObjectPropertyOf(efo:EFO_0000801 obo:RO_0002454)
+SubObjectPropertyOf(obo:RO_0004024 efo:EFO_0000822)
+SubObjectPropertyOf(obo:BFO_0002417 efo:EFO_0000801)
+
+# r00005
+SubObjectPropertyOf(ObjectInverseOf(efo:EFO_0000807) obo:RO_0002478)
+SymmetricObjectProperty(efo:EFO_0000807)
+SubObjectPropertyOf(efo:EFO_0000807 obo:RO_0000795)
+InverseObjectProperties(efo:EFO_0000807 obo:RO_0002348)
+SubObjectPropertyOf(efo:EFO_0002471 efo:EFO_0000807)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0000795 efo:EFO_0000807) obo:RO_0000795)
+
+# r00009
+SubObjectPropertyOf(efo:EFO_0000012 efo:EFO_0000007)
+SymmetricObjectProperty(obo:RO_0000063)
+InverseObjectProperties(efo:EFO_0000812 efo:EFO_0002415)
+SubObjectPropertyOf(efo:EFO_0000048 efo:EFO_0004025)
+SubObjectPropertyOf(obo:BFO_0002499 obo:RO_0004039)
+TransitiveObjectProperty(obo:RO_0000055)
+SubObjectPropertyOf(obo:BFO_0004038 obo:BFO_0002499)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000812 efo:EFO_0000048) obo:BFO_0000036)
+InverseObjectProperties(obo:BFO_0000788 efo:EFO_0000787)
+SubObjectPropertyOf(efo:EFO_0000048 obo:BFO_0004038)
+SubObjectPropertyOf(efo:EFO_0000048 obo:RO_0000798)
+
+# r00037
+InverseObjectProperties(efo:EFO_0000066 efo:EFO_0000811)
+SubObjectPropertyOf(ObjectInverseOf(efo:EFO_0000066) efo:EFO_0000811)
+SubObjectPropertyOf(efo:EFO_0000066 obo:RO_0004026)
+SubObjectPropertyOf(efo:EFO_0000066 efo:EFO_0000811)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000066 obo:RO_0004026) obo:BFO_0000056)
+EquivalentObjectProperties(efo:EFO_0000066 obo:RO_0004026)
+
+# r00059
+SubObjectPropertyOf(obo:RO_0000059 obo:RO_0004039)
+InverseObjectProperties(efo:EFO_0004024 obo:RO_0000044)
+InverseObjectProperties(obo:RO_0000044 obo:RO_0004039)
+InverseObjectProperties(obo:RO_0000059 obo:RO_0000044)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000006 obo:RO_0004039) obo:BFO_0004038)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000006 efo:EFO_0004024) obo:BFO_0000006)
+SubObjectPropertyOf(efo:EFO_0004024 obo:BFO_0004038)
+InverseObjectProperties(efo:EFO_0004024 obo:RO_0004039)
+SymmetricObjectProperty(obo:BFO_0004038)
+InverseObjectProperties(obo:RO_0000059 efo:EFO_0004024)
+
+# r00102
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000038 efo:EFO_0002478) efo:EFO_0002478)
+EquivalentObjectProperties(efo:EFO_0002286 obo:BFO_0000038)
+SymmetricObjectProperty(efo:EFO_0002426)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0000820 efo:EFO_0002426) obo:RO_0000820)
+SubObjectPropertyOf(obo:BFO_0000038 efo:EFO_0002478)
+EquivalentObjectProperties(obo:BFO_0000038 obo:RO_0000820)
+InverseObjectProperties(efo:EFO_0002478 obo:RO_0000820)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0002426 obo:RO_0000820) obo:RO_0000820)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000038 efo:EFO_0002286) efo:EFO_0002478)
+
+# r00105
+EquivalentObjectProperties(obo:BFO_0000816 efo:EFO_0004004)
+TransitiveObjectProperty(obo:BFO_0000021)
+InverseObjectProperties(obo:BFO_0000021 obo:BFO_0004011)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0004019 efo:EFO_0000066) efo:EFO_0000066)
+SubObjectPropertyOf(obo:BFO_0000021 efo:EFO_0000033)
+SubObjectPropertyOf(obo:BFO_0004011 efo:EFO_0002304)
+SubObjectPropertyOf(obo:BFO_0000021 efo:EFO_0000811)
+InverseObjectProperties(efo:EFO_0004019 obo:RO_0000062)
+SymmetricObjectProperty(obo:BFO_0004011)
+
+# r00115
+InverseObjectProperties(efo:EFO_0002373 obo:RO_0002345)
+InverseObjectProperties(efo:EFO_0004012 efo:EFO_0004038)
+EquivalentObjectProperties(obo:RO_0004007 obo:RO_0002345)
+EquivalentObjectProperties(obo:RO_0002345 efo:EFO_0004012)
+SubObjectPropertyOf(obo:RO_0004007 obo:RO_0002345)
+SubObjectPropertyOf(obo:RO_0002274 obo:BFO_0004012)
+TransitiveObjectProperty(obo:RO_0004007)
+InverseObjectProperties(obo:RO_0004007 efo:EFO_0002373)
+TransitiveObjectProperty(efo:EFO_0004012)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0002345 obo:BFO_0004012) obo:BFO_0004012)
+InverseObjectProperties(efo:EFO_0002373 obo:RO_0002274)
+InverseObjectProperties(efo:EFO_0002373 obo:BFO_0004012)
+TransitiveObjectProperty(obo:RO_0002493)
+
+# r00121
+SubObjectPropertyOf(obo:RO_0002290 obo:BFO_0000787)
+TransitiveObjectProperty(obo:BFO_0000787)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000787 obo:RO_0000805) obo:RO_0000805)
+SymmetricObjectProperty(efo:EFO_0000795)
+InverseObjectProperties(obo:RO_0002290 obo:BFO_0000787)
+SubObjectPropertyOf(ObjectPropertyChain(ObjectInverseOf(obo:RO_0002290) obo:RO_0000805) efo:EFO_0000795)
+
+# r00124
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0004010 efo:EFO_0004003) obo:BFO_0004010)
+EquivalentObjectProperties(obo:BFO_0000823 obo:RO_0004006)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0004010 ObjectInverseOf(efo:EFO_0004003)) obo:BFO_0004010)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0004003 obo:RO_0004012) obo:RO_0002472)
+SymmetricObjectProperty(obo:RO_0002472)
+SymmetricObjectProperty(obo:BFO_0004010)
+EquivalentObjectProperties(efo:EFO_0004003 obo:BFO_0000822)
+InverseObjectProperties(obo:BFO_0004010 obo:RO_0004012)
+
+# r00125
+InverseObjectProperties(obo:RO_0002490 obo:RO_0000009)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0002251 obo:RO_0002490) obo:BFO_0004009)
+TransitiveObjectProperty(obo:RO_0000009)
+TransitiveObjectProperty(obo:BFO_0004009)
+SymmetricObjectProperty(obo:RO_0000009)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0002419 efo:EFO_0002251) efo:EFO_0002419)
+
+# r00131
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0002244 obo:BFO_0000066) obo:RO_0000823)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000066 obo:BFO_0002244) obo:BFO_0002244)
+SubObjectPropertyOf(efo:EFO_0000812 obo:BFO_0002205)
+TransitiveObjectProperty(obo:BFO_0002205)
+EquivalentObjectProperties(obo:BFO_0000066 obo:BFO_0000016)
+SubObjectPropertyOf(ObjectInverseOf(obo:BFO_0000016) obo:BFO_0000784)
+InverseObjectProperties(obo:BFO_0000016 obo:BFO_0000784)
+TransitiveObjectProperty(obo:BFO_0002401)
+InverseObjectProperties(obo:BFO_0002205 obo:BFO_0002462)
+
+# r00146
+TransitiveObjectProperty(obo:RO_0002427)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004013 obo:RO_0004010) obo:RO_0002427)
+EquivalentObjectProperties(obo:RO_0004010 obo:RO_0004013)
+SubObjectPropertyOf(obo:RO_0004013 efo:EFO_0000055)
+SubObjectPropertyOf(ObjectInverseOf(efo:EFO_0000055) efo:EFO_0002299)
+TransitiveObjectProperty(obo:RO_0004013)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0002427 obo:RO_0004013) obo:RO_0002427)
+
+# r00158
+TransitiveObjectProperty(obo:RO_0004038)
+SubObjectPropertyOf(obo:RO_0004038 obo:RO_0000027)
+EquivalentObjectProperties(efo:EFO_0004007 obo:RO_0000027)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000041 efo:EFO_0004007) obo:BFO_0000041)
+InverseObjectProperties(obo:RO_0000805 obo:RO_0004038)
+TransitiveObjectProperty(efo:EFO_0004007)
+
+# r00164
+SubObjectPropertyOf(efo:EFO_0000815 obo:RO_0000040)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0000040 efo:EFO_0000815) obo:RO_0000040)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000815 efo:EFO_0000815) obo:RO_0000040)
+TransitiveObjectProperty(obo:RO_0002412)
+EquivalentObjectProperties(efo:EFO_0000815 obo:RO_0000040)
+InverseObjectProperties(obo:RO_0000040 efo:EFO_0004023)
+
+# r00167
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000064 obo:RO_0002383) obo:RO_0002383)
+InverseObjectProperties(obo:RO_0000043 obo:BFO_0000064)
+SymmetricObjectProperty(obo:BFO_0000064)
+InverseObjectProperties(obo:BFO_0000064 obo:RO_0004003)
+SubObjectPropertyOf(obo:BFO_0000064 obo:RO_0004003)
+
+# r00186
+SubObjectPropertyOf(obo:BFO_0004025 obo:RO_0004027)
+InverseObjectProperties(efo:EFO_0000790 obo:BFO_0000809)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000790 efo:EFO_0000016) efo:EFO_0004036)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000016 efo:EFO_0000790) efo:EFO_0000016)
+SymmetricObjectProperty(obo:BFO_0004025)
+InverseObjectProperties(efo:EFO_0000016 efo:EFO_0000011)
+SymmetricObjectProperty(efo:EFO_0000022)
+SubObjectPropertyOf(obo:BFO_0004025 obo:RO_0000802)
+SubObjectPropertyOf(efo:EFO_0000790 obo:BFO_0000809)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0004025 obo:RO_0004027) obo:RO_0004027)
+
+# r00190
+TransitiveObjectProperty(obo:RO_0000798)
+InverseObjectProperties(obo:RO_0000798 efo:EFO_0004033)
+EquivalentObjectProperties(obo:RO_0000798 efo:EFO_0004033)
+TransitiveObjectProperty(obo:BFO_0000007)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0000798 obo:RO_0000798) obo:BFO_0000010)
+SubObjectPropertyOf(ObjectInverseOf(obo:RO_0000798) efo:EFO_0004033)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000010 obo:BFO_0000007) obo:BFO_0000007)
+
+# r00203
+SubObjectPropertyOf(obo:RO_0004001 efo:EFO_0000031)
+InverseObjectProperties(obo:RO_0004001 efo:EFO_0004006)
+SymmetricObjectProperty(efo:EFO_0004006)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0004006 ObjectInverseOf(efo:EFO_0000031)) efo:EFO_0004006)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004001 efo:EFO_0000031) efo:EFO_0000031)
+
+# r00204
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0000788 obo:BFO_0004001) obo:RO_0000821)
+SymmetricObjectProperty(obo:BFO_0000788)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0002305 obo:BFO_0004007) obo:BFO_0004007)
+InverseObjectProperties(obo:RO_0000788 obo:BFO_0000801)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000788 obo:RO_0002468) obo:BFO_0000788)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0002468 obo:BFO_0000788) obo:BFO_0000788)
+InverseObjectProperties(obo:BFO_0000816 obo:BFO_0000810)
+TransitiveObjectProperty(efo:EFO_0004037)
+InverseObjectProperties(obo:RO_0004013 obo:BFO_0002211)
+SubObjectPropertyOf(obo:BFO_0000810 obo:BFO_0000801)
+SubObjectPropertyOf(obo:RO_0004026 efo:EFO_0002390)
+SymmetricObjectProperty(obo:BFO_0000042)
+
+# r00205
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0004023 efo:EFO_0002250) obo:RO_0000823)
+SubObjectPropertyOf(obo:BFO_0002474 obo:BFO_0004007)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0004023 obo:BFO_0000036) efo:EFO_0004023)
+SubObjectPropertyOf(efo:EFO_0002250 efo:EFO_0000815)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0004023 efo:EFO_0002250) efo:EFO_0004023)
+SubObjectPropertyOf(ObjectInverseOf(efo:EFO_0004020) efo:EFO_0002314)
+InverseObjectProperties(obo:RO_0004016 obo:BFO_0000020)
+SymmetricObjectProperty(efo:EFO_0002314)
+SubObjectPropertyOf(efo:EFO_0004020 obo:BFO_0004007)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0002314 efo:EFO_0002314) efo:EFO_0000039)
+SubObjectPropertyOf(ObjectInverseOf(efo:EFO_0002250) obo:RO_0000823)
+
+# r00207
+InverseObjectProperties(obo:RO_0002361 obo:BFO_0004009)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004006 obo:RO_0000796) obo:RO_0004006)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0000796 efo:EFO_0000793) obo:RO_0000796)
+InverseObjectProperties(obo:RO_0000796 obo:BFO_0004018)
+TransitiveObjectProperty(obo:RO_0002361)
+SubObjectPropertyOf(efo:EFO_0000793 obo:RO_0000796)
+SymmetricObjectProperty(obo:RO_0002361)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000793 obo:BFO_0004009) obo:BFO_0004018)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0004018 obo:BFO_0004009) obo:BFO_0004018)
+
+# r00241
+SubObjectPropertyOf(obo:BFO_0002320 efo:EFO_0000034)
+EquivalentObjectProperties(obo:BFO_0002320 efo:EFO_0000034)
+SubObjectPropertyOf(ObjectInverseOf(obo:BFO_0002320) efo:EFO_0000034)
+InverseObjectProperties(efo:EFO_0000034 efo:EFO_0000046)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000046 obo:BFO_0002320) efo:EFO_0000046)
+InverseObjectProperties(obo:BFO_0002320 efo:EFO_0000046)
+SubObjectPropertyOf(efo:EFO_0000034 obo:RO_0002461)
+
+# r00242
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0002330 efo:EFO_0000804) obo:BFO_0000819)
+SubObjectPropertyOf(obo:RO_0002330 efo:EFO_0000804)
+TransitiveObjectProperty(obo:BFO_0000819)
+EquivalentObjectProperties(efo:EFO_0000804 obo:RO_0004011)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0002471 efo:EFO_0000804) obo:BFO_0002471)
+TransitiveObjectProperty(obo:RO_0004011)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0002471 ObjectInverseOf(obo:RO_0002471)) obo:BFO_0000819)
+SubObjectPropertyOf(obo:BFO_0002471 obo:BFO_0000822)
+InverseObjectProperties(obo:RO_0002471 obo:RO_0002330)
+
+# r00249
+SubObjectPropertyOf(obo:BFO_0000065 obo:BFO_0004029)
+SubObjectPropertyOf(obo:BFO_0000065 efo:EFO_0000793)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000793 efo:EFO_0000036) efo:EFO_0000793)
+InverseObjectProperties(efo:EFO_0000793 obo:BFO_0004029)
+SubObjectPropertyOf(obo:BFO_0000065 obo:RO_0002221)
+SubObjectPropertyOf(efo:EFO_0002208 obo:BFO_0000801)
+SubObjectPropertyOf(ObjectInverseOf(obo:BFO_0002481) obo:BFO_0000801)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0000065 efo:EFO_0000036) obo:BFO_0000065)
+SymmetricObjectProperty(efo:EFO_0000793)
+SubObjectPropertyOf(ObjectPropertyChain(efo:EFO_0000036 efo:EFO_0000036) obo:BFO_0000065)
+TransitiveObjectProperty(obo:BFO_0004029)
+InverseObjectProperties(efo:EFO_0000036 obo:BFO_0000801)
+SubObjectPropertyOf(ObjectPropertyChain(obo:BFO_0002481 efo:EFO_0002208) efo:EFO_0002208)
+
+# not regular
+InverseObjectProperties(:p :q)
+SubObjectPropertyOf(ObjectPropertyChain(:q :r) :p)
+SubObjectPropertyOf(ObjectPropertyChain(:p :r) :q)
+SubObjectPropertyOf(:q :r)
+SubObjectPropertyOf(:r :q)
+SubObjectPropertyOf(ObjectPropertyChain(:r :q) :r)

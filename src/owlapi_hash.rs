@@ -564,6 +564,11 @@ pub fn object_property_hash(iri: &str) -> i32 {
     tag(P_OBJECT_PROPERTY, &[iri_hash(iri)])
 }
 
+/// The hash of the inverse of an object property whose own hash is `property`.
+pub(crate) fn object_inverse_hash(property: i32) -> i32 {
+    tag(P_OBJ_INVERSE, &[property])
+}
+
 /// The hash of the entity of `kind` (one of [`crate::sig::kind`]) named `iri`.
 pub(crate) fn entity_hash(kind: u8, iri: &str) -> i32 {
     use crate::sig::kind;

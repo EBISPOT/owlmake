@@ -19,7 +19,7 @@ use horned_owl::model::{
 };
 
 use crate::model::Model;
-use crate::reason::{Datatypes, Reasoner, Rules};
+use crate::reason::{Chains, Datatypes, Reasoner, Rules};
 
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
 const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
@@ -253,10 +253,22 @@ impl ReasonerKind {
         }
     }
 
+    /// Which consequences of property chains the reasoner has: every one,
+    /// except that `hermit` misses those HermiT does where the plan states the
+    /// ROBOT release it emulates.
+    pub(crate) fn chains(self) -> Chains {
+        if self == ReasonerKind::Hermit && crate::reason::dl::emulates_hermit() {
+            Chains::Hermit
+        } else {
+            Chains::Complete
+        }
+    }
+
     /// The DL reasoner this kind names over `model`, reading datatypes as it
-    /// does everywhere but materialization, and rules as it does.
+    /// does everywhere but materialization, and rules and property chains as it
+    /// does.
     pub(crate) fn dl_reasoner(self, model: &Model) -> crate::reason::DlReasoner {
-        crate::reason::DlReasoner::classify_with(model, self.datatypes(false), self.rules())
+        crate::reason::DlReasoner::classify_with(model, self.datatypes(false), self.rules(), self.chains())
     }
 
     /// Whether classification runs on the built-in EL engine, which can take
@@ -1202,7 +1214,7 @@ fn classify(
         // `jfact`/`whelk` all work in the browser too (see src/reason/mod.rs).
         ReasonerKind::Hermit | ReasonerKind::JFact => {
             status!("reason: using hermit-rs, the HermiT OWL 2 DL reasoner ('{kind:?}')");
-            let r = crate::reason::DlReasoner::classify_with(model, datatypes, kind.rules());
+            let r = crate::reason::DlReasoner::classify_with(model, datatypes, kind.rules(), kind.chains());
             r.try_classify().map_err(anyhow::Error::msg)?;
             let direct = r.direct_subsumptions();
             let all = if need_all { r.all_subsumptions() } else { Vec::new() };

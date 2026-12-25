@@ -17,8 +17,11 @@
 //! Unlike a plain ALC tableau, which can only drop and count the axioms it
 //! does not understand, hermit-rs *rejects* ontologies outside OWL 2 DL, e.g.
 //! a Self restriction on a non-simple role, instead of silently weakening them.
-//! Those errors surface as a panic with the hermit-rs message; every answer the
-//! reasoner does give is sound and complete.
+//! Those errors surface as a panic with the hermit-rs message. Every answer the
+//! reasoner does give is sound, and complete unless it is made
+//! [`Chains::Hermit`], as `--reasoner hermit` is under a plan that states the
+//! ROBOT release it emulates: that one leaves out what HermiT misses of the
+//! consequences of property chains ([`super::hermit_roles`]).
 //!
 //! A datatype outside the OWL 2 datatype map is read past, as HermiT's reasoner
 //! factory reads it: a literal of one is a value of no known datatype. A
@@ -130,6 +133,31 @@ impl Rules {
     }
 }
 
+/// Which consequences of transitivity and of property chains the reasoner has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chains {
+    /// Every one the ontology entails.
+    Complete,
+    /// Those HermiT derives, which are not always every one: see
+    /// [`super::hermit_roles`].
+    Hermit,
+}
+
+/// Whether `--reasoner hermit` is [`Chains::Hermit`]. The plan decides it, by
+/// stating the ROBOT release it emulates: `build::set_emulation` sets it, with
+/// the other conventions of a release.
+static EMULATES_HERMIT: AtomicBool = AtomicBool::new(false);
+
+/// Set whether `--reasoner hermit` misses what HermiT does — see the static
+/// above.
+pub fn set_emulates_hermit(on: bool) {
+    EMULATES_HERMIT.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn emulates_hermit() -> bool {
+    EMULATES_HERMIT.load(Ordering::Relaxed)
+}
+
 /// The hermit-rs configuration a query runs under: the defaults, with
 /// `datatypes` deciding what a datatype outside the OWL 2 datatype map does.
 fn configuration(datatypes: Datatypes) -> hermit_rs::configuration::Configuration {
@@ -234,6 +262,10 @@ const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 /// hierarchy and therefore does classify (once).
 pub struct DlReasoner {
     ont: SetOntology<ArcStr>,
+    /// `ont` with its property chains as HermiT reads them, where that is a
+    /// reading of its own. What holds of the classes, and of the individuals as
+    /// their instances, is asked of this.
+    as_hermit: Option<SetOntology<ArcStr>>,
     /// The named object properties in the ontology's signature, sorted, with
     /// `owl:topObjectProperty` and `owl:bottomObjectProperty` left out: the
     /// properties [`DlReasoner::object_property_assertions`] retrieves.
@@ -262,7 +294,7 @@ fn die(e: String) -> ! {
 /// logically identical ontology without parsing the ontology a second time,
 /// which on an ontology the size of EFO would cost ~15 s of pure overhead
 /// before any reasoning starts.
-fn to_arc(model: &Model, rules: Rules) -> SetOntology<ArcStr> {
+pub(super) fn to_arc(model: &Model, rules: Rules) -> SetOntology<ArcStr> {
     let cv = ArcConv {
         build: Build::new_arc(),
     };
@@ -789,18 +821,22 @@ impl DlReasoner {
     /// OWL 2 datatype map and taking each SWRL rule as DL-safe. Cheap: the
     /// classification itself runs lazily on the first query that needs it.
     pub fn classify(model: &Model) -> DlReasoner {
-        DlReasoner::classify_with(model, Datatypes::Lenient, Rules::DlSafe)
+        DlReasoner::classify_with(model, Datatypes::Lenient, Rules::DlSafe, Chains::Complete)
     }
 
     /// [`DlReasoner::classify`], treating a datatype outside the OWL 2 datatype
-    /// map as `datatypes` says and a SWRL rule as `rules` says.
-    pub fn classify_with(model: &Model, datatypes: Datatypes, rules: Rules) -> DlReasoner {
+    /// map as `datatypes` says, a SWRL rule as `rules` says, and a property
+    /// chain as `chains` says.
+    pub fn classify_with(model: &Model, datatypes: Datatypes, rules: Rules, chains: Chains) -> DlReasoner {
         // The RcStr→ArcStr conversion rebuilds every component of the whole
         // ontology, which on a large input takes seconds before any reasoning
         // even starts; tick a heartbeat so it isn't a silent gap.
-        let ont = {
+        let (ont, as_hermit) = {
             let _hb = crate::progress::Heartbeat::start("reason: hermit-rs converting model");
-            to_arc(model, rules)
+            let ont = to_arc(model, rules);
+            let as_hermit =
+                if chains == Chains::Hermit { super::hermit_roles::compile(model, &ont) } else { None };
+            (ont, as_hermit)
         };
         let mut object_properties: Vec<String> = model
             .ont
@@ -817,6 +853,7 @@ impl DlReasoner {
         object_properties.dedup();
         DlReasoner {
             ont,
+            as_hermit,
             object_properties,
             datatypes,
             consistent: OnceLock::new(),
@@ -824,12 +861,16 @@ impl DlReasoner {
         }
     }
 
+    fn classes(&self) -> &SetOntology<ArcStr> {
+        self.as_hermit.as_ref().unwrap_or(&self.ont)
+    }
+
     /// Classify now, unless that is done: hermit-rs's refusal of the ontology,
     /// such as the datatype a [`Datatypes::Strict`] reasoner refuses, is returned
     /// rather than raised. Every later query reads the hierarchy it computed.
     pub fn try_classify(&self) -> Result<(), String> {
         if self.hierarchy.get().is_none() {
-            let h = classify_with_progress(&self.ont, &answering_configuration(self.datatypes))?;
+            let h = classify_with_progress(self.classes(), &answering_configuration(self.datatypes))?;
             let _ = self.hierarchy.set(h);
         }
         Ok(())
@@ -840,7 +881,7 @@ impl DlReasoner {
     /// of. The ontology must be consistent.
     pub fn class_assertions(&self) -> Vec<(String, String)> {
         let _hb = crate::progress::Heartbeat::start("reason: hermit-rs realising individuals");
-        let types = hermit::realize_with_configuration(&self.ont, &configuration(self.datatypes))
+        let types = hermit::realize_with_configuration(self.classes(), &configuration(self.datatypes))
             .unwrap_or_else(|e| die(e));
         let mut out: Vec<(String, String)> = types
             .iter()
@@ -861,8 +902,9 @@ impl DlReasoner {
     /// `(subject, property, object)` triples, over `properties`, or over every
     /// named object property in the signature when that is empty. One
     /// saturated model is read off for every property at once; each property's
-    /// query then only confirms the pairs that model left undecided. The
-    /// ontology must be consistent.
+    /// query then only confirms the pairs that model left undecided. They are
+    /// every one the ontology entails, under either [`Chains`]. The ontology
+    /// must be consistent.
     pub fn object_property_assertions(
         &self,
         properties: &std::collections::HashSet<String>,
@@ -897,7 +939,7 @@ impl DlReasoner {
     /// class sits in the collapsed ⊤/⊥ node.
     fn hierarchy(&self) -> &Hierarchy<Class<ArcStr>> {
         self.hierarchy.get_or_init(|| {
-            classify_with_progress(&self.ont, &answering_configuration(self.datatypes))
+            classify_with_progress(self.classes(), &answering_configuration(self.datatypes))
                 .unwrap_or_else(|e| die(e))
         })
     }
@@ -907,7 +949,7 @@ impl DlReasoner {
     pub fn is_subsumed(&self, sub: &str, sup: &str) -> bool {
         let build = Build::new_arc();
         hermit::is_subsumed_by_with_configuration(
-            &self.ont,
+            self.classes(),
             ClassExpression::Class(build.class(sub)),
             ClassExpression::Class(build.class(sup)),
             &configuration(self.datatypes),
@@ -928,7 +970,7 @@ impl DlReasoner {
                 return h.top_node() != h.bottom_node();
             }
             let _hb = crate::progress::Heartbeat::start("reason: hermit-rs consistency check");
-            hermit::is_ontology_consistent_with_configuration(&self.ont, &configuration(self.datatypes))
+            hermit::is_ontology_consistent_with_configuration(self.classes(), &configuration(self.datatypes))
                 .unwrap_or_else(|e| die(e))
         })
     }
@@ -979,7 +1021,7 @@ impl DlReasoner {
     pub fn unsatisfiable_object_properties(&self) -> Vec<String> {
         let _hb = crate::progress::Heartbeat::start("reason: hermit-rs classifying object properties");
         let hierarchy = hermit::classify_object_property_expressions_with_configuration(
-            &self.ont,
+            self.classes(),
             &configuration(self.datatypes),
         )
         .unwrap_or_else(|e| die(e));
