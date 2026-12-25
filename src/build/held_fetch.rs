@@ -74,7 +74,7 @@ pub(super) fn hold(line: &str, om: &str) -> String {
 }
 
 /// Whether the shell line `line` runs a `curl` or a `wget`.
-pub(super) fn fetches(line: &str) -> bool {
+pub(crate) fn fetches(line: &str) -> bool {
     Scan::of(line, "om").fetches
 }
 
