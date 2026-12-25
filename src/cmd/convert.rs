@@ -39,6 +39,9 @@ pub struct Args {
     pub common: crate::cmd::CommonArgs,
 }
 
+/// What a `convert` given no `--output` is refused with.
+pub(crate) const NO_OUTPUT: &str = "OUTPUT ERROR an output file is required";
+
 pub fn run(args: Args) -> anyhow::Result<()> {
     step(None, &args)?;
     Ok(())
@@ -59,6 +62,10 @@ pub fn step(
     // closure is whatever the earlier steps established.
     let mut model = crate::cmd::take_or_load_no_imports(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
+    // A conversion is the file it writes, wherever it stands in a chain.
+    if args.output.is_none() {
+        anyhow::bail!(NO_OUTPUT);
+    }
 
     // `--check` (default true): run OBO document-structure checks when the
     // output is OBO, reporting issues to stderr. `--check false` skips them. The

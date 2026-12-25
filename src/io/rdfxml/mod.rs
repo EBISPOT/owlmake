@@ -109,7 +109,8 @@ impl Statements {
         let mut kept = vec![false; self.statements.len()];
         // An anonymous individual's statements under OWL's own annotation
         // properties are set aside, with whether each literal is typed
-        // `xsd:string`.
+        // `xsd:string`. The header of an ontology with no IRI is a blank node
+        // that is no individual: what it states annotates the ontology.
         let mut individual_annotations: Vec<((Term, Term, Object), bool)> = Vec::new();
         for (i, statement) in self.statements.iter().enumerate() {
             if !seen.insert(statement) {
@@ -119,6 +120,7 @@ impl Statements {
             if !names.individuals.is_empty()
                 && OWL_ANNOTATION_PROPERTIES.contains(&self.order.name(*p))
                 && names.individuals.contains_key(self.order.name(*s))
+                && !self.order.is_ontology(*s)
             {
                 individual_annotations.push((statement.clone(), self.typed_strings.contains(&i)));
             } else {

@@ -8871,6 +8871,122 @@ fn annotate_refuses_what_robot_refuses() {
     }
 }
 
+/// What an ontology with no IRI states of itself annotates the ontology,
+/// OWL's own annotation properties as much as any other, and is the ontology's
+/// once `annotate` names it; what an anonymous individual states beside it stays
+/// the individual's. As ROBOT 1.9.10 (ODK v1.6.1) writes `unnamed-ontology.owl`
+/// and `unnamed-ontology.ttl`.
+#[test]
+fn an_unnamed_ontologys_annotations_are_its_own() {
+    for syntax in ["owl", "ttl"] {
+        let src = format!("unnamed-ontology.{syntax}");
+        assert_eq!(
+            convert_fixture(&src, &format!("unnamed-ontology-{syntax}.ofn"), &[]),
+            fixture_text(&format!("{src}.robot.ofn")),
+            "{src} converted"
+        );
+        let out = tmp(&format!("unnamed-ontology-{syntax}-named.owl"));
+        let run = bin()
+            .args(["annotate", "-i"])
+            .arg(robot_fixture(&src))
+            .args(["--ontology-iri", "http://example.org/named.owl", "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{src}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            fixture_text("unnamed-ontology.annotate.robot.owl"),
+            "{src} named"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// `unmerge` subtracts axioms alone: the ontology keeps its own annotations and
+/// imports where the subtracted ontology states the same ones. As ROBOT 1.9.10
+/// (ODK v1.6.1) subtracts `unmerge-header-part.ofn` from `unmerge-header.ofn`.
+#[test]
+fn unmerge_keeps_the_ontologys_own_annotations_and_imports() {
+    let out = tmp("unmerge-header.ofn");
+    let run = bin()
+        .args(["unmerge", "--catalog"])
+        .arg(robot_fixture("unmerge-header-catalog.xml"))
+        .arg("-i")
+        .arg(robot_fixture("unmerge-header.ofn"))
+        .arg("-i")
+        .arg(robot_fixture("unmerge-header-part.ofn"))
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("unmerge-header.robot.ofn"));
+    let _ = std::fs::remove_file(&out);
+}
+
+/// `merge` and `unmerge` read every `--input` before any `--input-iri`, in
+/// whatever order the command line gives them, and a chain opens over what its
+/// first command reads. As ROBOT 1.9.10 (ODK v1.6.1) runs the same lines over
+/// `input-order-a.ofn`, given by its IRI, and `input-order-b.ofn`.
+#[test]
+fn an_input_file_is_read_before_an_input_iri() {
+    let dir = tmp("input-order");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["input-order-a.ofn", "input-order-b.ofn", "input-order-catalog.xml"] {
+        std::fs::copy(robot_fixture(name), dir.join(name)).unwrap();
+    }
+    let iri = "http://example.org/input-order/a.owl";
+    let cases: &[(&[&str], &str)] = &[
+        (&["merge", "-I", iri, "-i", "input-order-b.ofn"], "input-order.merge.robot.ofn"),
+        (&["unmerge", "-I", iri, "-i", "input-order-b.ofn"], "input-order.unmerge.robot.ofn"),
+        (&["merge", "-I", iri, "merge", "-i", "input-order-b.ofn"], "input-order.chain.robot.ofn"),
+    ];
+    for (line, robot) in cases {
+        let run = bin()
+            .current_dir(&dir)
+            .args(["--catalog", "input-order-catalog.xml"])
+            .args(*line)
+            .args(["-o", "out.ofn"])
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{line:?}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(dir.join("out.ofn")).unwrap(), fixture_text(robot), "{line:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A `convert` given no `--output` is refused wherever it stands: alone, part
+/// way through a chain, or ending one. The commands before it have run, and
+/// those after it do not. As ROBOT 1.9.10 (ODK v1.6.1) refuses the same lines.
+#[test]
+fn a_convert_with_no_output_is_refused() {
+    let src = robot_fixture("input-order-a.ofn");
+    let src = src.to_str().unwrap();
+    let (side, last) = (tmp("convert-refused-side.ofn"), tmp("convert-refused-last.ofn"));
+    let (side, last) = (side.to_str().unwrap(), last.to_str().unwrap());
+    let named = ["annotate", "--ontology-iri", "http://example.org/z.owl", "-o", last];
+    let cases: &[(&[&str], &[&str])] = &[
+        (&["convert", "-i", src], &[]),
+        (&["convert", "-i", src, "-f", "obo"], &named),
+        (&["merge", "-i", src, "-o", side, "convert"], &[]),
+        (&["merge", "-i", src, "-o", side, "convert", "-f", "obo"], &named),
+    ];
+    for (line, rest) in cases {
+        let _ = (std::fs::remove_file(side), std::fs::remove_file(last));
+        let run = bin().args(*line).args(*rest).output().unwrap();
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            !run.status.success() && stderr.contains("OUTPUT ERROR an output file is required"),
+            "{line:?} {rest:?}: {stderr}"
+        );
+        assert_eq!(std::path::Path::new(side).exists(), line.contains(&side), "{line:?}: the command before it");
+        assert!(!std::path::Path::new(last).exists(), "{line:?} {rest:?}: the command after it ran");
+    }
+    let _ = std::fs::remove_file(side);
+}
+
 /// A template's `LABEL` and `A` cells make their text an `xsd:string` literal,
 /// which sorts after a language-tagged literal of the same property whatever the
 /// two say. As ROBOT 1.9.11 builds `text-literals.tsv`.
