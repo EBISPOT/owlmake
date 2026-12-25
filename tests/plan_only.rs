@@ -2009,8 +2009,8 @@ fn a_mirror_converted_in_an_if_is_made_from_the_file_the_command_names() {
 /// **The acceptance test applied to a mirror its rule only converts.**
 ///
 /// The ontology a mirror is made from is the one its command names, whether the
-/// repository holds the file or another target downloads it, and the plan says
-/// which. A rule that asks whether the download is there makes nothing where it
+/// repository holds the file or another target downloads it, and whether the
+/// rule is the mirror's own or a pattern rule, and the plan says which. A rule that asks whether the download is there makes nothing where it
 /// is not: the mirror stays as it is, its date with it. What an earlier build
 /// staged for a mirror is not taken for one that is written in place. All of it
 /// holds whether the rules are under the mirrors' switch or under none.
@@ -2030,6 +2030,7 @@ fn a_mirror_is_made_from_the_file_its_command_names() {
         write(&ont.join("held/local.ofn"), &ontology("loc", "LOC_1"));
         write(&ont.join("held/first.ofn"), &ontology("two", "TWO_1"));
         write(&ont.join("held/second.ofn"), &ontology("two", "TWO_2"));
+        write(&ont.join("pat.ofn"), &ontology("pat", "PAT_1"));
         write(
             &ont.join("mc-odk.yaml"),
             "id: mc\n\
@@ -2037,6 +2038,7 @@ fn a_mirror_is_made_from_the_file_its_command_names() {
              \x20 products:\n\
              \x20   - {id: loc, mirror_type: custom}\n\
              \x20   - {id: two, mirror_type: custom}\n\
+             \x20   - {id: pat, mirror_type: custom}\n\
              \x20   - {id: up}\n",
         );
         write(&ont.join("mc-edit.ofn"), "Ontology(<http://example.org/mc.owl>)\n");
@@ -2056,6 +2058,10 @@ fn a_mirror_is_made_from_the_file_its_command_names() {
                  \tmkdir -p mirror tmp\n\
                  \t$(ROBOT) convert -i held/first.ofn -f ofn -o tmp/two-first.owl\n\
                  \tif [ $(KEEP) = true ]; then $(ROBOT) convert -i held/second.ofn -f ofn -o $@; fi\n\
+                 \n\
+                 mirror/%.owl: %.ofn\n\
+                 \tmkdir -p mirror\n\
+                 \t$(ROBOT) convert -i $< -f ofn -o $@\n\
                  \n\
                  .PHONY: download-mirror-up\n\
                  download-mirror-up:\n\
@@ -2086,10 +2092,15 @@ fn a_mirror_is_made_from_the_file_its_command_names() {
         }
         write(&ont.join("tmp/mirror-loc.owl"), &ontology("stale", "STALE_1"));
 
-        ok(&["mirror/loc.owl", "mirror/two.owl", "mirror/up.owl"]);
+        ok(&["mirror/loc.owl", "mirror/two.owl", "mirror/pat.owl", "mirror/up.owl"]);
         let read = |file: &str| std::fs::read_to_string(ont.join(file)).unwrap();
         let written = |file: &str| std::fs::metadata(ont.join(file)).unwrap().modified().unwrap();
-        for (mirror, term, not) in [("loc", "loc/LOC_1", "STALE_1"), ("two", "two/TWO_2", "TWO_1"), ("up", "up/UP_1", "LOC_1")] {
+        for (mirror, term, not) in [
+            ("loc", "loc/LOC_1", "STALE_1"),
+            ("two", "two/TWO_2", "TWO_1"),
+            ("pat", "pat/PAT_1", "LOC_1"),
+            ("up", "up/UP_1", "LOC_1"),
+        ] {
             let text = read(&format!("mirror/{mirror}.owl"));
             assert!(
                 text.contains(&format!("<http://example.org/{term}>")) && !text.contains(not),
