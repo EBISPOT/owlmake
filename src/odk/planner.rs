@@ -902,31 +902,6 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             };
             let output = format!("imports/{}_import.owl", p.id);
             let cached = repo.dir.join(&output).exists() || merged_cached;
-            let mut gaps = Vec::new();
-            if p.mirror_type.as_deref() == Some("custom") && !cached {
-                // A custom mirror is NOT beyond owlmake: `run_custom_mirror` replays
-                // the project's own `mirror/<id>.owl` / `mirror-<id>` recipe with
-                // `$(ROBOT)` rebound to owlmake, which is how MONDO's mirrors — a
-                // curl plus `convert` and `remove --axioms external`, all of them
-                // commands owlmake implements — get built. Report a gap only where
-                // that would actually fail: nothing cached on disk AND no recipe to
-                // replay. A gap on every custom mirror would refuse whole builds
-                // over a recipe owlmake runs perfectly well.
-                // Ask what the EXECUTOR asks: it runs `mirror_steps` if the plan
-                // records any, and otherwise looks the mirror up as a planned
-                // target — both of which come from the plan, never from the
-                // Makefile. Testing `make.rule_for` here would wrongly report a gap
-                // for a repo built from its `owlmake.yaml` with no Makefile
-                // at all, which is a supported mode.
-                let mirror_file = repo.dir.join(format!("mirror/{}.owl", p.id));
-                let has_recipe = !mirror_steps(repo, &p.id).is_empty();
-                if !mirror_file.exists() && !has_recipe {
-                    gaps.push(format!(
-                        "custom mirror for `{0}`: no cached imports/{0}_import.owl, no mirror/{0}.owl,                          and no `mirror/{0}.owl` or `mirror-{0}` rule to replay",
-                        p.id
-                    ));
-                }
-            }
             // Build the mirror→module pipeline. Prefer the repo's own Makefile
             // recipe (so per-import excludes / renames / extra seed terms are
             // captured faithfully); fall back to the canonical BOT/make-base
@@ -936,7 +911,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             if let Some(own) = repo.own_imports().iter().find(|i| i.id == p.id && !i.extends) {
                 let merged_cached =
                     use_base_merging && repo.dir.join("imports/merged_import.owl").exists();
-                imports.push(own.clone().into_plan(&repo.dir, merged_cached));
+                imports.push(own.clone().into_plan(&repo.dir, &mirror_dir(make), merged_cached));
                 continue;
             }
             let mut steps = import_pipeline(repo, p, &obobase);
@@ -949,9 +924,10 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 source,
                 output,
                 steps,
-                // Filled in below, once `robot_prefix` is known.
                 cached,
-                gaps,
+                // What it lacks is a fact about the checkout, settled where the
+                // plan is resolved over it ([`crate::plan::gaps::import_state`]).
+                gaps: Vec::new(),
                 product: Some(p.clone()),
                 mirror_steps: mirror_steps(repo, &p.id),
                 mirror_inputs: mirror_inputs(repo, &p.id),
@@ -980,54 +956,24 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     // Every candidate with a rule is planned; `only` selects afterwards, over
     // the planned artefacts and what each of them needs.
-    let mut targets: Vec<(String, bool)> = candidates.into_iter().map(|t| (t, true)).collect();
+    //
+    // What an artefact is made from is no artefact: `tmp/<id>-preprocess.owl`,
+    // MONDO's `reasoned.owl` beside the `mondo.owl` made from it. The
+    // configuration releases neither, so each is a prerequisite, planned with
+    // the others below ([`plan_prerequisites`]) and built where an artefact
+    // needs it.
+    let mut targets = candidates;
 
-    // A named target that is not a release product but has a rule of its own is
-    // an on-path intermediate — `tmp/<id>-preprocess.owl`, `components/<x>.owl`,
-    // MONDO's `reasoned.owl`. The plan records those (the walk below adds them
-    // for a full release), so they can be NAMED; naming one on its own has to
-    // plan it, or a target the plan carries could not be run.
+    // A target `only` names that is no release product but has a rule of its
+    // own is what this plan is asked to make.
     for o in only {
-        if !targets.iter().any(|(t, _)| t == o) && make.rule_for(o).is_some() {
-            targets.push((o.clone(), true));
-        }
-    }
-
-    // Transitively pull in intermediate targets referenced as a pipeline input
-    // (`$<`) that have their own Makefile rule — e.g. MONDO's `reasoned.owl` (the
-    // merge→reason→relax→reduce product the primary `mondo.owl` is built from), or
-    // ECTO's `<id>-full.owl`. They are not release artefacts themselves but must
-    // be built before whatever consumes them, and their coverage gaps block the
-    // release just the same. The walk stops at source files (no rule).
-    {
-        use std::collections::{HashSet, VecDeque};
-        let mut seen: HashSet<String> = targets.iter().map(|(t, _)| t.clone()).collect();
-        let mut queue: VecDeque<String> = targets.iter().map(|(t, _)| t.clone()).collect();
-        while let Some(t) = queue.pop_front() {
-            if let Some((rule, stem)) = make.rule_for(&t) {
-                if let Some(input) = rule.prereqs.first() {
-                    // Substitute the pattern stem so a pattern rule's prereq names a
-                    // concrete file (`tmp/composite-%.owl`'s prereq `tmp/collected-%.owl`
-                    // → `tmp/collected-lifestages.owl`), not the literal `%` template.
-                    let input = match &stem {
-                        Some(s) => input.replace('%', s),
-                        None => input.clone(),
-                    };
-                    if !input.contains('%')
-                        && !seen.contains(&input)
-                        && make.rule_for(&input).is_some()
-                    {
-                        seen.insert(input.clone());
-                        targets.push((input.clone(), true));
-                        queue.push_back(input);
-                    }
-                }
-            }
+        if !targets.contains(o) && make.rule_for(o).is_some() {
+            targets.push(o.clone());
         }
     }
     // A pattern-rule target (`tmp/collected-%.owl`) is a template, never a concrete
     // release artefact — drop any that slipped in.
-    let targets: Vec<_> = targets.into_iter().filter(|(t, _)| !t.contains('%')).collect();
+    targets.retain(|t| !t.contains('%'));
 
     let robot_prefix = {
         let p = make.expand("$(ROBOT)");
@@ -1050,11 +996,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
 
     let mut artefacts = Vec::new();
-    for (target, on_path) in targets {
+    for target in targets {
         match make.rule_for(&target) {
             Some(_) => {
                 artefacts.push(
-                    plan_rule(repo, make, &robot_prefix, &target, on_path)
+                    plan_rule(repo, make, &robot_prefix, &target, true)
                         .expect("rule_for matched immediately above"),
                 );
             }
@@ -1090,7 +1036,9 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         }
     }
 
-    rewrite_oort(&mut artefacts, &id, version, &ontbase);
+    rewrite_oort(&mut artefacts, &id, version, &ontbase, &|input| {
+        plan_rule(repo, make, &robot_prefix, input, false)
+    });
 
     // Everything the artefacts depend on, resolved *now*, at plan time, into
     // ordinary step lists. The Makefile is read here and nowhere else: execution
@@ -1098,10 +1046,9 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // point of owlmake replacing make rather than driving it. Anything that can
     // only be expressed as a shell command is recorded as one.
     // Pattern products are built natively (see `native_pattern_targets`), so they
-    // must not survive as ARTEFACTS either — the transitive `$<` walk above pulls
-    // `patterns/definitions.owl`, `patterns/pattern.owl` and the per-pattern
-    // `data/*/*.ofn` in as intermediates, and a planned recipe for them competes
-    // with the DOSDP engine that `PatternsMode` drives.
+    // must not survive as ARTEFACTS either — a repository releases
+    // `patterns/definitions.owl` and `patterns/pattern.owl`, and a planned recipe
+    // for them competes with the DOSDP engine that `PatternsMode` drives.
     let mut native_patterns = native_patterns(repo, make);
     native_patterns.extend(native_import_targets(make, &imports, merged_import.as_deref()));
     let mut artefacts: Vec<ArtefactPlan> =
@@ -1109,10 +1056,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
 
     // The `--artefact` filter: an entry matches by target filename, by
     // `<id>-<entry>.owl`, or by `<id>.<entry>`. Naming a release product names
-    // the artefacts that make its inputs too. `mp-base.owl` is built from
-    // `tmp/mp-preprocess.owl`, which the plan records as an artefact of its own;
-    // keeping only the named targets leaves that one out, and the subset plan
-    // then reports its own prerequisite as a file it has no way to build.
+    // the artefacts it is made from too: `mp.obo` is made from `mp.owl`, an
+    // artefact of its own.
     if !only.is_empty() {
         let matches = |target: &str| -> bool {
             only.iter().any(|o| {
@@ -2439,7 +2384,7 @@ fn default_targets(
     // Targets the release build already covers, so a default build must not run
     // them a second time (or, worse, run them FIRST and rebuild the world).
     let mut covered: HashSet<&str> = HashSet::new();
-    for a in artefacts {
+    for a in crate::plan::release_path(artefacts, prerequisites) {
         covered.insert(a.target.as_str());
         for n in &a.needs {
             covered.insert(n.as_str());
@@ -2469,18 +2414,21 @@ fn default_targets(
     // in the plan uses (`ArtefactPlan::needs`). A one-token difference would drop
     // members silently.
     let members = expanded_prereqs(repo, rule, None, &goal);
+    let planned = |t: &str| artefacts.iter().chain(prerequisites.iter()).find(|a| a.target == t && !a.missing_rule);
+    let needs_of = |t: &str| -> Vec<String> {
+        match planned(t) {
+            Some(a) => a.needs.clone(),
+            None => make
+                .rule_for(t)
+                .map(|(r, stem)| expanded_prereqs(repo, r, stem.as_deref(), t))
+                .unwrap_or_default(),
+        }
+    };
+    // The release in the order a build of the goal makes it.
+    let release = crate::plan::artefacts_as_made(artefacts, &members, &needs_of);
     // Whether the goal is the release. Only then does the release pipeline run,
     // so only then are the targets it covers left to it.
     let reaches_release = {
-        let needs_of = |t: &str| -> Vec<String> {
-            match artefacts.iter().chain(prerequisites.iter()).find(|a| a.target == t && !a.missing_rule) {
-                Some(a) => a.needs.clone(),
-                None => make
-                    .rule_for(t)
-                    .map(|(r, stem)| expanded_prereqs(repo, r, stem.as_deref(), t))
-                    .unwrap_or_default(),
-            }
-        };
         // The other targets of a rule that its recipe names: the recipe that
         // makes one of them writes those as well.
         let made_with = |t: &str| -> Vec<String> {
@@ -2502,15 +2450,45 @@ fn default_targets(
         }
         artefacts.iter().filter(|a| !a.missing_rule).all(|a| reached.contains(&a.target))
     };
-    let names_release = reaches_release
-        || members
+    let spells_release =
+        members.iter().any(|m| matches!(m.replace('-', "_").as_str(), "all_assets" | "release" | "all"));
+    let names_release = reaches_release || spells_release;
+    // Where the release stands in a goal that is the release and spells none of
+    // its names: at the first member that is an artefact, or that groups one with
+    // others (a target with no steps of its own). `all: qc all_things` checks
+    // first and then makes the release. Where every member that needs an artefact
+    // has steps of its own, at the first of those.
+    let stands_at = (names_release && !spells_release).then(|| {
+        let released = |t: &str| artefacts.iter().any(|a| a.target == t);
+        let reaches = |member: &str, through: &dyn Fn(&str) -> bool| -> bool {
+            let mut seen: HashSet<String> = HashSet::new();
+            let mut todo = vec![member.to_string()];
+            while let Some(t) = todo.pop() {
+                if released(&t) {
+                    return true;
+                }
+                if through(&t) && seen.insert(t.clone()) {
+                    todo.extend(needs_of(&t));
+                }
+            }
+            false
+        };
+        let groups = |t: &str| planned(t).is_some_and(|a| a.steps.is_empty());
+        members
             .iter()
-            .any(|m| matches!(m.replace('-', "_").as_str(), "all_assets" | "release" | "all"));
+            .position(|m| reaches(m, &groups))
+            .or_else(|| members.iter().position(|m| reaches(m, &|_| true)))
+            .unwrap_or(0)
+    });
 
     let mut out: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut pushed_release = false;
-    for m in members {
+    for (at, m) in members.into_iter().enumerate() {
+        if stands_at == Some(at) {
+            pushed_release = true;
+            out.extend(release.iter().filter(|r| seen.insert(r.to_string())).cloned());
+        }
         let norm = m.replace('-', "_");
         // `all_assets` IS the release set, so expand it IN PLACE rather than
         // dropping it. A goal's prerequisites run left to right —
@@ -2590,13 +2568,6 @@ fn default_targets(
         if seen.insert(m.clone()) {
             out.push(m);
         }
-    }
-    // A goal that is the release and spells none of its names still builds it,
-    // ahead of whatever else it names.
-    if names_release && !pushed_release {
-        let mut with_release = release.clone();
-        with_release.extend(out.into_iter().filter(|t| !release.contains(t)));
-        out = with_release;
     }
     // The GOAL'S OWN recipe runs last, after the work it names. The alias
     // walk above stops at the first rule that has a recipe, so on a Makefile whose
@@ -4060,18 +4031,32 @@ fn component_build_gaps(make: &super::makefile::MakeModel, robot_prefix: &str, f
 /// directly from the source ontology, and the now-absorbed `oort` target is
 /// dropped. The variant (main/relaxed/simple) is read from the consumer's own
 /// filename suffix.
-fn rewrite_oort(artefacts: &mut Vec<ArtefactPlan>, id: &str, version: &str, ontbase: &str) {
+///
+/// The directory is no artefact: it is the input of the artefacts copied out of
+/// it, and `planned` plans the rule that makes an input.
+fn rewrite_oort(
+    artefacts: &mut Vec<ArtefactPlan>,
+    id: &str,
+    version: &str,
+    ontbase: &str,
+    planned: &dyn Fn(&str) -> Option<ArtefactPlan>,
+) {
     use crate::cmd::oort::Variant;
     use super::robot::{AnnotateSpec, Op, OortSpec, SelectionSpec};
     use std::collections::HashMap;
 
     let mut oort_targets: HashMap<String, OortSpec> = HashMap::new();
-    for a in artefacts.iter() {
+    let mut collect = |a: &ArtefactPlan| {
         for s in &a.steps {
             if let Step::Oort(spec) = s {
                 oort_targets.insert(a.target.clone(), spec.clone());
             }
         }
+    };
+    artefacts.iter().for_each(&mut collect);
+    let inputs: std::collections::BTreeSet<&str> = artefacts.iter().filter_map(|a| a.input.as_deref()).collect();
+    for input in inputs.into_iter().filter(|i| !artefacts.iter().any(|a| a.target == *i)) {
+        planned(input).iter().for_each(&mut collect);
     }
     if oort_targets.is_empty() {
         return;
@@ -4590,7 +4575,7 @@ fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> V
     // Stated by the repository's file.
     for own in repo.own_imports() {
         if own.output.is_empty() && own.steps.is_empty() && !known(&own.id) {
-            out.push(own.clone().into_plan(&repo.dir, merged_cached));
+            out.push(own.clone().into_plan(&repo.dir, &mirrordir, merged_cached));
         }
     }
     // Found in its rules.

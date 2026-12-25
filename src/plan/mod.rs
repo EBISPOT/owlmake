@@ -318,6 +318,14 @@ impl ImportPlan {
         self.output.is_empty() && self.steps.is_empty() && !self.mirror_steps.is_empty()
     }
 
+    /// Whether nothing in the build makes this import's mirror: the
+    /// configuration has no rule for it and names no source. EFO's
+    /// `mirror/hp.owl` is put there by a script outside the build, and the
+    /// build reads the file as it stands.
+    pub fn has_no_mirror_rule(&self) -> bool {
+        self.source == "<custom mirror script>" && self.mirror_steps.is_empty()
+    }
+
     /// The seed term-file path(s) this import extracts over — the `--term-file`
     /// arguments of its first `extract`/`filter` step. Used for the human stage
     /// description ("…terms listed in <file>…") and the merged-import seed union.
@@ -1006,7 +1014,8 @@ impl Plan {
         self.phony.iter().any(|p| p == target)
     }
 
-    /// All gaps that block the requested release (imports + on-path artefacts).
+    /// All gaps that block the requested release: the imports', the components',
+    /// and those of the release path.
     pub fn blocking_gaps(&self) -> Vec<String> {
         let mut g = Vec::new();
         for imp in &self.imports {
@@ -1018,15 +1027,13 @@ impl Plan {
             g.push(gap.clone());
         }
         let mut any_on_path = false;
-        for a in &self.artefacts {
-            {
-                any_on_path = true;
-                if a.missing_rule {
-                    g.push(format!("{}: {}", a.target, no_rule_gap()));
-                }
-                for gap in &a.gaps {
-                    g.push(format!("{}: {gap}", a.target));
-                }
+        for a in release_path(&self.artefacts, &self.prerequisites) {
+            any_on_path = true;
+            if a.missing_rule {
+                g.push(format!("{}: {}", a.target, no_rule_gap()));
+            }
+            for gap in &a.gaps {
+                g.push(format!("{}: {gap}", a.target));
             }
         }
         // A release that builds *nothing* is not "covered". With no release
@@ -1046,6 +1053,57 @@ impl Plan {
         }
         g
     }
+}
+
+/// The release artefacts, and after them what their pipelines are fed: the
+/// target that makes the input of each, the one that makes that target's input,
+/// and so on to a file no target makes. A release that cannot build one of these
+/// builds no artefact made from it.
+pub fn release_path<'a>(artefacts: &'a [ArtefactPlan], prerequisites: &'a [ArtefactPlan]) -> Vec<&'a ArtefactPlan> {
+    let mut out: Vec<&ArtefactPlan> = artefacts.iter().collect();
+    let mut at = 0;
+    while let Some(a) = out.get(at) {
+        at += 1;
+        let feeds = |p: &&ArtefactPlan| Some(&p.target) == a.input.as_ref();
+        if let Some(p) = prerequisites.iter().find(feeds) {
+            if !out.iter().any(|o| o.target == p.target) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// The release artefacts by name, in the order a build of `goals` one target at a
+/// time makes them: the goals in the order given, each after what it needs, and
+/// what it needs in the order it lists it. An artefact no goal reaches follows,
+/// by name. `needs_of` gives what a target needs.
+pub fn artefacts_as_made(
+    artefacts: &[ArtefactPlan],
+    goals: &[String],
+    needs_of: &dyn Fn(&str) -> Vec<String>,
+) -> Vec<String> {
+    use std::collections::HashSet;
+    let released: HashSet<&str> = artefacts.iter().map(|a| a.target.as_str()).collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut reached: HashSet<String> = HashSet::new();
+    // Each target with whether what it needs has been looked at, the next one last.
+    let mut todo: Vec<(String, bool)> = goals.iter().rev().map(|g| (g.clone(), false)).collect();
+    while let Some((target, made)) = todo.pop() {
+        if made {
+            if released.contains(target.as_str()) {
+                out.push(target);
+            }
+        } else if reached.insert(target.clone()) {
+            let needs = needs_of(&target);
+            todo.push((target, true));
+            todo.extend(needs.into_iter().rev().map(|n| (n, false)));
+        }
+    }
+    let mut unreached: Vec<&str> = released.into_iter().filter(|t| !reached.contains(*t)).collect();
+    unreached.sort_unstable();
+    out.extend(unreached.into_iter().map(str::to_string));
+    out
 }
 
 /// What is wrong with a target the build names and has no rule for, and where

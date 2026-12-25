@@ -3487,9 +3487,9 @@ fn a_listing_of_named_files_stops_its_recipe_when_one_is_missing() {
 
 /// A default goal that reaches every release product through a grouping
 /// target (`all: qc all_things`, `all_things: <the product>`) is the release:
-/// the plan lists the release ahead of the goal's other members, and a bare
-/// build runs the release plan, publishes it and runs the check. The same from
-/// the file alone.
+/// the plan lists the release where the goal reaches it, after the check, and a
+/// bare build runs the check, then the release plan, and publishes the release.
+/// The same from the file alone.
 #[test]
 fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
     let root = scratch("goal_reaches_release");
@@ -3528,9 +3528,9 @@ fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(
         plan.contains(
-            "default_targets: [src/ontology/slim.owl, src/ontology/prep.owl, qc, all_things]\n"
+            "default_targets: [qc, src/ontology/slim.owl, all_things]\n"
         ),
-        "the plan does not list the release ahead of the goal's other members:\n{plan}"
+        "the plan does not list the release where the goal reaches it:\n{plan}"
     );
 
     let bare = |what: &str| {
@@ -3544,6 +3544,10 @@ fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
         assert!(root.join("slim.owl").is_file(), "{what}: the release was not published:\n{log}");
         let checked = std::fs::read_to_string(ont.join("qc.log")).unwrap_or_default();
         assert_eq!(checked.lines().count(), 1, "{what}: the check did not run once:\n{log}");
+        assert!(
+            log.find("running target `qc`") < log.find("executing release plan"),
+            "{what}: the check did not run before the release:\n{log}"
+        );
     };
     bare("with the Makefile");
     std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
@@ -5348,4 +5352,398 @@ fn a_plan_only_repo_retrieves_files_over_ftp() {
 
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
+}
+
+/// An import whose mirror no rule of the build makes is cut from the mirror
+/// file the repository holds, as `make` cuts it: with no module committed, the
+/// release makes the module from that file, and a run that refreshes its mirrors
+/// has no rule to refresh this one by and reads it as it stands. Where the mirror
+/// is not there either, the release is refused with the file named. With the
+/// Makefile and from the file alone.
+#[test]
+fn an_import_is_cut_from_a_mirror_the_repository_holds() {
+    let root = scratch("held_mirror");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("Makefile"),
+        "ONT = tiny\n\
+         ROBOT = robot\n\
+         IMPORTS = x\n\
+         MIRRORDIR = ./upstream\n\
+         \n\
+         all: $(ONT).owl\n\
+         \n\
+         $(ONT).owl: tiny-edit.ofn imports/x_import.owl\n\
+         \t$(ROBOT) merge -i $< -i imports/x_import.owl -o $@\n\
+         \n\
+         imports/%_import.owl: $(MIRRORDIR)/%.owl imports/%_terms.txt\n\
+         \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -o $@\n\
+         .PRECIOUS: imports/%_import.owl\n",
+    );
+    write(
+        &ont.join("tiny-edit.ofn"),
+        "Prefix(:=<http://example.org/tiny/>)\n\
+         Ontology(<http://example.org/tiny.owl>\n\
+         Declaration(Class(<http://example.org/tiny/TINY_0000001>))\n\
+         )\n",
+    );
+    let mirror = "Prefix(:=<http://example.org/x/>)\n\
+         Ontology(<http://example.org/x.owl>\n\
+         Declaration(Class(<http://example.org/x/X_1>))\n\
+         Declaration(Class(<http://example.org/x/X_2>))\n\
+         Declaration(Class(<http://example.org/x/X_3>))\n\
+         SubClassOf(<http://example.org/x/X_1> <http://example.org/x/X_2>)\n\
+         )\n";
+    write(&ont.join("upstream/x.owl"), mirror);
+    write(&ont.join("imports/x_terms.txt"), "http://example.org/x/X_1\n");
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+
+    let clear = || {
+        for name in ["tiny.owl", "imports/x_import.owl"] {
+            let _ = std::fs::remove_file(ont.join(name));
+        }
+    };
+    let release = |how: &str| {
+        for args in [vec!["tiny.owl"], vec!["tiny.owl", "--rebuild", "mirrors"]] {
+            clear();
+            let out = om(&args);
+            let log = err(&out);
+            assert!(out.status.success(), "{how}, {args:?}: the release was refused:\n{log}");
+            let module = std::fs::read_to_string(ont.join("imports/x_import.owl")).unwrap_or_default();
+            assert!(
+                module.contains("X_1") && module.contains("X_2") && !module.contains("X_3"),
+                "{how}, {args:?}: the module was not cut from the mirror:\n{module}\n{log}"
+            );
+            assert!(std::fs::read_to_string(ont.join("tiny.owl")).unwrap().contains("X_1"), "{how}, {args:?}:\n{log}");
+            assert_eq!(std::fs::read_to_string(ont.join("upstream/x.owl")).unwrap(), mirror, "{how}, {args:?}");
+        }
+        clear();
+        std::fs::rename(ont.join("upstream/x.owl"), root.join("x.stash")).unwrap();
+        let out = om(&["tiny.owl"]);
+        std::fs::rename(root.join("x.stash"), ont.join("upstream/x.owl")).unwrap();
+        let log = err(&out);
+        assert!(
+            !out.status.success() && log.contains("upstream/x.owl` is absent and has no rule to build"),
+            "{how}: a release with no mirror was not refused by the file it lacks:\n{log}"
+        );
+        assert!(!ont.join("tiny.owl").exists(), "{how}: a release was made without its import:\n{log}");
+    };
+    release("with the Makefile");
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    release("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A file at the repository root is no target of the build directory, whatever
+/// its name. ZFA commits a copy of each release file at its root: with
+/// `src/ontology/zfa.owl` absent, a check that reads it has it made first, and
+/// the copy is left as it is. So for an import module a release published under
+/// the root, and for an intermediate the build removes when it is done: a file
+/// of that name at the root is not the one it made. With the Makefile and from
+/// the file alone.
+#[test]
+fn a_file_at_the_repository_root_is_not_the_target_of_the_build_directory() {
+    let root = scratch("root_copies");
+    let ont = root.join("src/ontology");
+    let makefile = "ONT = tiny\n\
+         ROBOT = robot\n\
+         IMPORTS = x\n\
+         \n\
+         all: $(ONT).owl\n\
+         \n\
+         $(ONT).owl: $(ONT)-special.owl imports/x_import.owl\n\
+         \t$(ROBOT) merge -i $< -i imports/x_import.owl -o $@\n\
+         \n\
+         $(ONT)-special.owl: tiny-edit.ofn\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         imports/%_import.owl: mirror/%.owl imports/%_terms.txt\n\
+         \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -o $@\n\
+         .PRECIOUS: imports/%_import.owl\n\
+         \n\
+         reports/check.txt: $(ONT).owl notes.tmp\n\
+         \tmkdir -p reports && cat notes.tmp > $@ && grep -c 'owl:Class rdf:about' $(ONT).owl >> $@\n\
+         \n\
+         notes.tmp:\n\
+         \techo classes > $@\n\
+         .INTERMEDIATE: notes.tmp\n";
+    write(&ont.join("Makefile"), makefile);
+    write(
+        &ont.join("tiny-edit.ofn"),
+        "Prefix(:=<http://example.org/tiny/>)\n\
+         Ontology(<http://example.org/tiny.owl>\n\
+         Declaration(Class(<http://example.org/tiny/TINY_0000001>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("mirror/x.owl"),
+        "Prefix(:=<http://example.org/x/>)\n\
+         Ontology(<http://example.org/x.owl>\n\
+         Declaration(Class(<http://example.org/x/X_1>))\n\
+         Declaration(Class(<http://example.org/x/X_2>))\n\
+         SubClassOf(<http://example.org/x/X_1> <http://example.org/x/X_2>)\n\
+         )\n",
+    );
+    write(&ont.join("imports/x_terms.txt"), "http://example.org/x/X_1\n");
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+
+    let made = ["tiny.owl", "tiny-special.owl", "imports/x_import.owl"];
+    let check = |what: &str| {
+        for name in made.iter().chain(&["reports/check.txt"]) {
+            let _ = std::fs::remove_file(ont.join(name));
+        }
+        // Written last, so that each is newer than everything it would be made from.
+        for name in made.iter().chain(&["notes.tmp"]) {
+            write(&root.join(name), "from an earlier release\n");
+        }
+        let out = om(&["reports/check.txt"]);
+        let log = err(&out);
+        assert!(out.status.success(), "{what}: the check failed:\n{log}");
+        assert_eq!(
+            std::fs::read_to_string(ont.join("reports/check.txt")).unwrap(),
+            "classes\n3\n",
+            "{what}: the check did not read the target this build makes:\n{log}"
+        );
+        for name in made {
+            assert!(ont.join(name).is_file(), "{what}: `{name}` was not made in the build directory:\n{log}");
+        }
+        assert!(!ont.join("notes.tmp").exists(), "{what}: the intermediate was kept:\n{log}");
+        for name in made.iter().chain(&["notes.tmp"]) {
+            assert_eq!(
+                std::fs::read_to_string(root.join(name)).unwrap_or_default(),
+                "from an earlier release\n",
+                "{what}: the build touched `{name}` at the repository root:\n{log}"
+            );
+        }
+    };
+    check("with the Makefile");
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    check("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// What a release artefact is made from is no release artefact, wherever it is:
+/// `prep.owl`, beside the two products made from it, is built and not published,
+/// and the plan marks the products alone. It is built as any target is — once in
+/// a run, for both products and on several threads; again under `-B`; not again
+/// because the folder it waits for (`| tmp`) is newer — and where it fails, no
+/// product is made from the file an earlier run left. With the Makefile and from
+/// the file alone.
+#[test]
+fn what_a_release_artefact_is_made_from_is_built_and_not_released() {
+    let root = scratch("unreleased_intermediate");
+    let ont = root.join("src/ontology");
+    let source = "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n";
+    write(&ont.join("source.ofn"), source);
+    write(
+        &ont.join("Makefile"),
+        "ONT = slim\n\
+         ROBOT = robot\n\
+         MAIN_PRODUCTS = $(ONT) $(ONT)-base\n\
+         \n\
+         all: $(ONT).owl $(ONT)-base.owl\n\
+         \n\
+         prep.owl: source.ofn | tmp\n\
+         \techo prep >> runs.log\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         tmp:\n\
+         \tmkdir -p $@\n\
+         \n\
+         $(ONT).owl $(ONT)-base.owl: prep.owl\n\
+         \t$(ROBOT) convert -i $< -o $@\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let runs = || std::fs::read_to_string(ont.join("runs.log")).unwrap_or_default().lines().count();
+    let products = ["slim.owl", "slim-base.owl"];
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    // The entry a target is stated in: its own, or the products' one.
+    let entry = |name: &str| {
+        plan.split("\n- ").find(|t| t.contains(&format!("target: {name}\n"))).unwrap_or_else(|| panic!("no {name}:\n{plan}"))
+    };
+    assert!(entry("src/ontology/{each:name}.owl").contains("artefact: true"), "the products are not marked:\n{plan}");
+    assert!(!entry("src/ontology/prep.owl").contains("artefact: true"), "`prep.owl` is marked as released:\n{plan}");
+
+    let release = |how: &str| {
+        for dir in [&ont, &root] {
+            for name in products.iter().chain(&["prep.owl", "runs.log"]) {
+                let _ = std::fs::remove_file(dir.join(name));
+            }
+        }
+        write(&ont.join("source.ofn"), source);
+        let make = |what: &str, args: &[&str], made: usize| {
+            let out = om(args);
+            let log = err(&out);
+            assert!(out.status.success(), "{how}, {what}: the release failed:\n{log}");
+            assert_eq!(runs(), made, "{how}, {what}: `prep.owl` was not made as often as it should be:\n{log}");
+            for name in products {
+                let text = std::fs::read_to_string(root.join(name)).unwrap_or_default();
+                assert!(text.contains("SLIM_0000001"), "{how}, {what}: `{name}` was not published:\n{log}");
+            }
+            assert!(ont.join("prep.owl").is_file(), "{how}, {what}: `prep.owl` was not built:\n{log}");
+            assert!(!root.join("prep.owl").exists(), "{how}, {what}: `prep.owl` was published:\n{log}");
+        };
+        make("the first time", &["prepare_release"], 1);
+        // A file written into the folder makes the folder newer than `prep.owl`.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        write(&ont.join("tmp/newer.txt"), "");
+        make("up to date", &["prepare_release"], 1);
+        make("by its name, up to date", &["prep.owl"], 1);
+        make("under `-B`", &["-B", "prepare_release"], 2);
+        make("under `-B` on four threads", &["-B", "-j4", "prepare_release"], 3);
+
+        // The next build of `prep.owl` fails, and the one before it is still there.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        write(&ont.join("source.ofn"), "Ontology(<http://example.org/source.owl>\nnot an axiom\n");
+        for name in products {
+            std::fs::remove_file(ont.join(name)).unwrap();
+        }
+        let out = om(&["-k", "prepare_release"]);
+        let log = err(&out);
+        assert!(!out.status.success(), "{how}: a release whose input failed succeeded:\n{log}");
+        for name in products {
+            assert!(
+                !ont.join(name).exists(),
+                "{how}: `{name}` was made from the `prep.owl` of an earlier run:\n{log}"
+            );
+        }
+
+        // With nothing to make `prep.owl` from, the release is refused before
+        // anything is built.
+        std::fs::remove_file(ont.join("source.ofn")).unwrap();
+        let out = om(&["prepare_release"]);
+        let log = err(&out);
+        assert!(
+            !out.status.success() && log.contains("prep.owl: needs `source.ofn`, which is absent"),
+            "{how}: a release that cannot make its input was not refused:\n{log}"
+        );
+    };
+    release("with the Makefile");
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    release("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A product copied out of the directory a release rule writes
+/// (`tiny-simple.owl: oort`, `cp oort/tiny-simple.owl $@`) is planned as the
+/// steps that make it from the source ontology. The directory is what the
+/// product is made from, and is no artefact itself.
+#[test]
+fn a_product_copied_out_of_a_release_directory_is_planned_from_its_source() {
+    let root = scratch("release_directory");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("Makefile"),
+        "ONT = tiny\n\
+         MAIN_PRODUCTS = $(ONT) $(ONT)-simple\n\
+         \n\
+         all: $(ONT).owl $(ONT)-simple.owl\n\
+         \n\
+         oort: tiny-edit.obo\n\
+         \tontology-release-runner --reasoner elk $< --simple --asserted --allow-overwrite --outdir oort\n\
+         \n\
+         $(ONT).owl: oort\n\
+         \tcp oort/$(ONT).owl $@\n\
+         \n\
+         $(ONT)-simple.owl: oort\n\
+         \tcp oort/$(ONT)-simple.owl $@\n",
+    );
+    write(&ont.join("tiny-edit.obo"), "format-version: 1.2\nontology: tiny\n\n[Term]\nid: TINY:0000001\nname: a\n");
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let entry = |name: &str| {
+        plan.split("- target: ").find(|t| t.starts_with(&format!("{name}\n"))).unwrap_or_else(|| panic!("no {name}:\n{plan}"))
+    };
+    for name in ["src/ontology/tiny.owl", "src/ontology/tiny-simple.owl"] {
+        let entry = entry(name);
+        assert!(
+            entry.contains("input: src/ontology/tiny-edit.obo\n") && entry.contains("op: reason") && !entry.contains("op: copy-file"),
+            "`{name}` is not planned from the source ontology:\n{plan}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `prepare_release` makes the release files in the order its prerequisites reach
+/// them, as `make` does: `slim.owl` and what is made from it as the list of
+/// release files has them, before `slim-base.owl`, and a report a check asks for
+/// where the check stands. With the Makefile and from the file alone.
+#[test]
+fn a_release_is_made_in_the_order_its_prerequisites_reach_it() {
+    let root = scratch("release_order");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("Makefile"),
+        "ONT = slim\n\
+         ROBOT = robot\n\
+         ASSETS = slim.obo slim.json slim.owl slim-base.owl reports/slim-base.txt\n\
+         \n\
+         prepare_release: checks $(ASSETS)\n\
+         \techo released > released.txt\n\
+         .PHONY: prepare_release checks\n\
+         \n\
+         checks: reports/slim-base.txt\n\
+         \techo checked\n\
+         \n\
+         slim.owl slim-base.owl: source.ofn\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         slim.obo slim.json: slim.owl\n\
+         \t$(ROBOT) convert --check false -i $< -o $@\n\
+         \n\
+         reports/slim-base.txt: slim-base.owl\n\
+         \tmkdir -p reports && grep -c SLIM_0000001 $< > $@\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+
+    // The order GNU Make 4.3 makes them in.
+    let made = ["slim-base.owl", "reports/slim-base.txt", "slim.owl", "slim.obo", "slim.json"];
+    let release = |how: &str| {
+        for name in made.iter().chain(&["released.txt"]) {
+            let _ = std::fs::remove_file(ont.join(name));
+        }
+        let out = om(&["prepare_release"]);
+        let log = err(&out);
+        assert!(out.status.success() && ont.join("released.txt").is_file(), "{how}: the release failed:\n{log}");
+        let order: Vec<&str> = log
+            .lines()
+            .filter_map(|l| l.split_once("] Building ")?.1.split_whitespace().next())
+            .collect();
+        assert_eq!(order, made, "{how}:\n{log}");
+    };
+    release("with the Makefile");
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    release("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
 }

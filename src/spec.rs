@@ -691,6 +691,15 @@ pub struct ArtefactSpec {
     pub artefact: bool,
 }
 
+/// The directory a plan keeps its mirrors in, from the ontology directory: its
+/// `MIRRORDIR`, or `mirror`.
+fn mirror_dir(variables: &std::collections::BTreeMap<String, String>) -> &str {
+    match variables.get("MIRRORDIR").map(|d| d.trim()) {
+        Some(d) if !d.is_empty() => d,
+        _ => "mirror",
+    }
+}
+
 impl ImportSpec {
     pub fn from_plan(i: &ImportPlan) -> Self {
         ImportSpec {
@@ -713,8 +722,9 @@ impl ImportSpec {
     /// closure, and BFO's disjointness with it, into EFO's module.
     ///
     /// Whether the module is already on disk, and what it lacks, are facts about
-    /// this checkout and are derived here rather than read.
-    pub fn into_plan(self, dir: &Path, merged_cached: bool) -> ImportPlan {
+    /// this checkout and are derived here rather than read. `mirror_dir` is where
+    /// the plan keeps its mirrors ([`mirror_dir`]).
+    pub fn into_plan(self, dir: &Path, mirror_dir: &str, merged_cached: bool) -> ImportPlan {
         let mut plan = ImportPlan {
             id: self.id,
             source: self.source,
@@ -726,7 +736,7 @@ impl ImportSpec {
             mirror_steps: self.mirror_steps.into_iter().map(StepSpec::into_step).collect(),
             mirror_inputs: self.mirror_inputs,
         };
-        let (cached, gaps) = crate::plan::gaps::import_state(dir, &plan, merged_cached);
+        let (cached, gaps) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
         plan.cached = cached;
         plan.gaps = gaps;
         plan
@@ -1856,7 +1866,7 @@ impl OwlmakeSpec {
         let imports: Vec<ImportPlan> = self
             .imports
             .into_iter()
-            .map(|i| i.into_plan(dir, merged_cached))
+            .map(|i| i.into_plan(dir, mirror_dir(&self.variables), merged_cached))
             .collect();
 
         // Gaps are diagnostics about THIS filesystem, so they are re-derived here
