@@ -709,6 +709,13 @@ pub struct ArtefactSpec {
     /// target.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    /// The variables this target's steps hold the value of that the recipes of other
+    /// targets assign (`$(eval NAME := …)`), each with those targets, a `%` in one
+    /// standing for any text. What a recipe assigns stays for every recipe run after
+    /// it, and the steps hold the value there is before: the target fails where one of
+    /// those recipes has run earlier in the same run.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub not_after: std::collections::BTreeMap<String, Vec<String>>,
     /// The target is an intermediate of a pattern-rule chain: nothing in the
     /// build configuration spells its concrete name. When it is missing and the
     /// target that needs it is otherwise up to date, the chain does not run and
@@ -819,6 +826,7 @@ impl ArtefactSpec {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            not_after: Default::default(),
             branches: Vec::new(),
         })
     }
@@ -843,6 +851,7 @@ impl ArtefactSpec {
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
+            not_after: self.not_after,
             intermediate: self.intermediate,
             branches: self.branches.into_iter().map(BranchSpec::into_branch).collect(),
         }
@@ -864,6 +873,7 @@ impl ArtefactSpec {
             always: a.always,
             terminal: a.terminal,
             own_variables: a.own_variables.clone(),
+            not_after: a.not_after.clone(),
             intermediate: a.intermediate,
             branches: a.branches.iter().map(BranchSpec::from_branch).collect(),
             extends: false,
@@ -961,6 +971,7 @@ impl BranchSpec {
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
+            not_after: self.not_after,
         }
     }
 
@@ -984,6 +995,7 @@ impl BranchSpec {
             always: b.always,
             terminal: b.terminal,
             own_variables: b.own_variables.clone(),
+            not_after: b.not_after.clone(),
         }
     }
 }
@@ -1031,7 +1043,8 @@ pub struct BranchSpec {
     pub own_rule: Option<crate::plan::OwnRule>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `by_pattern`, `always`, `terminal` and `own_variables`.
+    /// As the entry's own `by_pattern`, `always`, `terminal`, `own_variables` and
+    /// `not_after`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_pattern: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1040,6 +1053,8 @@ pub struct BranchSpec {
     pub terminal: bool,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub not_after: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 /// What a bare build makes for a run other than the default one: under the
@@ -5193,6 +5208,7 @@ mod tests {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            not_after: Default::default(),
             intermediate: false,
             branches: vec![],
         };
@@ -5618,6 +5634,7 @@ imports:
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            not_after: Default::default(),
             intermediate: false,
             branches: vec![],
         };
@@ -5643,6 +5660,7 @@ imports:
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            not_after: Default::default(),
             intermediate: false,
             branches: vec![],
         };
@@ -6492,7 +6510,11 @@ mod format_floor_tests {
         // `input` says that it is made first only where it is among `needs`. The
         // field is as it was. An older build makes it first all the same, and so
         // builds a target this one fails for want of the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "59ed4d07604c531c";
+        //
+        // A target and a branch may say after which other targets its steps no longer
+        // hold what its recipe reads (`not_after`). Neither takes a key an older build
+        // does not know, so that build refuses the file, and the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "8d31a582fb5f38dd";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6560,6 +6582,7 @@ mod round_trip_tests {
                 always: true,
                 terminal: false,
                 own_variables: [("V".to_string(), Some("one".to_string())), ("W".to_string(), None)].into_iter().collect(),
+                not_after: [("L".to_string(), vec!["given.txt".to_string(), "%.ass".to_string()])].into_iter().collect(),
                 intermediate: false,
                 branches: vec![],
             }],
@@ -6579,6 +6602,7 @@ mod round_trip_tests {
                 always: false,
                 terminal: false,
                 own_variables: Default::default(),
+                not_after: Default::default(),
                 intermediate: false,
                 branches: vec![
                     crate::plan::Branch {
@@ -6588,6 +6612,7 @@ mod round_trip_tests {
                         by_pattern: Some(false),
                         always: true,
                         own_variables: [("V".to_string(), Some("kept".to_string()))].into_iter().collect(),
+                        not_after: [("L".to_string(), vec!["given.txt".to_string()])].into_iter().collect(),
                         ..crate::plan::Branch::of(
                             crate::plan::BranchOf::Switch { flag: "BRI".into(), value: "false".into() },
                             &ArtefactSpec::named("tiny.owl").into_plan(),
@@ -6742,6 +6767,11 @@ mod round_trip_tests {
             (back.artefacts[0].branches[0].always, &back.artefacts[0].branches[0].own_variables),
             (true, &plan.artefacts[0].branches[0].own_variables),
             "what a branch says of its target's making was dropped"
+        );
+        assert_eq!(
+            (&back.prerequisites[0].not_after, &back.artefacts[0].branches[0].not_after),
+            (&plan.prerequisites[0].not_after, &plan.artefacts[0].branches[0].not_after),
+            "a target would be made with a value another recipe of the run has replaced"
         );
         assert_eq!(
             back.artefacts[0].branches[0].by_pattern,

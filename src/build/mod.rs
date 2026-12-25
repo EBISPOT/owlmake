@@ -372,6 +372,22 @@ impl<'a> Repo<'a> {
         Ok(())
     }
 
+    /// Refuse `a` where its steps hold the value a variable has before a recipe this
+    /// run has run gives it another ([`ArtefactPlan::not_after`]).
+    fn holds_what_no_recipe_has_changed(&self, a: &ArtefactPlan) -> Result<()> {
+        for (name, targets) in &a.not_after {
+            if let Some(by) = self.claims.started_of(targets) {
+                bail!(
+                    "no plan can state how `{}` is made after `{by}`: its recipe reads `$({name})`, and the recipe of \
+                     `{by}`, which this run has run, gives that another value for every recipe after it. In a run that \
+                     does not make `{by}`, it is made with the value the plan holds",
+                    a.target
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// The scratch directory the plan's `TMPDIR` names, resolved under the
     /// ontology directory. `tmp` is the value assumed when the plan carries no
     /// `TMPDIR`, and it is the ONLY case in which the recorded value is not used:
@@ -6462,6 +6478,8 @@ fn run_artefact_steps(
     out: &Path,
 ) -> Result<()> {
     repo.own_variables_hold(a)?;
+    repo.holds_what_no_recipe_has_changed(a)?;
+    repo.claims.start(&a.target);
     refuse_steps_without_a_version(repo, &a.target, &a.steps)?;
     // What the plan exports is made for this target's recipe as it starts.
     let _exports = repo.exports_made(&a.target)?;
@@ -9978,6 +9996,7 @@ mod aggregate_tests {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            not_after: Default::default(),
             intermediate: false,
             branches: vec![],
         }
@@ -10121,6 +10140,7 @@ mod sequence_tests {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            not_after: Default::default(),
             branches: Vec::new(),
         }
     }

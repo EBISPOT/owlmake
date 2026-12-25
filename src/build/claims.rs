@@ -64,6 +64,28 @@ impl Builder {
 pub struct Claims {
     state: Mutex<State>,
     settled: Condvar,
+    /// The targets whose recipes this run has started.
+    started: Mutex<HashSet<String>>,
+}
+
+impl Claims {
+    /// Record that the recipe of `target` starts.
+    pub(crate) fn start(&self, target: &str) {
+        self.started.lock().unwrap().insert(target.to_string());
+    }
+
+    /// The first target `named` gives whose recipe has started, a `%` in one of the
+    /// names standing for any text.
+    pub(crate) fn started_of(&self, named: &[String]) -> Option<String> {
+        let started = self.started.lock().unwrap();
+        named.iter().find_map(|name| match name.contains('%') {
+            true => {
+                let fits = |target: &&String| crate::plan::stems::Stem::of(name, "%", target).is_some();
+                started.iter().filter(fits).min().cloned()
+            }
+            false => started.get(name).cloned(),
+        })
+    }
 }
 
 #[derive(Default)]

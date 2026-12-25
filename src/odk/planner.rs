@@ -1087,6 +1087,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     always: false,
                     terminal: false,
                     own_variables: Default::default(),
+                    not_after: Default::default(),
                     intermediate: false,
                     branches: vec![],
                 });
@@ -1268,7 +1269,10 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     drop(unknown);
 
-    make.settle_what_recipes_assign();
+    hold_until_another_recipe_assigns(
+        make,
+        artefacts.iter_mut().chain(&mut prerequisites).chain(&mut pattern_targets).collect(),
+    );
     make.refuse_a_recipe_ignored_for_some();
     refuse_uncarried(make)?;
 
@@ -2178,6 +2182,35 @@ fn plan_rule_by(
     })
 }
 
+/// Say of each of `targets` whose recipe reads a variable other recipes assign
+/// (`$(eval NAME := …)`) which targets those are ([`ArtefactPlan::not_after`]). The value
+/// stays for every recipe run after the one that assigns it, so what such a target reads
+/// depends on which of them the run has made before it. A plan holds one value, the one
+/// there is before any of them runs, and the build knows whether one has.
+///
+/// The recipe of something the build makes with an engine of its own is not run as a
+/// target's is, so where one of the two is such a recipe the plan is refused.
+fn hold_until_another_recipe_assigns(make: &MakeModel, mut targets: Vec<&mut ArtefactPlan>) {
+    let planned: std::collections::HashSet<String> = targets.iter().map(|a| a.target.clone()).collect();
+    for (name, target, assigned_by) in make.settle_what_recipes_assign() {
+        let by_an_engine = assigned_by.iter().find(|by| !planned.contains(*by));
+        match (by_an_engine, targets.iter_mut().find(|a| a.target == target)) {
+            (None, Some(a)) => {
+                // A pattern target is named by its pattern: `{stem}` in a target would
+                // be the text of the name the target itself is made for.
+                let by = assigned_by.iter().map(|by| by.replace(crate::plan::stems::MARK, "%")).collect();
+                a.not_after.insert(name, by);
+            }
+            (by, _) => make.refuse(format!(
+                "the recipe of `{}` reads `$({name})`, which the recipe of `{}` assigns (`$(eval {name} …)`): what it holds \
+                 depends on whether that recipe has run before, and owlmake makes one of the two with an engine of its own",
+                crate::plan::stems::spelled(&target),
+                crate::plan::stems::spelled(by.or(assigned_by.first()).map_or("", String::as_str))
+            )),
+        }
+    }
+}
+
 /// [`plan_rule_by`], as the rule is read: each variable a line gives the target as
 /// that value, and which others are read kept ([`MakeModel::read_for`]).
 fn plan_rule_read(
@@ -2234,6 +2267,7 @@ fn plan_rule_read(
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            not_after: Default::default(),
             branches: Vec::new(),
             intermediate: false,
         });
@@ -2578,6 +2612,8 @@ fn plan_rule_read(
         // Said of the pattern target, and of no name made from it.
         terminal: rule.double_colon && target.contains(crate::plan::stems::MARK),
         own_variables: make.own_variables_read(),
+        // Known once every recipe has been read ([`hold_until_another_recipe_assigns`]).
+        not_after: Default::default(),
     })
 }
 
@@ -3764,7 +3800,7 @@ impl OtherHalf {
 fn built_alike(a: &ArtefactPlan, b: &ArtefactPlan) -> bool {
     let written = |a: &ArtefactPlan| {
         let spec = crate::spec::ArtefactSpec::from_plan(a);
-        let mut said = serde_json::json!([a.needs, spec.steps, a.always, a.own_variables]);
+        let mut said = serde_json::json!([a.needs, spec.steps, a.always, a.own_variables, a.not_after]);
         crate::plan::listing::canonical(&mut said);
         said
     };
@@ -4870,6 +4906,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         always: false,
         terminal: false,
         own_variables: Default::default(),
+        not_after: Default::default(),
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
         branches: Vec::new(),
@@ -4903,6 +4940,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         always: false,
         terminal: false,
         own_variables: Default::default(),
+        not_after: Default::default(),
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
         branches: Vec::new(),
@@ -4930,6 +4968,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            not_after: Default::default(),
             intermediate: false,
             branches: Vec::new(),
         });

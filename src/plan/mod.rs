@@ -125,6 +125,12 @@ pub struct ArtefactPlan {
     /// value for every target, so a run that gives one of these another is refused
     /// where the target would be made.
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    /// The variables this target's steps hold the value of that the recipes of other
+    /// targets assign (`$(eval NAME := …)`), each with those targets, a `%` in one
+    /// standing for any text. What a recipe assigns stays for every recipe run after
+    /// it, and the steps hold the value there is before: the target fails where one of
+    /// those recipes has run earlier in the same run.
+    pub not_after: std::collections::BTreeMap<String, Vec<String>>,
     /// What this target is built by where a run does not take the recipe
     /// above: under the other value of a switch, under another case of a
     /// parameter a conditional tests, or under values a recipe of the build
@@ -375,6 +381,8 @@ pub struct Branch {
     pub always: bool,
     pub terminal: bool,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    /// As [`ArtefactPlan::not_after`].
+    pub not_after: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 impl Branch {
@@ -395,6 +403,7 @@ impl Branch {
             always: plan.always,
             terminal: plan.terminal,
             own_variables: plan.own_variables.clone(),
+            not_after: plan.not_after.clone(),
         }
     }
 
@@ -467,6 +476,7 @@ impl ArtefactPlan {
         self.always = branch.always;
         self.terminal = branch.terminal;
         self.own_variables = branch.own_variables;
+        self.not_after = branch.not_after;
         self.own_rule = branch.own_rule;
         self.by_pattern = branch.by_pattern;
     }

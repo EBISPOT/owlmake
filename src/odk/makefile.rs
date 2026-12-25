@@ -1858,33 +1858,24 @@ impl MakeModel {
     }
 
     /// Settle what a run and the other recipes read of the variables a recipe
-    /// assigns (`$(eval NAME := …)`), once every recipe has been read.
+    /// assigns (`$(eval NAME := …)`), once every recipe has been read: each such
+    /// variable that a recipe reads which has not assigned it, with that recipe's
+    /// target and the targets whose recipes do.
     ///
     /// A command line's value stands in place of the one the recipe assigns, which
     /// the steps hold: a parameter that is one of these is one the plan is written
     /// under.
-    ///
-    /// The value stays for every recipe run after the one that assigns it, so
-    /// where only a recipe assigns the variable, whether another reads it or
-    /// nothing depends on which targets a run makes first, and is refused. One the
-    /// configuration assigns as well is read there as the configuration has it.
-    pub(super) fn settle_what_recipes_assign(&self) {
+    pub(super) fn settle_what_recipes_assign(&self) -> Vec<(String, String, Vec<String>)> {
         let assigned = self.assigned_by_recipes.borrow();
         for name in assigned.keys().filter(|name| self.params.borrow().contains_key(*name)).collect::<Vec<_>>() {
             self.fix_parameter(name);
         }
         let read = self.read_by_recipes.borrow();
-        for (name, by) in assigned.iter().filter(|(name, _)| !self.vars.contains_key(*name)) {
-            let others = read.get(name).into_iter().flatten().filter(|target| !by.contains(*target));
-            for (target, assigns) in others.zip(by.iter().cycle()) {
-                self.refuse(format!(
-                    "the recipe of `{}` reads `$({name})`, which the recipe of `{}` assigns (`$(eval {name} …)`): what it \
-                     holds depends on whether that recipe has run before",
-                    crate::plan::stems::spelled(target),
-                    crate::plan::stems::spelled(assigns)
-                ));
-            }
-        }
+        let others = |(name, by): (&String, &std::collections::BTreeSet<String>)| {
+            let readers = read.get(name).into_iter().flatten().filter(|target| !by.contains(*target));
+            readers.map(|target| (name.clone(), target.clone(), by.iter().cloned().collect())).collect::<Vec<_>>()
+        };
+        assigned.iter().flat_map(others).collect()
     }
 
     /// Whether expanding `text` runs an `$(eval …)`: it holds one, or reads a

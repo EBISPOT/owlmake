@@ -1491,6 +1491,85 @@ tmp/seed.txt: a.ofn
     }
 }
 
+/// A variable one recipe assigns (`$(eval NAME := …)`) holds that value for every recipe
+/// run after it, and the plan holds the one it has before. So a target whose recipe reads
+/// it is built, as GNU Make builds it, until a recipe that assigns it has run in the same
+/// run, and is refused by name from then on: with a target that assigns it among what it
+/// needs or named before it, and not where that target was up to date, comes later, or
+/// was made by an earlier run.
+#[test]
+fn a_target_is_refused_once_another_recipe_has_assigned_what_it_reads() {
+    let makefile = "\
+L = base
+M = base
+assigns.txt:
+\t$(eval L := given)
+\techo $(L) > $@
+assigns-too.txt:
+\t$(eval L := given too)
+\techo $(L) > $@
+needs.txt: assigns.txt
+\techo $(L) > $@
+alone.txt:
+\techo $(L) > $@
+before.txt:
+\techo $(M) > $@
+after.txt: before.txt
+\t$(eval M := given)
+\techo $(M) > $@
+%.read:
+\techo $(L) $* > $@
+%.made:
+\t$(eval N := $*)
+\techo $(N) > $@
+reads-made.txt:
+\techo n$(N) > $@
+";
+    // The goals of each run in one tree, what each target then holds, and the target the
+    // last run refuses.
+    type Case<'a> = (&'a [&'a [&'a str]], &'a [(&'a str, &'a str)], Option<&'a str>);
+    let cases: [Case; 12] = [
+        (&[&["needs.txt"]], &[("assigns.txt", "given")], Some("needs.txt")),
+        (&[&["assigns.txt"], &["needs.txt"]], &[("needs.txt", "base")], None),
+        (&[&["assigns.txt", "assigns-too.txt"]], &[("assigns.txt", "given"), ("assigns-too.txt", "given too")], None),
+        (&[&["alone.txt"]], &[("alone.txt", "base")], None),
+        (&[&["alone.txt", "assigns.txt"]], &[("alone.txt", "base"), ("assigns.txt", "given")], None),
+        (&[&["assigns.txt", "alone.txt"]], &[("assigns.txt", "given")], Some("alone.txt")),
+        (&[&["after.txt"]], &[("before.txt", "base"), ("after.txt", "given")], None),
+        (&[&["a.read"]], &[("a.read", "base a")], None),
+        (&[&["assigns-too.txt", "a.read"]], &[("assigns-too.txt", "given too")], Some("a.read")),
+        (&[&["reads-made.txt"]], &[("reads-made.txt", "n")], None),
+        (&[&["x.made", "reads-made.txt"]], &[("x.made", "x")], Some("reads-made.txt")),
+        (&[&["reads-made.txt", "x.made"]], &[("reads-made.txt", "n"), ("x.made", "x")], None),
+    ];
+    for (runs, held, refused) in cases {
+        for from in ["the Makefile", "the plan alone"] {
+            let dir = workdir("reads-anothers-assignment");
+            std::fs::write(dir.join("Makefile"), makefile).unwrap();
+            if from == "the plan alone" {
+                let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate", "alone.txt"], 60).expect("a plan");
+                assert!(wrote, "writing the plan failed:\n{err}");
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+            }
+            for (nth, goals) in runs.iter().enumerate() {
+                let (ok, err) = make_within(&dir, goals, 60).expect("a build that ends");
+                match refused.filter(|_| nth + 1 == runs.len()) {
+                    None => assert!(ok, "{goals:?} from {from} failed:\n{err}"),
+                    Some(target) => {
+                        let named = format!("no plan can state how `{target}` is made after");
+                        assert!(!ok && err.contains(&named), "{goals:?} from {from} did not refuse `{target}`:\n{err}");
+                        assert!(!dir.join(target).exists(), "{goals:?} from {from} made `{target}`");
+                    }
+                }
+            }
+            for (file, text) in held {
+                assert_eq!(std::fs::read_to_string(dir.join(file)).unwrap().trim_end(), *text, "{file} after {runs:?} from {from}");
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
 /// A bare build of a configuration whose first target has nothing to do and nothing it
 /// needs does nothing, and succeeds.
 #[test]
@@ -1543,11 +1622,9 @@ two.txt:
 }
 
 /// What an `$(eval …)` does that no plan can state refuses the plan by name: one that
-/// no recipe holds, one that does more than give a variable a value, one whose value
-/// the run decides, and one whose value another recipe reads, which holds it only in a
-/// run that has made the first target before. A command line's value for a variable a
-/// recipe assigns stands in the recipe's place under make, so a build from the plan
-/// refuses it by name.
+/// no recipe holds, one that does more than give a variable a value, and one whose value
+/// the run decides. A command line's value for a variable a recipe assigns stands in the
+/// recipe's place under make, so a build from the plan refuses it by name.
 #[test]
 fn an_eval_no_plan_can_state_is_refused_by_name() {
     let dir = workdir("an-eval-refused");
@@ -1562,7 +1639,6 @@ fn an_eval_no_plan_can_state_is_refused_by_name() {
         (".EXPORT_ALL_VARIABLES:\na.txt:\n\t$(eval X := 1)\n\techo $$X > $@\n", "`X` is in the environment of every recipe"),
         ("a.txt:\n\t$(eval b.txt: X := 1)\n\techo a > $@\n", "b.txt: X := 1"),
         ("a.txt:\n\t$(eval X ?= 1)\n\techo $(X) > $@\n", "X ?= 1"),
-        ("a.txt: b.txt\n\techo $(X) > $@\nb.txt:\n\t$(eval X := 1)\n\techo b > $@\n", "the recipe of `a.txt` reads `$(X)`"),
     ] {
         std::fs::write(dir.join("Makefile"), makefile).unwrap();
         let (ok, err) = make_within(&dir, &["a.txt"], 60).expect("a build that ends");
