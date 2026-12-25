@@ -922,6 +922,18 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 imports.push(own.clone().into_plan(&repo.dir, &mirror_dir(make), merged_cached));
                 continue;
             }
+            // A name in the list of imports is no rule. A module the configuration
+            // has none for is a file of the repository, as a mirror is, and what
+            // the plan records is the mirror alone, where there is a rule for it.
+            // Under a merged import the merged module is what is built, and the
+            // products say what it is drawn from.
+            if !use_base_merging && make.rule_for(&output).is_none() {
+                let steps = mirror_steps(repo, &p.id);
+                if !steps.is_empty() {
+                    imports.push(mirror_only(repo, &p.id, source, steps));
+                }
+                continue;
+            }
             let mut steps = import_pipeline(repo, p, &obobase);
             // One that only `extends` appends its steps to that standard pipeline.
             if let Some(own) = repo.own_imports().iter().find(|i| i.id == p.id && i.extends) {
@@ -1453,9 +1465,9 @@ fn unrun_commands(value: &serde_json::Value, found: &mut std::collections::BTree
 }
 
 /// Give each target that opens the edit file as an ontology the modules of its
-/// import closure that this run has to make before the target can read them:
-/// those the plan builds and `to_make` says are the run's to make, by the
-/// module's path. Any other is read as it stands.
+/// import closure that the plan builds, for a run that asked for the imports to
+/// be rebuilt: they are made again before the target reads them. No other run
+/// asks this, and a target of one needs what its rule names.
 ///
 /// A module whose own pipeline is seeded from such a target — the merged
 /// module, drawn from the merged edit file — is left out, since neither could
@@ -1463,7 +1475,7 @@ fn unrun_commands(value: &serde_json::Value, found: &mut std::collections::BTree
 ///
 /// What this adds is a fact about the checkout and the run, so it is worked out
 /// for a plan that is about to run and never written into one.
-pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan, to_make: &dyn Fn(&str) -> bool) {
+pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan) {
     let dbg = std::env::var_os("OM_CLOSURE_DEBUG").is_some();
     let Some(edit) = plan.edit_file.clone() else {
         if dbg {
@@ -1501,7 +1513,6 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan, to_make: &dyn Fn
         .filter_map(|iri| crate::cmd::catalog_resolve(&catalog, iri))
         .filter_map(|p| Some((dir_rel(&p)?, p.display().to_string())))
         .filter(|(out, _)| plan.imports.iter().any(|i| !i.is_mirror_only() && i.output == *out))
-        .filter(|(out, _)| to_make(out))
         .collect();
     modules.sort_by_key(|(out, _)| plan.imports.iter().position(|i| i.output == *out));
     if modules.is_empty() {
@@ -4660,19 +4671,25 @@ fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> V
             })
             .or_else(|| mirror_input_iri(repo, id))
             .unwrap_or_else(|| "<custom mirror script>".to_string());
-        out.push(ImportPlan {
-            id: id.to_string(),
-            source,
-            output: String::new(),
-            steps: Vec::new(),
-            cached: repo.dir.join(format!("{mirrordir}/{id}.owl")).exists(),
-            gaps: Vec::new(),
-            product: None,
-            mirror_steps: steps,
-            mirror_inputs: mirror_inputs(repo, id),
-        });
+        out.push(mirror_only(repo, id, source, steps));
     }
     out
+}
+
+/// A mirror the build makes by `steps` and makes into no module
+/// ([`ImportPlan::is_mirror_only`]).
+fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> ImportPlan {
+    ImportPlan {
+        id: id.to_string(),
+        source,
+        output: String::new(),
+        steps: Vec::new(),
+        cached: repo.dir.join(format!("{}/{id}.owl", mirror_dir(&repo.make))).exists(),
+        gaps: Vec::new(),
+        product: None,
+        mirror_steps: steps,
+        mirror_inputs: mirror_inputs(repo, id),
+    }
 }
 
 /// Whether a recipe line invokes robot at all — as against running a script, a
@@ -5138,8 +5155,8 @@ fn resolve_import(
 /// the extraction reads the file that rule makes, which the build makes first:
 /// `cat` joins bytes, so whether a line of one list runs into the first line of
 /// the next is a question of what the lists hold, which the build reads and the
-/// plan never does. When the repo defines no such recipe, the canonical
-/// BOT/make-base pipeline is synthesized from the product's flags.
+/// plan never does. Under a merged import a product may have no recipe of its
+/// own, and the canonical BOT/make-base pipeline is synthesized from its flags.
 fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> Vec<Step> {
     let make = &repo.make;
     let robot_prefix = {

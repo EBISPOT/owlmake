@@ -1334,29 +1334,25 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     // the `fresh`/merged paths are a single bulk step.
     let stage_imports =
         matches!(opts.imports_mode, ImportsMode::Cached) && plan.merged_import.is_none();
-    let modules = plan.imports.iter().filter(|i| !i.is_mirror_only()).count();
+    let named = modules_named(repo, plan, buildable.iter().map(|&i| &plan.artefacts[i]));
+    let modules = named.len();
     let total = buildable.len() + if stage_imports { modules } else { 0 };
     let mut idx = 0usize;
 
     // --- Imports -----------------------------------------------------------
-    // A module on disk is kept. An absent one is built from its pipeline, or
-    // refused under an explicit `IMP=false` (see `ensure_import_module`). Each
-    // stage closes on which of the two it did, and one line after them counts
-    // both, so the log says whether any module changed.
+    // The modules something this release builds is made from by name
+    // ([`modules_named`]). A module on disk is kept. An absent one is built from
+    // its pipeline, or refused under an explicit `IMP=false` (see
+    // `ensure_import_module`). Each stage closes on which of the two it did, and
+    // one line after them counts both, so the log says whether any module
+    // changed.
     if stage_imports {
         let mut seen = std::collections::HashSet::new();
         let mut rebuilt = 0usize;
-        for imp in plan.imports.iter().filter(|i| !i.is_mirror_only()) {
+        for imp in named {
             idx += 1;
             let (head, detail) = imp.describe(&repo.dir);
             let stage = Stage::start(idx, total, &head, &detail, None);
-            // The release reads the modules its edit file imports. One on disk
-            // whose mirror nothing makes is read as it stands: no rule of the
-            // release asks for it to be made again.
-            if imp.has_no_mirror_rule() && repo.dir.join(&imp.output).exists() {
-                stage.finish_ok_as("kept");
-                continue;
-            }
             match ensure_import_module(repo, imp, &imp.output, &mut seen) {
                 Ok(false) => stage.finish_ok_as("kept"),
                 Ok(true) => {
@@ -1786,6 +1782,30 @@ fn artefact_order(plan: &Plan, deps: &[Vec<usize>], goals: &[String]) -> Vec<usi
         }
     }
     order
+}
+
+/// The import products whose modules `targets` are made from, in the order the
+/// plan lists them: those a rule names, reached through what each target needs.
+/// A module only the edit file declares is no target's to make. It is read as it
+/// stands, and a step that opens the edit file fails where it is not there.
+fn modules_named<'p>(
+    repo: &Repo<'p>,
+    plan: &'p Plan,
+    targets: impl Iterator<Item = &'p ArtefactPlan>,
+) -> Vec<&'p crate::plan::ImportPlan> {
+    let mut seen: std::collections::HashSet<&str> = Default::default();
+    let mut queue: Vec<&ArtefactPlan> = targets.collect();
+    while let Some(a) = queue.pop() {
+        for need in a.needs.iter().chain(&a.input) {
+            if seen.insert(need) {
+                queue.extend(repo.target(need));
+            }
+        }
+    }
+    plan.imports
+        .iter()
+        .filter(|i| !i.is_mirror_only() && seen.iter().any(|need| names_one_file(repo, need, &i.output)))
+        .collect()
 }
 
 fn prepare_imports(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {

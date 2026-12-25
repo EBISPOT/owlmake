@@ -683,22 +683,23 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         }
         v
     };
-    // A target that opens the edit file reads the import modules it declares. One
-    // that is not on disk is made first. One that is there is read as it stands,
-    // however old it is: no rule names it as something the target is made from,
-    // so it is not the target's to bring up to date, and EFO's
+    // A target that opens the edit file reads the import modules it declares, as
+    // they stand. No rule names them as something the target is made from, so
+    // they are not the target's to make or to bring up to date: EFO's
     // `allocate-definitive-ids`, which needs the edit file and nothing else,
-    // rewrites it without fetching a mirror.
+    // rewrites it without fetching a mirror, and where a module is not on disk
+    // the step that opens the edit file fails for want of it.
     //
     // Asked for by the group's name, the imports are rebuilt wherever a target of
     // the run reads them; `IMP=true` and `MIR=true` only make the groups' rules
     // exist, and a target that names no module rebuilds none under them.
     let rebuild_what_is_read = args.rebuild.iter().any(|g| g == "imports" || g == "mirrors")
         || matches!(flag_imports, Some(ImportsMode::Fresh));
-    let to_make = |module: &str| rebuild_what_is_read || !repo.dir.join(module).exists();
     let as_this_run_builds = |plan: Plan| -> Plan {
         let mut plan = spec::bind_switches(plan, &switches);
-        crate::odk::planner::closure_module_needs(&repo.dir, &mut plan, &to_make);
+        if rebuild_what_is_read {
+            crate::odk::planner::closure_module_needs(&repo.dir, &mut plan);
+        }
         plan
     };
     let full_plan = as_this_run_builds(full_plan);
