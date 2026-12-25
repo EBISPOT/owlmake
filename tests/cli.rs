@@ -14045,6 +14045,45 @@ fn a_recipes_merge_reads_the_files_of_its_pattern() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// A query that names no order writes the same bytes on every run, blank nodes and
+/// a `UNION` among what it matches.
+#[test]
+fn a_query_writes_the_same_bytes_on_every_run() {
+    let (source, query, out) = (tmp("same-bytes.ofn"), tmp("same-bytes.rq"), tmp("same-bytes.tsv"));
+    let mut text = String::from(
+        "Prefix(:=<http://e.org/x#>)\nPrefix(owl:=<http://www.w3.org/2002/07/owl#>)\n\
+         Ontology(<http://e.org/x.owl>\nDeclaration(ObjectProperty(:p))\nDeclaration(ObjectProperty(:q))\n",
+    );
+    for i in 0..60 {
+        let (one, other) = ((i * 7 + 1) % 60, (i * 11 + 3) % 60);
+        text += &format!("Declaration(Class(:C{i}))\nSubClassOf(:C{i} ObjectSomeValuesFrom(:p :C{one}))\n");
+        text += &format!("SubClassOf(:C{i} ObjectSomeValuesFrom(:q :C{other}))\nSubClassOf(:C{i} :C{})\n", i / 2);
+    }
+    std::fs::write(&source, text + ")\n").unwrap();
+    std::fs::write(
+        &query,
+        "PREFIX owl: <http://www.w3.org/2002/07/owl#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n\
+         SELECT ?x ?p ?y WHERE {\n\
+         { ?x rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ?p ; owl:someValuesFrom ?y ] }\n\
+         UNION { ?x rdfs:subClassOf ?y . BIND(rdfs:subClassOf AS ?p) }\n\
+         ?x a owl:Class . ?y a owl:Class . }\n",
+    )
+    .unwrap();
+    let run = || {
+        let run = bin().args(["query", "-i"]).arg(&source).arg("--query").arg(&query).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        std::fs::read_to_string(&out).unwrap()
+    };
+    let first = run();
+    assert_eq!(first.lines().count(), 181);
+    for i in 1..20 {
+        assert_eq!(run(), first, "run {i}");
+    }
+    for file in [&source, &query, &out] {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
 /// Every file in `dir` and below it, by its path from there.
 fn tree(dir: &std::path::Path) -> std::collections::BTreeMap<String, String> {
     fn walk(at: &std::path::Path, root: &std::path::Path, out: &mut std::collections::BTreeMap<String, String>) {
