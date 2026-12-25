@@ -10176,6 +10176,19 @@ fn template_merges_its_axioms_as_robot_does() {
                 .concat(),
             vec![(out("collapse.ofn"), "template-merge.collapse.robot.ofn")],
         ),
+        // The same after a command that read the imports: ROBOT 1.9.10.
+        (
+            [
+                &["relax".to_string()],
+                &merge[1..5],
+                &["template".into()],
+                &merge[5..],
+                &["--merge-before".into(), "--collapse-import-closure".into(), "true".into()],
+                &["-o".into(), out("collapse-chain.ofn")],
+            ]
+            .concat(),
+            vec![(out("collapse-chain.ofn"), "template-merge.collapse.robot.ofn")],
+        ),
         (
             [&declarations[..], &[fixture("closure-declarations-template.tsv"), "--merge-before".into(), "-o".into(), out("cd.ofn")]]
                 .concat(),
@@ -11773,6 +11786,90 @@ fn owltools_merges_the_imports_closure_and_axiom_annotations() {
         std::fs::read_to_string(&out).unwrap(),
         std::fs::read_to_string(fixtures.join("merged.owltools.obo")).unwrap()
     );
+}
+
+/// `owltools --remove-axiom-annotations` clears the annotations of the
+/// ontology's own axioms, and the ontology still imports what it imported: the
+/// document holds none of the import's axioms, whose annotations are the
+/// import's. The expected document is owltools 2020-04-06's (ODK v1.6.1), the
+/// same twice.
+#[test]
+fn owltools_removes_the_axiom_annotations_of_an_ontology_that_imports() {
+    let fixtures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-remove-axiom-annotations");
+    let out = tmp("no-axiom-annotations.owl");
+    let run = bin()
+        .args(["owltools", "--use-catalog"])
+        .arg(fixtures.join("root.ofn"))
+        .args(["--remove-axiom-annotations", "-o"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        std::fs::read_to_string(fixtures.join("root.owltools.owl")).unwrap()
+    );
+}
+
+/// What an ontology imports is still in it after a command that works over it
+/// and what its imports lend it, whether the command is the first of a chain,
+/// follows one that has the closure lent to it, or follows one that has written
+/// the ontology. The commands are those that hand back the ontology they were
+/// given; the text of each document is held to a reference elsewhere.
+#[test]
+fn a_command_keeps_what_its_ontology_imports() {
+    let catalog = robot_fixture("expand-import-catalog.xml");
+    let update = robot_fixture("diff-imports-update.ru");
+    let (catalog, update) = (catalog.to_str().unwrap(), update.to_str().unwrap());
+    let input = robot_fixture("expand-import.ofn");
+    let input = input.to_str().unwrap();
+    let a = "http://example.org/x#A";
+    let commands: Vec<Vec<&str>> = vec![
+        vec!["annotate", "--annotation", "rdfs:comment", "x"],
+        vec!["collapse"],
+        vec!["convert"],
+        vec!["expand"],
+        vec!["expand", "--create-new-ontology", "true"],
+        vec!["filter", "--term", a, "--select", "self imports"],
+        vec!["materialize", "--reasoner", "ELK"],
+        // A merge, and an unmerge, read an ontology that imports for themselves.
+        vec!["merge", "--catalog", catalog, "--collapse-import-closure", "false"],
+        vec!["query", "--update", update],
+        vec!["reason", "--reasoner", "ELK"],
+        vec!["reduce", "--reasoner", "ELK"],
+        vec!["relax"],
+        vec!["remove", "--term", a],
+        vec!["remove-axiom-annotations"],
+        vec!["rename", "--mapping", a, "http://example.org/x#Z"],
+        vec!["repair"],
+        vec!["unmerge", "--catalog", catalog, "-i", input],
+    ];
+    let first = tmp("keeps-imports-first.ofn");
+    let first = first.to_str().unwrap();
+    let mut dropped = Vec::new();
+    for command in &commands {
+        let read = match command.contains(&"--catalog") {
+            true => vec!["-i", input],
+            false => vec!["--catalog", catalog, "-i", input],
+        };
+        let chains = [
+            [&command[..1], &read, &command[1..]].concat(),
+            [&["relax", "--catalog", catalog, "-i", input][..], command].concat(),
+            [&["annotate", "--catalog", catalog, "-i", input, "--annotation", "rdfs:comment", "y", "-o", first][..], command].concat(),
+        ];
+        for chain in chains {
+            let out = tmp("keeps-imports.ofn");
+            let _ = std::fs::remove_file(&out);
+            let run = bin().args(&chain).arg("-o").arg(&out).output().unwrap();
+            assert!(run.status.success(), "{chain:?}: {}", String::from_utf8_lossy(&run.stderr));
+            let written = std::fs::read_to_string(&out).unwrap();
+            if !written.contains("Import(<http://example.org/x/expand-import-child.owl>)") {
+                dropped.push(chain.join(" "));
+            }
+        }
+    }
+    assert!(dropped.is_empty(), "commands that dropped the import:\n{}", dropped.join("\n"));
 }
 
 /// A class frame that states one xref twice — as a plain literal from an
