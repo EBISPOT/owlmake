@@ -460,6 +460,9 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // Read from the plan, so a plan-only repo produces the same bytes as the repo
     // it came from.
     crate::build::set_robot_behaviours(&full_plan);
+    // The proxies a download goes through are the ones a process a step starts
+    // would find: this run's assignments of them, ahead of the environment's.
+    crate::io::net::set_run_assignments(&make_vars.env);
 
     // A switch this plan cannot vary is REFUSED, not ignored. Which rules exist
     // under `ifeq ($(BRI),true)` was decided when the plan was made, and the plan

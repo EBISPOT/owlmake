@@ -311,6 +311,7 @@ mod tests {
                 form: Vec::new(),
                 server_time: false,
                 create_dirs: false,
+                netrc: false,
             })],
             mirror_inputs: vec!["src/ontology/mondo_mirror_version.txt".into()],
         };

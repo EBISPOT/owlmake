@@ -5455,6 +5455,253 @@ fn a_plan_only_repo_reads_a_file_its_build_makes_when_the_step_runs() {
     let _ = std::fs::remove_dir_all(&refused);
 }
 
+/// **The acceptance test applied to a mirror read from its address.**
+///
+/// The standard build reads an import's `mirror_from` with `convert -I`, so the
+/// address's name says whether a gzip file is there: a name ending `.gz` must be
+/// answered with one, whether or not it is called a content coding, and gzip
+/// bytes under any other name are no ontology. The mirror step takes and refuses
+/// what the command does, naming the address, and a refused one leaves no
+/// mirror. As ODK 1.6.1 builds each with ROBOT 1.9.10.
+#[test]
+fn a_mirror_is_read_from_its_address_as_convert_reads_it() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    const DOCUMENT: &[u8] = b"<?xml version=\"1.0\"?>\n\
+<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmlns:owl=\"http://www.w3.org/2002/07/owl#\">\n\
+\x20   <owl:Ontology rdf:about=\"http://example.org/a\"/>\n\
+\x20   <owl:Class rdf:about=\"http://example.org/A\"/>\n\
+</rdf:RDF>\n";
+    let gz = {
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(DOCUMENT).unwrap();
+        enc.finish().unwrap()
+    };
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+            let request = lines.next().unwrap_or_default();
+            lines.take_while(|line| !line.is_empty()).for_each(drop);
+            // `/file/…` and `/coded/…` are the gzip file, the second called a
+            // coding; `/plain/…` is the document, and `/moved` leads to a file.
+            let (status, header, body): (&str, &str, &[u8]) = match request.split(['/', ' ']).nth(2).unwrap_or("") {
+                "file" => ("200 OK", "", &gz),
+                "coded" => ("200 OK", "Content-Encoding: gzip\r\n", &gz),
+                "moved" => ("302 Found", "Location: /file/a.owl.gz\r\n", b""),
+                _ => ("200 OK", "", DOCUMENT),
+            };
+            let _ = write!(stream, "HTTP/1.1 {status}\r\n{header}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(body);
+        }
+    });
+    let addresses = [
+        ("m1", "file/a.owl.gz", true),
+        ("m2", "plain/a.owl.gz", false),
+        ("m3", "file/a.owl", false),
+        ("m4", "moved", true),
+        ("m5", "plain/a.owl", true),
+        ("m6", "coded/a.owl.gz", true),
+        ("m7", "coded/a.owl", true),
+    ];
+    let root = scratch("mirror_gzip");
+    let ont = root.join("src/ontology");
+    write(&ont.join("mini-edit.owl"), "Ontology(<http://purl.obolibrary.org/obo/mini.owl>)\n");
+    let mut file = String::from("id: mini\nimport_group:\n  products:\n");
+    for (id, path, _) in addresses {
+        file.push_str(&format!("  - {{id: {id}, mirror_from: \"http://127.0.0.1:{port}/{path}\"}}\n"));
+        write(&ont.join(format!("imports/{id}_terms.txt")), "");
+    }
+    write(&root.join("owlmake.yaml"), &file);
+    let mut mirrors = Vec::new();
+    for (id, path, taken) in addresses {
+        let mirror = format!("mirror/{id}.owl");
+        let out = bin().args(["make", &mirror, "MIR=true", "IMP=true", "-C"]).arg(&ont).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), taken, "{path}:\n{said}");
+        assert_eq!(ont.join(&mirror).exists(), taken, "{path}:\n{said}");
+        if taken {
+            mirrors.push(std::fs::read_to_string(ont.join(&mirror)).unwrap());
+        } else {
+            let error = said.lines().find(|line| line.contains("[FAIL]") || line.starts_with("Error")).unwrap_or("");
+            assert!(error.contains(&format!("http://127.0.0.1:{port}/{path}")), "{path} is not named:\n{said}");
+        }
+    }
+    assert!(mirrors[0].contains("http://example.org/A"), "{}", mirrors[0]);
+    assert!(mirrors.iter().all(|mirror| *mirror == mirrors[0]), "one document came out as different mirrors");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The variables a machine names its proxies by.
+const PROXY_VARIABLES: [&str; 10] = [
+    "http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "ftp_proxy", "FTP_PROXY", "all_proxy", "ALL_PROXY", "no_proxy",
+    "NO_PROXY",
+];
+
+/// `om make ARGS… -C ROOT` where the environment names the proxies `given` and
+/// no others.
+fn make_with_proxies(root: &Path, args: &[&str], given: &[(&str, &str)]) -> std::process::Output {
+    let mut cmd = bin();
+    for name in PROXY_VARIABLES {
+        cmd.env_remove(name);
+    }
+    cmd.arg("make").args(args).arg("-C").arg(root).envs(given.iter().copied()).output().unwrap()
+}
+
+/// An HTTP proxy on a local port that answers for every server behind it: each
+/// address of `files` with its bytes, dated 2015-01-01 00:00:00 UTC, or, where
+/// they open with `Location: `, with that redirect. It opens no tunnel. A
+/// request made of it as of a server (`GET /a.txt`) is answered the same way.
+/// The port, and each request's method and address, with the login it gave the
+/// proxy and the one it gave the server.
+fn serve_proxy(files: Vec<(String, &'static [u8])>) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = asked.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+            let Some(request) = lines.next() else { continue };
+            let mut words = request.split_whitespace();
+            let (method, address) = (words.next().unwrap_or("").to_string(), words.next().unwrap_or("").to_string());
+            let mut logins = String::new();
+            for header in lines.by_ref().take_while(|line| !line.is_empty()) {
+                let (name, value) = header.split_once(": ").unwrap_or((&header, ""));
+                if ["proxy-authorization", "authorization"].contains(&name.to_ascii_lowercase().as_str()) {
+                    logins.push_str(&format!(" {name}={value}"));
+                }
+            }
+            record.lock().unwrap().push(format!("{method} {address}{logins}"));
+            let file = files.iter().find(|(at, _)| *at == address).map(|(_, bytes)| *bytes);
+            let (status, headers, body): (&str, String, &[u8]) = match (method.as_str(), file) {
+                ("CONNECT", _) => ("407 Proxy Authentication Required", String::new(), b""),
+                (_, Some(moved)) if moved.starts_with(b"Location: ") => {
+                    ("302 Found", format!("{}\r\n", String::from_utf8_lossy(moved)), b"")
+                }
+                (_, Some(bytes)) => ("200 OK", "Last-Modified: Thu, 01 Jan 2015 00:00:00 GMT\r\n".to_string(), bytes),
+                (_, None) => ("404 Not Found", String::new(), b"no such file"),
+            };
+            let _ = write!(stream, "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(body);
+        }
+    });
+    (port, asked)
+}
+
+/// **The acceptance test applied to a machine behind a proxy.**
+///
+/// The plan of a repository that downloads is the same whatever proxies the
+/// environment names when it is written, and names none. Built from the plan
+/// alone, every download goes through the proxy the RUN names: a fetch step, a
+/// fetch in a shell line and an ontology read from its IRI, whether the
+/// environment names the proxy or the command line does. Each address goes its
+/// own way: one `no_proxy` lists is reached directly, and one a redirect leads
+/// to by the proxy of its own scheme. No server here exists but the proxy, so
+/// a download that does not go through it fails.
+#[test]
+fn a_plan_only_repo_fetches_through_the_runs_proxies() {
+    const ONTOLOGY: &[u8] = b"Prefix(:=<http://example.org/>)\nOntology(<http://example.org/a>\nDeclaration(Class(:A))\n)\n";
+    let (port, asked) = serve_proxy(vec![
+        ("http://ontology.invalid/a.txt".into(), b"through the proxy\n"),
+        ("http://ontology.invalid/a.ofn".into(), ONTOLOGY),
+        ("/local.txt".into(), b"directly\n"),
+        ("/moved.txt".into(), b"Location: https://ontology.invalid/a.txt"),
+    ]);
+    let root = scratch("proxy");
+    write(
+        &root.join("Makefile"),
+        &format!(
+            "ROBOT = robot\n\
+             all: fetched.txt piped.txt read.ofn\n\
+             \n\
+             fetched.txt:\n\
+             \tcurl -sSL http://ontology.invalid/a.txt -o $@\n\
+             \n\
+             piped.txt:\n\
+             \twget -q -O - http://ontology.invalid/a.txt | tr a-z A-Z > $@\n\
+             \n\
+             read.ofn:\n\
+             \t$(ROBOT) convert -I http://ontology.invalid/a.ofn -o $@\n\
+             \n\
+             local.txt:\n\
+             \tcurl -sSL http://127.0.0.1:{port}/local.txt -o $@\n\
+             \n\
+             secure.txt:\n\
+             \tcurl -sSL https://ontology.invalid/a.txt -o $@\n\
+             \n\
+             moved.txt:\n\
+             \tcurl -sSL http://127.0.0.1:{port}/moved.txt -o $@\n"
+        ),
+    );
+    let log = |out: &std::process::Output| {
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    };
+    let proxy = format!("http://127.0.0.1:{port}");
+    let with_login = format!("http://me:s3cret@127.0.0.1:{port}");
+    let nowhere = "http://127.0.0.1:1";
+
+    let mut plans = Vec::new();
+    for given in [&[][..], &[("http_proxy", nowhere), ("HTTPS_PROXY", nowhere), ("no_proxy", "elsewhere.invalid")][..]] {
+        let out = make_with_proxies(&root, &["--plan-only", "--regenerate"], given);
+        assert!(out.status.success(), "the Makefile did not plan:\n{}", log(&out));
+        plans.push(std::fs::read_to_string(root.join("owlmake.yaml")).unwrap());
+    }
+    assert_eq!(plans[0], plans[1], "the plan differs with the proxies the environment names when it is written");
+    assert!(!plans[0].contains("proxy") && !plans[0].contains(nowhere), "the plan names a proxy:\n{}", plans[0]);
+    assert!(asked.lock().unwrap().is_empty(), "writing the plan fetched something");
+
+    // ---- move the build file OUT OF THE TREE ------------------------------
+    let stash = scratch("proxy_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    let expected = |login: &str| {
+        ["a.txt", "a.txt", "a.ofn"].map(|file| format!("GET http://ontology.invalid/{file}{login}"))
+    };
+    let assigned = format!("http_proxy={with_login}");
+    for (args, given, requests) in [
+        (&["all"][..], &[("http_proxy", proxy.as_str())][..], expected("")),
+        (&["-B", "all"][..], &[("ALL_PROXY", proxy.as_str())][..], expected("")),
+        (&["-B", "all", assigned.as_str()][..], &[("http_proxy", nowhere)][..], expected(" Proxy-Authorization=Basic bWU6czNjcmV0")),
+    ] {
+        let out = make_with_proxies(&root, args, given);
+        assert!(out.status.success(), "{args:?} with {given:?} did not build through the proxy:\n{}", log(&out));
+        assert_eq!(std::fs::read(root.join("fetched.txt")).unwrap(), b"through the proxy\n");
+        assert_eq!(std::fs::read(root.join("piped.txt")).unwrap(), b"THROUGH THE PROXY\n");
+        assert!(std::fs::read_to_string(root.join("read.ofn")).unwrap().contains("Declaration(Class("));
+        assert_eq!(std::mem::take(&mut *asked.lock().unwrap()), requests, "{args:?} with {given:?}");
+    }
+
+    // ---- each address by its own route ------------------------------------
+    let out = make_with_proxies(&root, &["local.txt"], &[("http_proxy", nowhere), ("NO_PROXY", "ontology.invalid,127.0.0.0/8")]);
+    assert!(out.status.success(), "an address `no_proxy` lists was not reached directly:\n{}", log(&out));
+    assert_eq!(std::mem::take(&mut *asked.lock().unwrap()), ["GET /local.txt"]);
+    for (target, given, requests) in [
+        ("secure.txt", ("https_proxy", proxy.as_str()), &["CONNECT ontology.invalid:443"][..]),
+        ("moved.txt", ("HTTPS_PROXY", proxy.as_str()), &["GET /moved.txt", "CONNECT ontology.invalid:443"][..]),
+    ] {
+        let out = make_with_proxies(&root, &[target], &[given]);
+        assert!(!out.status.success() && !root.join(target).exists(), "{target} built through a proxy that opens no tunnel");
+        assert_eq!(std::mem::take(&mut *asked.lock().unwrap()), requests, "{target}: {}", log(&out));
+    }
+
+    // ---- a proxy owlmake cannot go through ---------------------------------
+    let out = make_with_proxies(&root, &["-B", "fetched.txt"], &[("all_proxy", "socks5h://me:s3cret@127.0.0.1:1")]);
+    let said = log(&out);
+    assert!(
+        !out.status.success() && said.contains("`all_proxy`") && said.contains("`socks5h://127.0.0.1:1` is not an HTTP proxy"),
+        "a proxy of another kind must be refused by name:\n{said}"
+    );
+    assert!(!said.contains("s3cret"), "the proxy's login was printed:\n{said}");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
 /// Serve `files` over FTP on a local port, as an anonymous FTP server does: a
 /// login, `TYPE`, `CWD` from `/`, `MDTM`, `PASV` and `EPSV`, and `RETR` of a
 /// file by its name in the directory changed to. Every file is dated
@@ -6023,4 +6270,210 @@ fn a_release_is_made_in_the_order_its_prerequisites_reach_it() {
     release("from the file alone");
 
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// **The acceptance test applied to an FTP server behind a proxy.**
+///
+/// Built from the plan alone, a file on an FTP server is retrieved through the
+/// proxy the run names for one: `ftp_proxy`, or the proxy of every scheme, and
+/// not `http_proxy`. The proxy is asked for the FTP URL, with the line's login
+/// where it has one, as curl 8.5.0 and wget 1.21.4 ask it. The bytes are the
+/// file's, and curl with `-R` dates them by the proxy's answer. A file the proxy
+/// does not have is an error that names it.
+#[test]
+fn a_plan_only_repo_retrieves_files_over_ftp_through_the_runs_proxy() {
+    const RDO: &[u8] = b"ontology: doid/rdo\n\0\xff\n";
+    let (port, asked) = serve_proxy(vec![
+        ("ftp://files.invalid/pub/RDO.obo".into(), RDO),
+        ("ftp://someone:p%40ss@files.invalid:2121//pub/a%20b.obo".into(), RDO),
+    ]);
+    let (ftp_port, _) = serve_ftp(&[("/pub/RDO.obo", b"directly\n")]);
+    let root = scratch("ftp_proxy");
+    write(
+        &root.join("Makefile"),
+        &format!(
+            "all: wget.obo curl.obo login.obo piped.obo\n\
+             \n\
+             wget.obo:\n\
+             \twget -q ftp://files.invalid/pub/RDO.obo -O $@\n\
+             \n\
+             curl.obo:\n\
+             \tcurl -sSR ftp://files.invalid/pub/RDO.obo -o $@\n\
+             \n\
+             login.obo:\n\
+             \tcurl -sS -u someone:p@ss 'ftp://files.invalid:2121//pub/a%20b.obo' -o $@\n\
+             \n\
+             piped.obo:\n\
+             \twget -q -O - ftp://files.invalid/pub/RDO.obo | cat > $@\n\
+             \n\
+             gone.obo:\n\
+             \twget -q ftp://files.invalid/pub/gone.obo -O $@\n\
+             \n\
+             direct.obo:\n\
+             \twget -q ftp://127.0.0.1:{ftp_port}/pub/RDO.obo -O $@\n"
+        ),
+    );
+    let log = |out: &std::process::Output| {
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    };
+    let proxy = format!("http://127.0.0.1:{port}");
+    let nowhere = "http://127.0.0.1:1";
+    let out = make_with_proxies(&root, &["--plan-only", "--regenerate"], &[("ftp_proxy", nowhere)]);
+    assert!(out.status.success(), "the Makefile did not plan:\n{}", log(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(!plan.contains("proxy") && !plan.contains(nowhere), "the plan names a proxy:\n{plan}");
+
+    // ---- move the build file OUT OF THE TREE ------------------------------
+    let stash = scratch("ftp_proxy_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    let assigned = format!("ftp_proxy={proxy}");
+    for (args, given) in [
+        (&["all"][..], &[("ftp_proxy", proxy.as_str()), ("http_proxy", nowhere)][..]),
+        (&["-B", "all"][..], &[("FTP_PROXY", proxy.as_str()), ("all_proxy", nowhere)][..]),
+        (&["-B", "all"][..], &[("all_proxy", proxy.as_str())][..]),
+        (&["-B", "all", assigned.as_str()][..], &[("ftp_proxy", nowhere)][..]),
+    ] {
+        let out = make_with_proxies(&root, args, given);
+        assert!(out.status.success(), "{args:?} with {given:?} did not build through the proxy:\n{}", log(&out));
+        for file in ["wget.obo", "curl.obo", "login.obo", "piped.obo"] {
+            assert!(std::fs::read(root.join(file)).unwrap() == RDO, "{file} is not the file the proxy sent, byte for byte");
+        }
+        assert_eq!(
+            std::mem::take(&mut *asked.lock().unwrap()),
+            [
+                "GET ftp://files.invalid/pub/RDO.obo",
+                "GET ftp://files.invalid/pub/RDO.obo",
+                "GET ftp://someone:p%40ss@files.invalid:2121//pub/a%20b.obo Authorization=Basic c29tZW9uZTpwQHNz",
+                "GET ftp://files.invalid/pub/RDO.obo",
+            ],
+            "{args:?} with {given:?}"
+        );
+    }
+    let server_date = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_420_070_400);
+    assert_eq!(std::fs::metadata(root.join("curl.obo")).unwrap().modified().unwrap(), server_date);
+
+    let out = make_with_proxies(&root, &["gone.obo"], &[("ftp_proxy", &proxy)]);
+    let said = log(&out);
+    assert!(
+        !out.status.success() && said.contains("ftp://files.invalid/pub/gone.obo") && said.contains("404 Not Found"),
+        "a file the proxy does not have must be refused by name:\n{said}"
+    );
+    assert!(!root.join("gone.obo").exists());
+
+    let out = make_with_proxies(&root, &["direct.obo"], &[("ftp_proxy", nowhere), ("no_proxy", "127.0.0.1")]);
+    assert!(out.status.success(), "an address `no_proxy` lists was not reached directly:\n{}", log(&out));
+    assert_eq!(std::fs::read(root.join("direct.obo")).unwrap(), b"directly\n");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
+/// **The acceptance test applied to a login kept in `~/.netrc`.**
+///
+/// A wget line logs in to an FTP server with what `~/.netrc` gives it, and a
+/// curl line does where it says `--netrc`, over FTP and over HTTP. The plan says
+/// that a step does and not with what: the file is read when the step runs, so
+/// the login is the one it holds then. Any other line logs in as `anonymous`,
+/// and so does each where the file has no login for the server, or is not there.
+#[test]
+fn a_plan_only_repo_logs_in_with_the_netrc_of_whoever_runs_it() {
+    const RDO: &[u8] = b"ontology: doid/rdo\n";
+    let (port, said) = serve_ftp(&[("/pub/RDO.obo", RDO)]);
+    let (http_port, asked) = serve_proxy(vec![("/a.txt".into(), b"over http\n")]);
+    let root = scratch("netrc");
+    let home = scratch("netrc_home");
+    write(
+        &root.join("Makefile"),
+        &format!(
+            "F = ftp://127.0.0.1:{port}/pub/RDO.obo\n\
+             H = http://127.0.0.1:{http_port}/a.txt\n\
+             all: wget.obo wget-piped.obo curl-netrc.obo curl-n.obo curl.obo given.obo http.txt http-netrc.txt\n\
+             \n\
+             wget.obo:\n\
+             \twget -q $(F) -O $@\n\
+             \n\
+             wget-piped.obo:\n\
+             \twget -q -O - $(F) | cat > $@\n\
+             \n\
+             curl-netrc.obo:\n\
+             \tcurl -sS --netrc $(F) -o $@\n\
+             \n\
+             curl-n.obo:\n\
+             \tcurl -sSn $(F) | cat > $@\n\
+             \n\
+             curl.obo:\n\
+             \tcurl -sS $(F) -o $@\n\
+             \n\
+             given.obo:\n\
+             \tcurl -sS --netrc -u given:pw $(F) -o $@\n\
+             \n\
+             http.txt:\n\
+             \tcurl -sS $(H) -o $@\n\
+             \n\
+             http-netrc.txt:\n\
+             \tcurl -sS --netrc-optional $(H) -o $@\n"
+        ),
+    );
+    let om = |args: &[&str]| {
+        let mut cmd = bin();
+        for name in PROXY_VARIABLES {
+            cmd.env_remove(name);
+        }
+        let out = cmd.arg("make").args(args).arg("-C").arg(&root).env("HOME", &home).output().unwrap();
+        assert!(out.status.success(), "{args:?}:\n{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    };
+    write(&home.join(".netrc"), "machine 127.0.0.1 login planner password frozen\n");
+    om(&["--plan-only", "--regenerate"]);
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(!plan.contains("planner") && !plan.contains("frozen"), "the plan holds a login:\n{plan}");
+    // A step that reads the file says so, and a shell line says it itself. The
+    // file states `curl-netrc.obo` and `wget.obo` once, for both names.
+    for step in ["dst: \"{each:name}.obo\", netrc: true}", "dst: http-netrc.txt, netrc: true}", "dst: curl.obo}", "dst: http.txt}"] {
+        assert!(plan.contains(step), "{step}:\n{plan}");
+    }
+
+    // ---- move the build file OUT OF THE TREE ------------------------------
+    let stash = scratch("netrc_stash");
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    // The logins one build gave the FTP server, in the order of its targets,
+    // and the ones it gave the HTTP server.
+    let logins = || {
+        let ftp: Vec<String> = std::mem::take(&mut *said.lock().unwrap())
+            .into_iter()
+            .filter_map(|command| {
+                let (verb, given) = command.split_once(' ')?;
+                ["USER", "PASS"].contains(&verb).then(|| given.to_string())
+            })
+            .collect();
+        let ftp: Vec<String> = ftp.chunks(2).map(|login| login.join(":")).collect();
+        (ftp, std::mem::take(&mut *asked.lock().unwrap()))
+    };
+    let anonymous = "anonymous:ftp@example.com";
+    write(&home.join(".netrc"), "machine other login no password no\nmachine 127.0.0.1\n  login someone\n  password s3cret\n");
+    om(&["all"]);
+    for file in ["wget.obo", "wget-piped.obo", "curl-netrc.obo", "curl-n.obo", "curl.obo", "given.obo"] {
+        assert_eq!(std::fs::read(root.join(file)).unwrap(), RDO, "{file}");
+    }
+    let someone = "someone:s3cret";
+    let (ftp, http) = logins();
+    assert_eq!(ftp, [someone, someone, someone, someone, anonymous, "given:pw"]);
+    assert_eq!(http, ["GET /a.txt", "GET /a.txt Authorization=Basic c29tZW9uZTpzM2NyZXQ="]);
+
+    let none = ([anonymous, anonymous, anonymous, anonymous, anonymous, "given:pw"], ["GET /a.txt", "GET /a.txt"]);
+    write(&home.join(".netrc"), "machine other login no password no\n");
+    om(&["-B", "all"]);
+    let (ftp, http) = logins();
+    assert_eq!((ftp.as_slice(), http.as_slice()), (&none.0.map(String::from)[..], &none.1.map(String::from)[..]));
+    std::fs::remove_file(home.join(".netrc")).unwrap();
+    om(&["-B", "all"]);
+    let (ftp, http) = logins();
+    assert_eq!((ftp.as_slice(), http.as_slice()), (&none.0.map(String::from)[..], &none.1.map(String::from)[..]));
+
+    for dir in [&root, &home, &stash] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

@@ -357,6 +357,7 @@ pub fn take_or_load_no_imports(
 /// a run" is defined.
 pub fn reset_invocation_options() {
     crate::io::set_run_options(crate::io::RunOptions::default());
+    crate::io::net::set_run_assignments(&[]);
     crate::build::set_emulation(None);
 }
 

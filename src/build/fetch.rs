@@ -71,6 +71,9 @@ pub(crate) struct FetchLine {
     data: Vec<Data>,
     /// curl's `-u USER:PASSWORD`, sent as basic authorization.
     user: Option<String>,
+    /// curl's `-n`, `--netrc` or `--netrc-optional`. See
+    /// [`FetchLine::logs_in_from_netrc`].
+    netrc: bool,
     /// `curl --compressed`, `wget --compression=auto|gzip`.
     compressed: bool,
     /// A file is dated by the server: wget's way unless
@@ -121,6 +124,7 @@ impl FetchLine {
             headers: Vec::new(),
             data: Vec::new(),
             user: None,
+            netrc: false,
             compressed: false,
             server_time: tool == Tool::Wget,
             create_dirs: false,
@@ -232,6 +236,7 @@ impl FetchLine {
             (Tool::Curl, "--retry" | "--retry-delay" | "--retry-max-time" | "--max-time" | "-m" | "--connect-timeout" | "--limit-rate") => true,
             (Tool::Wget, "-t" | "--tries" | "-T" | "--timeout" | "--limit-rate" | "--waitretry") => true,
             (Tool::Curl, "--compressed" | "-R" | "--remote-time" | "--create-dirs") => false,
+            (Tool::Curl, "-n" | "--netrc" | "--netrc-optional") => false,
             (Tool::Wget, "--no-use-server-timestamps") => false,
             // What is shown while fetching, redirects (always followed) and
             // certificates.
@@ -278,6 +283,7 @@ impl FetchLine {
                 }),
                 None => self.data.push(Data::Text(value.to_string())),
             },
+            "-n" | "--netrc" | "--netrc-optional" => self.netrc = true,
             "--compressed" => self.compressed = true,
             "--compression" => {
                 self.compressed = match value.to_ascii_lowercase().as_str() {
@@ -323,6 +329,13 @@ impl FetchLine {
         self.server_time && !(self.tool == Tool::Wget && is_ftp(url))
     }
 
+    /// Whether a server that neither the line nor `url` gives a login is given
+    /// the one `~/.netrc` has for it: wget's way over FTP, and curl's where it is
+    /// told to.
+    fn logs_in_from_netrc(&self, url: &str) -> bool {
+        self.user.is_none() && (self.netrc || (self.tool == Tool::Wget && is_ftp(url)))
+    }
+
     /// The line as a step that fetches one URL to one file, where it is that:
     /// a GET, or a POST of url-encoded form fields, of a URL written in the
     /// line, to the file the line names or `redirect`s its output to. Any
@@ -366,6 +379,7 @@ impl FetchLine {
             form: if ftp { Vec::new() } else { form },
             server_time,
             create_dirs,
+            netrc: self.logs_in_from_netrc(url),
         })
     }
 
@@ -392,7 +406,7 @@ impl FetchLine {
             if !user.contains(':') {
                 bail!("`-u {user}` gives no password, and there is no terminal to ask for one");
             }
-            headers.push(("Authorization".to_string(), format!("Basic {}", base64(user.as_bytes()))));
+            headers.push(("Authorization".to_string(), crate::io::net::basic_authorization(user.as_bytes())));
         }
         for h in &self.headers {
             let (name, value) =
@@ -416,7 +430,11 @@ impl FetchLine {
             }
         }
         for (i, url) in urls.iter().enumerate() {
-            let login = self.user.as_deref();
+            let login = match &self.user {
+                Some(given) => Login::Given(given),
+                None if self.logs_in_from_netrc(url) => Login::Netrc,
+                None => Login::Anonymous,
+            };
             let dated = self.dated_by_server(url);
             let (bytes, modified) = fetch(method, url, self.coding(), &headers, body.as_deref(), login, dated)
                 .with_context(|| format!("fetching {url}"))?;
@@ -513,9 +531,20 @@ fn is_fetched(url: &str) -> bool {
     is_http(url) || FtpUrl::parse(url).is_ok()
 }
 
+/// The login a fetch gives a server its URL gives none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Login<'a> {
+    Anonymous,
+    /// `USER:PASSWORD`, which an HTTP request's `headers` hold already. It is
+    /// given in place of the URL's.
+    Given(&'a str),
+    /// The one `~/.netrc` has for the server, where it has one.
+    Netrc,
+}
+
 /// Fetch `url`. Over HTTP or HTTPS it is a `method` request with `headers` and
 /// `body`, whose answer's coding is kept or undone as `coding` says; over FTP
-/// the file is retrieved, logged in as the `USER:PASSWORD` given where one is.
+/// the file is retrieved.
 /// The bytes, and — where `dated` asks for it and the server says — the time
 /// the server dates them by, in seconds since 1970-01-01 UTC.
 pub(super) fn fetch(
@@ -524,15 +553,20 @@ pub(super) fn fetch(
     coding: Coding,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
-    login: Option<&str>,
+    login: Login,
     dated: bool,
 ) -> Result<(Vec<u8>, Option<i64>)> {
+    let netrc = login == Login::Netrc;
     if is_ftp(url) {
         let file = FtpUrl::parse(url).map_err(|why| anyhow::anyhow!("`{url}` {why}"))?;
-        let retrieved = crate::io::ftp::retrieve(&file, login, dated)?;
+        let given = match login {
+            Login::Given(given) => Some(given),
+            Login::Anonymous | Login::Netrc => None,
+        };
+        let retrieved = crate::io::ftp::retrieve(&file, given, netrc, dated)?;
         return Ok((retrieved.bytes, retrieved.modified));
     }
-    let (bytes, last_modified) = crate::io::http_send_dated(method, url, coding, headers, body)?;
+    let (bytes, last_modified) = crate::io::http_send_dated(method, url, coding, headers, body, netrc)?;
     Ok((bytes, last_modified.as_deref().filter(|_| dated).and_then(http_date_secs)))
 }
 
@@ -602,22 +636,6 @@ pub(super) fn write_dated(target: &Path, bytes: &[u8], modified: Option<i64>, cr
         let _ = set_file_mtime(target, t);
     }
     Ok(())
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = chunk.iter().fold(0u32, |n, b| n << 8 | *b as u32) << (8 * (3 - chunk.len()));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 /// The options and values of the `curl` and `wget` commands in a shell line
@@ -812,12 +830,5 @@ mod tests {
         ] {
             assert_eq!(file_name_of(url), name, "{url}");
         }
-    }
-
-    #[test]
-    fn credentials_are_sent_as_basic_authorization() {
-        assert_eq!(base64(b"someone:pw"), "c29tZW9uZTpwdw==");
-        assert_eq!(base64(b"ab"), "YWI=");
-        assert_eq!(base64(b"abc"), "YWJj");
     }
 }
