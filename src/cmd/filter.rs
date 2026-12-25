@@ -272,11 +272,6 @@ pub fn filter_with(
         for b in bridges {
             ont.insert(b);
         }
-        if keep_imports {
-            for iri in &model.inlined_imports {
-                ont.insert(Component::Import(horned_owl::model::Import(model.build.iri(iri.as_str()))));
-            }
-        }
         let mut out = crate::model::Model::from_parts(ont, model.prefixes);
         // The banner labels are NOT carried: a filter keeps a subset, and a
         // label it dropped is not one the written document has. The writer

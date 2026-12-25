@@ -8309,6 +8309,63 @@ fn an_import_is_cut_from_a_mirror_the_repository_holds() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A file says a target exists under a switch (`when`) where the repository put
+/// its rule under one. A module is of the `imports` group because it is an
+/// import's, and a file made from a mirror because it is made from one, whether
+/// or not the repository has such a switch; that is not the repository's to
+/// say, and the file does not hold it. The plan is the same from the Makefile
+/// and from the file alone, groups and all.
+#[test]
+fn a_file_says_when_only_where_the_repository_has_the_switch() {
+    let modules = "imports/%_import.owl: mirror/%.owl imports/%_terms.txt\n\
+         \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -o $@\n\n\
+         mirror/x.owl:\n\
+         \tcurl -L http://example.org/x.owl -o $@\n\n\
+         imports/local.txt: mirror/x.owl\n\
+         \tgrep -c Class $< > $@\n";
+    let head = "ONT = tiny\nROBOT = robot\nSRC = tiny-edit.ofn\nIMPORTS = x\nIMP = true\n\n\
+         all: $(ONT).owl imports/local.txt\n\n\
+         $(ONT).owl: $(SRC) imports/x_import.owl\n\
+         \t$(ROBOT) merge -i $< -i imports/x_import.owl -o $@\n\n";
+    let guarded = "ifeq ($(IMP),true)\nstamp.txt: $(SRC)\n\tcp $< $@\nendif\n";
+    for (name, makefile, said) in [
+        ("when_unswitched", format!("{head}{modules}"), Vec::new()),
+        ("when_switched", format!("{head}{modules}{guarded}"), vec!["src/ontology/stamp.txt"]),
+    ] {
+        let root = scratch(name);
+        let ont = root.join("src/ontology");
+        write(&ont.join("Makefile"), &makefile);
+        write(&ont.join("tiny-edit.ofn"), "Ontology(<http://example.org/tiny.owl>)\n");
+        write(&ont.join("imports/x_terms.txt"), "http://example.org/x/X_1\n");
+        let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+        let stated: serde_yaml::Value = serde_yaml::from_str(&file).unwrap();
+        let when: Vec<&str> = stated["targets"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter(|t| t.get("when").is_some())
+            .map(|t| t["target"].as_str().unwrap())
+            .collect();
+        assert_eq!(when, said, "{name}: the targets the file says exist under a switch\n{file}");
+
+        let plan = || {
+            let repo = owlmake::odk::OdkRepo::load(&ont).expect("loading");
+            owlmake::odk::builtin::comparable(&repo.plan(&[]).expect("planning"))
+        };
+        let with_makefile = plan();
+        std::fs::remove_file(ont.join("Makefile")).unwrap();
+        let alone = plan();
+        let differ: Vec<&String> =
+            with_makefile.keys().chain(alone.keys()).filter(|k| with_makefile.get(*k) != alone.get(*k)).collect();
+        assert!(differ.is_empty(), "{name}: the file alone gives another plan: {differ:?}\n{file}");
+        let groups = with_makefile["field refresh_groups"].to_string();
+        assert!(groups.contains("imports/x_import.owl"), "{name}: the module is in no group: {groups}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// A file at the repository root is no target of the build directory, whatever
 /// its name. ZFA commits a copy of each release file at its root: with
 /// `src/ontology/zfa.owl` absent, a check that reads it has it made first, and
