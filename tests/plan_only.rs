@@ -3795,6 +3795,77 @@ fn a_release_made_from_a_target_of_the_other_value_stops_without_it() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A target only `ifeq ($(IMP),true)` has a rule for is of the imports, also
+/// where the build has other files made from a mirror: `IMP=false` keeps it
+/// however old it is. It is made by an ordinary rule of its own, though, so a run
+/// that says nothing of `IMP` makes it again when what it is made from is newer,
+/// where one made from the mirror is kept unless the run asks for the imports.
+/// With the Makefile and from the file alone.
+#[test]
+fn a_target_the_imports_switch_guards_is_kept_only_when_the_run_says_so() {
+    let root = scratch("guarded_beside_a_mirror");
+    let makefile = "IMP = true\n\
+                    MIR = true\n\
+                    \n\
+                    all: made.txt imports/local-a.txt\n\
+                    \n\
+                    ifeq ($(MIR),true)\n\
+                    mirror/a.txt: upstream.txt\n\
+                    \tcp $< $@\n\
+                    endif\n\
+                    \n\
+                    imports/local-a.txt: mirror/a.txt\n\
+                    \tcp $< $@\n\
+                    \n\
+                    ifeq ($(IMP),true)\n\
+                    made.txt: in.txt\n\
+                    \tcp $< $@\n\
+                    endif\n";
+    let laid_out = |plan: Option<&str>| {
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root.join("Makefile"), makefile);
+        if let Some(plan) = plan {
+            write(&root.join("owlmake.yaml"), plan);
+        }
+        let hours_ago = [("upstream.txt", 5), ("mirror/a.txt", 4), ("imports/local-a.txt", 3), ("made.txt", 2), ("in.txt", 0)];
+        for (file, hours) in hours_ago {
+            write(&root.join(file), &format!("{file} as committed\n"));
+            let at = std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600);
+            let file = std::fs::OpenOptions::new().write(true).open(root.join(file)).unwrap();
+            file.set_times(std::fs::FileTimes::new().set_modified(at)).unwrap();
+        }
+    };
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    laid_out(None);
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+
+    for how in ["with the Makefile", "from the file alone"] {
+        for (args, made) in [
+            (&["made.txt", "IMP=false"][..], false),
+            (&["made.txt", "--keep", "imports"], false),
+            (&["made.txt", "IMP=true"], true),
+            (&["made.txt"], true),
+            (&[], true),
+        ] {
+            laid_out(Some(&plan));
+            if how != "with the Makefile" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let out = om(args);
+            let told = format!("{how}, {args:?}:\n{}", err(&out));
+            assert!(out.status.success(), "{told}");
+            let holds = std::fs::read_to_string(root.join("made.txt")).unwrap();
+            assert_eq!(holds, if made { "in.txt as committed\n" } else { "made.txt as committed\n" }, "{told}");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The default goal is the first rule a configuration defines, so one that sits
 /// in a conditional on a switch is the goal under one value of the switch alone.
 /// Here `fetched.ofn: clean` is defined under `MIR=true` and the rule after it

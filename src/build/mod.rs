@@ -126,6 +126,8 @@ pub struct Repo<'a> {
     /// a pin means for a file that is absent.
     pub mirrors_pinned: bool,
     pub imports_pinned: bool,
+    /// The switch of the imports is off in this run ([`ExecOpts::imports_off`]).
+    pub imports_off: bool,
     /// ODK `PAT`. FALSE means the DOSDP products are the committed ones, and the
     /// import seed's pattern half is extracted from `definitions.owl` rather than
     /// from the per-pattern term files — a different derivation, not a skipped
@@ -189,6 +191,7 @@ impl<'a> Repo<'a> {
             rebuild_imports: opts.rebuild_imports,
             mirrors_pinned: opts.mirrors_pinned,
             imports_pinned: opts.imports_pinned,
+            imports_off: opts.imports_off,
             regenerate_patterns: opts.patterns_mode == PatternsMode::Regenerate,
             kept_groups: plan
                 .refresh_groups
@@ -470,7 +473,17 @@ fn pinned_by(repo: &Repo, target: &str) -> Option<Pin> {
     {
         return Some(Pin { flag: "MIR".into(), group: "mirrors".into(), explicit: repo.mirrors_pinned });
     }
-    if !repo.refresh_imports && is_import_target(repo, target) {
+    // Kept by default, the imports are the modules and what else is made from a
+    // mirror: an ordinary build fetches no mirror to cut them from again. Any
+    // other target of the group is in it because its rule stands under the
+    // switch, and while the run leaves that on the rule is an ordinary one.
+    let made_from_a_mirror = || {
+        let mirrors = Path::new(mirror_dir_name(repo));
+        repo.target(target).is_none_or(|a| a.needs.iter().any(|n| Path::new(n).parent() == Some(mirrors)))
+            || repo.plan.merged_import.as_deref().is_some_and(|m| names_one_file(repo, m, target))
+            || repo.plan.imports.iter().any(|i| names_one_file(repo, &i.output, target))
+    };
+    if !repo.refresh_imports && is_import_target(repo, target) && (repo.imports_off || made_from_a_mirror()) {
         return Some(Pin { flag: "IMP".into(), group: "imports".into(), explicit: repo.imports_pinned });
     }
     // A group of a repository's own invention is a plain list of targets, so
@@ -863,6 +876,10 @@ pub struct ExecOpts {
     /// module rules are not defined. Forcing the rebuild regardless re-mirrored
     /// every upstream and overwrote the committed merged import.
     pub imports_pinned: bool,
+    /// The switch of the imports (`IMP`) is off in this run, by whatever says so:
+    /// a pin, `--imports cached`, or the value the plan is written under. A group
+    /// kept by default leaves the switch on.
+    pub imports_off: bool,
     /// The run pinned the MIRRORS group explicitly (`MIR=false`, `--keep
     /// mirrors`), as against the plan's `default: keep`. The two pins hold
     /// different promises for a file that is ABSENT: an explicit pin was stated

@@ -3533,7 +3533,9 @@ fn switch_goals(
 ///
 /// A target whose rule stands under a switch in the other half of its
 /// conditionals alone (`guarded_there`, each switch with the target) is of the
-/// switch's group, as any other is, and joins the one the switch has already.
+/// switch's group, as any other is. All of them join the group the switch has
+/// already, where it has one: `ifeq ($(IMP),true)` around a table made from no
+/// mirror takes the table's rule away under `IMP=false`, as it does a module's.
 fn join_switch_groups(
     make: &super::makefile::MakeModel,
     artefacts: &[ArtefactPlan],
@@ -3560,8 +3562,7 @@ fn join_switch_groups(
             continue;
         }
         if let Some(group) = groups.iter_mut().find(|g| &g.flag == flag) {
-            let there = |target: &String| guarded_there.iter().any(|(by, of)| by == flag && of == target);
-            targets.retain(|target| there(target) && !group.targets.contains(target));
+            targets.retain(|target| !group.targets.contains(target));
             group.targets.extend(targets);
             continue;
         }

@@ -909,6 +909,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         patterns_mode,
         refresh_mirrors,
         imports_pinned,
+        imports_off: switches.iter().any(|(flag, value)| flag == "IMP" && !crate::plan::is_on(value)),
         mirrors_pinned,
         kept_groups,
         output_dir: output_dir.clone(),
