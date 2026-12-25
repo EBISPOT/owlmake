@@ -1571,12 +1571,53 @@ impl MakeModel {
             }
         }
         // Variable reference (the name itself may be computed, e.g. `$($(x))`).
+        let name = self.expand_inner(inner, autos, depth + 1);
+        if let Some(made) = self.substitution_reference(inner, &name, autos, depth) {
+            return made;
+        }
         // Which variable a computed name reads is decided while the plan is
         // written, so a parameter the name is made of is held to its default.
-        let name = self.expand_inner(inner, autos, depth + 1);
         let name = self.settle_parameters(&name, &|| super::gate::Structural::variable_name(inner));
-        if let Some(v) = autos.get(&name) {
-            return self.automatic(&name, v, autos);
+        self.named_value(&name, autos, depth)
+    }
+
+    /// What `$(NAME:FROM=TO)` gives: each word of what `$(NAME)` gives with the FROM it
+    /// ends in replaced by TO, or, with a `%` in FROM, what `$(patsubst FROM,TO,$(NAME))`
+    /// gives. `inner` is what stands between the parentheses and `expanded` what that
+    /// expands to. `None` where it is no such reference: it has no `:`, or no `=` after
+    /// one, and is the name of a variable.
+    fn substitution_reference(&self, inner: &str, expanded: &str, autos: &Autos, depth: usize) -> Option<String> {
+        let parts = |text: &str| {
+            let (name, change) = text.split_once(':')?;
+            let (from, to) = change.split_once('=')?;
+            Some((name.to_string(), from.to_string(), to.to_string()))
+        };
+        // What a command prints says nothing of how the reference is written.
+        let written: String = pieces(&self.at_defaults(expanded))
+            .into_iter()
+            .map(|piece| match piece {
+                Piece::Text(text) => text,
+                Piece::Held(_) => "",
+            })
+            .collect();
+        parts(&written)?;
+        let why = || super::gate::Structural::function(inner);
+        let (name, from, to) = parts(&self.settle(expanded, &why))?;
+        let (from, to) = if from.contains('%') { (from, to) } else { (format!("%{from}"), format!("%{to}")) };
+        let of = self.settle(&self.named_value(&name, autos, depth), &why);
+        if [&from, &to, &of].iter().any(|text| text.contains(crate::plan::stems::MARK))
+            && reads_the_stem("patsubst", &[&from, &to, &of])
+        {
+            self.stem_use(format!("is read by `$({expanded})`"));
+        }
+        let made = self.words_renamed(inner, &from, &to, &of);
+        Some(self.hold_computed(inner, made))
+    }
+
+    /// What `$(NAME)` gives, NAME being a name and no text to expand.
+    fn named_value(&self, name: &str, autos: &Autos, depth: usize) -> String {
+        if let Some(v) = autos.get(name) {
+            return self.automatic(name, v, autos);
         }
         // `$(@D)` and `$(@F)`: the folder of each name an automatic variable
         // gives, with no slash at its end, and the name in that folder.
@@ -1588,10 +1629,10 @@ impl MakeModel {
         if name.contains(crate::plan::stems::MARK) {
             self.stem_use(format!("names the variable `$({name})`"));
         }
-        match self.vars.get(&name) {
+        match self.vars.get(name) {
             Some(var) => {
-                if !self.reads.borrow().contains(&name) {
-                    self.reads.borrow_mut().insert(name.clone());
+                if !self.reads.borrow().contains(name) {
+                    self.reads.borrow_mut().insert(name.to_string());
                 }
                 let value = self.value_of(var, autos, depth + 1);
                 // Each reference to a variable is a place of its own: what the
@@ -1599,13 +1640,13 @@ impl MakeModel {
                 let value = crate::plan::listing::read_again(&value, &mut || self.next_reading());
                 // A default that is itself left to the run, or computed by a
                 // command, is no value a plan can state as one.
-                let left_to_the_run = self.defaulted.contains(&name) || self.recipe_only.contains(&name);
+                let left_to_the_run = self.defaulted.contains(name) || self.recipe_only.contains(name);
                 if left_to_the_run && !holds_command(&value) {
-                    return hold(HeldKind::Param, &name, "");
+                    return hold(HeldKind::Param, name, "");
                 }
                 value
             }
-            None => self.unassigned(&name),
+            None => self.unassigned(name),
         }
     }
 
@@ -1617,11 +1658,36 @@ impl MakeModel {
         let value = self.function_value(name, args, autos, depth);
         // What `foreach` and `call` give is made of what their bodies gave,
         // each held as it is; a listing is held as itself.
-        if matches!(name, "shell" | "wildcard" | "foreach" | "call" | "eval") || !unheld_stand_in(&value) {
+        if matches!(name, "shell" | "wildcard" | "foreach" | "call" | "eval") {
             return value;
         }
-        let value = self.settle(&value, &|| super::gate::Structural::function(&format!("{name} {args}")));
-        hold(HeldKind::Computed, &format!("$({name} {})", args.trim()), &value)
+        self.hold_computed(&format!("{name} {}", args.trim()), value)
+    }
+
+    /// `value`, which `$(call)` gives, held where it is made of a listing.
+    fn hold_computed(&self, call: &str, value: String) -> String {
+        if !unheld_stand_in(&value) {
+            return value;
+        }
+        let value = self.settle(&value, &|| super::gate::Structural::function(call));
+        hold(HeldKind::Computed, &format!("$({call})"), &value)
+    }
+
+    /// The words of `text`, each that fits `pattern` made into `to`: the first `%` of `to`
+    /// is what the `%` of `pattern` stands for in the word, and any other is a `%`. A
+    /// pattern with no `%` fits the word it is, and `to` is then the word it becomes.
+    /// `call` is the reference that asks for it.
+    fn words_renamed(&self, call: &str, pattern: &str, to: &str, text: &str) -> String {
+        let renamed = |word: &str| match fit(pattern, word) {
+            Fit::Matches(stem) if pattern.contains('%') => self.made_for_one(call, word, to.replacen('%', &stem, 1)),
+            Fit::Matches(_) => self.made_for_one(call, word, to.to_string()),
+            Fit::No => word.to_string(),
+            Fit::Undecided => {
+                self.refuse_of_listing(call, "whether the pattern matches depends on the name");
+                word.to_string()
+            }
+        };
+        text.split_whitespace().map(renamed).collect::<Vec<_>>().join(" ")
     }
 
     /// Record that the text a pattern rule's `%` stands for decides `what`
@@ -1858,25 +1924,10 @@ impl MakeModel {
                     String::new()
                 }
             }
-            "patsubst" => {
-                if a.len() == 3 {
-                    let (pat, repl) = (a[0], a[1]);
-                    a[2]
-                        .split_whitespace()
-                        .map(|w| match fit(pat, w) {
-                            Fit::Matches(stem) => self.made_for_one(&call, w, repl.replace('%', &stem)),
-                            Fit::No => w.to_string(),
-                            Fit::Undecided => {
-                                self.refuse_of_listing(&call, "whether the pattern matches depends on the name");
-                                w.to_string()
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                } else {
-                    String::new()
-                }
-            }
+            "patsubst" => match a[..] {
+                [pattern, to, text] => self.words_renamed(&call, pattern, to, text),
+                _ => String::new(),
+            },
             // The affix keeps its TRAILING whitespace ([`arguments`]). So the prefix in `merge $(addprefix -i , $^)` is `-i ` WITH the
             // space, and the expansion is `-i a -i b -i c` — a list of flags and
             // their values. Trimmed it would read `-ia -ib -ic`, which is not
