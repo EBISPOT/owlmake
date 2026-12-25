@@ -426,14 +426,15 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     }
 
     let mut steps = Vec::new();
-    // Whether an earlier part of THIS command was itself a robot invocation. A
-    // later one that names its own `--input` opens a new pipeline over that
-    // file: a separate process shares nothing with the last but files, exactly
-    // as a later recipe LINE does. MONDO's chebi mirror is `convert -I …
+    // A robot invocation that names its own `--input` opens a new pipeline over
+    // that file where an earlier part of the line may have written it: a
+    // separate process shares nothing with the last but files, exactly as a
+    // later recipe LINE does. MONDO's chebi mirror is `convert -I …
     // -o tmp.owl && remove -i tmp.owl …` on one line: the remove re-reads the
     // file the convert wrote, and the re-read is what hands the document's
-    // declared xmlns block to the final writer.
-    let mut saw_robot_part = false;
+    // declared xmlns block to the final writer. MONDO's `NORM` is `owltools …
+    // -o NORM.norm && convert -i NORM.norm …`, whose input is not there until
+    // the owltools command has run.
     // `split_shell_seq` records the separator that FOLLOWS each part, so the one
     // that governs a part is its predecessor's. `&&` and `;`
     // need nothing recorded — steps already run in order and abort on failure — but
@@ -502,12 +503,11 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
                 let toks = tokenize(sub);
                 let skip = toks.iter().take_while(|t| is_env_assignment(t)).count();
                 if skip < toks.len() && is_robot(&toks[skip..], robot_prefix) {
-                    if saw_robot_part {
+                    if steps.iter().chain(&command).any(may_write_a_file) {
                         if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
                             parsed.insert(0, Step::Boundary { input: Some(input) });
                         }
                     }
-                    saw_robot_part = true;
                 }
                 command.extend(parsed);
                 steps.push(Step::MayFail(command));
@@ -607,12 +607,11 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
                 // that file. One the plan cannot carry out is still named as such.
                 if errors_go_to_a_file(&command.redirections) && chain.iter().all(|s| s.gaps().is_empty()) {
                     chain = vec![shell_step(sub.to_string())];
-                } else if saw_robot_part && !chain.is_empty() {
+                } else if steps.iter().any(may_write_a_file) && !chain.is_empty() {
                     if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
                         chain.insert(0, Step::Boundary { input: Some(input) });
                     }
                 }
-                saw_robot_part = true;
                 steps.extend(chain);
             }
         } else if let Some(op) = FileOp::of_command(&toks, &command.redirections) {
@@ -627,7 +626,12 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
             // output_file $@`, and the `tail` is what drops the header row.
             steps.push(shell_step(sub.to_string()));
         } else if toks[0] == "owltools" || toks[0].ends_with("/owltools") {
-            steps.extend(parse_owltools(&toks, sub));
+            // `owltools` — served by `owlmake owltools`, so replay the line with
+            // the command word substituted. It takes the operations in the order
+            // the line gives them and writes the file each `-o` names, in the
+            // format its `-f` gives: MONDO's `NORM` merges axiom annotations into
+            // `NORM.norm`, which the command after it reads.
+            steps.push(shell_step(sub.to_string()));
         } else if toks[0] == "babelon" || toks[0].ends_with("/babelon") {
             steps.push(parse_babelon(&toks, sub));
         } else if toks[0] == "ontology-release-runner" || toks[0].ends_with("/ontology-release-runner") {
@@ -684,6 +688,15 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
         }
     }
     steps
+}
+
+/// Whether a step may write a file a later command of its line reads: any but a
+/// message to the console, a folder made and a file removed.
+fn may_write_a_file(step: &Step) -> bool {
+    !matches!(
+        step,
+        Step::Inert(_) | Step::File(FileOp::Mkdir { .. } | FileOp::Remove { .. } | FileOp::Print { dst: None, .. })
+    )
 }
 
 /// The optional `true`/`false` value after a flag (`--flag true`); a bare flag takes `default`.
@@ -863,155 +876,6 @@ fn parse_oort(toks: &[String]) -> Step {
         }
     }
     Step::Oort(spec)
-}
-
-/// Map an `owltools` command line to the equivalent owlmake operations. Such a line
-/// is a left-to-right chain of operations, so each one becomes its own step; the
-/// OBO/OWL output is the artefact's own format (no convert step needed). Operations
-/// with no owlmake equivalent are reported as gaps.
-fn parse_owltools(toks: &[String], sub: &str) -> Vec<Step> {
-    let mut steps: Vec<Step> = Vec::new();
-    let mut unknown: Vec<String> = Vec::new();
-    // `-o [-f FORMAT] FILE` names a file the line WRITES. MONDO's roundtrip check
-    // is `owltools --use-catalog mondo-edit.obo -o -f obo roundtrip.obo.tmp && mv
-    // …`, so the write is the whole point of the line and the `mv` that follows
-    // has nothing to rename without it.
-    let mut out_file: Option<String> = None;
-    let mut out_format: Option<String> = None;
-    let mut i = 1;
-    while i < toks.len() {
-        let t = &toks[i];
-        if t == "-o" {
-            let mut j = i + 1;
-            if toks.get(j).is_some_and(|f| f == "-f") {
-                out_format = toks.get(j + 1).cloned();
-                j += 2;
-            }
-            out_file = toks.get(j).cloned();
-            i = j + 1;
-            continue;
-        }
-        // Positionals (input files) and the remaining short flags are output
-        // directives, not operations.
-        if !t.starts_with("--") {
-            i += 1;
-            continue;
-        }
-        match t.as_str() {
-            "--merge-imports-closure" | "--merge-import-closure" => {
-                // Resolve and inline the import closure (then drop the imports).
-                steps.push(Step::Op(Op::plain_merge(vec![])));
-            }
-            "--merge-axiom-annotations" => {
-                steps.push(Step::Op(Op::Repair {
-                    invalid_references: false,
-                    merge_axiom_annotations: true,
-                    annotation_properties: vec![],
-                    annotation_properties_file: None,
-                }));
-            }
-            "--extract-ontology-subset" => {
-                // Followed (in any order) by `--fill-gaps` and `--subset NAME`.
-                let mut subset = String::new();
-                let mut fill_gaps = false;
-                let mut j = i + 1;
-                while j < toks.len() {
-                    match toks[j].as_str() {
-                        "--fill-gaps" => fill_gaps = true,
-                        "--minimal" => fill_gaps = false,
-                        "-s" | "--subset" => {
-                            if j + 1 < toks.len() {
-                                subset = toks[j + 1].clone();
-                                j += 1;
-                            }
-                        }
-                        "-u" | "--iri" | "--uri" | "-i" | "--input-file" => {
-                            j += 1; // consume this option's value
-                        }
-                        // Where the line writes what the operation made.
-                        "-o" => break,
-                        other if other.starts_with("--extract") || other.starts_with("--make") => break,
-                        _ => {}
-                    }
-                    j += 1;
-                }
-                i = j;
-                steps.push(Step::Op(Op::ExtractOntologySubset { subset, fill_gaps }));
-                continue;
-            }
-            "--extract-mingraph" => {
-                steps.push(Step::Op(Op::ExtractMingraph));
-            }
-            "--remove-axiom-annotations" => {
-                steps.push(Step::Op(Op::RemoveAxiomAnnotations));
-            }
-            "--make-subset-by-properties" => {
-                // The property list follows, terminated by `//`, the next `--`
-                // operation, or the `-o`/`-f` output directives. `-f`/`--force`
-                // and `-n` are flags of this op, not list terminators.
-                let mut properties: Vec<String> = Vec::new();
-                let mut j = i + 1;
-                while j < toks.len() {
-                    let tk = &toks[j];
-                    if tk == "//" {
-                        j += 1;
-                        break;
-                    }
-                    if tk == "-f" || tk == "--force" || tk == "-n" || tk == "--no-remove-dangling" {
-                        j += 1;
-                        continue;
-                    }
-                    if tk == "-o" || tk == "--out" || tk.starts_with("--") {
-                        break;
-                    }
-                    properties.push(tk.clone());
-                    j += 1;
-                }
-                i = j;
-                steps.push(Step::Op(Op::MakeSubsetByProperties { properties }));
-                continue;
-            }
-            // owlmake's OBO writer already emits property shorthands.
-            "--add-obo-shorthand-to-properties" => {}
-            "--use-catalog" | "--no-check" | "--silence-elk" => {}
-            other => unknown.push(other.to_string()),
-        }
-        i += 1;
-    }
-    if !unknown.is_empty() {
-        // An owltools line owlmake cannot map WHOLLY is replayed VERBATIM — the
-        // `owltools` shim re-execs this binary, so the operations are owlmake's
-        // own either way, and the plan then says exactly what runs.
-        //
-        // Verbatim means as written, not rebuilt from the `--` tokens.
-        // Rebuilding drops every operand: MONDO's
-        // `owltools --log-error --use-catalog $< --reasoner elk
-        //  --merge-equivalence-sets -P MONDO -s MONDO 100 --remove-dangling -o $@`
-        // reduces to `owltools --log-error --reasoner --merge-equivalence-sets
-        // --remove-dangling` — no input, no reasoner name, no `-P MONDO`, no
-        // output — and the plan would claim a check that could not run, which is
-        // the failure mode `Step::Inert` exists to prevent.
-        //
-        // The partial op steps go with it: replaying the line runs them again.
-        return vec![shell_step(sub.to_string())];
-    }
-    if steps.is_empty() {
-        // No operations, but the line still reads its input, and fails where that
-        // is not there. A load-and-save WRITES the file its `-o` names, in the
-        // format its `-f` gives — through the owltools emulation, whose writers
-        // differ from `convert`'s (the inline-anonymous-node RDF/XML profile, and
-        // the property_value quoting of its OBO output). Replayed verbatim so the
-        // plan says exactly what runs.
-        return vec![shell_step(sub.to_string())];
-    }
-    if let Some(path) = out_file {
-        // The file the operations end in, for the `mv` that takes it from there.
-        steps.push(Step::Op(match out_format {
-            Some(_) => Op::Convert { format: out_format, clean_obo: None, output: Some(path), check: None },
-            None => Op::Write { path },
-        }));
-    }
-    steps
 }
 
 /// A leading shell environment assignment token, `NAME=value` where `NAME` is a
@@ -3189,6 +3053,40 @@ mod tests {
             assert!(args.iter().any(|a| a.starts_with("reports/")), "{line}: {args:?}");
             assert!(!steps.iter().any(|s| matches!(s, Step::Op(Op::Write { .. }))), "{line}: {steps:?}");
         }
+    }
+
+    /// An `owltools` line is one command, run as it is written: its operations
+    /// and the file its `-o` names are both the line's.
+    #[test]
+    fn an_owltools_line_runs_as_it_is_written() {
+        for line in [
+            "owltools --use-catalog x.obo --merge-axiom-annotations -o -f obo x.norm",
+            "../bin/owltools x.owl --remove-axiom-annotations --extract-mingraph -o y.owl",
+            "OWLTOOLS_MEMORY=20G owltools x.owl --merge-imports-closure -o y.owl",
+            "owltools x.owl -o -f obo y.obo",
+        ] {
+            let steps = parse_command(line, "robot");
+            assert!(matches!(&steps[..], [Step::Shell { command, .. }] if command == line), "{steps:?}");
+        }
+    }
+
+    /// An ontology command opens its own input where a command before it on the
+    /// line may have written that file, and nothing but a message, a new folder
+    /// or a removal before it leaves the file as the recipe found it.
+    #[test]
+    fn a_command_opens_the_file_an_earlier_command_of_its_line_may_have_written() {
+        let opened = |line: &str| -> Vec<bool> {
+            parse_command(line, "robot").iter().map(|s| matches!(s, Step::Boundary { input: Some(i) } if i == "x.obo")).collect()
+        };
+        for first in ["owltools a.obo -o -f obo x.obo", "cp a.obo x.obo", "./make-it.sh", "robot convert -i a.obo -o x.obo"] {
+            assert_eq!(opened(&format!("{first} && robot convert -i x.obo -o y.obo")), [false, true, false], "{first}");
+        }
+        for first in ["mkdir -p tmp", "rm -f y.obo", "echo start"] {
+            assert_eq!(opened(&format!("{first} && robot convert -i x.obo -o y.obo")), [false, false], "{first}");
+        }
+        assert_eq!(opened("robot convert -i x.obo -o y.obo"), [false]);
+        let steps = parse_command("cp a.obo x.obo && robot convert -i x.obo -o y.obo || true", "robot");
+        assert!(matches!(&steps[..], [Step::MayFail(list)] if matches!(&list[1], Step::Boundary { input: Some(i) } if i == "x.obo")), "{steps:?}");
     }
 
     /// A `#` that opens a word, outside quotes and substitutions, makes the rest

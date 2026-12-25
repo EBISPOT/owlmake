@@ -1,0 +1,19 @@
+format-version: 1.2
+remark: Includes Ontology(OntologyID(OntologyIRI(<http://purl.obolibrary.org/obo/x/part.owl>) VersionIRI(<http://purl.obolibrary.org/obo/x/2026-01-02/part.owl>))) [Axioms: 5 Logical Axioms: 1]
+ontology: x
+
+[Term]
+id: X:0000001
+name: one
+xref: Y:1 {source="A:1", source="B:1"}
+is_a: X:0000002 ! two
+
+[Term]
+id: X:0000002
+name: two
+is_a: X:0000003 ! three
+
+[Term]
+id: X:0000003
+name: three
+

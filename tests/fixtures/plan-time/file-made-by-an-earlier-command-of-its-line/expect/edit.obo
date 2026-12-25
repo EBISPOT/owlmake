@@ -1,0 +1,19 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:0000001
+name: one
+def: "A term." [X:patterns/by_gene\]]
+synonym: "uno" EXACT [A:1]
+synonym: "uno" NARROW [X:design_pattern, X:patterns/by_gene\]]
+xref: Y:1 {source="A:1", source="X:equivalentTo"}
+xref: Y:2 {source="D:4"}
+is_a: X:0000002 {source="A:1", source="B:1"} ! two
+property_value: seeAlso "https://example.org/a" xsd:anyURI {source="Q:1"}
+
+[Term]
+id: X:0000002
+name: two
+xref: Y:3 {source="X:equivalentTo"}
+

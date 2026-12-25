@@ -2117,14 +2117,6 @@ fn plan_rule_by(
         // model, so the scan continues past it; the first robot line that names
         // no input is where the rule's own `$<` comes in, and the scan stops
         // there rather than reaching a later line's `--input`.
-        //
-        // An `owltools` command ahead of every robot one opens the pipeline
-        // instead, over the rule's `$<`: the robot command goes on from what it
-        // made, as the standard subset rule of an ODK 1.5 release does with
-        // `owltools $< … -o $@.tmp.owl && mv $@.tmp.owl $@ && robot annotate --input $@ …`.
-        if !shell_line && !saw_robot_line && opens_with_owltools(&expanded, robot_prefix) && read.iter().any(changes_model) {
-            saw_robot_line = true;
-        }
         if !shell_line && !saw_robot_line && is_robot_line(&expanded, robot_prefix) {
             saw_robot_line = true;
             recipe_input = first_robot_input(&expanded, robot_prefix);
@@ -2156,14 +2148,21 @@ fn plan_rule_by(
         //    — uPheno's bridge, OBA's PATO construct, EFO's legal_diseases — names
         //    its input explicitly.
         //
-        // A recipe whose commands run as the lines they are opens none.
+        // A recipe whose commands run as the lines they are opens none, and a robot
+        // invocation that follows another command of its line has its boundary
+        // where it stands, after what that command wrote.
         //
         // A line that opens over a REMOTE ontology is a boundary on ANY line,
         // including the first: an IRI cannot become the rule's `$<`, which is
         // resolved to a path, so the boundary is how the plan names it. Only
         // the input the line opens WITH counts: `merge -I <b> -i a.owl` opens
         // over `a.owl`, and `<b>` is one more input merged into it.
-        if !shell_line && !as_lines && !line_steps.is_empty() && is_robot_line(&expanded, robot_prefix) {
+        if !shell_line
+            && !as_lines
+            && !line_steps.is_empty()
+            && is_robot_line(&expanded, robot_prefix)
+            && opens_its_input(&line_steps) != Some(true)
+        {
             let opens_with = match first_robot_iri_input(&expanded, robot_prefix) {
                 Some(iri) => Some(iri),
                 // Where the line opens over the names of a listing, it opens
@@ -4547,6 +4546,16 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
             }));
         }
     }
+    // A mirror's pipeline opens the file its fetch wrote, so a boundary that
+    // opens that same file first is not a step of it.
+    let files = steps.iter().take_while(|s| matches!(s, Step::File(_))).count();
+    let fetched = steps[..files].iter().rev().find_map(|s| match s {
+        Step::File(crate::build::recipe::FileOp::Fetch { dst, .. }) => Some(dst.clone()),
+        _ => None,
+    });
+    if fetched.is_some() && matches!(steps.get(files), Some(Step::Boundary { input }) if *input == fetched) {
+        steps.remove(files);
+    }
     steps
 }
 
@@ -4626,19 +4635,6 @@ fn is_robot_line(cmd: &str, robot_prefix: &str) -> bool {
         let toks = robot::tokenize(seg);
         !toks.is_empty() && robot::is_robot(&toks, robot_prefix)
     })
-}
-
-/// Whether the first ontology command of a recipe line is an `owltools` one.
-fn opens_with_owltools(cmd: &str, robot_prefix: &str) -> bool {
-    cmd.split(['|', ';', '&'])
-        .map(robot::tokenize)
-        .filter_map(|toks| {
-            let word = toks.iter().find(|t| !robot::is_env_assignment(t))?;
-            let owltools = word == "owltools" || word.ends_with("/owltools");
-            (owltools || robot::is_robot(&toks, robot_prefix)).then_some(owltools)
-        })
-        .next()
-        .unwrap_or(false)
 }
 
 /// The REMOTE ontology a robot line opens over (`--input-iri` / `-I`), where
@@ -5257,6 +5253,17 @@ fn first_command(line_steps: &mut Vec<Step>) -> &mut Vec<Step> {
     line_steps
 }
 
+/// Whether the first step of a line that works on an ontology opens the file it
+/// reads (`true`) or goes on from the ontology in hand; `None` where none does.
+fn opens_its_input(line_steps: &[Step]) -> Option<bool> {
+    line_steps.iter().find_map(|step| match step {
+        Step::Boundary { .. } => Some(true),
+        Step::Op(_) | Step::Partial { .. } => Some(false),
+        Step::MayFail(cmd) => opens_its_input(cmd),
+        _ => None,
+    })
+}
+
 /// Drop each write of the target that the pipeline's closing write performs.
 ///
 /// The closing write writes the target from the model the steps end with. A
@@ -5392,6 +5399,10 @@ fn changes_model(step: &Step) -> bool {
 /// entirely. After a step that puts a file at the target there is no closing
 /// write to stand for them ([`drop_target_write`]), and they stay as they are.
 ///
+/// A target whose own name gives no format has only the staging file's name to
+/// say what it is written in, so there both steps stand: MONDO's `NORM` is
+/// `convert -i NORM.norm -o NORM.tmp.obo && mv NORM.tmp.obo NORM`.
+///
 /// Two `annotate`s side by side are one annotation of the ontology, and are
 /// recorded as one, unless either clears the existing annotations or both set
 /// the same IRI — there the order is the meaning.
@@ -5409,6 +5420,7 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str) {
         };
         let folds = !put(before)
             && same_file(dst, target)
+            && crate::io::Format::from_path(std::path::Path::new(target)).is_ok()
             && matches!((staged, src.as_slice()), (Some(o), [only]) if o == only && !same_file(o, target));
         if folds {
             steps.pop();

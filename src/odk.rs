@@ -79,19 +79,19 @@ pub struct ImportGroup {
 )]
 pub struct ImportProduct {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mirror_from: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub make_base: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub use_base: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub base_iris: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mirror_type: Option<String>,
     /// ODK `is_large_import`: skipped by the `refresh-imports-excluding-large`
     /// target so the (often huge) source need not be re-mirrored every time.
-    #[serde(default, alias = "is_large_import")]
+    #[serde(default, alias = "is_large_import", skip_serializing_if = "std::ops::Not::not")]
     pub is_large: bool,
 }
 
