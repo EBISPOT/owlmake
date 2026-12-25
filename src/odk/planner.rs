@@ -10,6 +10,7 @@ use std::path::Path;
 
 use anyhow::Result;
 
+use crate::plan::listing::{first_prerequisite, in_any_list};
 use crate::plan::stems::Stem;
 use crate::plan::step::{Capture, Condition, Op, Step};
 use crate::plan::{ArtefactPlan, ImportPlan, Plan};
@@ -2015,7 +2016,11 @@ fn own_rule_beside(
         let by = Some((&way.rule, Some(way.stem.clone())));
         let planned = plan_rule_by(repo, make, robot_prefix, target, false, by);
         let made = crate::plan::stems::made_for(&among[*i], stem).ok().map(|made| made.joined_to(&own));
-        let alike = |(planned, made): (ArtefactPlan, ArtefactPlan)| planned.input == made.input && built_alike(&planned, &made);
+        let input = |a: &ArtefactPlan| a.input.as_deref().map(in_any_list);
+        let needing = |a: ArtefactPlan| ArtefactPlan { needs: a.needs.iter().map(|n| in_any_list(n)).collect(), ..a };
+        let alike = |(planned, made): (ArtefactPlan, ArtefactPlan)| {
+            input(&planned) == input(&made) && built_alike(&needing(planned), &needing(made))
+        };
         !crate::plan::stems::is_refused(&among[*i]) && planned.zip(made).is_some_and(alike)
     };
     let told = ways.len() == 1 || (ways.len() == makers.len() && ways.iter().zip(&makers).skip(1).all(as_stated));
@@ -2113,7 +2118,7 @@ fn plan_rule_by(
     // one run's switches into a plan meant to be portable: planned under `MIR=false`,
     // MONDO's recipes would record the permanently-dead `[ false = true ]`, with
     // every fetch beneath it unreachable however the plan was later invoked.
-    let prereq_input = prereqs.first().map(|first| super::makefile::first_prerequisite(first, target));
+    let prereq_input = prereqs.first().map(|first| first_prerequisite(first, target));
     // What the recipe's FIRST invocation opens its pipeline with, which is what
     // the pipeline actually reads. A rule's first prerequisite is a dependency
     // edge; only a recipe that spells `$<` also makes it the input.
@@ -2216,7 +2221,7 @@ fn plan_rule_by(
                 saw_robot_line = true;
                 recipe_input = first_robot_input(&expanded, robot_prefix)
                     .filter(|file| owlmakes_own || !crate::build::recipe::has_shell_expansion(file))
-                    .map(|file| super::makefile::first_prerequisite(&file, target));
+                    .map(|file| first_prerequisite(&file, target));
             }
         }
         if stdout_file.is_none() && !as_lines {
@@ -2269,7 +2274,7 @@ fn plan_rule_by(
         {
             let opens_with = first_robot_iri_input(&expanded, robot_prefix).or_else(|| {
                 first_robot_input(&expanded, robot_prefix)
-                    .map(|file| super::makefile::first_prerequisite(&file, target))
+                    .map(|file| first_prerequisite(&file, target))
                     .filter(|file| command_lines > 0 || file == target)
             });
             if let Some(input) = opens_with {
@@ -4930,7 +4935,7 @@ fn works_on_an_ontology(step: &Step) -> bool {
 fn open_the_first_listed(steps: &mut [Step], target: &str) {
     for step in steps {
         match step {
-            Step::Boundary { input: Some(file) } => *file = super::makefile::first_prerequisite(file, target),
+            Step::Boundary { input: Some(file) } => *file = first_prerequisite(file, target),
             Step::MayFail(steps) | Step::OrElse { steps, .. } => open_the_first_listed(steps, target),
             Step::Branch { then_steps, else_steps, .. } => {
                 open_the_first_listed(then_steps, target);

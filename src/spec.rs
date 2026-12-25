@@ -4387,7 +4387,9 @@ impl OwlmakeSpec {
         }
         for t in &self.targets {
             let own = t.own_rule.iter().flat_map(|own| own.needs.iter().chain(&own.order_only));
-            if let Some(need) = own.into_iter().find(|n| !t.needs.contains(n)) {
+            let of_its_needs = |n: &String| t.needs.iter().any(|m| crate::plan::listing::same_prerequisite(m, n));
+            if let Some(need) = own.into_iter().find(|n| !of_its_needs(n)) {
+                let need = crate::plan::listing::shown(need);
                 bail!(
                     "target `{}` lists `{need}` under its `own_rule`, which says which of its `needs` a rule \
                      of its own gives it, and does not list it under `needs`",
@@ -4522,7 +4524,8 @@ impl OwlmakeSpec {
                         grown.input = own.input.clone();
                     }
                     let added = |all: &[String], had: &[String]| -> Vec<String> {
-                        all.iter().filter(|n| !had.contains(n)).cloned().collect()
+                        let had = |n: &String| had.iter().any(|h| crate::plan::listing::same_prerequisite(h, n));
+                        all.iter().filter(|n| !had(n)).cloned().collect()
                     };
                     let joined = normal(&own).starts_with(&normal(theirs))
                         && own.order_only.starts_with(&theirs.order_only);
@@ -4533,12 +4536,18 @@ impl OwlmakeSpec {
                     };
                     // Prerequisites added to a target a pattern target makes are
                     // a rule of the target's own.
-                    let told = own.own_rule == theirs.own_rule || own.own_rule.as_ref() == Some(&additions);
-                    if own.own_rule.as_ref() == Some(&additions) {
+                    let of_its_own = own.own_rule.as_ref().is_some_and(|own| own.says_what(&additions));
+                    let told = own.own_rule == theirs.own_rule || of_its_own;
+                    if of_its_own {
                         // They are all there is of the target under a switch that
                         // takes the pattern target away.
                         let alone = |b: &BranchSpec| {
-                            b.steps.is_empty() && b.needs == additions.needs && b.order_only == additions.order_only
+                            let states = crate::plan::OwnRule {
+                                needs: b.needs.clone(),
+                                order_only: b.order_only.clone(),
+                                first_only: additions.first_only,
+                            };
+                            b.steps.is_empty() && states.says_what(&additions)
                         };
                         grown.branches.extend(own.branches.iter().filter(|b| alone(b)).cloned());
                     }

@@ -28,3 +28,8 @@ none-listed.ofn:
 
 none-listed-later.ofn: base.ofn
 	touch none-listed-later.txt && robot merge $(foreach part,$(NONE),-i $(part)) -i base.ofn -o $@
+
+# A pattern rule's recipe, over files that a rule of the target's own lists.
+listed.merged.ofn: $(PARTS)
+%.merged.ofn:
+	robot merge $(patsubst %,-i %,$^) -o $@
