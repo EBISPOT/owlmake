@@ -8282,6 +8282,85 @@ fn reason_with_emr_asserts_the_restrictions_it_infers() {
     reason("reason-emr", "elk", &kept, "reason-emr.elk-indirect.robot.ofn");
 }
 
+/// A statement of an RDF document that nothing is read from — an annotation of a
+/// node the document says no more of, an `rdf:Statement` — is named on the
+/// console, those of the document that was asked for and not those of its imports,
+/// and fails it under `--strict`. The list is ROBOT 1.9.11's, line for line, the
+/// same twice.
+#[test]
+fn a_statement_left_unread_is_named() {
+    let out = tmp("rdf-unread-out.ofn");
+    const MARK: &str = " ERROR org.obolibrary.robot.IOHelper - ";
+    for source in ["rdf-unread", "rdf-nested-annotations"] {
+        let convert = |options: &[&str]| {
+            let source = robot_fixture(&format!("{source}.owl"));
+            bin().args(["convert", "--input"]).arg(source).args(options).arg("--output").arg(&out).output().unwrap()
+        };
+        let run = convert(&[]);
+        assert!(run.status.success(), "{source}: {}", String::from_utf8_lossy(&run.stderr));
+        let said = String::from_utf8_lossy(&run.stdout).to_string();
+        let list = said.split_once(MARK).map_or("", |(_, list)| list);
+        assert_eq!(list, fixture_text(&format!("{source}.unread.txt")), "{source}");
+        let strict = convert(&["--strict"]);
+        assert!(!strict.status.success(), "{source} passed --strict");
+        let why = String::from_utf8_lossy(&strict.stderr).to_string();
+        assert!(why.contains("UNPARSED TRIPLES ERROR input ontology contains"), "{source}: {why}");
+    }
+    // An import's are its own.
+    let importer = tmp("rdf-unread-importer.owl");
+    let catalog = tmp("rdf-unread-catalog.xml");
+    std::fs::write(
+        &importer,
+        "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmlns:owl=\"http://www.w3.org/2002/07/owl#\">\
+         <owl:Ontology rdf:about=\"http://example.org/importer\">\
+         <owl:imports rdf:resource=\"http://example.org/unread\"/></owl:Ontology></rdf:RDF>",
+    )
+    .unwrap();
+    std::fs::write(
+        &catalog,
+        format!(
+            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><uri name=\"http://example.org/unread\" uri=\"{}\"/></catalog>",
+            robot_fixture("rdf-unread.owl").display()
+        ),
+    )
+    .unwrap();
+    let run = bin()
+        .args(["merge", "--catalog"])
+        .arg(&catalog)
+        .arg("--input")
+        .arg(&importer)
+        .arg("--output")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert!(std::fs::read_to_string(&out).unwrap().contains("example.org/unread#A"), "the import is not merged");
+    assert!(!String::from_utf8_lossy(&run.stdout).contains(MARK), "{}", String::from_utf8_lossy(&run.stdout));
+    for file in [&out, &importer, &catalog] {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+/// A Turtle document whose IRIs hold characters no IRI may — `<…/a{b}>`,
+/// `<…/x|y^z>` — is read with them as they are written. Its unlabelled nodes are
+/// numbered with its anonymous individuals, and a string it does not type stays
+/// untyped, which places it before a tagged one. As ROBOT 1.9.11 converts it, the
+/// same twice. A document that is not Turtle otherwise is still refused.
+#[test]
+fn turtle_with_characters_no_iri_holds_is_read_as_written() {
+    for format in ["ofn", "owl"] {
+        let got = convert_fixture("turtle-iri-braces.ttl", &format!("turtle-iri-braces-out.{format}"), &[]);
+        assert_eq!(got, fixture_text(&format!("turtle-iri-braces.robot.{format}")), "{format}");
+    }
+    let (source, out) = (tmp("turtle-iri-space.ttl"), tmp("turtle-iri-space-out.ofn"));
+    std::fs::write(&source, "<http://x.org/a{b}> <http://x.org/p> <http://x.org/c d> .\n").unwrap();
+    let run = bin().args(["convert", "--input"]).arg(&source).arg("--output").arg(&out).output().unwrap();
+    assert!(!run.status.success());
+    let why = String::from_utf8_lossy(&run.stderr).to_string();
+    assert!(why.contains("Unexpected character U+7B at index 14"), "{why}");
+    let _ = std::fs::remove_file(&source);
+}
+
 /// `materialize` asserts the direct superclasses its reasoner infers, the
 /// restrictions over the ontology's object properties among them. The EL
 /// reasoners infer nothing from a universal restriction or a functional

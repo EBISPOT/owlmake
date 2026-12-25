@@ -248,7 +248,68 @@ fn read_ontology_bytes(path: &Path) -> Result<Vec<u8>> {
 
 pub fn load(path: &Path) -> Result<Model> {
     let _open = imports::alone(path);
-    read_document(path, None)
+    report_unread(read_document(path, None)?)
+}
+
+thread_local! {
+    /// The statements the document just read left unread.
+    static UNREAD: std::cell::RefCell<Vec<rdfxml::Unread>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Say which statements of the RDF document `model` was read from state nothing
+/// an ontology holds — an `owl:Annotation` block about nothing, a restriction
+/// nothing uses — with a hint where they are a mistake with a known remedy. They
+/// are an error under `--strict`. An import's are not reported: the document that
+/// imports it is the one that was asked for.
+fn report_unread(model: Model) -> Result<Model> {
+    let unread = UNREAD.with(|u| std::mem::take(&mut *u.borrow_mut()));
+    if unread.is_empty() {
+        return Ok(model);
+    }
+    let named = |node: &str| if node.starts_with("_:") { node.to_string() } else { format!("<{node}>") };
+    let mut lines = String::new();
+    for u in &unread {
+        let object = if u.literal { u.object.clone() } else { named(&u.object) };
+        lines += &format!("\n - {} {} {object}.", named(&u.subject), named(&u.predicate));
+    }
+    if unread.iter().any(|u| !u.literal && u.object == "http://www.w3.org/1999/02/22-rdf-syntax-ns#Statement") {
+        lines += "\n\nHint: you may be using RDF reification - try replacing 'rdf:Statement' with 'owl:Axiom'";
+    }
+    let vocabulary = [
+        "http://www.w3.org/2002/07/owl#",
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+        "http://www.w3.org/2000/01/rdf-schema#",
+    ];
+    let mut undeclared: Vec<&str> = Vec::new();
+    for u in unread.iter().filter(|u| !vocabulary.iter().any(|ns| u.predicate.starts_with(ns))) {
+        if !undeclared.contains(&u.predicate.as_str()) {
+            undeclared.push(&u.predicate);
+        }
+    }
+    if !undeclared.is_empty() {
+        let declared: std::collections::HashSet<&str> = model
+            .ont
+            .iter()
+            .filter_map(|ac| entities::declaration(&ac.component).map(|(_, iri)| iri))
+            .collect();
+        undeclared.retain(|p| !declared.contains(p));
+    }
+    if !undeclared.is_empty() {
+        let hashes: Vec<i32> = undeclared.iter().map(|p| crate::owlapi_hash::iri_hash(p)).collect();
+        lines += "\n\nHint: you have undeclared predicates - try adding 'rdf:type' declarations to the following:";
+        for at in crate::owlapi_hash::hashset_order(&hashes) {
+            lines += &format!("\n - {}", undeclared[at]);
+        }
+    }
+    let count = unread.len();
+    if run_options().strict {
+        bail!("UNPARSED TRIPLES ERROR input ontology contains {count} triple(s) that could not be parsed:{lines}\n");
+    }
+    crate::cmd::reason::log_error(
+        "org.obolibrary.robot.IOHelper",
+        &format!("Input ontology contains {count} triple(s) that could not be parsed:{lines}\n"),
+    );
+    Ok(model)
 }
 
 /// Read the document at `path` in `format`, or in the format its name and
@@ -430,7 +491,7 @@ pub fn load_with(path: &Path, format: Option<&str>) -> Result<Model> {
         Some(name) => {
             let fmt = Format::from_name(name)?;
             let _open = imports::alone(path);
-            read_document(path, Some(fmt))
+            report_unread(read_document(path, Some(fmt))?)
         }
         None => load(path),
     }
@@ -511,7 +572,7 @@ pub fn load_iri(iri: &str, format: Option<&str>) -> Result<Model> {
     IN_IRI.with(|c| *c.borrow_mut() = Some(iri.to_string()));
     let r = load_from(std::io::Cursor::new(bytes), fmt).with_context(|| format!("parsing {iri}"));
     IN_IRI.with(|c| *c.borrow_mut() = None);
-    r
+    report_unread(r?)
 }
 
 /// What a fetch does with the content coding a server applies to its answer
@@ -1441,6 +1502,7 @@ fn version_iri_statement(ont: &mut Onto) {
 
 /// Load an ontology of the given format from any buffered reader.
 pub fn load_from<R: BufRead>(reader: R, fmt: Format) -> Result<Model> {
+    UNREAD.with(|u| u.borrow_mut().clear());
     let mut model = guard_parse(fmt, move || load_from_raw(reader, fmt))?;
     ontology_id_as_made(&mut model)?;
     literals_as_made(&mut model.ont);
@@ -1586,7 +1648,8 @@ fn canonicalize_rules(model: &mut Model) {
 /// The model a document's statements translate to, its anonymous individuals
 /// named as [`rdfxml::Statements`] named them; the run's counter goes on after
 /// them. `syntax` names the document's syntax in an error.
-pub(crate) fn model_from_statements(read: rdfxml::Read, syntax: &str) -> Result<Model> {
+pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Result<Model> {
+    UNREAD.with(|u| *u.borrow_mut() = std::mem::take(&mut read.unread));
     let b = horned_owl::model::Build::new_rc();
     let mut rdf_cfg = ParserConfiguration::new(&b);
     rdf_cfg.lax = !run_options().strict;
