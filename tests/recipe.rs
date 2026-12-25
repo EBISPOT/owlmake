@@ -908,6 +908,36 @@ fn a_wildcard_that_names_no_file_is_a_prerequisite_that_is_not_there() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A name no rule makes is looked for when its turn comes, since the recipe of a goal
+/// before it may write the file. What comes before one that is not there is made, and
+/// under `-k` what comes after it too. As GNU Make 4.3 has it.
+#[test]
+fn a_goal_may_be_a_file_that_a_goal_before_it_writes() {
+    let makefile = "a.out:\n\techo a | tee log.txt > $@\nb.out:\n\techo b > $@\n";
+    for (name, args, ok, made) in [
+        ("written", &["a.out", "log.txt"][..], true, &["a.out", "log.txt"][..]),
+        ("not-yet", &["log.txt", "a.out"], false, &[]),
+        ("absent", &["a.out", "absent.txt", "b.out"], false, &["a.out", "log.txt"]),
+        ("absent-and-going-on", &["-k", "absent.txt", "a.out"], false, &["a.out", "log.txt"]),
+    ] {
+        let dir = workdir(&format!("goal-in-its-turn-{name}"));
+        std::fs::write(dir.join("Makefile"), makefile).unwrap();
+        let (planned, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+        assert!(planned, "{said}");
+        for how in ["with the Makefile", "from the plan alone"] {
+            let (built, said) = make_within(&dir, args, 30).expect("building");
+            assert_eq!(built, ok, "`om make {args:?}` {how}:\n{said}");
+            assert!(ok || said.contains("no rule to make target"), "`om make {args:?}` {how}:\n{said}");
+            for file in ["a.out", "b.out", "log.txt"] {
+                let there = std::fs::remove_file(dir.join(file)).is_ok();
+                assert_eq!(there, made.contains(&file), "`{file}` after `om make {args:?}` {how}:\n{said}");
+            }
+            let _ = std::fs::remove_file(dir.join("Makefile"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A target whose build fails is not built again in that run, and nothing that
 /// needs it is built either: the file of its name on disk is not this run's,
 /// however much newer than what needs it. As GNU Make 4.3 builds `all` here, with

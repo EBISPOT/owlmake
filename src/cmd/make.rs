@@ -827,13 +827,20 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     };
     // Classify and validate every selector up front so a typo or an unsupported
     // target fails clearly rather than as a confusing empty plan. A name nothing
-    // makes is a file that is there, or an error.
+    // makes is a file that is there when its turn comes, or an error: the recipe of a
+    // goal before it may write it (`om make a.out log.txt`).
     let is_file = |t: &String| files_are_goals && targets.contains(t) && repo.dir.join(t).exists();
+    let in_its_turn = |at: usize, t: &String| files_are_goals && targets.contains(t) && (at > 0 || keep_going);
     let kinds: Vec<(String, Kind)> = selection
         .iter()
-        .map(|g| match g {
+        .enumerate()
+        .map(|(at, g)| match g {
             Goal::Target(t) => match classify(&full_plan, t) {
                 Kind::Unknown if defaulted || is_file(t) || stands(t) => (t.clone(), Kind::Source),
+                Kind::Unknown if in_its_turn(at, t) => {
+                    status!("make: no rule makes `{t}`: it has to be there once the goals before it are made");
+                    (t.clone(), Kind::Source)
+                }
                 kind => (t.clone(), kind),
             },
             Goal::StepsOf(t, after) => (t.clone(), Kind::Steps { after: after.clone() }),
@@ -976,7 +983,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 }
                 Ok(())
             }
-            Kind::Source => bail!("no rule to make target `{t}`, needed by the default build"),
+            Kind::Source if defaulted => bail!("no rule to make target `{t}`, needed by the default build"),
+            Kind::Source => {
+                bail!("no rule to make target `{t}`\navailable targets: {}", known_targets(repo, plan)?)
+            }
             Kind::Unsupported(_) | Kind::Unknown => unreachable!(),
         }
     };
