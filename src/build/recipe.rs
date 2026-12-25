@@ -2205,7 +2205,19 @@ pub fn run_step_command(cmd: &str, dir: &Path, robot_prefix: &str, env: &[(Strin
 /// redirection), for steps that recorded their tokens rather than a line:
 /// `Jq`, `Sssom`, `OwlmakeCli`.
 pub fn run_owlmake_args(args: &[String], dir: &Path, env: &[(String, String)]) -> Result<()> {
-    run_tool(&owlmake_exe(), args, &args.join(" "), dir, &Redirects::default(), env)
+    run_owlmake_args_printing_to(args, dir, env, None)
+}
+
+/// [`run_owlmake_args`] with what the command prints added to the end of `file`,
+/// where there is one.
+pub(crate) fn run_owlmake_args_printing_to(
+    args: &[String],
+    dir: &Path,
+    env: &[(String, String)],
+    file: Option<PathBuf>,
+) -> Result<()> {
+    let printed = file.map(|f| (f.display().to_string(), true));
+    run_tool(&owlmake_exe(), args, &args.join(" "), dir, &Redirects { stdout: printed, ..Redirects::default() }, env)
 }
 
 #[cfg(test)]
