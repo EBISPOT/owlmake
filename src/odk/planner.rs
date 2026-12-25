@@ -19,10 +19,6 @@ use super::robot;
 use super::workflows::Version;
 use super::OdkRepo;
 
-/// The newest artefact-format generation owlmake's version-gated output
-/// behaviours know about, used when a repo pins none.
-const CURRENT_ROBOT: Version = (1, 9, 10);
-
 pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let plan = match repo.edit_file {
         Some(_) => build_edit_only(repo, only),
@@ -2678,6 +2674,29 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
     out
 }
 
+/// The ODK release the repo itself declares, if it declares one.
+///
+/// A repo built by the image states its release — in the Makefile's
+/// `ODK_VERSION_MAKEFILE`, in the wrapper script beside it, or as the `container:` of its
+/// workflows. A repo with a hand-written Makefile that launches its own tool
+/// states no release at all, and `None` is the honest answer: what it emulates is
+/// a tool version, recorded separately.
+fn odk_declared_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Option<Version> {
+    use super::workflows::odk_image_version;
+    let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
+    if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
+        return None;
+    }
+    let declared = var("ODK_VERSION_MAKEFILE");
+    let declared = declared.trim().trim_start_matches('v');
+    let parts: Vec<u32> = declared.split('.').filter_map(|p| p.parse().ok()).collect();
+    match parts.as_slice() {
+        [maj, min, patch, ..] => Some((*maj, *min, *patch)),
+        [maj, min] => Some((*maj, *min, 0)),
+        _ => odk_image_version(&repo.root, &repo.dir),
+    }
+}
+
 /// The artefact-format generation this repo's own build resolves to, as the repo
 /// itself declares it — in its generated Makefile, in `run.sh`, or in the
 /// workflow that installs its toolchain.
@@ -2702,36 +2721,15 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
 /// `.github/workflows/`. EFO installs v1.9.7 there — the same generation its
 /// `ROBOT = ../../bin/robot` launcher points at — so `efo.json` carries no
 /// nested `meta`.
-/// The ODK release the repo itself declares, if it declares one.
 ///
-/// A repo built by the image states its release — in the Makefile's
-/// `ODK_VERSION_MAKEFILE`, in the wrapper script beside it, or as the `container:` of its
-/// workflows. A repo with a hand-written Makefile that launches its own tool
-/// states no release at all, and `None` is the honest answer: what it emulates is
-/// a tool version, recorded separately.
-fn odk_declared_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Option<Version> {
-    use super::workflows::odk_image_version;
-    let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
-    if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
-        return None;
-    }
-    let declared = var("ODK_VERSION_MAKEFILE");
-    let declared = declared.trim().trim_start_matches('v');
-    let parts: Vec<u32> = declared.split('.').filter_map(|p| p.parse().ok()).collect();
-    match parts.as_slice() {
-        [maj, min, patch, ..] => Some((*maj, *min, *patch)),
-        [maj, min] => Some((*maj, *min, 0)),
-        _ => odk_image_version(&repo.root, &repo.dir),
-    }
-}
-
-fn emulate_robot_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Version {
+/// A repo that says neither has none, and its outputs follow owlmake's own
+/// conventions.
+fn emulate_robot_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Option<Version> {
     use super::workflows::{ci_robot_version, odk_image_version, odk_robot_version};
     let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
     if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
         // Not ODK-generated: the repo's CI is the statement of which version runs.
-        // Absent one, assume the current generation.
-        return ci_robot_version(&repo.root).unwrap_or(CURRENT_ROBOT);
+        return ci_robot_version(&repo.root);
     }
     let declared = var("ODK_VERSION_MAKEFILE");
     let declared = declared.trim().trim_start_matches('v');
@@ -2739,12 +2737,11 @@ fn emulate_robot_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> V
     let odk = match parts.as_slice() {
         [maj, min, patch, ..] => Some((*maj, *min, *patch)),
         [maj, min] => Some((*maj, *min, 0)),
-        // The Makefile does not say. The repo still does, in `run.sh` and in the
-        // `container:` its workflows name — and if it says nothing anywhere, the
-        // ODK it would be built with today is the current one.
+        // The Makefile does not say. The repo still may, in `run.sh` and in the
+        // `container:` its workflows name.
         _ => odk_image_version(&repo.root, &repo.dir),
     };
-    odk.map_or(CURRENT_ROBOT, odk_robot_version)
+    odk.map(odk_robot_version)
 }
 
 /// Whether the repo's `$(ROBOT)` launcher carries one of the given global flags.
@@ -4412,8 +4409,8 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // No Makefile was read, so no backtick named a version file: an ODK yaml
         // states its version directly, and `version` below is that literal.
         version_file: None,
-        // No Makefile was read, so the repo stated no ODK release here; the
-        // current tool generation below is the honest default.
+        // No Makefile was read, so the repo stated no ODK release here, and no
+        // tool version either.
         emulate_odk_version: None,
         // A repo with no Makefile has no conditional rule sets, so it exposes no
         // rebuild switches: an empty list is the honest statement, and
@@ -4445,7 +4442,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty()),
         catalog_file: Some(CONVENTIONAL_CATALOG.to_string()),
-        emulate_robot_version: CURRENT_ROBOT,
+        emulate_robot_version: None,
         strict: false,
         xml_entities: false,
         dosdp,

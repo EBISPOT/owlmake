@@ -1116,6 +1116,10 @@ pub fn run_target_recipe(
 /// starts inheriting the document's prefixes.
 const ROBOT_1_9_9: (u32, u32, u32) = (1, 9, 9);
 
+/// The artefact-format generation of a build whose plan states no version: the
+/// newest whose version-dependent behaviours are owlmake's own conventions.
+const CURRENT_ROBOT: (u32, u32, u32) = (1, 9, 10);
+
 /// Apply the byte-level output conventions a repo's existing releases were made
 /// under, from the one plan field that records which side of the boundary it is
 /// on.
@@ -1137,8 +1141,10 @@ const ROBOT_1_9_9: (u32, u32, u32) = (1, 9, 9);
 /// every report, export and term expansion writes or reads, so it is selected from
 /// the same recorded version.
 ///
-/// One convention reads the ODK release instead: a build that emulates one neither
-/// writes nor reads OBO `[Instance]` frames, because that release does neither.
+/// Two conventions ask only whether a version is stated at all, a tool version
+/// or a release, because every version answers alike. A build that emulates one
+/// neither writes nor reads OBO `[Instance]` frames, and its OBO Graphs JSON
+/// leaves out an individual's existential; a build that states none does both.
 ///
 /// Every owlmake process the build starts runs under the same emulation
 /// ([`emulation_args`]), so a step writes the same bytes whether it runs in this
@@ -1151,11 +1157,19 @@ pub fn set_robot_behaviours(plan: &Plan) {
 }
 
 /// The releases a run writes as: a plan's `emulate_robot_version` and
-/// `emulate_odk_version`.
+/// `emulate_odk_version`, each where the plan states it. A plan that states
+/// neither is written under owlmake's own conventions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Emulation {
-    pub robot: (u32, u32, u32),
+    pub robot: Option<(u32, u32, u32)>,
     pub odk: Option<(u32, u32, u32)>,
+}
+
+impl Emulation {
+    /// Whether the plan states a version to write as.
+    fn is_stated(&self) -> bool {
+        self.robot.is_some() || self.odk.is_some()
+    }
 }
 
 /// The emulation this process runs under: `None` while no plan governs the run.
@@ -1167,13 +1181,15 @@ static EMULATION: std::sync::Mutex<Option<Emulation>> = std::sync::Mutex::new(No
 /// (see [`set_robot_behaviours`]). `None` returns them to the conventions of a
 /// run no plan governs.
 pub fn set_emulation(emulation: Option<Emulation>) {
-    let post_1_9_9 = emulation.map(|e| e.robot >= ROBOT_1_9_9);
+    let robot = emulation.map(|e| e.robot.unwrap_or(CURRENT_ROBOT));
+    let post_1_9_9 = robot.map(|v| v >= ROBOT_1_9_9);
+    let own_conventions = !emulation.is_some_and(|e| e.is_stated());
     crate::io::obograph::set_nest_axiom_anns(post_1_9_9.unwrap_or(false));
     crate::cmd::query::set_update_keeps_prefixes(post_1_9_9.unwrap_or(true));
     crate::sssom::converter::set_obo_epm(post_1_9_9.unwrap_or(true));
-    crate::report::set_obo_context(emulation.map(|e| e.robot));
-    crate::io::obo::set_instance_frames(emulation.is_none_or(|e| e.odk.is_none()));
-    crate::io::obograph::set_individual_restrictions(emulation.is_none_or(|e| e.odk.is_none()));
+    crate::report::set_obo_context(robot);
+    crate::io::obo::set_instance_frames(own_conventions);
+    crate::io::obograph::set_individual_restrictions(own_conventions);
     *EMULATION.lock().unwrap_or_else(|e| e.into_inner()) = emulation;
 }
 
@@ -1182,15 +1198,16 @@ pub fn emulation() -> Option<Emulation> {
     *EMULATION.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The arguments naming this process's emulation: `__emulate-robot-version=`
-/// and, when it emulates an ODK release, `__emulate-odk-version=`. Every owlmake
+/// The arguments naming this process's emulation: `__emulate-robot-version=`,
+/// with nothing after it where the plan states no version, and, when it emulates
+/// an ODK release, `__emulate-odk-version=`. Every owlmake
 /// process a build starts is given them ahead of its command, and takes them
 /// ([`take_emulation_args`]) before anything else. Empty while no plan governs
 /// the run.
 pub fn emulation_args() -> Vec<String> {
     let Some(e) = emulation() else { return Vec::new() };
     let version = |(a, b, c): (u32, u32, u32)| format!("{a}.{b}.{c}");
-    let mut args = vec![format!("{EMULATE_ROBOT_ARG}{}", version(e.robot))];
+    let mut args = vec![format!("{EMULATE_ROBOT_ARG}{}", e.robot.map(version).unwrap_or_default())];
     if let Some(odk) = e.odk {
         args.push(format!("{EMULATE_ODK_ARG}{}", version(odk)));
     }
@@ -1213,7 +1230,7 @@ pub fn take_emulation_args(argv: &mut Vec<String>) -> Result<()> {
     let (mut robot, mut odk, mut taken) = (None, None, 0);
     for arg in argv.iter() {
         if let Some(v) = arg.strip_prefix(EMULATE_ROBOT_ARG) {
-            robot = Some(version(v)?);
+            robot = Some(if v.is_empty() { None } else { Some(version(v)?) });
         } else if let Some(v) = arg.strip_prefix(EMULATE_ODK_ARG) {
             odk = Some(version(v)?);
         } else {

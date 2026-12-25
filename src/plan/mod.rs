@@ -920,7 +920,12 @@ pub struct Plan {
     /// Recorded rather than sniffed at write time: a plan-only repo has no build
     /// scripts or workflows left to re-read, and an ambient version would decide
     /// artefact bytes from outside the plan.
-    pub emulate_robot_version: (u32, u32, u32),
+    ///
+    /// `None` where the repo states neither a tool version nor a release: its
+    /// outputs then follow owlmake's own conventions, which are the current
+    /// generation's in both of the behaviours above and write named individuals
+    /// besides ([`crate::io::obo::set_instance_frames`]).
+    pub emulate_robot_version: Option<(u32, u32, u32)>,
     /// The ODK release this repo's outputs were made under, when the repo states
     /// one. It settles more than the tool version does — the OBO extended prefix
     /// map is baked into the image and the releases' maps differ by 388 prefixes —

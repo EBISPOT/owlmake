@@ -455,8 +455,8 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         obtain_plan(OdkRepo::load(&args.repo)?, plan_format, plan_write, &make_vars, &goals)?;
     // The plan's recorded `emulate_robot_version` selects the two version-dependent byte
     // behaviours — whether OBO Graphs JSON nests axiom-annotation `meta`, and
-    // whether a SPARQL update inherits the document's prefixes — and its
-    // `emulate_odk_version` whether OBO `[Instance]` frames are written and read.
+    // whether a SPARQL update inherits the document's prefixes — and, by being
+    // stated at all, whether OBO `[Instance]` frames are written and read.
     // Read from the plan, so a plan-only repo produces the same bytes as the repo
     // it came from.
     crate::build::set_robot_behaviours(&full_plan);

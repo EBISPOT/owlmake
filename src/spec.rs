@@ -98,12 +98,6 @@ fn is_as_sent(c: &crate::io::Coding) -> bool {
     *c == crate::io::Coding::AsSent
 }
 
-/// The newest artefact-format generation owlmake models — what a plan that names
-/// no version is read as. Kept equal to the default ingest records
-/// (`odk::planner::CURRENT_ROBOT`); `Plan → Spec → Plan` is the identity only if
-/// both ends agree on the default.
-const CURRENT_ROBOT: (u32, u32, u32) = (1, 9, 10);
-
 /// `(1, 9, 10)` → `"1.9.10"`.
 fn format_version(v: (u32, u32, u32)) -> String {
     format!("{}.{}.{}", v.0, v.1, v.2)
@@ -174,15 +168,17 @@ pub struct OwlmakeSpec {
     /// map is baked into the image, and the two releases' maps differ by 388
     /// prefixes — and a release neither writes nor reads OBO `[Instance]` frames.
     /// Absent, the artefacts are written under owlmake's own conventions: the
-    /// current tool generation, and `[Instance]` frames written and read. A
-    /// repository migrating from the release records it; one that wants its
-    /// individuals in its OBO export deletes the line and keeps everything else.
+    /// current tool generation, and `[Instance]` frames written and read, unless
+    /// `emulate_robot_version` states a tool version. A repository migrating from
+    /// the release records it; one that wants its individuals in its OBO export
+    /// deletes the line and keeps everything else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emulate_odk_version: Option<String>,
     /// The artefact-format generation this build emulates, e.g. `"1.9.8"`. Two
     /// byte-level behaviours flip at 1.9.9 — see `Plan::emulate_robot_version`
-    /// for both. Absent, it follows from `emulate_odk_version`, or is the current
-    /// generation when that is absent too.
+    /// for both — and no version writes or reads OBO `[Instance]` frames. Absent,
+    /// it follows from `emulate_odk_version`; where that is absent too the
+    /// artefacts are written under owlmake's own conventions, as it says.
     ///
     /// Stated by a repository that ships its own tool — EFO launches
     /// `../../bin/robot` at 1.9.7 — and so emulates a tool version and no
@@ -1845,9 +1841,10 @@ impl OwlmakeSpec {
             emulate_odk_version: plan.emulate_odk_version.map(format_version),
             // The tool generation is written only where the release does not
             // already imply it, so a file never says one thing twice.
-            emulate_robot_version: (plan.emulate_robot_version
-                != implied_robot_version(plan.emulate_odk_version))
-            .then(|| format_version(plan.emulate_robot_version)),
+            emulate_robot_version: plan
+                .emulate_robot_version
+                .filter(|_| plan.emulate_robot_version != implied_robot_version(plan.emulate_odk_version))
+                .map(format_version),
             strict: plan.strict,
             xml_entities: plan.xml_entities,
             refresh_groups: Some(plan.refresh_groups.clone()),
@@ -1975,7 +1972,7 @@ impl OwlmakeSpec {
                 .emulate_robot_version
                 .as_deref()
                 .and_then(parse_version)
-                .unwrap_or_else(|| implied_robot_version(emulate_odk_version)),
+                .or_else(|| implied_robot_version(emulate_odk_version)),
             strict: self.strict,
             xml_entities: self.xml_entities,
             refresh_groups: self.refresh_groups.unwrap_or_default(),
@@ -2091,7 +2088,7 @@ impl OwlmakeSpec {
             .emulate_robot_version
             .as_deref()
             .and_then(parse_version)
-            .unwrap_or_else(|| implied_robot_version(plan.emulate_odk_version));
+            .or_else(|| implied_robot_version(plan.emulate_odk_version));
         if self.use_base_merging {
             plan.use_base_merging = true;
         }
@@ -2118,8 +2115,8 @@ impl OwlmakeSpec {
 
 /// The tool generation an emulated release implies, or the current one where no
 /// release is emulated.
-fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> (u32, u32, u32) {
-    odk.map_or(CURRENT_ROBOT, crate::odk::workflows::odk_robot_version)
+fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> Option<(u32, u32, u32)> {
+    odk.map(crate::odk::workflows::odk_robot_version)
 }
 
 /// Bind a run's release version into a plan.
@@ -4719,9 +4716,10 @@ impl OwlmakeSpec {
         self.strict = mine.strict && !derived.strict;
         self.xml_entities = mine.xml_entities && !derived.xml_entities;
         self.emulate_odk_version = mine.emulate_odk_version.map(format_version);
-        self.emulate_robot_version = (mine.emulate_robot_version
-            != implied_robot_version(mine.emulate_odk_version))
-        .then(|| format_version(mine.emulate_robot_version));
+        self.emulate_robot_version = mine
+            .emulate_robot_version
+            .filter(|_| mine.emulate_robot_version != implied_robot_version(mine.emulate_odk_version))
+            .map(format_version);
     }
 }
 
@@ -5299,7 +5297,7 @@ imports:
             catalog_file: Some("catalog-v001.xml".into()),
             dosdp: None,
             emulate_odk_version: Some((1, 6, 0)),
-            emulate_robot_version: (1, 9, 8),
+            emulate_robot_version: Some((1, 9, 8)),
             strict: false,
             xml_entities: false,
             refresh_groups: vec![],
@@ -6017,7 +6015,13 @@ mod format_floor_tests {
         // An import's `mirror_inputs` may name a phony target that downloads what
         // the mirror is made from. An older build runs each target the field
         // names, as this one does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "3c6b51216110ee21";
+        //
+        // `emulate_robot_version` says that a stated version, whichever it is,
+        // writes no OBO `[Instance]` frames, and a file states it also where it is
+        // the generation a build that states none follows. The field is as it was.
+        // An older build reads the file and writes the frames, which it does for
+        // any stated version, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "e99ab3f87de83777";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6168,7 +6172,7 @@ mod round_trip_tests {
             catalog_file: Some("catalog-v001.xml".into()),
             dosdp: None,
             emulate_odk_version: Some((1, 6, 1)),
-            emulate_robot_version: (1, 9, 10),
+            emulate_robot_version: Some((1, 9, 10)),
             strict: true,
             xml_entities: true,
             refresh_groups: vec![crate::plan::RefreshGroup {
@@ -6493,7 +6497,7 @@ mod round_trip_tests {
             catalog_file: None,
             dosdp: None,
             emulate_odk_version: Some((1, 6, 0)),
-            emulate_robot_version: (1, 9, 8),
+            emulate_robot_version: Some((1, 9, 8)),
             strict: false,
             xml_entities: false,
             refresh_groups: vec![],
