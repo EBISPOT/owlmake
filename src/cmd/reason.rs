@@ -1171,10 +1171,8 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     target.carry_meta_from(&meta_src);
     target.imported_components = imported;
     if fresh {
-        // The emptied root imports nothing: its imports' axioms stay loaded,
-        // and declare what they declare, but no import is written.
-        target.inlined_imports.clear();
-        target.import_order.clear();
+        // The emptied root imports nothing ([`emptied_root`]): its imports' axioms
+        // stay loaded, and declare what they declare, but no import is written.
         if let Some(closure) = target.imports_closure.as_mut() {
             closure.outlives_imports = true;
         }

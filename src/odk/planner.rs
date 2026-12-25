@@ -4418,12 +4418,13 @@ fn mirror_dir(make: &super::makefile::MakeModel) -> String {
 ///
 /// Only what the build has a way to make is here. A mirror nothing makes is a
 /// file ([`ImportPlan::has_no_mirror_rule`]). And `mirror-<id>` names the phony
-/// that fetches a mirror: one whose own rule writes `mirror/<id>.owl` from files
-/// (EFO's `mirror/mondo.owl: mondo_mirror_version.txt`) is an ordinary file
-/// target, asked for by its path alone. The plan tells the two apart by what the
-/// steps write, since the steps of a `mirror-<id>` leave a staged copy for the
-/// build to install, and by whether the mirror is made from a phony; a name they
-/// do not tell of is one the file states (`native_targets`).
+/// that fetches a mirror, where there is one: a mirror whose own rule writes
+/// `mirror/<id>.owl`, from files (EFO's `mirror/mondo.owl:
+/// mondo_mirror_version.txt`) or from what a phony of another name downloaded
+/// (ECTO's `mirror/go.owl: download-mirror-go`), is asked for by its path alone.
+/// The plan tells the two apart by what the steps write, since the steps of a
+/// `mirror-<id>` leave a staged copy of that name for the build to install; a name
+/// they do not tell of is one the file states (`native_targets`).
 pub(crate) fn native_mirror_targets(
     make: &super::makefile::MakeModel,
     imports: &[ImportPlan],
@@ -4432,10 +4433,10 @@ pub(crate) fn native_mirror_targets(
     let mut out = std::collections::HashSet::new();
     for i in imports.iter().filter(|i| !i.has_no_mirror_rule()) {
         let (file, name) = (format!("{mirrordir}/{}.owl", i.id), format!("mirror-{}", i.id));
-        let is_file = |path: &str| crate::build::same_path(path, &file);
-        let made_from_files = i.mirror_steps.iter().any(|s| puts_file(s, &is_file) || writes_file(s, &is_file))
-            && !i.mirror_inputs.iter().any(|input| make.phony.contains(input));
-        if !made_from_files || make.phony.contains(&name) || make.rule_for(&name).is_some() {
+        let copy = format!("{name}.owl");
+        let is_copy = |path: &str| Path::new(path).file_name().is_some_and(|f| f == copy.as_str());
+        let staged = i.mirror_steps.iter().any(|s| puts_file(s, &is_copy) || writes_file(s, &is_copy));
+        if staged || make.phony.contains(&name) || make.rule_for(&name).is_some() {
             out.insert(name);
         }
         out.insert(file);
