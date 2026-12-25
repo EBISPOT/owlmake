@@ -8155,6 +8155,38 @@ fn annotate_interpolates_the_ontology_iris_as_robot_does() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// `reason -r hermit` writes every subsumption the ontology entails, those that
+/// follow through a property chain among them. In this one the chain is on a
+/// sub-property of a property that has a declared inverse: a disease of the
+/// eyelid, which is part of the head, is a disease of the head. The properties
+/// carry EFO's IRIs, then another IRI for one of them: the answer does not
+/// depend on how a property is named.
+#[test]
+fn reason_with_hermit_derives_through_a_chain_below_a_property_with_an_inverse() {
+    let ontology = "Prefix(:=<http://x/>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(efo:=<http://www.ebi.ac.uk/efo/>)
+Ontology(<http://x/chain.owl>
+SubObjectPropertyOf(obo:RO_0004027 efo:EFO_0000784)
+SubObjectPropertyOf(ObjectPropertyChain(obo:RO_0004027 obo:BFO_0000050) obo:RO_0004027)
+InverseObjectProperties(efo:EFO_0000784 efo:EFO_0000785)
+EquivalentClasses(:HeadDisorder ObjectSomeValuesFrom(efo:EFO_0000784 :Head))
+SubClassOf(:Blepharitis ObjectSomeValuesFrom(obo:RO_0004027 :Eyelid))
+SubClassOf(:Eyelid ObjectSomeValuesFrom(obo:BFO_0000050 :Head))
+)
+";
+    let (src, out) = (tmp("hermit-chain.ofn"), tmp("hermit-chain-out.ofn"));
+    for ontology in [ontology.to_string(), ontology.replace("efo:EFO_0000784", ":disease_location")] {
+        std::fs::write(&src, &ontology).unwrap();
+        let run =
+            bin().args(["reason", "-r", "hermit", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let reasoned = std::fs::read_to_string(&out).unwrap();
+        assert!(reasoned.contains("SubClassOf(<http://x/Blepharitis> <http://x/HeadDisorder>)"), "{reasoned}");
+    }
+    let _ = (std::fs::remove_file(&src), std::fs::remove_file(&out));
+}
+
 /// `reason --annotate-inferred-axioms true` asserts each inferred `SubClassOf`
 /// annotated `is_inferred "true"`, in place of the same axiom asserted without
 /// annotations, and refuses to annotate an inferred axiom of any other type.
