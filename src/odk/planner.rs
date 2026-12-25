@@ -1039,6 +1039,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     stdout_file: None,
                     made_by: None,
                     own_rule: None,
+                    own_recipe: false,
                     always: false,
                     terminal: false,
                     own_variables: Default::default(),
@@ -1265,6 +1266,19 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         pattern_targets.iter().map(crate::plan::stems::spelled_target).collect::<Result<_>>()?;
     for a in artefacts.iter_mut().chain(&mut prerequisites).filter(|a| !make.joined_rules(&a.target).is_empty()) {
         a.own_rule = own_rule_beside(repo, make, &robot_prefix, &a.target, &stated_patterns);
+    }
+    // That a target has a recipe of its own is told by its steps, but where a
+    // pattern target has the same.
+    for a in artefacts.iter_mut().chain(&mut prerequisites) {
+        let as_built_by = |b: &crate::plan::Branch| {
+            let mut there = a.clone();
+            there.take(b.clone());
+            there
+        };
+        let alike = |a: &ArtefactPlan| Ok::<_, anyhow::Error>(a.own_recipe && crate::plan::stems::stated_alike(&stated_patterns, a)?);
+        let of_branches = a.branches.iter().map(|b| alike(&as_built_by(b))).collect::<Result<Vec<_>>>()?;
+        a.own_recipe = alike(a)?;
+        a.branches.iter_mut().zip(of_branches).for_each(|(b, own)| b.own_recipe = own);
     }
 
     // The switches that cover a pattern target, and whether the build keeps
@@ -2146,6 +2160,7 @@ fn plan_rule_read(
             stdout_file: None,
             made_by: Some(lead.clone()),
             own_rule: None,
+            own_recipe: false,
             always: false,
             terminal: false,
             own_variables: Default::default(),
@@ -2486,6 +2501,8 @@ fn plan_rule_read(
         stdout_file,
         made_by: None,
         own_rule: None,
+        // Kept where a pattern target states the same ([`rules_as_resolved`]).
+        own_recipe: stem.is_none() && !rule.recipe.is_empty(),
         // Filled in once every target is known, by `attach_branches`.
         branches: Vec::new(),
         // A pattern-rule instantiation whose concrete name the configuration
@@ -3598,12 +3615,13 @@ impl OtherHalf {
 }
 
 /// Whether two resolutions of the configuration build a target from the same
-/// prerequisites by the same steps, as a plan writes both. A folder each lists
-/// is one listing, whatever number each gave its reading of it.
+/// prerequisites by the same steps, as a plan writes both, and by a rule of its
+/// own or by a pattern rule in both. A folder each lists is one listing, whatever
+/// number each gave its reading of it.
 fn built_alike(a: &ArtefactPlan, b: &ArtefactPlan) -> bool {
     let written = |a: &ArtefactPlan| {
         let spec = crate::spec::ArtefactSpec::from_plan(a);
-        let mut said = serde_json::json!([a.needs, spec.steps, a.always, a.own_variables]);
+        let mut said = serde_json::json!([a.needs, spec.steps, a.own_recipe, a.always, a.own_variables]);
         crate::plan::listing::canonical(&mut said);
         said
     };
@@ -4687,6 +4705,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         stdout_file: None,
         made_by: None,
         own_rule: None,
+        own_recipe: false,
         always: false,
         terminal: false,
         own_variables: Default::default(),
@@ -4719,6 +4738,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         stdout_file: None,
         made_by: None,
         own_rule: None,
+        own_recipe: false,
         always: false,
         terminal: false,
         own_variables: Default::default(),
@@ -4745,6 +4765,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            own_recipe: false,
             always: false,
             terminal: false,
             own_variables: Default::default(),

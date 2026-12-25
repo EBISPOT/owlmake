@@ -377,6 +377,7 @@ mod tests {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            own_recipe: false,
             intermediate: false,
             branches: vec![],
             always: false,

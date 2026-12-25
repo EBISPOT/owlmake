@@ -371,6 +371,61 @@ pub(crate) fn fits(patterns: &[ArtefactPlan], name: &str) -> Vec<(usize, Stem)> 
     fits
 }
 
+/// What `a` is made from and by, as a plan states it, by which the pattern target
+/// that makes a target is told.
+fn recipe_of(a: &ArtefactPlan) -> Result<serde_json::Value> {
+    let spec = crate::spec::ArtefactSpec::from_plan(a);
+    Ok(serde_json::to_value((&spec.input, &spec.steps, &spec.side_effect_only, &spec.stdout_file, &spec.made_by))?)
+}
+
+/// Whether `made`, which the pattern target `pattern` makes for the name of `a`, is
+/// what `a` is. `written` is what of a target the two are compared by.
+///
+/// A pattern target the plan cannot state for every name has no steps to compare,
+/// and what is told of its targets is less: that they are intermediates, or that
+/// their names, in a folder, fit by the last part.
+fn is_what_it_makes(
+    pattern: &ArtefactPlan,
+    made: &ArtefactPlan,
+    a: &ArtefactPlan,
+    written: &dyn Fn(&ArtefactPlan) -> Result<serde_json::Value>,
+) -> Result<bool> {
+    if is_refused(pattern) {
+        let by_the_last_part = Stem::by_the_last_part(&pattern.target, STEM, &a.target);
+        return Ok(a.intermediate || (by_the_last_part && !made.needs.is_empty()));
+    }
+    Ok(written(made)? == written(a)?)
+}
+
+/// Whether one of `patterns`, as it is or under the other value of a switch, makes
+/// for the name of `a` what `a` states: nothing else then tells the target of a
+/// rule of its own from the pattern target's ([`ArtefactPlan::own_recipe`]).
+pub fn stated_alike(patterns: &[ArtefactPlan], a: &ArtefactPlan) -> Result<bool> {
+    let written = |a: &ArtefactPlan| -> Result<serde_json::Value> {
+        let mut said = recipe_of(a)?;
+        super::listing::canonical(&mut said);
+        Ok(said)
+    };
+    let needs: HashSet<String> = a.needs.iter().map(|n| super::listing::in_any_list(n)).collect();
+    for pattern in patterns.iter().filter(|p| Stem::of(&p.target, STEM, &a.target).is_some()) {
+        let branches = pattern.branches.iter().map(|branch| {
+            let mut there = pattern.clone();
+            there.take(branch.clone());
+            there
+        });
+        for pattern in std::iter::once(pattern.clone()).chain(branches) {
+            for (_, stem) in fits(std::slice::from_ref(&pattern), &a.target) {
+                let made = made_for(&pattern, &stem)?;
+                let made_from_these = made.needs.iter().all(|n| needs.contains(&super::listing::in_any_list(n)));
+                if made_from_these && is_what_it_makes(&pattern, &made, a, &written)? {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// How a target one of the plan's pattern targets makes is made of the files there
 /// are ([`Search::choice_for`]).
 enum Choice {
@@ -579,12 +634,9 @@ impl PatternMade {
     /// the pattern target gives it. One the plan says has a rule of its own beside
     /// the pattern target's is made by the first whose needs it has, and is
     /// itself named, with what its own rule gives it to need. Any other has a
-    /// rule of its own here.
+    /// rule of its own here, and so has one the plan says has a recipe of its own
+    /// ([`ArtefactPlan::own_recipe`]), whatever its steps.
     pub fn of(plan: &Plan) -> Result<PatternMade> {
-        let text = |a: &ArtefactPlan| -> Result<serde_json::Value> {
-            let spec = crate::spec::ArtefactSpec::from_plan(a);
-            Ok(serde_json::to_value((&spec.input, &spec.steps, &spec.side_effect_only, &spec.stdout_file, &spec.made_by))?)
-        };
         let mut found = PatternMade {
             made: HashMap::new(),
             named: HashSet::new(),
@@ -594,7 +646,8 @@ impl PatternMade {
         };
         for a in plan.artefacts.iter().chain(&plan.prerequisites).filter(|a| !a.missing_rule) {
             let mut needs = None;
-            for (i, stem) in fits(&plan.pattern_targets, &a.target) {
+            let by_a_pattern = if a.own_recipe { Vec::new() } else { fits(&plan.pattern_targets, &a.target) };
+            for (i, stem) in by_a_pattern {
                 let pattern = &plan.pattern_targets[i];
                 let made = made_for(pattern, &stem)?;
                 if !made.needs.iter().all(|n| a.needs.contains(n)) {
@@ -604,14 +657,8 @@ impl PatternMade {
                     needs = Some((i, made.needs));
                     break;
                 }
-                if is_refused(pattern) {
-                    let by_the_last_part = Stem::by_the_last_part(&pattern.target, STEM, &a.target);
-                    if a.intermediate || (by_the_last_part && !made.needs.is_empty()) {
-                        needs = Some((i, a.needs.clone()));
-                        break;
-                    }
-                } else if text(&made)? == text(a)? {
-                    needs = Some((i, made.needs));
+                if is_what_it_makes(pattern, &made, a, &recipe_of)? {
+                    needs = Some((i, if is_refused(pattern) { a.needs.clone() } else { made.needs }));
                     break;
                 }
             }
@@ -767,6 +814,22 @@ mod tests {
         let missing = |own| PatternMade::of(&stated(own)).unwrap().missing_for("x-a", &|_| false);
         assert_eq!(missing(None).as_deref(), Some("raw-a"));
         assert_eq!(missing(Some(OwnRule::default())), None);
+    }
+
+    /// A target the plan says has a recipe of its own is that rule's, though a
+    /// pattern target makes the name by the same steps: it has a rule whether or
+    /// not what it needs is there.
+    #[test]
+    fn a_target_with_a_recipe_of_its_own_is_no_pattern_targets() {
+        let pattern = target("{stem}.out", &["{stem}.in"], "cp {stem}.in {stem}.out");
+        let stated = target("x.out", &["x.in"], "cp x.in x.out");
+        let none = |_: &str| false;
+        let as_the_patterns = plan(vec![pattern.clone()], vec![stated.clone()]);
+        assert_eq!(PatternMade::of(&as_the_patterns).unwrap().missing_for("x.out", &none), Some("x.in".into()));
+        let its_own = plan(vec![pattern.clone()], vec![ArtefactPlan { own_recipe: true, ..stated.clone() }]);
+        assert_eq!(PatternMade::of(&its_own).unwrap().missing_for("x.out", &none), None);
+        assert!(stated_alike(&[pattern.clone()], &stated).unwrap());
+        assert!(!stated_alike(&[pattern], &target("x.out", &["x.in"], "cat x.in > x.out")).unwrap());
     }
 
     fn empty_dir(test: &str) -> std::path::PathBuf {

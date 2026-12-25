@@ -662,6 +662,12 @@ pub struct ArtefactSpec {
     /// nothing and needs these alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_rule: Option<crate::plan::OwnRule>,
+    /// The target is made by a rule of its own, though a pattern target makes the
+    /// name by the same steps. Where one of `needs` is not there and nothing makes
+    /// it, the build stops. Without this the target is the pattern target's, which
+    /// makes it only while those files are there, and its file stands without them.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub own_recipe: bool,
     /// The target is made each time a run reaches it, however new its file is.
     #[serde(default, skip_serializing_if = "is_false")]
     pub always: bool,
@@ -779,6 +785,7 @@ impl ArtefactSpec {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            own_recipe: false,
             always: false,
             terminal: false,
             own_variables: Default::default(),
@@ -802,6 +809,7 @@ impl ArtefactSpec {
             stdout_file: self.stdout_file,
             made_by: self.made_by,
             own_rule: self.own_rule,
+            own_recipe: self.own_recipe,
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
@@ -822,6 +830,7 @@ impl ArtefactSpec {
             stdout_file: a.stdout_file.clone(),
             made_by: a.made_by.clone(),
             own_rule: a.own_rule.clone(),
+            own_recipe: a.own_recipe,
             always: a.always,
             terminal: a.terminal,
             own_variables: a.own_variables.clone(),
@@ -917,6 +926,7 @@ impl BranchSpec {
             side_effect_only: self.side_effect_only,
             stdout_file: self.stdout_file,
             intermediate: self.intermediate,
+            own_recipe: self.own_recipe,
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
@@ -938,6 +948,7 @@ impl BranchSpec {
             side_effect_only: b.side_effect_only,
             stdout_file: b.stdout_file.clone(),
             intermediate: b.intermediate,
+            own_recipe: b.own_recipe,
             always: b.always,
             terminal: b.terminal,
             own_variables: b.own_variables.clone(),
@@ -985,7 +996,9 @@ pub struct BranchSpec {
     pub stdout_file: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `always`, `terminal` and `own_variables`.
+    /// As the entry's own `own_recipe`, `always`, `terminal` and `own_variables`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub own_recipe: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub always: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -4444,6 +4457,21 @@ impl OwlmakeSpec {
                     crate::plan::stems::STEM
                 );
             }
+            let own_recipe = t.own_recipe || t.branches.iter().any(|b| b.own_recipe);
+            if own_recipe && crate::plan::stems::holds_stem(&t.target) {
+                bail!(
+                    "target `{}` has an `own_recipe`, which says of a target of one name that a rule of its own makes \
+                     it and no pattern target does, and it is a pattern target",
+                    t.target
+                );
+            }
+            if t.own_recipe && t.own_rule.is_some() {
+                bail!(
+                    "target `{}` has both an `own_rule`, which gives it no steps, and an `own_recipe`: it is made by \
+                     a pattern target or by a rule of its own",
+                    t.target
+                );
+            }
             let own = t.own_rule.iter().flat_map(|own| own.needs.iter().chain(&own.order_only));
             let of_its_needs = |n: &String| t.needs.iter().any(|m| crate::plan::listing::same_prerequisite(m, n));
             if let Some(need) = own.into_iter().find(|n| !of_its_needs(n)) {
@@ -4916,6 +4944,7 @@ mod tests {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            own_recipe: false,
             always: false,
             terminal: false,
             own_variables: Default::default(),
@@ -5311,6 +5340,7 @@ imports:
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            own_recipe: false,
             always: false,
             terminal: false,
             own_variables: Default::default(),
@@ -5335,6 +5365,7 @@ imports:
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            own_recipe: false,
             always: false,
             terminal: false,
             own_variables: Default::default(),
@@ -6138,7 +6169,11 @@ mod format_floor_tests {
         // the generation a build that states none follows. The field is as it was.
         // An older build reads the file and writes the frames, which it does for
         // any stated version, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "4f033f3438cf0bde";
+        //
+        // `own_recipe` says of a target that a rule of its own makes it, where a
+        // pattern target makes the name by the same steps. An older build does not
+        // know the key and refuses the file by its name, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "228796f2e146cba4";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6201,6 +6236,7 @@ mod round_trip_tests {
                     order_only: vec!["tmp".into()],
                     first_only: true,
                 }),
+                own_recipe: false,
                 always: true,
                 terminal: false,
                 own_variables: [("V".to_string(), Some("one".to_string())), ("W".to_string(), None)].into_iter().collect(),
@@ -6219,6 +6255,7 @@ mod round_trip_tests {
                 stdout_file: None,
                 made_by: None,
                 own_rule: None,
+                own_recipe: true,
                 always: false,
                 terminal: false,
                 own_variables: Default::default(),
@@ -6228,6 +6265,7 @@ mod round_trip_tests {
                         steps: vec![Step::File(crate::build::recipe::FileOp::Touch {
                             paths: vec!["tiny.owl".into()],
                         })],
+                        own_recipe: true,
                         always: true,
                         own_variables: [("V".to_string(), Some("kept".to_string()))].into_iter().collect(),
                         ..crate::plan::Branch::of(
@@ -6342,6 +6380,10 @@ mod round_trip_tests {
             (back.artefacts[0].branches[0].always, &back.artefacts[0].branches[0].own_variables),
             (true, &plan.artefacts[0].branches[0].own_variables),
             "what a branch says of its target's making was dropped"
+        );
+        assert!(
+            back.artefacts[0].own_recipe && back.artefacts[0].branches[0].own_recipe,
+            "own_recipe was dropped: a target with a rule of its own would stand where what it needs is not there"
         );
         assert_eq!(
             back.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),

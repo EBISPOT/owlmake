@@ -100,6 +100,12 @@ pub struct ArtefactPlan {
     /// ([`stems::choose_for_the_files`]); what this says of the target is true
     /// whichever it is, and is all there is to it where there is none.
     pub own_rule: Option<OwnRule>,
+    /// The build has a rule for this very name, with a recipe, and a pattern target
+    /// makes the name by the same steps: `x.out: x.in` beside `{stem}.out`, both a
+    /// copy. The target is made by its own rule, never by the pattern target, so
+    /// what it needs has to be there or be made. Said only where the steps are the
+    /// same: where they differ, they tell whose the target is.
+    pub own_recipe: bool,
     /// The target is made each time a run reaches it, however new its file is: its
     /// rule needs nothing and is run all the same (`log::`, a double colon).
     pub always: bool,
@@ -258,6 +264,7 @@ pub struct Branch {
     pub side_effect_only: bool,
     pub stdout_file: Option<String>,
     pub intermediate: bool,
+    pub own_recipe: bool,
     pub always: bool,
     pub terminal: bool,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
@@ -276,6 +283,7 @@ impl Branch {
             side_effect_only: plan.side_effect_only,
             stdout_file: plan.stdout_file.clone(),
             intermediate: plan.intermediate,
+            own_recipe: plan.own_recipe,
             always: plan.always,
             terminal: plan.terminal,
             own_variables: plan.own_variables.clone(),
@@ -351,6 +359,7 @@ impl ArtefactPlan {
         self.always = branch.always;
         self.terminal = branch.terminal;
         self.own_variables = branch.own_variables;
+        self.own_recipe = branch.own_recipe;
         // A branch says the whole of what the target needs.
         self.own_rule = None;
     }
