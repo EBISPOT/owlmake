@@ -387,6 +387,11 @@ pub struct MakeModel {
     /// The character of its number stands where each goes
     /// ([`crate::plan::stem_values::mark`]).
     pub stem_values: std::cell::RefCell<Vec<crate::plan::stem_values::StemValue>>,
+    /// Whether a list that a value computed from the name is among stands in the rule
+    /// being read as the text it is, made for each word it turns out to have
+    /// (`python merge.py $^`), and not as the words of a list a step reads, which
+    /// are stated one by one (`merge -i {stem:1}`).
+    pub(super) lists_as_text: std::cell::Cell<bool>,
     /// Set while a rule is read for names of its shape to hold them to the pattern
     /// target stated for all of them: a variable named after a text the configuration
     /// gives none for is nothing then, as it is to that target.
@@ -1476,6 +1481,13 @@ impl MakeModel {
             })
     }
 
+    /// Whether no rule is for `name` but those for any name (`%: %.gen`), or one of
+    /// those comes first.
+    pub(super) fn fits_as_any_name(&self, name: &str) -> bool {
+        !self.rules.contains_key(name)
+            && self.pattern_rules_for(name).first().is_some_and(|(rule, _)| rule.targets.iter().any(|t| t == "%"))
+    }
+
     /// Whether the `nth` pattern rule makes no name by `pattern`, whatever files
     /// there are and whatever switches a run gives: a rule defined before it for
     /// the same pattern needs no file that it does not need too.
@@ -1941,6 +1953,16 @@ impl MakeModel {
         self.stem_uses.borrow_mut().insert(what);
     }
 
+    /// The variables read so far, for [`MakeModel::read_no_more_than`].
+    pub(super) fn variables_read(&self) -> std::collections::BTreeSet<String> {
+        self.reads.borrow().clone()
+    }
+
+    /// Forget each variable read since [`MakeModel::variables_read`] gave `before`.
+    pub(super) fn read_no_more_than(&self, before: std::collections::BTreeSet<String>) {
+        *self.reads.borrow_mut() = before;
+    }
+
     /// What stands for `value`, which the pattern rule being read computes: one it
     /// computes twice is stated once.
     fn stem_value(&self, value: crate::plan::stem_values::StemValue) -> String {
@@ -1964,6 +1986,18 @@ impl MakeModel {
             values.get(n - 1).is_some_and(|value| value.is_one_word(&|m| m < n && is_one(values, m)))
         }
         crate::plan::stem_values::values_in(text).any(|n| !is_one(&self.stem_values.borrow(), n))
+    }
+
+    /// What is made of each word of `list`, a text that holds a value computed from the
+    /// name: `made`, which says it with [`EACH_WORD`] where the word goes. `None` where
+    /// no one replacement says it.
+    fn for_each_word(&self, list: &str, made: &str) -> Option<String> {
+        use crate::plan::stem_values::StemValue;
+        let once = made.matches(EACH_WORD).count() == 1 && !made.contains('%');
+        once.then(|| {
+            let to = made.replace(EACH_WORD, "%");
+            self.stem_value(StemValue::Rename { of: list.to_string(), pattern: "%".into(), to })
+        })
     }
 
     /// The first of `needs`, the prerequisites of a target, as `$<` gives it: the first
@@ -2038,7 +2072,16 @@ impl MakeModel {
             }
             // Words keep their places only where there is one.
             ("sort", [list]) if !words_of_it(list) && list.split_whitespace().count() < 2 => AsText,
-            ("addprefix" | "addsuffix", [affix, _]) if !words_of_it(affix) => AsText,
+            ("addprefix" | "addsuffix", [affix, list]) if !words_of_it(affix) => {
+                let made = match name {
+                    "addprefix" => format!("{affix}{EACH_WORD}"),
+                    _ => format!("{EACH_WORD}{affix}"),
+                };
+                match self.lists_as_text.get() && words_of_it(list) {
+                    true => self.for_each_word(list, &made).map_or(AsText, Value),
+                    false => AsText,
+                }
+            }
             ("patsubst", [pattern, _, text]) if !words_of_it(text) && !the_stem_decides_what_fits(pattern, text) => AsText,
             ("patsubst", [pattern, to, text]) => value(StemValue::Rename {
                 of: text.to_string(),
@@ -2108,6 +2151,10 @@ impl MakeModel {
     /// names alone, and a list of prerequisites is held as what a function
     /// makes of a listing is.
     fn automatic(&self, name: &str, value: &str, autos: &Autos) -> String {
+        if self.lists_as_text.get() && matches!(name, "^" | "|") && self.holds_words_of_the_name(value) {
+            use crate::plan::stem_values::StemValue;
+            return self.stem_value(StemValue::Keep { of: value.to_string(), patterns: vec!["%".into()] });
+        }
         if !names_a_listing_for(value, autos.target().unwrap_or("")) {
             return value.to_string();
         }
@@ -2134,6 +2181,13 @@ impl MakeModel {
                     .split_whitespace()
                     .map(|w| {
                         let mut sub = autos.clone();
+                        if self.lists_as_text.get() && self.holds_words_of_the_name(w) {
+                            sub.set(&var, EACH_WORD);
+                            let made = self.expand_inner(body, &sub, depth + 1);
+                            if let Some(made) = self.for_each_word(w, &made) {
+                                return made;
+                            }
+                        }
                         sub.set(&var, w);
                         let made = self.expand_inner(body, &sub, depth + 1);
                         // What is made for a stand-in is made for each name
@@ -3150,6 +3204,10 @@ fn the_stem_decides_what_fits(pattern: &str, text: &str) -> bool {
             }
         })
 }
+
+/// What stands for each word of a list while what is made of one is read
+/// ([`MakeModel::for_each_word`]): a character nothing is written with.
+const EACH_WORD: &str = "\u{F8E8}";
 
 /// What a function gives where one of its arguments holds the text of a pattern
 /// target's name ([`MakeModel::of_the_name`]).
