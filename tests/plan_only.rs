@@ -3867,6 +3867,50 @@ fn a_command_one_value_of_a_switch_starts_a_build_with_is_refused_where_it_is_us
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A pattern rule that only a switch turned off has makes nothing in a run that
+/// turns the switch on: neither a target asked for by name nor one another target
+/// needs. A run that leaves the switch off makes both by it. With the Makefile and
+/// from the file alone.
+#[test]
+fn a_pattern_rule_only_the_off_half_has_makes_nothing_with_the_switch_on() {
+    let root = scratch("off_half_pattern");
+    let makefile = "MIR = false\n\
+                    all: a.out\n\
+                    ifeq ($(MIR),true)\n\
+                    fetched.txt:\n\
+                    \techo fetched > $@\n\
+                    else\n\
+                    %.out: %.in\n\
+                    \tcp $< $@\n\
+                    endif\n";
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    for (goal, made, on) in [("all", "a.out", true), ("b.out", "b.out", true), ("all", "a.out", false), ("b.out", "b.out", false)] {
+        for how in ["with the Makefile", "from the file alone"] {
+            let _ = std::fs::remove_dir_all(&root);
+            write(&root.join("Makefile"), makefile);
+            write(&root.join("a.in"), "a\n");
+            write(&root.join("b.in"), "b\n");
+            let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+            assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+            if how != "with the Makefile" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let mut run = bin();
+            run.args(["make", goal, "-C"]).arg(&root);
+            if on {
+                run.arg("MIR=true");
+            }
+            let out = run.output().unwrap();
+            let told = format!("{goal}, MIR on {on}, {how}:\n{}", err(&out));
+            assert_eq!(out.status.success(), !on, "{told}");
+            assert_eq!(root.join(made).exists(), !on, "{told}");
+            assert_eq!(on, err(&out).contains(&format!("no rule to make target `{made}`")), "{told}");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// What make does with a rule and no plan states is refused by name, for the
 /// target it is about: nothing is made on the way to it, it is refused however new
 /// a file of its name is, and every other target is made. With the Makefile and
