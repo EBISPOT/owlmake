@@ -1596,6 +1596,10 @@ pub enum StepSpec {
         /// so whatever is made from it is remade.
         #[serde(default, skip_serializing_if = "is_false")]
         server_time: bool,
+        /// The folder `dst` goes in is made where it is missing (`curl
+        /// --create-dirs`). Absent: a missing folder fails the step.
+        #[serde(default, skip_serializing_if = "is_false")]
+        create_dirs: bool,
     },
     /// `babelon merge` — concatenate translation tables into one TSV.
     #[serde(rename = "babelon-merge")]
@@ -2782,13 +2786,14 @@ impl StepSpec {
             },
             FileOp::Mkdir { paths, parents } => StepSpec::Mkdir { paths: paths.clone(), parents: *parents },
             FileOp::Touch { paths } => StepSpec::Touch { paths: paths.clone() },
-            FileOp::Fetch { url, dst, coding, headers, form, server_time } => StepSpec::Fetch {
+            FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs } => StepSpec::Fetch {
                 url: url.clone(),
                 dst: dst.clone(),
                 coding: *coding,
                 headers: headers.clone(),
                 form: form.clone(),
                 server_time: *server_time,
+                create_dirs: *create_dirs,
             },
             // Both babelon table ops round-trip through the plan verbatim: the
             // spec mirrors the op field for field.
@@ -3361,8 +3366,8 @@ impl StepSpec {
             }
             StepSpec::Mkdir { paths, parents } => Step::File(FileOp::Mkdir { paths, parents }),
             StepSpec::Touch { paths } => Step::File(FileOp::Touch { paths }),
-            StepSpec::Fetch { url, dst, coding, headers, form, server_time } => {
-                Step::File(FileOp::Fetch { url, dst, coding, headers, form, server_time })
+            StepSpec::Fetch { url, dst, coding, headers, form, server_time, create_dirs } => {
+                Step::File(FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs })
             }
             StepSpec::BabelonMerge {
                 inputs,
@@ -4717,6 +4722,7 @@ mod tests {
                 headers: Vec::new(),
                 form: Vec::new(),
                 server_time: false,
+                create_dirs: false,
             })],
         )];
         plan
@@ -4804,6 +4810,7 @@ mod tests {
             headers: headers.clone(),
             form: form.clone(),
             server_time: true,
+            create_dirs: true,
         })];
         let path = dir.join("owlmake.yaml");
         save(&OwlmakeSpec::from_plan(&plan), &path).unwrap();
@@ -4815,11 +4822,12 @@ mod tests {
             "value: g/data.ttl",
             "Accept: text/turtle",
             "server_time: true",
+            "create_dirs: true",
         ] {
             assert!(text.contains(written), "{written}:\n{text}");
         }
         let back = load(&path).unwrap().into_plan(&dir.join("src/ontology"));
-        let Some(Step::File(FileOp::Fetch { headers: h, form: f, dst, server_time: true, .. })) = back
+        let Some(Step::File(FileOp::Fetch { headers: h, form: f, dst, server_time: true, create_dirs: true, .. })) = back
             .prerequisites
             .iter()
             .find(|p| p.target == "mirror/up.owl")
@@ -5746,7 +5754,13 @@ mod format_floor_tests {
         // build makes included, and no longer the lists that one is made from.
         // Only the description changes, and an older build reads the field as
         // this one does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a1e6003ffdf3c213";
+        //
+        // A fetch step says when it makes the folder its file goes in
+        // (`create_dirs`), and fails where the folder is missing otherwise. A
+        // step accepts fields it does not know, so an older build runs the
+        // fetch without this one, and makes the folder every time: what it
+        // fetches and where it lands are the same, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "4bd82ba5cb12bb50";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6104,7 +6118,7 @@ mod round_trip_tests {
             (Coding::Decoded, Some("coding: decoded")),
             (Coding::DecodedUnlessGzipFile, Some("coding: decoded_unless_gzip_file")),
         ] {
-            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new(), server_time: false });
+            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new(), server_time: false, create_dirs: false });
             let spec = StepSpec::from_step(&step);
             let text = serde_yaml::to_string(&spec).unwrap();
             match written {

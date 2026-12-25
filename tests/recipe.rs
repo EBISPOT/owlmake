@@ -2365,6 +2365,46 @@ fn wget_compression_undoes_a_gzip_coding_unless_the_answer_is_a_gzip_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A fetch into a folder that is not there makes it only where its line says
+/// to: with `curl --create-dirs`, and for the folder a `wget -P` names. A
+/// `wget -O`, a `curl -o` and the shell's `>` fail, make no folder and ask the
+/// server for nothing. Each line does so as a step of the plan, with the
+/// Makefile gone, and as a command of a shell line. As GNU Make 4.3 runs them
+/// with wget 1.21.4 and curl 8.5.0.
+#[test]
+fn a_fetch_makes_a_missing_folder_only_where_its_line_says_to() {
+    let (port, _, asked) = serve_coded();
+    let url = format!("http://127.0.0.1:{port}/plain/up.owl");
+    // (the line, whether it succeeds; what it fetches is `new/sub/up.owl`)
+    let cases = [
+        (format!("wget -q {url} -O new/sub/up.owl"), false),
+        (format!("wget -q {url} {url} -O new/sub/up.owl"), false),
+        (format!("wget -q {url} -P new/sub"), true),
+        (format!("curl -sSL {url} -o new/sub/up.owl"), false),
+        (format!("curl -sSL {url} > new/sub/up.owl"), false),
+        (format!("curl -sSL {url} --create-dirs -o new/sub/up.owl"), true),
+        (format!("curl -sSL --create-dirs {url} -o new/sub/up.owl {url} -o new/two/up.owl"), true),
+    ];
+    for (i, (line, succeeds)) in cases.iter().enumerate() {
+        for recipe in [line.clone(), format!("if true; then {line}; fi")] {
+            let dir = workdir(&format!("fetch-folder-{i}"));
+            let makefile = format!("all: out.txt\n\nout.txt:\n\t{recipe}\n\techo done > $@\n");
+            make_from_makefile(&dir, &makefile, &["--regenerate", "--plan-only"]);
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+            asked.lock().unwrap().clear();
+            let out = std::process::Command::new(BIN).args(["make", "out.txt"]).current_dir(&dir).output().unwrap();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.success(), *succeeds, "`{recipe}`:\n{err}");
+            assert_eq!(dir.join("new/sub/up.owl").is_file(), *succeeds, "`{recipe}`:\n{err}");
+            assert_eq!(dir.join("new").exists(), *succeeds, "`{recipe}` made the folder:\n{err}");
+            if !succeeds {
+                assert_eq!(asked.lock().unwrap().clone(), Vec::<String>::new(), "`{recipe}` asked the server");
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
 /// A plan's fetch steps do what they say with the Makefile gone: one keeps the
 /// bytes as sent, and one whose coding is `decoded` writes the decoded
 /// document.

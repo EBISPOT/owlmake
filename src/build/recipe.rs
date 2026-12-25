@@ -127,6 +127,11 @@ pub enum FileOp {
         /// only curl does, with `-R`.
         #[serde(default, skip_serializing_if = "is_false")]
         server_time: bool,
+        /// The folder `dst` goes in is made where it is missing (`curl
+        /// --create-dirs`). Otherwise a missing folder fails the fetch, before
+        /// anything is asked of the server.
+        #[serde(default, skip_serializing_if = "is_false")]
+        create_dirs: bool,
     },
     /// `babelon merge A.tsv B.tsv … -o OUT` — concatenate babelon translation
     /// tables. A file-to-file op rather than a model op: the result is a TSV that
@@ -830,7 +835,10 @@ impl FileOp {
                     }
                 }
             }
-            FileOp::Fetch { url, dst, coding, headers, form, server_time } => {
+            FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs } => {
+                if !create_dirs {
+                    super::fetch::folder_is_there(dir, dst)?;
+                }
                 let headers = headers
                     .iter()
                     .map(|h| header_parts(h).with_context(|| format!("`{h}` is not a request header (`Name: value`)")))
@@ -848,7 +856,7 @@ impl FileOp {
                 // committed `reports/mondo_base_last_release-report.tsv` made
                 // from it, and a file dated when it is written has what is made
                 // from it remade.
-                super::fetch::write_dated(&p(dst), &bytes, modified)?;
+                super::fetch::write_dated(&p(dst), &bytes, modified, *create_dirs)?;
                 status!("fetched {url} → {dst} ({} bytes)", bytes.len());
             }
             FileOp::Touch { paths } => {
@@ -2337,13 +2345,14 @@ mod tests {
              --data-urlencode 'query={}' -o tmp/sl_subclassof.ttl",
             one_line_ref("tmp/sl_subclassof.sparql")
         );
-        let Some(FileOp::Fetch { url, dst, coding, headers, form, server_time }) = FileOp::parse(&tok(&line)) else {
+        let Some(FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs }) = FileOp::parse(&tok(&line)) else {
             panic!("not a fetch: {line}")
         };
         assert_eq!(url, "https://beta.sparql.swisslipids.org/sparql/");
         assert_eq!(dst, "tmp/sl_subclassof.ttl");
         assert_eq!(coding, crate::io::Coding::AsSent, "the answer is written as sent");
         assert!(!server_time, "and dated when it is written");
+        assert!(!create_dirs, "into a folder that is there");
         assert_eq!(headers, ["accept:text/turtle"]);
         let query = FormField {
             name: "query".into(),
