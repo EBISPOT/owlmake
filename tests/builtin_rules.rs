@@ -1240,7 +1240,7 @@ fn differences_from_make(dir: &Path, given: &[&str]) -> Vec<String> {
 fn a_plan_has_the_targets_gnu_make_has() {
     let compare = |name: &str, dir: &Path, refused: &str| -> Vec<String> {
         let plan = OdkRepo::load(dir).and_then(|repo| repo.plan(&[])).unwrap_or_else(|e| panic!("{name}: {e:#}"));
-        let flags = plan.refresh_groups.iter().filter(|g| !g.flag.is_empty()).map(|g| format!("{}=false", g.flag));
+        let flags = plan.switches().into_iter().map(|flag| format!("{flag}=false"));
         let off: Vec<String> =
             flags.filter(|off| !refused.lines().any(|line| line.split(" :: ").next() == Some(off))).collect();
         [Vec::new(), off.iter().map(String::as_str).collect()]
