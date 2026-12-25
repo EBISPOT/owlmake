@@ -977,6 +977,32 @@ impl GoalCaseSpec {
 /// One parameter's case, in what selects a branch. See [`crate::plan::Given`].
 pub type GivenSpec = crate::plan::Given;
 
+/// An input of a `merge`: a file or an IRI, or the files of a pattern.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum MergeInput {
+    Named(String),
+    /// Every file whose name matches the pattern when the step runs, in name
+    /// order. `*` in its last part is any run of characters and `?` any one.
+    Matching { matching: String },
+}
+
+impl MergeInput {
+    fn named(&self) -> Option<String> {
+        match self {
+            MergeInput::Named(input) => Some(input.clone()),
+            MergeInput::Matching { .. } => None,
+        }
+    }
+
+    fn pattern(&self) -> Option<String> {
+        match self {
+            MergeInput::Named(_) => None,
+            MergeInput::Matching { matching } => Some(matching.clone()),
+        }
+    }
+}
+
 /// One step of an artefact's pipeline. Most variants are owlmake's own ops,
 /// applied to the model in memory; `shell`/`fallback` carry a command line run
 /// outside the pipeline, and `unsupported-subcommand` records an ontology subcommand
@@ -994,8 +1020,10 @@ pub enum StepSpec {
     },
     /// Merge `--input` files (and their import closures) into the ontology.
     Merge {
+        /// The files and IRIs in the order given, then the files `matching` each
+        /// pattern.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        inputs: Vec<String>,
+        inputs: Vec<MergeInput>,
         /// `--collapse-import-closure` (default true). False keeps imports as
         /// declarations and a read-only reasoning closure.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2493,7 +2521,7 @@ const DATA_FIELDS: [&str; 9] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `fallback` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 100] = [
+const STATED_FIELDS: [&str; 101] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -2547,6 +2575,7 @@ const STATED_FIELDS: [&str; 100] = [
     "lower_term_files",
     "lower_terms",
     "mappings",
+    "matching",
     "method",
     "name",
     "new",
@@ -2834,12 +2863,18 @@ impl StepSpec {
         match op {
             Op::Merge {
                 inputs,
+                inputs_matching,
                 collapse_import_closure,
                 include_annotations,
                 annotate_defined_by,
                 annotate_derived_from,
             } => StepSpec::Merge {
-                inputs: inputs.clone(),
+                inputs: inputs
+                    .iter()
+                    .cloned()
+                    .map(MergeInput::Named)
+                    .chain(inputs_matching.iter().cloned().map(|matching| MergeInput::Matching { matching }))
+                    .collect(),
                 collapse_import_closure: *collapse_import_closure,
                 include_annotations: *include_annotations,
                 annotate_defined_by: *annotate_defined_by,
@@ -3129,7 +3164,8 @@ impl StepSpec {
                 annotate_defined_by,
                 annotate_derived_from,
             } => Step::Op(Op::Merge {
-                inputs,
+                inputs: inputs.iter().filter_map(MergeInput::named).collect(),
+                inputs_matching: inputs.iter().filter_map(MergeInput::pattern).collect(),
                 collapse_import_closure,
                 include_annotations,
                 annotate_defined_by,
@@ -3895,7 +3931,8 @@ fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
         }
         serde_json::Value::Object(o) => {
             // What is made for each file a pattern names: the pattern, and a
-            // name it leaves out, are paths whatever characters they hold.
+            // name it leaves out, are paths whatever characters they hold. So
+            // is a pattern a step reads the files of when it runs.
             let states_each = o.contains_key("each") && o.contains_key("as");
             for (k, v) in o.iter_mut() {
                 if states_each && matches!(k.as_str(), "each" | "except") {
@@ -3910,6 +3947,8 @@ fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
                         }
                         _ => {}
                     }
+                } else if let ("matching", serde_json::Value::String(pattern)) = (k.as_str(), &mut *v) {
+                    *pattern = rebase_pattern(pattern, from, to);
                 } else if !is_free_text_key(k) && !is_literal_key(k) {
                     relocate(v, from, to);
                 }
@@ -4819,6 +4858,7 @@ mod tests {
             Step::Boundary { input: Some("a.owl".into()) },
             Step::Op(Op::Merge {
                 inputs: vec!["a.owl".into(), "b.owl".into()],
+                inputs_matching: Vec::new(),
                 collapse_import_closure: None,
                 include_annotations: false,
                 annotate_defined_by: false,
@@ -5725,7 +5765,12 @@ mod format_floor_tests {
         // build makes included, and no longer the lists that one is made from.
         // Only the description changes, and an older build reads the field as
         // this one does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a1e6003ffdf3c213";
+        //
+        // An input of a `merge` may be the files `matching` a pattern when the
+        // step runs. An older build takes a text there and refuses the file, so
+        // the floor stays; as a key of the step it would have been ignored, and
+        // the merge would have left the files out.
+        const PLAN_SCHEMA_DIGEST: &str = "e87f353165e67e1d";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6033,6 +6078,7 @@ mod round_trip_tests {
             }),
             Step::Op(Op::Merge {
                 inputs: vec!["a.owl".into(), "http://example.org/b.owl".into()],
+                inputs_matching: vec!["parts/*.owl".into()],
                 collapse_import_closure: Some(false),
                 include_annotations: true,
                 annotate_defined_by: true,

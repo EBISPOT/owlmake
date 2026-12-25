@@ -1,0 +1,17 @@
+format-version: 1.2
+ontology: x
+
+[Term]
+id: X:1
+name: one
+def: "a thing" [DOI:10.1641/0006-3568(2001)051\[0933\:TEOTWA\]2.0.CO;2, PMID:123]
+synonym: "s1" EXACT [DOI:a\[b\]c, PMID:9] {source="q]r"}
+synonym: "s2" EXACT [PMID:1 "see [1], and \"2\"", PMID:2]
+synonym: "s3" EXACT [PMID:3 "plain", PMID: 4 , PMID:5\,6]
+synonym: "s4" EXACT []
+synonym: "s5" EXACT [URL:http\://x.org/a\ b, X:line\nbreak, PMID:7]
+
+[Typedef]
+id: p
+name: p
+def: "rel" [X:a\]b, X:c]

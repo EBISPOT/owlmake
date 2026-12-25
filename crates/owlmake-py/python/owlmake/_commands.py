@@ -4001,7 +4001,7 @@ def _chain_release(self, *, input: Optional[StrOrPath] = None, output_dir: Optio
 Chain.release = _chain_release
 
 
-def ubergraph(*, input: Optional[Sequence[StrOrPath]] = None, mirror_dir: Optional[StrOrPath] = None, ontologies: Optional[StrOrPath] = None, unmerge: Optional[StrOrPath] = None, term: Optional[Sequence[StrOrPath]] = None, output_dir: Optional[StrOrPath] = None, offline: bool = False, graph_prefix: Optional[StrOrPath] = None, annotate_defined_by: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
+def ubergraph(*, input: Optional[Sequence[StrOrPath]] = None, mirror_dir: Optional[StrOrPath] = None, ontologies: Optional[StrOrPath] = None, unmerge: Optional[StrOrPath] = None, term: Optional[Sequence[StrOrPath]] = None, output_dir: Optional[StrOrPath] = None, offline: bool = False, graph_prefix: Optional[StrOrPath] = None, annotate_defined_by: Optional[bool] = None, created: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0, binary: Optional[StrOrPath] = None, cwd: Optional[StrOrPath] = None, env: Optional[Mapping[str, str]] = None, capture: bool = True, raise_on_error: bool = True, timeout: Optional[float] = None) -> OwlmakeResult:
     """Build the Ubergraph data product (merged + redundant/non-redundant relation graphs + IC) as named-graph N-Quads
 
     Flags:
@@ -4014,6 +4014,7 @@ def ubergraph(*, input: Optional[Sequence[StrOrPath]] = None, mirror_dir: Option
     offline: (--offline) Skip products that need network access (biolink, opposites, prefixes)
     graph_prefix: (--graph-prefix) Base IRI for the ubergraph named graphs: `<prefix>/ontology`, `<prefix>/redundant`, `<prefix>/nonredundant`. Defaults to owlmake's own namespace; set e.g. `--graph-prefix http://reasoner.renci.org` to match the upstream ubergraph graphs
     annotate_defined_by: (--annotate-defined-by) Annotate every term with `rdfs:isDefinedBy = <its source ontology IRI>` during the merge, so each term is attributed to the ontology it actually came from (works for any IRI scheme, including non-OBO like EFO). Default true. Pass `--annotate-defined-by false` to fall back to the legacy post-hoc OBO-PURL heuristic (which silently drops non-OBO terms)
+    created: (--created) When the dataset was made, an `xsd:dateTime` such as `2026-01-31T09:00:00Z`: stated in `ubergraph.nq` as the ontology graph's `dcterms:created`. Without it the dataset states no creation time
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -4036,6 +4037,7 @@ def ubergraph(*, input: Optional[Sequence[StrOrPath]] = None, mirror_dir: Option
         "offline": offline,
         "graph_prefix": graph_prefix,
         "annotate_defined_by": annotate_defined_by,
+        "created": created,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
@@ -4050,7 +4052,7 @@ def ubergraph(*, input: Optional[Sequence[StrOrPath]] = None, mirror_dir: Option
     }, binary=binary, cwd=cwd, env=env, capture=capture, raise_on_error=raise_on_error, timeout=timeout)
 
 
-def _chain_ubergraph(self, *, input: Optional[Sequence[StrOrPath]] = None, mirror_dir: Optional[StrOrPath] = None, ontologies: Optional[StrOrPath] = None, unmerge: Optional[StrOrPath] = None, term: Optional[Sequence[StrOrPath]] = None, output_dir: Optional[StrOrPath] = None, offline: bool = False, graph_prefix: Optional[StrOrPath] = None, annotate_defined_by: Optional[bool] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
+def _chain_ubergraph(self, *, input: Optional[Sequence[StrOrPath]] = None, mirror_dir: Optional[StrOrPath] = None, ontologies: Optional[StrOrPath] = None, unmerge: Optional[StrOrPath] = None, term: Optional[Sequence[StrOrPath]] = None, output_dir: Optional[StrOrPath] = None, offline: bool = False, graph_prefix: Optional[StrOrPath] = None, annotate_defined_by: Optional[bool] = None, created: Optional[StrOrPath] = None, input_iri: Optional[Sequence[StrOrPath]] = None, input_format: Optional[StrOrPath] = None, prefixes: Optional[StrOrPath] = None, prefix: Optional[Sequence[StrOrPath]] = None, add_prefix: Optional[Sequence[StrOrPath]] = None, add_prefixes: Optional[Sequence[StrOrPath]] = None, noprefixes: bool = False, xml_entities: bool = False, catalog: Optional[StrOrPath] = None, strict: bool = False, verbose: int = 0) -> 'Chain':
     """Build the Ubergraph data product (merged + redundant/non-redundant relation graphs + IC) as named-graph N-Quads
 
     Flags:
@@ -4063,6 +4065,7 @@ def _chain_ubergraph(self, *, input: Optional[Sequence[StrOrPath]] = None, mirro
     offline: (--offline) Skip products that need network access (biolink, opposites, prefixes)
     graph_prefix: (--graph-prefix) Base IRI for the ubergraph named graphs: `<prefix>/ontology`, `<prefix>/redundant`, `<prefix>/nonredundant`. Defaults to owlmake's own namespace; set e.g. `--graph-prefix http://reasoner.renci.org` to match the upstream ubergraph graphs
     annotate_defined_by: (--annotate-defined-by) Annotate every term with `rdfs:isDefinedBy = <its source ontology IRI>` during the merge, so each term is attributed to the ontology it actually came from (works for any IRI scheme, including non-OBO like EFO). Default true. Pass `--annotate-defined-by false` to fall back to the legacy post-hoc OBO-PURL heuristic (which silently drops non-OBO terms)
+    created: (--created) When the dataset was made, an `xsd:dateTime` such as `2026-01-31T09:00:00Z`: stated in `ubergraph.nq` as the ontology graph's `dcterms:created`. Without it the dataset states no creation time
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -4085,6 +4088,7 @@ def _chain_ubergraph(self, *, input: Optional[Sequence[StrOrPath]] = None, mirro
         "offline": offline,
         "graph_prefix": graph_prefix,
         "annotate_defined_by": annotate_defined_by,
+        "created": created,
         "input_iri": input_iri,
         "input_format": input_format,
         "prefixes": prefixes,
