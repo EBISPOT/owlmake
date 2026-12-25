@@ -1561,7 +1561,8 @@ impl MakeModel {
         }
         // `$(@D)` and `$(@F)`: the folder of each name an automatic variable
         // gives, with no slash at its end, and the name in that folder.
-        if let Some(of) = name.strip_suffix(['D', 'F']).filter(|of| of.chars().count() == 1 && autos.get(of).is_some()) {
+        let has_parts = |of: &&str| of.chars().count() == 1 && *of != "|" && autos.get(of).is_some();
+        if let Some(of) = name.strip_suffix(['D', 'F']).filter(has_parts) {
             let made = if name.ends_with('D') { format!("$(patsubst %/,%,$(dir $({of})))") } else { format!("$(notdir $({of}))") };
             return self.expand_inner(&made, autos, depth + 1);
         }
@@ -1665,7 +1666,7 @@ impl MakeModel {
         // `foreach VAR,LIST,BODY`: expand LIST now, BODY once per item with VAR
         // bound (BODY must NOT be pre-expanded).
         if name == "foreach" {
-            let a = split_top_commas(args);
+            let a = arguments(name, args);
             if a.len() == 3 {
                 let var = self.expand_inner(a[0], autos, depth + 1).trim().to_string();
                 let list = self.expand_inner(a[1], autos, depth + 1);
@@ -1734,8 +1735,9 @@ impl MakeModel {
             }
             return value;
         }
-        // All other functions: expand their arguments first.
-        let eargs = self.expand_inner(args, autos, depth + 1);
+        // All other functions: expand each argument first.
+        let given = arguments(name, args);
+        let expanded: Vec<String> = given.iter().map(|a| self.expand_inner(a, autos, depth + 1)).collect();
         // A function computes on text, so a command its arguments hold is
         // answered now. `shell` takes one as part of its own command, `eval`
         // computes nothing, and `wildcard` is itself held: what its patterns
@@ -1744,16 +1746,21 @@ impl MakeModel {
         // lists the files.
         // `strip` changes nothing but the blanks of what a command prints, so
         // the build does it where it runs the command.
-        if let Some(held) = (name == "strip").then(|| stripped_command(&eargs)).flatten() {
+        if let Some(held) = (name == "strip").then(|| stripped_command(&expanded[0])).flatten() {
             return held;
         }
-        let eargs = match name {
-            "shell" | "eval" | "wildcard" => eargs,
-            _ => self.settle(&eargs, &|| super::gate::Structural::function(&format!("{name} {args}"))),
+        let expanded: Vec<String> = match name {
+            "shell" | "eval" | "wildcard" => expanded,
+            _ => expanded
+                .iter()
+                .map(|a| self.settle(a, &|| super::gate::Structural::function(&format!("{name} {args}"))))
+                .collect(),
         };
-        let a = split_top_commas(&eargs);
-        if eargs.contains(crate::plan::stems::MARK) && reads_the_stem(name, &a) {
-            self.stem_use(format!("is given to `$({name} {})`", eargs.trim()));
+        let a: Vec<&str> = expanded.iter().map(String::as_str).collect();
+        // What a function of one argument is given.
+        let eargs = a[0];
+        if a.iter().any(|a| a.contains(crate::plan::stems::MARK)) && reads_the_stem(name, &a) {
+            self.stem_use(format!("is given to `$({name} {})`", a.join(",").trim()));
         }
         use crate::plan::listing;
         let call = format!("{name} {}", args.trim());
@@ -1804,7 +1811,7 @@ impl MakeModel {
             }
             "subst" => {
                 if a.len() == 3 {
-                    let (from, to) = (a[0].trim(), a[1].trim());
+                    let (from, to) = (a[0], a[1]);
                     // A text replaced in every name is replaced in the stand-in
                     // only where no name could hold it in the part the
                     // stand-in stands for.
@@ -1818,17 +1825,23 @@ impl MakeModel {
                             let (head, tail) = listing::literal_ends(w);
                             !from.contains('/') || inside(head, true) || inside(tail, false)
                         });
-                    if unsure {
+                    if unsure && from.contains(char::is_whitespace) {
+                        self.refuse_of_listing(&call, "it replaces the blank between one name and the next");
+                    } else if unsure {
                         self.refuse_of_listing(&call, "a name may hold the replaced text where no plan can see it");
                     }
-                    a[2].replace(from, to)
+                    match from {
+                        // With nothing to replace, the text put in is put at the end.
+                        "" => format!("{}{to}", a[2]),
+                        _ => a[2].replace(from, to),
+                    }
                 } else {
                     String::new()
                 }
             }
             "patsubst" => {
                 if a.len() == 3 {
-                    let (pat, repl) = (a[0].trim(), a[1].trim());
+                    let (pat, repl) = (a[0], a[1]);
                     a[2]
                         .split_whitespace()
                         .map(|w| match fit(pat, w) {
@@ -1845,16 +1858,14 @@ impl MakeModel {
                     String::new()
                 }
             }
-            // The affix keeps its TRAILING whitespace: only the whitespace before
-            // a function's first argument is stripped, never inside or after one.
-            // So the prefix in `merge $(addprefix -i , $^)` is `-i ` WITH the
+            // The affix keeps its TRAILING whitespace ([`arguments`]). So the prefix in `merge $(addprefix -i , $^)` is `-i ` WITH the
             // space, and the expansion is `-i a -i b -i c` — a list of flags and
             // their values. Trimmed it would read `-ia -ib -ic`, which is not
             // `-i <file>`, and such a merge would be planned with none of its
             // inputs.
             "addprefix" => {
                 if a.len() == 2 {
-                    let pre = a[0].trim_start();
+                    let pre = a[0];
                     a[1].split_whitespace()
                         .map(|w| self.made_for_one(&call, w, format!("{pre}{w}")))
                         .collect::<Vec<_>>()
@@ -1863,7 +1874,7 @@ impl MakeModel {
             }
             "addsuffix" => {
                 if a.len() == 2 {
-                    let suf = a[0].trim_start();
+                    let suf = a[0];
                     a[1].split_whitespace()
                         .map(|w| self.made_for_one(&call, w, format!("{w}{suf}")))
                         .collect::<Vec<_>>()
@@ -1962,7 +1973,7 @@ impl MakeModel {
             // term-file recipe only gets an `--infile=` path at all once `word`
             // expands.
             "word" => {
-                let (n, rest) = eargs.split_once(',').unwrap_or((eargs.as_str(), ""));
+                let (n, rest) = (a[0], a.get(1).copied().unwrap_or(""));
                 match n.trim().parse::<usize>() {
                     // Words are indexed from 1; out of range is empty.
                     Ok(i) if i >= 1 => {
@@ -1975,10 +1986,8 @@ impl MakeModel {
                 }
             }
             "wordlist" => {
-                let mut it = eargs.splitn(3, ',');
-                let s = it.next().unwrap_or("").trim().parse::<usize>().unwrap_or(0);
-                let e = it.next().unwrap_or("").trim().parse::<usize>().unwrap_or(0);
-                let rest = it.next().unwrap_or("");
+                let number = |n: usize| a.get(n).and_then(|a| a.trim().parse::<usize>().ok()).unwrap_or(0);
+                let (s, e, rest) = (number(0), number(1), a.get(2).copied().unwrap_or(""));
                 if s == 0 || e < s {
                     String::new()
                 } else {
@@ -1993,13 +2002,13 @@ impl MakeModel {
                 }
             }
             "words" => {
-                if names_a_listing_for(&eargs, autos.target().unwrap_or("")) {
+                if names_a_listing_for(eargs, autos.target().unwrap_or("")) {
                     self.refuse_of_listing(&call, "it counts the names");
                 }
                 eargs.split_whitespace().count().to_string()
             }
             "firstword" => {
-                if counted_among_names(&eargs, 1, autos.target().unwrap_or("")) {
+                if counted_among_names(eargs, 1, autos.target().unwrap_or("")) {
                     self.refuse_of_listing(&call, "it takes one of the names");
                 }
                 eargs.split_whitespace().next().unwrap_or("").to_string()
@@ -2024,6 +2033,29 @@ pub struct Autos {
 }
 
 impl Autos {
+    /// What a recipe for `target` reads: its name, what it needs of each kind as
+    /// the rule names it, and what the `%` of a pattern rule stands for in the name.
+    /// The order-only prerequisites are `$|` and no other list; a name given as
+    /// both is a normal one.
+    pub(super) fn of_rule(target: &str, prereqs: &[String], order_only: &[String], stem: Option<&Stem>) -> Autos {
+        let mut autos = Autos::default();
+        autos.set("@", target);
+        if let Some(first) = prereqs.first() {
+            autos.set("<", first);
+        }
+        autos.set("^", &prereqs.join(" "));
+        let mut last: Vec<&str> = Vec::new();
+        for name in order_only {
+            if !prereqs.contains(name) && !last.contains(&name.as_str()) {
+                last.push(name);
+            }
+        }
+        autos.set("|", &last.join(" "));
+        if let Some(stem) = stem {
+            autos.set("*", &stem.whole());
+        }
+        autos
+    }
     pub fn set(&mut self, k: &str, v: &str) {
         self.map.insert(k.to_string(), v.to_string());
     }
@@ -2503,6 +2535,27 @@ fn read_balanced(s: &str, open: usize) -> (String, usize) {
     (s[open + 1..].to_string(), bytes.len())
 }
 
+/// The arguments `args` gives the function `name`, as they are written: each is
+/// expanded by itself, so a comma or a blank that a reference in one gives parts
+/// nothing. The blanks after the function's name belong to no argument, and every
+/// other blank to the one it is written in: `$(subst +, ,a+b)` puts a blank in. The
+/// last argument a function takes holds each comma after it.
+fn arguments<'a>(name: &str, args: &'a str) -> Vec<&'a str> {
+    let takes = match name {
+        "subst" | "patsubst" | "foreach" | "wordlist" => 3,
+        "filter" | "filter-out" | "addprefix" | "addsuffix" | "word" => 2,
+        _ => 1,
+    };
+    let args = args.trim_start();
+    let mut out = split_top_commas(args);
+    if out.len() > takes {
+        out.truncate(takes);
+        let before: usize = out[..takes - 1].iter().map(|a| a.len() + 1).sum();
+        out[takes - 1] = &args[before..];
+    }
+    out
+}
+
 /// Split on top-level commas (commas not inside nested `$(...)`).
 fn split_top_commas(s: &str) -> Vec<&str> {
     let bytes = s.as_bytes();
@@ -2599,7 +2652,7 @@ fn reads_the_stem(name: &str, args: &[&str]) -> bool {
         // A word is replaced or not by the text around the stem, as long as
         // the pattern's own text reaches no further into the word than that.
         "patsubst" => {
-            let (Some(pattern), Some(text)) = (args.first().map(|p| p.trim()), args.get(2)) else { return true };
+            let (Some(pattern), Some(text)) = (args.first(), args.get(2)) else { return true };
             pattern.contains(MARK)
                 || text.split_whitespace().filter(|w| w.contains(MARK)).any(|word| {
                     let Some((before, after)) = word.split_once(MARK) else { return true };
