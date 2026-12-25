@@ -16,26 +16,62 @@ use crate::plan::listing::{first_prerequisite, names_a_listing_for};
 use crate::plan::stems::Stem;
 use crate::plan::step::Step;
 
-/// The names `text` refers to as `$(NAME)` or `${NAME}`, in the order it
-/// writes them. A function call gives the function's name.
-pub fn references(text: &str) -> impl Iterator<Item = &str> {
-    text.match_indices('$').filter_map(move |(at, _)| {
-        let rest = text[at + 1..].strip_prefix(['(', '{'])?;
-        let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(rest.len());
-        (end > 0).then(|| &rest[..end])
+/// A variable a text of a configuration refers to ([`references`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reference<'a> {
+    /// By its name: `$(NAME)`, `${NAME}`, `$(NAME:a=b)`, `$(call NAME,a)`, or `$N` for a
+    /// name of one character.
+    Variable(&'a str),
+    /// By a name another reference is part of, with what the name opens with before
+    /// that: `ID_` for `$(ID_$(KIND))`.
+    Computed(&'a str),
+}
+
+/// The variables `text` refers to, in the order it writes them, at any depth inside
+/// one another and inside function calls. A reference a `$$` leaves to a second
+/// expansion is one of them.
+pub fn references(text: &str) -> impl Iterator<Item = Reference<'_>> {
+    let mut at = 0;
+    std::iter::from_fn(move || loop {
+        let from = at + text[at..].find('$')? + 1;
+        let next = text[from..].chars().next()?;
+        at = from;
+        if next == '$' {
+            // `$$` is a `$`, which a second expansion reads with the `(` after it.
+            if !text[from + 1..].starts_with(['(', '{']) {
+                at = from + 1;
+            }
+            continue;
+        }
+        if !matches!(next, '(' | '{') {
+            at = from + next.len_utf8();
+            return Some(Reference::Variable(&text[from..at]));
+        }
+        at = from + 1;
+        if let Some(called) = text[at..].strip_prefix("call").filter(|rest| rest.starts_with(char::is_whitespace)) {
+            at = text.len() - called.trim_start().len();
+        }
+        let end = text[at..].find(|c: char| c.is_whitespace() || "$:=(){},".contains(c)).map_or(text.len(), |n| at + n);
+        let name = &text[at..end];
+        match text[end..].chars().next() {
+            Some('$') => return Some(Reference::Computed(name)),
+            Some(')' | '}' | ':' | ',') if !name.is_empty() => return Some(Reference::Variable(name)),
+            _ => {}
+        }
     })
 }
 
-/// Whether `text` refers to the variable `name` — `$(name)`, `${name}`, or the
-/// substitution reference `$(name:a=b)` — at any depth inside function calls.
+/// Whether `text` refers to the variable `name` at any depth inside function calls.
 pub fn refers_to(text: &str, name: &str) -> bool {
-    let bytes = text.as_bytes();
-    (0..bytes.len().saturating_sub(1)).any(|i| {
-        bytes[i] == b'$'
-            && matches!(bytes[i + 1], b'(' | b'{')
-            && text[i + 2..]
-                .strip_prefix(name)
-                .is_some_and(|after| matches!(after.as_bytes().first(), Some(b')' | b'}' | b':')))
+    references(text).any(|reference| reference == Reference::Variable(name))
+}
+
+/// Whether what `text` expands to may depend on one of the variables `names`: it refers
+/// to one, or to a variable whose name is computed and could be one of them.
+pub fn may_refer_to(text: &str, names: &std::collections::HashSet<String>) -> bool {
+    references(text).any(|reference| match reference {
+        Reference::Variable(name) => names.contains(name),
+        Reference::Computed(opens) => names.iter().any(|name| name.starts_with(opens)),
     })
 }
 
@@ -1181,32 +1217,11 @@ impl MakeModel {
     /// The variable names a conditional consults, for [`MakeModel::cond_vars`].
     fn cond_var_names(k: &CondKind) -> Vec<String> {
         let mut out = Vec::new();
-        // A plain reference is `$(NAME)` where NAME runs straight to the closing
-        // delimiter; anything else after the name is a function call
-        // (`$(strip $(MIR))`), whose ARGUMENTS may hold further references — so
-        // the scan takes the identifier run after each `$(` and keeps walking,
-        // which reaches references at any nesting depth.
         let mut scan = |text: &str| {
-            let bytes = text.as_bytes();
-            let mut i = 0;
-            while i + 1 < bytes.len() {
-                if bytes[i] == b'$' && (bytes[i + 1] == b'(' || bytes[i + 1] == b'{') {
-                    let start = i + 2;
-                    let mut end = start;
-                    while end < bytes.len()
-                        && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_')
-                    {
-                        end += 1;
-                    }
-                    if end > start && end < bytes.len() && (bytes[end] == b')' || bytes[end] == b'}')
-                    {
-                        out.push(text[start..end].to_string());
-                    }
-                    i = start;
-                } else {
-                    i += 1;
-                }
-            }
+            out.extend(references(text).filter_map(|reference| match reference {
+                Reference::Variable(name) if crate::plan::is_parameter_name(name) => Some(name.to_string()),
+                _ => None,
+            }));
         };
         match k {
             CondKind::Eq(a, b) | CondKind::Ne(a, b) => {
@@ -1750,12 +1765,10 @@ impl MakeModel {
                     i += 2;
                     continue;
                 } else {
-                    // Automatic single-char variable.
+                    // `$V` is `$(V)`: a name of one character, automatic or not.
                     let name = s[i + 1..].chars().next().expect("a character follows `$`");
                     let name = name.to_string();
-                    if let Some(v) = autos.get(&name) {
-                        out.push_str(&self.automatic(&name, v, autos));
-                    }
+                    out.push_str(&self.named_value(&name, autos, depth));
                     i += 1 + name.len();
                     continue;
                 }
@@ -1787,8 +1800,19 @@ impl MakeModel {
             return made;
         }
         // Which variable a computed name reads is decided while the plan is
-        // written, so a parameter the name is made of is held to its default.
-        let name = self.settle_parameters(&name, &|| super::gate::Structural::variable_name(inner));
+        // written, so a parameter the name is made of is held to its default, and
+        // what a command or a listing gives is no name a plan can state.
+        let name = self.settle(&name, &|| super::gate::Structural::variable_name(inner));
+        if crate::plan::listing::holds_stand_in(&name) {
+            self.refuse_of_listing(inner, "which variable that is depends on the files");
+        }
+        if crate::plan::holds_run_reference(&name) {
+            self.uncarried.borrow_mut().insert(format!(
+                "`$({})`: which variable that is depends on `{name}`, which only a run knows, and a plan states what \
+                 the variable holds",
+                inner.trim()
+            ));
+        }
         self.named_value(&name, autos, depth)
     }
 
@@ -4630,6 +4654,12 @@ mod tests {
         assert!(refers_to("$(patsubst %,%.owl,$(ONT:x=y))", "ONT"));
         assert!(!refers_to("$(ONTBASE)/releases", "ONT"));
         assert!(!refers_to("ONT = slim", "ONT"));
+        assert!(refers_to("$V.txt", "V") && !refers_to("$$V", "V") && refers_to("$$(V)", "V"));
+        assert!(refers_to("$(call ONT,a)", "ONT") && !refers_to("$(subst ONT,a,b)", "ONT"));
+        assert!(refers_to("$(foreach k,a b,$(k-of) $(ID_$(k)))", "k-of"));
+        let switched = std::collections::HashSet::from(["ID_a".to_string()]);
+        assert!(may_refer_to("$(ID_$(k))", &switched) && may_refer_to("$($(k)_a)", &switched));
+        assert!(!may_refer_to("$(NAME_$(k)) $(ID_b)", &switched));
     }
 
     #[test]
@@ -5701,13 +5731,19 @@ impl MakeModel {
     /// it is written, names it. A simply expanded variable holds its value as
     /// it stands, which names nothing.
     pub fn named_by_recipes_alone(&self) -> std::collections::BTreeMap<String, String> {
+        fn variables(text: &str) -> impl Iterator<Item = &str> {
+            references(text).filter_map(|reference| match reference {
+                Reference::Variable(name) => Some(name),
+                _ => None,
+            })
+        }
         let candidates = self.recipe_only_candidates();
         let mut named: Vec<&str> = self
             .rules
             .values()
             .chain(self.pattern_rules.iter())
             .flat_map(|rule| rule.recipe.iter())
-            .flat_map(|line| references(line))
+            .flat_map(|line| variables(line))
             .collect();
         let mut seen = std::collections::HashSet::new();
         let mut found = std::collections::BTreeMap::new();
@@ -5718,7 +5754,7 @@ impl MakeModel {
             if let Some(value) = candidates.get(name) {
                 found.insert(name.to_string(), value.to_string());
             } else if let Some(var) = self.vars.get(name).filter(|var| !var.simple) {
-                named.extend(references(&var.value));
+                named.extend(variables(&var.value));
             }
         }
         found

@@ -3336,9 +3336,7 @@ fn attach_branches(
         for a in artefacts.iter_mut().chain(prerequisites.iter_mut()) {
             let Some((rule, stem)) = make.rule_for(&a.target) else { continue };
             let names_changed = rule.prereqs.iter().chain(&rule.order_only).chain(&rule.recipe).any(|text| {
-                // A name computed from another (`$($(v)_FILES)`) could be any
-                // variable at all.
-                text.contains("$($") || text.contains("${$") || super::makefile::references(text).any(|r| changed.contains(r))
+                super::makefile::may_refer_to(text, &changed)
             });
             let redefined = alt.rule_for(&a.target).is_some_and(|(other, _)| {
                 (&other.prereqs, &other.order_only, &other.recipe) != (&rule.prereqs, &rule.order_only, &rule.recipe)
@@ -3631,11 +3629,7 @@ fn changed_variables(
             if changed.contains(name) {
                 continue;
             }
-            let value = &var.value;
-            if value.contains("$($")
-                || value.contains("${$")
-                || super::makefile::references(value).any(|r| changed.contains(r))
-            {
+            if super::makefile::may_refer_to(&var.value, &changed) {
                 changed.insert(name.clone());
             }
         }

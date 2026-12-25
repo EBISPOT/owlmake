@@ -610,6 +610,14 @@ pub fn file_ref(path: &str) -> String {
 /// How a `{file:PATH}` reference opens.
 const FILE_REF_OPEN: &str = "{file:";
 
+/// Whether `text` refers to something only a run knows: its version, its day or its
+/// clock, the directory it is in, a parameter, or what a file holds.
+pub fn holds_run_reference(text: &str) -> bool {
+    [VERSION_REF, VERSION_TODAY, VERSION_CLOCK, CLOCK_REF_OPEN, FILE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN]
+        .iter()
+        .any(|reference| text.contains(reference))
+}
+
 /// The files `text` refers to the contents of, in the order it names them.
 pub fn file_refs(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
