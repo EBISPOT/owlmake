@@ -2103,7 +2103,11 @@ fn plan_rule_by(
             line,
             &autos,
             target,
-            &|line| steps_of_line(line, robot_prefix, as_lines),
+            &|line| {
+                let mut steps = steps_of_line(line, robot_prefix, as_lines);
+                open_the_first_listed(&mut steps, target);
+                steps
+            },
             &|line| is_robot_line(line, robot_prefix),
         );
         let expanded = parked.line.clone();
@@ -2144,7 +2148,8 @@ fn plan_rule_by(
                 saw_robot_line = true;
             } else if is_robot_line(&expanded, robot_prefix) {
                 saw_robot_line = true;
-                recipe_input = first_robot_input(&expanded, robot_prefix);
+                recipe_input = first_robot_input(&expanded, robot_prefix)
+                    .map(|file| super::makefile::first_prerequisite(&file, target));
             }
         }
         if stdout_file.is_none() && !as_lines {
@@ -2191,8 +2196,6 @@ fn plan_rule_by(
         {
             let opens_with = match first_robot_iri_input(&expanded, robot_prefix) {
                 Some(iri) => Some(iri),
-                // Where the line opens over the names of a listing, it opens
-                // over the first of them and reads the others as its inputs.
                 None if command_lines > 0 => first_robot_input(&expanded, robot_prefix)
                     .map(|file| super::makefile::first_prerequisite(&file, target)),
                 None => None,
@@ -4821,6 +4824,23 @@ fn works_on_an_ontology(step: &Step) -> bool {
         Step::MayFail(cmd) => cmd.iter().any(works_on_an_ontology),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(works_on_an_ontology),
         _ => false,
+    }
+}
+
+/// Where a command of `target`'s recipe opens over the names of a listing
+/// (`robot merge $(patsubst %,-i %,$^)`), have it open over the first of them:
+/// it reads the others as its inputs.
+fn open_the_first_listed(steps: &mut [Step], target: &str) {
+    for step in steps {
+        match step {
+            Step::Boundary { input: Some(file) } => *file = super::makefile::first_prerequisite(file, target),
+            Step::MayFail(cmd) => open_the_first_listed(cmd, target),
+            Step::Branch { then_steps, else_steps, .. } => {
+                open_the_first_listed(then_steps, target);
+                open_the_first_listed(else_steps, target);
+            }
+            _ => {}
+        }
     }
 }
 

@@ -601,6 +601,14 @@ fn first_named(text: &str, dir: Option<&Path>, among: &Prerequisites) -> Result<
     Ok(out)
 }
 
+/// Whether `text` is made from the first of the names of a pattern that names
+/// no file, and `among` gives no prerequisite in place of the one made from it.
+fn names_nothing(text: &str, dir: Option<&Path>, among: &Prerequisites) -> Result<bool> {
+    let Some(mark) = marks(text).into_iter().find(|m| m.first) else { return Ok(false) };
+    Ok(mark.each.names_under(dir)?.is_empty()
+        && (among.first.is_none() || among.made_of_no_name(text, &mark).is_none()))
+}
+
 /// `text` with the stand-ins of the reading `of` written as the plan file
 /// writes a listed name: its path, its last part, or its last part without
 /// the extension the pattern ends in — whichever the text around it spells.
@@ -931,11 +939,14 @@ fn expand_among(plan: &mut Value, dir: Option<&Path>, among: &Prerequisites) -> 
                 false => None,
             };
             let among = own.as_ref().unwrap_or(among);
-            // A target with no prerequisite left has no input.
-            let no_input = among.first.is_none()
-                && fields.get("input").and_then(Value::as_str).is_some_and(|i| among.of_no_name.contains(&unread(i)));
-            if no_input {
-                fields.remove("input");
+            // Where the file a target or a command opens is the first of a
+            // listing that names none, it opens none.
+            if own.is_some() || fields.get("op").is_some_and(|op| op == "boundary") {
+                if let Some(input) = fields.get("input").and_then(Value::as_str) {
+                    if names_nothing(input, dir, among)? {
+                        fields.remove("input");
+                    }
+                }
             }
             for (key, value) in fields.iter_mut() {
                 if holds_capture_sources(key) {
