@@ -4060,21 +4060,10 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
         header.push(HeaderClause::new("import", imp, None, imp.clone()));
     }
     {
-        // The ontology id strips the OBO PURL base UNCONDITIONALLY and strips a
-        // trailing `.owl` only when there is one. Requiring both would leave any
-        // non-`.owl` OBO IRI unshortened: HPO's `test_obo` target annotates with
-        // `…/obo/test_obo`, and `hp.obo`'s own rule with `…/obo/hp.obo`, which must
-        // come out as `ontology: test_obo` / `ontology: hp.obo`. An ANONYMOUS
-        // ontology still has the tag, with an empty value: the fourteen
-        // `*-minimal.obo` subsets are written from ontologies that carry no IRI, and
-        // each has a bare `ontology: ` line.
-        let short = match &ont_iri {
-            Some(iri) => match iri.strip_prefix(OBO_BASE) {
-                Some(rest) => rest.strip_suffix(".owl").unwrap_or(rest).to_string(),
-                None => iri.clone(),
-            },
-            None => String::new(),
-        };
+        // An ANONYMOUS ontology still has the tag, with an empty value: the
+        // fourteen `*-minimal.obo` subsets are written from ontologies that carry
+        // no IRI, and each has a bare `ontology: ` line.
+        let short = ont_iri.as_deref().map(ontology_name).unwrap_or_default();
         header.push(HeaderClause::new("ontology", &short, None, short.clone()));
     }
     if let Some(dv) = data_version(ont_iri.as_deref(), ont_version_iri.as_deref()) {
@@ -4656,6 +4645,20 @@ fn header_annotation_clause(
     Some(clause)
 }
 
+/// The name the `ontology:` tag gives an ontology: an IRI under the OBO PURL
+/// base without the base, wherever in the IRI it stands, and without a trailing
+/// `.owl` when there is one; any other IRI whole. HPO's `…/obo/test_obo` is
+/// `test_obo` and its `…/obo/hp.obo` is `hp.obo`; a subset of RO's that is named
+/// by an IRI, `…/obo/ro/subsets/http://purl.obolibrary.org/obo/valid_for_gocam.owl`,
+/// is `ro/subsets/valid_for_gocam`.
+fn ontology_name(iri: &str) -> String {
+    if !iri.starts_with(OBO_BASE) {
+        return iri.to_string();
+    }
+    let name = iri.replace(OBO_BASE, "");
+    name.strip_suffix(".owl").unwrap_or(&name).to_string()
+}
+
 /// The `data-version:` header value: the version IRI relative to the ontology
 /// id. An IRI under the OBO PURL base is read without the base. The id is the
 /// `ontology:` value, a name for an ontology under that base and the whole IRI
@@ -4666,12 +4669,9 @@ fn header_annotation_clause(
 /// `http://www.ebi.ac.uk/efo/efo.owl` holds neither and stands whole.
 fn data_version(ont_iri: Option<&str>, version_iri: Option<&str>) -> Option<String> {
     let version = version_iri?;
-    let version = version.strip_prefix(OBO_BASE).unwrap_or(version);
-    let Some(iri) = ont_iri else { return Some(version.to_string()) };
-    let id = match iri.strip_prefix(OBO_BASE) {
-        Some(name) => name.strip_suffix(".owl").unwrap_or(name),
-        None => iri,
-    };
+    let version = version.replace(OBO_BASE, "");
+    let Some(iri) = ont_iri else { return Some(version) };
+    let id = ontology_name(iri);
     Some(version.replacen(&format!("{id}/"), "", 1).replace(&format!("/{id}.owl"), ""))
 }
 
