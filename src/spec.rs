@@ -5264,6 +5264,52 @@ imports:
         assert!(err.contains("more than once"), "{err}");
     }
 
+    /// A file states each value a pattern target computes from its name before what
+    /// refers to it, and states none that nothing refers to.
+    #[test]
+    fn what_a_pattern_target_computes_is_stated_and_referred_to() {
+        let check = |target: &str, values: &str, command: &str| -> Result<()> {
+            let file = format!(
+                "id: tiny\ntargets:\n- target: '{target}'\n  stem_values: [{values}]\n  steps:\n  - {{op: shell, command: '{command}'}}\n"
+            );
+            serde_yaml::from_str::<OwlmakeSpec>(&file).unwrap().check()
+        };
+        let folder = "{op: folder, of: '{stem}'}";
+        let of_the_folder = "{op: file_name, of: '{stem:1}'}";
+        check("by-{stem}", &format!("{folder}, {of_the_folder}"), "echo {stem:2}").expect("each is referred to");
+        for (target, values, command, refused) in [
+            ("by-name", folder, "echo {stem:1}", "its name holds none"),
+            ("by-{stem}", folder, "echo {stem:2}", "it refers to `{stem:2}`, and states 1"),
+            ("by-{stem}", folder, "echo {stem}", "nothing refers to `{stem:1}`"),
+            ("by-{stem}", of_the_folder, "echo {stem:1}", "which is not stated before it"),
+            ("by-{stem}", "{op: look_up, of: '{stem}', values: {}, variable: TAXON}", "echo {stem:1}", "with `{of}` where"),
+        ] {
+            let err = check(target, values, command).unwrap_err().to_string();
+            assert!(err.contains(refused), "{values}: {err}");
+        }
+    }
+
+    /// A path a pattern target makes of a value is written from the file's directory as
+    /// any path is; a value that is the whole of one stands as it is, and so do the
+    /// texts it is computed from, which are the build's own.
+    #[test]
+    fn rebases_a_path_that_holds_a_computed_value() {
+        let (base, onto) = (Path::new("/repo"), Path::new("/repo/src/ontology"));
+        let held = serde_json::json!({
+            "stem_values": [{ "op": "file_name", "of": "tmp/{stem}.owl" }],
+            "needs": ["{stem:1}", "tmp/{stem:1}.owl", "tmp/{stem}.owl"],
+        });
+        let mut saved = held.clone();
+        relocate(&mut saved, onto, base);
+        let written = serde_json::json!({
+            "stem_values": [{ "op": "file_name", "of": "tmp/{stem}.owl" }],
+            "needs": ["{stem:1}", "src/ontology/tmp/{stem:1}.owl", "src/ontology/tmp/{stem}.owl"],
+        });
+        assert_eq!(saved, written);
+        relocate(&mut saved, base, onto);
+        assert_eq!(saved, held);
+    }
+
     /// The spelling a plan gives a path is the spelling the path has after it
     /// is written to a file and read back, and spelling it again changes
     /// nothing: so a plan, its file and the plan read from the file agree.
@@ -6204,10 +6250,14 @@ mod format_floor_tests {
         // branch accept no field they do not know, so an older build refuses a file
         // that states one, and the floor stays.
         //
+        // A pattern target and its branches may state what they compute from the text of
+        // the name (`stem_values`). Neither accepts a field it does not know, so an older
+        // build refuses a file that states one, and the floor stays.
+        //
         // The step of a release runner (`oort`) says of itself that it is refused.
         // Its fields are as they were, and an older build stops at the step too, so
         // the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "6d9ca406a74d4fa6";
+        const PLAN_SCHEMA_DIGEST: &str = "6c4f1bd7e25d03e7";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6275,6 +6325,7 @@ mod round_trip_tests {
                 always: true,
                 terminal: false,
                 own_variables: [("V".to_string(), Some("one".to_string())), ("W".to_string(), None)].into_iter().collect(),
+                stem_values: vec![],
                 intermediate: false,
                 branches: vec![],
             }],
@@ -6332,7 +6383,12 @@ mod round_trip_tests {
             pattern_targets: vec![ArtefactPlan {
                 target: "diffr-{stem}".into(),
                 needs: vec!["tmp/left-{stem}".into()],
-                steps: vec![Step::Shell { command: "diff tmp/left-{stem} {stem} > diff_{stem}.txt".into(), requires: vec![] }],
+                steps: vec![Step::Shell { command: "diff tmp/left-{stem} {stem:1} > diff_{stem}.txt".into(), requires: vec![] }],
+                stem_values: vec![crate::plan::stem_values::StemValue::LookUp {
+                    of: "{stem}".into(),
+                    values: [("human".to_string(), "NCBITaxon:9606".to_string())].into_iter().collect(),
+                    variable: "TAXON_{of}".into(),
+                }],
                 ..ArtefactSpec::named("diffr-{stem}").into_plan()
             }],
             default_targets: vec!["tiny.owl".into(), "qc".into()],
@@ -6427,6 +6483,10 @@ mod round_trip_tests {
             plan.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),
             "a pattern target was dropped, or read back as a target of one name: a name of its shape \
              could then not be built once the plan is all there is"
+        );
+        assert_eq!(
+            back.pattern_targets[0].stem_values, plan.pattern_targets[0].stem_values,
+            "stem_values was dropped: a target made for a name would then hold `{{stem:1}}` as it is written"
         );
         assert_eq!(back.version, plan.version);
         assert_eq!(back.ontology_iri, plan.ontology_iri);

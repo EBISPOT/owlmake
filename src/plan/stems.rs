@@ -867,6 +867,60 @@ mod tests {
         Plan { pattern_targets: patterns, prerequisites: targets, ..Default::default() }
     }
 
+    /// What a pattern target computes from the text of a name is worked out for the name,
+    /// each value from those before it, in the target and in a branch of it alike. An
+    /// element of a list that is a value is each of its words, and none where it has none.
+    /// For the stem that stands for every name the values stay stated.
+    #[test]
+    fn what_a_pattern_target_computes_is_worked_out_for_each_name() {
+        use stem_values::StemValue::*;
+        let look_up = |values: &[(&str, &str)]| LookUp {
+            of: "{stem:1}".into(),
+            values: values.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            variable: "PARTS_{of}".into(),
+        };
+        let mut pattern = target("tmp/{stem}.owl", &["{stem:2}", "src/{stem:1}.tsv"], "merge {stem:2} > {stem}");
+        pattern.stem_values =
+            vec![FileName { of: "{stem}".into() }, look_up(&[("human", "a.owl b.owl"), ("mouse", "c.owl")])];
+        let mut there = pattern.clone();
+        there.stem_values = vec![FileName { of: "{stem}".into() }, look_up(&[("human", "d.owl")])];
+        let of = crate::plan::BranchOf::Switch { flag: "X".into(), value: "true".into() };
+        pattern.branches = vec![Branch::of(of, &there)];
+
+        let command = |steps: &[Step]| match steps {
+            [Step::Shell { command, .. }] => command.clone(),
+            other => panic!("{other:?}"),
+        };
+        let made = |text: &str| made_for(&pattern, &Stem { folder: String::new(), text: text.into() }).unwrap();
+        let human = made("x/human");
+        assert_eq!(human.needs, ["a.owl", "b.owl", "src/human.tsv"]);
+        assert_eq!(command(&human.steps), "merge a.owl b.owl > x/human");
+        assert_eq!(human.branches[0].needs, ["d.owl", "src/human.tsv"]);
+        assert_eq!(command(&human.branches[0].steps), "merge d.owl > x/human");
+        assert!(human.stem_values.is_empty() && human.branches[0].stem_values.is_empty());
+        assert_eq!(made("rat").needs, ["src/rat.tsv"]);
+        assert_eq!(command(&made("rat").steps), "merge  > rat");
+        assert_eq!(made(MARK).stem_values.len(), 2);
+        assert_eq!(made(MARK).needs, ["{stem:2}", "src/{stem:1}.tsv"]);
+    }
+
+    /// A target keeps the values it refers to, itself or through another, numbered in
+    /// the order they stand.
+    #[test]
+    fn a_pattern_target_states_no_value_it_does_not_refer_to() {
+        use stem_values::{mark, StemValue::*};
+        let computed = vec![
+            FileName { of: "not used".into() },
+            Folder { of: MARK.into() },
+            FileName { of: mark(2).to_string() },
+        ];
+        let planned = target(&format!("by-{MARK}"), &[], &format!("echo {}", mark(3)));
+        let stated = spelled_target(&with_the_values_it_has(planned, computed).unwrap()).unwrap();
+        assert_eq!(stated.stem_values, [Folder { of: STEM.into() }, FileName { of: "{stem:1}".into() }]);
+        let [Step::Shell { command, .. }] = &stated.steps[..] else { panic!("{:?}", stated.steps) };
+        assert_eq!(command, "echo {stem:2}");
+    }
+
     /// MONDO's chain: `p1` asks for a target three pattern targets make, one from
     /// another, from a table that is not there.
     #[test]
