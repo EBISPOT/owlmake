@@ -153,13 +153,9 @@ impl ImportsClosure {
         self.declared.extend(declared(imported).into_iter().map(|(kind, iri)| closure_key(kind, &iri)));
     }
 
-    /// The namespaces of the closure's annotation properties, split as an
-    /// RDF/XML element name is.
-    pub fn annotation_property_namespaces(&self) -> impl Iterator<Item = String> + '_ {
-        self.signature
-            .iter()
-            .filter_map(|key| key.strip_prefix("ap\0"))
-            .map(|iri| crate::io::owlrdf::ncname_split(iri).0.to_string())
+    /// The annotation properties in the closure's signature.
+    pub fn annotation_properties(&self) -> impl Iterator<Item = &str> {
+        self.signature.iter().filter_map(|key| key.strip_prefix("ap\0"))
     }
 }
 

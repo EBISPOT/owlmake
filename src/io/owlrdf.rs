@@ -1653,13 +1653,13 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
             sig_ents.insert((PRIME_ANNOTATION_PROPERTY, a.ap.0.as_ref().to_string()));
         }
     }
-    // …and the same collection runs over the IMPORT CLOSURE, which is how MONDO's
-    // `filtered.owl` declares `xmlns:doap`/`xmlns:protege` without using either:
-    // the properties are declared in `merged_import.owl` /
-    // `omo_import.owl`, imported but not collapsed. Recorded at build time because
-    // the writer cannot resolve the catalog itself.
-    if let Some(closure) = &model.imports_closure {
-        sig_ns.extend(closure.annotation_property_namespaces());
+    // …and the annotation properties of the ontologies it imports, used here or
+    // not, which is how MONDO's `filtered.owl` declares `xmlns:doap` and
+    // `xmlns:protege`: the properties are in the signatures of
+    // `merged_import.owl` and `omo_import.owl`, imported but not collapsed.
+    for iri in model.imports_closure.iter().flat_map(|closure| closure.annotation_properties()) {
+        sig_ns.insert(ncname_split(iri).0.to_string());
+        sig_ents.insert((PRIME_ANNOTATION_PROPERTY, iri.to_string()));
     }
     // The structural namespaces every document declares, whatever the ontology
     // contains: `xml`, and the four RDF/OWL vocabularies. They usually arrive via
@@ -1690,10 +1690,9 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
 
     // Visit order: the entities first, in hash-bucket order (bucket index over
     // `h ^ (h >> 16)`, masked to the entity set's table size). Namespaces with no
-    // entity behind them — the five structural vocabularies, SWRL, and the
-    // import-closure properties recorded at build time — cannot be placed in that
-    // order, so they follow, sorted; none of them collides, since all are
-    // pre-registered in `ns2p`.
+    // entity behind them — the five structural vocabularies and SWRL — cannot be
+    // placed in that order, so they follow, sorted; none of them collides, since
+    // all have a prefix of their own.
     let ordered_ns: Vec<String> = {
         let cap = crate::io::obo::owlapi_set_cap(sig_ents.len());
         let mut buckets: Vec<Vec<&str>> = vec![Vec::new(); cap];

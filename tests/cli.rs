@@ -5142,6 +5142,15 @@ fn an_import_is_numbered_where_each_syntax_names_it() {
     );
 }
 
+/// RDF/XML declares a prefix for the namespace of each annotation property the
+/// ontology or one it imports has. Those that generate one name are numbered in
+/// the order a hash set of the properties of all of them iterates. As ROBOT
+/// 1.9.11 converts `imported-prefixes/root.ofn`.
+#[test]
+fn generated_prefixes_are_numbered_over_the_properties_of_the_imports_too() {
+    assert_fixture_writes("imported-prefixes", &[("convert", "root.ofn", "root.robot.owl")]);
+}
+
 /// Of the values one annotation property has, RDF/XML and Turtle write the IRIs
 /// first, then the anonymous individuals in the order of their node ids, then
 /// the literals: of an ontology, of an entity, of an anonymous individual and
