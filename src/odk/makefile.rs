@@ -197,7 +197,7 @@ pub struct MakeModel {
     held_ids: std::cell::Cell<usize>,
     /// The commands immediate assignments made, each under its name, in the
     /// order they were made ([`MakeModel::name_held`]).
-    named: std::cell::RefCell<Vec<(String, String)>>,
+    named: std::cell::RefCell<Vec<NamedCommand>>,
     /// The named commands a step takes where a shell would read one unquoted
     /// word.
     bare_named: std::cell::RefCell<std::collections::BTreeSet<String>>,
@@ -1621,6 +1621,11 @@ impl MakeModel {
         // hold — a parameter, a command — is answered where the listing is
         // read off the repository, and left to the build where the build
         // lists the files.
+        // `strip` changes nothing but the blanks of what a command prints, so
+        // the build does it where it runs the command.
+        if let Some(held) = (name == "strip").then(|| stripped_command(&eargs)).flatten() {
+            return held;
+        }
         let eargs = match name {
             "shell" | "eval" | "wildcard" => eargs,
             _ => self.settle(&eargs, &|| super::gate::Structural::function(&format!("{name} {args}"))),
@@ -2493,6 +2498,9 @@ enum HeldKind {
     /// One the configuration expands where it is written: it runs when the
     /// recipe it is part of is about to run, before any line of that recipe.
     Expanded,
+    /// An [`HeldKind::Expanded`] command `$(strip …)` is given alone: what it
+    /// prints is used with one blank between its words and none around them.
+    Stripped,
     /// One the shell of a recipe line runs, between backticks, when the line
     /// runs.
     Backticks,
@@ -2530,6 +2538,7 @@ struct Held {
 fn hold(kind: HeldKind, key: &str, command: &str) -> String {
     let kind = match kind {
         HeldKind::Expanded => 'x',
+        HeldKind::Stripped => 's',
         HeldKind::Backticks => 'b',
         HeldKind::Named => 'n',
         HeldKind::Param => 'p',
@@ -2537,6 +2546,15 @@ fn hold(kind: HeldKind, key: &str, command: &str) -> String {
         HeldKind::Wildcard => 'w',
     };
     format!("{HELD_OPEN}{kind}{key}{HELD_SEP}{command}{HELD_CLOSE}")
+}
+
+/// A command an immediate assignment made ([`HeldKind::Named`]).
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct NamedCommand {
+    name: String,
+    command: String,
+    /// What it prints is used as [`HeldKind::Stripped`] says.
+    strip: bool,
 }
 
 /// A piece of expanded text: plain text, or a held command.
@@ -2566,6 +2584,7 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
         let body = &after[..close];
         let kind = match body.chars().next() {
             Some('x') => HeldKind::Expanded,
+            Some('s') => HeldKind::Stripped,
             Some('b') => HeldKind::Backticks,
             Some('n') => HeldKind::Named,
             Some('p') => HeldKind::Param,
@@ -2591,6 +2610,21 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
 fn sole_parameter(text: &str) -> Option<String> {
     match &pieces(text.trim())[..] {
         [Piece::Held(h)] if h.kind == HeldKind::Param && h.key != CURDIR => Some(h.key.clone()),
+        _ => None,
+    }
+}
+
+/// `text`, the argument of a `$(strip …)`, as the command it is with its
+/// output stripped, where it is one command and nothing besides. A listing is
+/// none: its names are the plan's to state ([`crate::plan::listing`]).
+fn stripped_command(text: &str) -> Option<String> {
+    match &pieces(text.trim())[..] {
+        [Piece::Held(h)]
+            if matches!(h.kind, HeldKind::Expanded | HeldKind::Stripped)
+                && h.command.split_whitespace().next() != Some("ls") =>
+        {
+            Some(hold(HeldKind::Stripped, &h.key, &h.command))
+        }
         _ => None,
     }
 }
@@ -3081,7 +3115,7 @@ impl MakeModel {
     /// The command an immediate assignment named `name`, or nothing when the
     /// configuration made none of that name.
     fn named_command(&self, name: &str) -> String {
-        self.named.borrow().iter().find(|(n, _)| n == name).map(|(_, c)| c.clone()).unwrap_or_default()
+        self.named.borrow().iter().find(|n| n.name == name).map(|n| n.command.clone()).unwrap_or_default()
     }
 
     /// The value of an immediate assignment to `variable`, each command it
@@ -3096,19 +3130,20 @@ impl MakeModel {
         for piece in pieces(value) {
             match piece {
                 Piece::Text(t) => out.push_str(t),
-                Piece::Held(h) if h.kind == HeldKind::Expanded => {
+                Piece::Held(h) if matches!(h.kind, HeldKind::Expanded | HeldKind::Stripped) => {
                     let command = self.name_held(variable, &h.command);
+                    let strip = h.kind == HeldKind::Stripped;
                     let mut named = self.named.borrow_mut();
-                    let name = match named.iter().find(|(_, c)| *c == command) {
-                        Some((name, _)) => name.clone(),
+                    let name = match named.iter().find(|n| n.command == command && n.strip == strip) {
+                        Some(n) => n.name.clone(),
                         None => {
                             let mut name = variable.to_string();
                             let mut n = 1;
-                            while named.iter().any(|(taken, _)| *taken == name) {
+                            while named.iter().any(|taken| taken.name == name) {
                                 n += 1;
                                 name = format!("{variable}.{n}");
                             }
-                            named.push((name.clone(), command));
+                            named.push(NamedCommand { name: name.clone(), command, strip });
                             name
                         }
                     };
@@ -3130,7 +3165,7 @@ impl MakeModel {
     /// each under its name, in the order the configuration made them.
     pub fn plan_captures(&self) -> Vec<(String, crate::plan::step::Capture)> {
         let mut out = self.stated_captures.clone();
-        for (name, command) in self.named.borrow().iter() {
+        for NamedCommand { name, command, strip } in self.named.borrow().iter() {
             if out.iter().any(|(n, _)| n == name) {
                 continue;
             }
@@ -3143,6 +3178,7 @@ impl MakeModel {
                     words: Vec::new(),
                     requires,
                     as_assignment: false,
+                    strip: *strip,
                     word: self.bare_named.borrow().contains(name),
                 },
             ));
@@ -3210,6 +3246,7 @@ impl MakeModel {
                             words: Vec::new(),
                             requires,
                             as_assignment: self.read_as_assignment.borrow().contains(&h.key),
+                            strip: h.kind == HeldKind::Stripped,
                             word: false,
                         }
                     }
@@ -3255,7 +3292,14 @@ impl MakeModel {
                 Vec::new()
             }
         };
-        crate::plan::step::Capture { command: String::new(), words, requires: Vec::new(), as_assignment: false, word: false }
+        crate::plan::step::Capture {
+            command: String::new(),
+            words,
+            requires: Vec::new(),
+            as_assignment: false,
+            strip: false,
+            word: false,
+        }
     }
 
     /// The steps read from a parked recipe line of `target`, each command the

@@ -576,6 +576,10 @@ pub struct Capture {
     /// reference: output holding either, or a backslash, fails the step.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub as_assignment: bool,
+    /// What the command prints is used with one blank between its words and
+    /// none before the first or after the last.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strip: bool,
     /// A step takes what the command prints where a shell would read one
     /// unquoted word: output that is not exactly one fails the step.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -627,6 +631,16 @@ impl Capture {
             }
         }
         Ok(out.join(" "))
+    }
+
+    /// What a step is given of `printed`, the output of the command as the one
+    /// line a command substitution makes of it.
+    pub fn given(&self, printed: String) -> String {
+        if !self.strip {
+            return printed;
+        }
+        let blank = |c: char| matches!(c, ' ' | '\t'..='\r');
+        printed.split(blank).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
     }
 
     /// The capture as a message names it.

@@ -441,6 +441,8 @@ pub struct ImportSpec {
     /// mirror steps run, and those the repository holds (EFO's
     /// `mondo_mirror_version.txt`). A mirror kept by default is made again when
     /// one of them is newer than it.
+    /// A phony target whose recipe downloads such a file is named in the
+    /// file's place, and is run before the mirror steps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirror_inputs: Vec<String>,
 }
@@ -5957,7 +5959,18 @@ mod format_floor_tests {
         // target for the names of that pattern, beside the standard one. The
         // field is as it was and its description says so. An older build refuses
         // such an entry by name, so the floor stays put.
-        const PLAN_SCHEMA_DIGEST: &str = "3d20f4dd46bcd899";
+        //
+        // A capture may say that what its command prints is used with one blank
+        // between its words (`strip`). 0.5.0 ignores the key and uses the text as
+        // it was printed, which is the same to a shell that reads it unquoted and
+        // other text inside quotes. As for `netrc`, no released build reads the
+        // field, so the floor stays, and the release that ships it is the version
+        // to raise it to.
+        //
+        // An import's `mirror_inputs` may name a phony target that downloads what
+        // the mirror is made from. An older build runs each target the field
+        // names, as this one does, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "fe448e0e329d27e2";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

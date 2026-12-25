@@ -1743,6 +1743,74 @@ fn pinned_mirror_fixture(root: &Path, address: &str) {
     );
 }
 
+/// A mirror whose rule is made from what another phony target downloads
+/// (`mirror/up.owl: download-mirror-up`) has the source that target's rule
+/// names, and not the address the configuration gives the import: here the
+/// configuration says one thing and the rule fetches another, as a rule that
+/// takes an import's `-base` product does. The plan names that target as what
+/// the mirror is made from and states no source of its own, and a build runs
+/// the target, makes the mirror from the file it wrote and asks the
+/// configured address for nothing.
+#[test]
+fn a_mirror_downloaded_by_a_target_of_another_name_is_made_from_what_that_target_writes() {
+    let root = scratch("mirror_download_target");
+    let ont = root.join("src/ontology");
+    let (port, asked) = serve_mirrors();
+    let configured = format!("http://127.0.0.1:{port}/configured.owl");
+    let upstream = "Prefix(:=<http://example.org/up/>)\n\
+                    Ontology(<http://example.org/up-base.owl>\n\
+                    Declaration(Class(<http://example.org/up/UP_0000001>))\n\
+                    )\n";
+    write(&root.join("upstream/up-base.owl"), upstream);
+    write(
+        &ont.join("dl-odk.yaml"),
+        &format!("id: dl\nimport_group:\n  products:\n    - id: up\n      mirror_from: {configured}\n"),
+    );
+    write(&ont.join("dl-edit.ofn"), "Ontology(<http://example.org/dl.owl>)\n");
+    write(&ont.join("imports/up_terms.txt"), "http://example.org/up/UP_0000001\n");
+    write(
+        &ont.join("Makefile"),
+        "ONT = dl\n\
+         SRC = dl-edit.ofn\n\
+         ROBOT = robot\n\
+         MIR = true\n\
+         \n\
+         ifeq ($(MIR),true)\n\
+         .PHONY: download-mirror-up\n\
+         download-mirror-up:\n\
+         \tmkdir -p tmp && cp ../../upstream/up-base.owl tmp/$@.owl\n\
+         \n\
+         mirror/up.owl: download-mirror-up\n\
+         \tmkdir -p mirror && cp tmp/download-mirror-up.owl $@\n\
+         endif\n\
+         \n\
+         imports/%_import.owl: mirror/%.owl imports/%_terms.txt\n\
+         \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -o $@\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let import = plan.split("\nimports:").nth(1).unwrap_or_default();
+    assert!(import.contains("mirror_inputs: [download-mirror-up]"), "the download is no part of the mirror:\n{plan}");
+    assert!(
+        !import.contains(&format!("\n  source: {configured}")),
+        "the plan states a source no rule downloads:\n{plan}"
+    );
+
+    for name in ["Makefile", "dl-odk.yaml"] {
+        std::fs::rename(ont.join(name), root.join(format!("{name}.stash"))).unwrap();
+    }
+    let out = om(&["mirror/up.owl"]);
+    assert!(out.status.success(), "the mirror was not made from the plan alone:\n{}", err(&out));
+    assert_eq!(std::fs::read_to_string(ont.join("mirror/up.owl")).unwrap(), upstream);
+    assert!(asked.lock().unwrap().is_empty(), "the configured address was asked for: {:?}", asked.lock().unwrap());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Serve `GET /<name>` on a local port, each a small ontology whose one class
 /// is labelled with the name it was asked for by, dated years ago as a release
 /// long published is, and record every path asked for. The port, and the

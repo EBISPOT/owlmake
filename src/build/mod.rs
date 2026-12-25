@@ -4123,8 +4123,10 @@ fn plan_captures(repo: &Repo) -> Result<std::sync::Arc<Vec<(String, String)>>> {
             values.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone())
         });
         let printed = match capture.words.is_empty() {
-            true => recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
-                .with_context(|| format!("capture `{name}`"))?,
+            true => capture.given(
+                recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
+                    .with_context(|| format!("capture `{name}`"))?,
+            ),
             false => capture.listed(&repo.dir).with_context(|| format!("capture `{name}`"))?,
         };
         values.push((name.clone(), printed));
@@ -4181,8 +4183,10 @@ fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Opti
             Err(_) => named.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()),
         });
         let text = match capture.words.is_empty() {
-            true => recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
-                .with_context(|| format!("target `{target}`: capturing what `{command}` prints"))?,
+            true => capture.given(
+                recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
+                    .with_context(|| format!("target `{target}`: capturing what `{command}` prints"))?,
+            ),
             // The files a pattern names, read now: the recipe is about to run.
             false => capture.listed(&repo.dir).with_context(|| format!("target `{target}`"))?,
         };
