@@ -6009,18 +6009,18 @@ mod format_floor_tests {
         // field is as it was and its description says so. An older build refuses
         // such an entry by name, so the floor stays put.
         //
+        // A recipe's `LIST || command` is one step, `or-else`, holding the steps
+        // of the list and the command. It takes the place of `fallback`, which
+        // stated the command alone and left which steps it answers for unsaid.
+        // An older build refuses an `or-else` step as an operation it does not
+        // know, loudly, and this one a `fallback`, so the floor stays.
+        //
         // A target a pattern target makes says what a rule of its own gives it to
         // need (`own_rule`), and an entry that `extends` may add to what a pattern
         // target makes. A target accepts no field it does not know, so an older
         // build refuses a file that states the first. It reads the second as a
         // target with nothing to run, which is how it reads the rule in the
         // Makefile too, so the floor stays.
-        //
-        // A recipe's `LIST || command` is one step, `or-else`, holding the steps
-        // of the list and the command. It takes the place of `fallback`, which
-        // stated the command alone and left which steps it answers for unsaid.
-        // An older build refuses an `or-else` step as an operation it does not
-        // know, loudly, and this one a `fallback`, so the floor stays.
         //
         // A capture may say that what its command prints is used with one blank
         // between its words (`strip`). 0.5.0 ignores the key and uses the text as
