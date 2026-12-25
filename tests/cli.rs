@@ -13337,3 +13337,27 @@ fn declarations_of_undeclared_entities_come_in_the_order_of_a_table_filled_to_it
 fn an_obo_file_names_its_ontology_without_the_obo_base_and_checks_only_frames() {
     assert_eq!(convert_fixture("obo-names.ofn", "obo-names.obo", &[]), fixture_text("obo-names.robot.obo"));
 }
+
+/// `owltools` reads an OBO document and writes RDF/XML and OBO in the profile
+/// of its own: an id a document replaces a term by is a string, an `idspace:`
+/// line binds nothing, a qualifier is in the oboInOwl namespace, and a string is
+/// typed. `tests/fixtures/owltools-profile` holds what the real `owltools` of the
+/// ODK image writes of each document there (`owltools FILE -o OUT` and
+/// `owltools FILE -o -f obo OUT`).
+#[test]
+fn owltools_reads_and_writes_in_its_own_profile() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
+    for (source, name) in [("ids.obo", "ids"), ("strings.ofn", "strings")] {
+        for (format, extension) in [(&[][..], "owl"), (&["-f", "obo"], "obo")] {
+            let out = tmp(&format!("owltools-profile-{name}.{extension}"));
+            let run = bin().arg("owltools").arg(fixtures.join(source)).arg("-o").args(format).arg(&out).output().unwrap();
+            assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+            assert_eq!(
+                std::fs::read_to_string(&out).unwrap(),
+                std::fs::read_to_string(fixtures.join(format!("{name}.owltools.{extension}"))).unwrap(),
+                "{source} as {extension}"
+            );
+            let _ = std::fs::remove_file(&out);
+        }
+    }
+}
