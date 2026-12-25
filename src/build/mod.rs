@@ -383,17 +383,12 @@ fn pinned_by(repo: &Repo, target: &str) -> Option<Pin> {
         return Some(Pin { flag: "IMP".into(), group: "imports".into(), explicit: repo.imports_pinned });
     }
     // A group of a repository's own invention is a plain list of targets, so
-    // membership is the whole test. Compared by filename as well as by path,
-    // because a recipe names `bridge/x.owl` where the plan names
-    // `src/ontology/bridge/x.owl`.
-    let same = |a: &str| {
-        a == target
-            || (Path::new(a).file_name().is_some()
-                && Path::new(a).file_name() == Path::new(target).file_name())
-    };
+    // membership is the whole test. A member is matched by its path, as an
+    // import is ([`is_import_target`]): two files of one name in two
+    // directories are two targets.
     repo.kept_groups
         .iter()
-        .find(|g| g.targets.iter().any(|t| same(t)))
+        .find(|g| g.targets.iter().any(|t| names_one_file(repo, t, target)))
         // A repo-invented group reaches `kept_groups` through one resolution for
         // the run, so default and explicit are not distinguished here; treated
         // as explicit, which keeps the strict answer for its absent files.
