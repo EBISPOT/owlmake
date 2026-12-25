@@ -1,0 +1,10 @@
+@prefix s:     <http://www.w3.org/2002/07/owl#> .
+
+<http://example.org/Plant>
+        a       s:Thing .
+
+<http://example.org/Organ>
+        a       s:Thing .
+
+<http://example.org/Leaf>
+        a       s:Thing .

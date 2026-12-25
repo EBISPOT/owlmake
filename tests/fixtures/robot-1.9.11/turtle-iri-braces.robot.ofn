@@ -1,0 +1,51 @@
+Prefix(:=<http://example.org/o#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/o>
+Annotation(rdfs:comment "header"@en)
+
+Declaration(Class(<http://example.org/C>))
+Declaration(Class(<http://example.org/D>))
+Declaration(Class(<http://example.org/a{b}>))
+Declaration(ObjectProperty(<http://example.org/p>))
+Declaration(AnnotationProperty(<http://example.org/n>))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/C> (<http://example.org/C>)
+
+AnnotationAssertion(rdfs:seeAlso <http://example.org/C> <http://example.org/x|y^z>)
+SubClassOf(Annotation(rdfs:comment "why") <http://example.org/C> <http://example.org/a{b}>)
+SubClassOf(<http://example.org/C> ObjectSomeValuesFrom(<http://example.org/p> <http://example.org/D>))
+
+# Class: <http://example.org/D> (<http://example.org/D>)
+
+EquivalentClasses(<http://example.org/D> ObjectIntersectionOf(<http://example.org/C> <http://example.org/a{b}>))
+
+# Class: <http://example.org/a{b}> (brace)
+
+AnnotationAssertion(<http://example.org/n> <http://example.org/a{b}> "true"^^xsd:boolean)
+AnnotationAssertion(<http://example.org/n> <http://example.org/a{b}> "1.5"^^xsd:decimal)
+AnnotationAssertion(<http://example.org/n> <http://example.org/a{b}> "5"^^xsd:integer)
+AnnotationAssertion(<http://example.org/n> <http://example.org/a{b}> "x")
+AnnotationAssertion(rdfs:label <http://example.org/a{b}> "brace")
+AnnotationAssertion(rdfs:label <http://example.org/a{b}> "brace"@en)
+
+
+ClassAssertion(<http://example.org/C> _:genid2147483652)
+ClassAssertion(<http://example.org/D> _:genid2147483653)
+ClassAssertion(<http://example.org/C> _:genid2147483656)
+ObjectPropertyAssertion(<http://example.org/p> _:genid2147483652 _:genid2147483653)
+AnnotationAssertion(rdfs:label _:genid2147483652 "anon i")
+AnnotationAssertion(rdfs:label _:genid2147483653 "anon j")
+AnnotationAssertion(rdfs:label _:genid2147483656 "none")
+)

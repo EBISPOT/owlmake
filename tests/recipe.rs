@@ -157,10 +157,12 @@ fn a_lines_redirections_are_applied_as_the_shell_applies_them() {
 
 /// `robot … 2> FILE` makes FILE and writes there what the command says on
 /// standard error: nothing when it has nothing to say, whatever progress it
-/// would show a terminal, and otherwise its errors, with no time of day. What
-/// the recipe builds is what it builds without the redirection, byte for byte,
-/// whether it is one command or several and whichever of them is redirected.
-/// Built from the plan alone, with the Makefile gone.
+/// would show a terminal, and otherwise the violations it finds, with no time of
+/// day. What the recipe builds is what it builds without the redirection, byte
+/// for byte, whether it is one command or several and whichever of them is
+/// redirected. Why a command failed is said on standard output, by the command
+/// and by a script that calls it. Built from the plan alone, with the Makefile
+/// gone.
 #[test]
 fn an_ontology_command_writes_its_errors_to_the_file_it_is_given() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/hermit_faithfulness/bfo.owl");
@@ -206,8 +208,25 @@ fn an_ontology_command_writes_its_errors_to_the_file_it_is_given() {
 
     let log = |dir: &Path| std::fs::read_to_string(dir.join("1.log")).unwrap_or_default();
     let (dir, ok, err) = build("errors-failed", "out.owl", "\trobot convert -i nosuch.owl -o $@ 2> 1.log\n");
-    assert!(!ok && log(&dir).contains("nosuch.owl"), "the error is not in the file: {:?}\n{err}", log(&dir));
+    assert!(!ok && log(&dir).is_empty(), "the file holds the error: {:?}\n{err}", log(&dir));
     let _ = std::fs::remove_dir_all(&dir);
+    for (i, recipe) in [
+        "\trobot convert -i nosuch.owl -o x.owl > $@ || true\n",
+        "\tprintf '#!/bin/sh\\nrobot convert -i nosuch.owl -o x.owl\\n' > say.sh\n\tsh say.sh > $@ || true\n",
+        "\trobot query -i in.owl --format tsv --query things.rq x.tsv > $@ || true\n",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("errors-printed-{i}");
+        let construct = "CONSTRUCT { ?s a ?o } WHERE { ?s a ?o }";
+        let recipe = format!("\techo '{construct}' > things.rq\n{recipe}");
+        let (dir, ok, err) = build(&name, "out.txt", &recipe);
+        let printed = std::fs::read_to_string(dir.join("out.txt")).unwrap_or_default();
+        let why = if recipe.contains("--format tsv") { "No output format for Lang:TSV" } else { "nosuch.owl" };
+        assert!(ok && printed.contains(why), "`{recipe}` prints {printed:?}\n{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     let recipe = "\trobot verify -i in.owl --queries classes.rq --output-dir . 2> 1.log || true\n\techo done > $@\n";
     let (dir, ok, err) = build("errors-verify", "out.txt", recipe);
     assert!(ok, "{err}");
@@ -521,6 +540,77 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
             std::fs::read_to_string(fixtures.join(robot)).unwrap(),
             "{target}"
         );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A merge reads each input once for each time the command names it. The input
+/// the recipe opens on is the one reading the pipeline made of it: an IRI at the
+/// start of the first line or of a later one brings its anonymous individuals
+/// once. A document named twice, or named beside an ontology that imports it,
+/// brings them twice, and so does one named again after another command has
+/// worked on it. After a template it is read whole. As ROBOT 1.9.11 runs the
+/// same commands.
+#[test]
+fn a_merge_reads_an_input_once_for_each_time_it_is_named() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11");
+    let dir = workdir("merge-mentions");
+    for name in ["merge-mentions-a.owl", "merge-mentions-b.owl", "merge-mentions.tsv"] {
+        std::fs::copy(fixtures.join(name), dir.join(name)).unwrap();
+    }
+    std::fs::copy(fixtures.join("merge-mentions-catalog.xml"), dir.join("catalog-v001.xml")).unwrap();
+    let iri = |name: &str| format!("http://example.org/merge-mentions/{name}.owl");
+    let file = "merge-mentions-b.owl";
+    let commands = [
+        ("iri", format!("robot merge -I {} -o $@", iri("b"))),
+        ("iri-twice", format!("robot merge -I {0} -I {0} -o $@", iri("b"))),
+        ("file-twice", format!("robot merge -i {file} -i {file} -o $@")),
+        ("imported", format!("robot merge -I {} -i {file} -o $@", iri("a"))),
+        ("after-remove", format!("robot merge -i {file} remove --term http://example.org/B merge -i {file} -o $@")),
+        ("after-template", format!("robot template --template merge-mentions.tsv merge -i {file} -o $@")),
+    ];
+    let mut makefile = String::from("all:");
+    let mut rules = String::new();
+    let mut targets = Vec::new();
+    for (name, command) in &commands {
+        for (at, recipe) in [
+            ("first", format!("\t{command}\n")),
+            ("later", format!("\trobot convert -i {file} -o before.ofn\n\t{command}\n")),
+        ] {
+            let target = format!("{name}-{at}.ofn");
+            makefile += &format!(" {target}");
+            rules += &format!("\n{target}:\n{recipe}");
+            targets.push((target, format!("merge-mentions.{name}.robot.ofn")));
+        }
+    }
+    let (built, said) = make_from_makefile(&dir, &format!("{makefile}\n{rules}"), &["all"]);
+    assert!(built, "{said}");
+    // A recipe that opens with a template has read the file once before the merge
+    // does, so its anonymous individuals are compared by their order alone.
+    let in_order = |text: String| {
+        let mut ids: Vec<&str> = Vec::new();
+        let mut out = String::new();
+        for (i, part) in text.split("_:genid").enumerate() {
+            let digits = part.find(|c: char| !c.is_ascii_digit()).unwrap_or(part.len());
+            if i == 0 {
+                out += part;
+                continue;
+            }
+            let at = ids.iter().position(|id| *id == &part[..digits]).unwrap_or_else(|| {
+                ids.push(&part[..digits]);
+                ids.len() - 1
+            });
+            out += &format!("_:{at}{}", &part[digits..]);
+        }
+        out
+    };
+    for (target, robot) in &targets {
+        let mut texts =
+            [dir.join(target), fixtures.join(robot)].map(|file| std::fs::read_to_string(file).unwrap());
+        if target.starts_with("after-template") {
+            texts = texts.map(in_order);
+        }
+        assert_eq!(texts[0], texts[1], "{target}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

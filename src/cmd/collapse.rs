@@ -55,7 +55,7 @@ pub fn step(
     piped: Option<crate::model::Model>,
     args: &Args,
 ) -> anyhow::Result<Option<crate::model::Model>> {
-    let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
+    let mut model = crate::cmd::take_or_load_no_imports(piped, args.input.as_deref(), &args.common)?;
     let threshold = read_threshold(args.threshold.as_deref())?;
     args.common.apply(&mut model)?;
     // --term/--term-file and --precious/--precious-terms name the same set.
