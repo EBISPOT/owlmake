@@ -726,7 +726,7 @@ impl OdkRepo {
                     .collect();
                 OdkYaml {
                     id: spec.id.clone(),
-                    reasoner: Some(spec.reasoner.clone()),
+                    reasoner: None,
                     import_group: (!products.is_empty() || spec.use_base_merging).then(|| ImportGroup {
                         use_base_merging: spec.use_base_merging,
                         exclude_iri_patterns: spec.exclude_iri_patterns.clone(),
@@ -882,7 +882,17 @@ impl OdkRepo {
             OdkRepo::from_file(spec.clone(), self.root.clone(), self.dir.clone())?.symbolic_plan(&[])
         };
         let mine = match &standard {
-            Some((_, changed)) => Self::load_builtin(&self.dir, changed.clone())?.symbolic_plan(&[])?,
+            Some((_, changed)) => {
+                let own = Self::load_builtin(&self.dir, changed.clone())?;
+                // The reasoner is an option every rule reads as `REASONER`, so
+                // rules of its own that give the variable another value state
+                // the option.
+                let reasoner = own.make.expand("$(REASONER)").trim().to_string();
+                if own.builtin.as_ref().is_some_and(|config| config.reasoner != reasoner) {
+                    spec.options.insert("reasoner".into(), reasoner.into());
+                }
+                own.symbolic_plan(&[])?
+            }
             None => self.symbolic_plan(&[])?,
         };
         let base = match standard {
@@ -1404,7 +1414,7 @@ fn configuration_reads_ont(
 
 /// Synthesize the [`OdkYaml`] config from the ODK-generated Makefile, for repos
 /// that commit only the Makefile (no `<id>-odk.yaml`). Reads the standard ODK
-/// variables: `$(ONT)` (id), `$(REASONER)`, `$(IMPORTS)` (import product ids),
+/// variables: `$(ONT)` (id), `$(IMPORTS)` (import product ids),
 /// `$(COMPONENTS)` (component basenames), and `$(MAIN_PRODUCTS)` (the release
 /// artefacts, named `$(ONT)` and `$(ONT)-<suffix>`). Sufficient for a cached
 /// run, where import modules are read in place rather than re-mirrored.
@@ -1414,10 +1424,6 @@ fn synthesize_yaml_from_make(make: &makefile::MakeModel, dir: &Path) -> OdkYaml 
         make.expand(var).split_whitespace().map(|s| s.to_string()).collect()
     };
     let id = make.expand("$(ONT)").trim().to_string();
-    let reasoner = {
-        let r = make.expand("$(REASONER)").trim().to_string();
-        if r.is_empty() { None } else { Some(r) }
-    };
     let products: Vec<ImportProduct> = words("$(IMPORTS)")
         .into_iter()
         .map(|id| {
@@ -1490,7 +1496,8 @@ fn synthesize_yaml_from_make(make: &makefile::MakeModel, dir: &Path) -> OdkYaml 
     OdkYaml {
         id,
         title: None,
-        reasoner,
+        // Each step says which reasoner it runs.
+        reasoner: None,
         release_artefacts,
         primary_release: None,
         export_formats: vec!["owl".into(), "obo".into(), "json".into()],

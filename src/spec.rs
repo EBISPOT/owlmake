@@ -209,15 +209,13 @@ pub struct OwlmakeSpec {
     /// missing or empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version_file: Option<String>,
-    /// The ontology IRI of the primary product. Stated, it replaces the one the
-    /// standard build derives from `uribase` and `id`; a build of the
-    /// repository's own must state it.
+    /// The ontology's IRI, which the IRIs of its merged import are made from.
+    /// Stated, it replaces the one the standard build derives from `uribase` and
+    /// `id`; a build of the repository's own that merges its imports must state
+    /// it. Nothing else reads it, so a build that merges none leaves it out: the
+    /// IRI of a product is stated by the step that annotates it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub ontology_iri: String,
-    /// Reasoner backend (`ELK`, `whelk`, …). An option of the standard build as
-    /// well as a plan field; a build of the repository's own must state it.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub reasoner: String,
     /// The repository's options for the standard build, held as written and in the
     /// order they were written.
     #[serde(flatten)]
@@ -1870,7 +1868,6 @@ impl OwlmakeSpec {
             version: plan.version.clone(),
             version_file: plan.version_file.clone(),
             ontology_iri: plan.ontology_iri.clone(),
-            reasoner: plan.reasoner.clone(),
             use_base_merging: plan.use_base_merging,
             exclude_iri_patterns: plan.exclude_iri_patterns.clone(),
             slme_individuals: plan.slme_individuals.clone(),
@@ -1994,7 +1991,6 @@ impl OwlmakeSpec {
             version: self.version,
             version_file: self.version_file,
             ontology_iri: self.ontology_iri,
-            reasoner: self.reasoner,
             use_base_merging: self.use_base_merging,
             exclude_iri_patterns: self.exclude_iri_patterns,
             slme_individuals: self.slme_individuals,
@@ -2028,9 +2024,6 @@ impl OwlmakeSpec {
         }
         if !self.ontology_iri.is_empty() {
             plan.ontology_iri = self.ontology_iri.clone();
-        }
-        if !self.reasoner.is_empty() {
-            plan.reasoner = self.reasoner.clone();
         }
         if self.edit_file.is_some() {
             plan.edit_file = self.edit_file.clone();
@@ -4237,9 +4230,6 @@ impl OwlmakeSpec {
     pub fn options(&self) -> serde_json::Value {
         let mut all = serde_json::Map::new();
         all.insert("id".into(), self.id.clone().into());
-        if !self.reasoner.is_empty() {
-            all.insert("reasoner".into(), self.reasoner.clone().into());
-        }
         if let Some(catalog) = &self.catalog_file {
             all.insert("catalog_file".into(), catalog.clone().into());
         }
@@ -4250,7 +4240,7 @@ impl OwlmakeSpec {
     /// A key that is a field of the plan as well as an option, and is read as the
     /// field: both mean the same thing.
     fn is_plan_key(key: &str) -> bool {
-        matches!(key, "id" | "reasoner" | "catalog_file")
+        matches!(key, "id" | "catalog_file")
     }
 
     /// Refuse a file that holds a key nothing reads, or that says something its
@@ -4260,9 +4250,10 @@ impl OwlmakeSpec {
     /// so the file states it, and the merged import is decided by `import_group`,
     /// so the fields that would state it a second way are refused. Without it, an
     /// option of the standard build sets nothing and is refused by name, the
-    /// release version, ontology IRI and reasoner have to be stated because
-    /// nothing else can derive them, and an `id` is stated only where the build
-    /// has one.
+    /// release version has to be stated because nothing else can derive it, and
+    /// an `id` is stated only where the build has one. In either, the ontology
+    /// IRI is what the merged import's is made from, and is stated only where
+    /// there is one.
     pub fn check(&self) -> Result<()> {
         if let Some(file) = self.version_file.as_ref().filter(|_| !self.version.is_empty()) {
             bail!(
@@ -4305,17 +4296,28 @@ impl OwlmakeSpec {
                      its rules (`use_builtin_rules: false`): nothing would read it"
                 );
             }
-            let version = self.version_file.as_ref().unwrap_or(&self.version);
-            for (name, value) in
-                [("version", version), ("ontology_iri", &self.ontology_iri), ("reasoner", &self.reasoner)]
-            {
-                if value.is_empty() {
-                    bail!(
-                        "a build of the repository's own (`use_builtin_rules: false`) must state \
-                         `{name}`: there is no standard build to derive it from"
-                    );
-                }
+            if self.version.is_empty() && self.version_file.is_none() {
+                bail!(
+                    "a build of the repository's own (`use_builtin_rules: false`) must state `version`, or the \
+                     `version_file` it is read from: there is no standard build to derive it from"
+                );
             }
+            if self.merged_import.is_some() && self.ontology_iri.is_empty() {
+                bail!(
+                    "a build of the repository's own (`use_builtin_rules: false`) that states a `merged_import` \
+                     must state the `ontology_iri` its IRIs are made from: there is no standard build to derive \
+                     it from"
+                );
+            }
+        }
+        let merges = self.merged_import.is_some()
+            || self.options.get("import_group").and_then(|g| g.get("use_base_merging")).and_then(|m| m.as_bool())
+                == Some(true);
+        if !self.ontology_iri.is_empty() && !merges {
+            bail!(
+                "`ontology_iri` is what the IRIs of the merged import are made from, and this build merges no \
+                 imports: nothing would read it. The IRI of a product is stated by the step that annotates it"
+            );
         }
         // A pattern target names every target of one shape, so it is no one
         // release artefact. One that `extends` is used beside the standard ones
@@ -4646,9 +4648,6 @@ impl OwlmakeSpec {
         if mine.dosdp.as_ref().map(|d| json(d)) != base.dosdp.as_ref().map(|d| json(d)) {
             self.dosdp = mine.dosdp.clone();
         }
-        if mine.reasoner != base.reasoner {
-            self.reasoner = mine.reasoner.clone();
-        }
         if mine.edit_file != base.edit_file {
             self.edit_file = mine.edit_file.clone();
         }
@@ -4672,11 +4671,10 @@ impl OwlmakeSpec {
 
     /// State in this file what `mine` says that `derived` — the plan this file
     /// resolves to as it stands — does not: what a bare build makes, the switches
-    /// the plan exposes, the natively built paths, the
-    /// variables the build reads that no rule of the file reads, and the
-    /// settings no rule decides. Each is written only where the derivation falls
-    /// short, so the file carries what the repository decided and nothing that
-    /// follows from it.
+    /// the plan exposes, the natively built paths, the variables the build reads
+    /// that no rule of the file reads, and the settings no rule decides. Each is
+    /// written only where the derivation falls short, so the file carries what
+    /// the repository decided and nothing that follows from it.
     pub fn state_rest(&mut self, mine: &Plan, derived: &Plan) {
         if mine.default_targets != derived.default_targets {
             self.default_targets = Some(mine.default_targets.clone());
@@ -4966,8 +4964,6 @@ mod tests {
             FormField { name: "data.ttl".into(), value: Some("g/data.ttl".into()), file: None, join_lines: false },
         ];
         let mut plan = plan_reading_two_files();
-        plan.ontology_iri = "http://example.org/x.owl".into();
-        plan.reasoner = "ELK".into();
         plan.prerequisites[0].steps = vec![Step::File(FileOp::Fetch {
             url: "https://example.org/sparql/".into(),
             dst: "tmp/q.ttl".into(),
@@ -5083,8 +5079,6 @@ imports:
 ");
         own_build.use_builtin_rules = false;
         own_build.version = "2026-01-01".into();
-        own_build.ontology_iri = "http://example.com/tiny.owl".into();
-        own_build.reasoner = "elk".into();
         let err = own_build.check().unwrap_err().to_string();
         assert!(err.contains("no standard"), "{err}");
     }
@@ -5110,8 +5104,7 @@ imports:
         let beside = "- target: diffr-{stem}\n  extends: true\n  steps:\n  - {op: shell, command: 'diff {stem}'}\n";
         let mut file = yaml(beside);
         file.check().expect("a pattern target beside the standard one is well-formed");
-        (file.use_builtin_rules, file.version, file.ontology_iri, file.reasoner) =
-            (false, "1".into(), "http://example.org/tiny.owl".into(), "ELK".into());
+        (file.use_builtin_rules, file.version) = (false, "1".into());
         let err = file.check().unwrap_err().to_string();
         assert!(err.contains("no standard target"), "{err}");
         let err = yaml("- target: d-{stem}-{stem}\n").check().unwrap_err().to_string();
@@ -5285,12 +5278,11 @@ imports:
             version: "1".into(),
             version_file: None,
             ontology_iri: "http://example.org/tiny.owl".into(),
-            reasoner: "ELK".into(),
             use_base_merging: false,
             exclude_iri_patterns: vec![],
             slme_individuals: None,
             imports: vec![],
-            merged_import: None,
+            merged_import: Some("imports/merged_import.owl".into()),
             merged_import_iri: None,
             merged_import_shards: None,
             merged_import_shard_bytes: None,
@@ -6047,7 +6039,12 @@ mod format_floor_tests {
         // the plan is resolved over the checkout. An older build reads a file
         // without the key, and this one refuses a file with it as an unknown
         // key, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "9f1ca19bb5a67d2b";
+        //
+        // `reasoner` is an option of the standard build and no field of a plan,
+        // and `ontology_iri` is stated only where imports are merged. An older
+        // build refuses a file of a repository's own build that leaves either
+        // out, by name, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "b6b7745a35f0640d";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6080,7 +6077,6 @@ mod round_trip_tests {
             version: "2026-08-07".into(),
             version_file: None,
             ontology_iri: "http://example.org/tiny.owl".into(),
-            reasoner: "ELK".into(),
             use_base_merging: true,
             exclude_iri_patterns: vec!["http://example.org/x*".into()],
             slme_individuals: Some("minimal".into()),
@@ -6242,7 +6238,6 @@ mod round_trip_tests {
         );
         assert_eq!(back.version, plan.version);
         assert_eq!(back.ontology_iri, plan.ontology_iri);
-        assert_eq!(back.reasoner, plan.reasoner);
         assert_eq!(back.use_base_merging, plan.use_base_merging);
         assert_eq!(back.exclude_iri_patterns, plan.exclude_iri_patterns);
         assert_eq!(back.slme_individuals, plan.slme_individuals);
@@ -6498,7 +6493,6 @@ mod round_trip_tests {
             version: "1".into(),
             version_file: None,
             ontology_iri: "http://example.org/x.owl".into(),
-            reasoner: "ELK".into(),
             use_base_merging: false,
             exclude_iri_patterns: vec![],
             slme_individuals: None,
@@ -6542,7 +6536,6 @@ mod parameter_tests {
     fn plan(steps: &str) -> Plan {
         let text = format!(
             "min_owlmake_version: 0.4.27\nuse_builtin_rules: false\nversion: '{{today}}'\n\
-             ontology_iri: http://example.org/t.owl\nreasoner: ELK\n\
              parameters:\n  WHO: {{}}\n  TAG:\n    word: true\n\
              targets:\n- target: out.txt\n  steps:\n{steps}"
         );

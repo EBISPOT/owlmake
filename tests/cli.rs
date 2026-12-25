@@ -1189,16 +1189,16 @@ fn odk_checks_the_plan_file_against_the_build_config() {
     let good = String::from_utf8(before.clone()).unwrap();
     let doctored: String = good
         .lines()
-        .map(|l| if l.starts_with("reasoner:") { "reasoner: whelk" } else { l })
+        .map(|l| if l.starts_with("version:") { "version: 2026-02-02" } else { l })
         .collect::<Vec<_>>()
         .join("\n");
-    assert_ne!(doctored, good, "fixture plan has no `reasoner:` line to doctor");
+    assert_ne!(doctored, good, "fixture plan has no `version:` line to doctor");
     std::fs::write(&plan, &doctored).unwrap();
     let out = bin().arg("make").arg("-C").arg(&root).arg("--plan-only").output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "a plan describing another build must fail:\n{err}");
     assert!(
-        err.contains("reasoner") && err.contains("--regenerate"),
+        err.contains("2026-02-02") && err.contains("--regenerate"),
         "the error must name the field that moved and how to fix it:\n{err}"
     );
     assert!(!err.contains("committed"), "nothing says this file was committed:\n{err}");
@@ -13232,7 +13232,7 @@ fn an_ontology_command_with_no_input_fails_and_writes_nothing() {
     std::fs::remove_file(root.join("template.owl")).unwrap();
     std::fs::write(
         root.join("owlmake.yaml"),
-        "use_builtin_rules: false\nid: tiny\nversion: '1'\nontology_iri: http://example.org/tiny.owl\nreasoner: ELK\n\
+        "use_builtin_rules: false\nid: tiny\nversion: '1'\n\
          targets:\n\
          - target: convert.owl\n  steps:\n  - op: convert\n\
          - target: relaxed.owl\n  steps:\n  - op: relax\n  - {op: write, output: side.owl}\n\

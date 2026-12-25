@@ -801,8 +801,11 @@ pub struct Plan {
     /// file that is not there, or holds nothing, gives no version, and a target
     /// that refers to the version fails by the file's name.
     pub version_file: Option<String>,
+    /// What the IRIs of the merged import are made from: the ontology's own,
+    /// `http://purl.obolibrary.org/obo/mondo.owl`. Empty in a build that merges
+    /// no imports. The IRI of any other product is stated by the step that
+    /// annotates it.
     pub ontology_iri: String,
-    pub reasoner: String,
     pub use_base_merging: bool,
     pub exclude_iri_patterns: Vec<String>,
     /// How `extract --individuals` treats individuals in a locality-based module:
@@ -1367,9 +1370,10 @@ impl fmt::Display for Plan {
         } else {
             writeln!(f, "║ ontology       : {}", self.id)?;
         }
-        writeln!(f, "║ ontology IRI   : {}", self.ontology_iri)?;
+        if !self.ontology_iri.is_empty() {
+            writeln!(f, "║ ontology IRI   : {}", self.ontology_iri)?;
+        }
         writeln!(f, "║ version        : {}", self.version)?;
-        writeln!(f, "║ reasoner       : {}", self.reasoner)?;
         writeln!(f, "╠─ imports ({}){}", self.imports.len(),
             if self.use_base_merging { ", base-merging" } else { "" })?;
         for imp in &self.imports {

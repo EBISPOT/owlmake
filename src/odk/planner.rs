@@ -861,14 +861,6 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             v.trim().to_string()
         }
     };
-    let reasoner = {
-        let v = make.expand("$(REASONER)");
-        if v.trim().is_empty() {
-            repo.yaml.reasoner.clone().unwrap_or_else(|| "ELK".into())
-        } else {
-            v.trim().to_string()
-        }
-    };
 
     // --- Imports -----------------------------------------------------------
     let ig = repo.yaml.import_group.as_ref();
@@ -1317,8 +1309,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         // below, once the plan can say which file that is.
         version: make.version_default.clone(),
         version_file: None,
-        ontology_iri: format!("{ontbase}.owl"),
-        reasoner,
+        ontology_iri: if merged_import.is_some() { format!("{ontbase}.owl") } else { String::new() },
         use_base_merging,
         exclude_iri_patterns,
         slme_individuals,
@@ -4341,8 +4332,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // A repo that ships only an edit ontology names no version, so it
         // releases under the date of the build unless the run says otherwise.
         version: crate::plan::VERSION_TODAY.to_string(),
-        ontology_iri: format!("{ontbase}.owl"),
-        reasoner,
+        ontology_iri: String::new(),
         use_base_merging: false,
         exclude_iri_patterns: vec![],
         slme_individuals: None,

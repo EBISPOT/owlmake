@@ -1402,18 +1402,12 @@ const TINY_OPTIONS: &str = "id: tiny\n\
     report:\n  custom_sparql_checks: []\n  custom_sparql_exports: []\n";
 
 /// A file states what the standard build would otherwise derive — the release
-/// version, the ontology IRI — and keeps the standard build. Every standard
-/// target is still there, the release is stamped with the stated version, and
-/// the plan names the stated IRI.
+/// version, the ontology IRI its merged import is named after — and keeps the
+/// standard build. Every standard target is still there, the release is stamped
+/// with the stated version, and the plan names the stated IRI.
 #[test]
 fn a_file_states_its_version_and_iri_over_the_standard_build() {
-    let root = file_repo(
-        "overrides",
-        &format!(
-            "{TINY_OPTIONS}version: '2001-02-03'\n\
-             ontology_iri: http://example.org/tiny-as-named.owl\n"
-        ),
-    );
+    let root = file_repo("overrides", &format!("{TINY_OPTIONS}version: '2001-02-03'\n"));
     let (out, said) = om_in(&root, &["make", "--list-targets"]);
     assert!(out.status.success(), "{said}");
     for standard in ["tiny-full.owl", "test", "prepare_release", "reason_test"] {
@@ -1422,9 +1416,6 @@ fn a_file_states_its_version_and_iri_over_the_standard_build() {
             "the standard target `{standard}` is missing: stating a version lost the standard build:\n{said}"
         );
     }
-    let (out, said) = om_in(&root, &["make", "--plan-only"]);
-    assert!(out.status.success(), "{said}");
-    assert!(said.contains("http://example.org/tiny-as-named.owl"), "the stated IRI is not the plan's:\n{said}");
     let (out, said) = om_in(&root, &["make", "tiny.owl"]);
     assert!(out.status.success(), "the build failed:\n{said}");
     let full = std::fs::read_to_string(root.join("src/ontology/tiny.owl")).unwrap();
@@ -1433,25 +1424,55 @@ fn a_file_states_its_version_and_iri_over_the_standard_build() {
         "the release is not stamped with the stated version:\n{full}"
     );
     let _ = std::fs::remove_dir_all(&root);
+
+    let root = file_repo(
+        "named-import",
+        &format!(
+            "{TINY_OPTIONS}ontology_iri: http://example.org/tiny-as-named.owl\n\
+             import_group:\n  use_base_merging: true\n  products:\n  - id: ro\n"
+        ),
+    );
+    let (out, said) = om_in(&root, &["make", "--plan-only"]);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("http://example.org/tiny-as-named.owl"), "the stated IRI is not the plan's:\n{said}");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// What a file cannot say is refused by name: an option of the standard build in
-/// a build of the repository's own, a build of its own that leaves its identity
-/// out, the merged import stated beside `import_group`, an import stated its own
-/// way that the standard build does not have, and a key nothing reads.
+/// a build of the repository's own, its reasoner among them, a build of its own
+/// that leaves its version out, one that merges imports and leaves out the IRI
+/// they are named after, that IRI where no imports are merged, the merged import
+/// stated beside `import_group`, an import stated its own way that the standard
+/// build does not have, and a key nothing reads.
 #[test]
 fn a_file_is_refused_for_what_its_base_cannot_honour() {
-    let cases: [(&str, &str, &[&str]); 5] = [
+    let cases: [(&str, &str, &[&str]); 9] = [
         (
             "own-with-option",
-            "use_builtin_rules: false\nid: tiny\nversion: '1'\nontology_iri: http://example.org/tiny.owl\n\
-             reasoner: ELK\nrelease_artefacts:\n- full\n",
+            "use_builtin_rules: false\nid: tiny\nversion: '1'\nrelease_artefacts:\n- full\n",
             &["release_artefacts", "use_builtin_rules"],
         ),
         (
-            "own-without-version",
-            "use_builtin_rules: false\nid: tiny\nontology_iri: http://example.org/tiny.owl\nreasoner: ELK\n",
-            &["version", "use_builtin_rules: false"],
+            "own-with-reasoner",
+            "use_builtin_rules: false\nid: tiny\nversion: '1'\nreasoner: ELK\n",
+            &["reasoner", "nothing would read it"],
+        ),
+        ("own-without-version", "use_builtin_rules: false\nid: tiny\n", &["version", "use_builtin_rules: false"]),
+        (
+            "own-merging-without-iri",
+            "use_builtin_rules: false\nid: tiny\nversion: '1'\nuse_base_merging: true\n\
+             merged_import: src/ontology/imports/merged_import.owl\n",
+            &["ontology_iri", "merged_import"],
+        ),
+        (
+            "own-with-unread-iri",
+            "use_builtin_rules: false\nid: tiny\nversion: '1'\nontology_iri: http://example.org/tiny.owl\n",
+            &["ontology_iri", "nothing would read it"],
+        ),
+        (
+            "standard-with-unread-iri",
+            &format!("{TINY_OPTIONS}ontology_iri: http://example.org/other.owl\n"),
+            &["ontology_iri", "nothing would read it"],
         ),
         ("merged-beside-group", &format!("{TINY_OPTIONS}use_base_merging: true\n"), &["use_base_merging", "import_group"]),
         (

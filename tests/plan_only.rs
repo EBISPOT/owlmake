@@ -1135,7 +1135,6 @@ fn a_cached_custom_module_is_kept_whole_by_the_merged_import() {
              id: x\n\
              version: '1'\n\
              ontology_iri: http://example.org/x.owl\n\
-             reasoner: elk\n\
              use_base_merging: true\n\
              merged_import: src/ontology/imports/merged_import.owl\n\
              merged_import_iri: http://example.org/x/imports/merged_import.owl\n\
@@ -1244,7 +1243,6 @@ fn the_merged_import_makes_a_seed_list_before_it_reads_it() {
              id: x\n\
              version: '1'\n\
              ontology_iri: http://example.org/x.owl\n\
-             reasoner: elk\n\
              use_base_merging: true\n\
              merged_import: src/ontology/imports/merged_import.owl\n\
              merged_import_iri: http://example.org/x/imports/merged_import.owl\n\
@@ -1418,7 +1416,6 @@ fn a_merged_import_stops_at_a_term_list_that_is_not_there() {
              id: x\n\
              version: '1'\n\
              ontology_iri: http://example.org/x.owl\n\
-             reasoner: elk\n\
              use_base_merging: true\n\
              merged_import: src/ontology/imports/merged_import.owl\n\
              edit_file: src/ontology/x-edit.ofn\n\
@@ -1500,7 +1497,6 @@ fn a_sharded_merged_import_is_one_document_per_source_behind_an_index() {
              id: x\n\
              version: '1'\n\
              ontology_iri: http://example.org/x.owl\n\
-             reasoner: elk\n\
              use_base_merging: true\n\
              merged_import: src/ontology/imports/merged_import.owl\n\
              merged_import_iri: http://example.org/x/imports/merged_import.owl\n\
@@ -2051,6 +2047,40 @@ fn a_version_file_that_gives_no_version_fails_the_targets_that_use_it() {
     write(&root.join("owlmake.yaml"), &format!("{plan}version: \"1.0\"\n"));
     let (ok, log) = run(&["out.txt"]);
     assert!(!ok && log.contains("both a `version` and a `version_file`"), "{log}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The file of a build that is all the repository's own holds what its
+/// configuration says. No IRI of the ontology is made up for it, since only a
+/// merged import is named after one, and the reasoner is stated by the step
+/// that runs it.
+#[test]
+fn a_file_states_no_iri_and_no_reasoner_beside_its_steps() {
+    let root = scratch("own_identity");
+    write(
+        &root.join("Makefile"),
+        "ONT = t\nREASONER = ELK\n\
+         $(ONT).owl: $(ONT)-edit.ofn\n\
+         \trobot reason -i $< --reasoner $(REASONER) annotate -O http://example.org/$(ONT).owl -o $@\n",
+    );
+    write(
+        &root.join("t-edit.ofn"),
+        "Ontology(<http://example.org/t-edit.owl>\nDeclaration(Class(<http://example.org/t#A>))\n)\n",
+    );
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        assert!(out.status.success(), "om make {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["--plan-only", "--regenerate"]);
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let text = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let file: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+    for key in ["ontology_iri", "reasoner"] {
+        assert!(file.get(key).is_none(), "the file states `{key}`:\n{text}");
+    }
+    assert!(text.contains("ELK") && text.contains("http://example.org/t.owl"), "{text}");
+    om(&["t.owl"]);
+    assert!(std::fs::read_to_string(root.join("t.owl")).unwrap().contains("http://example.org/t.owl"));
     let _ = std::fs::remove_dir_all(&root);
 }
 
