@@ -100,6 +100,7 @@ pub mod owlfunc;
 pub mod owlapi_ttl;
 pub mod owlrdf;
 pub mod owx;
+pub mod rdf_graph;
 pub(crate) mod rdfxml;
 pub(crate) mod shared_key;
 pub mod turtle;

@@ -570,12 +570,32 @@ fn a_merge_reads_an_input_once_for_each_time_it_is_named() {
     }
     let (built, said) = make_from_makefile(&dir, &format!("{makefile}\n{rules}"), &["all"]);
     assert!(built, "{said}");
+    // A recipe that opens with a template has read the file once before the merge
+    // does, so its anonymous individuals are compared by their order alone.
+    let in_order = |text: String| {
+        let mut ids: Vec<&str> = Vec::new();
+        let mut out = String::new();
+        for (i, part) in text.split("_:genid").enumerate() {
+            let digits = part.find(|c: char| !c.is_ascii_digit()).unwrap_or(part.len());
+            if i == 0 {
+                out += part;
+                continue;
+            }
+            let at = ids.iter().position(|id| *id == &part[..digits]).unwrap_or_else(|| {
+                ids.push(&part[..digits]);
+                ids.len() - 1
+            });
+            out += &format!("_:{at}{}", &part[digits..]);
+        }
+        out
+    };
     for (target, robot) in &targets {
-        assert_eq!(
-            std::fs::read_to_string(dir.join(target)).unwrap(),
-            std::fs::read_to_string(fixtures.join(robot)).unwrap(),
-            "{target}"
-        );
+        let mut texts =
+            [dir.join(target), fixtures.join(robot)].map(|file| std::fs::read_to_string(file).unwrap());
+        if target.starts_with("after-template") {
+            texts = texts.map(in_order);
+        }
+        assert_eq!(texts[0], texts[1], "{target}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
