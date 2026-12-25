@@ -3252,6 +3252,8 @@ fn build_imports_fresh(
     if plan.imports.is_empty() {
         return Ok(());
     }
+    // It is stamped with the release version.
+    refuse_without_a_version(repo, plan.merged_import.as_deref().unwrap_or("imports/merged_import.owl"))?;
 
     // The plan's `$(MIRRORDIR)` when the repo sets one; the conventional
     // `mirror/` otherwise.
@@ -3816,6 +3818,7 @@ fn build_import_module_steps(
 ) -> Result<()> {
     use crate::plan::step::{Op, Step};
 
+    refuse_steps_without_a_version(repo, &imp.output, &imp.steps)?;
     let out = repo.dir.join(&imp.output);
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent)?;
@@ -4114,6 +4117,36 @@ fn run_shell_step_of(repo: &Repo, step: &Step, target: Option<&str>) -> Result<(
             let _ = std::fs::remove_file(&file);
         }
     })
+}
+
+/// Fail `target` where this run has no release version to give it: the plan
+/// names the file the version is read from, that file gave none when the build
+/// started, and the run named none itself.
+fn refuse_without_a_version(repo: &Repo, target: &str) -> Result<()> {
+    if !repo.plan.version.is_empty() {
+        return Ok(());
+    }
+    let Some(file) = &repo.plan.version_file else { return Ok(()) };
+    let path = repo.dir.join(file);
+    let why = match std::fs::read_to_string(&path) {
+        Ok(_) => "holds nothing".to_string(),
+        Err(e) => format!("cannot be read: {e}"),
+    };
+    bail!(
+        "target `{target}` uses the release version, which is what {} holds (the plan's `version_file`), and \
+         that file {why}. A run can name the version itself, with VERSION=",
+        path.display()
+    )
+}
+
+/// [`refuse_without_a_version`], where one of `steps` refers to the version.
+fn refuse_steps_without_a_version(repo: &Repo, target: &str, steps: &[Step]) -> Result<()> {
+    let mut refers = false;
+    crate::spec::rewrite_step_strings(steps, &mut |_, _, text| {
+        refers |= text.contains(crate::plan::VERSION_REF);
+        Ok(None)
+    })?;
+    if refers { refuse_without_a_version(repo, target) } else { Ok(()) }
 }
 
 /// What the plan's own captures printed for this run, each by its name: run
@@ -5257,6 +5290,7 @@ fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()
 fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) -> Result<()> {
     use crate::build::recipe::FileOp;
 
+    refuse_steps_without_a_version(repo, &format!("mirror/{}.owl", imp.id), &imp.mirror_steps)?;
     let catalog = load_catalog_planned(repo);
     let work = made_work_dir(&repo.dir)?;
 
@@ -5398,6 +5432,7 @@ fn run_custom_mirror(repo: &Repo, id: &str, recorded: &[Step]) -> Result<()> {
     // commands name their own `-i`/`-o`), so every step carries a full command
     // line and is run as one.
     if !recorded.is_empty() {
+        refuse_steps_without_a_version(repo, &target, recorded)?;
         status!("mirror: {id} (custom) — running the recorded mirror steps");
         for step in recorded {
             match step {
@@ -6016,6 +6051,7 @@ fn run_artefact_steps(
     out_dir: &Path,
     out: &Path,
 ) -> Result<()> {
+    refuse_steps_without_a_version(repo, &a.target, &a.steps)?;
     // The commands whose output this target's steps take run first, now that
     // its prerequisites are made, and the steps run as they read with it.
     let captured;

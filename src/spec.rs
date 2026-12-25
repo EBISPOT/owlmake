@@ -199,12 +199,14 @@ pub struct OwlmakeSpec {
     pub id: String,
     /// The release version to stamp, as a default (typically `{today}`, the date
     /// of the build). Stated, it replaces the one the standard build derives; a
-    /// build of the repository's own must state it.
+    /// build of the repository's own must state it, or the
+    /// [`version_file`](Self::version_file) it is read from.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub version: String,
-    /// Optional: the repo file the release version is read from, relative to the
-    /// repo root. When present a run that names no version reads it, and
-    /// [`version`](Self::version) is only the fallback.
+    /// The file the release version is read from, relative to the repo root,
+    /// stated in place of [`version`](Self::version). A run that names no version
+    /// reads it, and a target that stamps the version fails where the file is
+    /// missing or empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version_file: Option<String>,
     /// The ontology IRI of the primary product. Stated, it replaces the one the
@@ -2013,10 +2015,9 @@ impl OwlmakeSpec {
     /// they are owlmake's own, which is what a repository that deletes its
     /// `emulate_odk_version` line is asking for.
     pub fn overlay(&self, plan: &mut Plan) {
-        if !self.version.is_empty() {
+        // The version is stated or read from a file, and the file says which.
+        if !self.version.is_empty() || self.version_file.is_some() {
             plan.version = self.version.clone();
-        }
-        if self.version_file.is_some() {
             plan.version_file = self.version_file.clone();
         }
         if !self.ontology_iri.is_empty() {
@@ -2134,9 +2135,13 @@ fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> (u32, u32, u32) {
 /// The substitution runs over the SERIALIZED plan rather than over a list of
 /// fields, so a step or an option added later is covered without anyone
 /// remembering to add it here.
+///
+/// `None` is a run that names no version of a plan whose
+/// [`version_file`](Plan::version_file) gives none: the references stay, and
+/// the target that comes to use one fails (`build::refuse_without_a_version`).
 pub fn bind_version(
     plan: &Plan,
-    version: &str,
+    version: Option<&str>,
     today: Option<&str>,
     clock: Option<&str>,
     dir: &Path,
@@ -2161,16 +2166,20 @@ pub fn bind_version(
     let at = crate::plan::run_clock(clock)?;
     // The version itself may be stated in terms of either (`v{today}`, or what
     // a `date` command prints), and it is put in place resolved.
-    let version = crate::plan::bind_clock(&version.replace(crate::plan::VERSION_TODAY, &today), &at)?;
-    substitute(&mut value, crate::plan::VERSION_REF, &version);
+    let version = version
+        .map(|v| crate::plan::bind_clock(&v.replace(crate::plan::VERSION_TODAY, &today), &at))
+        .transpose()?;
+    if let Some(version) = &version {
+        substitute(&mut value, crate::plan::VERSION_REF, version);
+    }
+    value["version"] = version.unwrap_or_default().into();
     substitute(&mut value, crate::plan::VERSION_TODAY, &today);
     bind_clocks(&mut value, &at)?;
     // …and a file holds what it holds when the build runs: every reference to
     // one is replaced by its contents, read once.
     bind_files(&mut value, dir, &mut Default::default())?;
-    let mut bound: OwlmakeSpec = serde_json::from_value(value)
+    let bound: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while binding its release version")?;
-    bound.version = version;
     Ok(bound.into_plan(dir))
 }
 
@@ -2360,25 +2369,21 @@ pub(crate) fn stamped_version_file(plan: &Plan) -> Option<String> {
 
 /// `plan` with every reference to what `file` holds written as a reference to
 /// the release version ([`crate::plan::VERSION_REF`]), or `None` where it
-/// refers to the file nowhere. The plan's own default version is left as it
-/// is: it is what the references are to.
+/// refers to the file nowhere.
 ///
 /// Over the serialized plan, as [`bind_version`] binds, so that a reference is
 /// rewritten wherever a string holds one.
 pub(crate) fn refer_to_version(plan: &Plan, file: &str, dir: &Path) -> Result<Option<Plan>> {
     let reference = crate::plan::file_ref(file);
-    let spec = OwlmakeSpec::from_plan(plan);
-    let version = spec.version.clone();
-    let mut value = serde_json::to_value(&spec)
+    let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))
         .context("internal: a plan did not serialize while its version file was settled")?;
     let before = value.clone();
     substitute(&mut value, &reference, crate::plan::VERSION_REF);
     if value == before {
         return Ok(None);
     }
-    let mut referred: OwlmakeSpec = serde_json::from_value(value)
+    let referred: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while its version file was settled")?;
-    referred.version = version;
     Ok(Some(referred.into_plan(dir)))
 }
 
@@ -4253,6 +4258,12 @@ impl OwlmakeSpec {
     /// nothing else can derive them, and an `id` is stated only where the build
     /// has one.
     pub fn check(&self) -> Result<()> {
+        if let Some(file) = self.version_file.as_ref().filter(|_| !self.version.is_empty()) {
+            bail!(
+                "the file states both a `version` and a `version_file`, and the version is what `{file}` holds \
+                 when a build starts: nothing would read `version`. State one of them"
+            );
+        }
         for key in self.options.keys() {
             if let Some(reason) = crate::odk::builtin::tool_only_reason(key) {
                 bail!("`{key}` sets {reason}; leave it out");
@@ -4288,11 +4299,10 @@ impl OwlmakeSpec {
                      its rules (`use_builtin_rules: false`): nothing would read it"
                 );
             }
-            for (name, value) in [
-                ("version", &self.version),
-                ("ontology_iri", &self.ontology_iri),
-                ("reasoner", &self.reasoner),
-            ] {
+            let version = self.version_file.as_ref().unwrap_or(&self.version);
+            for (name, value) in
+                [("version", version), ("ontology_iri", &self.ontology_iri), ("reasoner", &self.reasoner)]
+            {
                 if value.is_empty() {
                     bail!(
                         "a build of the repository's own (`use_builtin_rules: false`) must state \
@@ -4642,6 +4652,7 @@ impl OwlmakeSpec {
         if !self.use_builtin_rules {
             // Nothing derives these; the file is the whole build.
             self.version = mine.version.clone();
+            self.version_file = mine.version_file.clone();
             self.ontology_iri = mine.ontology_iri.clone();
             self.use_base_merging = mine.use_base_merging;
             self.exclude_iri_patterns = mine.exclude_iri_patterns.clone();
@@ -4707,10 +4718,8 @@ impl OwlmakeSpec {
                 self.assigned.insert(name.clone(), value.clone());
             }
         }
-        if mine.version != derived.version {
+        if (&mine.version, &mine.version_file) != (&derived.version, &derived.version_file) {
             self.version = mine.version.clone();
-        }
-        if mine.version_file != derived.version_file {
             self.version_file = mine.version_file.clone();
         }
         if mine.ontology_iri != derived.ontology_iri {
@@ -4826,7 +4835,7 @@ mod tests {
         for (stated, resolved) in [("{clock:%Y%m%d}", "20010203"), ("v{today}", "v2001-02-04")] {
             plan.version = stated.to_string();
             let bound =
-                bind_version(&plan, stated, Some("2001-02-04"), Some("2001-02-03T04:05"), Path::new(".")).unwrap();
+                bind_version(&plan, Some(stated), Some("2001-02-04"), Some("2001-02-03T04:05"), Path::new(".")).unwrap();
             assert_eq!(bound.version, resolved);
             assert_eq!(bound.ontology_iri, format!("http://example.org/x/{resolved}"));
         }
@@ -4920,18 +4929,22 @@ mod tests {
         let plan = plan_reading_two_files();
         let text = |plan: &Plan| serde_yaml::to_string(&OwlmakeSpec::from_plan(plan)).unwrap();
 
-        let bound = text(&bind_version(&plan, "9", None, None, &dir).unwrap());
+        let bound = text(&bind_version(&plan, Some("9"), None, None, &dir).unwrap());
         assert!(bound.contains("url: http://example.org/releases/2026-11-03/up.owl\n"), "{bound}");
         assert!(bound.contains("version_iri: http://example.org/x/releases/v3.96.0/x.owl"), "{bound}");
         assert!(!bound.contains("{file:"), "{bound}");
 
         // The file edited, the same plan fetches the address it holds now.
         std::fs::write(dir.join("pin.txt"), "http://example.org/releases/2026-12-01/up.owl\n").unwrap();
-        let bound = text(&bind_version(&plan, "9", None, None, &dir).unwrap());
+        let bound = text(&bind_version(&plan, Some("9"), None, None, &dir).unwrap());
         assert!(bound.contains("url: http://example.org/releases/2026-12-01/up.owl\n"), "{bound}");
 
+        // A version may be made of what a file holds.
+        let bound = bind_version(&plan, Some("v{file:version.txt}"), None, None, &dir).unwrap();
+        assert_eq!(bound.version, "v3.96.0");
+
         std::fs::remove_file(dir.join("pin.txt")).unwrap();
-        let Err(e) = bind_version(&plan, "9", None, None, &dir) else { panic!("a missing file bound") };
+        let Err(e) = bind_version(&plan, Some("9"), None, None, &dir) else { panic!("a missing file bound") };
         let message = format!("{e:#}");
         assert!(message.contains("pin.txt") && message.contains("cannot be read"), "{message}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -6017,7 +6030,12 @@ mod format_floor_tests {
         // An import's `mirror_inputs` may name a phony target that downloads what
         // the mirror is made from. An older build runs each target the field
         // names, as this one does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "3c6b51216110ee21";
+        //
+        // A file that names a `version_file` states no `version` beside it. An
+        // older build refuses such a file of a repository's own build by name,
+        // and reads the version from the file for a standard one, so the floor
+        // stays. This build refuses a file that states both.
+        const PLAN_SCHEMA_DIGEST: &str = "26fe77c2222c778e";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

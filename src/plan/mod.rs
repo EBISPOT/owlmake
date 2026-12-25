@@ -786,15 +786,20 @@ pub struct Plan {
     /// of the build. Every other string that needs the version holds `{version}`,
     /// a reference to this field, and a run binds the two together — so the same
     /// plan releases on any date without being regenerated.
+    ///
+    /// Empty where the version is what a file holds
+    /// ([`version_file`](Self::version_file)), and in the plan of a run that
+    /// names no version when that file gives none: a target that refers to the
+    /// version then fails.
     pub version: String,
     /// The repo file the release version is read from, relative to the repo root
     /// (EFO's `src/ontology/version.txt`), when the build configuration takes it
     /// from one rather than pinning it.
     ///
-    /// [`version`](Self::version) still records what the file held when the plan
-    /// was written, so a plan whose file has gone missing keeps a usable default;
-    /// but a run that names no version reads the file, because bumping it is
-    /// ordinary curation and the plan must not fix one release forever.
+    /// The plan names the file and holds nothing it said: bumping it is ordinary
+    /// curation, so a run that names no version reads the file when it starts. A
+    /// file that is not there, or holds nothing, gives no version, and a target
+    /// that refers to the version fails by the file's name.
     pub version_file: Option<String>,
     pub ontology_iri: String,
     pub reasoner: String,

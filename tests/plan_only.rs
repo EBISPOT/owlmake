@@ -1907,8 +1907,8 @@ fn a_plan_only_repo_reads_what_its_files_hold_when_it_runs() {
         "the address the file held when the plan was written is in the plan:\n{plan_text}"
     );
     assert!(
-        plan_text.contains("version_file: src/ontology/version.txt") && plan_text.contains("version: 1.2.3"),
-        "the file the release is stamped from is the version file, and no other:\n{plan_text}"
+        plan_text.contains("version_file: src/ontology/version.txt") && !plan_text.contains("1.2.3"),
+        "the plan names the file the release is stamped from, and nothing of what it holds:\n{plan_text}"
     );
     assert!(
         plan_text.contains("version_iri: http://example.org/pin/releases/v{version}/pin.owl")
@@ -2000,6 +2000,58 @@ fn a_plan_only_repo_reads_what_its_files_hold_when_it_runs() {
 
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
+}
+
+/// A plan names the file its release version is read from and holds nothing it
+/// said. So where the file is missing, or holds nothing, a target that uses the
+/// version fails and names the file; every other target is built, the plan is
+/// shown and its targets are listed; and a run may name the version itself. A
+/// plan file that states a version beside the file is refused, since no run
+/// would read it.
+#[test]
+fn a_version_file_that_gives_no_version_fails_the_targets_that_use_it() {
+    let root = scratch("version_file");
+    write(&root.join("version.txt"), "1.0\n");
+    write(
+        &root.join("Makefile"),
+        "VERSION := $(shell cat version.txt)\n\
+         out.txt:\n\techo \"v$(VERSION)\" > $@\n\
+         note.txt:\n\techo noted > $@\n",
+    );
+    let run = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    assert!(run(&["--plan-only", "--regenerate"]).0);
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(plan.contains("version_file: version.txt") && !plan.contains("1.0"), "{plan}");
+
+    for held in [None, Some("\n")] {
+        match held {
+            None => std::fs::remove_file(root.join("version.txt")).unwrap(),
+            Some(text) => write(&root.join("version.txt"), text),
+        }
+        let (ok, log) = run(&["out.txt"]);
+        assert!(!ok && log.contains("target `out.txt` uses the release version"), "version.txt holds {held:?}:\n{log}");
+        assert!(log.contains("version.txt") && log.contains("VERSION="), "version.txt holds {held:?}:\n{log}");
+        assert!(!root.join("out.txt").exists(), "a target was written without its version:\n{log}");
+        for args in [["note.txt"], ["--plan-only"], ["--list-targets"]] {
+            let (ok, log) = run(&args);
+            assert!(ok, "{args:?}, which uses no version, with version.txt holding {held:?}:\n{log}");
+        }
+        std::fs::remove_file(root.join("note.txt")).unwrap();
+        let (ok, log) = run(&["out.txt", "VERSION=2.0"]);
+        assert!(ok, "{log}");
+        assert_eq!(std::fs::read_to_string(root.join("out.txt")).unwrap(), "v2.0\n");
+        std::fs::remove_file(root.join("out.txt")).unwrap();
+    }
+
+    write(&root.join("version.txt"), "1.0\n");
+    write(&root.join("owlmake.yaml"), &format!("{plan}version: \"1.0\"\n"));
+    let (ok, log) = run(&["out.txt"]);
+    assert!(!ok && log.contains("both a `version` and a `version_file`"), "{log}");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A repository with an edit file and no build configuration releases every

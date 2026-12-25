@@ -1331,8 +1331,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         // The DEFAULT release version. Every other string that needs it holds
         // `{version}`, a reference to this field, so the run can supply a
         // different date without the plan being regenerated. A configuration
-        // that reads its version out of a file is settled below, once the plan
-        // can say which file that is.
+        // that reads its version out of a file states none: that is settled
+        // below, once the plan can say which file that is.
         version: make.version_default.clone(),
         version_file: None,
         ontology_iri: format!("{ontbase}.owl"),
@@ -1353,10 +1353,10 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // The file the release version is read out of, where the configuration reads
     // it from one: the file its `VERSION` is, or — for a configuration that
     // names no `VERSION` — the file whose contents the build stamps as its
-    // version. That file's CURRENT contents are the default version and the
-    // file itself is `version_file`, which a run re-reads; and every reference
-    // to what it holds is a reference to the version, so a run that names a
-    // version of its own stamps that one throughout. Path fields are
+    // version. The plan names it as `version_file`, which a run reads, and
+    // states no version beside it; and every reference to what the file holds
+    // is a reference to the version, so a run that names a version of its own
+    // stamps that one throughout. Path fields are
     // `repo.dir`-relative, as `edit_file` and `catalog_file` are, so the file
     // is carried as the configuration names it.
     let version_file = make.version_file.clone().or_else(|| crate::spec::stamped_version_file(&plan));
@@ -1364,9 +1364,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         if let Some(referred) = crate::spec::refer_to_version(&plan, &file, &repo.dir)? {
             plan = referred;
         }
-        if let Some(version) = read_version_file(&repo.dir, &file) {
-            plan.version = version;
-        }
+        plan.version = String::new();
         plan.version_file = Some(file);
     }
     read_own_catalog(&mut plan);
@@ -5750,17 +5748,6 @@ pub(super) fn expanded_prereqs_opt(
             named
         }
     }
-}
-
-/// The release version a repo's version file holds right now, trimmed.
-///
-/// `rel` is `repo.dir`-relative, the convention every path field in the plan
-/// follows. An unreadable or empty file yields `None`, which leaves the recorded
-/// default in place rather than stamping a release with an empty version.
-fn read_version_file(dir: &std::path::Path, rel: &str) -> Option<String> {
-    let text = std::fs::read_to_string(dir.join(rel)).ok()?;
-    let v = text.trim().to_string();
-    (!v.is_empty()).then_some(v)
 }
 
 /// The ID policy `mint` draws definitive IDs from where its command names none:
