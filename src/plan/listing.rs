@@ -40,6 +40,10 @@ pub struct Each {
     pub excluding: Vec<String>,
     /// Names left out as they are written.
     pub except: Vec<String>,
+    /// The pattern is a prerequisite as a rule writes it (`out: src/*.txt`): it
+    /// names folders as well as files, and where it names nothing it is a file
+    /// of its own name, which is not there.
+    pub required: bool,
 }
 
 /// What stands in a text for the names of a pattern.
@@ -94,7 +98,12 @@ fn unwritten(text: &str) -> String {
 
 impl Each {
     pub fn of(pattern: &str, excluding: &[String]) -> Each {
-        Each { pattern: pattern.to_string(), excluding: excluding.to_vec(), except: Vec::new() }
+        Each { pattern: pattern.to_string(), excluding: excluding.to_vec(), except: Vec::new(), required: false }
+    }
+
+    /// The pattern `pattern` as a prerequisite of a rule.
+    pub fn required(pattern: &str) -> Each {
+        Each { required: true, ..Each::of(pattern, &[]) }
     }
 
     /// The pattern's directory as it writes it, and the text of its last
@@ -132,10 +141,16 @@ impl Each {
 
     /// The files there are of the pattern's names under `dir`, in byte order,
     /// without the ones left out. A pattern gives a build files: a directory
-    /// among its names is refused.
+    /// among its names is refused, but for a [`Each::required`] one.
     pub fn names_under(&self, dir: Option<&Path>) -> Result<Vec<String>> {
         let mut names = matching(&self.pattern, dir);
+        if self.required && names.is_empty() {
+            return Ok(vec![self.pattern.clone()]);
+        }
         names.retain(|name| !self.excluding.iter().any(|text| holds(name, text)) && !self.except.contains(name));
+        if self.required {
+            return Ok(names);
+        }
         let is_dir = |name: &String| dir.map_or_else(|| Path::new(name).is_dir(), |d| d.join(name).is_dir());
         if let Some(directory) = names.iter().find(|name| is_dir(name)) {
             bail!(
@@ -217,6 +232,7 @@ impl Mark {
             written(&self.before.to_string()),
             written(&self.after.to_string()),
             entries(&self.with),
+            written(if self.each.required { "required" } else { "" }),
         ];
         format!("{OPEN}{}{CLOSE}", fields.join(&FIELD.to_string()))
     }
@@ -242,12 +258,13 @@ fn next_mark(text: &str) -> Option<(&str, Mark, &str)> {
         field.unwrap_or("").split(ENTRY).filter(|e| !e.is_empty()).map(unwritten).collect()
     };
     let pattern = unwritten(fields.next().unwrap_or(""));
-    let each = Each { pattern, excluding: list(fields.next()), except: list(fields.next()) };
+    let mut each = Each { excluding: list(fields.next()), except: list(fields.next()), ..Each::of(&pattern, &[]) };
     let number = |field: Option<&str>| unwritten(field.unwrap_or("")).parse::<usize>().unwrap_or(0);
     let reading = number(fields.next());
     let first = unwritten(fields.next().unwrap_or("")) == "first";
     let (before, after) = (number(fields.next()), number(fields.next()));
     let with = list(fields.next());
+    each.required = unwritten(fields.next().unwrap_or("")) == "required";
     Some((&text[..open], Mark { each, reading, first, before, after, with }, &text[close + CLOSE.len_utf8()..]))
 }
 
@@ -1007,6 +1024,9 @@ fn stated_each(mark: &Mark) -> serde_json::Map<String, Value> {
     if !mark.each.except.is_empty() {
         stated.insert("except".into(), mark.each.except.clone().into());
     }
+    if mark.each.required {
+        stated.insert("required".into(), true.into());
+    }
     if mark.first {
         stated.insert("first".into(), true.into());
     }
@@ -1101,7 +1121,7 @@ pub fn stated(item: &Value) -> Option<(Each, bool)> {
     let fields = item.as_object()?;
     let pattern = fields.get("each")?.as_str()?;
     if !fields.contains_key("as")
-        || fields.keys().any(|k| !matches!(k.as_str(), "each" | "excluding" | "except" | "first" | "as"))
+        || fields.keys().any(|k| !matches!(k.as_str(), "each" | "excluding" | "except" | "required" | "first" | "as"))
     {
         return None;
     }
@@ -1112,8 +1132,9 @@ pub fn stated(item: &Value) -> Option<(Each, bool)> {
             .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
             .unwrap_or_default()
     };
-    let first = fields.get("first").and_then(Value::as_bool).unwrap_or(false);
-    Some((Each { pattern: pattern.to_string(), excluding: list("excluding"), except: list("except") }, first))
+    let is = |key: &str| fields.get(key).and_then(Value::as_bool).unwrap_or(false);
+    let (excluding, except, required) = (list("excluding"), list("except"), is("required"));
+    Some((Each { pattern: pattern.to_string(), excluding, except, required }, is("first")))
 }
 
 /// The inverse of [`state`]: every `each` of a plan file as the element it
@@ -1353,7 +1374,7 @@ mod tests {
         let dir = scratch("names", &["parts/b.txt", "parts/a.txt", "parts/.hidden.txt", "parts/skip-me.txt", "parts/c.md", "top.txt"]);
         let names = |pattern: &str, excluding: &[&str], except: &[&str]| {
             let texts = |t: &[&str]| t.iter().map(|t| t.to_string()).collect::<Vec<String>>();
-            Each { pattern: pattern.to_string(), excluding: texts(excluding), except: texts(except) }.names_under(Some(&dir)).unwrap()
+            Each { except: texts(except), ..Each::of(pattern, &texts(excluding)) }.names_under(Some(&dir)).unwrap()
         };
         assert_eq!(names("parts/*.txt", &[], &[]), ["parts/a.txt", "parts/b.txt", "parts/skip-me.txt"]);
         assert_eq!(names("parts/*.txt", &["skip"], &[]), ["parts/a.txt", "parts/b.txt"]);
