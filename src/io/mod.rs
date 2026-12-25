@@ -3160,13 +3160,7 @@ pub(crate) fn ofn_prefix_block(document: &PrefixMapping, default_ns: Option<&str
 /// CURIEs, not in full.
 fn rdfxml_format_prefixes(model: &Model) -> PrefixMapping {
     let mut out = PrefixMapping::default();
-    for (p, ns) in [
-        ("owl", "http://www.w3.org/2002/07/owl#"),
-        ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
-        ("xml", "http://www.w3.org/XML/1998/namespace"),
-        ("xsd", "http://www.w3.org/2001/XMLSchema#"),
-        ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
-    ] {
+    for (p, ns) in BUILTIN_PREFIXES {
         let _ = out.add_prefix(p, ns);
     }
     for (p, ns) in &model.rdf_prefixes {
@@ -3212,6 +3206,15 @@ fn with_added_prefixes(
         .collect()
 }
 
+/// The bindings every document has, whether or not its source declares them.
+const BUILTIN_PREFIXES: [(&str, &str); 5] = [
+    ("owl", "http://www.w3.org/2002/07/owl#"),
+    ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
+    ("xml", "http://www.w3.org/XML/1998/namespace"),
+    ("xsd", "http://www.w3.org/2001/XMLSchema#"),
+    ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
+];
+
 /// The prefixes a prefix-format document — functional syntax, OWL/XML,
 /// Manchester — carries over from its source: the source document's own
 /// bindings over the five built-in ones, then every prefix the command line
@@ -3223,7 +3226,11 @@ fn format_prefixes(model: &Model) -> PrefixMapping {
     } else if !model.rdf_prefixes.is_empty() {
         rdfxml_format_prefixes(model)
     } else {
-        model.prefixes.clone()
+        let mut own = PrefixMapping::default();
+        for (p, ns) in BUILTIN_PREFIXES.iter().copied().chain(model.prefixes.mappings().map(|(p, ns)| (p.as_str(), ns.as_str()))) {
+            let _ = own.add_prefix(p, ns);
+        }
+        own
     };
     for (p, ns) in &model.added_prefixes {
         let _ = pm.add_prefix(p, ns);
@@ -3258,13 +3265,7 @@ fn default_ofn_prefixes(model: &Model) -> PrefixMapping {
     if let Some(iri) = crate::cmd::merge::ontology_iri(model) {
         let _ = out.add_prefix("", &with_terminating_hash(&iri));
     }
-    for (p, ns) in [
-        ("owl", "http://www.w3.org/2002/07/owl#"),
-        ("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
-        ("xml", "http://www.w3.org/XML/1998/namespace"),
-        ("xsd", "http://www.w3.org/2001/XMLSchema#"),
-        ("rdfs", "http://www.w3.org/2000/01/rdf-schema#"),
-    ] {
+    for (p, ns) in BUILTIN_PREFIXES {
         let _ = out.add_prefix(p, ns);
     }
     // What the ontology's own construction bound is declared all the same (see

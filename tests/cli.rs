@@ -5275,6 +5275,21 @@ fn an_axiom_fits_the_kind_its_property_is_declared_as() {
     );
 }
 
+/// An OWL/XML document written from one that declares no prefixes declares the
+/// five every document has. As ROBOT 1.9.11 converts `no-prefixes`.
+#[test]
+fn a_document_that_declares_no_prefixes_has_the_builtin_ones() {
+    assert_fixture_writes(
+        "no-prefixes",
+        &[
+            ("convert", "root.ofn", "ofn.robot.owx"),
+            ("convert", "root.omn", "omn.robot.owx"),
+            ("convert", "root.owx", "owx.robot.owx"),
+            ("convert", "anonymous.ofn", "anonymous.robot.owx"),
+        ],
+    );
+}
+
 /// RDF/XML and Turtle write every axiom about an entity that only an import
 /// declares, as a block that states no type for it, whatever the axiom; and an
 /// IRI the ontology uses as two kinds of property has a block for each that
