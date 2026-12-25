@@ -1051,10 +1051,6 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         }
     }
 
-    rewrite_oort(&mut artefacts, &id, version, &ontbase, &|input| {
-        plan_rule(repo, make, &robot_prefix, input, false)
-    });
-
     // Everything the artefacts depend on, resolved *now*, at plan time, into
     // ordinary step lists. The Makefile is read here and nowhere else: execution
     // works purely from the plan (and so from `owlmake.json`), which is the whole
@@ -4169,111 +4165,6 @@ fn component_build_gaps(make: &super::makefile::MakeModel, robot_prefix: &str, f
     gaps
 }
 
-/// Collapse a directory-producing release rule into direct artefacts.
-///
-/// A repo can build its release variants through a rule that writes a whole
-/// directory — `oort: $(SRC); ontology-release-runner … --outdir oort` — whose
-/// products are then pulled out by `<id>-simple.owl: oort; cp
-/// oort/<id>-simple.owl <id>-simple.owl` rules. owlmake has no directory
-/// artefacts, so each such consumer is rewritten into a single [`Op::Oort`] built
-/// directly from the source ontology, and the now-absorbed `oort` target is
-/// dropped. The variant (main/relaxed/simple) is read from the consumer's own
-/// filename suffix.
-///
-/// The directory is no artefact: it is the input of the artefacts copied out of
-/// it, and `planned` plans the rule that makes an input.
-fn rewrite_oort(
-    artefacts: &mut Vec<ArtefactPlan>,
-    id: &str,
-    version: &str,
-    ontbase: &str,
-    planned: &dyn Fn(&str) -> Option<ArtefactPlan>,
-) {
-    use crate::cmd::oort::Variant;
-    use super::robot::{AnnotateSpec, Op, OortSpec, SelectionSpec};
-    use std::collections::HashMap;
-
-    let mut oort_targets: HashMap<String, OortSpec> = HashMap::new();
-    let mut collect = |a: &ArtefactPlan| {
-        for s in &a.steps {
-            if let Step::Oort(spec) = s {
-                oort_targets.insert(a.target.clone(), spec.clone());
-            }
-        }
-    };
-    artefacts.iter().for_each(&mut collect);
-    let inputs: std::collections::BTreeSet<&str> = artefacts.iter().filter_map(|a| a.input.as_deref()).collect();
-    for input in inputs.into_iter().filter(|i| !artefacts.iter().any(|a| a.target == *i)) {
-        planned(input).iter().for_each(&mut collect);
-    }
-    if oort_targets.is_empty() {
-        return;
-    }
-
-    for a in artefacts.iter_mut() {
-        let Some(spec) = a.input.as_ref().and_then(|i| oort_targets.get(i)) else {
-            continue;
-        };
-        let variant = Variant::classify(&a.target);
-        let reasoner = if spec.reasoner.is_empty() { "ELK".to_string() } else { spec.reasoner.clone() };
-
-        // Each variant is an ordinary op sequence: resolve the import closure,
-        // relax equivalence definitions into existentials, assert inferred
-        // subsumptions (no owl:Thing tautologies; equivalent named pairs allowed),
-        // drop redundant subclass axioms. Relaxed/simple then remove equivalence
-        // axioms; simple additionally keeps only native ID-space classes.
-        let mut steps = vec![
-            Step::Op(Op::plain_merge(vec![])),
-            Step::Op(Op::Relax { include_subclass_of: false }),
-            Step::Op(Op::Reason {
-                reasoner: Some(reasoner),
-                equivalent_classes_allowed: Some("all".into()),
-                exclude_tautologies: Some("structural".into()),
-                annotate_inferred_axioms: None,
-                allow_incoherent: None,
-                exclude_external_entities: None,
-                exclude_owl_thing: None,
-                remove_redundant_subclass_axioms: None,
-                create_new_ontology: None,
-                create_new_ontology_with_annotations: None,
-                exclude_duplicate_axioms: None,
-                axiom_generators: Vec::new(),
-                properties: Vec::new(),
-            }),
-            Step::Op(Op::Reduce {
-                reasoner: None,
-                include_subproperties: None,
-                preserve_annotated_axioms: false,
-                named_classes_only: false,
-            }),
-        ];
-        if matches!(variant, Variant::Relaxed | Variant::Simple) {
-            steps.push(Step::Op(Op::Remove(SelectionSpec {
-                axioms: vec!["equivalent".into()],
-                ..Default::default()
-            })));
-        }
-        if variant == Variant::Simple {
-            steps.push(Step::Op(Op::SimpleSubset {
-                ont_id: (!id.is_empty()).then(|| id.to_string()),
-            }));
-        }
-        steps.push(Step::Op(Op::Annotate(AnnotateSpec {
-            ontology_iri: Some(format!("{ontbase}/{}", a.target)),
-            version_iri: Some(format!("{ontbase}/releases/{version}/{}", a.target)),
-            ..Default::default()
-        })));
-
-        a.steps = steps;
-        a.input = Some(spec.input.clone());
-        a.gaps.clear();
-    }
-
-    // Drop the now-absorbed `oort` directory target(s): their products are built
-    // directly by the rewritten consumers above.
-    artefacts.retain(|a| !oort_targets.contains_key(&a.target));
-}
-
 /// Build the conventional release plan for a repo that ships only an edit
 /// ontology (no Makefile/config): the primary `<id>.owl` is `merge → reason →
 /// relax → reduce → annotate`, and `<id>-base.owl` is `merge → reason →
@@ -4544,6 +4435,13 @@ pub(crate) const EXEC_VARS: [&str; 7] = [
     "MIRRORDIR",
 ];
 
+/// What a recipe line of `rule`, the rule for `target`, reads its prerequisites and
+/// its name as.
+fn bound_for(repo: &OdkRepo, rule: &super::makefile::Rule, stem: Option<&Stem>, target: &str) -> Autos {
+    let prereqs = expanded_prereqs_opt(repo, rule, stem, target, false);
+    Autos::of_rule(target, &prereqs, &expanded_prereqs(repo, rule, stem, target), stem)
+}
+
 /// The IRI a mirror recipe reads DIRECTLY, if it reads one.
 ///
 /// Most ODK mirror rules download to a file first (`curl … -o mirror/<id>.owl`),
@@ -4558,7 +4456,7 @@ pub(crate) const EXEC_VARS: [&str; 7] = [
 fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
     for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
-        let mut autos = Autos::of_rule(&target, &rule.prereqs, &rule.order_only, stem.as_ref());
+        let mut autos = bound_for(repo, rule, stem.as_ref(), &target);
         for line in &rule.recipe {
             // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
             if let Some((name, value)) = parse_eval_assignment(line.trim(), &repo.make, &autos) {
@@ -4596,12 +4494,8 @@ fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
     for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
         // Order-only prerequisites (`| $(TMPDIR)`) are none of these.
-        for p in &rule.prereqs {
-            let p = match &stem {
-                Some(s) => s.names(p.trim(), "%"),
-                None => p.trim().to_string(),
-            };
-            if p.is_empty() || p.starts_with("mirror-") {
+        for p in expanded_prereqs_opt(repo, rule, stem.as_ref(), &target, false) {
+            if p.starts_with("mirror-") {
                 continue;
             }
             let made = p.contains('/') && repo.make.rule_for(&p).is_some() || makes_no_file(repo, &p);
@@ -4657,7 +4551,7 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
         // `[ -f $(TMPDIR)/mirror-$*.owl ]` would expand to `tmp/mirror-.owl`, a
         // file that never exists — so the test would silently fail and the mirror
         // would never be updated.
-        let mut autos = Autos::of_rule(&target, &rule.prereqs, &rule.order_only, stem.as_ref());
+        let mut autos = bound_for(repo, rule, stem.as_ref(), &target);
         // Inside a mirror recipe the ODK build-mode flags are TRUE by construction.
         // These steps are recorded as `imports[].mirror_steps`, and the executor
         // reaches them only from `build_imports_fresh` — i.e. `--imports fresh`.

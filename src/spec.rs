@@ -1772,10 +1772,9 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         args: Vec<String>,
     },
-    /// A release-runner invocation: one command that emits a whole set of release
-    /// variants from one input. Normally rewritten into the artefacts it produces
-    /// before the plan is written; recorded in full when one survives, so it does
-    /// not degrade into an uncovered shell command.
+    /// An `ontology-release-runner` invocation: one command that emits a whole set
+    /// of release variants from one input. owlmake does not implement it, and a
+    /// target made of it, or from what it writes, is refused by name.
     Oort {
         input: String,
         outdir: String,
@@ -2842,9 +2841,8 @@ impl StepSpec {
                 StepSpec::OwlmakeCli { command: name.clone(), args: args.clone() }
             }
 
-            // The release-runner marker is resolved away by `rewrite_oort` before
-            // a plan is persisted; if one survives (no consumer), record it
-            // faithfully.
+            // A command owlmake does not implement: the file states what the
+            // recipe asks for, and the build of it is refused.
             Step::Oort(s) => StepSpec::Oort {
                 input: s.input.clone(),
                 outdir: s.outdir.clone(),
@@ -6059,7 +6057,11 @@ mod format_floor_tests {
         // tell it wrong (`by_pattern`). A target accepts no field it does not
         // know, so an older build refuses a file that states it, and the floor
         // stays.
-        const PLAN_SCHEMA_DIGEST: &str = "f4e7c090a8bc0dd8";
+        //
+        // The step of a release runner (`oort`) says of itself that it is refused.
+        // Its fields are as they were, and an older build stops at the step too, so
+        // the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "daf88f3dc903f46a";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
