@@ -383,17 +383,12 @@ fn pinned_by(repo: &Repo, target: &str) -> Option<Pin> {
         return Some(Pin { flag: "IMP".into(), group: "imports".into(), explicit: repo.imports_pinned });
     }
     // A group of a repository's own invention is a plain list of targets, so
-    // membership is the whole test. Compared by filename as well as by path,
-    // because a recipe names `bridge/x.owl` where the plan names
-    // `src/ontology/bridge/x.owl`.
-    let same = |a: &str| {
-        a == target
-            || (Path::new(a).file_name().is_some()
-                && Path::new(a).file_name() == Path::new(target).file_name())
-    };
+    // membership is the whole test. A member is matched by its path, as an
+    // import is ([`is_import_target`]): two files of one name in two
+    // directories are two targets.
     repo.kept_groups
         .iter()
-        .find(|g| g.targets.iter().any(|t| same(t)))
+        .find(|g| g.targets.iter().any(|t| names_one_file(repo, t, target)))
         // A repo-invented group reaches `kept_groups` through one resolution for
         // the run, so default and explicit are not distinguished here; treated
         // as explicit, which keeps the strict answer for its absent files.
@@ -412,6 +407,29 @@ struct Pin {
 impl std::fmt::Display for Pin {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}=false", self.flag)
+    }
+}
+
+impl Pin {
+    /// The error of a run that needs `target`, which this pin keeps, where
+    /// there is no such file to keep.
+    fn absent(&self, target: &str) -> anyhow::Error {
+        anyhow::anyhow!(
+            "`{target}` is pinned by {self} but is not present. \
+             Under {self} the rules that build it do not exist, so there is nothing to \
+             build it from — re-run with {}=true (or `--rebuild {}`) to rebuild it",
+            self.flag,
+            self.group,
+        )
+    }
+
+    /// What the log says of a file the pin keeps. It names the switch only where
+    /// the run gave it: a run that said nothing is told whose default it is.
+    fn kept(&self) -> String {
+        match self.explicit {
+            true => format!("pinned ({self})"),
+            false => format!("kept by default ({})", self.group),
+        }
     }
 }
 
@@ -878,12 +896,22 @@ fn refresh_make(repo: &Repo, target: &str) -> Option<(Vec<String>, Vec<String>)>
 /// the modules and the definitions for `definitions.owl` or one of its modules,
 /// the prototype for `pattern.owl`, both for `patterns` and `dosdp`, and every
 /// file of the import seed's pattern half for a term file beside a table.
-/// `Ok(false)` when the plan generates no patterns.
+/// `Ok(false)` when the plan generates no patterns. With patterns kept
+/// (`PAT=false`) none of these rules exists: the file there is stands, and one
+/// that is absent is an error, as for any target its switch keeps.
 pub fn build_pattern_product(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOpts) -> Result<bool> {
     let r = Repo::of_with(repo, plan, opts);
     let Some(dosdp) = plan.dosdp.as_ref().filter(|d| !d.patterns.is_empty()) else {
         return Ok(false);
     };
+    if !r.regenerate_patterns {
+        let pin = Pin { flag: "PAT".into(), group: "patterns".into(), explicit: true };
+        if !r.dir.join(target).exists() {
+            return Err(pin.absent(target));
+        }
+        status!("make: `{target}` pinned ({pin})");
+        return Ok(true);
+    }
     let named = |p: &Path| Path::new(target) == p;
     if named(&Path::new(&dosdp.output).with_file_name("pattern.owl")) {
         prototype_patterns(&r, dosdp)?;
@@ -1230,7 +1258,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         });
         if let Some(switch) = pinned {
             if repo.dir.join(&a.target).is_file() {
-                status!("make: `{}` pinned ({switch})", a.target);
+                status!("make: `{}` {}", a.target, switch.kept());
             } else {
                 // An absent pinned INTERMEDIATE is simply never visited: under
                 // the switch its rule does not exist, and nothing here demands
@@ -2628,17 +2656,11 @@ fn visit_target_recipe(
     let pin = pinned_by(repo, target).filter(|pin| pin.explicit || !made_from_a_mirror_with_a_rule(repo, a));
     if let Some(pin) = pin {
         if repo.dir.join(target).exists() {
-            status!("make: `{target}` pinned ({pin})");
+            status!("make: `{target}` {}", pin.kept());
             return Ok(());
         }
         if pin.explicit {
-            bail!(
-                "`{target}` is pinned by {pin} but is not present. \
-                 Under {pin} the rules that build it do not exist, so there is nothing to \
-                 build it from — re-run with {}=true (or `--rebuild {}`) to rebuild it",
-                pin.flag,
-                pin.group,
-            );
+            return Err(pin.absent(target));
         }
         // Kept only by the group's DEFAULT, and absent. The default pins the
         // content of a file that exists; a target nothing committed (EFO
@@ -2647,8 +2669,8 @@ fn visit_target_recipe(
         // unable to build at all. Said out loud, so the run reads as what it
         // did; an explicit `{flag}=false` still refuses above.
         status!(
-            "make: `{target}` is kept by default ({pin}) but absent — building it this once",
-            pin = pin
+            "make: `{target}` is {} but absent — building it this once",
+            pin.kept()
         );
     }
 
@@ -4727,7 +4749,8 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     };
     if dest.exists() && (!refresh || held.is_none()) && outdated.is_none() {
         if !refresh && !crate::progress::stage_active() {
-            status!("mirror: {} pinned (MIR=false), reusing {}", imp.id, dest.display());
+            let why = if repo.mirrors_pinned { "pinned (MIR=false)" } else { "is up to date" };
+            status!("mirror: {} {why}, reusing {}", imp.id, dest.display());
         }
         return Ok(dest);
     }

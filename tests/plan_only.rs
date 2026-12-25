@@ -704,6 +704,47 @@ fn a_plan_only_repo_runs_the_other_branch_of_a_conditional() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// A target is written with a branch only where the switch changes how it is
+/// made. `all_tables` is made from every table of a folder and stands outside
+/// the conditional, so it is one target under either value, though the folder
+/// is listed inside the conditional too; `checks` is given a prerequisite
+/// there, so it has one the other value leaves out.
+#[test]
+fn a_target_a_switch_does_not_change_has_no_branch() {
+    let root = scratch("unchanged_by_a_switch");
+    write(&root.join("tables/a.tsv"), "a\n");
+    write(
+        &root.join("Makefile"),
+        "PAT = true\n\
+         \n\
+         checks: all_tables\n\
+         \n\
+         ifeq ($(PAT),true)\n\
+         checks: products.txt\n\
+         \n\
+         products.txt: $(wildcard tables/*.tsv)\n\
+         \tcat $^ > $@\n\
+         endif\n\
+         \n\
+         all_tables: $(wildcard tables/*.tsv)\n\
+         \tcat $^ > all_tables.txt\n",
+    );
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let text = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let plan: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+    let branched: Vec<&str> = plan["targets"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .filter(|t| t.get("branches").is_some())
+        .map(|t| t["target"].as_str().unwrap())
+        .collect();
+    assert_eq!(branched, ["checks"], "{text}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A switch the plan cannot honour is refused, not ignored.
 ///
 /// `DEBUG` selects between two values of a variable, so it guards no target and
@@ -4276,7 +4317,10 @@ fn a_plan_only_repo_remakes_what_its_mirror_is_made_from() {
 
 /// A mirror made from a file another rule makes from a source, in a build file
 /// at the repository root: editing the source remakes the file and then the
-/// mirror, whether the mirrors are rebuilt or the mirror is only asked for.
+/// mirror, whether the mirrors are rebuilt or the mirror is only asked for —
+/// and under `MIR=false`, which is no switch of a build that never reads `MIR`.
+/// A mirror kept because it is current is reported as that: the log names a
+/// switch only where the run gave one the build has.
 #[test]
 fn a_plan_only_repo_remakes_a_mirror_input_from_its_edited_source() {
     let root = scratch("mirror_input_source");
@@ -4330,6 +4374,7 @@ fn a_plan_only_repo_remakes_a_mirror_input_from_its_edited_source() {
         ("second", &["--rebuild", "mirrors", "mirror/x.owl"][..]),
         ("third", &["mirror/x.owl"][..]),
         ("fourth", &["--imports", "fresh", "imports/x_import.owl"][..]),
+        ("fifth", &["MIR=false", "mirror/x.owl"][..]),
     ] {
         age(&root.join("tmp/x.ttl"), 60);
         age(&root.join("mirror/x.owl"), 60);
@@ -4340,6 +4385,15 @@ fn a_plan_only_repo_remakes_a_mirror_input_from_its_edited_source() {
         holds("mirror/x.owl", label, &how);
     }
     holds("imports/x_import.owl", "fourth", "--imports fresh imports/x_import.owl");
+
+    for (args, reports) in [
+        (&["mirror/x.owl"][..], "mirror: x is up to date"),
+        (&["MIR=false", "mirror/x.owl"][..], "mirror: x is up to date"),
+        (&["--keep", "mirrors", "mirror/x.owl"][..], "mirror: x pinned (MIR=false)"),
+    ] {
+        let said = ok(args);
+        assert!(said.contains(reports), "`om make {}` does not say `{reports}`:\n{said}", args.join(" "));
+    }
 
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
@@ -4601,8 +4655,8 @@ fn a_table_without_its_template_stops_the_definitions_with_no_module_made() {
 
 /// `pattern_clean` removes `all_pattern_terms.txt` and the pattern modules
 /// with their term files. The lists that name the modules exist only while
-/// patterns are generated, so with patterns kept (`PAT=false`) it removes
-/// `all_pattern_terms.txt` alone and the modules stay.
+/// patterns are generated, so with patterns kept (`PAT=false`, in any of its
+/// spellings) it removes `all_pattern_terms.txt` alone and the modules stay.
 #[test]
 fn pattern_clean_leaves_the_modules_when_patterns_are_kept() {
     let root = scratch("pattern_clean");
@@ -4617,13 +4671,46 @@ fn pattern_clean_leaves_the_modules_when_patterns_are_kept() {
     om(&["../patterns/definitions.owl"]);
     assert!(module.is_file(), "the pattern module was not written");
 
-    std::fs::write(&terms, "http://purl.obolibrary.org/obo/UBERON_0000955\n").unwrap();
-    om(&["PAT=false", "pattern_clean"]);
-    assert!(module.is_file(), "`pattern_clean` with patterns kept removed the pattern module");
-    assert!(!terms.exists(), "`pattern_clean` with patterns kept left `all_pattern_terms.txt`");
+    for kept in [&["PAT=false"][..], &["--keep", "patterns"], &["--patterns", "cached"]] {
+        std::fs::write(&terms, "http://purl.obolibrary.org/obo/UBERON_0000955\n").unwrap();
+        om(&[kept, &["pattern_clean"]].concat());
+        assert!(module.is_file(), "`pattern_clean` under {kept:?} removed the pattern module");
+        assert!(!terms.exists(), "`pattern_clean` under {kept:?} left `all_pattern_terms.txt`");
+    }
 
     om(&["pattern_clean"]);
     assert!(!module.exists(), "`pattern_clean` with patterns generated left the pattern module");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The pattern products have no rule while patterns are kept: the definitions
+/// asked for by name under `PAT=false` are the committed ones, however new the
+/// table they are made from is, and a product that is not there stops the build
+/// by name.
+#[test]
+fn a_pattern_product_stands_when_patterns_are_kept() {
+    let root = scratch("kept_pattern_product");
+    let ont = root.join("src/ontology");
+    pattern_fixture(&root, "http://127.0.0.1:9/uberon.owl");
+    let definitions = root.join("src/patterns/definitions.owl");
+    write(&definitions, "committed\n");
+    age(&definitions, 60);
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).to_string())
+    };
+    for kept in [&["PAT=false"][..], &["--keep", "patterns"]] {
+        let (ok, said) = om(&[&["../patterns/definitions.owl"], kept].concat());
+        assert!(ok, "under {kept:?}:\n{said}");
+        assert_eq!(std::fs::read_to_string(&definitions).unwrap(), "committed\n", "generated under {kept:?}:\n{said}");
+        for absent in ["../patterns/pattern.owl", "update_patterns", "dosdp"] {
+            let (ok, said) = om(&[&[absent], kept].concat());
+            assert!(!ok && said.contains(&format!("`{absent}` is pinned by PAT=false but is not present")), "{said}");
+        }
+    }
+    let (ok, said) = om(&["../patterns/definitions.owl"]);
+    assert!(ok, "{said}");
+    assert_ne!(std::fs::read_to_string(&definitions).unwrap(), "committed\n", "not generated:\n{said}");
 
     let _ = std::fs::remove_dir_all(&root);
 }
