@@ -460,7 +460,14 @@ fn is_mirror_target(repo: &Repo, target: &str) -> bool {
 /// are asked here in one place and the answer names the switch, which is what a
 /// message about a pinned file has to say.
 fn pinned_by(repo: &Repo, target: &str) -> Option<Pin> {
-    if !repo.refresh_mirrors && is_mirror_target(repo, target) {
+    // Kept by default, the mirrors are the files of the imports, which owlmake
+    // fetches itself. A target of the group the plan has a rule for is made by
+    // that rule while the run leaves the switch on: an ordinary target, made when
+    // it is absent or out of date.
+    if !repo.refresh_mirrors
+        && is_mirror_target(repo, target)
+        && (repo.mirrors_pinned || repo.target(target).is_none())
+    {
         return Some(Pin { flag: "MIR".into(), group: "mirrors".into(), explicit: repo.mirrors_pinned });
     }
     if !repo.refresh_imports && is_import_target(repo, target) {
@@ -736,13 +743,14 @@ fn mirror_import_for<'p>(repo: &Repo<'p>, path: &str) -> Option<&'p crate::plan:
     repo.plan.imports.iter().find(|i| parts(&format!("{dir}/{}.owl", i.id)) == want)
 }
 
-/// Whether `a` is made from the mirror of an import whose mirror the build makes
-/// by a rule of its own (the plan records the rule's steps): EFO's
-/// `mirror/mondo.owl: mondo_mirror_version.txt`.
+/// Whether `a` is made from a mirror the build makes by a rule of its own: the
+/// mirror of an import, whose rule's steps the plan records with it (EFO's
+/// `mirror/mondo.owl: mondo_mirror_version.txt`), or a target of the plan.
 fn made_from_a_mirror_with_a_rule(repo: &Repo, a: &ArtefactPlan) -> bool {
-    a.needs
-        .iter()
-        .any(|n| mirror_import_for(repo, n).is_some_and(|imp| !imp.mirror_steps.is_empty()))
+    a.needs.iter().any(|n| {
+        mirror_import_for(repo, n).is_some_and(|imp| !imp.mirror_steps.is_empty())
+            || (is_mirror_target(repo, n) && repo.target(n).is_some())
+    })
 }
 
 /// Whether a path names one of the DOSDP products owlmake writes natively

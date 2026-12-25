@@ -2403,6 +2403,24 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, String)]) -> Plan {
             g.targets.retain(|t| t != &target);
         }
     }
+    // A plan written under a switch turned off states the rules there are with
+    // it off. A run that leaves it off has every one of them, so its group
+    // keeps only what the plan has no rule for.
+    let off = |flag: &str| {
+        plan.gating_flags.get(flag).is_some_and(|v| !crate::plan::is_on(v))
+            && switches.iter().any(|(f, v)| f == flag && !crate::plan::is_on(v))
+    };
+    let with_a_rule: std::collections::HashSet<&str> = plan
+        .artefacts
+        .iter()
+        .chain(&plan.prerequisites)
+        .chain(&plan.pattern_targets)
+        .filter(|a| !a.missing_rule)
+        .map(|a| a.target.as_str())
+        .collect();
+    for g in plan.refresh_groups.iter_mut().filter(|g| off(&g.flag)) {
+        g.targets.retain(|t| !with_a_rule.contains(t.as_str()));
+    }
     // What a bare build makes under the value this run gives a switch.
     let (of_switches, of_cases): (Vec<_>, Vec<_>) =
         std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.switch().is_some());
