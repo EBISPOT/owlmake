@@ -12198,6 +12198,32 @@ SELECT DISTINCT ?xref WHERE {
 ");
 }
 
+/// Under `--use-graphs` every order the graph gives an answer is the union's:
+/// the values a `group_concat` joins, the rows a `GROUP BY` collects, the rows
+/// of a plain `SELECT` and the nodes a path reaches are found in one graph after
+/// another, each graph's in the order of its own triples. The classes here hold
+/// their triples across a root and two imports. As ROBOT 1.9.10 answers each
+/// query (`scripts/gen_query_use_graphs_fixture.sh`).
+#[test]
+fn query_use_graphs_orders_each_answer_graph_by_graph() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-use-graphs");
+    let queries = ["joined", "parents", "xrefs", "synonyms", "below"];
+    let outs = queries.map(|name| tmp(&format!("use-graphs-{name}.tsv")));
+    let mut cmd = bin();
+    cmd.current_dir(&fixture)
+        .args(["--catalog", "catalog-v001.xml", "query", "-f", "tsv", "--use-graphs", "true", "-i", "root.ofn"]);
+    for (name, out) in queries.iter().zip(&outs) {
+        cmd.args(["--select", &format!("{name}.sparql")]).arg(out);
+    }
+    let run = cmd.output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    for (name, out) in queries.iter().zip(&outs) {
+        let expected = std::fs::read_to_string(fixture.join(format!("{name}.tsv"))).unwrap();
+        assert_eq!(std::fs::read_to_string(out).unwrap(), expected, "{name}");
+        let _ = std::fs::remove_file(out);
+    }
+}
+
 /// `reason` lists unsatisfiable classes in the order the reasoner's bottom node
 /// iterates them. The node is a concurrent hash table keyed on each IRI's string
 /// hash and filled in the order the classes were queued, and the listing copies

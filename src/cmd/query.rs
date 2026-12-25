@@ -225,121 +225,41 @@ fn predicate_binding(sparql: &str, var: &str, prefixes: &[(String, String)]) -> 
     None
 }
 
-/// Re-order every `GROUP_CONCAT` cell into the per-subject hash-bucket order.
+/// Put the values of every `GROUP_CONCAT` cell into the order the graph answers
+/// the subject's triples in ([`Queryable::subject_triples`]).
 fn apply_jena_concat_order(table: &mut QueryTable, q: &Queryable, cols: &[ConcatCol]) {
-    use crate::sparql::jena_order as jo;
-    // The renderer reads `tsv_rows` for TSV and `rows` for CSV, so both need it.
-    let n = table.rows.len();
-    for r in 0..n {
-        let Some(subj) = table.rows[r].first().cloned() else { continue };
-        let subj = subj.trim_start_matches('<').trim_end_matches('>').to_string();
-        let s = jo::node_hash(&subj);
-        // The slot a triple takes depends on the WHOLE bunch: every triple with
-        // that subject competes for the same slots, so a concatenated value
-        // displaced by an `rdfs:label` that hashed to its slot comes out later than
-        // its own hash says. Where the subject cannot be read as a bunch at all,
-        // only the concatenated values are placed, which reproduces the order just
-        // when nothing else collides with them.
-        let bunch_slots: Option<(Vec<(String, String, Option<i32>)>, Vec<usize>)> =
-            q.subject_bunch(&subj).map(|b| {
-                let hashes: Vec<Option<i32>> = b
-                    .iter()
-                    .map(|(pred, _, oh)| {
-                        oh.map(|oh| jo::triple_hash(s, jo::node_hash(pred), oh))
-                    })
-                    .collect();
-                let order = jo::bunch_order(&hashes);
-                let mut rank = vec![usize::MAX; b.len()];
-                for (k, &i) in order.iter().enumerate() {
-                    rank[i] = k;
-                }
-                (b, rank)
-            });
-        let size = q.subject_triple_count(&subj);
-        let fallback_cap = jo::capacity_for(size);
-        if bunch_slots.is_none() && fallback_cap.is_none() {
+    for r in 0..table.rows.len() {
+        let joins = |c: &&ConcatCol| table.rows[r].get(c.col).is_some_and(|cell| cell.contains(c.sep.as_str()));
+        let joined: Vec<&ConcatCol> = cols.iter().filter(joins).collect();
+        if joined.is_empty() {
             continue;
         }
-        for c in cols {
-            let p = jo::node_hash(&c.predicate);
-            // Derive the permutation from the plain `rows` cell (bare lexical
-            // forms), then apply it to both representations.
-            let Some(cell) = table.rows[r].get(c.col).cloned() else { continue };
-            let parts: Vec<String> =
-                cell.split(c.sep.as_str()).map(|x| x.to_string()).collect();
-            if parts.len() < 2 {
-                continue;
-            }
-            // The bunch names the concatenated VALUES, so a value that contains
+        let subj = table.rows[r][0].trim_start_matches('<').trim_end_matches('>').to_string();
+        let Some(triples) = q.subject_triples(&subj) else { continue };
+        for c in joined {
+            // The renderer reads `tsv_rows` for TSV and `rows` for CSV, so both
+            // need the order: it is derived from the plain cell and applied to
+            // both.
+            let cell = table.rows[r][c.col].clone();
+            let values: Vec<&str> =
+                triples.iter().filter(|(p, _)| *p == c.predicate).map(|(_, value)| value.as_str()).collect();
+            // The graph names the concatenated VALUES, so a value that contains
             // the separator — an xref carrying a quoted note — is still one value.
-            // Take the order straight from the bunch whenever it accounts for the
-            // whole cell; splitting the cell on the separator would cut such a
-            // value in half and leave both halves unplaceable.
-            let ordered = bunch_slots.as_ref().and_then(|(b, slot_of)| {
-                let mut order: Vec<(usize, &str)> = Vec::new();
-                for (i, (pred, lex, _)) in b.iter().enumerate() {
-                    if *pred != c.predicate {
-                        continue;
-                    }
-                    if slot_of[i] == usize::MAX {
-                        return None;
-                    }
-                    order.push((slot_of[i], lex.as_str()));
-                }
-                if order.len() < 2 {
-                    return None;
-                }
-                order.sort();
-                let joined =
-                    order.iter().map(|(_, l)| *l).collect::<Vec<_>>().join(&c.sep);
-                same_fragments(&joined, &cell, &c.sep).then_some(joined)
-            });
-            if let Some(joined) = ordered {
-                rewrite_cell(table, r, c.col, &cell, joined);
+            // They are the cell whenever they account for the whole of it;
+            // splitting the cell on the separator would cut such a value in half
+            // and leave both halves unplaceable.
+            let whole = values.join(&c.sep);
+            if same_fragments(&whole, &cell, &c.sep) {
+                rewrite_cell(table, r, c.col, &cell, whole);
                 continue;
             }
-            // Insert with DOWNWARD linear probing, then read the slots out
-            // ascending. On a collision the later insert takes the lower slot
-            // and so comes FIRST — MONDO:0015812's 6739 and 6749 both hash to
-            // 72 at capacity 79, and 6739 has to come out before 6749.
-            let mut idx: Vec<usize> = (0..parts.len()).collect();
-            if let Some((b, slot_of)) = &bunch_slots {
-                let mut order: Vec<(usize, &str)> = b
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, (pred, _, _))| {
-                        *pred == c.predicate && slot_of[*i] != usize::MAX
-                    })
-                    .map(|(i, (_, lex, _))| (slot_of[i], lex.as_str()))
-                    .collect();
-                order.sort();
-                let mut rank: std::collections::HashMap<&str, usize> = Default::default();
-                for (k, (_, lex)) in order.iter().enumerate() {
-                    rank.entry(lex).or_insert(k);
-                }
-                idx.sort_by_key(|&i| {
-                    (rank.get(parts[i].as_str()).copied().unwrap_or(usize::MAX), i)
-                });
-            } else {
-                let Some(cap) = fallback_cap else { continue };
-                let mut taken: std::collections::HashMap<i32, usize> = Default::default();
-                let mut assigned: Vec<i32> = vec![0; parts.len()];
-                for (i, part) in parts.iter().enumerate() {
-                    let mut slot = jo::slot(s, p, jo::node_hash(part), cap);
-                    while taken.contains_key(&slot) {
-                        slot -= 1;
-                        if slot < 0 {
-                            slot += cap;
-                        }
-                    }
-                    taken.insert(slot, i);
-                    assigned[i] = slot;
-                }
-                idx.sort_by_key(|&i| (assigned[i], i));
+            let mut rank: std::collections::HashMap<&str, usize> = Default::default();
+            for (k, value) in values.iter().enumerate() {
+                rank.entry(value).or_insert(k);
             }
-            let joined =
-                idx.iter().map(|&i| parts[i].as_str()).collect::<Vec<_>>().join(&c.sep);
-            rewrite_cell(table, r, c.col, &cell, joined);
+            let mut parts: Vec<&str> = cell.split(c.sep.as_str()).collect();
+            parts.sort_by_key(|part| rank.get(part).copied().unwrap_or(usize::MAX));
+            rewrite_cell(table, r, c.col, &cell, parts.join(&c.sep));
         }
     }
 }
@@ -357,7 +277,6 @@ fn apply_jena_concat_order(table: &mut QueryTable, q: &Queryable, cols: &[Concat
 /// Only `?v a <T>` is driven from here: it is the shape whose bunch the document
 /// order is recorded for.
 fn apply_jena_scan_order(table: &mut QueryTable, q: &Queryable, sparql: &str) -> bool {
-    use crate::sparql::jena_order as jo;
     const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
     let dbg = std::env::var_os("OM_SCAN_DEBUG").is_some();
     let prefixes = query_prefixes(sparql);
@@ -481,23 +400,15 @@ fn apply_jena_scan_order(table: &mut QueryTable, q: &Queryable, sparql: &str) ->
         m
     } else { match &path_pred {
         None => {
-            let Some(seq) = q.typed_in_order(&obj) else {
+            let Some(seq) = q.typed_subjects(&obj) else {
                 if dbg {
                     eprintln!("[scan] no document order for {obj}");
                 }
                 return false;
             };
-            let p = jo::node_hash(RDF_TYPE);
-            let o = jo::node_hash(&obj);
-            let hashes: Vec<Option<i32>> = seq
-                .iter()
-                .map(|s| s.as_ref().map(|s| jo::triple_hash(jo::node_hash(s), p, o)))
-                .collect();
             let mut m: std::collections::HashMap<String, usize> = Default::default();
-            for (k, &i) in jo::bunch_order(&hashes).iter().enumerate() {
-                if let Some(s) = &seq[i] {
-                    m.entry(s.clone()).or_insert(k);
-                }
+            for (k, s) in seq.into_iter().enumerate() {
+                m.entry(s).or_insert(k);
             }
             m
         }
@@ -523,33 +434,14 @@ fn apply_jena_scan_order(table: &mut QueryTable, q: &Queryable, sparql: &str) ->
         by_subject.entry(s.as_str()).or_default().push(r);
     }
     for (subj, rows) in &by_subject {
-        let Some(bunch) = q.subject_bunch(subj) else { continue };
-        let s = jo::node_hash(subj);
-        let hashes: Vec<Option<i32>> = bunch
-            .iter()
-            .map(|(pred, _, oh)| oh.map(|oh| jo::triple_hash(s, jo::node_hash(pred), oh)))
-            .collect();
-        let slot_of = {
-            let order = jo::bunch_order(&hashes);
-            let mut v = vec![usize::MAX; bunch.len()];
-            for (k, &i) in order.iter().enumerate() {
-                v[i] = k;
-            }
-            v
-        };
+        let Some(triples) = q.subject_triples(subj) else { continue };
         for &r in rows {
             ranks[r] = inner
                 .iter()
                 .filter_map(|pat| {
                     let want_p = pat.predicate(&table.rows[r]);
                     let want_o = pat.object(&table.rows[r])?;
-                    bunch
-                        .iter()
-                        .enumerate()
-                        .find(|(_, (bp, bl, _))| {
-                            want_p.is_none_or(|w| w == bp.as_str()) && bl == want_o
-                        })
-                        .map(|(i, _)| slot_of[i])
+                    triples.iter().position(|(p, o)| want_p.is_none_or(|w| w == p.as_str()) && o == want_o)
                 })
                 .min()
                 .unwrap_or(usize::MAX);
@@ -1439,7 +1331,6 @@ fn apply_jena_union_scan_order(table: &mut QueryTable, q: &Queryable, sparql: &s
 /// establishes no appearance: the pairs come from a run of the same body that
 /// projects both variables.
 fn apply_jena_union_path_distinct_order(table: &mut QueryTable, q: &Queryable, sparql: &str) -> bool {
-    use crate::sparql::jena_order as jo;
     if table.columns.len() != 1 || table.rows.len() < 2 {
         if std::env::var_os("OM_SCAN_DEBUG").is_some() { eprintln!("[union-scan] bail 1"); } return false;
     }
@@ -1512,18 +1403,10 @@ fn apply_jena_union_path_distinct_order(table: &mut QueryTable, q: &Queryable, s
         };
         t.rows.iter().filter_map(|r| Some((r.get(vc)?.clone(), r.get(wc)?.clone()))).collect()
     };
-    // Under `--use-graphs` the default graph is the union of the named graphs:
-    // every pattern is answered graph by graph, a triple counted once.
-    let graphs = q.named_graphs();
     let mut v_rank: std::collections::HashMap<String, usize> = Default::default();
     let mut k = 0usize;
     for root in &roots {
-        let walk = if graphs.is_empty() {
-            q.path_order(root, &pred)
-        } else {
-            Queryable::union_path_order(graphs, root, &pred)
-        };
-        for node in walk {
+        for node in q.path_order(root, &pred) {
             v_rank.entry(node).or_insert_with(|| {
                 let r = k;
                 k += 1;
@@ -1541,21 +1424,9 @@ fn apply_jena_union_path_distinct_order(table: &mut QueryTable, q: &Queryable, s
         if !seen_subject.insert(sub.as_str()) {
             continue;
         }
-        let sources: Vec<&Queryable> = if graphs.is_empty() { vec![q] } else { graphs.iter().collect() };
-        let mut slot = 0usize;
-        for g in sources {
-            let Some(bunch) = g.subject_bunch(sub) else { continue };
-            let s = jo::node_hash(sub);
-            let hashes: Vec<Option<i32>> = bunch
-                .iter()
-                .map(|(p, _, oh)| oh.map(|oh| jo::triple_hash(s, jo::node_hash(p), oh)))
-                .collect();
-            for &i in jo::bunch_order(&hashes).iter() {
-                let (p, lex, _) = &bunch[i];
-                if *p == qpred {
-                    w_rank.entry((sub.clone(), lex.clone())).or_insert(slot);
-                }
-                slot += 1;
+        for (slot, (p, lex)) in q.subject_triples(sub).unwrap_or_default().into_iter().enumerate() {
+            if p == qpred {
+                w_rank.entry((sub.clone(), lex)).or_insert(slot);
             }
         }
     }
@@ -2677,7 +2548,6 @@ fn construct_jena_ttl(q: &Queryable, sparql: &str) -> Option<Vec<u8>> {
             });
             match inner {
                 Some((ipred, ivar)) if !rank.is_empty() => {
-                    use crate::sparql::jena_order as jo;
                     let icol = vars.iter().position(|v| *v == ivar)?;
                     let mut bunch_ranks: std::collections::HashMap<
                         String,
@@ -2701,21 +2571,10 @@ fn construct_jena_ttl(q: &Queryable, sparql: &str) -> Option<Vec<u8>> {
                             None => {
                                 let mut m: std::collections::HashMap<String, usize> =
                                     Default::default();
-                                if let Some(bunch) = q.subject_bunch(&subj) {
-                                    let sh = jo::node_hash(&subj);
-                                    let hashes: Vec<Option<i32>> = bunch
-                                        .iter()
-                                        .map(|(pred, _, oh)| {
-                                            oh.map(|oh| {
-                                                jo::triple_hash(sh, jo::node_hash(pred), oh)
-                                            })
-                                        })
-                                        .collect();
-                                    for (k, &i) in jo::bunch_order(&hashes).iter().enumerate() {
-                                        let (pred, lex, _) = &bunch[i];
-                                        if *pred == ipred {
-                                            m.entry(lex.clone()).or_insert(k);
-                                        }
+                                let triples = q.subject_triples(&subj).unwrap_or_default();
+                                for (k, (pred, lex)) in triples.into_iter().enumerate() {
+                                    if pred == ipred {
+                                        m.entry(lex).or_insert(k);
                                     }
                                 }
                                 bunch_ranks.entry(subj.clone()).or_insert(m)
