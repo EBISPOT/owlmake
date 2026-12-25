@@ -1189,16 +1189,16 @@ fn odk_checks_the_plan_file_against_the_build_config() {
     let good = String::from_utf8(before.clone()).unwrap();
     let doctored: String = good
         .lines()
-        .map(|l| if l.starts_with("reasoner:") { "reasoner: whelk" } else { l })
+        .map(|l| if l.starts_with("version:") { "version: 2026-02-02" } else { l })
         .collect::<Vec<_>>()
         .join("\n");
-    assert_ne!(doctored, good, "fixture plan has no `reasoner:` line to doctor");
+    assert_ne!(doctored, good, "fixture plan has no `version:` line to doctor");
     std::fs::write(&plan, &doctored).unwrap();
     let out = bin().arg("make").arg("-C").arg(&root).arg("--plan-only").output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "a plan describing another build must fail:\n{err}");
     assert!(
-        err.contains("reasoner") && err.contains("--regenerate"),
+        err.contains("2026-02-02") && err.contains("--regenerate"),
         "the error must name the field that moved and how to fix it:\n{err}"
     );
     assert!(!err.contains("committed"), "nothing says this file was committed:\n{err}");
@@ -9642,6 +9642,33 @@ fn extract_refuses_and_forces_as_robot_does() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// `query --queries` writes each result into the folder it is given, and fails
+/// where the folder is not there, as ROBOT 1.9.10 does.
+#[test]
+fn query_makes_no_folder_for_its_results() {
+    let folder = tmp("query-folder");
+    let _ = std::fs::remove_dir_all(&folder);
+    let run = || {
+        bin()
+            .args(["query", "-i"])
+            .arg(robot_fixture("selection-options.ofn"))
+            .arg("--queries")
+            .arg(robot_fixture("select-classes.rq"))
+            .arg("--output-dir")
+            .arg(&folder)
+            .output()
+            .unwrap()
+    };
+    let out = run();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && stderr.contains("select-classes.csv"), "{stderr}");
+    assert!(!folder.exists());
+    std::fs::create_dir(&folder).unwrap();
+    assert!(run().status.success());
+    assert!(folder.join("select-classes.csv").is_file());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// A command reads its switches as ROBOT 1.9.11 reads them. One read as `true`
 /// or `false` exactly is refused with ROBOT's message where ROBOT reads it:
 /// `remove` and `filter` read theirs only once something is selected, and
@@ -13237,7 +13264,7 @@ fn an_ontology_command_with_no_input_fails_and_writes_nothing() {
     std::fs::remove_file(root.join("template.owl")).unwrap();
     std::fs::write(
         root.join("owlmake.yaml"),
-        "use_builtin_rules: false\nid: tiny\nversion: '1'\nontology_iri: http://example.org/tiny.owl\nreasoner: ELK\n\
+        "use_builtin_rules: false\nid: tiny\nversion: '1'\n\
          targets:\n\
          - target: convert.owl\n  steps:\n  - op: convert\n\
          - target: relaxed.owl\n  steps:\n  - op: relax\n  - {op: write, output: side.owl}\n\
