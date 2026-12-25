@@ -2376,6 +2376,37 @@ fn a_fetch_to_a_file_keeps_the_bytes_the_server_sent() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What a line does with a fetch that worked is what its shell does with it:
+/// the answer arrives whole, every byte of it, in the pipe or the file, and a
+/// file is truncated or appended to as the redirection says. Of a pipeline's
+/// commands only a fetch is waited for: the status of any other but the last
+/// counts for nothing.
+#[test]
+fn a_shell_line_is_given_what_its_fetch_got() {
+    let (port, gz, _) = serve_coded();
+    let dir = workdir("fetch_held");
+    let read = |rel: &str| std::fs::read(dir.join(rel)).unwrap();
+    let url = format!("http://127.0.0.1:{port}/gzip/up.owl.gz");
+    let document = CODED_DOCUMENT.as_bytes();
+    for (line, expected) in [
+        (format!("curl -s {url} | cat > f"), gz.clone()),
+        (format!("curl -s {url} | gunzip > f"), document.to_vec()),
+        (format!("curl -s {url} | gunzip | tee f > g"), document.to_vec()),
+        (format!("u={url}; curl -s $u > f"), gz.clone()),
+        (format!("u={url}; echo one > f; curl -s $u | gunzip >> f"), [b"one\n", document].concat()),
+        (format!("u={url}; echo one > f; curl -s $u >> f 2> log"), [b"one\n", &gz[..]].concat()),
+        (format!("wget -q -O - {url} 2>&1 | gunzip > f"), document.to_vec()),
+        (format!("for n in f g; do curl -s {url} | gunzip > $n; done"), document.to_vec()),
+        (format!("curl -s {url} | gunzip | while read -r l; do echo \"$l\"; done | head -n 1 > f"), document.split_inclusive(|b| *b == b'\n').next().unwrap().to_vec()),
+        (format!("curl -s {url} | gunzip | grep nosuch | sort > f"), Vec::new()),
+        ("grep nosuch g | sort > f".to_string(), Vec::new()),
+    ] {
+        run(&line, &dir);
+        assert!(read("f") == expected, "`{line}` wrote {:?}", String::from_utf8_lossy(&read("f")));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `wget --compression=auto` and `--compression=gzip` ask for gzip and write
 /// the document a gzip coding wraps, unless the answer is a gzip file in its own
 /// right: its media type is gzip, or the URL it came from, after redirects,

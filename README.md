@@ -89,6 +89,8 @@ Each takes the same `VAR=value` switches as `om make` (`om test IMP=false MIR=fa
 
 Any other target defined in the repo's Makefile is dispatched too — `om <target>` interprets that target's recipe (and its prerequisites). Targets owlmake doesn't replicate (`seed`-style scaffolding) report a clear error rather than doing the wrong thing.
 
+One thing is different from `make` on purpose. owlmake makes the downloads of a recipe's `curl` and `wget` lines itself, and one that fails, including one the server answers with an HTTP error such as a 404, fails the target and leaves no file. Under `make`, `curl` without `-f` saves the error page as if it were the download and succeeds, `wget -O` leaves an empty file, and a failed download at the start of a pipeline (`curl URL | sort > file`) goes unnoticed. What a recipe says about failure still holds: with `|| true` the build goes on without the file, and a fallback after `||` runs. A script of the repository's own that runs `curl` decides for itself what a failure means.
+
 ### Starting a new ontology
 
 `om seed` scaffolds a starter `owlmake.yaml` for a new ontology:

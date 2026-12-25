@@ -1572,6 +1572,12 @@ pub enum StepSpec {
     /// each `Name: value`; `form` fields make it a POST of them, url-encoded.
     /// An `ftp://` URL names one file, which is written as the server sends
     /// it.
+    ///
+    /// A fetch that fails, one the server answers with an HTTP error such as
+    /// a 404 included, fails the step and writes no file. This is deliberate,
+    /// and differs from the tools: `curl` without `-f` saves the error page and
+    /// succeeds, and `wget -O` leaves an empty file. A `curl` or `wget` in a
+    /// `shell` step fails the pipeline it is part of in the same way.
     Fetch {
         url: String,
         dst: String,
@@ -5746,7 +5752,10 @@ mod format_floor_tests {
         // build makes included, and no longer the lists that one is made from.
         // Only the description changes, and an older build reads the field as
         // this one does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a1e6003ffdf3c213";
+        //
+        // A `fetch` says in its description that one that fails writes no file.
+        // Nothing else of it changes, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "b59a6a4e9f807c29";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

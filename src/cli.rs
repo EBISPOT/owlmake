@@ -361,6 +361,8 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
         // A recipe's `curl` and `wget` lines, fetched by owlmake's own client.
         Some("curl") => return crate::build::fetch::main(crate::build::fetch::Tool::Curl, &argv[1..]),
         Some("wget") => return crate::build::fetch::main(crate::build::fetch::Tool::Wget, &argv[1..]),
+        // One of those whose output a shell line hands on, once it is all here.
+        Some("__held-fetch") => return crate::build::held_fetch::main(&argv[1..]),
         _ => {}
     }
     // Helper commands a build recipe invokes by bare name. Answering to these

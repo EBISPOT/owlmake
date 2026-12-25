@@ -202,6 +202,16 @@ impl FetchLine {
         }
     }
 
+    /// [`read`](Self::read), for a line about to run: the options owlmake does
+    /// not read are why it fails.
+    pub(super) fn read_to_run(tool: Tool, args: &[String]) -> Result<FetchLine> {
+        FetchLine::read(tool, args).map_err(|unread| {
+            let named: Vec<String> =
+                unread.iter().map(|o| format!("unsupported option `{} {o}`", tool.name())).collect();
+            anyhow::anyhow!("{}", named.join("; "))
+        })
+    }
+
     /// Whether `option` takes a value; `None` for an option owlmake does not
     /// read.
     fn arity(&self, option: &str) -> Option<bool> {
@@ -606,7 +616,7 @@ pub(crate) fn unread_in_shell_line(commands: &[Vec<String>]) -> Option<(Tool, Ve
     })
 }
 
-fn is_assignment(word: &str) -> bool {
+pub(super) fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
             && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -634,13 +644,8 @@ fn without_redirections(args: &[String]) -> Vec<String> {
 /// `om curl …` / `om wget …`: the command a recipe line names, answered here.
 /// The process's working directory and standard output are the command's.
 pub fn main(tool: Tool, args: &[String]) -> i32 {
-    let outcome = match FetchLine::read(tool, args) {
-        Ok(line) => line.run(Path::new("."), &mut std::io::stdout().lock()),
-        Err(unread) => Err(anyhow::anyhow!(
-            "{}",
-            unread.iter().map(|o| format!("unsupported option `{} {o}`", tool.name())).collect::<Vec<_>>().join("; ")
-        )),
-    };
+    let outcome = FetchLine::read_to_run(tool, args)
+        .and_then(|line| line.run(Path::new("."), &mut std::io::stdout().lock()));
     match outcome {
         Ok(()) => 0,
         Err(e) => {

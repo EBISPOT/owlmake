@@ -3857,6 +3857,119 @@ fn a_plan_only_repo_fails_a_step_whose_input_is_missing() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// Answer `GET` or `POST` of `/there` with `there\n`, and of any other path with
+/// a 404 and a page that says so, on a local port. The port.
+fn serve_there_or_404() -> u16 {
+    use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            let _ = reader.read_line(&mut request);
+            let mut length = 0;
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
+                    break;
+                }
+                if let Some(n) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = n.trim().parse().unwrap();
+                }
+            }
+            let _ = reader.read_exact(&mut vec![0; length]);
+            let (status, body) = match request.split_whitespace().nth(1) {
+                Some("/there") => ("200 OK", "there\n"),
+                _ => ("404 Not Found", "not found\n"),
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    port
+}
+
+/// A download that gets an HTTP error fails its target and leaves no file a
+/// later step or a later run could take for the download, whatever shape the
+/// line has: a file the tool writes, one the shell opens for it, or one written
+/// at the end of a pipeline. curl without `-f` would write the error page and
+/// succeed, and a shell would leave the file empty; owlmake does neither, on
+/// purpose. What a recipe itself makes of the failure stands: a fallback runs,
+/// a test is false, and a line that may fail fails alone.
+#[test]
+fn a_download_that_gets_an_http_error_fails_and_leaves_no_file() {
+    let root = scratch("fetch_errors");
+    let u = format!("http://127.0.0.1:{}", serve_there_or_404());
+    let fails = [
+        ("curl.txt", "curl -sL $(U)/gone -o $@"),
+        ("curl-f.txt", "curl -sfL $(U)/gone -o $@"),
+        ("curl-to-stdout.txt", "curl -sL $(U)/gone > $@"),
+        ("curl-post.txt", "curl -s -d x=1 $(U)/gone -o $@"),
+        ("wget.txt", "wget -q $(U)/gone -O $@"),
+        ("wget-named.txt", "wget -q $(U)/gone && mv gone $@"),
+        ("then-read.txt", "curl -sL $(U)/gone -o $@.tmp && grep found $@.tmp > $@"),
+        ("curl-post-to-stdout.txt", "curl -s -d x=1 $(U)/gone > $@"),
+        ("curl-log.txt", "curl -sL $(U)/gone > $@ 2> $@.log"),
+        ("curl-variable.txt", "p=gone; curl -sL $(U)/$$p > $@"),
+        ("curl-piped.txt", "curl -sL $(U)/gone | cat > $@"),
+        ("curl-f-piped.txt", "curl -sfL $(U)/gone | cat > $@"),
+        ("wget-piped.txt", "wget -q -O - $(U)/gone | cat > $@"),
+        ("piped-twice.txt", "curl -sL $(U)/gone | sort | uniq > $@"),
+        ("piped-to-a-loop.txt", "curl -sL $(U)/gone | while read l; do echo \"$$l\"; done > $@"),
+        ("in-a-loop.txt", "for p in gone; do curl -sL $(U)/$$p | cat > $@; done"),
+        ("after-cd.txt", "cd . && curl -sL $(U)/gone | cat > $@"),
+        ("in-a-group.txt", "( curl -sL $(U)/gone | cat ) > $@"),
+    ];
+    let stands = [
+        ("fallback.txt", "curl -sL $(U)/gone | cat > $@ || curl -sL $(U)/there | cat > $@", Some("there\n")),
+        ("tested.txt", "if curl -sL $(U)/gone | cat > $@.x; then echo yes > $@; else echo no > $@; fi", Some("no\n")),
+        ("may-fail.txt", "curl -sL $(U)/gone | cat > $@ || true", None),
+        ("piped.txt", "curl -sL $(U)/there | cat > $@", Some("there\n")),
+    ];
+    let rules = fails.iter().copied().chain(stands.iter().map(|(target, recipe, _)| (*target, *recipe)));
+    let rules: String = rules.map(|(target, recipe)| format!("{target}:\n\t{recipe}\n")).collect();
+    let all: Vec<&str> = fails.iter().map(|f| f.0).chain(stands.iter().map(|s| s.0)).collect();
+    write(&root.join("Makefile"), &format!("U = {u}\nall: {}\n{rules}", all.join(" ")));
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).to_string())
+    };
+    let (planned, log) = om(&["--plan-only", "--regenerate"]);
+    assert!(planned, "{log}");
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+
+    // A second run finds nothing to take for a download that was made.
+    for run in ["first", "second"] {
+        let (built, log) = om(&["-k", "all"]);
+        assert!(!built, "{log}");
+        let mut wrong: Vec<String> = Vec::new();
+        for (target, recipe) in fails {
+            if !log.contains(&format!("[FAIL] {target}:")) {
+                wrong.push(format!("`{recipe}` did not fail"));
+            }
+            if root.join(target).exists() {
+                wrong.push(format!("`{recipe}` left {:?}", std::fs::read_to_string(root.join(target)).unwrap()));
+            }
+        }
+        for (target, recipe, expected) in stands {
+            if log.contains(&format!("[FAIL] {target}:")) {
+                wrong.push(format!("`{recipe}` failed"));
+            }
+            let made = std::fs::read_to_string(root.join(target)).ok();
+            if made.as_deref() != expected {
+                wrong.push(format!("`{recipe}` left {made:?}, not {expected:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "the {run} run:\n{}\n\n{log}", wrong.join("\n"));
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// **The acceptance test applied to a recipe's `curl` and `wget` lines.**
 ///
 /// owlmake fetches every one itself, so the plan asks the machine for neither

@@ -16,6 +16,13 @@ each line that ran `make` runs `om make` with every target and every
 `NAME=value` it had. A line owlmake refuses where make ran is a defect in
 owlmake, and a measurement is taken with the lines as the workflows have them.
 
+One difference is deliberate, so it is not a defect to fix: a download that
+fails, one that gets an HTTP error included, fails its target and leaves no
+file. `curl` without `-f` saves the error page and succeeds, `wget -O` leaves an
+empty file, and a pipeline hides the failure of the download that feeds it;
+owlmake does none of these (`build::held_fetch`). `|| true` and a fallback after
+`||` still do what the recipe says.
+
 Parity can't mean "shell out to ROBOT/dicer/dosdp-tools" — none of them will be there. It means owlmake's own commands must do everything ODK's recipes ask ROBOT to do.
 
 ## The rule
