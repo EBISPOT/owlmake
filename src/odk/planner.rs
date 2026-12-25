@@ -5745,8 +5745,10 @@ fn is_target_of<'t>(repo: &OdkRepo, target: &'t str) -> impl Fn(&str) -> bool + 
 /// `subsets/mondo-rare.owl` is `extract … --output $@ && robot annotate --input
 /// $@ …`), a `cp`/`mv` of it (`-o $@` and then `cp $@ tmp/side.owl`), or a
 /// command line that edits it or asks after it (`sed -i … $@`, `test -s $@`),
-/// tolerated or in a branch as much as on its own. It would otherwise take
-/// whatever an earlier build left at the target, or find nothing there. And a
+/// tolerated or in a branch as much as on its own. So does one that may work on
+/// it and does not say so, as a script or a pattern of file names may. It would
+/// otherwise take whatever an earlier build left at the target, or find nothing
+/// there. And a
 /// chain that goes on past it with a command that changes the model leaves the
 /// target as it stands at the `-o`, not as the chain ends: MONDO's `$(ONT).owl`
 /// is `merge … annotate … -o $@ convert --add-prefixes config/prefixes.jsonld
@@ -5782,7 +5784,8 @@ fn drop_target_write(steps: &mut Vec<Step>, is_target: &dyn Fn(&str) -> bool) {
     let fate = |later: &[Step]| {
         let mut goes_on = false;
         for s in later {
-            if s.opens(is_target) || FileUse::of(s, is_target).needs {
+            let used = FileUse::of(s, is_target);
+            if s.opens(is_target) || used.needs || used.looks {
                 return Write::Stands;
             }
             if replaces(s) {

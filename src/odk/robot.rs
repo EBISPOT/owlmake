@@ -2187,6 +2187,28 @@ pub(crate) fn shares_shell_state(line: &str) -> bool {
                 || scan.commands.iter().any(|c| STATEFUL_BUILTINS.contains(&c.as_str())))
 }
 
+/// The programs a command line runs, each by the word that names it, with the words
+/// it is given: past the reserved words and the assignments ahead of it, and not
+/// those of a substitution, which stands in a word.
+pub(crate) fn programs_of(line: &str) -> Vec<(String, Vec<String>)> {
+    let assigned = |words: &[String]| words.iter().take_while(|t| is_env_assignment(t)).count();
+    let mut out = Vec::new();
+    for command in split_commands(line) {
+        let words = SimpleCommand::read_loosely(&command).words;
+        let leads = |w: &&String| {
+            matches!(w.trim_start_matches(['@', '+', '(', '{']), "" | "!" | "if" | "then" | "else" | "elif" | "while" | "until" | "do" | "time" | "}" | ")")
+        };
+        let words: Vec<String> = words[assigned(&words)..].iter().skip_while(leads).cloned().collect();
+        let Some((program, given)) = words.split_first() else { continue };
+        let program = program.trim_start_matches(['@', '+', '(', '{']).trim_end_matches(')');
+        if matches!(program, "fi" | "done" | "esac" | "for") {
+            continue;
+        }
+        out.push((program.to_string(), given.to_vec()));
+    }
+    out
+}
+
 /// What a scan of a shell line finds at its command positions.
 #[derive(Default)]
 struct ShellScan {
