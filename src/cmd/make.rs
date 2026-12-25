@@ -809,10 +809,9 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // cannot satisfy. Asking to KEEP one is a no-op with a note: preserving
     // something the plan cannot rebuild is trivially satisfied, and refusing it
     // would break `MIR=false` on a repo that declares no such group at all.
-    // (EFO does declare a `mirrors` group — owlmake knows its URLs from
-    // `get_mirrors.sh` — but with `default: keep`, since no make rule fetches
-    // them. Membership says what CAN be re-fetched, the default says whether an
-    // ordinary build DOES.)
+    // (EFO's `mirrors` group has `default: keep`, since the one mirror a rule of
+    // its fetches is made from a file and nothing makes the others. The default
+    // says whether an ordinary build re-fetches the group.)
     // `--rebuild imports` and `--imports fresh` are one request.
     let mut rebuild_groups = args.rebuild.clone();
     if matches!(imports_mode, ImportsMode::Fresh)

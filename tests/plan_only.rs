@@ -2704,7 +2704,8 @@ fn a_module_is_not_made_again_from_a_mirror_no_rule_fetches() {
     }
     let laid_out = |plan: Option<&str>, mirror: Mirror| {
         efo_imports_fixture(&root, plan);
-        // An address nothing answers at: a run that fetches the mirror fails.
+        // A script of the repository's, which no target runs and no plan reads. An
+        // address nothing answers at: a run that fetched the mirror would fail.
         write(&ont.join("get_mirrors.sh"), "#!/bin/bash\ncurl -L http://127.0.0.1:9/b.owl > mirror/b.owl\n");
         write(&ont.join("qc/b_terms.txt"), "committed\n");
         dated(&root, std::time::SystemTime::now() - hour);

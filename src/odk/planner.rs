@@ -2802,8 +2802,8 @@ fn robot_global_flag(make: &super::makefile::MakeModel, names: &[&str]) -> bool 
 /// existed, let alone which targets it gated.
 ///
 /// A group with no targets is not recorded: a switch that gates nothing is inert
-/// plan content, and EFO is the case (its mirrors come from `get_mirrors.sh`, so
-/// it has no `mirrors` group at all).
+/// plan content, and a repository with no imports is the case (it has no
+/// `mirrors` group at all).
 fn refresh_groups(
     make: &super::makefile::MakeModel,
     imports: &[ImportPlan],
@@ -2814,22 +2814,14 @@ fn refresh_groups(
     use crate::plan::{Freshness, RefreshGroup};
     let mirrordir = mirror_dir(make);
 
-    // Every import owlmake can actually re-fetch, at the path it fetches into.
-    //
-    // NOT `make.rule_for(...)`: a repo does not need a mirror RULE for owlmake to
-    // know where its mirrors come from. EFO has none — it fetches with a
-    // `get_mirrors.sh` beside the Makefile, which ingest reads
-    // (`crate::odk::scan_mirror_scripts`), and that is why the plan records
-    // `mondo <- .../mondo/mondo-base.owl` rather than a guessed PURL. Keying the
-    // group on make rules would throw that knowledge away and leave EFO with no
-    // `mirrors` group at all, refusing `--rebuild mirrors` on a repo whose
-    // mirrors owlmake can fetch perfectly well.
-    //
-    // Every import, however its mirror is obtained. A custom mirror is fetched by
-    // replaying the repo's own recipe rather than by a single GET, and `MIR` gates
-    // it exactly as it gates a URL one — so it belongs in the list that enumerates
-    // what the switch reaches. ECTO's `mirror/foodon.owl` is the case: eighteen
-    // imports, one of them custom, and `--rebuild mirrors` covers all eighteen.
+    // Every import's mirror, at the path the build reads it at, however it is
+    // obtained. A custom mirror is made by the repo's own recipe rather than by a
+    // single GET, and `MIR` gates it exactly as it gates a URL one: ECTO's
+    // `mirror/foodon.owl` is the case, one custom among eighteen imports, and
+    // `--rebuild mirrors` covers all eighteen. One that nothing in the build
+    // makes — thirteen of EFO's fourteen, which a person fetches with
+    // `get_mirrors.sh` — is read as it stands by every run, one that rebuilds the
+    // group among them.
     let mut mirrors: Vec<String> = imports
         .iter()
         .map(|i| format!("{mirrordir}/{}.owl", i.id))

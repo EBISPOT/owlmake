@@ -2578,10 +2578,12 @@ fn mirror_nothing_makes(repo: &Repo, needs: &[String]) -> Option<String> {
 }
 
 /// Say that `target` stands because `mirror` is missing ([`mirror_nothing_makes`]).
-fn report_standing(target: &str, mirror: &str) {
+fn report_standing(repo: &Repo, target: &str, mirror: &str) {
+    let fetched = mirror_import_for(repo, mirror).is_some_and(|imp| !imp.has_no_mirror_rule());
     status!(
         "make: `{target}` stands: it is made from `{mirror}`, which is not there and which no rule of the \
-         build makes (`--rebuild mirrors` fetches it)"
+         build makes{}",
+        if fetched { " (`--rebuild mirrors` fetches it)" } else { "" }
     );
 }
 
@@ -2683,7 +2685,7 @@ fn ensure_import_module(
             None => vec![format!("{}/{}.owl", mirror_dir_name(repo), imp.id)],
         };
         if let Some(mirror) = mirror_nothing_makes(repo, &made_from) {
-            report_standing(name, &mirror);
+            report_standing(repo, name, &mirror);
             held.succeed();
             return Ok(false);
         }
@@ -2908,7 +2910,7 @@ fn visit_target_recipe(
     // else it is made from is looked at.
     if repo.dir.join(target).is_file() {
         if let Some(mirror) = mirror_nothing_makes(repo, &a.needs) {
-            report_standing(target, &mirror);
+            report_standing(repo, target, &mirror);
             return Ok(());
         }
     }
