@@ -4295,6 +4295,19 @@ fn fixture_text(name: &str) -> String {
     std::fs::read_to_string(robot_fixture(name)).unwrap()
 }
 
+/// A qualifier in an OBO document whose key is a name the document gives a
+/// relation, by a `[Typedef]` or in a `property_value:`, is that relation:
+/// `{seeAlso="…"}` is `obo:own#seeAlso` where `seeAlso` is a typedef of ontology
+/// `own`, and the IRI of its `xref` where the typedef has one. A key that names no
+/// relation is in the oboInOwl namespace. The expected files are ROBOT 1.9.11's.
+#[test]
+fn an_obo_qualifier_named_after_a_relation_is_that_relation() {
+    for format in ["ofn", "owl", "obo"] {
+        let made = convert_fixture("obo-own-qualifiers.obo", &format!("own-qualifiers.{format}"), &["--check", "false"]);
+        assert_eq!(made, fixture_text(&format!("obo-own-qualifiers.robot.{format}")), "{format}");
+    }
+}
+
 /// An option of one value given twice is its first value, and nothing is asked
 /// of the second: `--trim false --trim bogus` reads `false`, where the other
 /// order fails on `bogus`. So it is for a method, a reasoner, a list of axiom

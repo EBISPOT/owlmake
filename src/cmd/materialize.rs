@@ -320,8 +320,16 @@ pub(crate) struct ExpressionSuperclasses {
 /// The superclasses `emr` gives each class of `model` over every object property
 /// and class the ontology's own axioms name: the direct ones, or all of them.
 /// Directly above `owl:Nothing` are the classes no other satisfiable class is
-/// below.
-pub(crate) fn expression_superclasses(model: &crate::model::Model, direct: bool) -> ExpressionSuperclasses {
+/// below; they are found only `with_nothing`.
+///
+/// Each restriction is a class of its own in what is classified. What is above
+/// `owl:Nothing` takes one for every property and class; what is above any other
+/// class takes only those that some class of the ontology is below.
+pub(crate) fn expression_superclasses(
+    model: &crate::model::Model,
+    direct: bool,
+    with_nothing: bool,
+) -> ExpressionSuperclasses {
     const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
     const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
     let mut classes = std::collections::BTreeSet::new();
@@ -335,8 +343,15 @@ pub(crate) fn expression_superclasses(model: &crate::model::Model, direct: bool)
             }
         }
     }
-    let (named, restrictions) = with_restriction_classes(model, &properties.into_iter().collect::<Vec<_>>(), &classes);
     crate::reason::el::set_whelk_mode(false);
+    let (named, restrictions) = if with_nothing {
+        with_restriction_classes(model, properties.iter().flat_map(|p| classes.iter().map(move |c| (p, c))))
+    } else {
+        let reasoner = Reasoner::classify(model);
+        let held = reasoner.restrictions_held();
+        let held = held.iter().filter_map(|(p, c)| Some((properties.get(*p)?, classes.get(*c)?)));
+        with_restriction_classes(model, held.collect::<std::collections::BTreeSet<_>>())
+    };
     let reasoner = Reasoner::classify(&named);
     let subsumptions = if direct { reasoner.direct_subsumptions() } else { reasoner.all_subsumptions() };
     let unsat: HashSet<String> = reasoner.unsatisfiable().into_iter().collect();
@@ -352,7 +367,7 @@ pub(crate) fn expression_superclasses(model: &crate::model::Model, direct: bool)
         }
     }
     let mut above_nothing = Vec::new();
-    let mut every: Vec<String> = signature(&named);
+    let mut every: Vec<String> = if with_nothing { signature(&named) } else { Vec::new() };
     every.retain(|c| c != OWL_THING && c != OWL_NOTHING && !unsat.contains(c));
     for class in every.into_iter().filter(|c| !direct || !has_a_subclass.contains(c.as_str())) {
         match restrictions.get(&class) {
@@ -377,27 +392,24 @@ fn signature(model: &crate::model::Model) -> Vec<String> {
     classes.into_iter().collect()
 }
 
-/// `model` with one class for each of `prop_list` and `classes`, equivalent to
-/// the restriction it stands for, and what each stands for.
-fn with_restriction_classes(
+/// `model` with one class for each of `restrictions`, a property and a class,
+/// equivalent to the restriction it stands for, and what each stands for.
+fn with_restriction_classes<'a>(
     model: &crate::model::Model,
-    prop_list: &[String],
-    classes: &std::collections::BTreeSet<String>,
+    restrictions: impl IntoIterator<Item = (&'a String, &'a String)>,
 ) -> (crate::model::Model, std::collections::HashMap<String, (String, String)>) {
     let mut aux = model.clone();
     let mut aux_map: std::collections::HashMap<String, (String, String)> = Default::default();
-    for r in prop_list {
-        for c in classes {
-            let iri = format!("{c}__{}", r.replace([':', '/'], "_"));
-            aux.ont.insert(Component::EquivalentClasses(horned_owl::model::EquivalentClasses(vec![
-                CE::Class(aux.build.class(iri.clone())),
-                CE::ObjectSomeValuesFrom {
-                    ope: OPE::ObjectProperty(aux.build.object_property(r.clone())),
-                    bce: Box::new(CE::Class(aux.build.class(c.clone()))),
-                },
-            ])));
-            aux_map.insert(iri, (r.clone(), c.clone()));
-        }
+    for (r, c) in restrictions {
+        let iri = format!("{c}__{}", r.replace([':', '/'], "_"));
+        aux.ont.insert(Component::EquivalentClasses(horned_owl::model::EquivalentClasses(vec![
+            CE::Class(aux.build.class(iri.clone())),
+            CE::ObjectSomeValuesFrom {
+                ope: OPE::ObjectProperty(aux.build.object_property(r.clone())),
+                bce: Box::new(CE::Class(aux.build.class(c.clone()))),
+            },
+        ])));
+        aux_map.insert(iri, (r.clone(), c.clone()));
     }
     (aux, aux_map)
 }
@@ -439,7 +451,8 @@ pub(crate) fn existential_relations(
     classes: &std::collections::BTreeSet<String>,
     kind: ReasonerKind,
 ) -> Result<Existentials> {
-        let (aux, aux_map) = with_restriction_classes(model, prop_list, classes);
+        let (aux, aux_map) =
+            with_restriction_classes(model, prop_list.iter().flat_map(|p| classes.iter().map(move |c| (p, c))));
         if !kind.is_builtin_el() {
             let direct = crate::cmd::reason::direct_superclass_nodes(&aux, kind, kind.datatypes(true))?;
             let mut relations: Vec<(String, String, String)> = Vec::new();

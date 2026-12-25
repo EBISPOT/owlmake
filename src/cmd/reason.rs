@@ -898,12 +898,14 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     // be released before saturation.
 
     // Beside the classes a classification finds, `emr` gives each class its
-    // superclass expressions.
+    // superclass expressions, and `owl:Nothing` its own where the ontology names
+    // it. A subclass of `owl:Nothing` alone says nothing.
+    let of_nothing = signature_classes.contains(OWL_NOTHING) && !exclude_self;
     let expressions = (kind == ReasonerKind::Emr && want_subclass).then(|| {
         let model = model.as_ref().expect("model kept");
         let stated: HashSet<(String, String, String)> =
             asserted(model, fresh).filter_map(crate::cmd::materialize::existential).collect();
-        (crate::cmd::materialize::expression_superclasses(model, !opts.include_indirect), stated)
+        (crate::cmd::materialize::expression_superclasses(model, !opts.include_indirect, of_nothing), stated)
     });
 
     let mut target = match emptied {
@@ -995,12 +997,10 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     }
 
     if let Some((found, stated)) = expressions {
-        // A subclass of `owl:Nothing` alone says nothing.
-        let of_nothing = signature_classes.contains(OWL_NOTHING) && !exclude_self;
         let external = |classes: &[&str]| {
             opts.exclude_external_entities && !classes.iter().any(|c| own_declared.contains(*c))
         };
-        for sup in found.above_nothing.iter().filter(|_| of_nothing) {
+        for sup in &found.above_nothing {
             let stated = opts.exclude_duplicate_axioms && existing.contains(&(OWL_NOTHING.to_string(), sup.clone()));
             if external(&[OWL_NOTHING, sup]) || stated {
                 continue;
@@ -1015,8 +1015,7 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
         }
         let mut restrictions = crate::cmd::materialize::NewRestrictions::of(&target);
         for (c, r, d) in found.relations {
-            let trivial = c == OWL_NOTHING && !of_nothing;
-            if trivial || !signature_classes.contains(&c) || external(&[&c, &d]) {
+            if !signature_classes.contains(&c) || external(&[&c, &d]) {
                 continue;
             }
             let ax = Component::SubClassOf(SubClassOf {

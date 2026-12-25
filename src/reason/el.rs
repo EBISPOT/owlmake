@@ -338,6 +338,26 @@ impl Reasoner {
         out
     }
 
+    /// The restrictions a satisfiable named class is below, each by its property
+    /// and its filler: every `∃p.C`, for `C` a named class, that some named class
+    /// entails.
+    pub fn restrictions_held(&self) -> HashSet<(&str, &str)> {
+        let mut held = HashSet::default();
+        for ((r, x), successors) in &self.state.r_succ {
+            if !self.is_named[*x as usize] || self.state.s[*x as usize].contains(&BOT) {
+                continue;
+            }
+            for &filler in successors.iter().flat_map(|y| &self.state.s[*y as usize]) {
+                if self.is_named[filler as usize] {
+                    if let Some(iri) = &self.class_iri[filler as usize] {
+                        held.insert((self.role_iri[*r as usize].as_str(), iri.as_str()));
+                    }
+                }
+            }
+        }
+        held
+    }
+
     /// The object properties whose probe is unsatisfiable — those for which
     /// `∃p.⊤` entails ⊥ — sorted.
     pub fn unsatisfiable_probes(&self) -> Vec<String> {
