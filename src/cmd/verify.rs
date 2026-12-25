@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use anyhow::{bail, Context};
 use clap::Args as ClapArgs;
 
+use crate::build::console_line;
 use crate::sparql::Queryable;
 
 #[derive(ClapArgs)]
@@ -72,11 +73,11 @@ pub fn step(
         // to open.
         let rule = qpath.display();
         if table.rows.is_empty() {
-            status!("PASS Rule {rule}: 0 violation(s)");
+            console_line(&format!("PASS Rule {rule}: 0 violation(s)"));
             continue;
         }
         total_violations += table.rows.len();
-        status!("FAIL Rule {rule}: {} violation(s)", table.rows.len());
+        console_line(&format!("FAIL Rule {rule}: {} violation(s)", table.rows.len()));
         // The WHOLE result set goes to stderr as CSV — no head. Truncating would
         // hide the tail of every failing check from CI logs.
         let rendered = table.render(true);

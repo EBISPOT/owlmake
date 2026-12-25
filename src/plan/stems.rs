@@ -331,7 +331,10 @@ fn replace(plan: &mut Plan, mut target: ArtefactPlan, own: &OwnRule, dir: &Path)
             .flat_map(|a| std::iter::once(a.target.clone()).chain(super::gaps::recipe_outputs(&a.steps)))
             .chain(own.needs.iter().filter(|n| built_otherwise(plan, n)).cloned())
             .collect();
-        target.gaps.extend(super::gaps::prerequisite_gaps(dir, &own.needs, &there, &HashSet::new(), &[]));
+        let recipes = super::gaps::Recipes::of(plan.artefacts.iter().chain(&plan.prerequisites));
+        let gaps =
+            super::gaps::prerequisite_gaps(dir, &target.target, &own.needs, &there, &HashSet::new(), &[], &recipes);
+        target.gaps.extend(gaps);
     }
     if let Some(stated) = plan.artefacts.iter_mut().chain(&mut plan.prerequisites).find(|a| a.target == target.target) {
         // What another run builds it by has the needs of its own rule already.
@@ -523,11 +526,12 @@ fn target_of<'p>(plan: &'p Plan, name: &str) -> Option<&'p ArtefactPlan> {
 }
 
 /// Whether `name` is one no pattern target is for: a phony name, or a path
-/// owlmake builds itself.
+/// owlmake builds itself. An import module the plan states a target for is that
+/// target's: whether there is a rule for it depends on what the target needs.
 fn built_otherwise(plan: &Plan, name: &str) -> bool {
     plan.phony.iter().any(|p| p == name)
         || plan.native_targets.iter().any(|t| t == name)
-        || plan.imports.iter().any(|i| i.output == name)
+        || (plan.imports.iter().any(|i| i.output == name) && target_of(plan, name).is_none())
         || plan.merged_import.as_deref() == Some(name)
 }
 
@@ -635,7 +639,9 @@ impl PatternMade {
             }
         }
         found.provided.extend(plan.phony.iter().chain(&plan.native_targets).chain(&plan.merged_import).cloned());
-        found.provided.extend(plan.imports.iter().map(|i| i.output.clone()));
+        // A module a pattern target makes is made while there is a rule for it.
+        let of_products = plan.imports.iter().map(|i| &i.output).filter(|o| !found.made.contains_key(*o));
+        found.provided.extend(of_products.cloned().collect::<Vec<_>>());
         Ok(found)
     }
 
