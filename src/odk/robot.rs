@@ -400,13 +400,12 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     // strand an `if` from its `then`/`fi`. Decompose it into a structured
     // [`Step::Branch`] (recursively, for nested `if`s) instead.
     let whole = cmd.trim().trim_start_matches(['@', '+']).trim();
-    // A recipe line that is nothing but a shell comment. make passes it to the
-    // shell, where it is a no-op — EFO has three, tab-indented section headers
-    // sitting inside `trait_reports`' recipe. Recording it as a `shell` step would
-    // make the plan claim work it does not do AND list `#` as a tool the machine
-    // must provide. Nothing in a plan should be inert.
-    if whole.is_empty() || whole.starts_with('#') {
-        return vec![Step::Inert(whole.to_string())];
+    // A recipe line that is nothing but a shell comment is empty once its comment
+    // is off ([`before_comment`]). It does nothing — EFO has three, tab-indented
+    // section headers sitting inside `trait_reports`' recipe — and nothing in a
+    // plan should be inert.
+    if whole.is_empty() {
+        return vec![Step::Inert(String::new())];
     }
     // A line whose parts share the shell they run in stays one command, run by
     // one shell (see [`shares_shell_state`]).
@@ -441,12 +440,20 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     // `||` inverts that, and dropping it would turn every error path into an
     // unconditional step. See `Step::Fallback`.
     let seq = split_shell_seq(cmd);
+    // The list of commands joined by `&&` and `||` that a part belongs to:
+    // where its parts start in `seq`, and its steps in `steps`.
+    let (mut list, mut list_steps) = (0, 0);
     for (idx, (sub, _)) in seq.iter().enumerate() {
-        let after_or = matches!(idx.checked_sub(1).and_then(|p| seq[p].1), Some(ShellSep::Or));
+        let before = idx.checked_sub(1).and_then(|p| seq[p].1);
+        let after_or = matches!(before, Some(ShellSep::Or));
+        if matches!(before, Some(ShellSep::Semi)) {
+            (list, list_steps) = (idx, steps.len());
+        }
+        // Make's per-recipe-line prefixes (`@` silent, `+` always-run) come off,
+        // so e.g. `@echo`/`@rm` are recognised as the underlying command.
+        let unprefixed = |part: &str| part.trim().trim_start_matches(['@', '+']).trim().to_string();
+        let sub = unprefixed(sub);
         let sub = sub.as_str();
-        // Strip make's per-recipe-line prefixes (`@` silent, `+` always-run) so
-        // e.g. `@echo`/`@rm` are recognised as the underlying command.
-        let sub = sub.trim().trim_start_matches(['@', '+']).trim();
         if sub.is_empty() {
             continue;
         }
@@ -454,12 +461,21 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
         // to record; as the tail of `cmd || true` they were folded into the
         // command that precedes them, below.
         if sub == "true" || sub == ":" {
+            // Past an `|| true` the list cannot fail, so what `&&` joins to it
+            // always runs, as the start of a list of its own does.
+            if after_or && matches!(seq[idx].1, Some(ShellSep::And)) {
+                (list, list_steps) = (idx + 1, steps.len());
+            }
             continue;
         }
         // `cmd || true` says cmd MAY FAIL. Dropping the `true` would not express
         // that — it would leave `cmd` an ordinary step whose failure aborts the
         // recipe — so the command is recorded as one that may fail, its steps
         // held together: the first of them that fails ends the command.
+        //
+        // `&&` and `||` bind alike and group from the left, so what may fail is
+        // the whole list before the `|| true`: in `a && b || true` a failing `a`
+        // skips `b`, and the line goes on.
         //
         // Tolerating a failure says nothing about what the command IS, so the
         // command is still parsed. A plan is the whole build once the recipe it
@@ -475,23 +491,32 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
         let tolerated = matches!(seq[idx].1, Some(ShellSep::Or))
             && matches!(seq.get(idx + 1), Some((next, _)) if next.trim() == "true" || next.trim() == ":");
         if tolerated {
+            let mut command = steps.split_off(list_steps);
             let mut parsed = parse_command(sub, robot_prefix);
-            if !parsed.is_empty() && parsed.iter().all(runs_without_a_shell) {
+            // A list that also holds an `||` has steps that run on a failure.
+            let in_order = seq[list..idx].iter().all(|(_, sep)| matches!(sep, Some(ShellSep::And)));
+            if in_order && !parsed.is_empty() && command.iter().chain(&parsed).all(runs_without_a_shell) {
                 // A robot invocation after another on the line opens over its
                 // own input, as an untolerated one does (below) — inside the
                 // command, since reading its input is the first thing it does.
                 let toks = tokenize(sub);
                 let skip = toks.iter().take_while(|t| is_env_assignment(t)).count();
                 if skip < toks.len() && is_robot(&toks[skip..], robot_prefix) {
-                    if steps.iter().any(may_write_a_file) {
+                    if steps.iter().chain(&command).any(may_write_a_file) {
                         if let Some(input) = super::planner::first_robot_input(sub, robot_prefix) {
                             parsed.insert(0, Step::Boundary { input: Some(input) });
                         }
                     }
                 }
-                steps.push(Step::MayFail(parsed));
+                command.extend(parsed);
+                steps.push(Step::MayFail(command));
             } else {
-                steps.push(shell_step(format!("{sub} || true")));
+                let mut line = String::new();
+                for (part, sep) in &seq[list..=idx] {
+                    line.push_str(&unprefixed(part));
+                    line.push_str(if matches!(sep, Some(ShellSep::And)) { " && " } else { " || " });
+                }
+                steps.push(shell_step(line + "true"));
             }
             continue;
         }
@@ -2682,6 +2707,75 @@ fn shell_word(chars: &[char], mut i: usize, strict: bool) -> Option<(String, boo
     Some((word, plain, i))
 }
 
+/// The part of a shell line ahead of its comment. A `#` that opens a word —
+/// after a blank or an operator, outside quotes and substitutions — makes the
+/// rest of the line a comment, which the shell reads nothing of: in `convert
+/// -o a.ofn # && mv a.ofn b.ofn` there is no `mv`. A `#` anywhere else is a
+/// character of its word (`http://x.org/a#b`, `"# QC"`, `$#`).
+///
+/// The prefixes make takes off a recipe line (`@`, `+`, `-`) open no word, so
+/// `@# note` is all comment. A text of several lines is given back as it is: a
+/// line of it that starts with `#` may be the text of a here-document.
+pub(crate) fn before_comment(line: &str) -> &str {
+    if line.contains('\n') {
+        return line;
+    }
+    let bytes = line.as_bytes();
+    let mut i = line.len() - line.trim_start_matches([' ', '\t', '@', '+', '-']).len();
+    let mut opens_word = true;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'#' if opens_word => return &line[..i],
+            b' ' | b'\t' | b';' | b'&' | b'|' | b'(' | b')' | b'<' | b'>' => {
+                opens_word = true;
+                i += 1;
+            }
+            _ => {
+                opens_word = false;
+                i = past_character(bytes, i);
+            }
+        }
+    }
+    line
+}
+
+/// Where the text after `bytes[i]` starts, when a shell reads what opens there
+/// whole: a quoted string, a `$(…)`, `${…}` or backquoted substitution, with
+/// the quotes and substitutions inside it, and a backslash with the character
+/// it escapes. Any other character stands for itself.
+fn past_character(bytes: &[u8], i: usize) -> usize {
+    let (mut at, close) = match (bytes[i], bytes.get(i + 1)) {
+        (b'\\', _) => return i + 2,
+        (b'\'', _) => {
+            let quoted = bytes[i + 1..].iter().position(|&b| b == b'\'');
+            return quoted.map_or(bytes.len(), |n| i + n + 2);
+        }
+        (b'"', _) => (i + 1, b'"'),
+        (b'`', _) => (i + 1, b'`'),
+        (b'$', Some(b'(')) => (i + 2, b')'),
+        (b'$', Some(b'{')) => (i + 2, b'}'),
+        _ => return i + 1,
+    };
+    let mut parentheses = 0;
+    while at < bytes.len() {
+        at = match bytes[at] {
+            b if b == close && parentheses == 0 => return at + 1,
+            // An apostrophe in double quotes quotes nothing.
+            b'\'' if close == b'"' => at + 1,
+            b'(' if close == b')' => {
+                parentheses += 1;
+                at + 1
+            }
+            b')' if close == b')' => {
+                parentheses -= 1;
+                at + 1
+            }
+            _ => past_character(bytes, at),
+        };
+    }
+    bytes.len()
+}
+
 /// Quote-aware whitespace tokenizer.
 pub(crate) fn tokenize(s: &str) -> Vec<String> {
     tokenize_quoted(s).into_iter().map(|(t, _)| t).collect()
@@ -2930,6 +3024,41 @@ mod tests {
             assert_eq!(opened(&format!("{first} && robot convert -i x.obo -o y.obo")), [false, false], "{first}");
         }
         assert_eq!(opened("robot convert -i x.obo -o y.obo"), [false]);
+        let steps = parse_command("cp a.obo x.obo && robot convert -i x.obo -o y.obo || true", "robot");
+        assert!(matches!(&steps[..], [Step::MayFail(list)] if matches!(&list[1], Step::Boundary { input: Some(i) } if i == "x.obo")), "{steps:?}");
+    }
+
+    /// A `#` that opens a word, outside quotes and substitutions, makes the rest
+    /// of a line a comment; any other is a character of its word.
+    #[test]
+    fn a_line_ends_where_its_comment_starts() {
+        for (line, read) in [
+            ("convert -o a.ofn # && mv a.ofn b.ofn", "convert -o a.ofn "),
+            ("echo a > f #glued", "echo a > f "),
+            ("echo a;# after an operator", "echo a;"),
+            ("(echo a)# after a group", "(echo a)"),
+            ("echo $(cat f)# in a word # out of one", "echo $(cat f)# in a word "),
+            ("# the whole line", ""),
+            ("@# the whole line", "@"),
+            ("  -@ # the whole line", "  -@ "),
+            ("echo \"it's\" # don't", "echo \"it's\" "),
+            ("echo \"$(cat \"a # b\")\" # c", "echo \"$(cat \"a # b\")\" "),
+            ("echo é # à", "echo é "),
+        ] {
+            assert_eq!(before_comment(line), read, "{line}");
+        }
+        for line in [
+            "robot annotate -O http://x.org/a#b -o a.ofn",
+            "echo '# a' \"# b\" \\# c",
+            "echo $# ${#x} ${x# y} $((1 # 2))",
+            "echo $(grep -v '#' f | sed 's/ # .*//') `cut -d # f`",
+            "echo \"a `echo \\\" # b` c\"",
+            "cat > f <<EOF\n# a heading\nEOF",
+            "echo 'never closed # b",
+            "echo a\\",
+        ] {
+            assert_eq!(before_comment(line), line);
+        }
     }
 
     /// A listing of paths it names is a step that runs, since it fails when one
@@ -3548,27 +3677,62 @@ mod tests {
         );
     }
 
-    /// A tolerated robot command after another on the line opens over its own
-    /// input, and reading it is the command's first step: a missing input is
-    /// the tolerated command's failure, not the line's.
+    /// A robot command after another in a tolerated list opens over its own
+    /// input, and reading it is that command's first step: a missing input is
+    /// the tolerated list's failure, not the line's.
     #[test]
-    fn a_later_tolerated_command_of_a_line_reads_its_own_input() {
+    fn a_later_command_of_a_tolerated_list_reads_its_own_input() {
         let steps = parse_command(
             "robot convert -i a.owl -o t.owl && robot convert -i missing.owl -o x.owl || true",
             "robot",
         );
-        let [Step::Op(Op::Convert { output: Some(first), .. }), Step::MayFail(cmd)] = steps.as_slice() else {
-            panic!("expected the first command and then one that may fail: {steps:?}")
+        let [Step::MayFail(cmd)] = steps.as_slice() else {
+            panic!("the list is not one step that may fail: {steps:?}")
         };
-        assert_eq!(first, "t.owl");
         assert!(
             matches!(
                 cmd.as_slice(),
-                [Step::Boundary { input: Some(input) }, Step::Op(Op::Convert { output: Some(out), .. })]
-                    if input == "missing.owl" && out == "x.owl"
+                [
+                    Step::Op(Op::Convert { output: Some(first), .. }),
+                    Step::Boundary { input: Some(input) },
+                    Step::Op(Op::Convert { output: Some(out), .. })
+                ] if first == "t.owl" && input == "missing.owl" && out == "x.owl"
             ),
-            "the tolerated command does not open over its own input: {cmd:?}"
+            "the list's second command does not open over its own input: {cmd:?}"
         );
+    }
+
+    /// `&&` and `||` bind alike and group from the left, so an `|| true` lets
+    /// the whole list before it fail: the commands of `a && b || true` are one
+    /// that may fail, held as its steps where owlmake runs them all and as the
+    /// line where a shell runs any. A `;` ends a list, and so does an
+    /// `|| true`, past which what `&&` joins on always runs.
+    #[test]
+    fn an_or_true_lets_the_whole_list_before_it_fail() {
+        fn shown(steps: &[Step]) -> Vec<String> {
+            steps
+                .iter()
+                .map(|s| match s {
+                    Step::MayFail(cmd) => format!("may fail: {}", shown(cmd).join(", ")),
+                    Step::Shell { command, .. } => format!("sh: {command}"),
+                    Step::Fallback { command, .. } => format!("|| {command}"),
+                    other => other.label(),
+                })
+                .collect()
+        }
+        for (line, expected) in [
+            ("mkdir a && mkdir b || true", &["may fail: mkdir a, mkdir b"][..]),
+            ("mkdir a && mkdir b && mkdir c || :", &["may fail: mkdir a, mkdir b, mkdir c"]),
+            ("mkdir a && ./b.sh || true", &["sh: mkdir a && ./b.sh || true"]),
+            ("./a.sh && mkdir b || true", &["sh: ./a.sh && mkdir b || true"]),
+            ("mkdir a ; mkdir b && mkdir c || true", &["mkdir a", "may fail: mkdir b, mkdir c"]),
+            ("mkdir a || true && mkdir b || true", &["may fail: mkdir a", "may fail: mkdir b"]),
+            ("mkdir a && mkdir b || true && mkdir c", &["may fail: mkdir a, mkdir b", "mkdir c"]),
+            ("mkdir a || mkdir b && mkdir c || true", &["sh: mkdir a || mkdir b && mkdir c || true"]),
+            ("mkdir a || true || mkdir b || true", &["sh: mkdir a || true || mkdir b || true"]),
+        ] {
+            assert_eq!(shown(&parse_command(line, "robot")), expected, "{line}");
+        }
     }
 
     /// A tolerated command owlmake does NOT implement stays one shell command.
