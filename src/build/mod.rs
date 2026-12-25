@@ -378,6 +378,28 @@ impl<'a> Repo<'a> {
         Ok(())
     }
 
+    /// Refuse `a` where the run's command line gives a variable another value than
+    /// the one its steps are written under for it alone
+    /// ([`ArtefactPlan::own_variables`]).
+    fn own_variables_hold(&self, a: &ArtefactPlan) -> Result<()> {
+        for (name, value) in &a.own_variables {
+            let Some((_, given)) = self.run_env.iter().rev().find(|(n, _)| n == name) else { continue };
+            if value.as_deref().map(str::trim) == Some(given.trim()) {
+                continue;
+            }
+            bail!(
+                "`{name}={given}` asks for a build of `{}` this plan does not describe: the build gives it a value \
+                 of its own for `{name}`, {}, and its steps are written under that",
+                a.target,
+                match value {
+                    Some(value) => format!("`{value}`"),
+                    None => "which it works out as it runs".to_string(),
+                },
+            );
+        }
+        Ok(())
+    }
+
     /// The scratch directory the plan's `TMPDIR` names, resolved under the
     /// ontology directory. `tmp` is the value assumed when the plan carries no
     /// `TMPDIR`, and it is the ONLY case in which the recorded value is not used:
@@ -1538,6 +1560,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         // that happens to share its name is. `-B`/`--always-make` runs the
         // recipe regardless, here as on the target-recipe path.
         if !opts.always_make
+            && !a.always
             && !plan.is_phony(&a.target)
             && !repo.needs_what_is_no_file(a)
             && std::iter::once(&out).chain(&repo.made_with(&a.target)).all(|made| {
@@ -3216,7 +3239,8 @@ fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
         return true;
     }
     let Some(made) = repo.made_at(target) else { return true };
-    repo.needs_what_is_no_file(a)
+    a.always
+        || repo.needs_what_is_no_file(a)
         || a.needs
             .iter()
             .any(|pre| assumed_new(repo, pre) || (!a.order_only.contains(pre) && newer_than(repo, pre, made)))
@@ -6079,6 +6103,7 @@ fn run_artefact_steps(
     out_dir: &Path,
     out: &Path,
 ) -> Result<()> {
+    repo.own_variables_hold(a)?;
     // The commands whose output this target's steps take run first, now that
     // its prerequisites are made, and the steps run as they read with it.
     let captured;
@@ -7028,6 +7053,7 @@ fn visit_prerequisite(
         return Ok(());
     }
     if !repo.always_make
+        && !p.always
         && repo.target_file(target).is_some()
         && repo.made_with(target).iter().all(|f| f.exists())
         && !prereq_is_newer(repo, p)
@@ -9681,6 +9707,9 @@ mod aggregate_tests {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            always: false,
+            terminal: false,
+            own_variables: Default::default(),
             intermediate: false,
             branches: vec![],
         }
@@ -9820,6 +9849,9 @@ mod sequence_tests {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            always: false,
+            terminal: false,
+            own_variables: Default::default(),
             branches: Vec::new(),
         }
     }

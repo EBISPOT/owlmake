@@ -329,7 +329,7 @@ fn configuration_under(
                     order_only: Vec::new(),
                     recipe: Vec::new(),
                     guards: Vec::new(),
-                    grouped: false,
+                    ..Default::default()
                 });
             }
             // A pattern target is a pattern rule, with `%` where its text stands.
@@ -365,7 +365,7 @@ fn configuration_under(
                             order_only: Vec::new(),
                             recipe: Vec::new(),
                             guards: Vec::new(),
-                            grouped: false,
+                            ..Default::default()
                         });
                     }
                     make.add_rule(makefile::Rule {
@@ -374,7 +374,7 @@ fn configuration_under(
                         order_only: t.order_only.iter().map(pattern).collect(),
                         recipe: Vec::new(),
                         guards,
-                        grouped: false,
+                        ..Default::default()
                     });
                     continue;
                 }
@@ -393,7 +393,7 @@ fn configuration_under(
                     order_only: t.order_only.clone(),
                     recipe: Vec::new(),
                     guards,
-                    grouped: false,
+                    ..Default::default()
                 };
                 if t.extends {
                     // Its prerequisites join the standard target's.

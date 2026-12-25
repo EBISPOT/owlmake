@@ -3740,6 +3740,127 @@ fn a_command_one_value_of_a_switch_starts_a_build_with_is_refused_where_it_is_us
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// What make does with a rule and no plan states is refused by name, for the
+/// target it is about: nothing is made on the way to it, it is refused however new
+/// a file of its name is, and every other target is made. With the Makefile and
+/// from the file alone.
+#[test]
+fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
+    let root = scratch("refused_target");
+    // Each Makefile makes `other.txt`; the target refused; what the refusal says.
+    let cases = [
+        // `V` is given to what `x.txt` needs as well, whose recipe is another for it.
+        (
+            "x.txt: V = one\nx.txt: mid.txt Makefile\n\tcp $< $@\nmid.txt: need.txt\n\tcp $< $@\nneed.txt:\n\techo $(V) > $@\n",
+            "the line `x.txt: … V = …` gives `V` to all it needs as well, and the recipe of `need.txt` reads it",
+        ),
+        // Each rule is run by the age of what it needs itself.
+        (
+            "x.txt:: need.txt\n\techo a >> $@\nx.txt:: other.txt\n\techo b >> $@\nneed.txt:\n\techo need > $@\n",
+            "`x.txt` has 2 double-colon rules",
+        ),
+        // What the second needs is made once the first has run.
+        (
+            ".PHONY: x.txt\nx.txt::\n\techo a\nx.txt:: need.txt\n\techo b\nneed.txt:\n\techo need > $@\n",
+            "`x.txt` has 2 double-colon rules",
+        ),
+        (
+            "x.txt: export V = one\nx.txt: need.txt\n\techo $$V > $@\nneed.txt:\n\techo need > $@\n",
+            "puts `V` in the environment of its recipe (`export`)",
+        ),
+        (
+            "x.txt: V ?= one\nx.txt: need.txt\n\techo $(V) > $@\nneed.txt:\n\techo need > $@\n",
+            "gives it a value only where the run has none (`?=`)",
+        ),
+        (
+            "x.txt: VERSION = one\nx.txt: need.txt\n\techo $(VERSION) > $@\nneed.txt:\n\techo need > $@\n",
+            "gives it a value of its own for an input of every run",
+        ),
+    ];
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    for (rules, why) in cases {
+        for there in [false, true] {
+            for how in ["with the Makefile", "from the file alone"] {
+                let _ = std::fs::remove_dir_all(&root);
+                write(&root.join("Makefile"), &format!("other.txt:\n\techo other > $@\n{rules}"));
+                if there {
+                    write(&root.join("x.txt"), "committed\n");
+                }
+                let out = om(&["--plan-only", "--regenerate"]);
+                assert!(out.status.success(), "{rules}: the build did not plan:\n{}", err(&out));
+                if how != "with the Makefile" {
+                    std::fs::remove_file(root.join("Makefile")).unwrap();
+                }
+                let out = om(&["x.txt", "other.txt"]);
+                let told = format!("{rules}\n{how}, there {there}:\n{}", err(&out));
+                assert!(!out.status.success() && err(&out).contains(why), "{told}");
+                assert!(err(&out).contains("no plan can state how `x.txt` is made"), "{told}");
+                assert!(root.join("other.txt").exists() && !root.join("need.txt").exists(), "{told}");
+                let held = std::fs::read_to_string(root.join("x.txt")).ok();
+                assert_eq!(held.as_deref(), there.then_some("committed\n"), "{told}");
+            }
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A variable a line gives one target is not what a run's command line gives
+/// every target: a run that gives it another value is refused where it would make
+/// that target, by the variable, and makes any other with the run's value. One
+/// that gives the value the target has, one whose environment gives another, and
+/// one that gives a variable the line marks `override`, make what make makes.
+/// With the Makefile and from the file alone.
+#[test]
+fn a_variable_of_one_target_is_not_the_runs_to_give() {
+    let root = scratch("own_variable_given");
+    let makefile = "V = of the build\n\
+                    own.txt: V = its own\n\
+                    own.txt:\n\
+                    \techo \"$(V)\" > $@\n\
+                    kept.txt: override V = its own\n\
+                    kept.txt:\n\
+                    \techo \"$(V)\" > $@\n\
+                    other.txt:\n\
+                    \techo \"$(V)\" > $@\n";
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    // The target, what the run gives it, and what it then holds.
+    for (target, given, holds) in [
+        ("own.txt", "V=given", None),
+        ("own.txt", "V=its own", Some("its own\n")),
+        ("own.txt", "V=of the build", None),
+        ("own.txt", "env", Some("its own\n")),
+        ("kept.txt", "V=given", Some("its own\n")),
+        ("other.txt", "V=given", Some("given\n")),
+    ] {
+        for how in ["with the Makefile", "from the file alone"] {
+            let _ = std::fs::remove_dir_all(&root);
+            write(&root.join("Makefile"), makefile);
+            let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&root).output().unwrap();
+            assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+            if how != "with the Makefile" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let mut run = bin();
+            run.args(["make", target, "-C"]).arg(&root);
+            if given == "env" {
+                run.env("V", "given");
+            } else {
+                run.arg(given);
+            }
+            let out = run.output().unwrap();
+            let told = format!("{target} {given}, {how}:\n{}", err(&out));
+            assert_eq!(out.status.success(), holds.is_some(), "{told}");
+            assert_eq!(std::fs::read_to_string(root.join(target)).ok().as_deref(), holds, "{told}");
+            let refused = format!("`{given}` asks for a build of `own.txt` this plan does not describe");
+            assert_eq!(err(&out).contains(&refused), holds.is_none(), "{told}");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A release artefact may be made from a target that only the other value of a
 /// switch has a rule for. The run that turns the switch on makes the target and
 /// then the artefact; one that leaves it off has no rule for the target, and

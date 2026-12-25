@@ -728,6 +728,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
     let (mut tested, mut handed, mut stated) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     for rule in make.rules.values().chain(make.pattern_rules.iter()) {
         let target = rule.targets.first().map(String::as_str).unwrap_or_default();
+        let _own = make.reading_for(target);
         // A line is read as the rule's recipe reads it: with what it needs.
         let mut autos = Autos::default();
         autos.set("@", target);
@@ -1041,6 +1042,9 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     stdout_file: None,
                     made_by: None,
                     own_rule: None,
+                    always: false,
+                    terminal: false,
+                    own_variables: Default::default(),
                     intermediate: false,
                     branches: vec![],
                 });
@@ -2076,6 +2080,36 @@ fn plan_rule_by(
     _on_release_path: bool,
     by: Option<(&super::makefile::Rule, Option<Stem>)>,
 ) -> Option<ArtefactPlan> {
+    let mut planned = plan_rule_read(repo, make, robot_prefix, target, by)?;
+    let why = not_stated(repo, make, robot_prefix, &planned);
+    // An input of every run that has the run's value here too is that input.
+    planned.own_variables.retain(|name, _| !MakeModel::is_run_input(name));
+    if why.is_empty() {
+        return Some(planned);
+    }
+    // A pattern target says itself, for every name of its shape, why it is none.
+    if target.contains(crate::plan::stems::MARK) {
+        make.uncarried.borrow_mut().extend(why);
+        return Some(planned);
+    }
+    // Nothing is made on the way to a target that is refused, and it is refused
+    // each time it is asked for, whatever file has its name.
+    Some(ArtefactPlan {
+        steps: vec![Step::Refused { message: format!("no plan can state how `{target}` is made: {}", why.join("; ")) }],
+        always: true,
+        ..crate::spec::ArtefactSpec::named(target).into_plan()
+    })
+}
+
+/// [`plan_rule_by`], as the rule is read: each variable a line gives the target as
+/// that value, and which others are read kept ([`MakeModel::read_for`]).
+fn plan_rule_read(
+    repo: &OdkRepo,
+    make: &super::makefile::MakeModel,
+    robot_prefix: &str,
+    target: &str,
+    by: Option<(&super::makefile::Rule, Option<Stem>)>,
+) -> Option<ArtefactPlan> {
     // A target the repository records as resolved is taken as written: its steps
     // are already what a recipe would have been planned into. One that only
     // extends the standard target is planned from the standard rule, which its
@@ -2119,10 +2153,14 @@ fn plan_rule_by(
             stdout_file: None,
             made_by: Some(lead.clone()),
             own_rule: None,
+            always: false,
+            terminal: false,
+            own_variables: Default::default(),
             branches: Vec::new(),
             intermediate: false,
         });
     }
+    let _own = make.reading_for(target);
     let mut autos = Autos::default();
     autos.set("@", target);
     // For a pattern rule, make substitutes the stem for `%` in the prerequisites
@@ -2144,12 +2182,22 @@ fn plan_rule_by(
     // `needs` below takes the full set, order-only included, because the graph
     // wants those edges.
     let prereqs: Vec<String> = expanded_prereqs_opt(repo, rule, stem.as_ref(), target, false);
-    if let Some(first) = prereqs.first() {
-        autos.set("<", first);
-    }
-    autos.set("^", &prereqs.join(" "));
-    if let Some(s) = &stem {
+    let set_needs = |autos: &mut Autos, prereqs: &[String]| {
+        autos.set("<", prereqs.first().map_or("", String::as_str));
+        autos.set("^", &prereqs.join(" "));
+    };
+    set_needs(&mut autos, &prereqs);
+    if let Some(s) = stem.as_ref().or(rule.stem.as_ref()) {
         autos.set("*", &s.whole());
+    }
+    // Where the target has several double-colon rules, the recipe holds the lines
+    // of each in turn, and each has what that rule needs: the line each begins at.
+    let mut begins: std::collections::BTreeMap<usize, Vec<String>> = Default::default();
+    let mut at = 0;
+    for (lines, needs) in &rule.several {
+        let one = super::makefile::Rule { prereqs: needs.clone(), order_only: Vec::new(), ..rule.clone() };
+        begins.insert(at, expanded_prereqs_opt(repo, &one, stem.as_ref(), target, false));
+        at += lines;
     }
     // A recorded recipe says HOW to build this target; WHETHER to build it is the
     // executor's decision, taken from the run's modes. So the ODK build-mode flags
@@ -2193,7 +2241,10 @@ fn plan_rule_by(
     // `ArtefactPlan::side_effect_only`.
     let mut names_target = false;
     let as_lines = runs_as_lines(make, &rule.recipe, &autos, target, robot_prefix);
-    for line in &rule.recipe {
+    for (at, line) in rule.recipe.iter().enumerate() {
+        if let Some(needs) = begins.get(&at) {
+            set_needs(&mut autos, needs);
+        }
         // A recipe-time `$(eval VAR := VALUE)` assignment produces no command. It
         // is resolved HERE, at ingest, so the recorded step carries the real command
         // line and execution needs no make — UBERON's `$(SUBSETCMD)` targets set
@@ -2409,7 +2460,127 @@ fn plan_rule_by(
         intermediate: stem.is_some()
             && !make.phony.contains(target)
             && !make.mentioned_explicitly(target),
+        always: rule.runs_always(),
+        // Said of the pattern target, and of no name made from it.
+        terminal: rule.double_colon && target.contains(crate::plan::stems::MARK),
+        own_variables: make.own_variables_read(),
     })
+}
+
+/// Why no plan can state how `planned`, made by a rule of `make`, is made: what
+/// the lines that give it variables of its own do besides, and several rules that
+/// are each run for reasons of their own. Empty where one can.
+fn not_stated(repo: &OdkRepo, make: &MakeModel, robot_prefix: &str, planned: &ArtefactPlan) -> Vec<String> {
+    let target = planned.target.as_str();
+    let shown = crate::plan::stems::spelled(target);
+    let mut why = Vec::new();
+    // Several double-colon rules are one where each of them is run whenever the
+    // target is reached and only the first needs anything.
+    if let Some(rule) = make.rules.get(target).filter(|rule| !rule.several.is_empty() && !rule.recipe.is_empty()) {
+        let needs = |of: &[(usize, Vec<String>)]| of.iter().any(|(_, needs)| !needs.is_empty());
+        if needs(&rule.several[1..]) || (needs(&rule.several[..1]) && !make.phony.contains(target)) {
+            why.push(format!(
+                "`{shown}` has {} double-colon rules, each with what it needs itself made once the one before it has \
+                 run, and run where that is newer: a plan has one list of what a target needs, made first, and runs \
+                 all of its steps or none",
+                rule.several.len()
+            ));
+        }
+    }
+    let own = make.own_variables(target);
+    let read = |name: &String| planned.own_variables.contains_key(name);
+    for (name, variable) in &own {
+        let line = format!("the line `{shown}: … {name} = …`");
+        if variable.how.exported {
+            why.push(format!("{line} puts `{name}` in the environment of its recipe (`export`)"));
+        }
+        if variable.how.yields && read(name) {
+            why.push(format!("{line} gives it a value only where the run has none (`?=`), its environment included"));
+        }
+        if MakeModel::is_run_input(name) && read(name) && make.gives_another_value(target, name) {
+            why.push(format!("{line} gives it a value of its own for an input of every run"));
+        }
+    }
+    why.extend(given_to_what_it_needs(repo, make, robot_prefix, target, &own));
+    why
+}
+
+/// Refuse the plan where a line gives `target`, which owlmake makes with an
+/// engine of its own and so by no recipe, a variable that its recipe or that of
+/// something it needs reads: the engine would make it as if the line were not
+/// there.
+fn refuse_what_a_line_gives(repo: &OdkRepo, make: &MakeModel, robot_prefix: &str, target: &str) {
+    let own = make.own_variables(target);
+    if !own.keys().any(|name| make.gives_another_value(target, name)) {
+        return;
+    }
+    let refused_before = make.uncarried.borrow().clone();
+    let unknown_before = make.unknown_functions.borrow().clone();
+    let _ = plan_rule_read(repo, make, robot_prefix, target, None);
+    let read = make.read_of_its_own();
+    let handed_on = given_to_what_it_needs(repo, make, robot_prefix, target, &own);
+    *make.uncarried.borrow_mut() = refused_before;
+    *make.unknown_functions.borrow_mut() = unknown_before;
+    if let Some(why) = handed_on {
+        make.refuse(format!("no plan can state how `{target}` is made: {why}"));
+    }
+    for name in read.iter().filter(|name| make.gives_another_value(target, name)) {
+        make.refuse(format!(
+            "`{target}` is made by owlmake's own engine, which does not read the line `{target}: … {name} = …` that \
+             gives its recipe `{name}`: state how it is made under `targets` or `imports` of owlmake.yaml"
+        ));
+    }
+}
+
+/// What the variables `own` that `target` is given do to what it needs: make
+/// gives each target those of the one it is made for, so the recipe of something
+/// `target` needs that reads one is another recipe when `target` is what asks for
+/// it. A plan states a target once, whatever it is made for.
+fn given_to_what_it_needs(
+    repo: &OdkRepo,
+    make: &MakeModel,
+    robot_prefix: &str,
+    target: &str,
+    own: &std::collections::BTreeMap<String, super::makefile::OwnVariable>,
+) -> Option<String> {
+    let handed: Vec<String> = own
+        .iter()
+        .filter(|(name, variable)| !variable.how.private && make.gives_another_value(target, name))
+        .map(|(name, _)| name.clone())
+        .collect();
+    let needs_of = |target: &str| match make.rule_for(target) {
+        Some((rule, stem)) => expanded_prereqs(repo, rule, stem.as_ref(), target),
+        None => Vec::new(),
+    };
+    let mut met: std::collections::HashSet<(String, Vec<String>)> = Default::default();
+    let mut queue: Vec<(String, Vec<String>)> = needs_of(target).into_iter().map(|need| (need, handed.clone())).collect();
+    while let Some((need, handed)) = queue.pop() {
+        if handed.is_empty() || need == target || !met.insert((need.clone(), handed.clone())) {
+            continue;
+        }
+        let read = match make.read_for(&need) {
+            Some(read) => read,
+            None => {
+                let _ = plan_rule_read(repo, make, robot_prefix, &need, None);
+                make.read_for(&need).unwrap_or_default()
+            }
+        };
+        if let Some(name) = handed.iter().find(|name| read.contains(*name)) {
+            let shown = crate::plan::stems::spelled;
+            return Some(format!(
+                "the line `{}: … {name} = …` gives `{name}` to all it needs as well, and the recipe of `{}` reads it: \
+                 a plan states a target once, whatever it is made for (`private` gives it to `{}` alone)",
+                shown(target),
+                shown(&need),
+                shown(target),
+            ));
+        }
+        // One with a value of its own hands that on.
+        let its_own = make.own_variables(&need);
+        let on: Vec<String> = handed.into_iter().filter(|name| !its_own.contains_key(name)).collect();
+        queue.extend(needs_of(&need).into_iter().map(|need| (need, on.clone())));
+    }
+    None
 }
 
 /// What a bare `owlmake` (and a bare `owlmake make`) builds.
@@ -3158,7 +3329,8 @@ fn attach_branches(
             let redefined = alt.rule_for(&a.target).is_some_and(|(other, _)| {
                 (&other.prereqs, &other.order_only, &other.recipe) != (&rule.prereqs, &rule.order_only, &rule.recipe)
             });
-            if !rule.guards.iter().any(|g| *g == flag) && !names_changed && !redefined {
+            let given_another = make.own_variables(&a.target) != alt.own_variables(&a.target);
+            if !rule.guards.iter().any(|g| *g == flag) && !names_changed && !redefined && !given_another {
                 continue;
             }
             // A pattern rule that is there under either value is one, whatever
@@ -3192,7 +3364,8 @@ fn attach_branches(
             }
             a.branches.push(half.branch_of(&half.as_stated(alt_plan, robot_prefix)));
             let stands_under = |rule: &super::makefile::Rule| rule.guards.iter().any(|g| *g == flag);
-            if !stands_under(rule) && alt.rule_for(&a.target).is_some_and(|(rule, _)| stands_under(rule)) {
+            let stands_there = given_another || alt.rule_for(&a.target).is_some_and(|(rule, _)| stands_under(rule));
+            if !stands_under(rule) && stands_there {
                 guarded.push(a.target.clone());
             }
         }
@@ -3414,7 +3587,7 @@ impl OtherHalf {
 fn built_alike(a: &ArtefactPlan, b: &ArtefactPlan) -> bool {
     let written = |a: &ArtefactPlan| {
         let spec = crate::spec::ArtefactSpec::from_plan(a);
-        let mut said = serde_json::json!([a.needs, spec.steps]);
+        let mut said = serde_json::json!([a.needs, spec.steps, a.always, a.own_variables]);
         crate::plan::listing::canonical(&mut said);
         said
     };
@@ -4178,6 +4351,8 @@ fn plan_prerequisites(
 
     native.extend(native_patterns(repo, make));
     native.extend(native_import_targets(make, imports, merged_import));
+    let made_here = native.iter().chain(imports.iter().map(|i| &i.output));
+    made_here.for_each(|target| refuse_what_a_line_gives(repo, make, robot_prefix, target));
 
     // Post-order DFS: a target is pushed only after everything it needs.
     fn visit(
@@ -4340,9 +4515,12 @@ fn plan_prerequisites(
     let mut others: Vec<&String> = make
         .rules
         .keys()
+        // And each a pattern rule makes that a line gives a variable by name.
+        .chain(make.given_variables().filter(|t| !make.rules.contains_key(*t)))
         .filter(|t| !super::makefile::declares_about_targets(t))
         .collect();
     others.sort();
+    others.dedup();
     for target in others {
         visit(
             repo,
@@ -4397,6 +4575,7 @@ fn component_build_gaps(make: &super::makefile::MakeModel, robot_prefix: &str, f
     let mut budget = 2000usize;
     while let Some(target) = queue.pop_front() {
         let Some((rule, stem)) = make.rule_for(&target) else { continue };
+        let _own = make.reading_for(&target);
         let mut autos = Autos::default();
         autos.set("@", &target);
         let prereqs: Vec<String> = match &stem {
@@ -4664,6 +4843,9 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         stdout_file: None,
         made_by: None,
         own_rule: None,
+        always: false,
+        terminal: false,
+        own_variables: Default::default(),
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
         branches: Vec::new(),
@@ -4693,6 +4875,9 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         stdout_file: None,
         made_by: None,
         own_rule: None,
+        always: false,
+        terminal: false,
+        own_variables: Default::default(),
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
         branches: Vec::new(),
@@ -4716,6 +4901,9 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            always: false,
+            terminal: false,
+            own_variables: Default::default(),
             intermediate: false,
             branches: Vec::new(),
         });
@@ -6024,7 +6212,7 @@ pub(super) fn expanded_prereqs_opt(
 ) -> Vec<String> {
     let mut autos = Autos::default();
     autos.set("@", target);
-    if let Some(s) = stem {
+    if let Some(s) = stem.or(rule.stem.as_ref()) {
         autos.set("*", &s.whole());
     }
     // Order-only prerequisites are dependencies too — they just don't feed

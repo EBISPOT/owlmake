@@ -1162,7 +1162,7 @@ impl Build<'_> {
             order_only: self.names(order_only, &|| super::gate::Structural::prerequisites(targets)),
             recipe: recipe.iter().map(|l| l.to_string()).collect(),
             guards: guards.iter().map(|g| g.to_string()).collect(),
-            grouped: false,
+            ..Default::default()
         };
         self.m.add_rule(rule);
     }
