@@ -807,7 +807,8 @@ pub struct Plan {
     /// repo's default goal, so a plan-only repo still knows what a bare build
     /// means: EFO's `all` is `all_imports all_gwas all_components release qc`, so
     /// a build that stopped at the release artefacts would skip the QC that ships
-    /// with them.
+    /// with them. A file named here that nothing in the plan makes is a source the
+    /// default goal needs: a run fails where it is not there.
     pub default_targets: Vec<String>,
     /// What to build when no target is named, for a run other than the
     /// default one: the default goal sits in a conditional, or its

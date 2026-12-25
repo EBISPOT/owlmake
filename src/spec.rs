@@ -265,7 +265,8 @@ pub struct OwlmakeSpec {
     /// nothing. Stated, it is the whole list and replaces the one the standard
     /// build derives from its default goal. EFO's `all` covers `all_imports
     /// all_gwas all_components release qc`, so a bare build that stopped at the
-    /// release artefacts would leave the QC unrun.
+    /// release artefacts would leave the QC unrun. A file in the list that nothing
+    /// in the plan makes is a source the build needs, and fails without.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_targets: Option<Vec<String>>,
     /// What a bare build makes for a run whose parameters are of other cases
@@ -5746,7 +5747,11 @@ mod format_floor_tests {
         // build makes included, and no longer the lists that one is made from.
         // Only the description changes, and an older build reads the field as
         // this one does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a1e6003ffdf3c213";
+        //
+        // `default_targets` may name a source file the default goal needs. An
+        // older build refuses such a plan where it reads the name, as a target
+        // with no rule, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "fb29a7bfc82da904";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
