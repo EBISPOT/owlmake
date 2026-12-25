@@ -261,7 +261,8 @@ pub struct Model {
     /// Classes whose RDF/XML source referenced one `rdf:nodeID` twice in the same
     /// body — positive evidence that two structurally-equal anonymous expressions
     /// really are ONE blank node. Absent that evidence, each occurrence is a node
-    /// of its own.
+    /// of its own. Each class has the keys of the expressions it shares
+    /// (`io::shared_key`), or `*` for one of a form that has none.
     pub owl_shared_owners:
         std::collections::HashMap<String, std::collections::HashSet<String>>,
     /// The import IRIs in document order. The in-memory ontology is an unordered
@@ -380,8 +381,9 @@ pub struct Model {
     /// numbering moves. That is what separates this from `cross_shared`, whose
     /// members render as `rdf:nodeID` references.
     pub span_shared: std::collections::HashMap<String, u64>,
-    /// `owner\u{1}property\u{1}filler -> group` for blank nodes the SOURCE shared
-    /// between several classes (see `io::scan_cross_owner_shared`).
+    /// `owner\u{1}key -> group` for blank nodes the SOURCE shared between several
+    /// classes (see `io::scan_cross_owner_shared`), the key being the node's
+    /// expression's (`io::shared_key`).
     pub cross_shared: std::collections::HashMap<String, u64>,
     /// Per axiom (`genid::axiom_identity`), the class expressions in it that
     /// are ONE object with the other recorded occurrences of the same group:

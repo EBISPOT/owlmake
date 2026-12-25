@@ -1,0 +1,129 @@
+{
+  "graphs" : [ {
+    "id" : "http://example.org/o",
+    "meta" : {
+      "basicPropertyValues" : [ {
+        "pred" : "http://example.org/note",
+        "val" : "b"
+      }, {
+        "pred" : "http://example.org/note",
+        "val" : "z"
+      }, {
+        "pred" : "http://example.org/note",
+        "val" : "m"
+      }, {
+        "pred" : "http://example.org/note",
+        "val" : "a"
+      }, {
+        "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+        "val" : "z tagged"
+      }, {
+        "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+        "val" : "y any"
+      }, {
+        "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+        "val" : "m untyped"
+      }, {
+        "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+        "val" : "x integer"
+      } ]
+    },
+    "nodes" : [ {
+      "id" : "http://example.org/A",
+      "lbl" : "m",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "m"
+        },
+        "comments" : [ "b", "z", "m", "a" ],
+        "subsets" : [ "\"b\"@en", "\"z\"^^xsd:anyURI", "uk.ac.manchester.cs.owl.owlapi.OWLLiteralImplString@c10bfce3", "\"a\"^^xsd:token" ],
+        "synonyms" : [ {
+          "pred" : "hasExactSynonym",
+          "val" : "b"
+        }, {
+          "pred" : "hasExactSynonym",
+          "val" : "z"
+        }, {
+          "pred" : "hasExactSynonym",
+          "val" : "m",
+          "xrefs" : [ "X:z", "X:m", "X:a" ]
+        }, {
+          "pred" : "hasExactSynonym",
+          "val" : "a"
+        } ],
+        "xrefs" : [ {
+          "val" : "X:z"
+        }, {
+          "val" : "X:m"
+        }, {
+          "val" : "X:a"
+        } ],
+        "basicPropertyValues" : [ {
+          "pred" : "http://example.org/note",
+          "val" : "b"
+        }, {
+          "pred" : "http://example.org/note",
+          "val" : "z"
+        }, {
+          "pred" : "http://example.org/note",
+          "val" : "m"
+        }, {
+          "pred" : "http://example.org/note",
+          "val" : "a"
+        } ]
+      }
+    }, {
+      "id" : "http://example.org/B",
+      "type" : "CLASS"
+    }, {
+      "id" : "http://example.org/p",
+      "type" : "PROPERTY",
+      "propertyType" : "OBJECT"
+    }, {
+      "id" : "http://example.org/note",
+      "type" : "PROPERTY",
+      "propertyType" : "ANNOTATION"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#hasDbXref",
+      "type" : "PROPERTY",
+      "propertyType" : "ANNOTATION"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#hasExactSynonym",
+      "type" : "PROPERTY",
+      "propertyType" : "ANNOTATION"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#inSubset",
+      "type" : "PROPERTY",
+      "propertyType" : "ANNOTATION"
+    } ],
+    "edges" : [ {
+      "sub" : "http://example.org/A",
+      "pred" : "is_a",
+      "obj" : "http://example.org/B",
+      "meta" : {
+        "subsets" : [ "z", "m" ],
+        "xrefs" : [ {
+          "val" : "X:z"
+        }, {
+          "val" : "X:m"
+        }, {
+          "val" : "X:a"
+        } ],
+        "basicPropertyValues" : [ {
+          "pred" : "http://example.org/note",
+          "val" : "b"
+        }, {
+          "pred" : "http://example.org/note",
+          "val" : "z"
+        }, {
+          "pred" : "http://example.org/note",
+          "val" : "m"
+        }, {
+          "pred" : "http://example.org/note",
+          "val" : "a"
+        } ]
+      }
+    } ]
+  } ]
+}

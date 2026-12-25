@@ -100,6 +100,7 @@ pub mod owlapi_ttl;
 pub mod owlrdf;
 pub mod owx;
 pub(crate) mod rdfxml;
+pub(crate) mod shared_key;
 pub mod turtle;
 pub mod jena_ttl;
 
@@ -992,31 +993,9 @@ fn rdfxml_idspaces(prefixes: &[(String, String)]) -> Vec<(String, String)> {
 /// dedups the ids and so cannot answer this.
 pub(crate) fn scan_owl_shared_owners(
     bytes: &[u8],
+    definitions: &shared_key::Definitions,
 ) -> std::collections::HashMap<String, std::collections::HashSet<String>> {
     let text = String::from_utf8_lossy(bytes);
-    // `rdf:nodeID` -> "property\u{1}filler" for every top-level restriction block,
-    // so a repeated id can be matched back to the class expression it stands for.
-    let mut defs: std::collections::HashMap<&str, String> = std::collections::HashMap::new();
-    let ropen = "<owl:Restriction rdf:nodeID=\"";
-    let mut i = 0usize;
-    while let Some(r) = text[i..].find(ropen) {
-        let s0 = i + r + ropen.len();
-        let Some(qe) = text[s0..].find('"') else { break };
-        let id = &text[s0..s0 + qe];
-        let blk_end = text[s0..].find("</owl:Restriction>").map(|e| s0 + e).unwrap_or(text.len());
-        let blk = &text[s0..blk_end];
-        let grab = |tag: &str| -> Option<&str> {
-            let pat = format!("<owl:{tag} rdf:resource=\"");
-            let a = blk.find(&pat)? + pat.len();
-            let b = blk[a..].find('"')? + a;
-            Some(&blk[a..b])
-        };
-        if let (Some(p), Some(f)) = (grab("onProperty"), grab("someValuesFrom")) {
-            defs.insert(id, format!("{p}\u{1}{f}"));
-        }
-        i = blk_end.max(s0 + qe + 1);
-    }
-
     // How many times each id is REFERENCED (total `rdf:nodeID` occurrences minus
     // the one that DEFINES it). Two or more references means one blank node stood
     // in several places — the class body alone is too narrow a window, because an
@@ -1070,19 +1049,10 @@ pub(crate) fn scan_owl_shared_owners(
             let id = &body[gs0..gs0 + ge];
             let _ = &seen;
             if refs.get(id).copied().unwrap_or(0) >= 2 {
-                // A repeated node whose definition is not the plain
-                // `R some NamedClass` shape (a nested restriction, an anonymous
-                // intersection) cannot be keyed. The evidence that this class
-                // shares a node still stands, so record the wildcard rather than
-                // lose it.
-                match defs.get(id) {
-                    Some(key) => {
-                        out.entry(iri.clone()).or_default().insert(key.clone());
-                    }
-                    None => {
-                        out.entry(iri.clone()).or_default().insert("*".to_string());
-                    }
-                }
+                // A repeated node of a form that has no key still shows that
+                // this class shares a node, so the wildcard is recorded for it.
+                let key = definitions.key(id).unwrap_or_else(|| "*".to_string());
+                out.entry(iri.clone()).or_default().insert(key);
             }
             p = gs0 + ge;
         }
@@ -1096,29 +1066,12 @@ pub(crate) fn scan_owl_shared_owners(
 /// HAS a shared node, and the numbering pass interns per entity, so it can reuse
 /// within one class but never across two — UBERON's `uberon_bot.owl` makes 2,578
 /// `rdfs:subClassOf` nodeID references to 2,164 distinct nodes. Returns
-/// `owner\u{1}property\u{1}filler -> group`.
-pub(crate) fn scan_cross_owner_shared(bytes: &[u8]) -> std::collections::HashMap<String, u64> {
+/// `owner\u{1}key -> group`, the key the node's expression has (`shared_key`).
+pub(crate) fn scan_cross_owner_shared(
+    bytes: &[u8],
+    definitions: &shared_key::Definitions,
+) -> std::collections::HashMap<String, u64> {
     let text = String::from_utf8_lossy(bytes);
-    let mut defs: std::collections::HashMap<&str, String> = std::collections::HashMap::new();
-    let ropen = "<owl:Restriction rdf:nodeID=\"";
-    let mut i = 0usize;
-    while let Some(r) = text[i..].find(ropen) {
-        let s0 = i + r + ropen.len();
-        let Some(qe) = text[s0..].find('"') else { break };
-        let id = &text[s0..s0 + qe];
-        let blk_end = text[s0..].find("</owl:Restriction>").map(|e| s0 + e).unwrap_or(text.len());
-        let blk = &text[s0..blk_end];
-        let grab = |tag: &str| -> Option<&str> {
-            let pat = format!("<owl:{tag} rdf:resource=\"");
-            let a = blk.find(&pat)? + pat.len();
-            let b = blk[a..].find('"')? + a;
-            Some(&blk[a..b])
-        };
-        if let (Some(p), Some(f)) = (grab("onProperty"), grab("someValuesFrom")) {
-            defs.insert(id, format!("{p}\u{1}{f}"));
-        }
-        i = blk_end.max(s0 + qe + 1);
-    }
     let mut owners: std::collections::HashMap<&str, Vec<String>> = Default::default();
     let open = "    <owl:Class rdf:about=\"";
     let close = "\n    </owl:Class>\n";
@@ -1166,7 +1119,7 @@ pub(crate) fn scan_cross_owner_shared(bytes: &[u8]) -> std::collections::HashMap
         if os.len() < 2 {
             continue;
         }
-        let Some(key) = defs.get(id) else { continue };
+        let Some(key) = definitions.key(id) else { continue };
         // Offset: `span_shared` and `cross_shared` are looked up into the SAME
         // `span_intern` keyed by group id, so their id spaces must not overlap.
         group += 1;
@@ -1903,12 +1856,6 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // conditional would leave that writer with no record of the source on an
             // ordinary build.
             let (owl_genid_refs, owl_label_order) = (scan_owl_body_genids(&buf), scan_label_order(&buf));
-            // The SHARING scan is read on the same terms: blank-node sharing is a
-            // property of the source that every later step needs. `om make` turns the
-            // owlrdf writer on per artefact through a thread-local, so a scan that
-            // only ran when that writer was already on would reach it with no record
-            // of which expressions were one node.
-            let owl_shared_owners = scan_owl_shared_owners(&buf);
             // The reader numbers this document's blank nodes from the run's own
             // counter, so an anonymous individual carries the name it is
             // written with — `_:genid2147483648` onwards — and two documents
@@ -1918,13 +1865,22 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let read = rdfxml::read(&buf, anon_counter(), trace, document_iri())?;
             let rdf_prefixes = rdfxml_prefixes(&read.prefixes);
             let idspaces = rdfxml_idspaces(&rdf_prefixes);
+            // The SHARING scans are read on the same terms as the two above:
+            // blank-node sharing is a property of the source that every later step
+            // needs. `om make` turns the owlrdf writer on per artefact through a
+            // thread-local, so a scan that only ran when that writer was already on
+            // would reach it with no record of which expressions were one node.
+            let definitions = shared_key::Definitions::new(&read.statements);
+            let owl_shared_owners = scan_owl_shared_owners(&buf, &definitions);
+            let cross_shared = scan_cross_owner_shared(&buf, &definitions);
+            drop(definitions);
             let mut model = model_from_statements(read, "RDF/XML")?;
             model.idspaces = idspaces;
             model.rdf_prefixes = rdf_prefixes;
             model.owl_genid_refs = owl_genid_refs;
             model.owl_label_order = owl_label_order;
             model.owl_shared_owners = owl_shared_owners;
-            model.cross_shared = scan_cross_owner_shared(&buf);
+            model.cross_shared = cross_shared;
             Ok(model)
         }
         Format::OwlXml => {
@@ -2479,6 +2435,7 @@ fn restore_cm(_model: &mut Model, _cm: CmOnto) {}
 pub fn write_to_ref<W: Write>(model: &Model, writer: W, fmt: Format) -> Result<()> {
     let mut tmp = Model::from_parts(model.ont.clone(), crate::model::clone_prefixes(&model.prefixes));
     tmp.obo_structure_check = model.obo_structure_check;
+    tmp.plain_literals_typed = model.plain_literals_typed;
     write_to_with(&mut tmp, writer, fmt, RdfXmlWriter::Horned)
 }
 

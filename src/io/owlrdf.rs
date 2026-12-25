@@ -6821,7 +6821,10 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     continue;
                 }
             }
-            body.push_str(&render_prop_ce("owl:disjointWith", dj, &no_g));
+            match shared_node(dj, &map) {
+                Some(gid) => body.push_str(&format!("        <owl:disjointWith rdf:nodeID=\"{gid}\"/>\n")),
+                None => body.push_str(&render_prop_ce("owl:disjointWith", dj, &no_g)),
+            }
         }
         // An annotated disjoint union is reified with its collection as the
         // target.
