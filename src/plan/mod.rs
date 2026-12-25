@@ -509,6 +509,11 @@ pub struct ImportPlan {
     /// from `mondo_mirror_version.txt`, the address of the release it fetches,
     /// so a build after that file is edited fetches the release it now names.
     pub mirror_inputs: Vec<String>,
+    /// What has to be there before the mirror's steps run and is not what the mirror
+    /// is made from (`mirror-<id>: | tmp`): made first where it is missing and a rule
+    /// makes it, and never what dates the mirror. The directory the mirrors are in is
+    /// none of these where its rule only makes it, since the build does.
+    pub mirror_order_only: Vec<String>,
 }
 
 impl ImportPlan {

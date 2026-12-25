@@ -453,6 +453,11 @@ pub struct ImportSpec {
     /// file's place, and is run before the mirror steps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirror_inputs: Vec<String>,
+    /// What has to be there before the mirror steps run and is not what the mirror is
+    /// made from: a directory they write to. It is made first where it is missing,
+    /// and its age is never compared with the mirror's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mirror_order_only: Vec<String>,
 }
 
 /// One SPARQL `--query`/`--select`/`--construct` invocation: the query file and
@@ -757,6 +762,7 @@ impl ImportSpec {
             product: i.product.clone(),
             mirror_steps: i.mirror_steps.iter().map(StepSpec::from_step).collect(),
             mirror_inputs: i.mirror_inputs.clone(),
+            mirror_order_only: i.mirror_order_only.clone(),
         }
     }
 
@@ -781,6 +787,7 @@ impl ImportSpec {
             product: self.product,
             mirror_steps: self.mirror_steps.into_iter().map(StepSpec::into_step).collect(),
             mirror_inputs: self.mirror_inputs,
+            mirror_order_only: self.mirror_order_only,
         };
         let (cached, gaps) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
         plan.cached = cached;
@@ -6451,7 +6458,12 @@ mod format_floor_tests {
         // the generation a build that states none follows. The field is as it was.
         // An older build reads the file and writes the frames, which it does for
         // any stated version, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "b0e8d4cc62d5c86c";
+        //
+        // An import says what its mirror's steps need to be there and the mirror is
+        // not made from (`mirror_order_only`). An import accepts no field it does
+        // not know, so an older build refuses a file that states it, and the floor
+        // stays.
+        const PLAN_SCHEMA_DIGEST: &str = "9ac81283a320a1d7";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6488,7 +6500,18 @@ mod round_trip_tests {
             use_base_merging: true,
             exclude_iri_patterns: vec!["http://example.org/x*".into()],
             slme_individuals: Some("minimal".into()),
-            imports: vec![],
+            imports: vec![crate::plan::ImportPlan {
+                id: "hp".into(),
+                source: "<custom mirror script>".into(),
+                output: "imports/hp_import.owl".into(),
+                steps: vec![Step::Op(Op::plain_merge(vec!["mirror/hp.owl".into()]))],
+                cached: false,
+                gaps: vec![],
+                product: None,
+                mirror_steps: vec![Step::File(crate::build::recipe::FileOp::Touch { paths: vec!["mirror/hp.owl".into()] })],
+                mirror_inputs: vec!["hp_version.txt".into()],
+                mirror_order_only: vec!["tmp".into()],
+            }],
             merged_import: Some("imports/merged_import.owl".into()),
             merged_import_iri: None,
             merged_import_shards: None,
@@ -6713,6 +6736,11 @@ mod round_trip_tests {
             plan.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),
             "a pattern target was dropped, or read back as a target of one name: a name of its shape \
              could then not be built once the plan is all there is"
+        );
+        assert_eq!(
+            (&back.imports[0].mirror_inputs, &back.imports[0].mirror_order_only),
+            (&plan.imports[0].mirror_inputs, &plan.imports[0].mirror_order_only),
+            "what a mirror needs was dropped: its steps would run before it is there"
         );
         assert_eq!(back.version, plan.version);
         assert_eq!(back.ontology_iri, plan.ontology_iri);

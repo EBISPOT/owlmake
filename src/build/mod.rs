@@ -5414,7 +5414,6 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
         }
         return Ok(dest);
     }
-    std::fs::create_dir_all(&mirror_dir)?;
     // A `<custom mirror script>` source means only "there is no single URL to
     // GET" — it says nothing about whether the plan recorded the recipe. When it
     // did, those steps are an ordinary model pipeline and belong on the common
@@ -5448,6 +5447,7 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     if held.is_some() && (refresh || !repo.mirrors_pinned) {
         update_mirror_inputs(repo, imp)?;
     }
+    std::fs::create_dir_all(&mirror_dir)?;
     // A mirror the run keeps only because that is the group's default is still
     // the product of its own rule: made again when a file the rule is made from
     // is newer than it. EFO's `mirror/mondo.owl` is fetched from the address
@@ -5578,9 +5578,9 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
 /// older than one of them. OBA's `mirror/swisslipids.owl` merges five
 /// `tmp/sl_*.ttl`, each the answer to a query file a rule writes from the
 /// import's term list, so a new term reaches the mirror through both rules.
-/// A file no rule makes is a source, read as it stands: one the steps read for
-/// what it holds, a pinned address, has to be there, whether or not the mirror is
-/// made again.
+/// A file no rule makes is a source, read as it stands. It has to be there, whether
+/// or not the mirror is made again, as has what the rule needs besides
+/// (`mirror_order_only`), which is made after the files where a rule makes it.
 fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()> {
     if imp.mirror_steps.is_empty() {
         return Ok(());
@@ -5590,8 +5590,19 @@ fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()
         held.extend(crate::plan::file_refs(text).into_iter().map(str::to_string));
         Ok(None)
     })?;
-    for input in &imp.mirror_inputs {
+    for input in imp.mirror_inputs.iter().chain(&imp.mirror_order_only) {
         let rel = mirror_input_path(input);
+        if !can_be_had(repo, &rel) {
+            // Needed by the rule that fetches the mirror, where it stages it, or by
+            // the mirror's own.
+            let staged = staged_mirror(repo, &imp.id);
+            let stages = step_built_paths(&imp.mirror_steps)
+                .into_iter()
+                .chain(crate::plan::gaps::recipe_outputs(&imp.mirror_steps))
+                .any(|p| repo.dir.join(p) == staged);
+            let by = if stages { format!("mirror-{}", imp.id) } else { mirror_file(repo, imp) };
+            return Err(no_rule(&rel, &by));
+        }
         if repo.target(&rel).is_some() {
             let mut seen = std::collections::HashSet::new();
             run_target_recipe_inner(repo, &rel, &mut seen)
