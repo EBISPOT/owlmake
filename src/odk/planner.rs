@@ -2309,8 +2309,9 @@ fn plan_rule_by(
     if input.as_deref() == Some(target) {
         input = None;
     }
-    drop_target_write(&mut steps, target);
-    fold_output_bookkeeping(&mut steps, target);
+    let is_target = is_target_of(repo, target);
+    drop_target_write(&mut steps, &is_target);
+    fold_output_bookkeeping(&mut steps, target, &is_target);
     // A recipe that is nothing but recursive make is an aggregate wearing a
     // disguise: `feature_diff: make reports/a.txt -B; make reports/b.txt -B` says
     // "these two targets", and saying it as a dependency beats spawning owlmake
@@ -5331,8 +5332,9 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
             }
         }
     }
-    drop_target_write(&mut steps, &target);
-    fold_output_bookkeeping(&mut steps, &target);
+    let is_target = is_target_of(repo, &target);
+    drop_target_write(&mut steps, &is_target);
+    fold_output_bookkeeping(&mut steps, &target, &is_target);
     if !steps.is_empty() && !captures.commands.is_empty() {
         steps.insert(0, Step::Capture { commands: captures.commands });
     }
@@ -5487,18 +5489,26 @@ fn opens_its_input(line_steps: &[Step]) -> Option<bool> {
     })
 }
 
+/// Whether a path a recipe of `target` spells is the target, from the ontology
+/// directory or from the repository root.
+fn is_target_of<'t>(repo: &OdkRepo, target: &'t str) -> impl Fn(&str) -> bool + 't {
+    let dir = repo.dir.strip_prefix(&repo.root).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+    move |path| crate::build::same_target(path, target, &dir)
+}
+
 /// Drop each write of the target that the pipeline's closing write performs.
 ///
 /// The closing write writes the target from the model the steps end with. A
-/// command's `-o $@` is that write when the steps after it leave the model as
-/// it wrote it — the rule's final `-o $@` — and it is a write the target does
-/// not keep when a later step writes the target again.
+/// command's `-o $@` is that write when nothing after it works on the file or on
+/// an ontology — the rule's final `-o $@` — and it is a write the target does not
+/// keep when a later step writes the target again before anything reads it.
 ///
-/// Any other is where the target is written, and is kept. A later step that
-/// reads the file back needs it on disk: an invocation over it (MONDO's
+/// Any other is where the target is written, and is kept. A later step that works
+/// on the file needs it on disk: an invocation over it (MONDO's
 /// `subsets/mondo-rare.owl` is `extract … --output $@ && robot annotate --input
-/// $@ …`), or a `cp`/`mv` of it (`-o $@` and then `cp $@ tmp/side.owl`),
-/// tolerated or in a branch as much as on its own, which would otherwise take
+/// $@ …`), a `cp`/`mv` of it (`-o $@` and then `cp $@ tmp/side.owl`), or a
+/// command line that edits it or asks after it (`sed -i … $@`, `test -s $@`),
+/// tolerated or in a branch as much as on its own. It would otherwise take
 /// whatever an earlier build left at the target, or find nothing there. And a
 /// chain that goes on past it with a command that changes the model leaves the
 /// target as it stands at the `-o`, not as the chain ends: MONDO's `$(ONT).owl`
@@ -5506,58 +5516,69 @@ fn opens_its_input(line_steps: &[Step]) -> Option<bool> {
 /// -f ofn -o tmp/mondo.owl.ofn`, and only `tmp/mondo.owl.ofn` declares the
 /// prefixes the `convert` adds.
 ///
-/// The last write of the target the steps keep is where the build takes the
-/// target to be written last, unless an invocation over the target comes after
-/// it. So a write kept for a copy alone keeps the rule's last write of the
-/// target too: `-o $@ && cp $@ tmp/side.owl && robot annotate --input
-/// tmp/side.owl … -o $@` writes the target at its second `-o`.
-///
-/// Once a step has put a file at the target ([`puts_file`]) the target is that
-/// file and the steps have no closing write, so each write after it is kept:
+/// The final `-o $@` is kept too where the steps before it left the target on
+/// disk and its command opens another file: what a step has written or put there
+/// is the target until a step says otherwise ([`made::closing_write_follows`]).
 /// `cp x.owl $@ && robot annotate --input $@ … -o $@` writes the annotated
 /// ontology over the copy, and `cp x.owl $@ && robot verify --input $@ …`
 /// leaves the copy as it is.
-fn drop_target_write(steps: &mut Vec<Step>, target: &str) {
-    use crate::build::recipe::FileOp;
-    let name = std::path::Path::new(target).file_name().map(|s| s.to_os_string());
-    let same_file = |p: &str| std::path::Path::new(p).file_name().map(|s| s.to_os_string()) == name;
-    fn copies(step: &Step, same_file: &dyn Fn(&str) -> bool) -> bool {
-        match step {
-            Step::File(FileOp::Copy { src, .. } | FileOp::Move { src, .. }) => src.iter().any(|s| same_file(s)),
-            Step::Branch { then_steps, else_steps, .. } => {
-                then_steps.iter().chain(else_steps).any(|s| copies(s, same_file))
-            }
-            Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(|s| copies(s, same_file)),
+///
+/// [`made::closing_write_follows`]: crate::plan::made::closing_write_follows
+fn drop_target_write(steps: &mut Vec<Step>, is_target: &dyn Fn(&str) -> bool) {
+    use crate::plan::made::{closing_write_follows, FileUse};
+    #[derive(PartialEq)]
+    enum Write {
+        Stands,
+        Overwritten,
+        Closing,
+    }
+    // Whether a step, whatever the build finds, leaves a file at the target that
+    // holds nothing of the one before it.
+    let replaces = |s: &Step| {
+        let used = FileUse::of(s, is_target);
+        match s {
+            Step::File(_) | Step::Shell { .. } => used.writes && !used.needs,
+            Step::Op(_) => writes_file(s, is_target) || puts_file(s, is_target),
             _ => false,
         }
+    };
+    let fate = |later: &[Step]| {
+        let mut goes_on = false;
+        for s in later {
+            if s.opens(is_target) || FileUse::of(s, is_target).needs {
+                return Write::Stands;
+            }
+            if replaces(s) {
+                return Write::Overwritten;
+            }
+            goes_on |= changes_model(s);
+        }
+        if goes_on { Write::Stands } else { Write::Closing }
+    };
+    let writes_target = |s: &Step| matches!(s, Step::Op(robot::Op::Write { path }) if is_target(path));
+    let mut closing = None;
+    let mut i = 0;
+    while i < steps.len() {
+        if writes_target(&steps[i]) {
+            match fate(&steps[i + 1..]) {
+                Write::Stands => {}
+                Write::Overwritten => {
+                    steps.remove(i);
+                    continue;
+                }
+                Write::Closing => {
+                    closing = Some((i, steps.remove(i)));
+                    continue;
+                }
+            }
+        }
+        i += 1;
     }
-    let opens_target = |s: &Step| s.opens(&same_file);
-    let mut kept: Vec<bool> = (0..steps.len())
-        .map(|i| {
-            let later = &steps[i + 1..];
-            let read_back = later.iter().any(|s| opens_target(s) || copies(s, &same_file));
-            read_back || (!later.iter().any(|s| writes_file(s, &same_file)) && later.iter().any(changes_model))
-        })
-        .collect();
-    let writes_target = |s: &Step| matches!(s, Step::Op(robot::Op::Write { path, .. }) if same_file(path));
-    if let Some(last) = steps.iter().rposition(writes_target) {
-        let kept_before = (0..last).rev().find(|&i| kept[i] && writes_target(&steps[i]));
-        if let Some(k) = kept_before {
-            kept[last] = kept[last] || !steps[k + 1..last].iter().any(opens_target);
+    if let Some((at, write)) = closing {
+        if !closing_write_follows(steps, is_target) {
+            steps.insert(at, write);
         }
     }
-    if let Some(put) = steps.iter().position(|s| puts_file(s, &same_file)) {
-        kept[put..].fill(true);
-    }
-    let mut i = 0;
-    steps.retain(|s| {
-        let keep = match s {
-            Step::Op(robot::Op::Write { path, .. }) if same_file(path) => kept[i],
-            _ => true,
-        };
-        i += 1;
-        keep
-    });
 }
 
 /// Whether `step` writes a file `is_file` names: a command's `-o`, a `convert`'s
@@ -5625,8 +5646,9 @@ fn changes_model(step: &Step) -> bool {
 /// write to a staging file followed by the move of that file onto the target is
 /// recorded as the write alone: a `convert` keeps its format and loses its
 /// `output`, and a `write` — a write with no format of its own — goes
-/// entirely. After a step that puts a file at the target there is no closing
-/// write to stand for them ([`drop_target_write`]), and they stay as they are.
+/// entirely. Where the steps before them left the target on disk there is no
+/// closing write to stand for them ([`drop_target_write`]), and they stay as they
+/// are.
 ///
 /// A target whose own name gives no format has only the staging file's name to
 /// say what it is written in, so there both steps stand: MONDO's `NORM` is
@@ -5635,19 +5657,21 @@ fn changes_model(step: &Step) -> bool {
 /// Two `annotate`s side by side are one annotation of the ontology, and are
 /// recorded as one, unless either clears the existing annotations or both set
 /// the same IRI — there the order is the meaning.
-fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str) {
+fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn Fn(&str) -> bool) {
     use crate::build::recipe::FileOp;
     let same_file = |a: &str, b: &str| {
         std::path::Path::new(a).file_name() == std::path::Path::new(b).file_name()
     };
     let put = |steps: &[Step]| steps.iter().any(|s| puts_file(s, &|p| same_file(p, target)));
     if let [before @ .., write, Step::File(FileOp::Move { src, dst })] = steps.as_slice() {
+        let staging = &steps[..steps.len() - 1];
         let staged = match write {
             Step::Op(robot::Op::Convert { output: Some(o), .. }) => Some(o),
             Step::Op(robot::Op::Write { path }) => Some(path),
             _ => None,
         };
         let folds = !put(before)
+            && crate::plan::made::closing_write_follows(staging, is_target)
             && same_file(dst, target)
             && crate::io::Format::from_path(std::path::Path::new(target)).is_ok()
             && matches!((staged, src.as_slice()), (Some(o), [only]) if o == only && !same_file(o, target));
@@ -5999,7 +6023,7 @@ mod target_write_tests {
     /// The writes of `target` the planner keeps among the steps of `line`.
     fn kept_writes(line: &str, target: &str) -> Vec<String> {
         let mut steps = recorded_steps(line, "robot");
-        drop_target_write(&mut steps, target);
+        drop_target_write(&mut steps, &|p| p == target);
         steps
             .iter()
             .filter_map(|s| match s {
