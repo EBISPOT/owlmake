@@ -304,6 +304,62 @@ fn a_plan_does_not_change_when_only_data_does() {
     }
 }
 
+/// Names a build finds files by where its configuration names none: an edit
+/// file, a component, a module, a mirror, a term list, an ID-range file, a
+/// catalog, a version file, a query, a table.
+const CONVENTIONAL: [&str; 13] = [
+    "added-edit.obo",
+    "added-edit.owl",
+    "added-idranges.owl",
+    "added.obo",
+    "added.owl",
+    "added.sparql",
+    "added.tsv",
+    "added_import.owl",
+    "added_terms.txt",
+    "catalog-v001.xml",
+    "definitions.owl",
+    "merged_import.owl",
+    "version.txt",
+];
+
+/// Which files there are is no part of a plan. The plan file written with
+/// nothing in the tree but the build configuration, and the one written with
+/// every file of the tree and files of the names a build looks for in every
+/// folder besides, are the same, byte for byte.
+#[test]
+fn a_plan_is_the_same_whatever_files_there_are() {
+    let is_configuration = |file: &str| file.ends_with("Makefile") || file.ends_with(".mk");
+    for fixture in fixtures().iter().filter(|f| !is_refused(f)) {
+        let plan = |test: &str, change: &dyn Fn(&Path)| {
+            let dir = repository(fixture, test);
+            change(&dir);
+            let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
+            // The file is written from the configuration, and the plan it
+            // resolves to over a tree without its files may be one no build runs.
+            let text = std::fs::read_to_string(dir.join("owlmake.yaml"));
+            let _ = std::fs::remove_dir_all(&dir);
+            text.unwrap_or_else(|_| panic!("{} {test}: no plan file, {ok}\n{stderr}", name(fixture)))
+        };
+        let without = plan("files-gone", &|dir| {
+            for file in files(dir).into_keys().filter(|f| !is_configuration(f)) {
+                std::fs::remove_file(dir.join(file)).unwrap();
+            }
+        });
+        let with = plan("files-added", &|dir| {
+            let mut folders: Vec<PathBuf> = files(dir).keys().filter_map(|f| dir.join(f).parent().map(Path::to_path_buf)).collect();
+            folders.extend(["components", "imports", "mirror", "patterns", "tmp"].map(|f| dir.join(f)));
+            for folder in folders {
+                std::fs::create_dir_all(&folder).unwrap();
+                for added in CONVENTIONAL.iter().map(|n| folder.join(n)).filter(|p| !p.exists()) {
+                    std::fs::write(added, "added\n").unwrap();
+                }
+            }
+        });
+        assert_eq!(without, with, "{}: the plan changed with the files there are", name(fixture));
+    }
+}
+
 /// The files a fixture's change of the tree adds (`grown/`) or takes away
 /// (`gone`), by their paths in the tree.
 fn changed_files(fixture: &Path, change: &str) -> Vec<String> {

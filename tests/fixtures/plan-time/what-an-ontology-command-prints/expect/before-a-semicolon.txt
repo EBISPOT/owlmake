@@ -1,0 +1,2 @@
+PASS Rule nothing.rq: 0 violation(s)
+done

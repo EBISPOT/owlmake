@@ -12,15 +12,84 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use crate::build::recipe::FileOp;
+use crate::plan::made::FileUse;
 use crate::plan::step::Op;
-use crate::plan::{ImportPlan, Step};
+use crate::plan::{ArtefactPlan, ImportPlan, Step};
+
+/// The recipes of a plan, asked which files they may leave beside their targets.
+///
+/// A file no rule makes may still be there by the time a target needs it: a
+/// recipe that runs before writes it on the way to its own target. So such a file
+/// is a gap only where no recipe could write it, and is asked for when the turn
+/// of the target that needs it comes.
+pub struct Recipes {
+    by_target: Vec<(String, Vec<Step>)>,
+}
+
+impl Recipes {
+    /// The recipes of `targets`: what each is built by as the plan states it, and
+    /// by each of its branches, since which of them runs is for a run to say.
+    pub fn of<'a>(targets: impl Iterator<Item = &'a ArtefactPlan>) -> Recipes {
+        let by_target = targets
+            .flat_map(|a| std::iter::once(&a.steps).chain(a.branches.iter().map(|b| &b.steps)).map(move |s| (a, s)))
+            .filter(|(_, steps)| !steps.is_empty())
+            .map(|(a, steps)| (a.target.clone(), steps.clone()))
+            .collect();
+        Recipes { by_target }
+    }
+
+    /// Whether the recipe of a target other than `needing` may write `file`: a
+    /// step names it as a file it writes, a command line is given its name or
+    /// runs a program that writes what it likes.
+    fn may_write(&self, file: &str, needing: Option<&str>) -> bool {
+        self.by_target
+            .iter()
+            .filter(|(target, _)| Some(target.as_str()) != needing)
+            .any(|(_, steps)| steps.iter().any(|s| may_write(s, file)))
+    }
+}
+
+/// Whether `step` may write `file`.
+fn may_write(step: &Step, file: &str) -> bool {
+    match step {
+        Step::Capture { commands } => commands.iter().any(|c| !c.requires.is_empty()),
+        Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(|s| may_write(s, file)),
+        Step::MayFail(steps) => steps.iter().any(|s| may_write(s, file)),
+        Step::OrElse { steps, command, requires } => {
+            !requires.is_empty()
+                || steps.iter().any(|s| may_write(s, file))
+                || may_write(&crate::odk::robot::answering_step(command), file)
+        }
+        Step::Shell { command, requires } if !requires.is_empty() || runs_a_script(command) => true,
+        // A copy into a folder leaves a file of its source's name there.
+        Step::File(FileOp::Copy { dst, .. } | FileOp::Move { dst, .. })
+            if dst == "." || file.strip_prefix(dst.trim_end_matches('/')).is_some_and(|f| f.starts_with('/')) =>
+        {
+            true
+        }
+        step => {
+            FileUse::of(step, &|f| f == file).writes
+                || step_outputs(std::slice::from_ref(step)).contains(file)
+                || crate::build::step_built_paths(std::slice::from_ref(step)).iter().any(|f| f == file)
+        }
+    }
+}
+
+/// Whether a command line runs an interpreter, whose script writes what it likes.
+fn runs_a_script(command: &str) -> bool {
+    command.split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&' | '(' | ')' | '`')).any(|word| {
+        let program = word.rsplit('/').next().unwrap_or(word);
+        matches!(program, "perl" | "sh" | "bash" | "awk" | "gawk" | "xargs" | "split") || program.starts_with("python")
+    })
+}
 
 /// Term files a step needs that are neither on disk nor produced by a planned
-/// target.
+/// target, and that none of the plan's `recipes` could write.
 ///
 /// `planned` is the plan's own answer to "is there a rule for this" — the only
 /// answer there is, since the executor consults nothing outside the plan.
-pub fn term_file_gaps(dir: &Path, steps: &[Step], planned: &HashSet<String>) -> Vec<String> {
+pub fn term_file_gaps(dir: &Path, steps: &[Step], planned: &HashSet<String>, recipes: &Recipes) -> Vec<String> {
     let mut gaps = Vec::new();
     // A rule can PRODUCE its own term file: HPO's `test.owl` opens with a
     // `query … --query hp_terms.sparql tmp/ontologyterms-test.txt` and then
@@ -29,7 +98,8 @@ pub fn term_file_gaps(dir: &Path, steps: &[Step], planned: &HashSet<String>) -> 
     // that produces the published `hp.obo`.
     let produced = step_outputs(steps);
     for tf in step_term_files(steps) {
-        if !dir.join(&tf).exists() && !planned.contains(&tf) && !produced.contains(&tf) {
+        let there = dir.join(&tf).exists() || planned.contains(&tf) || produced.contains(&tf);
+        if !there && !recipes.may_write(&tf, None) {
             gaps.push(format!(
                 "requires term file `{tf}`, which is absent and has no rule to build"
             ));
@@ -55,13 +125,7 @@ pub fn step_outputs(steps: &[Step]) -> HashSet<String> {
                 _ => continue,
             };
             match op {
-                Op::Query { selects, constructs, .. } => {
-                    for (_, o) in selects.iter().chain(constructs.iter()) {
-                        if !o.is_empty() {
-                            out.insert(o.clone());
-                        }
-                    }
-                }
+                Op::Query { .. } => out.extend(op.query_outputs().into_iter().filter(|o| !o.is_empty())),
                 Op::Convert { output: Some(o), .. } => {
                     out.insert(o.clone());
                 }
@@ -107,7 +171,7 @@ fn collect_term_files(steps: &[Step], out: &mut Vec<String>) {
 }
 
 /// Prerequisites a target needs that are neither on disk nor buildable by any
-/// planned target.
+/// planned target, and that the recipe of no other target could write.
 ///
 /// make refuses these with "No rule to make target", and so does owlmake. Left
 /// for the steps to consume, the failure surfaces from inside whatever the recipe
@@ -185,10 +249,12 @@ fn redirect_targets(command: &str) -> Vec<String> {
 
 pub fn prerequisite_gaps(
     dir: &Path,
+    target: &str,
     needs: &[String],
     planned: &HashSet<String>,
     phony: &HashSet<String>,
     products: &[String],
+    recipes: &Recipes,
 ) -> Vec<String> {
     let mut gaps = Vec::new();
     // An import product is built by its own recorded pipeline, so a prerequisite
@@ -220,7 +286,7 @@ pub fn prerequisite_gaps(
         if crate::build::recipe::is_served_image_asset(n) {
             continue;
         }
-        if !planned.contains(n) && !dir.join(n).exists() {
+        if !planned.contains(n) && !dir.join(n).exists() && !recipes.may_write(n, Some(target)) {
             gaps.push(format!(
                 "needs `{n}`, which is absent and has no rule to build"
             ));
@@ -229,14 +295,42 @@ pub fn prerequisite_gaps(
     gaps
 }
 
+/// The steps owlmake cannot perform that this checkout has to make
+/// `components` by: those of each component that is not there, and of what it is
+/// made from that is not there either.
+///
+/// A component that is there is merged as it stands. One that is there and out
+/// of date is made again, which only the run finds out, and the step it comes to
+/// then fails by name.
+pub fn component_gaps<'a>(dir: &Path, components: &[&str], target: &dyn Fn(&str) -> Option<&'a ArtefactPlan>) -> Vec<String> {
+    let mut gaps = Vec::new();
+    for component in components {
+        let mut to_make = vec![component.to_string()];
+        let mut at = 0;
+        while let Some(name) = to_make.get(at).cloned() {
+            at += 1;
+            if dir.join(&name).exists() {
+                continue;
+            }
+            let Some(target) = target(&name) else { continue };
+            for gap in target.steps.iter().flat_map(Step::gaps) {
+                let gap = format!("component {component}: {gap}");
+                if !gaps.contains(&gap) {
+                    gaps.push(gap);
+                }
+            }
+            for need in &target.needs {
+                if !to_make.contains(need) {
+                    to_make.push(need.clone());
+                }
+            }
+        }
+    }
+    gaps
+}
+
 /// Gaps that block building one import module, and whether its output is already
 /// on disk.
-///
-/// An import whose `output` is EMPTY is the recorded statement "ingest could not
-/// resolve this declared `owl:imports`". That must stay a gap, and it must not
-/// count as cached: `Path::join("")` is the directory itself, which always
-/// exists, so an unguarded existence test marks every unresolvable import as
-/// present and lets the release build without it.
 ///
 /// A module is cut from its mirror, `<mirror_dir>/<id>.owl`, and a mirror nothing
 /// makes is a file the repository holds, as any prerequisite with no rule is:
@@ -248,15 +342,9 @@ pub fn import_state(dir: &Path, mirror_dir: &str, imp: &ImportPlan, merged_cache
         // make it.
         return (dir.join(mirror).exists(), Vec::new());
     }
-    let cached = (!imp.output.is_empty() && dir.join(&imp.output).exists()) || merged_cached;
+    let cached = dir.join(&imp.output).exists() || merged_cached;
     let mut gaps = Vec::new();
-    if imp.output.is_empty() {
-        gaps.push(format!(
-            "declared import `{}` is not resolvable (no catalog entry or local module); \
-             the release would be missing it",
-            imp.source
-        ));
-    } else if imp.has_no_mirror_rule() && !cached && !dir.join(&mirror).exists() {
+    if imp.has_no_mirror_rule() && !cached && !dir.join(&mirror).exists() {
         gaps.push(format!(
             "no `{}`, and nothing to make it from: `{mirror}` is absent and has no rule to build",
             imp.output
@@ -269,22 +357,45 @@ pub fn import_state(dir: &Path, mirror_dir: &str, imp: &ImportPlan, merged_cache
 mod tests {
     use super::*;
 
+    /// A component is a gap where this checkout has to make it by a step
+    /// owlmake cannot perform: while it is not there, by its own steps and by
+    /// those of what it is made from that is not there either.
     #[test]
-    fn an_unresolvable_import_is_not_cached_and_carries_one_gap() {
-        let imp = ImportPlan {
-            id: "mondo".into(),
-            source: "http://example.org/mondo.owl".into(),
-            output: String::new(),
-            steps: vec![],
-            cached: false,
+    fn a_component_is_a_gap_only_where_it_has_to_be_made() {
+        let dir = std::env::temp_dir().join(format!("owlmake_component_gaps_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("components")).unwrap();
+        let target = |name: &str, needs: &[&str], command: &str| ArtefactPlan {
+            target: name.into(),
+            input: None,
+            needs: needs.iter().map(|n| n.to_string()).collect(),
+            order_only: vec![],
+            steps: vec![Step::UnsupportedSubcommand(command.into())],
             gaps: vec![],
-            product: None,
-            mirror_steps: vec![],
-                    mirror_inputs: Vec::new(),
+            missing_rule: false,
+            side_effect_only: false,
+            stdout_file: None,
+            made_by: None,
+            own_rule: None,
+            intermediate: false,
+            branches: vec![],
+            always: false,
+            terminal: false,
+            own_variables: Default::default(),
         };
-        let (cached, gaps) = import_state(Path::new("."), "mirror", &imp, false);
-        assert!(!cached, "an empty output must not resolve to the directory");
-        assert_eq!(gaps.len(), 1);
+        let targets = [target("components/a.owl", &["a.tsv", "edit.owl"], "make-a"), target("a.tsv", &[], "make-tsv")];
+        let gaps = || {
+            let found = |name: &str| targets.iter().find(|t| t.target == name);
+            component_gaps(&dir, &["components/a.owl", "components/b.owl"], &found)
+        };
+        let gap = |command: &str| format!("component components/a.owl: unsupported ontology subcommand `{command}`");
+        assert_eq!(gaps(), [gap("make-a"), gap("make-tsv")]);
+        std::fs::write(dir.join("a.tsv"), "").unwrap();
+        assert_eq!(gaps(), [gap("make-a")]);
+        std::fs::remove_file(dir.join("a.tsv")).unwrap();
+        std::fs::write(dir.join("components/a.owl"), "").unwrap();
+        assert!(gaps().is_empty(), "{:?}", gaps());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A module cut from a custom mirror is no gap when the plan records the
@@ -348,7 +459,8 @@ mod tests {
             Step::Op(Op::Filter(SelectionSpec { exclude_term_files: vec!["exclude.txt".into()], ..Default::default() })),
         ];
         let planned: HashSet<String> = ["planned.txt".to_string()].into_iter().collect();
-        let gaps = term_file_gaps(Path::new("/nonexistent"), &steps, &planned);
+        let none = Recipes::of(std::iter::empty());
+        let gaps = term_file_gaps(Path::new("/nonexistent"), &steps, &planned, &none);
         assert_eq!(
             gaps,
             [

@@ -131,6 +131,14 @@ pub enum Op {
         selects: Vec<(String, String)>,
         /// `(query_file, output_file)` for `--construct`.
         constructs: Vec<(String, String)>,
+        /// `--queries` with no `--format`: the query files whose results go to
+        /// `output_dir`, each named after its query. A query's form gives the
+        /// name its extension ([`Op::query_outputs`]), so which file one writes
+        /// is known when the query is read, as the step runs.
+        queries: Vec<String>,
+        /// The folder the results of `queries` go to; without one it is the
+        /// directory the build runs in.
+        output_dir: Option<String>,
         format: Option<String>,
         /// `-g,--use-graphs`: query the root ontology UNIONED with its
         /// import closure rather than the root's own axioms. It decides which
@@ -405,6 +413,28 @@ impl Op {
             annotate_defined_by: false,
             annotate_derived_from: false,
         }
+    }
+
+    /// The files a `query` step writes its results to: the ones the plan names,
+    /// and for each of its `queries` the file each form of query makes. What
+    /// asks this asks whether the step may be what makes a file.
+    pub fn query_outputs(&self) -> Vec<String> {
+        let Op::Query { selects, constructs, queries, output_dir, .. } = self else { return Vec::new() };
+        let named = selects.iter().chain(constructs).map(|(_, out)| out.clone());
+        let by_form = queries.iter().flat_map(|query| {
+            ["csv", "txt", "ttl"].map(|format| query_result(query, output_dir.as_deref(), format))
+        });
+        named.chain(by_form).collect()
+    }
+}
+
+/// The file a query that names no output has its result written to: in
+/// `output_dir`, the query file's name with `format` in place of its extension.
+pub fn query_result(query: &str, output_dir: Option<&str>, format: &str) -> String {
+    let stem = std::path::Path::new(query).file_stem().map(|s| s.to_string_lossy()).unwrap_or_default();
+    match output_dir.map(|dir| dir.trim_end_matches('/')) {
+        None | Some("") => format!("{stem}.{format}"),
+        Some(dir) => format!("{dir}/{stem}.{format}"),
     }
 }
 
@@ -803,9 +833,10 @@ pub enum Step {
     ///
     /// `requires` names what `command` needs, as [`Step::Shell`]'s does.
     OrElse { steps: Vec<Step>, command: String, requires: Vec<String> },
-    /// One command whose FAILURE is not an error — the shell's `cmd || true` —
-    /// as the steps it is made of, in order. The commands of `a && b || true`
-    /// are one here: `|| true` follows the whole list `a && b`.
+    /// One command whose FAILURE is not an error — the shell's `cmd || true`, or
+    /// `cmd ; …`, which goes on to what follows the `;` either way — as the steps
+    /// it is made of, in order. The commands of `a && b || true` are one here:
+    /// `|| true` follows the whole list `a && b`.
     ///
     /// The tolerance belongs to the ONE command, not to what precedes it. A
     /// recipe's steps are the concatenation of all its lines, so which of them
@@ -1196,11 +1227,12 @@ fn op_label(op: &Op) -> String {
             if *force { ", forced" } else { "" }
         ),
         Op::Write { path } => format!("write[{path}]"),
-        Op::Query { updates, selects, constructs, .. } => {
+        Op::Query { updates, selects, constructs, queries, .. } => {
             let mut bits = vec![];
             if !updates.is_empty() { bits.push(format!("update×{}", updates.len())); }
             if !selects.is_empty() { bits.push(format!("select×{}", selects.len())); }
             if !constructs.is_empty() { bits.push(format!("construct×{}", constructs.len())); }
+            if !queries.is_empty() { bits.push(format!("queries×{}", queries.len())); }
             format!("query[{}]", bits.join(", "))
         }
         Op::Repair { invalid_references, merge_axiom_annotations, annotation_properties, annotation_properties_file } => {

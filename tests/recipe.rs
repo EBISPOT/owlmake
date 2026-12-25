@@ -967,6 +967,94 @@ raised.txt:
     }
 }
 
+/// What a line of commands with `;` between them comes to is its last command's
+/// to say, and an `exit` ends the line's shell wherever it stands. As GNU Make 4.3
+/// builds each goal with ROBOT 1.9.10 (odklite v1.6.1), from the Makefile and
+/// from the plan alone: the build fails, and leaves these files.
+#[test]
+fn a_line_with_semicolons_fails_where_its_last_command_does() {
+    let makefile = "\
+last.txt:
+\techo made > $@ ; false
+\techo late > side.txt
+exit.txt:
+\techo made > $@ ; exit 1 ; echo late > side.txt
+group.txt:
+\tfalse || { echo made > $@; exit 1; } ; echo late > side.txt
+in-an-if.txt:
+\tif [ -f a.owl ]; then echo made > $@ ; false ; fi
+\techo late > side.txt
+ontology.owl: a.owl
+\trobot convert -i a.owl -o $@ ; robot convert -i missing.owl -o side.owl
+\techo late > side.txt
+";
+    let goals = ["last.txt", "exit.txt", "group.txt", "in-an-if.txt", "ontology.owl"];
+    for goal in goals {
+        let dir = workdir(&format!("semicolons-{goal}"));
+        std::fs::write(dir.join("a.owl"), A_OWL).unwrap();
+        std::fs::write(dir.join("Makefile"), makefile).unwrap();
+        for from in ["the Makefile", "the plan alone"] {
+            if from == "the plan alone" {
+                let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate"], 60).expect("a plan");
+                assert!(wrote, "writing the plan failed:\n{err}");
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+            }
+            let (ok, err) = make_within(&dir, &[goal], 60).expect("a build that ends");
+            assert!(!ok, "`{goal}` from {from}: the build succeeded\n{err}");
+            for file in goals.into_iter().chain(["side.txt", "side.owl"]) {
+                let left = dir.join(file).exists();
+                assert_eq!(left, file == goal, "`{goal}` from {from}: {file} left: {left}\n{err}");
+                let _ = std::fs::remove_file(dir.join(file));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A file no rule makes, and that a recipe may write before it is needed, is
+/// asked for when the turn of the target that needs it comes. A release starts
+/// without it, says so, and makes the product once the file is there; where no
+/// recipe wrote it, the product fails by the file's name with what comes before
+/// it made. Where no recipe could write the file, nothing is started.
+#[test]
+fn a_release_asks_for_a_file_a_recipe_may_write_when_its_turn_comes() {
+    let release = |writes: &str| {
+        format!(
+            "- target: first.txt\n  artefact: true\n  steps:\n  - {{op: shell, command: '{writes}'}}\n  \
+             - {{op: print, message: made, dst: first.txt, newline: true}}\n\
+             - target: second.ofn\n  artefact: true\n  input: side.ofn\n  needs: [side.ofn, first.txt]\n  \
+             steps:\n  - {{op: annotate, ontology_iri: 'http://example.org/second.owl'}}\n"
+        )
+    };
+    let says = "`second.ofn` needs `side.ofn`, which is not there and which no rule makes";
+    for (what, script, writes, made, starts) in [
+        ("written", "cp source.ofn side.ofn", "sh write.sh", true, true),
+        ("not written", ":", "sh write.sh", false, true),
+        ("no recipe to write it", ":", "test -f source.ofn", false, false),
+    ] {
+        let dir = workdir(&format!("side-file-{}", what.replace(' ', "-")));
+        std::fs::write(dir.join("write.sh"), format!("{script}\n")).unwrap();
+        let (ok, err) = make_own_plan_stating(
+            &dir,
+            "default_targets: [first.txt, second.ofn]\n",
+            &release(writes),
+            &["first.txt", "second.ofn"],
+        );
+        assert_eq!(ok, made, "{what}:\n{err}");
+        assert_eq!(dir.join("second.ofn").exists(), made, "{what}:\n{err}");
+        assert_eq!(dir.join("first.txt").exists(), starts, "{what}:\n{err}");
+        assert_eq!(err.contains(says), starts, "{what}:\n{err}");
+        if !made {
+            let refusal = match starts {
+                true => "no rule to make target `side.ofn`, needed by `second.ofn`",
+                false => "second.ofn: needs `side.ofn`, which is absent and has no rule to build",
+            };
+            assert!(err.contains(refusal), "{what}:\n{err}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A comment at the end of an ontology command is no part of it: what it says
 /// is neither an argument nor a command, and a target only it names is not
 /// written. As GNU Make 4.3 builds each goal with ROBOT 1.9.10 (odklite v1.6.1):
@@ -1415,8 +1503,6 @@ fn make_own_plan_under(root: &Path, fields: &str, targets: &str, goals: &[&str],
         format!(
             "id: ex\n\
              version: '2026-10-05'\n\
-             reasoner: elk\n\
-             ontology_iri: http://example.org/ex.owl\n\
              use_builtin_rules: false\n\
              {fields}targets:\n{targets}"
         ),
@@ -1618,7 +1704,7 @@ fn a_release_makes_again_what_needs_a_phony_target() {
     let said = build(
         &dir,
         &format!(
-            "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+            "id: ex\nversion: '2026-10-05'\n\
              use_builtin_rules: false\nphony: [.FORCE]\ntargets:\n- target: .FORCE\n\
              - target: forced.txt\n  artefact: true\n  needs: [.FORCE]\n{}\
              - target: kept.txt\n  artefact: true\n  needs: [.FORCE]\n  order_only: [.FORCE]\n{}",
@@ -1879,7 +1965,7 @@ fn a_write_part_way_through_a_chain_goes_on_with_the_ontology() {
     .unwrap();
     std::fs::write(
         root.join("owlmake.yaml"),
-        "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+        "id: ex\nversion: '2026-10-05'\n\
          use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n\
          \x20 - target: onwards.ofn\n    input: closure-declarations.ofn\n\
          \x20   needs: [closure-declarations.ofn, closure-declarations-child.ofn]\n    steps:\n\
@@ -1954,7 +2040,7 @@ fn a_planned_write_declares_as_the_ontology_stands() {
     std::fs::write(
         root.join("owlmake.yaml"),
         format!(
-            "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+            "id: ex\nversion: '2026-10-05'\n\
              use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n{targets}"
         ),
     )
@@ -2017,7 +2103,7 @@ fn a_planned_template_merges_as_robot_merges() {
     std::fs::write(
         root.join("owlmake.yaml"),
         format!(
-            "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+            "id: ex\nversion: '2026-10-05'\n\
              use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n{targets}"
         ),
     )
@@ -2080,7 +2166,7 @@ fn a_planned_mireot_extracts_as_robot_extracts() {
     std::fs::write(
         root.join("owlmake.yaml"),
         format!(
-            "id: ex\nversion: '2026-10-10'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+            "id: ex\nversion: '2026-10-10'\n\
              use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n{targets}"
         ),
     )
@@ -2237,7 +2323,7 @@ fn a_planned_merge_attributes_what_it_merges() {
     std::fs::write(
         root.join("owlmake.yaml"),
         format!(
-            "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+            "id: ex\nversion: '2026-10-05'\n\
              use_builtin_rules: false\ncatalog_file: merge-prov-catalog.xml\ntargets:\n{}{}",
             merge("defined-by.ofn", "        annotate_defined_by: true\n"),
             merge("kept.ofn", "        collapse_import_closure: false\n        include_annotations: true\n"),
@@ -2295,7 +2381,7 @@ fn a_build_resolves_every_import_of_a_closure_or_fails() {
     .unwrap();
     std::fs::write(
         root.join("owlmake.yaml"),
-        "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+        "id: ex\nversion: '2026-10-05'\n\
          use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n\
          \x20 - target: out.ofn\n    input: edit.ofn\n    needs: [edit.ofn]\n    steps:\n\
          \x20     - op: convert\n",
@@ -2359,7 +2445,7 @@ fn a_planned_json_conversion_writes_a_graph_for_each_ontology_of_the_closure() {
     .unwrap();
     std::fs::write(
         root.join("owlmake.yaml"),
-        "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+        "id: ex\nversion: '2026-10-05'\n\
          use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n\
          \x20 - target: out.json\n    input: edit.ofn\n    needs: [edit.ofn]\n    steps:\n\
          \x20     - op: convert\n",
@@ -2414,7 +2500,7 @@ fn a_planned_union_query_reads_imports_through_the_plan_alone() {
     .unwrap();
     std::fs::write(
         root.join("owlmake.yaml"),
-        "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+        "id: ex\nversion: '2026-10-05'\n\
          use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n\
          \x20 - target: classes.csv\n    input: edit.ofn\n    needs: [edit.ofn, classes.rq]\n    steps:\n\
          \x20     - op: query\n        use_graphs: true\n        selects:\n\
@@ -2466,7 +2552,7 @@ fn a_planned_query_reads_its_input_with_its_imports_closure() {
     .unwrap();
     std::fs::write(
         root.join("owlmake.yaml"),
-        "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+        "id: ex\nversion: '2026-10-05'\n\
          use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n\
          \x20 - target: properties.csv\n    input: edit.ofn\n    needs: [edit.ofn, properties.rq]\n    steps:\n\
          \x20     - op: query\n        selects:\n\
