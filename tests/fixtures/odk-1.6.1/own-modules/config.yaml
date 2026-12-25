@@ -1,0 +1,8 @@
+id: ownmodules
+title: "Pattern modules made by a rule of its own"
+use_dosdps: true
+dosdp_tools_options: "--obo-prefixes=true"
+pattern_pipelines_group:
+  products:
+    - id: automatic
+      dosdp_tools_options: "--obo-prefixes=true"

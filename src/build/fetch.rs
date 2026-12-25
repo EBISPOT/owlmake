@@ -71,6 +71,9 @@ pub(crate) struct FetchLine {
     data: Vec<Data>,
     /// curl's `-u USER:PASSWORD`, sent as basic authorization.
     user: Option<String>,
+    /// curl's `-n`, `--netrc` or `--netrc-optional`. See
+    /// [`FetchLine::logs_in_from_netrc`].
+    netrc: bool,
     /// `curl --compressed`, `wget --compression=auto|gzip`.
     compressed: bool,
     /// A file is dated by the server: wget's way unless
@@ -78,9 +81,14 @@ pub(crate) struct FetchLine {
     /// dated when it is written, as what goes to standard output always is.
     /// See [`FetchLine::dated_by_server`].
     server_time: bool,
+    /// curl's `--create-dirs`: the folder an `-o` file goes in is made where it
+    /// is missing. Without it, and for wget's `-O`, a missing folder fails the
+    /// fetch.
+    create_dirs: bool,
     /// wget's `-i FILE`: more URLs, one a line, read when the line runs.
     url_list: Option<String>,
-    /// wget's `-P DIR`: where the files it names after their URLs go.
+    /// wget's `-P DIR`: where the files it names after their URLs go. It is
+    /// made where it is missing.
     prefix: Option<String>,
     /// wget's `--backups=N`: a file already there is kept as `NAME.1` (and that
     /// one as `NAME.2`, up to N) and the answer written under the name itself.
@@ -116,8 +124,10 @@ impl FetchLine {
             headers: Vec::new(),
             data: Vec::new(),
             user: None,
+            netrc: false,
             compressed: false,
             server_time: tool == Tool::Wget,
+            create_dirs: false,
             url_list: None,
             prefix: None,
             backups: 0,
@@ -202,6 +212,16 @@ impl FetchLine {
         }
     }
 
+    /// [`read`](Self::read), for a line about to run: the options owlmake does
+    /// not read are why it fails.
+    pub(super) fn read_to_run(tool: Tool, args: &[String]) -> Result<FetchLine> {
+        FetchLine::read(tool, args).map_err(|unread| {
+            let named: Vec<String> =
+                unread.iter().map(|o| format!("unsupported option `{} {o}`", tool.name())).collect();
+            anyhow::anyhow!("{}", named.join("; "))
+        })
+    }
+
     /// Whether `option` takes a value; `None` for an option owlmake does not
     /// read.
     fn arity(&self, option: &str) -> Option<bool> {
@@ -215,12 +235,13 @@ impl FetchLine {
             // is fetched or where it lands.
             (Tool::Curl, "--retry" | "--retry-delay" | "--retry-max-time" | "--max-time" | "-m" | "--connect-timeout" | "--limit-rate") => true,
             (Tool::Wget, "-t" | "--tries" | "-T" | "--timeout" | "--limit-rate" | "--waitretry") => true,
-            (Tool::Curl, "--compressed" | "-R" | "--remote-time") => false,
+            (Tool::Curl, "--compressed" | "-R" | "--remote-time" | "--create-dirs") => false,
+            (Tool::Curl, "-n" | "--netrc" | "--netrc-optional") => false,
             (Tool::Wget, "--no-use-server-timestamps") => false,
-            // What is shown while fetching, redirects (always followed),
-            // certificates, and the directories a file needs (always made).
+            // What is shown while fetching, redirects (always followed) and
+            // certificates.
             (Tool::Curl, "-s" | "--silent" | "-S" | "--show-error" | "-L" | "--location" | "-f" | "--fail") => false,
-            (Tool::Curl, "-q" | "--create-dirs" | "-k" | "--insecure") => false,
+            (Tool::Curl, "-q" | "-k" | "--insecure") => false,
             (Tool::Wget, "-q" | "--quiet" | "-nv" | "--no-verbose" | "--no-check-certificate") => false,
             _ => return None,
         };
@@ -262,6 +283,7 @@ impl FetchLine {
                 }),
                 None => self.data.push(Data::Text(value.to_string())),
             },
+            "-n" | "--netrc" | "--netrc-optional" => self.netrc = true,
             "--compressed" => self.compressed = true,
             "--compression" => {
                 self.compressed = match value.to_ascii_lowercase().as_str() {
@@ -272,6 +294,7 @@ impl FetchLine {
             }
             "-R" | "--remote-time" => self.server_time = true,
             "--no-use-server-timestamps" => self.server_time = false,
+            "--create-dirs" => self.create_dirs = true,
             "-i" | "--input-file" => {
                 if value == "-" {
                     return refused();
@@ -306,6 +329,13 @@ impl FetchLine {
         self.server_time && !(self.tool == Tool::Wget && is_ftp(url))
     }
 
+    /// Whether a server that neither the line nor `url` gives a login is given
+    /// the one `~/.netrc` has for it: wget's way over FTP, and curl's where it is
+    /// told to.
+    fn logs_in_from_netrc(&self, url: &str) -> bool {
+        self.user.is_none() && (self.netrc || (self.tool == Tool::Wget && is_ftp(url)))
+    }
+
     /// The line as a step that fetches one URL to one file, where it is that:
     /// a GET, or a POST of url-encoded form fields, of a URL written in the
     /// line, to the file the line names or `redirect`s its output to. Any
@@ -330,12 +360,12 @@ impl FetchLine {
                 _ => None,
             })
             .collect::<Option<Vec<_>>>()?;
-        // The tool dates the file it writes itself, never one the shell opens
-        // for its output.
-        let (dst, server_time) = match (self.outputs.as_slice(), redirect) {
-            ([], Some(to)) => (to, false),
-            ([out], Some(to)) if out == "-" => (to, false),
-            ([file], None) if file != "-" => (file.as_str(), self.dated_by_server(url)),
+        // The tool dates the file it writes itself and makes its folder, never
+        // those of one the shell opens for its output.
+        let (dst, server_time, create_dirs) = match (self.outputs.as_slice(), redirect) {
+            ([], Some(to)) => (to, false, false),
+            ([out], Some(to)) if out == "-" => (to, false, false),
+            ([file], None) if file != "-" => (file.as_str(), self.dated_by_server(url), self.create_dirs),
             _ => return None,
         };
         // A coding, request headers and a form are HTTP's: a retrieval over
@@ -348,6 +378,8 @@ impl FetchLine {
             headers: if ftp { Vec::new() } else { self.headers.clone() },
             form: if ftp { Vec::new() } else { form },
             server_time,
+            create_dirs,
+            netrc: self.logs_in_from_netrc(url),
         })
     }
 
@@ -374,7 +406,7 @@ impl FetchLine {
             if !user.contains(':') {
                 bail!("`-u {user}` gives no password, and there is no terminal to ask for one");
             }
-            headers.push(("Authorization".to_string(), format!("Basic {}", base64(user.as_bytes()))));
+            headers.push(("Authorization".to_string(), crate::io::net::basic_authorization(user.as_bytes())));
         }
         for h in &self.headers {
             let (name, value) =
@@ -392,8 +424,17 @@ impl FetchLine {
         // wget's one `-O` file holds every answer, so it is written whole.
         let mut joined: Vec<u8> = Vec::new();
         let mut joined_date: Option<i64> = None;
+        if !self.create_dirs {
+            for file in self.outputs.iter().filter(|o| o.as_str() != "-") {
+                folder_is_there(dir, file)?;
+            }
+        }
         for (i, url) in urls.iter().enumerate() {
-            let login = self.user.as_deref();
+            let login = match &self.user {
+                Some(given) => Login::Given(given),
+                None if self.logs_in_from_netrc(url) => Login::Netrc,
+                None => Login::Anonymous,
+            };
             let dated = self.dated_by_server(url);
             let (bytes, modified) = fetch(method, url, self.coding(), &headers, body.as_deref(), login, dated)
                 .with_context(|| format!("fetching {url}"))?;
@@ -408,7 +449,7 @@ impl FetchLine {
                 (_, "-") => stdout.write_all(&bytes).context("writing to standard output")?,
                 (Tool::Wget, "") => {
                     let target = self.named_after(url, dir)?;
-                    write_dated(&target, &bytes, modified)?;
+                    write_dated(&target, &bytes, modified, true)?;
                     status!("fetched {url} → {} ({} bytes)", target.display(), bytes.len());
                 }
                 (Tool::Wget, _) => {
@@ -416,13 +457,13 @@ impl FetchLine {
                     joined_date = modified;
                 }
                 (Tool::Curl, file) => {
-                    write_dated(&dir.join(file), &bytes, modified)?;
+                    write_dated(&dir.join(file), &bytes, modified, self.create_dirs)?;
                     status!("fetched {url} → {file} ({} bytes)", bytes.len());
                 }
             }
         }
         if let (Tool::Wget, Some(file)) = (self.tool, self.outputs.last().filter(|o| o.as_str() != "-")) {
-            write_dated(&dir.join(file), &joined, joined_date)?;
+            write_dated(&dir.join(file), &joined, joined_date, self.create_dirs)?;
             status!("fetched {} → {file} ({} bytes)", urls.join(" "), joined.len());
         }
         stdout.flush().context("writing to standard output")
@@ -490,9 +531,20 @@ fn is_fetched(url: &str) -> bool {
     is_http(url) || FtpUrl::parse(url).is_ok()
 }
 
+/// The login a fetch gives a server its URL gives none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Login<'a> {
+    Anonymous,
+    /// `USER:PASSWORD`, which an HTTP request's `headers` hold already. It is
+    /// given in place of the URL's.
+    Given(&'a str),
+    /// The one `~/.netrc` has for the server, where it has one.
+    Netrc,
+}
+
 /// Fetch `url`. Over HTTP or HTTPS it is a `method` request with `headers` and
 /// `body`, whose answer's coding is kept or undone as `coding` says; over FTP
-/// the file is retrieved, logged in as the `USER:PASSWORD` given where one is.
+/// the file is retrieved.
 /// The bytes, and — where `dated` asks for it and the server says — the time
 /// the server dates them by, in seconds since 1970-01-01 UTC.
 pub(super) fn fetch(
@@ -501,15 +553,20 @@ pub(super) fn fetch(
     coding: Coding,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
-    login: Option<&str>,
+    login: Login,
     dated: bool,
 ) -> Result<(Vec<u8>, Option<i64>)> {
+    let netrc = login == Login::Netrc;
     if is_ftp(url) {
         let file = FtpUrl::parse(url).map_err(|why| anyhow::anyhow!("`{url}` {why}"))?;
-        let retrieved = crate::io::ftp::retrieve(&file, login, dated)?;
+        let given = match login {
+            Login::Given(given) => Some(given),
+            Login::Anonymous | Login::Netrc => None,
+        };
+        let retrieved = crate::io::ftp::retrieve(&file, given, netrc, dated)?;
         return Ok((retrieved.bytes, retrieved.modified));
     }
-    let (bytes, last_modified) = crate::io::http_send_dated(method, url, coding, headers, body)?;
+    let (bytes, last_modified) = crate::io::http_send_dated(method, url, coding, headers, body, netrc)?;
     Ok((bytes, last_modified.as_deref().filter(|_| dated).and_then(http_date_secs)))
 }
 
@@ -555,34 +612,30 @@ fn percent_decoded(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Write a fetched file, making the directory it goes in, and date it with
-/// the server's time (seconds since 1970-01-01 UTC) where one is given to date
-/// it by.
-pub(super) fn write_dated(target: &Path, bytes: &[u8], modified: Option<i64>) -> Result<()> {
-    if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent).ok();
+/// Fail where the folder that `file` goes in, from `dir`, is missing, for a
+/// fetch that does not make it. Asked before anything is fetched: a download
+/// that has nowhere to go is not made.
+pub(super) fn folder_is_there(dir: &Path, file: &str) -> Result<()> {
+    match dir.join(file).parent() {
+        Some(folder) if !folder.as_os_str().is_empty() && !folder.is_dir() => {
+            bail!("{file}: No such file or directory")
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Write a fetched file, making the folder it goes in where `create_dirs` says
+/// to, and date it with the server's time (seconds since 1970-01-01 UTC) where
+/// one is given to date it by.
+pub(super) fn write_dated(target: &Path, bytes: &[u8], modified: Option<i64>, create_dirs: bool) -> Result<()> {
+    if let Some(folder) = target.parent().filter(|_| create_dirs) {
+        std::fs::create_dir_all(folder).with_context(|| format!("making {}", folder.display()))?;
     }
     std::fs::write(target, bytes).with_context(|| format!("writing {}", target.display()))?;
     if let Some(t) = modified {
         let _ = set_file_mtime(target, t);
     }
     Ok(())
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = chunk.iter().fold(0u32, |n, b| n << 8 | *b as u32) << (8 * (3 - chunk.len()));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 /// The options and values of the `curl` and `wget` commands in a shell line
@@ -606,7 +659,7 @@ pub(crate) fn unread_in_shell_line(commands: &[Vec<String>]) -> Option<(Tool, Ve
     })
 }
 
-fn is_assignment(word: &str) -> bool {
+pub(super) fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
             && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -634,13 +687,8 @@ fn without_redirections(args: &[String]) -> Vec<String> {
 /// `om curl …` / `om wget …`: the command a recipe line names, answered here.
 /// The process's working directory and standard output are the command's.
 pub fn main(tool: Tool, args: &[String]) -> i32 {
-    let outcome = match FetchLine::read(tool, args) {
-        Ok(line) => line.run(Path::new("."), &mut std::io::stdout().lock()),
-        Err(unread) => Err(anyhow::anyhow!(
-            "{}",
-            unread.iter().map(|o| format!("unsupported option `{} {o}`", tool.name())).collect::<Vec<_>>().join("; ")
-        )),
-    };
+    let outcome = FetchLine::read_to_run(tool, args)
+        .and_then(|line| line.run(Path::new("."), &mut std::io::stdout().lock()));
     match outcome {
         Ok(()) => 0,
         Err(e) => {
@@ -782,12 +830,5 @@ mod tests {
         ] {
             assert_eq!(file_name_of(url), name, "{url}");
         }
-    }
-
-    #[test]
-    fn credentials_are_sent_as_basic_authorization() {
-        assert_eq!(base64(b"someone:pw"), "c29tZW9uZTpwdw==");
-        assert_eq!(base64(b"ab"), "YWI=");
-        assert_eq!(base64(b"abc"), "YWJj");
     }
 }

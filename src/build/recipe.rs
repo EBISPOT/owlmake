@@ -127,6 +127,17 @@ pub enum FileOp {
         /// only curl does, with `-R`.
         #[serde(default, skip_serializing_if = "is_false")]
         server_time: bool,
+        /// The folder `dst` goes in is made where it is missing (`curl
+        /// --create-dirs`). Otherwise a missing folder fails the fetch, before
+        /// anything is asked of the server.
+        #[serde(default, skip_serializing_if = "is_false")]
+        create_dirs: bool,
+        /// A server the URL gives no login is given the one `~/.netrc` has for
+        /// it, where it has one: over FTP what wget does, and anywhere what
+        /// `curl --netrc` does. The login is whoever runs the build's, so the
+        /// file is read when the step runs and no plan holds what it says.
+        #[serde(default, skip_serializing_if = "is_false")]
+        netrc: bool,
     },
     /// `babelon merge A.tsv B.tsv … -o OUT` — concatenate babelon translation
     /// tables. A file-to-file op rather than a model op: the result is a TSV that
@@ -481,9 +492,13 @@ impl FileOp {
                 }
                 (!paths.is_empty()).then_some(FileOp::Mkdir { paths, parents })
             }
+            // An option gives the files another date than now (`-d DATE`,
+            // `-r FILE`), or makes none (`-c`): the shell's `touch` to do.
             "touch" => {
-                let paths: Vec<String> = rest.iter().filter(|a| !a.starts_with('-')).cloned().collect();
-                (!paths.is_empty()).then_some(FileOp::Touch { paths })
+                if rest.is_empty() || rest.iter().any(|a| a.starts_with('-')) {
+                    return None;
+                }
+                Some(FileOp::Touch { paths: rest.to_vec() })
             }
             // `wget URL -O DST` / `curl URL -o DST`, or either with `> DST`: one
             // URL to one file, with curl's request headers and url-encoded form
@@ -497,10 +512,15 @@ impl FileOp {
                 line.as_file_op(to)
             }
             // `cat SRC... >|>> DST` — concatenate into a file. Without a redirect
-            // `cat` just streams to stdout, which isn't a file operation.
+            // `cat` just streams to stdout, which isn't a file operation. With an
+            // option (`-n` numbers the lines) or `-` for standard input it writes
+            // something other than its files' bytes, which is the shell's to do.
             "cat" => {
                 let (dst, append) = stdout?;
-                (!rest.is_empty()).then(|| FileOp::Concat { src: rest.to_vec(), dst: dst.to_string(), append })
+                if rest.is_empty() || rest.iter().any(|a| a.starts_with('-')) {
+                    return None;
+                }
+                Some(FileOp::Concat { src: rest.to_vec(), dst: dst.to_string(), append })
             }
             // `sort [-u] [-o OUT] [IN]` (or `sort … > OUT`). Modelled only when an
             // output target is given (a `-o`/redirect); a sort to stdout is not a
@@ -550,31 +570,6 @@ impl FileOp {
         }
     }
 
-    /// Whether the operation changes the filesystem in a way later steps depend
-    /// on, so it must run even inside the in-memory model pipeline, which cannot
-    /// reproduce it by writing its model at the end. `Copy`/`Move` are excluded
-    /// because one onto the rule's target is output bookkeeping — a rule's closing
-    /// `mv $@.tmp $@` says where the target goes, which the model write already
-    /// handles. One to any other file runs where it stands all the same.
-    ///
-    /// `Remove`/`Mkdir`/`Touch` belong here: steps are the only execution path,
-    /// so skipping them leaks every intermediate a rule cleans up — EFO's mondo
-    /// import would leave its `*.hgnc.tsv`/`*.hgnc.txt` behind.
-    pub fn is_side_effect(&self) -> bool {
-        matches!(
-            self,
-            FileOp::Concat { .. }
-                | FileOp::Sort { .. }
-                | FileOp::Print { .. }
-                | FileOp::Fetch { .. }
-                | FileOp::BabelonMerge { .. }
-                | FileOp::BabelonPrepare { .. }
-                | FileOp::Remove { .. }
-                | FileOp::Mkdir { .. }
-                | FileOp::Touch { .. }
-        )
-    }
-
     /// A short human-readable label for the plan view.
     pub fn label(&self) -> String {
         match self {
@@ -594,13 +589,14 @@ impl FileOp {
                 format!("mkdir{} {}", if *parents { " -p" } else { "" }, paths.join(" "))
             }
             FileOp::Touch { paths } => format!("touch {}", paths.join(" ")),
-            FileOp::Fetch { url, dst, coding, form, .. } => {
+            FileOp::Fetch { url, dst, coding, form, netrc, .. } => {
                 let coding = match coding {
                     crate::io::Coding::AsSent => "",
                     crate::io::Coding::Identity => "[identity]",
                     crate::io::Coding::Decoded => "[decoded]",
                     crate::io::Coding::DecodedUnlessGzipFile => "[decoded unless gzip file]",
                 };
+                let coding = format!("{coding}{}", if *netrc { "[netrc]" } else { "" });
                 if form.is_empty() {
                     format!("fetch{coding} {url} → {dst}")
                 } else {
@@ -821,7 +817,10 @@ impl FileOp {
                     }
                 }
             }
-            FileOp::Fetch { url, dst, coding, headers, form, server_time } => {
+            FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc } => {
+                if !create_dirs {
+                    super::fetch::folder_is_there(dir, dst)?;
+                }
                 let headers = headers
                     .iter()
                     .map(|h| header_parts(h).with_context(|| format!("`{h}` is not a request header (`Name: value`)")))
@@ -830,8 +829,9 @@ impl FileOp {
                 // that writes one has run before this step by then.
                 let body = if form.is_empty() { None } else { Some(form_body(form, dir)?) };
                 let method = if body.is_some() { "POST" } else { "GET" };
+                let login = if *netrc { super::fetch::Login::Netrc } else { super::fetch::Login::Anonymous };
                 let (bytes, modified) =
-                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), None, *server_time)
+                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), login, *server_time)
                         .with_context(|| format!("fetching {url}"))?;
                 // Up-to-date checks compare dates, so the file carries the one
                 // its recipe's tool gives it: the server's `Last-Modified` keeps
@@ -839,7 +839,7 @@ impl FileOp {
                 // committed `reports/mondo_base_last_release-report.tsv` made
                 // from it, and a file dated when it is written has what is made
                 // from it remade.
-                super::fetch::write_dated(&p(dst), &bytes, modified)?;
+                super::fetch::write_dated(&p(dst), &bytes, modified, *create_dirs)?;
                 status!("fetched {url} → {dst} ({} bytes)", bytes.len());
             }
             FileOp::Touch { paths } => {
@@ -922,7 +922,7 @@ impl FileOp {
 
 /// Seconds since the Unix epoch for an RFC 7231 HTTP date
 /// (`Wed, 07 Jul 2026 14:00:00 GMT`), or `None` if it does not parse.
-pub(super) fn http_date_secs(s: &str) -> Option<i64> {
+pub(crate) fn http_date_secs(s: &str) -> Option<i64> {
     const MONTHS: [&str; 12] =
         ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     // `Day, DD Mon YYYY HH:MM:SS GMT`
@@ -1357,12 +1357,14 @@ fn run_sub(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(String
 
 /// Environment names an owlmake child is allowed to inherit.
 ///
-/// Every entry either has to be there for the process to work at all, or is
-/// diagnostic. Nothing here can change what a step writes.
+/// Every entry either has to be there for the process to work at all, says how
+/// this machine reaches the network ([`crate::io::net`]), or is diagnostic.
+/// Nothing here can change what a step writes.
 const CHILD_ENV_ALLOWED: &[&str] = &[
     "PATH", "HOME", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "LC_CTYPE",
     "TERM", "NO_COLOR", "OWLMAKE_COLOR", "COLUMNS",
     "OWLMAKE_PROGRESS", "OWLMAKE_TIMING", "OWLMAKE_TIMESTAMPS",
+    "http_proxy", "https_proxy", "HTTPS_PROXY", "ftp_proxy", "FTP_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY",
     "SYSTEMROOT", "USERPROFILE", "APPDATA", // Windows needs these to spawn
 ];
 
@@ -1391,6 +1393,11 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
         if k.to_str().is_some_and(|k| CHILD_ENV_ALLOWED.contains(&k)) {
             cmd.env(k, v);
         }
+    }
+    // A file the recipe keeps standard error in holds what the command has to
+    // say, and the same for the same build: no progress, and no clock.
+    if redir.stderr.is_some() {
+        cmd.env("OWLMAKE_PROGRESS", "0").env("OWLMAKE_TIMESTAMPS", "0");
     }
     // This run's `VAR=value` assignments are an explicit run input, so they DO
     // reach the child: a variable given on the command line is exported into
@@ -1442,7 +1449,9 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
 /// directory is first on its `PATH`, so a script the line starts that calls a
 /// served tool by name reaches this binary too, as does a served program that
 /// `java` or `perl` is handed, and the run's assignments are in its
-/// environment ([`exported`]).
+/// environment ([`exported`]). What a fetch of the line feeds waits for the
+/// fetch, so one that fails fails its pipeline and leaves no file
+/// ([`hold`](super::held_fetch::hold)).
 ///
 /// A recipe line, a captured command and a condition a shell decides all start
 /// here, so no command of a step reaches a program of the machine's under a
@@ -1450,6 +1459,8 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
 fn step_shell(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(String, String)]) -> Result<(Command, String)> {
     let shims = shim_dir(exe)?;
     let rewritten = served_in_assignments(&rewrite_tools(sub, exe, robot_prefix), dir, &shims)?;
+    let om = format!("'{}'", shims.join("om").display().to_string().replace('\'', r"'\''"));
+    let rewritten = super::held_fetch::hold(&rewritten, &om);
     let mut cmd = Command::new("sh");
     cmd.arg("-c").arg(&rewritten).current_dir(dir);
     // The shim directory leads whichever `PATH` the shell is to have: the
@@ -2016,6 +2027,23 @@ pub(crate) fn is_status_test(command: &str) -> bool {
     matches!(command.trim().trim_start_matches(['@', '+']).split_whitespace().next(), Some("test" | "["))
 }
 
+/// Whether a command line is one command that prints what is in the files it
+/// names and writes to none of them, so each is as it was once it has run.
+pub(crate) fn only_shows(command: &str) -> bool {
+    let line = command.trim().trim_start_matches(['@', '+']);
+    let Some(robot::SimpleCommand { words, redirections }) = robot::SimpleCommand::read(line) else { return false };
+    let Some((word, args)) = words.split_first() else { return false };
+    redirections.is_empty()
+        && !has_shell_expansion(line)
+        && match word.as_str() {
+            "cat" | "head" | "tail" | "cut" => true,
+            "sort" => !args.iter().any(|a| a.starts_with("-o") || a.starts_with("--o")),
+            // A second operand is the file `uniq` writes.
+            "uniq" => args.iter().filter(|a| !a.starts_with('-')).count() < 2,
+            _ => false,
+        }
+}
+
 /// Whether a command line contains a top-level single `|` (a pipeline).
 pub(crate) fn has_pipe(s: &str) -> bool {
     split_pipe(s).len() > 1
@@ -2248,6 +2276,23 @@ mod tests {
         }
     }
 
+    /// A fetch logs in with `~/.netrc` where its tool does: wget over FTP, and
+    /// curl where it says so, unless the line gives a login of its own.
+    #[test]
+    fn a_fetch_says_whether_it_logs_in_from_the_netrc() {
+        for (line, expected) in [
+            ("wget ftp://x/a.obo -O a.obo", true),
+            ("wget http://x/a.owl -O a.owl", false),
+            ("curl ftp://x/a.obo -o a.obo", false),
+            ("curl -sSn ftp://x/a.obo -o a.obo", true),
+            ("curl --netrc http://x/a.owl -o a.owl", true),
+            ("curl --netrc-optional https://x/a.owl -o a.owl", true),
+        ] {
+            let Some(FileOp::Fetch { netrc, .. }) = FileOp::parse(&tok(line)) else { panic!("not a fetch: {line}") };
+            assert_eq!(netrc, expected, "{line}");
+        }
+    }
+
     /// Every command word the shim directory serves is one a plan's `requires`
     /// counts as served, so a shell step that names one asks the machine for
     /// nothing.
@@ -2352,13 +2397,14 @@ mod tests {
              --data-urlencode 'query={}' -o tmp/sl_subclassof.ttl",
             one_line_ref("tmp/sl_subclassof.sparql")
         );
-        let Some(FileOp::Fetch { url, dst, coding, headers, form, server_time }) = FileOp::parse(&tok(&line)) else {
+        let Some(FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc: false }) = FileOp::parse(&tok(&line)) else {
             panic!("not a fetch: {line}")
         };
         assert_eq!(url, "https://beta.sparql.swisslipids.org/sparql/");
         assert_eq!(dst, "tmp/sl_subclassof.ttl");
         assert_eq!(coding, crate::io::Coding::AsSent, "the answer is written as sent");
         assert!(!server_time, "and dated when it is written");
+        assert!(!create_dirs, "into a folder that is there");
         assert_eq!(headers, ["accept:text/turtle"]);
         let query = FormField {
             name: "query".into(),
@@ -2550,7 +2596,7 @@ mod tests {
     /// A file operation takes a command's redirections only where it does what
     /// they say: its standard output written to one file, by an operation
     /// whose output is what it prints. Anything else leaves the command to the
-    /// shell.
+    /// shell, and so does an option of `cat`, whose words are otherwise files.
     #[test]
     fn a_file_operation_takes_only_the_redirections_it_does() {
         let op = |line: &str| {
@@ -2570,6 +2616,9 @@ mod tests {
             "echo hi 2> b.txt",
             "cat a",
             "cat < a > b",
+            "cat -n a > b",
+            "cat a - > b",
+            "cat -- a >> b",
             "sort a >> b",
             "sort -o a b > c",
             "sort < a > b",

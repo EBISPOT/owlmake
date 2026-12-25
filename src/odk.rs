@@ -366,6 +366,13 @@ fn configuration_under(
                     });
                     continue;
                 }
+                // One that extends the standard target with no prerequisite is
+                // that target as it stands, which the file only releases: the
+                // rule that makes it, a pattern rule among them, is still the
+                // standard build's.
+                if t.extends && t.needs.is_empty() && t.order_only.is_empty() {
+                    continue;
+                }
                 let needs: Vec<String> =
                     t.needs.iter().filter(|n| !t.order_only.contains(n)).cloned().collect();
                 let rule = makefile::Rule {

@@ -5,6 +5,10 @@
 //! mode over a passive data connection. Where the file is to be dated by the
 //! server, it asks for the file's modification time (`MDTM`) as well.
 //!
+//! Where the environment names a proxy for FTP servers ([`super::net`]), the
+//! proxy retrieves the file: it is asked for the URL over HTTP and answers with
+//! the bytes.
+//!
 //! Only a URL that names one file is retrieved ([`FtpUrl::parse`]): one that
 //! names a directory, or files by a pattern, is not read.
 
@@ -12,6 +16,8 @@
 // unused.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
+#[cfg(not(target_arch = "wasm32"))]
+use super::net::{self, Proxy};
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::anyhow;
 #[cfg(not(target_arch = "wasm32"))]
@@ -33,6 +39,8 @@ pub(crate) struct FtpUrl {
     /// empty step between two others changes to nothing and is left out.
     dirs: Vec<Vec<u8>>,
     file: Vec<u8>,
+    /// The path as the URL writes it, from its first `/`.
+    path: String,
 }
 
 /// Whether `url` is an `ftp://` URL.
@@ -102,7 +110,17 @@ impl FtpUrl {
                 step => dirs.push(unescaped(step)?),
             }
         }
-        Ok(FtpUrl { login, host: host.to_string(), port, dirs, file: unescaped(file)? })
+        Ok(FtpUrl { login, host: host.to_string(), port, dirs, file: unescaped(file)?, path: format!("/{path}") })
+    }
+
+    /// `HOST[:PORT]`, as a URL and a `Host` header write it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn server(&self) -> String {
+        let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
+        match self.port {
+            21 => host,
+            port => format!("{host}:{port}"),
+        }
     }
 }
 
@@ -167,32 +185,46 @@ fn refused(what: &str, code: u16, text: &str) -> Failure {
     }
 }
 
+/// A login's user and password.
+#[cfg(not(target_arch = "wasm32"))]
+type Login = (Vec<u8>, Vec<u8>);
+
 /// Retrieve the file `url` names, logged in as the `USER:PASSWORD` given
-/// (`curl -u`), else as the URL's user, else as `anonymous`. With `dated`, ask
-/// for the file's modification time too.
+/// (`curl -u`), else as the URL's user, else, with `netrc`, as the user
+/// `~/.netrc` gives the host, else as `anonymous`. With `dated`, ask for the
+/// file's modification time too.
 ///
 /// Retried as an HTTP fetch is: an attempt that fails for a reason another
 /// may not meet is followed by another, up to five; the server's answer — no
 /// such file, a login refused — is the outcome.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn retrieve(url: &FtpUrl, login: Option<&str>, dated: bool) -> anyhow::Result<Retrieved> {
-    let (user, password): (&[u8], &[u8]) = match (login, &url.login) {
-        (Some(given), _) => {
-            let (user, password) = given.split_once(':').unwrap_or((given, ""));
+pub(crate) fn retrieve(url: &FtpUrl, login: Option<&str>, netrc: bool, dated: bool) -> anyhow::Result<Retrieved> {
+    let given = match (login, &url.login) {
+        (Some(login), _) => Some(login.to_string()),
+        (None, None) if netrc => net::netrc_login(&url.host)?,
+        _ => None,
+    };
+    let login: Option<Login> = match given {
+        Some(given) => {
+            let (user, password) = given.split_once(':').unwrap_or((&given, ""));
             if given.bytes().any(|b| matches!(b, 0..=31 | 127)) {
                 anyhow::bail!("the login `{user}` has a control character");
             }
-            (user.as_bytes(), password.as_bytes())
+            Some((user.into(), password.into()))
         }
-        (None, Some((user, password))) => (user, password),
-        (None, None) => (b"anonymous", ANONYMOUS_PASSWORD),
+        None => url.login.clone(),
     };
+    let proxy = net::proxy_for("ftp", &url.host)?;
     let mut last = None;
     for attempt in 0..5u32 {
         if attempt > 0 {
             std::thread::sleep(std::time::Duration::from_secs(1u64 << (attempt - 1)));
         }
-        match attempt_retrieval(url, user, password, dated) {
+        let attempted = match &proxy {
+            Some(proxy) => attempt_through(proxy, url, login.as_ref(), dated),
+            None => attempt_retrieval(url, login.as_ref(), dated),
+        };
+        match attempted {
             Ok(retrieved) => return Ok(retrieved),
             Err(Failure::Answer(e)) => return Err(e),
             Err(Failure::Again(e)) => last = Some(e),
@@ -203,12 +235,83 @@ pub(crate) fn retrieve(url: &FtpUrl, login: Option<&str>, dated: bool) -> anyhow
 
 /// wasm has no network — see [`crate::io::http_get`].
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn retrieve(url: &FtpUrl, _login: Option<&str>, _dated: bool) -> anyhow::Result<Retrieved> {
+pub(crate) fn retrieve(url: &FtpUrl, _login: Option<&str>, _netrc: bool, _dated: bool) -> anyhow::Result<Retrieved> {
     anyhow::bail!("retrieving a file from {} over the network is not supported in the wasm build", url.host)
 }
 
+/// Ask `proxy` for the file: a GET of the FTP URL. The login goes in the URL and
+/// as basic authorization, since a proxy may read either.
+///
+/// The request is HTTP/1.0, so the answer's body is sent whole and ends where
+/// its `Content-Length` says, or without one where the connection does.
 #[cfg(not(target_arch = "wasm32"))]
-fn attempt_retrieval(url: &FtpUrl, user: &[u8], password: &[u8], dated: bool) -> Result<Retrieved, Failure> {
+fn attempt_through(proxy: &Proxy, url: &FtpUrl, login: Option<&Login>, dated: bool) -> Result<Retrieved, Failure> {
+    let through = format!("the proxy {}:{}", proxy.host, proxy.port);
+    let server = url.server();
+    let mut user_info = String::new();
+    let mut headers = format!("Host: {server}\r\nUser-Agent: owlmake/{}\r\nAccept: */*\r\n", env!("CARGO_PKG_VERSION"));
+    if let Some((user, password)) = login {
+        user_info = format!("{}:{}@", net::percent_encoded(user), net::percent_encoded(password));
+        let login = [user.as_slice(), password].join(&b':');
+        headers.push_str(&format!("Authorization: {}\r\n", net::basic_authorization(&login)));
+    }
+    if let Some(given) = proxy.authorization() {
+        headers.push_str(&format!("Proxy-Authorization: {given}\r\n"));
+    }
+    // What a URL may not hold as it is, a blank among it, ends the request line.
+    let path: String = url.path.chars().map(|c| match c {
+        '!'..='~' => c.to_string(),
+        c => net::percent_encoded(c.to_string().as_bytes()),
+    }).collect();
+    let mut stream = dial(&proxy.host, proxy.port)?;
+    stream.write_all(format!("GET ftp://{user_info}{server}{path} HTTP/1.0\r\n{headers}\r\n").as_bytes())?;
+
+    let mut answer = std::io::BufReader::new(stream);
+    let mut line = || -> std::io::Result<String> {
+        let mut line = Vec::new();
+        if answer.read_until(b'\n', &mut line)? == 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the proxy closed the connection"));
+        }
+        Ok(String::from_utf8_lossy(&line).trim_end().to_string())
+    };
+    let status = line()?;
+    let code = status.split_once(' ').filter(|(version, _)| version.starts_with("HTTP/"));
+    let Some(code) = code.and_then(|(_, rest)| rest.get(..3)?.parse::<u16>().ok()) else {
+        return Err(Failure::Again(anyhow!("{through} sent `{status}`, which is no answer to an HTTP request")));
+    };
+    let (mut length, mut modified) = (None, None);
+    loop {
+        let header = line()?;
+        let Some((name, value)) = header.split_once(':') else { break };
+        match name.to_ascii_lowercase().as_str() {
+            "content-length" => length = value.trim().parse::<u64>().ok(),
+            "last-modified" => modified = crate::build::recipe::http_date_secs(value.trim()),
+            "transfer-encoding" => {
+                return Err(Failure::Answer(anyhow!("{through} sent the file coded as `{}`, unasked", value.trim())));
+            }
+            _ => {}
+        }
+    }
+    if !(200..300).contains(&code) {
+        let e = anyhow!("{through} answered {}", status.split_once(' ').map_or("", |(_, rest)| rest));
+        return Err(if code >= 500 { Failure::Again(e) } else { Failure::Answer(e) });
+    }
+    let mut bytes = Vec::new();
+    answer.read_to_end(&mut bytes)?;
+    match length {
+        Some(length) if length != bytes.len() as u64 => {
+            Err(Failure::Again(anyhow!("{through} sent {} of the file's {length} bytes", bytes.len())))
+        }
+        _ => Ok(Retrieved { bytes, modified: modified.filter(|_| dated) }),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn attempt_retrieval(url: &FtpUrl, login: Option<&Login>, dated: bool) -> Result<Retrieved, Failure> {
+    let (user, password) = match login {
+        Some((user, password)) => (user.as_slice(), password.as_slice()),
+        None => (&b"anonymous"[..], ANONYMOUS_PASSWORD),
+    };
     let mut control = Control::connect(&url.host, url.port)?;
     let shown = String::from_utf8_lossy(user).into_owned();
     // The greeting; `120` says when the service will be ready, and is followed
@@ -279,12 +382,7 @@ struct Control {
 #[cfg(not(target_arch = "wasm32"))]
 impl Control {
     fn connect(host: &str, port: u16) -> Result<Control, Failure> {
-        use std::net::ToSocketAddrs as _;
-        let addresses: Vec<std::net::SocketAddr> = (host, port)
-            .to_socket_addrs()
-            .map_err(|e| Failure::Again(anyhow!("resolving {host}: {e}")))?
-            .collect();
-        let writer = connect(&addresses).map_err(|e| Failure::Again(anyhow!("connecting to {host}:{port}: {e}")))?;
+        let writer = dial(host, port)?;
         let server = writer.peer_addr()?.ip();
         Ok(Control { reader: std::io::BufReader::new(writer.try_clone()?), writer, server })
     }
@@ -377,6 +475,17 @@ impl Control {
         let address = std::net::SocketAddr::new(self.server, port);
         connect(&[address]).map_err(|e| Failure::Again(anyhow!("opening a data connection to {address}: {e}")))
     }
+}
+
+/// A connection to `host`.
+#[cfg(not(target_arch = "wasm32"))]
+fn dial(host: &str, port: u16) -> Result<std::net::TcpStream, Failure> {
+    use std::net::ToSocketAddrs as _;
+    let addresses: Vec<std::net::SocketAddr> = (host, port)
+        .to_socket_addrs()
+        .map_err(|e| Failure::Again(anyhow!("resolving {host}: {e}")))?
+        .collect();
+    connect(&addresses).map_err(|e| Failure::Again(anyhow!("connecting to {host}:{port}: {e}")))
 }
 
 /// A connection to the first of `addresses` that takes one, waiting a minute

@@ -265,7 +265,8 @@ pub struct OwlmakeSpec {
     /// nothing. Stated, it is the whole list and replaces the one the standard
     /// build derives from its default goal. EFO's `all` covers `all_imports
     /// all_gwas all_components release qc`, so a bare build that stopped at the
-    /// release artefacts would leave the QC unrun.
+    /// release artefacts would leave the QC unrun. A file in the list that nothing
+    /// in the plan makes is a source the build needs, and fails without.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_targets: Option<Vec<String>>,
     /// What a bare build makes for a run whose parameters are of other cases
@@ -691,6 +692,15 @@ pub struct ArtefactSpec {
     pub artefact: bool,
 }
 
+/// The directory a plan keeps its mirrors in, from the ontology directory: its
+/// `MIRRORDIR`, or `mirror`.
+fn mirror_dir(variables: &std::collections::BTreeMap<String, String>) -> &str {
+    match variables.get("MIRRORDIR").map(|d| d.trim()) {
+        Some(d) if !d.is_empty() => d,
+        _ => "mirror",
+    }
+}
+
 impl ImportSpec {
     pub fn from_plan(i: &ImportPlan) -> Self {
         ImportSpec {
@@ -713,8 +723,9 @@ impl ImportSpec {
     /// closure, and BFO's disjointness with it, into EFO's module.
     ///
     /// Whether the module is already on disk, and what it lacks, are facts about
-    /// this checkout and are derived here rather than read.
-    pub fn into_plan(self, dir: &Path, merged_cached: bool) -> ImportPlan {
+    /// this checkout and are derived here rather than read. `mirror_dir` is where
+    /// the plan keeps its mirrors ([`mirror_dir`]).
+    pub fn into_plan(self, dir: &Path, mirror_dir: &str, merged_cached: bool) -> ImportPlan {
         let mut plan = ImportPlan {
             id: self.id,
             source: self.source,
@@ -726,7 +737,7 @@ impl ImportSpec {
             mirror_steps: self.mirror_steps.into_iter().map(StepSpec::into_step).collect(),
             mirror_inputs: self.mirror_inputs,
         };
-        let (cached, gaps) = crate::plan::gaps::import_state(dir, &plan, merged_cached);
+        let (cached, gaps) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
         plan.cached = cached;
         plan.gaps = gaps;
         plan
@@ -1290,8 +1301,12 @@ pub enum StepSpec {
     Mint {
         temp_id_prefix: String,
         id_range_name: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id_ranges: Option<String>,
+        /// The ID-range file the IDs are drawn from. A command that names none
+        /// draws from the one file named `*-idranges.owl` beside the edit file,
+        /// and the file states that pattern: a build where it names no file, or
+        /// more than one, fails.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        id_ranges: Vec<String>,
     },
     /// Inject subset / synonym-type subproperty declarations.
     Normalize {
@@ -1588,6 +1603,12 @@ pub enum StepSpec {
     /// each `Name: value`; `form` fields make it a POST of them, url-encoded.
     /// An `ftp://` URL names one file, which is written as the server sends
     /// it.
+    ///
+    /// A fetch that fails, one the server answers with an HTTP error such as
+    /// a 404 included, fails the step and writes no file. This is deliberate,
+    /// and differs from the tools: `curl` without `-f` saves the error page and
+    /// succeeds, and `wget -O` leaves an empty file. A `curl` or `wget` in a
+    /// `shell` step fails the pipeline it is part of in the same way.
     Fetch {
         url: String,
         dst: String,
@@ -1612,6 +1633,16 @@ pub enum StepSpec {
         /// so whatever is made from it is remade.
         #[serde(default, skip_serializing_if = "is_false")]
         server_time: bool,
+        /// The folder `dst` goes in is made where it is missing (`curl
+        /// --create-dirs`). Absent: a missing folder fails the step.
+        #[serde(default, skip_serializing_if = "is_false")]
+        create_dirs: bool,
+        /// Log in to a server the URL gives no login with the one the
+        /// `~/.netrc` of whoever runs the build has for it (wget over FTP, and
+        /// `curl --netrc`). Absent, or where it has none: log in to an FTP
+        /// server as `anonymous`, and give an HTTP server no login.
+        #[serde(default, skip_serializing_if = "is_false")]
+        netrc: bool,
     },
     /// `babelon merge` — concatenate translation tables into one TSV.
     #[serde(rename = "babelon-merge")]
@@ -1856,7 +1887,7 @@ impl OwlmakeSpec {
         let imports: Vec<ImportPlan> = self
             .imports
             .into_iter()
-            .map(|i| i.into_plan(dir, merged_cached))
+            .map(|i| i.into_plan(dir, mirror_dir(&self.variables), merged_cached))
             .collect();
 
         // Gaps are diagnostics about THIS filesystem, so they are re-derived here
@@ -2790,13 +2821,15 @@ impl StepSpec {
             },
             FileOp::Mkdir { paths, parents } => StepSpec::Mkdir { paths: paths.clone(), parents: *parents },
             FileOp::Touch { paths } => StepSpec::Touch { paths: paths.clone() },
-            FileOp::Fetch { url, dst, coding, headers, form, server_time } => StepSpec::Fetch {
+            FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc } => StepSpec::Fetch {
                 url: url.clone(),
                 dst: dst.clone(),
                 coding: *coding,
                 headers: headers.clone(),
                 form: form.clone(),
                 server_time: *server_time,
+                create_dirs: *create_dirs,
+                netrc: *netrc,
             },
             // Both babelon table ops round-trip through the plan verbatim: the
             // spec mirrors the op field for field.
@@ -3376,8 +3409,8 @@ impl StepSpec {
             }
             StepSpec::Mkdir { paths, parents } => Step::File(FileOp::Mkdir { paths, parents }),
             StepSpec::Touch { paths } => Step::File(FileOp::Touch { paths }),
-            StepSpec::Fetch { url, dst, coding, headers, form, server_time } => {
-                Step::File(FileOp::Fetch { url, dst, coding, headers, form, server_time })
+            StepSpec::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc } => {
+                Step::File(FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs, netrc })
             }
             StepSpec::BabelonMerge {
                 inputs,
@@ -4405,16 +4438,26 @@ impl OwlmakeSpec {
                     // The standard target as it stands, released.
                     own = ArtefactSpec { extends: true, ..ArtefactSpec::named(&t.target) };
                 }
-                // The standard target with prerequisites added: record the additions.
+                // The standard target with prerequisites added: record the
+                // additions. They join after its own, so a target that has
+                // them in another order, or is made from another first
+                // prerequisite, is stated whole.
                 Some(theirs) => {
+                    let normal = |t: &ArtefactSpec| -> Vec<String> {
+                        t.needs.iter().filter(|n| !t.order_only.contains(n)).cloned().collect()
+                    };
                     let mut grown = theirs.clone();
                     grown.needs = own.needs.clone();
                     grown.order_only = own.order_only.clone();
-                    grown.input = own.input.clone();
+                    if normal(theirs).is_empty() {
+                        grown.input = own.input.clone();
+                    }
                     let added = |all: &[String], had: &[String]| -> Vec<String> {
                         all.iter().filter(|n| !had.contains(n)).cloned().collect()
                     };
-                    if same(&own, &grown) && theirs.needs.iter().all(|n| own.needs.contains(n)) {
+                    let joined = normal(&own).starts_with(&normal(theirs))
+                        && own.order_only.starts_with(&theirs.order_only);
+                    if joined && same(&own, &grown) {
                         own = ArtefactSpec {
                             extends: true,
                             needs: added(&own.needs, &theirs.needs),
@@ -4468,10 +4511,13 @@ impl OwlmakeSpec {
             .filter(|(k, v)| base.parameters.get(*k) != Some(*v))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
+        // A pattern target stated here replaces the standard rule for its
+        // names, and what was said of that rule with it.
+        let states = |t: &String| crate::plan::stems::holds_stem(t) && self.targets.iter().any(|own| own.target == *t);
         self.transient_targets = mine
             .transient_targets
             .iter()
-            .filter(|t| !base.transient_targets.contains(t))
+            .filter(|t| !base.transient_targets.contains(t) || states(t))
             .cloned()
             .collect();
         self.variables = mine
@@ -4735,6 +4781,8 @@ mod tests {
                 headers: Vec::new(),
                 form: Vec::new(),
                 server_time: false,
+                create_dirs: false,
+                netrc: false,
             })],
         )];
         plan
@@ -4822,6 +4870,8 @@ mod tests {
             headers: headers.clone(),
             form: form.clone(),
             server_time: true,
+            create_dirs: true,
+            netrc: true,
         })];
         let path = dir.join("owlmake.yaml");
         save(&OwlmakeSpec::from_plan(&plan), &path).unwrap();
@@ -4833,11 +4883,13 @@ mod tests {
             "value: g/data.ttl",
             "Accept: text/turtle",
             "server_time: true",
+            "create_dirs: true",
+            "netrc: true",
         ] {
             assert!(text.contains(written), "{written}:\n{text}");
         }
         let back = load(&path).unwrap().into_plan(&dir.join("src/ontology"));
-        let Some(Step::File(FileOp::Fetch { headers: h, form: f, dst, server_time: true, .. })) = back
+        let Some(Step::File(FileOp::Fetch { headers: h, form: f, dst, server_time: true, create_dirs: true, netrc: true, .. })) = back
             .prerequisites
             .iter()
             .find(|p| p.target == "mirror/up.owl")
@@ -5806,15 +5858,41 @@ mod format_floor_tests {
         // Only the description changes, and an older build reads the field as
         // this one does, so the floor stays.
         //
-        // An import's `product` leaves out a field that says nothing: no
-        // source of its own, no base, not a large import. Each was optional
-        // already with that default, so the floor stays.
-        //
         // An input of a `merge` may be the files `matching` a pattern when the
         // step runs. An older build takes a text there and refuses the file, so
         // the floor stays; as a key of the step it would have been ignored, and
         // the merge would have left the files out.
-        const PLAN_SCHEMA_DIGEST: &str = "66fdd13b4abd74bc";
+        //
+        // `default_targets` may name a source file the default goal needs. An
+        // older build refuses such a plan where it reads the name, as a target
+        // with no rule, so the floor stays.
+        //
+        // A `fetch` says in its description that one that fails writes no file.
+        // Nothing else of it changes, so the floor stays.
+        //
+        // A mint step's `id_ranges` is a list, so that a command naming no
+        // ID-range file states the pattern the one file is found by, where the
+        // field was one path. An older build refuses the list and this one a
+        // path standing alone, each loudly, so the floor stays.
+        //
+        // A fetch step says when it makes the folder its file goes in
+        // (`create_dirs`), and fails where the folder is missing otherwise. A
+        // step accepts fields it does not know, so an older build runs the
+        // fetch without this one, and makes the folder every time: what it
+        // fetches and where it lands are the same, so the floor stays.
+        //
+        // An import's `product` leaves out a field that says nothing: no
+        // source of its own, no base, not a large import. Each was optional
+        // already with that default, so the floor stays.
+        //
+        // A fetch step may log in with what `~/.netrc` gives its server
+        // (`netrc`). A step's unknown keys are ignored, so 0.5.0 runs the step
+        // and logs in as `anonymous`: a server that asks for a login refuses
+        // it, and one that does not may serve another file. No released build
+        // reads the field, and a floor above this build's own version would
+        // refuse the plans it writes, so the floor stays; the release that ships
+        // `netrc` is the version to raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "dedd80687ae08e81";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6173,7 +6251,7 @@ mod round_trip_tests {
             (Coding::Decoded, Some("coding: decoded")),
             (Coding::DecodedUnlessGzipFile, Some("coding: decoded_unless_gzip_file")),
         ] {
-            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new(), server_time: false });
+            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new(), server_time: false, create_dirs: false, netrc: false });
             let spec = StepSpec::from_step(&step);
             let text = serde_yaml::to_string(&spec).unwrap();
             match written {

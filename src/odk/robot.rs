@@ -29,43 +29,45 @@ const TERMINAL_COMMANDS: &[&str] = &[
     "explain", "mirror", "check-align",
 ];
 
-const BENIGN_SHELL: &[&str] = &[
+/// The command words every environment has, so that a plan that runs one asks
+/// for no tool: the shell's builtins and control words, and the dependency-free
+/// text processors and file commands that appear in ODK recipes (e.g. MONDO's
+/// `filtered.obo` perl/grep xref pruning).
+const RUNNABLE_SHELL: &[&str] = &[
     "echo", "mv", "cp", "true", ":", "test", "[", "mkdir", "rm", "touch", "cat", "cd", "pwd",
     "sort", "uniq", "printf", "date", "ls", "tee", "head", "tail", "cut",
-    // `!` is sh's negation operator, not a program.
-    "!",
-    // A version banner: `odk-info` prints tool versions and has no build effect,
-    // so classifying it is a plan-time decision recorded as its result. owlmake
-    // serves the command word itself, which keeps a repo that spells it inline
-    // from being refused.
-    "odk-info",
-];
-
-/// Shell commands owlmake will actually RUN (by shelling out), as opposed to the
-/// benign-and-ignorable ones above. These are standard, dependency-free text
-/// processors and shell control constructs that appear in real ODK recipes (e.g.
-/// MONDO's `filtered.obo` perl/grep xref pruning). An artefact containing any of
-/// these is built by the recipe interpreter ([`super::recipe`]), which decomposes
-/// each line and runs these leaf commands through `sh` — with the bundled tools
-/// substituted by explicit binary path — so the artefact is genuinely built and
-/// not recorded as a gap.
-const RUNNABLE_SHELL: &[&str] = &[
     "perl", "grep", "egrep", "fgrep", "sed", "awk", "gawk", "tr", "comm", "join", "paste", "wc",
     "xargs", "dirname", "basename", "gzip", "gunzip", "zcat", "split", "fold", "rev", "tac", "nl",
     // `jq`/`sssom` are normally lifted into dedicated `Step::Jq`/`Step::Sssom`
     // steps before this list is consulted; they remain here as a backstop for
     // odd launchers, and are still served by the bundled engines.
-    "jq", "sssom",
+    "jq", "sssom", "odk-info",
+    // `!` is sh's negation operator, not a program.
+    "!",
     // shell control constructs (a recipe line may begin with one when it spans an
     // `if … ; then … ; fi` or a `for`/`while` loop).
     "if", "then", "else", "elif", "fi", "for", "while", "do", "done", "case", "esac",
 ];
 
-/// Is this `ls` of paths the command names? It answers with its exit status
-/// whether each is there, where a bare `ls` only prints. `toks` are the words
-/// of a command with no redirection.
-fn lists_named_paths(toks: &[String]) -> bool {
-    toks[0] == "ls" && toks[1..].iter().any(|t| !t.starts_with('-'))
+/// Whether a command does nothing but print, whatever the tree holds, so that a
+/// recipe loses nothing without it. `toks` are the words of a command with no
+/// redirection.
+///
+/// A command that names a file it reads is not one: it fails where the file is
+/// not there, and the recipe stops at it. So `ls` prints and `ls -alt $@` asks
+/// whether the target was made; `date` prints and `date -r $<` reads a file.
+fn only_prints(toks: &[String]) -> bool {
+    let mut args = toks[1..].iter();
+    match toks[0].as_str() {
+        "true" | ":" | "pwd" | "printf" => true,
+        "ls" => args.all(|t| t.starts_with('-')),
+        "date" => args.all(|t| t.starts_with('+') || t == "-u"),
+        // A version banner: `odk-info` prints tool versions and has no build
+        // effect. owlmake serves the command word itself, which keeps a repo
+        // that spells it inside another command from being refused.
+        "odk-info" => true,
+        _ => false,
+    }
 }
 
 /// The make command word, however the recipe spells it (`$(MAKE)` expands to
@@ -93,10 +95,10 @@ fn is_make_flag(tok: &str) -> bool {
 /// A shell step, with the command words owlmake cannot vouch for.
 ///
 /// Vouched: the tools it bundles as PATH shims (`robot`, `jq`, `sssom`, `sed`,
-/// `grep`, `comm`), the POSIX text processors and shell control words it knows
-/// (`RUNNABLE_SHELL`), and the benign builtins (`BENIGN_SHELL`). Everything else
-/// — `git`, `wget`, a project's own script — must exist in the environment, and
-/// the plan says which.
+/// `grep`, `comm`), and the shell builtins and control words, text processors and
+/// file commands every environment has (`RUNNABLE_SHELL`). Everything else —
+/// `git`, `wget`, a project's own script — must exist in the environment, and the
+/// plan says which.
 pub(crate) fn shell_step(command: String) -> Step {
     if let Some(refused) = unread_fetch(&command) {
         return refused;
@@ -162,7 +164,6 @@ fn unvouched_tools(line: &str) -> Vec<String> {
             || word.starts_with(['$', '`'])
             || base.starts_with('$')
             || BUNDLED.contains(&base)
-            || BENIGN_SHELL.contains(&base)
             || RUNNABLE_SHELL.contains(&base)
             || is_shell_syntax(base)
             || is_python(base)
@@ -600,7 +601,13 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
                 let words = program_words(sub);
                 let skip = words.iter().take_while(|t| is_env_assignment(t)).count();
                 let mut chain = parse_robot_chain(&words[skip..], robot_prefix);
-                if steps.iter().any(may_write_a_file) && !chain.is_empty() {
+                // A file the line sends standard error to holds what the command
+                // says there — the rows of a failing `verify` — so the command
+                // runs as the line it is, in a process whose standard error is
+                // that file. One the plan cannot carry out is still named as such.
+                if errors_go_to_a_file(&command.redirections) && chain.iter().all(|s| s.gaps().is_empty()) {
+                    chain = vec![shell_step(sub.to_string())];
+                } else if steps.iter().any(may_write_a_file) && !chain.is_empty() {
                     if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
                         chain.insert(0, Step::Boundary { input: Some(input) });
                     }
@@ -664,34 +671,19 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
                 .cloned()
                 .collect();
             steps.push(Step::OwlmakeCli { name: "make".to_string(), args });
-        } else if crate::build::recipe::is_status_test(sub) {
-            // `test` and `[` do nothing but answer with their exit status, so
-            // recording one as inert answers "yes" whatever it asks. A stamped
-            // component's rule is `test -f $@ || touch $@`: with the test inert
-            // the `touch` never runs, and a missing component is never created.
-            steps.push(shell_step(sub.to_string()));
-        } else if lists_named_paths(&toks) {
-            // A listing of paths it names fails when one is not there, so a
-            // recipe that lists what it is about to publish stops before it
-            // publishes.
-            steps.push(shell_step(sub.to_string()));
-        } else if BENIGN_SHELL.contains(&toks[0].as_str()) && toks[0] != "tee" {
-            // A text utility that only prints has no build effect. The same
-            // utility with a redirection runs (above), and `tee` writes a file
-            // whatever it is given.
+        } else if only_prints(&toks) {
             steps.push(Step::Inert(sub.to_string()));
-        } else if RUNNABLE_SHELL.contains(&toks[0].as_str()) {
-            steps.push(shell_step(sub.to_string()));
-        } else if is_python(&toks[0]) {
-            // A project's custom `python3 …` scripts (e.g. uPheno's
-            // `upheno_build.py`) are run by shelling out, exactly like the bundled
-            // perl/sed/awk recipe commands above. owlmake ships no Python of its
-            // own; whether an interpreter (and the script's deps) is present is an
-            // execution-environment concern — if it is missing the replayed recipe
-            // line fails with the shell's usual error. Classifying it here keeps
-            // the plan machine-independent (it does not probe the local PATH).
-            steps.push(shell_step(sub.to_string()));
         } else {
+            // Any other command is a step, whether or not it leaves a file: the
+            // recipe stops where one fails. `test` and `[` do nothing but answer
+            // with their exit status, and a stamped component's rule is
+            // `test -f $@ || touch $@`, whose `touch` is never reached with the
+            // test left out. `cat $<`, `head -1 $<` and `cd $(DIR)` ask whether
+            // what they name is there.
+            //
+            // A project's own scripts (uPheno's `python3 upheno_build.py`) are
+            // steps too: whether their interpreter is present is a matter of the
+            // execution environment, and the plan does not probe the local PATH.
             steps.push(shell_step(sub.to_string()));
         }
     }
@@ -1489,7 +1481,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             "mint" => Step::Op(Op::Mint {
                 temp_id_prefix: val("--temp-id-prefix").unwrap_or_default(),
                 id_range_name: val("--id-range-name").unwrap_or_default(),
-                id_ranges: val("--id-ranges"),
+                id_ranges: val("--id-ranges").into_iter().collect(),
             }),
             // owlmake has these as CLI commands but not as pipeline ops, so they
             // run from the recipe's command line. OBA releases
@@ -1757,10 +1749,10 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 let fmt_opt = val2("--format", "-f");
                 let listed: Vec<String> = take(&["--queries", "-Q"]).into_iter().flatten().cloned().collect();
                 for q in listed {
-                    // A query a listing names is read when it runs, and what
-                    // form it has decides the extension of the file it writes
-                    // unless the command gives the format. With the format
-                    // given, the pair is one any form of query runs as.
+                    // What form a query has decides the extension of the file it
+                    // writes unless the command gives the format. With the format
+                    // given, the pair is one any form of query runs as, and the
+                    // query is read when it runs.
                     let of_a_listing = crate::plan::listing::holds_stand_in(&q);
                     if of_a_listing && fmt_opt.is_none() {
                         refusal.borrow_mut().get_or_insert(format!(
@@ -1769,7 +1761,10 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                             crate::plan::listing::shown(&q)
                         ));
                     }
-                    let kind = if of_a_listing { QueryKind::Table } else { sparql_query_kind(&q) };
+                    let kind = match fmt_opt {
+                        None if !of_a_listing => sparql_query_kind(&q),
+                        _ => QueryKind::Table,
+                    };
                     let fmt = fmt_opt.clone().unwrap_or_else(|| kind.default_format().to_string());
                     let stem = Path::new(&q)
                         .file_stem()
@@ -2487,6 +2482,33 @@ pub(crate) fn chain_stdout_file(cmd: &str, robot_prefix: &str) -> Option<String>
     Some(dst.to_string())
 }
 
+/// Whether a command's redirections send its standard error to a file that
+/// keeps it (`2> err.log`, `2>> err.log`), as against `2>/dev/null`.
+fn errors_go_to_a_file(redirections: &[Redirection]) -> bool {
+    redirections
+        .iter()
+        .any(|r| r.fd == 2 && matches!(r.op, RedirectOp::Write | RedirectOp::Append) && r.target != "/dev/null")
+}
+
+/// Whether a recipe's steps hold an ontology command that keeps its errors in
+/// a file, which runs as the line it is ([`parse_command`]).
+pub(crate) fn keep_errors(steps: &[Step], robot_prefix: &str) -> bool {
+    steps.iter().any(|s| match s {
+        Step::Shell { command, .. } => split_shell_seq(command).iter().any(|(part, _)| {
+            SimpleCommand::read(part.trim()).is_some_and(|command| {
+                let skip = command.words.iter().take_while(|t| is_env_assignment(t)).count();
+                errors_go_to_a_file(&command.redirections)
+                    && skip < command.words.len()
+                    && is_robot(&command.words[skip..], robot_prefix)
+            })
+        }),
+        Step::Branch { then_steps, else_steps, .. } => {
+            keep_errors(then_steps, robot_prefix) || keep_errors(else_steps, robot_prefix)
+        }
+        _ => false,
+    })
+}
+
 /// The words of a command line as the program it runs is given them: the
 /// shell takes the redirections (`2>/dev/null`, `2>&1`, `> $@`) for itself.
 fn program_words(cmd: &str) -> Vec<String> {
@@ -2994,6 +3016,25 @@ mod tests {
         );
     }
 
+    /// With the format given, a query named outright is planned the same
+    /// whatever its file holds: paired with the file it writes, and read when
+    /// it runs.
+    #[test]
+    fn a_query_with_its_format_given_is_planned_whatever_its_file_holds() {
+        let file = std::env::temp_dir().join(format!("owlmake_form_{}.sparql", std::process::id()));
+        let line = format!("robot query -i x.owl -f ttl --queries {} --output-dir tmp/", file.display());
+        let planned = |holds: &str| {
+            std::fs::write(&file, holds).unwrap();
+            format!("{:?}", parse_command(&line, "robot"))
+        };
+        let select = planned("SELECT ?s WHERE { ?s ?p ?o }");
+        assert!(select.contains(&format!("tmp/owlmake_form_{}.ttl", std::process::id())), "{select}");
+        for holds in ["CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }", "ASK { ?s ?p ?o }", ""] {
+            assert_eq!(planned(holds), select, "planned otherwise for `{holds}`");
+        }
+        let _ = std::fs::remove_file(&file);
+    }
+
     /// A command run from its own command line writes its own `--output`: the
     /// plan has the command with that option, and no write of an ontology to
     /// the report or table it names.
@@ -3081,14 +3122,37 @@ mod tests {
         }
     }
 
-    /// A listing of paths it names is a step that runs, since it fails when one
-    /// is not there; a listing that names none only prints.
+    /// A command that names a file it reads, or a directory it goes to, is a step
+    /// that runs, since it fails when that is not there, and so is a file command
+    /// in options owlmake does not model. A command that only prints is none.
     #[test]
-    fn a_listing_of_named_paths_runs() {
-        let steps = parse_command("ls -alt a.owl b.obo", "robot");
-        assert!(matches!(&steps[..], [Step::Shell { command, .. }] if command == "ls -alt a.owl b.obo"), "{steps:?}");
-        let steps = parse_command("ls -alt", "robot");
-        assert!(matches!(&steps[..], [Step::Inert(_)]), "{steps:?}");
+    fn a_command_that_can_fail_runs() {
+        for line in [
+            "ls -alt a.owl b.obo",
+            "cat a.txt",
+            "sort a.txt",
+            "head -1 a.txt",
+            "tail -1 a.txt",
+            "cut -f1 a.txt",
+            "uniq a.txt",
+            "cd reports",
+            "date -r a.txt",
+            "! grep -q x a.txt",
+            "cp -rf a.txt b",
+            "cp a.txt",
+            "rm -v a.txt",
+            "owltools a.owl",
+        ] {
+            let steps = parse_command(line, "robot");
+            assert!(
+                matches!(&steps[..], [Step::Shell { command, requires }] if command == line && requires.is_empty()),
+                "{line}: {steps:?}"
+            );
+        }
+        for line in ["ls -alt", "pwd", "date +%Y", "", "printf 'done\\n'"] {
+            let steps = parse_command(line, "robot");
+            assert!(matches!(&steps[..], [Step::Inert(_)]), "{line}: {steps:?}");
+        }
     }
 
     /// A recipe's `--prefix` binding is what a `--select` CURIE resolves through,
@@ -4243,6 +4307,40 @@ mod redirection_tests {
             one_step("cat in.txt >c.txt"),
             Step::File(FileOp::Concat { src, dst, append: false }) if src == ["in.txt"] && dst == "c.txt"
         ));
+    }
+
+    /// An ontology command that writes its errors to a file is recorded as the
+    /// line it is; one that throws them away, or sends them where its output
+    /// goes, as the steps it is made of. An option the plan cannot carry out is
+    /// named either way.
+    #[test]
+    fn an_ontology_command_that_keeps_its_errors_is_a_line() {
+        for line in [
+            "robot convert -i a.owl -o b.owl 2> err.log",
+            "robot convert -i a.owl -o b.owl 2>>err.log",
+            "2> err.log robot convert -i a.owl -o b.owl",
+            "robot reason -i a.owl > out.txt 2> err.log",
+            "ROBOT_JAVA_ARGS=-Xmx8G robot convert -i a.owl -o b.owl 2> err.log",
+            "robot merge -i a.owl --inputs 'parts/*.owl' -o b.owl 2> err.log",
+        ] {
+            let step = one_step(line);
+            assert!(
+                matches!(&step, Step::Shell { command, requires } if command == line && requires.is_empty()),
+                "{line}: {step:?}"
+            );
+            assert!(keep_errors(&[step], "robot"), "{line}");
+        }
+        for line in [
+            "robot convert -i a.owl -o b.owl 2>/dev/null",
+            "robot convert -i a.owl -o b.owl > out.txt 2>&1",
+            "robot convert -i a.owl -o b.owl > out.txt",
+        ] {
+            let step = one_step(line);
+            assert!(matches!(&step, Step::Op(Op::Convert { .. })), "{line}: {step:?}");
+            assert!(!keep_errors(&[step], "robot"), "{line}");
+        }
+        let steps = parse_command("robot reason -i a.owl --include-indirect true -o b.owl 2> err.log", "robot");
+        assert!(steps.iter().any(|s| matches!(s, Step::UnsupportedOptions { .. })), "{steps:?}");
     }
 
     /// The descriptor of `2>&1` or `>&2` is no program, and a redirection
