@@ -434,6 +434,9 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
         // `context2csv < context.json > prefixes.csv` — the prefix table the
         // SQL database export reads.
         Some("context2csv") => return crate::cmd::context2csv::main(&argv[1..]),
+        // `odk-helper download --output … URL` and its sisters — what a build's
+        // mirrors, product checks and patches are made with.
+        Some("odk-helper") => return crate::cmd::odk_helper::main(&argv[1..]),
         // `make-release-assets.py --release <tag> <files>` — how a repository
         // that releases with `github_python` attaches its files.
         Some("make-release-assets.py") => return crate::cmd::release_assets::main(&argv[1..]),

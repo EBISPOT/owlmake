@@ -98,12 +98,6 @@ fn is_as_sent(c: &crate::io::Coding) -> bool {
     *c == crate::io::Coding::AsSent
 }
 
-/// The newest artefact-format generation owlmake models — what a plan that names
-/// no version is read as. Kept equal to the default ingest records
-/// (`odk::planner::CURRENT_ROBOT`); `Plan → Spec → Plan` is the identity only if
-/// both ends agree on the default.
-const CURRENT_ROBOT: (u32, u32, u32) = (1, 9, 10);
-
 /// `(1, 9, 10)` → `"1.9.10"`.
 fn format_version(v: (u32, u32, u32)) -> String {
     format!("{}.{}.{}", v.0, v.1, v.2)
@@ -174,15 +168,17 @@ pub struct OwlmakeSpec {
     /// map is baked into the image, and the two releases' maps differ by 388
     /// prefixes — and a release neither writes nor reads OBO `[Instance]` frames.
     /// Absent, the artefacts are written under owlmake's own conventions: the
-    /// current tool generation, and `[Instance]` frames written and read. A
-    /// repository migrating from the release records it; one that wants its
-    /// individuals in its OBO export deletes the line and keeps everything else.
+    /// current tool generation, and `[Instance]` frames written and read, unless
+    /// `emulate_robot_version` states a tool version. A repository migrating from
+    /// the release records it; one that wants its individuals in its OBO export
+    /// deletes the line and keeps everything else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emulate_odk_version: Option<String>,
     /// The artefact-format generation this build emulates, e.g. `"1.9.8"`. Two
     /// byte-level behaviours flip at 1.9.9 — see `Plan::emulate_robot_version`
-    /// for both. Absent, it follows from `emulate_odk_version`, or is the current
-    /// generation when that is absent too.
+    /// for both — and no version writes or reads OBO `[Instance]` frames. Absent,
+    /// it follows from `emulate_odk_version`; where that is absent too the
+    /// artefacts are written under owlmake's own conventions, as it says.
     ///
     /// Stated by a repository that ships its own tool — EFO launches
     /// `../../bin/robot` at 1.9.7 — and so emulates a tool version and no
@@ -343,7 +339,9 @@ pub struct OwlmakeSpec {
     /// The variables this repository's build configuration assigns and its
     /// build reads, each with its value; `null` for a value no command line
     /// can spell. `om make NAME=value` for one of them gives the value stated
-    /// here or is refused: the file describes the build under that value.
+    /// here or is refused: the file describes the build under that value. One
+    /// that is among the `parameters` as well is also read where it is not
+    /// assigned: it is the parameter there, and has this value elsewhere.
     /// Joined to the standard build's, the stated value winning.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub assigned: std::collections::BTreeMap<String, Option<String>>,
@@ -358,6 +356,21 @@ pub struct OwlmakeSpec {
     /// words, with an `each` for those names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recipe_assignments: Vec<RecipeValuesSpec>,
+    /// The variables the build exports: each is in the environment of every
+    /// process a step starts, with this value, unless the run's command line
+    /// gives it another. A value may refer to a parameter (`{param:NAME}`), to
+    /// the version, and to a capture of the plan; one made of what commands
+    /// print states them (`commands`), and they run when a target's recipe is
+    /// about to. `null` is a variable of the standard build that is not
+    /// exported. Joined to the standard build's, the stated value winning.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub exported: std::collections::BTreeMap<String, Option<crate::plan::Exported>>,
+    /// What is exported otherwise for a run of the other value of a rebuild
+    /// switch (`group`, `value`), of other cases of parameters (`given`), or
+    /// under an entry of `recipe_assignments` (`assigned`): each variable that
+    /// differs, `null` where it is not exported.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exported_cases: Vec<ExportCaseSpec>,
     /// Build variables the executor reads at build time rather than at plan time
     /// — `SRC`, `OTHER_SRC`, `ROBOT`, `OBOBASE`, `ODK_VERSION_MAKEFILE`. They are
     /// recorded so a plan-only repo builds exactly what the plan was generated
@@ -666,6 +679,15 @@ pub struct ArtefactSpec {
     /// nothing and needs these alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_rule: Option<crate::plan::OwnRule>,
+    /// Whether a pattern target makes this target for its name, said where the steps
+    /// would tell it wrong. `true`: it does, though the steps are not that pattern
+    /// target's — it cannot be stated for every name (`op: refused`), or more can be
+    /// said for this one. While what the target needs is not there and nothing
+    /// makes it, the target has no rule, and a file of its name stands. `false`: the
+    /// target has a rule of its own, though its steps are the pattern target's, and
+    /// the build fails where what it needs is missing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_pattern: Option<bool>,
     /// The target is made each time a run reaches it, however new its file is.
     #[serde(default, skip_serializing_if = "is_false")]
     pub always: bool,
@@ -783,6 +805,7 @@ impl ArtefactSpec {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            by_pattern: None,
             always: false,
             terminal: false,
             own_variables: Default::default(),
@@ -806,6 +829,7 @@ impl ArtefactSpec {
             stdout_file: self.stdout_file,
             made_by: self.made_by,
             own_rule: self.own_rule,
+            by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
@@ -826,6 +850,7 @@ impl ArtefactSpec {
             stdout_file: a.stdout_file.clone(),
             made_by: a.made_by.clone(),
             own_rule: a.own_rule.clone(),
+            by_pattern: a.by_pattern,
             always: a.always,
             terminal: a.terminal,
             own_variables: a.own_variables.clone(),
@@ -921,6 +946,7 @@ impl BranchSpec {
             side_effect_only: self.side_effect_only,
             stdout_file: self.stdout_file,
             intermediate: self.intermediate,
+            by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
@@ -942,6 +968,7 @@ impl BranchSpec {
             side_effect_only: b.side_effect_only,
             stdout_file: b.stdout_file.clone(),
             intermediate: b.intermediate,
+            by_pattern: b.by_pattern,
             always: b.always,
             terminal: b.terminal,
             own_variables: b.own_variables.clone(),
@@ -989,7 +1016,9 @@ pub struct BranchSpec {
     pub stdout_file: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `always`, `terminal` and `own_variables`.
+    /// As the entry's own `by_pattern`, `always`, `terminal` and `own_variables`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_pattern: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub always: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1030,6 +1059,41 @@ impl GoalCaseSpec {
 
     fn into_case(self) -> crate::plan::GoalCase {
         crate::plan::GoalCase { of: branch_of(self.group, self.value, self.assigned, self.given), targets: self.targets }
+    }
+}
+
+/// What a build exports for a run other than the default one. See
+/// [`crate::plan::ExportCase`].
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExportCaseSpec {
+    /// The rebuild group whose switch selects this (`patterns`, …), as `when`
+    /// spells it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// The value of that group's switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// The entry of `recipe_assignments` which selects this.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub assigned: RecipeValuesSpec,
+    /// The case of each parameter this depends on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub given: Vec<GivenSpec>,
+    pub exported: std::collections::BTreeMap<String, Option<crate::plan::Exported>>,
+}
+
+impl ExportCaseSpec {
+    fn from_case(case: &crate::plan::ExportCase) -> ExportCaseSpec {
+        let (group, value, assigned, given) = branch_fields(&case.of);
+        ExportCaseSpec { group, value, assigned, given, exported: case.exported.clone() }
+    }
+
+    fn into_case(self) -> crate::plan::ExportCase {
+        crate::plan::ExportCase {
+            of: branch_of(self.group, self.value, self.assigned, self.given),
+            exported: self.exported,
+        }
     }
 }
 
@@ -1874,15 +1938,18 @@ impl OwlmakeSpec {
             emulate_odk_version: plan.emulate_odk_version.map(format_version),
             // The tool generation is written only where the release does not
             // already imply it, so a file never says one thing twice.
-            emulate_robot_version: (plan.emulate_robot_version
-                != implied_robot_version(plan.emulate_odk_version))
-            .then(|| format_version(plan.emulate_robot_version)),
+            emulate_robot_version: plan
+                .emulate_robot_version
+                .filter(|_| plan.emulate_robot_version != implied_robot_version(plan.emulate_odk_version))
+                .map(format_version),
             strict: plan.strict,
             xml_entities: plan.xml_entities,
             refresh_groups: Some(plan.refresh_groups.clone()),
             gating_flags: plan.gating_flags.clone(),
             assigned: plan.assigned.clone(),
             recipe_assignments: plan.recipe_assignments.iter().map(recipe_values_spec).collect(),
+            exported: plan.exported.iter().map(|(name, value)| (name.clone(), Some(value.clone()))).collect(),
+            exported_cases: plan.exported_cases.iter().map(ExportCaseSpec::from_case).collect(),
             // The FORMAT floor, not the generator's version. Stamping
             // `CARGO_PKG_VERSION` would make every plan claim a minimum it does
             // not have, so a plan generated by 0.9.3 would refuse to load on 0.9.2
@@ -2006,13 +2073,15 @@ impl OwlmakeSpec {
                 .emulate_robot_version
                 .as_deref()
                 .and_then(parse_version)
-                .unwrap_or_else(|| implied_robot_version(emulate_odk_version)),
+                .or_else(|| implied_robot_version(emulate_odk_version)),
             strict: self.strict,
             xml_entities: self.xml_entities,
             refresh_groups: self.refresh_groups.unwrap_or_default(),
             gating_flags: self.gating_flags,
             assigned: self.assigned,
             recipe_assignments: self.recipe_assignments.into_iter().map(recipe_values).collect(),
+            exported: self.exported.into_iter().filter_map(|(name, value)| Some((name, value?))).collect(),
+            exported_cases: self.exported_cases.into_iter().map(ExportCaseSpec::into_case).collect(),
             id: self.id,
             version: self.version,
             version_file: self.version_file,
@@ -2072,16 +2141,28 @@ impl OwlmakeSpec {
         }
         // What the file says of a variable replaces what the standard build
         // says of it: one it states assigned is no parameter, and one it
-        // states a parameter is no variable the plan is written under.
+        // states a parameter is no variable the plan is written under, unless it
+        // states both: one the build reads before it assigns it.
         for (name, value) in &self.assigned {
-            plan.parameters.remove(name);
+            if !self.parameters.contains_key(name) {
+                plan.parameters.remove(name);
+            }
             plan.assigned.insert(name.clone(), value.clone());
         }
-        for name in self.parameters.keys() {
+        for name in self.parameters.keys().filter(|name| !self.assigned.contains_key(*name)) {
             plan.assigned.remove(name);
         }
         if !self.recipe_assignments.is_empty() {
             plan.recipe_assignments = self.recipe_assignments.iter().cloned().map(recipe_values).collect();
+        }
+        for (name, value) in &self.exported {
+            match value {
+                Some(value) => plan.exported.insert(name.clone(), value.clone()),
+                None => plan.exported.remove(name),
+            };
+        }
+        if !self.exported_cases.is_empty() {
+            plan.exported_cases = self.exported_cases.iter().cloned().map(ExportCaseSpec::into_case).collect();
         }
         for (name, value) in &self.variables {
             plan.variables.insert(name.clone(), value.clone());
@@ -2112,7 +2193,7 @@ impl OwlmakeSpec {
             .emulate_robot_version
             .as_deref()
             .and_then(parse_version)
-            .unwrap_or_else(|| implied_robot_version(plan.emulate_odk_version));
+            .or_else(|| implied_robot_version(plan.emulate_odk_version));
         if self.use_base_merging {
             plan.use_base_merging = true;
         }
@@ -2139,8 +2220,8 @@ impl OwlmakeSpec {
 
 /// The tool generation an emulated release implies, or the current one where no
 /// release is emulated.
-fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> (u32, u32, u32) {
-    odk.map_or(CURRENT_ROBOT, crate::odk::workflows::odk_robot_version)
+fn implied_robot_version(odk: Option<(u32, u32, u32)>) -> Option<(u32, u32, u32)> {
+    odk.map(crate::odk::workflows::odk_robot_version)
 }
 
 /// Bind a run's release version into a plan.
@@ -2185,22 +2266,50 @@ pub fn bind_version(
     // any later day.
     let at = crate::plan::run_clock(clock)?;
     // The version itself may be stated in terms of either (`v{today}`, or what
-    // a `date` command prints), and it is put in place resolved.
+    // a `date` command prints), or of what a file holds, and it is put in place
+    // resolved. One made of a file that cannot be read gives none.
     let version = version
         .map(|v| crate::plan::bind_clock(&v.replace(crate::plan::VERSION_TODAY, &today), &at))
         .transpose()?;
+    let made_of_files = version.clone();
+    let version = version.and_then(|v| crate::plan::bind_files(&v, &mut |file| read_as_text(dir, file)).ok());
     if let Some(version) = &version {
         substitute(&mut value, crate::plan::VERSION_REF, version);
     }
-    value["version"] = version.unwrap_or_default().into();
+    value["version"] = version.or(made_of_files).unwrap_or_default().into();
     substitute(&mut value, crate::plan::VERSION_TODAY, &today);
     bind_clocks(&mut value, &at)?;
-    // …and a file holds what it holds when the build runs: every reference to
-    // one is replaced by its contents, read once.
-    bind_files(&mut value, dir, &mut Default::default())?;
+    // …and a name the plan holds outside its steps that is what a file holds is
+    // read now. What the steps of a target refer to is read when its recipe is
+    // about to run (`build::steps_with_files`).
+    let mut unread = None;
+    for (key, field) in value.as_object_mut().into_iter().flatten() {
+        if key != "version" {
+            each_text_outside_steps(field, &mut |text| {
+                if unread.is_none() && !crate::plan::file_refs(text).is_empty() {
+                    match crate::plan::bind_files(text, &mut |file| read_as_text(dir, file)) {
+                        Ok(bound) => *text = bound,
+                        Err(e) => unread = Some(e),
+                    }
+                }
+            });
+        }
+    }
+    if let Some(e) = unread {
+        return Err(e);
+    }
     let bound: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while binding its release version")?;
     Ok(bound.into_plan(dir))
+}
+
+/// Whether a shell reads `c`, in a value that stands in the `field` of a step,
+/// as more than text: inside double quotes, or, where the value is part of an
+/// unquoted `word`, there. The address of a fetch names no file, so what makes
+/// a word a pattern of file names is text in it: `http://x/q?format=owl`.
+pub(crate) fn read_as_more(c: char, word: bool, field: &str) -> bool {
+    let bare = if field == "url" { "';&|<>(){}*[]" } else { "';&|<>(){}*?[]#~!" };
+    "\"$`\\".contains(c) || (word && (c.is_whitespace() || bare.contains(c)))
 }
 
 /// `plan` with every reference to a parameter replaced by the value this run
@@ -2258,10 +2367,7 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
                     );
                 }
                 let word = parameters.get(name).is_some_and(|p| p.word);
-                let read_as_more = |c: char| {
-                    "\"$`\\".contains(c) || (word && (c.is_whitespace() || "';&|<>(){}*?[]#~!".contains(c)))
-                };
-                if given.contains(read_as_more) {
+                if given.contains(|c| read_as_more(c, word, field)) {
                     bail!(
                         "target `{target}`: `{name}={given}` holds what a shell would read as more than the \
                          plain text of {}, and a step takes it as that in its `{field}`",
@@ -2284,6 +2390,19 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
     for (_, capture) in bound.captures.iter_mut() {
         capture.command = line(&capture.command)?;
     }
+    let exported = |exported: &mut crate::plan::Exported| -> Result<()> {
+        use crate::plan::Exported;
+        match exported {
+            Exported::Text(value) => *value = line(value)?,
+            Exported::Made { value, commands, .. } => {
+                *value = line(value)?;
+                commands.iter_mut().try_for_each(|c| line(&c.command).map(|command| c.command = command))?;
+            }
+        }
+        Ok(())
+    };
+    bound.exported.values_mut().try_for_each(exported)?;
+    bound.exported_cases.iter_mut().flat_map(|case| case.exported.values_mut().flatten()).try_for_each(exported)?;
     // A reference anywhere else has nothing to give it a value.
     let rest = serde_json::to_value(OwlmakeSpec::from_plan(&bound))
         .context("internal: a plan did not serialize while binding its parameters")?;
@@ -2311,46 +2430,48 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
     Ok(bound)
 }
 
-/// Replace every reference to a file's contents ([`crate::plan::file_ref`]) in
-/// every string of a value tree with what the file holds, its path taken from
-/// `dir`, the directory the build runs in. `held` keeps what each file was
-/// read as, so a file named twice is read once and says one thing.
+/// What `file`, a path from `dir`, the directory the build runs in, holds, for a
+/// text of the plan that refers to it ([`crate::plan::file_ref`]).
 ///
 /// A file that cannot be read is an error naming it: the plan says the build
 /// reads it, and a step given the reference in place of the contents would
 /// fetch, stamp or run something nobody wrote.
-fn bind_files(
-    value: &mut serde_json::Value,
-    dir: &Path,
-    held: &mut std::collections::BTreeMap<String, String>,
-) -> Result<()> {
+pub(crate) fn read_as_text(dir: &Path, file: &str) -> Result<String> {
+    let path = dir.join(file);
+    let text = std::fs::read_to_string(&path).with_context(|| {
+        format!(
+            "this build reads what {} holds (the plan refers to it as `{}`), and it cannot be read",
+            path.display(),
+            crate::plan::file_ref(file)
+        )
+    })?;
+    Ok(crate::plan::file_contents(&text))
+}
+
+/// Give `found` every text of `value`, a plan as its file states it, that is in no
+/// step of it.
+fn each_text_outside_steps(value: &mut serde_json::Value, found: &mut dyn FnMut(&mut String)) {
     match value {
-        serde_json::Value::String(s) => {
-            if !crate::plan::file_refs(s).is_empty() {
-                *s = crate::plan::bind_files(s, &mut |path| {
-                    if let Some(text) = held.get(path) {
-                        return Ok(text.clone());
-                    }
-                    let file = dir.join(path);
-                    let text = std::fs::read_to_string(&file).with_context(|| {
-                        format!(
-                            "this build reads what {} holds (the plan refers to it as `{}`), \
-                             and it cannot be read",
-                            file.display(),
-                            crate::plan::file_ref(path)
-                        )
-                    })?;
-                    let text = crate::plan::file_contents(&text);
-                    held.insert(path.to_string(), text.clone());
-                    Ok(text)
-                })?;
-            }
+        serde_json::Value::String(s) => found(s),
+        serde_json::Value::Array(a) => a.iter_mut().for_each(|v| each_text_outside_steps(v, found)),
+        serde_json::Value::Object(o) => {
+            let outside = o.iter_mut().filter(|(key, _)| !matches!(key.as_str(), "steps" | "mirror_steps"));
+            outside.for_each(|(_, v)| each_text_outside_steps(v, found));
         }
-        serde_json::Value::Array(a) => a.iter_mut().try_for_each(|v| bind_files(v, dir, held))?,
-        serde_json::Value::Object(o) => o.iter_mut().try_for_each(|(_, v)| bind_files(v, dir, held))?,
         _ => {}
     }
-    Ok(())
+}
+
+/// The files whose contents `plan` refers to outside its steps
+/// ([`crate::plan::file_ref`]).
+pub(crate) fn files_named_outside_steps(plan: &Plan) -> Result<std::collections::BTreeSet<String>> {
+    let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))
+        .context("internal: a plan did not serialize while its files were looked for")?;
+    let mut files = std::collections::BTreeSet::new();
+    each_text_outside_steps(&mut value, &mut |text| {
+        files.extend(crate::plan::file_refs(text).into_iter().map(str::to_string));
+    });
+    Ok(files)
 }
 
 /// The file whose contents `plan` stamps as its release version: the one an
@@ -2362,24 +2483,11 @@ fn bind_files(
 /// more than one: neither is then THE version, and each stays a reference to
 /// its own file.
 pub(crate) fn stamped_version_file(plan: &Plan) -> Option<String> {
-    fn stamped(value: &serde_json::Value, files: &mut std::collections::BTreeSet<String>) {
-        const VERSION_INFO: [&str; 2] = ["owl:versionInfo", "http://www.w3.org/2002/07/owl#versionInfo"];
-        match value {
-            serde_json::Value::Object(o) => {
-                let text = |key: &str| o.get(key).and_then(|v| v.as_str());
-                let version_info = text("property").is_some_and(|p| VERSION_INFO.contains(&p));
-                for stamp in [text("version_iri"), text("value").filter(|_| version_info)].into_iter().flatten() {
-                    files.extend(crate::plan::file_refs(stamp).into_iter().map(str::to_string));
-                }
-                o.values().for_each(|v| stamped(v, files));
-            }
-            serde_json::Value::Array(a) => a.iter().for_each(|v| stamped(v, files)),
-            _ => {}
-        }
-    }
     let value = serde_json::to_value(OwlmakeSpec::from_plan(plan)).ok()?;
-    let mut files = std::collections::BTreeSet::new();
-    stamped(&value, &mut files);
+    let mut texts = Vec::new();
+    stamps(&value, &mut texts);
+    let files: std::collections::BTreeSet<String> =
+        texts.iter().flat_map(|text| crate::plan::file_refs(text)).map(str::to_string).collect();
     let mut files = files.into_iter();
     match (files.next(), files.next()) {
         (Some(file), None) => Some(file),
@@ -2387,9 +2495,38 @@ pub(crate) fn stamped_version_file(plan: &Plan) -> Option<String> {
     }
 }
 
-/// `plan` with every reference to what `file` holds written as a reference to
-/// the release version ([`crate::plan::VERSION_REF`]), or `None` where it
-/// refers to the file nowhere.
+/// The texts of `value`, steps or a plan as its file states them, that a release
+/// is stamped with as its version: the version IRI of an annotate step, and the
+/// value of its `owl:versionInfo` annotation.
+fn stamps(value: &serde_json::Value, found: &mut Vec<String>) {
+    const VERSION_INFO: [&str; 2] = ["owl:versionInfo", "http://www.w3.org/2002/07/owl#versionInfo"];
+    match value {
+        serde_json::Value::Object(o) => {
+            let text = |key: &str| o.get(key).and_then(|v| v.as_str());
+            let version_info = text("property").is_some_and(|p| VERSION_INFO.contains(&p));
+            let stamped = [text("version_iri"), text("value").filter(|_| version_info)];
+            found.extend(stamped.into_iter().flatten().map(str::to_string));
+            o.values().for_each(|v| stamps(v, found));
+        }
+        serde_json::Value::Array(a) => a.iter().for_each(|v| stamps(v, found)),
+        _ => {}
+    }
+}
+
+/// The texts `steps` stamp a release with as its version ([`stamps`]).
+pub(crate) fn stamped_texts(steps: &[Step]) -> Vec<String> {
+    let stated: Vec<StepSpec> = steps.iter().map(StepSpec::from_step).collect();
+    let mut found = Vec::new();
+    if let Ok(value) = serde_json::to_value(stated) {
+        stamps(&value, &mut found);
+    }
+    found
+}
+
+/// `plan` with everything that is what `file` holds written as a reference to
+/// the release version ([`crate::plan::VERSION_REF`]), or `None` where nothing in
+/// it is: each reference to the file's contents, each `` `cat FILE` `` of a command
+/// line, and what each capture that does nothing but read the file prints.
 ///
 /// Over the serialized plan, as [`bind_version`] binds, so that a reference is
 /// rewritten wherever a string holds one.
@@ -2399,6 +2536,12 @@ pub(crate) fn refer_to_version(plan: &Plan, file: &str, dir: &Path) -> Result<Op
         .context("internal: a plan did not serialize while its version file was settled")?;
     let before = value.clone();
     substitute(&mut value, &reference, crate::plan::VERSION_REF);
+    let reads = |command: &str| crate::odk::makefile::read_file_command(command) == Some(file);
+    let named = captured_as_version(value.get_mut("captures"), "name", &reads);
+    for name in &named {
+        substitute(&mut value, &crate::plan::step::capture_ref(name), crate::plan::VERSION_REF);
+    }
+    read_as_version(&mut value, &reads)?;
     if value == before {
         return Ok(None);
     }
@@ -2458,6 +2601,15 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, String)]) -> Plan {
     for g in plan.refresh_groups.iter_mut().filter(|g| off(&g.flag)) {
         g.targets.retain(|t| !with_a_rule.contains(t.as_str()));
     }
+    // What is exported under the value this run gives a switch.
+    plan.take_exports(
+        |of| of.switch().is_some(),
+        |of| {
+            of.switch().is_some_and(|(flag, value)| {
+                switches.iter().any(|(f, v)| f == flag && crate::plan::is_on(v) == crate::plan::is_on(value))
+            })
+        },
+    );
     // What a bare build makes under the value this run gives a switch.
     let (of_switches, of_cases): (Vec<_>, Vec<_>) =
         std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.switch().is_some());
@@ -2498,6 +2650,10 @@ pub fn bind_cases(mut plan: Plan, values: &[(String, String)]) -> Plan {
             a.take(b);
         }
     }
+    plan.take_exports(
+        |of| of.cases().is_some(),
+        |of| of.cases().is_some_and(|cases| cases.iter().all(|(name, case)| run.get(name.as_str()) == Some(case))),
+    );
     let (of_cases, of_switches): (Vec<_>, Vec<_>) =
         std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.cases().is_some());
     plan.default_target_cases = of_switches;
@@ -2525,6 +2681,7 @@ pub fn bind_assignments(mut plan: Plan, run: Option<&std::collections::BTreeMap<
             a.take(b);
         }
     }
+    plan.take_exports(|of| of.assigned().is_some(), |of| selects(of.assigned()));
     let (of_values, others): (Vec<_>, Vec<_>) =
         std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.of.assigned().is_some());
     plan.default_target_cases = others;
@@ -2532,6 +2689,92 @@ pub fn bind_assignments(mut plan: Plan, run: Option<&std::collections::BTreeMap<
         plan.default_targets = goal.targets;
     }
     plan
+}
+
+/// Take out of `captures`, the list of a plan's captures or of a target's, each
+/// whose command is one that `reads` the version file, and say which they were: by
+/// the text under `key`.
+fn captured_as_version(
+    captures: Option<&mut serde_json::Value>,
+    key: &str,
+    reads: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    let Some(captures) = captures.and_then(|v| v.as_array_mut()) else { return Vec::new() };
+    let mut taken = Vec::new();
+    captures.retain(|capture| {
+        let is = capture.get("command").and_then(|c| c.as_str()).is_some_and(reads);
+        if is {
+            taken.extend(capture.get(key).and_then(|n| n.as_str()).map(str::to_string));
+        }
+        !is
+    });
+    taken
+}
+
+/// Write as a reference to the version what the steps of `value`, a plan as its
+/// file states it, take from the version file by a command: one between backticks
+/// of a command line, and a capture of the target.
+fn read_as_version(value: &mut serde_json::Value, reads: &dyn Fn(&str) -> bool) -> Result<()> {
+    match value {
+        serde_json::Value::Array(a) => a.iter_mut().try_for_each(|v| read_as_version(v, reads))?,
+        serde_json::Value::Object(o) => {
+            for (key, v) in o.iter_mut() {
+                if !matches!(key.as_str(), "steps" | "mirror_steps") {
+                    read_as_version(v, reads)?;
+                    continue;
+                }
+                let steps = v.as_array_mut().map(std::mem::take).unwrap_or_default();
+                *v = steps_with_version(steps, reads)?.into();
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The steps of one target, `steps`, as [`read_as_version`] writes them.
+fn steps_with_version(
+    mut steps: Vec<serde_json::Value>,
+    reads: &dyn Fn(&str) -> bool,
+) -> Result<Vec<serde_json::Value>> {
+    // A capture is referred to by where it stands among the target's, so those
+    // that are left are numbered again.
+    let mut numbers: Vec<Option<usize>> = Vec::new();
+    let mut left = 0;
+    for step in steps.iter_mut().filter(|s| s["op"] == "capture") {
+        let Some(commands) = step["commands"].as_array_mut() else { continue };
+        commands.retain(|capture| {
+            let is = capture["command"].as_str().is_some_and(reads);
+            left += usize::from(!is);
+            numbers.push((!is).then_some(left));
+            !is
+        });
+    }
+    let renumbers = numbers.iter().any(Option::is_none);
+    steps.retain(|s| s["op"] != "capture" || s["commands"].as_array().is_none_or(|c| !c.is_empty()));
+    let mut stated = serde_json::Value::Array(steps);
+    rewrite_texts(&mut stated, "", StepText::Other, &mut |position, _, text| {
+        let mut out = text.to_string();
+        if renumbers {
+            out = crate::plan::step::bind_captures(&out, &|n| {
+                let number = n.parse::<usize>().ok()?;
+                Some(match numbers.get(number.checked_sub(1)?)? {
+                    Some(left) => crate::plan::step::capture_ref(&left.to_string()),
+                    None => crate::plan::VERSION_REF.to_string(),
+                })
+            });
+        }
+        if position == StepText::ShellLine {
+            out = crate::odk::makefile::with_backticks(&out, &|command| {
+                reads(command).then(|| crate::plan::VERSION_REF.to_string())
+            });
+        }
+        Ok((out != text).then_some(out))
+    })?;
+    match stated {
+        serde_json::Value::Array(steps) => Ok(steps),
+        _ => bail!("internal: a target's steps did not read back while its version file was settled"),
+    }
 }
 
 /// Replace every reference to the clock in every string of a value tree with the
@@ -4106,8 +4349,9 @@ fn relocate_document(value: &mut serde_json::Value, from: &Path, to: &Path) {
             continue;
         }
         // A variable's value is the text the build configuration gives it,
-        // which a command line gives in the same words.
-        if key == "assigned" || key == "recipe_assignments" {
+        // which a command line gives in the same words, and a process a step
+        // starts reads in the directory the build runs in.
+        if matches!(key.as_str(), "assigned" | "recipe_assignments" | "exported" | "exported_cases") {
             continue;
         }
         relocate(v, from, to);
@@ -4626,12 +4870,28 @@ impl OwlmakeSpec {
             .collect();
         // The variables its own rules assign, and the standard ones it gives
         // another value.
+        // One that is a parameter as well is stated as both.
+        let differs = |name: &String| {
+            base.assigned.get(name) != mine.assigned.get(name) || base.parameters.get(name) != mine.parameters.get(name)
+        };
         self.assigned = mine
             .assigned
             .iter()
-            .filter(|(k, v)| base.assigned.get(*k) != Some(*v))
+            .filter(|(k, _)| differs(k))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
+        // What it exports besides what the standard build does, and what of that
+        // it does not.
+        self.exported = mine
+            .exported
+            .iter()
+            .filter(|(k, v)| base.exported.get(*k) != Some(*v))
+            .map(|(k, v)| (k.clone(), Some(v.clone())))
+            .chain(base.exported.keys().filter(|k| !mine.exported.contains_key(*k)).map(|k| (k.clone(), None)))
+            .collect();
+        if mine.exported_cases != base.exported_cases {
+            self.exported_cases = mine.exported_cases.iter().map(ExportCaseSpec::from_case).collect();
+        }
         self.captures = mine
             .captures
             .iter()
@@ -4641,7 +4901,7 @@ impl OwlmakeSpec {
         self.parameters = mine
             .parameters
             .iter()
-            .filter(|(k, v)| base.parameters.get(*k) != Some(*v))
+            .filter(|(k, _)| differs(k))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         // A pattern target stated here replaces the standard rule for its
@@ -4750,9 +5010,10 @@ impl OwlmakeSpec {
         self.strict = mine.strict && !derived.strict;
         self.xml_entities = mine.xml_entities && !derived.xml_entities;
         self.emulate_odk_version = mine.emulate_odk_version.map(format_version);
-        self.emulate_robot_version = (mine.emulate_robot_version
-            != implied_robot_version(mine.emulate_odk_version))
-        .then(|| format_version(mine.emulate_robot_version));
+        self.emulate_robot_version = mine
+            .emulate_robot_version
+            .filter(|_| mine.emulate_robot_version != implied_robot_version(mine.emulate_odk_version))
+            .map(format_version);
     }
 }
 
@@ -4881,6 +5142,7 @@ mod tests {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            by_pattern: None,
             always: false,
             terminal: false,
             own_variables: Default::default(),
@@ -4941,38 +5203,67 @@ mod tests {
         assert_eq!(stamped_version_file(&two), None);
     }
 
-    /// A run binds each reference to a file with what the file holds then, as a
-    /// command substitution gives it; a file that is not there fails the run,
-    /// by name.
+    /// A run starts with a reference to a file in a step as the plan states it: the
+    /// step's target reads the file when its turn comes, and a build of another asks
+    /// nothing of it. One outside the steps is bound then, and fails the run by the
+    /// file's name where that is not there; and a version made of what a file holds
+    /// is bound, or stays the reference it is.
     #[test]
-    fn a_reference_to_a_file_is_bound_to_what_it_holds_when_the_build_runs() {
+    fn a_reference_to_a_file_is_bound_as_a_run_starts_only_outside_the_steps() {
         let dir = std::env::temp_dir().join(format!("owlmake_bind_files_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("version.txt"), "3.96.0\n").unwrap();
-        std::fs::write(dir.join("pin.txt"), "http://example.org/releases/2026-11-03/up.owl\n\n").unwrap();
-        let plan = plan_reading_two_files();
-        let text = |plan: &Plan| serde_yaml::to_string(&OwlmakeSpec::from_plan(plan)).unwrap();
+        std::fs::write(dir.join("needed.txt"), "a.owl\n\n").unwrap();
+        let mut plan = plan_reading_two_files();
+        plan.artefacts[0].needs = vec!["{file:needed.txt}".to_string()];
+        let bound = |version: &str| bind_version(&plan, Some(version), None, None, &dir);
 
-        let bound = text(&bind_version(&plan, Some("9"), None, None, &dir).unwrap());
-        assert!(bound.contains("url: http://example.org/releases/2026-11-03/up.owl\n"), "{bound}");
-        assert!(bound.contains("version_iri: http://example.org/x/releases/v3.96.0/x.owl"), "{bound}");
-        assert!(!bound.contains("{file:"), "{bound}");
+        let run = bound("9").unwrap();
+        let text = serde_yaml::to_string(&OwlmakeSpec::from_plan(&run)).unwrap();
+        assert_eq!(run.artefacts[0].needs, ["a.owl"]);
+        assert!(text.contains("url: '{file:pin.txt}'"), "{text}");
+        assert_eq!(bound("v{file:version.txt}").unwrap().version, "v3.96.0");
+        assert_eq!(bound("v{file:nosuch.txt}").unwrap().version, "v{file:nosuch.txt}");
 
-        // The file edited, the same plan fetches the address it holds now.
-        std::fs::write(dir.join("pin.txt"), "http://example.org/releases/2026-12-01/up.owl\n").unwrap();
-        let bound = text(&bind_version(&plan, Some("9"), None, None, &dir).unwrap());
-        assert!(bound.contains("url: http://example.org/releases/2026-12-01/up.owl\n"), "{bound}");
-
-        // A version may be made of what a file holds.
-        let bound = bind_version(&plan, Some("v{file:version.txt}"), None, None, &dir).unwrap();
-        assert_eq!(bound.version, "v3.96.0");
-
-        std::fs::remove_file(dir.join("pin.txt")).unwrap();
-        let Err(e) = bind_version(&plan, Some("9"), None, None, &dir) else { panic!("a missing file bound") };
+        std::fs::remove_file(dir.join("needed.txt")).unwrap();
+        let Err(e) = bound("9") else { panic!("a missing file bound") };
         let message = format!("{e:#}");
-        assert!(message.contains("pin.txt") && message.contains("cannot be read"), "{message}");
+        assert!(message.contains("needed.txt") && message.contains("cannot be read"), "{message}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every way a plan reads its version file is a reference to the version: what a
+    /// command line's shell would read between backticks, and what a capture that
+    /// does nothing else prints. The captures left are numbered as they then stand.
+    #[test]
+    fn what_reads_the_version_file_is_a_reference_to_the_version() {
+        let mut plan = plan_reading_two_files();
+        let capture = |command: &str| crate::plan::step::Capture {
+            command: command.to_string(),
+            words: Vec::new(),
+            requires: Vec::new(),
+            as_assignment: false,
+            strip: false,
+            word: false,
+        };
+        plan.captures = vec![("REL".into(), capture("cat version.txt")), ("ID".into(), capture("cat id.txt"))];
+        let line = "echo {capture:1} {capture:2} {capture:3} {capture:REL} {capture:ID} `cat version.txt` '`cat version.txt`'";
+        plan.prerequisites[0].steps = vec![
+            Step::Capture { commands: vec![capture("date"), capture("cat version.txt"), capture("ls")] },
+            Step::MayFail(vec![Step::Shell { command: line.to_string(), requires: Vec::new() }]),
+        ];
+        let referred = refer_to_version(&plan, "version.txt", Path::new(".")).unwrap().expect("it refers to the file");
+        assert_eq!(referred.captures.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["ID"]);
+        let [Step::Capture { commands }, Step::MayFail(steps)] = &referred.prerequisites[0].steps[..] else {
+            panic!("{:?}", referred.prerequisites[0].steps)
+        };
+        assert_eq!(commands.iter().map(|c| c.command.as_str()).collect::<Vec<_>>(), ["date", "ls"]);
+        let [Step::Shell { command, .. }] = &steps[..] else { panic!("{steps:?}") };
+        assert_eq!(
+            command,
+            "echo {capture:1} {version} {capture:2} {version} {capture:ID} {version} '`cat version.txt`'"
+        );
     }
 
     /// A fetch's request headers and form survive the plan file. The file a
@@ -5276,6 +5567,7 @@ imports:
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            by_pattern: None,
             always: false,
             terminal: false,
             own_variables: Default::default(),
@@ -5300,6 +5592,7 @@ imports:
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            by_pattern: None,
             always: false,
             terminal: false,
             own_variables: Default::default(),
@@ -5337,13 +5630,15 @@ imports:
             catalog_file: Some("catalog-v001.xml".into()),
             dosdp: None,
             emulate_odk_version: Some((1, 6, 0)),
-            emulate_robot_version: (1, 9, 8),
+            emulate_robot_version: Some((1, 9, 8)),
             strict: false,
             xml_entities: false,
             refresh_groups: vec![],
             gating_flags: Default::default(),
             assigned: Default::default(),
             recipe_assignments: Vec::new(),
+            exported: Default::default(),
+            exported_cases: Vec::new(),
         };
 
         let path = base.join("owlmake.yaml");
@@ -6062,6 +6357,22 @@ mod format_floor_tests {
         // the mirror is made from. An older build runs each target the field
         // names, as this one does, so the floor stays.
         //
+        // The variables a build exports to its steps are stated with their
+        // values (`exported`), and what is exported otherwise under a switch, a
+        // parameter's case or a value a recipe gives (`exported_cases`). The
+        // file accepts no key it does not know, so an older build refuses a file
+        // that states them, and the floor stays.
+        //
+        // A variable may be among the `assigned` and the `parameters` both: one
+        // the build also reads where it does not assign it. Only the description changes. An
+        // older build keeps what it reads last, the parameter, as it wrote such a
+        // plan itself, so the floor stays.
+        //
+        // A target says whether a pattern target makes it where its steps would
+        // tell it wrong (`by_pattern`), and so does a branch of one. Neither
+        // accepts a field it does not know, so an older build refuses a file that
+        // states it, and the floor stays.
+        //
         // `may-fail` is said of a command a `;` ends as well as of `cmd || true`:
         // the step is as it was and its description says so. An older build runs
         // such a step as this one does, so the floor stays.
@@ -6094,12 +6405,22 @@ mod format_floor_tests {
         // branch accept no field they do not know, so an older build refuses a file
         // that states one, and the floor stays.
         //
+        // The step of a release runner (`oort`) says of itself that it is refused.
+        // Its fields are as they were, and an older build stops at the step too, so
+        // the floor stays.
+        //
+        // `emulate_robot_version` says that a stated version, whichever it is,
+        // writes no OBO `[Instance]` frames, and a file states it also where it is
+        // the generation a build that states none follows. The field is as it was.
+        // An older build reads the file and writes the frames, which it does for
+        // any stated version, so the floor stays.
+        //
         // A release runner's command line is a command like any other, stated as it
         // is written, and there is no step of its own (`oort`) that says it is
         // refused. This build refuses a file that states one as an operation it
         // does not know. An older build has no command of the name the line starts
         // and stops at the step, as it stops at an `oort`, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "645f97b137ab68f1";
+        const PLAN_SCHEMA_DIGEST: &str = "9dec974ed1284007";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6115,6 +6436,7 @@ mod format_floor_tests {
 #[cfg(test)]
 mod round_trip_tests {
     use super::*;
+    use crate::plan::Exported;
 
     /// `Plan -> Spec -> Plan` must be the identity for everything the executor
     /// reads.
@@ -6162,6 +6484,7 @@ mod round_trip_tests {
                     order_only: vec!["tmp".into()],
                     first_only: true,
                 }),
+                by_pattern: None,
                 always: true,
                 terminal: false,
                 own_variables: [("V".to_string(), Some("one".to_string())), ("W".to_string(), None)].into_iter().collect(),
@@ -6180,6 +6503,7 @@ mod round_trip_tests {
                 stdout_file: None,
                 made_by: None,
                 own_rule: None,
+                by_pattern: Some(true),
                 always: false,
                 terminal: false,
                 own_variables: Default::default(),
@@ -6189,6 +6513,7 @@ mod round_trip_tests {
                         steps: vec![Step::File(crate::build::recipe::FileOp::Touch {
                             paths: vec!["tiny.owl".into()],
                         })],
+                        by_pattern: Some(false),
                         always: true,
                         own_variables: [("V".to_string(), Some("kept".to_string()))].into_iter().collect(),
                         ..crate::plan::Branch::of(
@@ -6257,7 +6582,7 @@ mod round_trip_tests {
             catalog_file: Some("catalog-v001.xml".into()),
             dosdp: None,
             emulate_odk_version: Some((1, 6, 1)),
-            emulate_robot_version: (1, 9, 10),
+            emulate_robot_version: Some((1, 9, 10)),
             strict: true,
             xml_entities: true,
             refresh_groups: vec![crate::plan::RefreshGroup {
@@ -6275,6 +6600,42 @@ mod round_trip_tests {
             .into_iter()
             .collect(),
             recipe_assignments: vec![[("TSV".to_string(), "data.tsv".to_string())].into_iter().collect()],
+            exported: [
+                ("http_proxy".to_string(), Exported::Text("http://{param:QUICK}/".into())),
+                (
+                    "LINES".to_string(),
+                    Exported::Made {
+                        value: "{capture:1} of them".into(),
+                        commands: vec![crate::plan::step::Capture {
+                            command: "wc -l < a.txt".into(),
+                            words: vec![],
+                            requires: vec!["wc".into()],
+                            as_assignment: false,
+                            strip: false,
+                            word: false,
+                        }],
+                        overrides: true,
+                    },
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            exported_cases: vec![
+                crate::plan::ExportCase {
+                    of: crate::plan::BranchOf::Switch { flag: "BRI".into(), value: "false".into() },
+                    exported: [("http_proxy".to_string(), None)].into_iter().collect(),
+                },
+                crate::plan::ExportCase {
+                    of: crate::plan::BranchOf::Parameters(vec![("MODE".into(), crate::plan::Case::Other)]),
+                    exported: [("MODE".to_string(), Some(Exported::Text("other".into())))].into_iter().collect(),
+                },
+                crate::plan::ExportCase {
+                    of: crate::plan::BranchOf::Assigned(
+                        [("TSV".to_string(), "data.tsv".to_string())].into_iter().collect(),
+                    ),
+                    exported: [("TABLE".to_string(), Some(Exported::Text("data.tsv".into())))].into_iter().collect(),
+                },
+            ],
         };
 
         let back = OwlmakeSpec::from_plan(&plan).into_plan(std::path::Path::new("."));
@@ -6286,6 +6647,12 @@ mod round_trip_tests {
         // which are artefacts, and the split comes back as it went.
         assert_eq!(back.artefacts.len(), 1, "the artefact was not read back as one");
         assert_eq!(back.artefacts[0].target, "tiny.owl");
+        assert_eq!(
+            back.artefacts[0].by_pattern,
+            Some(true),
+            "by_pattern was dropped: a target a pattern target makes would then have a rule while what it \
+             is made from is not there"
+        );
         assert_eq!(back.prerequisites.len(), 1, "the prerequisite was not read back as one");
         assert_eq!(back.prerequisites[0].target, "tmp/seed.txt");
         assert_eq!(
@@ -6303,6 +6670,12 @@ mod round_trip_tests {
             (back.artefacts[0].branches[0].always, &back.artefacts[0].branches[0].own_variables),
             (true, &plan.artefacts[0].branches[0].own_variables),
             "what a branch says of its target's making was dropped"
+        );
+        assert_eq!(
+            back.artefacts[0].branches[0].by_pattern,
+            Some(false),
+            "by_pattern was dropped of a branch: a target that has a rule of its own under a switch would then \
+             stand where what that rule needs is not there"
         );
         assert_eq!(
             back.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),
@@ -6360,6 +6733,8 @@ mod round_trip_tests {
             "recipe_assignments was dropped: a make a recipe starts with the values it gives \
              would then be refused"
         );
+        assert_eq!(back.exported, plan.exported, "exported was dropped: no process a step starts would find it");
+        assert_eq!(back.exported_cases, plan.exported_cases, "exported_cases was dropped");
     }
 
     /// Every option of a `remove` and a `filter` survives the spec, and each
@@ -6591,13 +6966,15 @@ mod round_trip_tests {
             catalog_file: None,
             dosdp: None,
             emulate_odk_version: Some((1, 6, 0)),
-            emulate_robot_version: (1, 9, 8),
+            emulate_robot_version: Some((1, 9, 8)),
             strict: false,
             xml_entities: false,
             refresh_groups: vec![],
             gating_flags: Default::default(),
             assigned: Default::default(),
             recipe_assignments: Vec::new(),
+            exported: Default::default(),
+            exported_cases: Vec::new(),
         });
         let _: Plan = spec.into_plan(std::path::Path::new("/nonexistent"));
     }

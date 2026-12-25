@@ -172,6 +172,29 @@ owlmake does its own way; or under a function, stays a variable the plan is
 written under, and so does any variable that a rule's name, a prerequisite, a
 conditional or an immediate assignment takes the value of.
 
+A variable the configuration marks `export` is in the environment of every
+process a step starts, as the run's assignments are, and names the proxy a
+download goes through. The plan states each with its value (`exported`): one made
+of other variables refers to them as a step does, and one made of what a command
+prints has the command run when a target's recipe is about to, once for each
+target. A run that assigns the variable gives its own value.
+
+The standard build's switches (`IMP`, `MIR`, `PAT`, `COMP`, `IMP_LARGE`) are
+switches only where a conditional tests them. One that only recipes test is a
+variable like any other, so MONDO's `if [ $(IMP) = true ]` is a branch of the
+plan. The recipes of what owlmake builds with an engine of its own — a mirror, an
+import module, the pattern products — are read with their switches on, and the
+plan says under `gating_flags` which they test: whether the engine runs is what a
+run says of the switch.
+
+A variable the configuration also reads where it does not assign it is both:
+MONDO's `OTHER_SRC` stands in a prerequisite list above its assignment, and
+uPheno assigns `DOSDP_OWL_FILES_DEFAULT` only where `PAT` is on. There it is a
+parameter, unset unless the environment gives it a value; elsewhere it has the
+assigned value. The plan states it under `parameters`
+and under `assigned`, and a command line, which replaces it in both places, gives
+the one value both have or is refused by name.
+
 A make a recipe starts runs under the command line of the make that started it.
 Every process a step starts has `MAKEFLAGS` in its environment as make writes
 it — the flags, then each assignment — and `om make` takes what it finds there

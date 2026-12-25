@@ -395,12 +395,12 @@ pub fn compress_iri(iri: &str) -> String {
 
 /// Whether OBO `[Instance]` frames are written and read.
 ///
-/// A build that emulates an ODK release does neither, as that release does
-/// neither. Its writer spells no individual: a class assertion is dropped and an
+/// A build that emulates a release, of the tool or of the ODK, does neither, as
+/// that release does neither. Its writer spells no individual: a class assertion is dropped and an
 /// object property assertion is left to `owl-axioms:`. Its reader stops at the
 /// first `[Instance]` frame, reporting the line, and keeps what came before. Every
 /// other run writes named individuals as `[Instance]` frames and reads them back.
-/// The plan decides it (`Plan::emulate_odk_version`): `build::set_emulation` sets
+/// The plan decides it (`Plan::emulate_robot_version`): `build::set_emulation` sets
 /// it, in a build and in every owlmake process the build starts, and returns it
 /// to this default at the start of every invocation. There is deliberately no
 /// environment override: it decides artefact bytes.
@@ -742,8 +742,8 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
             let kind = trimmed[1..trimmed.len() - 1].to_string();
             if kind == "Instance" && !instance_frames() {
                 eprintln!(
-                    "error: `[Instance]` frames are not read by a build that emulates an ODK \
-                     release; parsing stopped at line {}",
+                    "error: `[Instance]` frames are not read by a build that emulates a tool \
+                     version or an ODK release; parsing stopped at line {}",
                     n + 1
                 );
                 break;

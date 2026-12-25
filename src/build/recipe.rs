@@ -1217,47 +1217,22 @@ pub fn run_line(
     env: &[(String, String)],
 ) -> Result<()> {
     let line = &serve_image_assets(robot::before_comment(line), dir);
-    // Strip the per-line recipe prefixes: `@` (silent), `+` (always run), and a
-    // leading `-` (ignore errors).
-    let mut l = line.trim();
-    let mut ignore_err = false;
-    loop {
-        match l.chars().next() {
-            Some('@') | Some('+') => l = l[1..].trim_start(),
-            Some('-') => {
-                ignore_err = true;
-                l = l[1..].trim_start();
-            }
-            _ => break,
-        }
-    }
+    // The per-line recipe prefixes `@` (silent) and `+` (always run) come off. A
+    // line that may fail, which a recipe marks with a `-`, is a step that says so.
+    let l = line.trim().trim_start_matches([' ', '\t', '@', '+']);
     // A line containing a shell control construct (`if … then … fi`,
     // `for … do … done`, `case … esac`) must run as a whole through the shell;
     // splitting it on `;`/`&&`/`||` would tear the construct apart.
     if l.split_whitespace().any(is_control_keyword) {
-        let r = run_shell(l, dir, exe, robot_prefix, env);
-        if let Err(e) = r {
-            if ignore_err {
-                status!("make:   (ignored) {e:#}");
-            } else {
-                return Err(e);
-            }
-        }
-        return Ok(());
+        return run_shell(l, dir, exe, robot_prefix, env);
     }
 
     // A line whose parts share the shell they run in — an `exit`, a `cd`, an
     // assignment, a `$?` — runs as one shell, as make runs it (see
-    // `robot::shares_shell_state`).
-    if robot::shares_shell_state(l) {
-        let r = run_shell(l, dir, exe, robot_prefix, env);
-        return match r {
-            Err(e) if ignore_err => {
-                status!("make:   (ignored) {e:#}");
-                Ok(())
-            }
-            other => other,
-        };
+    // `robot::shares_shell_state`). One that shell refuses is given to it whole,
+    // so that no part of it runs.
+    if robot::shares_shell_state(l) || robot::is_refused_by_the_shell(l) {
+        return run_shell(l, dir, exe, robot_prefix, env);
     }
     // Otherwise each part runs on its own, natively where owlmake has the
     // command, with `&&`/`||`/`;` short-circuiting as a shell applies it.
@@ -1288,14 +1263,7 @@ pub fn run_line(
             }
         }
     }
-    if let Some(e) = pending_err {
-        if ignore_err {
-            status!("make:   (ignored) {e:#}");
-        } else {
-            return Err(e);
-        }
-    }
-    Ok(())
+    pending_err.map_or(Ok(()), Err)
 }
 
 /// Execute one `;`/`&&`/`||`-delimited command.
@@ -1578,39 +1546,27 @@ fn signal_name(number: i32) -> Option<&'static str> {
 // Bundled-tool shims (for tools reached *inside* an external script).
 // ---------------------------------------------------------------------------
 
-/// The directory of shims for `exe` under this run's emulation, made once for
-/// each binary and emulation: a script for each tool owlmake serves, under the
-/// tool's name, that starts `exe`. A step's shell has it first on its `PATH`
-/// ([`step_shell`]). That it cannot be made is an error: without it a script a
-/// step starts would reach whatever the machine has under those names.
+/// The directory of shims for `exe` under this run's emulation, made once in a
+/// run for each binary and emulation and removed when the run ends: a script for
+/// each tool owlmake serves, under the tool's name, that starts `exe`. A step's
+/// shell has it first on its `PATH` ([`step_shell`]). That it cannot be made is
+/// an error: without it a script a step starts would reach whatever the machine
+/// has under those names.
 fn shim_dir(exe: &Path) -> Result<PathBuf> {
-    type Key = (PathBuf, Vec<String>);
-    static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<Key, PathBuf>>> =
-        OnceLock::new();
-    let mut cache = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    let key = (exe.to_path_buf(), crate::build::emulation_args());
-    if let Some(d) = cache.get(&key) {
-        return Ok(d.clone());
-    }
-    let dir = install_shims(&key.0, &key.1)
-        .context("writing the directory owlmake serves its commands from, under the temporary directory")?;
-    cache.insert(key, dir.clone());
-    Ok(dir)
+    use std::hash::{Hash, Hasher};
+    let emulation = crate::build::emulation_args();
+    let mut kind = std::collections::hash_map::DefaultHasher::new();
+    (exe, &emulation).hash(&mut kind);
+    super::run_dirs::shims_dir(kind.finish(), |dir| install_shims(dir, exe, &emulation))
+        .context("writing the directory owlmake serves its commands from, under the temporary directory")
 }
 
 /// Write tiny `robot`/`jq`/`sssom`/`sed`/`grep`/`comm` shell scripts that re-exec
 /// `exe`'s matching subcommand (`robot <sub> …` maps to `owlmake <sub> …`, since
-/// owlmake's chaining harness carries those subcommand names), and return their
-/// directory. Each starts `exe` with `emulation` ahead of the subcommand, so a
-/// script a recipe runs writes as the build does.
-fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    exe.hash(&mut h);
-    emulation.hash(&mut h);
-    let dir = std::env::temp_dir()
-        .join(format!("owlmake-shims-{}-{:x}", std::process::id(), h.finish()));
-    std::fs::create_dir_all(&dir)?;
+/// owlmake's chaining harness carries those subcommand names) into `dir`. Each
+/// starts `exe` with `emulation` ahead of the subcommand, so a script a recipe
+/// runs writes as the build does.
+fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Result<()> {
     let exe = format!("{exe:?}{}", emulation.iter().map(|a| format!(" {a}")).collect::<String>());
     // The machine's program `name`: the first on the `PATH` after this
     // directory, given what the shim was given.
@@ -1683,7 +1639,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
          {}",
         machines("perl")
     );
-    let shims: [(&str, String); 34] = [
+    let shims: [(&str, String); 35] = [
         ("java", java),
         ("perl", perl),
         // A recipe's fetches, which owlmake makes itself.
@@ -1739,6 +1695,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
         // Helpers of ODK's own that the standard build's recipes name.
         ("tsvalid", format!("#!/bin/sh\nexec {exe} tsvalid \"$@\"\n")),
         ("context2csv", format!("#!/bin/sh\nexec {exe} context2csv \"$@\"\n")),
+        ("odk-helper", format!("#!/bin/sh\nexec {exe} odk-helper \"$@\"\n")),
         (
             "make-release-assets.py",
             format!("#!/bin/sh\nexec {exe} make-release-assets.py \"$@\"\n"),
@@ -1753,7 +1710,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
         }
     }
-    Ok(dir)
+    Ok(())
 }
 
 /// The programs that are owlmake's own under any path, by file name, each
@@ -1925,7 +1882,7 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
     out = replace_command_word(&out, "semsql", &format!("{exe} semsql"));
     // A recursive `make` builds from this repository's plan.
     out = replace_command_word(&out, "make", &format!("{exe} make"));
-    for tool in ["tsvalid", "context2csv", "make-release-assets.py"] {
+    for tool in ["tsvalid", "context2csv", "odk-helper", "make-release-assets.py"] {
         out = replace_command_word(&out, tool, &format!("{exe} {tool}"));
     }
     // A repository's `obo-grep.pl`, called bare or by path (`../scripts/obo-grep.pl`),
@@ -2321,7 +2278,9 @@ mod tests {
     /// nothing.
     #[test]
     fn every_shimmed_tool_is_bundled() {
-        let dir = install_shims(Path::new("/bin/true"), &["--shim-test".to_string()]).unwrap();
+        let dir = std::env::temp_dir().join(format!("owlmake_shims_served_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        install_shims(&dir, Path::new("/bin/true"), &["--shim-test".to_string()]).unwrap();
         let mut names: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -2761,7 +2720,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let first = Path::new(path.split(':').next().unwrap());
-        for tool in ["robot", "jq", "sssom", "sed", "grep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "make-release-assets.py", "obo-grep.pl", "java", "perl", "owltools", "ontology-release-runner"] {
+        for tool in ["robot", "jq", "sssom", "sed", "grep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "odk-helper", "make-release-assets.py", "obo-grep.pl", "java", "perl", "owltools", "ontology-release-runner"] {
             assert!(first.join(tool).is_file(), "shim dir missing {tool}");
         }
     }

@@ -365,7 +365,7 @@ pub struct Genids {
     /// NOT reuse.
     sub_sigs: std::collections::HashSet<String>,
     /// Signature hashes that shared ONE blank node in the RDF this model came from,
-    /// carried across the OFN cache hop (`Model::shared_anon`). Structural equality
+    /// carried across a hand-over in OFN (`Model::shared_anon`). Structural equality
     /// alone cannot decide this — see the note on that field.
     carried_shared: std::collections::HashSet<u64>,
     /// True when THIS owner's RDF source referenced one `rdf:nodeID` twice — see
@@ -1616,8 +1616,8 @@ pub fn compute(model: &Model, debug_lo: u64, debug_hi: u64) -> Genids {
                 // identity, not merely when some owner happened to use it — an
                 // RDF/XML module that shares nothing still says every occurrence
                 // is its own node. The `owl_shared_owners` fallback keeps models
-                // that acquired sharing facts without the flag (the OFN cache
-                // hop restores `shared_anon`/`#sharedowner` but parses as OFN).
+                // that acquired sharing facts without the flag (a hand-over in OFN
+                // restores `shared_anon`/`#sharedowner` but parses as OFN).
                 g.have_scan_evidence =
                     model.rdf_blank_node_identity || !model.owl_shared_owners.is_empty();
                 for ac in axioms {

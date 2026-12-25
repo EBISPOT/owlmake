@@ -49,8 +49,8 @@ pub fn set_nest_axiom_anns(on: bool) {
 ///
 /// obographs files a class assertion of an anonymous expression among the
 /// untranslated axioms, so ROBOT's JSON never carries the link, and a build that
-/// emulates an ODK release writes what ROBOT writes. Every other run writes the
-/// edge: it is the one existential an individual states (a cohort in COHO says
+/// emulates a release, of the tool or of the ODK, writes what ROBOT writes. Every
+/// other run writes the edge: it is the one existential an individual states (a cohort in COHO says
 /// what it studies so), and the graph had lost it. The plan decides it, as it
 /// decides OBO `[Instance]` frames (`io::obo::INSTANCE_FRAMES`):
 /// `build::set_emulation` sets it, in a build and in every owlmake process the

@@ -1,0 +1,3 @@
+url: "{param:U}/a.txt"
+{param:U}/b.txt | sort > b.txt
+wget {param:URL}
