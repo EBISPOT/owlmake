@@ -368,6 +368,9 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
     if argv.first().map(String::as_str) == Some("owltools") {
         return crate::cmd::owltools_ops::owltools_main(&argv[1..]);
     }
+    if argv.first().map(String::as_str) == Some("ontology-release-runner") {
+        return crate::cmd::release_runner::main(&argv[1..]);
+    }
     match argv.first().map(String::as_str) {
         Some("sed") => return crate::util::sed_main(&argv[1..]),
         Some("grep") => return crate::util::grep_main(&argv[1..]),

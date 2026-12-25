@@ -4603,7 +4603,10 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // annotations. Any one of them stops the write before its first byte.
     let mut left_out: Vec<&AnnotatedComponent<RcStr>> = Vec::new();
     // Anonymous individuals are written from the model.
-    let anon_model = model.ont.iter().any(|ac| crate::io::genid::names_anonymous(&ac.component));
+    // A document that numbers no node has none to state an individual from, and
+    // writes what is stated of each where the individuals stand.
+    let anon_model =
+        !model.owlapi_456 && model.ont.iter().any(|ac| crate::io::genid::names_anonymous(&ac.component));
     let individual_roots = individual_roots(model, &genid_pass);
     // The statements of root blocks that an axiom about an anonymous
     // individual makes, by the position the numbering pass reached the axiom

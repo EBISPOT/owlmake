@@ -1183,6 +1183,7 @@ pub mod reason;
 pub mod reduce;
 pub mod relax;
 pub mod release;
+pub mod release_runner;
 pub mod rename;
 pub mod repair;
 pub mod report;

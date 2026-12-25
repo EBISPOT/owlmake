@@ -1948,7 +1948,7 @@ fn export_parents(
 /// annotation's hash, and within a bucket the order the ontology hands the
 /// entity's annotation assertions over, which is bucket order by axiom hash
 /// over every annotation of that subject.
-fn owltools_labels(model: &Model) -> HashMap<String, String> {
+pub(crate) fn owltools_labels(model: &Model) -> HashMap<String, String> {
     const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
     let mut cands: HashMap<String, Vec<(i32, i32, Option<String>)>> = HashMap::new();
     let mut subject_ann_count: HashMap<String, usize> = HashMap::new();
