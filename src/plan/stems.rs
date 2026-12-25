@@ -153,6 +153,9 @@ pub fn made_for(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
         }];
         made.gaps.clear();
     }
+    // Which names a pattern target is used for is no fact about one of them.
+    made.terminal = false;
+    made.branches.iter_mut().for_each(|branch| branch.terminal = false);
     Ok(made)
 }
 
@@ -225,6 +228,24 @@ pub fn add_targets_for(plan: &mut Plan, goal: &str, goals: &[String], dir: &Path
         add(plan, target, from, intermediate);
     }
     Ok(Some(names))
+}
+
+/// Give each pattern target of `plan` that has a rule under one value of a switch
+/// alone the rule it has in this run, where `on` says which switches the run
+/// turns on. A name is made from the pattern targets there are, so this comes
+/// before any name is looked for. Asked again of the same plan, it changes
+/// nothing.
+pub fn take_switched(plan: &mut Plan, on: &dyn Fn(&Plan, &str) -> bool) {
+    let mut targets = std::mem::take(&mut plan.pattern_targets);
+    for target in targets.iter_mut().filter(|t| t.missing_rule) {
+        let gives = |b: &super::Branch| {
+            !b.missing_rule && b.switch().is_some_and(|(flag, value)| on(plan, flag) == super::is_on(value))
+        };
+        if let Some(branch) = target.branches.iter().find(|b| gives(b)).cloned() {
+            target.take(branch);
+        }
+    }
+    plan.pattern_targets = targets;
 }
 
 /// Add `target`, which the pattern target at `from` made.
@@ -388,9 +409,11 @@ pub(crate) fn fits(patterns: &[ArtefactPlan], name: &str) -> Vec<(usize, Stem)> 
 /// Such a pattern target makes what a run asks for, what a rule of its own names
 /// and what the repository holds (a file `a.txt` where `a.txt.gen` is there to
 /// make it again from), and no name that only a pattern target asks for and that
-/// is not there: any name at all could be made on the way to another otherwise.
+/// is not there: any name at all could be made on the way to another otherwise. One
+/// that is used only where what it needs is there ([`ArtefactPlan::terminal`]) makes
+/// none on the way to another, and is a pattern target like any other.
 fn is_for_any_name(pattern: &ArtefactPlan) -> bool {
-    pattern.target == STEM
+    pattern.target == STEM && !pattern.terminal
 }
 
 /// Whether `target` needs each of `needs`, a listing among them being the listing it
@@ -468,7 +491,7 @@ impl Search<'_> {
                 return Ok(true);
             }
         }
-        for (i, stem) in &fits {
+        for (i, stem) in fits.iter().filter(|(i, _)| !self.plan.pattern_targets[*i].terminal) {
             let target = made_for(&self.plan.pattern_targets[*i], stem)?;
             if self.can_be_made(&target.needs, *i, chain, made)? {
                 made.push((target, *i));
@@ -508,7 +531,7 @@ impl Search<'_> {
                 return Ok(if first_only { Choice::Unstated(*i) } else { Choice::Made(vec![(target, *i)]) });
             }
         }
-        for (i, stem) in &others {
+        for (i, stem) in others.iter().filter(|(i, _)| !self.plan.pattern_targets[*i].terminal) {
             if *i == from {
                 if self.can_be_made(needs, *i, &mut Vec::new(), &mut made)? {
                     return Ok(if made.is_empty() { Choice::AsStated } else { Choice::Made(made) });
@@ -626,6 +649,8 @@ pub struct PatternMade {
     /// switch this run has off. Such a target is a file of the repository or
     /// nothing at all, and what its rule names the run does not name.
     ruleless: HashSet<String>,
+    /// Which of the plan's pattern targets are [`ArtefactPlan::terminal`].
+    terminal: HashSet<usize>,
 }
 
 impl PatternMade {
@@ -651,6 +676,7 @@ impl PatternMade {
             written: HashMap::new(),
             for_any_name: HashSet::new(),
             ruleless,
+            terminal: (0..plan.pattern_targets.len()).filter(|i| plan.pattern_targets[*i].terminal).collect(),
         };
         let has_a_rule = |a: &&ArtefactPlan| !a.missing_rule && !found.ruleless.contains(&a.target);
         for a in plan.artefacts.iter().chain(&plan.prerequisites).filter(has_a_rule).collect::<Vec<_>>() {
@@ -717,7 +743,7 @@ impl PatternMade {
         exists: &dyn Fn(&str) -> bool,
         chain: &mut Vec<&'s str>,
     ) -> Option<String> {
-        let (target, (_, needs)) = self.made.get_key_value(target)?;
+        let (target, (by, needs)) = self.made.get_key_value(target)?;
         chain.push(target);
         let missing = needs.iter().find_map(|need| {
             // The reference image's plugins and data files are owlmake's own.
@@ -730,6 +756,9 @@ impl PatternMade {
             // Made by a pattern target in turn, or written beside a target one
             // makes: the first of these that has a rule will do.
             let mut wanting = Some(need.clone());
+            if self.terminal.contains(by) {
+                return wanting;
+            }
             for maker in std::iter::once(need).chain(self.written.get(need).into_iter().flatten()) {
                 if !self.made.contains_key(maker) || self.made_for_any_name(maker) || chain.contains(&maker.as_str()) {
                     continue;
