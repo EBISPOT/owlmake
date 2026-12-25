@@ -646,10 +646,10 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
             // recipe that lists what it is about to publish stops before it
             // publishes.
             steps.push(shell_step(sub.to_string()));
-        } else if BENIGN_SHELL.contains(&toks[0].as_str()) && toks[0] != "tee" {
+        } else if BENIGN_SHELL.contains(&toks[0].as_str()) && !matches!(toks[0].as_str(), "tee" | "touch") {
             // A text utility that only prints has no build effect. The same
-            // utility with a redirection runs (above), and `tee` writes a file
-            // whatever it is given.
+            // utility with a redirection runs (above), and `tee` and `touch`
+            // write files whatever they are given.
             steps.push(Step::Inert(sub.to_string()));
         } else if RUNNABLE_SHELL.contains(&toks[0].as_str()) {
             steps.push(shell_step(sub.to_string()));

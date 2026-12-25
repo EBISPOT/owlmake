@@ -481,9 +481,13 @@ impl FileOp {
                 }
                 (!paths.is_empty()).then_some(FileOp::Mkdir { paths, parents })
             }
+            // An option gives the files another date than now (`-d DATE`,
+            // `-r FILE`), or makes none (`-c`): the shell's `touch` to do.
             "touch" => {
-                let paths: Vec<String> = rest.iter().filter(|a| !a.starts_with('-')).cloned().collect();
-                (!paths.is_empty()).then_some(FileOp::Touch { paths })
+                if rest.is_empty() || rest.iter().any(|a| a.starts_with('-')) {
+                    return None;
+                }
+                Some(FileOp::Touch { paths: rest.to_vec() })
             }
             // `wget URL -O DST` / `curl URL -o DST`, or either with `> DST`: one
             // URL to one file, with curl's request headers and url-encoded form
