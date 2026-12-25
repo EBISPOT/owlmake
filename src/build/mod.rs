@@ -264,9 +264,11 @@ impl<'a> Repo<'a> {
 
     /// When `target` was last made: the time of its own file, or of the oldest
     /// of the files its steps write where they write several. `None` while any
-    /// of them is missing.
+    /// of them is missing. A target that is a directory was made at the
+    /// directory's own time, which a file added to it or taken out moves and a
+    /// change to a file in it does not.
     fn made_at(&self, target: &str) -> Option<std::time::SystemTime> {
-        let own = self.target_file(target).filter(|p| p.is_file())?;
+        let own = self.target_file(target)?;
         let mut oldest = std::fs::metadata(&own).and_then(|m| m.modified()).ok()?;
         for file in self.made_with(target) {
             oldest = oldest.min(std::fs::metadata(&file).and_then(|m| m.modified()).ok()?);
@@ -432,7 +434,12 @@ impl std::error::Error for NoRule {}
 /// The error of `target`, which is needed by `needed_by`, is not there, and has
 /// no rule.
 fn no_rule(target: &str, needed_by: &str) -> anyhow::Error {
-    NoRule { target: target.to_string(), needed_by: Some(needed_by.to_string()), missing: None, under: None }.into()
+    without_a_rule(target, Some(needed_by))
+}
+
+/// [`no_rule`], for a target that a run may have asked for itself.
+pub fn without_a_rule(target: &str, needed_by: Option<&str>) -> anyhow::Error {
+    NoRule { target: target.to_string(), needed_by: needed_by.map(str::to_string), missing: None, under: None }.into()
 }
 
 /// Whether a build failed for want of a rule: something it needs is not there and

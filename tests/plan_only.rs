@@ -3249,7 +3249,7 @@ fn a_rebuild_of_the_imports_makes_what_make_makes_in_its_sequence() {
 /// for one goal: what GNU make makes where it is installed, or `None` where it
 /// stops or is not there.
 fn made_by_gnu_make(ont: &Path, goal: &str) -> Option<Vec<String>> {
-    let out = Command::new("make").args(["-n", goal, "-C"]).arg(ont).output().ok()?;
+    let out = Command::new("make").arg("-n").args(goal.split(' ')).arg("-C").arg(ont).output().ok()?;
     let name = |line: &str| -> Option<String> {
         let command = line.strip_suffix(" >> log.txt")?;
         if let Some(name) = command.strip_prefix("echo ") {
@@ -3514,7 +3514,8 @@ enum Came {
 /// What comes of `goal` under GNU make in `ont`, where it is installed: what its
 /// recipes would log, or the rule it lacks.
 fn came_of_make(ont: &Path, goal: &str) -> Option<Came> {
-    let out = Command::new("make").args(["-n", goal, "-C"]).arg(ont).env("LC_ALL", "C").output().ok()?;
+    let goals = goal.split(' ');
+    let out = Command::new("make").arg("-n").args(goals).arg("-C").arg(ont).env("LC_ALL", "C").output().ok()?;
     let said = String::from_utf8_lossy(&out.stderr).to_string();
     Some(match said.split_once("No rule to make target '") {
         Some((_, rest)) => {
@@ -3529,7 +3530,7 @@ fn came_of_make(ont: &Path, goal: &str) -> Option<Came> {
 /// What comes of `om make goal` in `ont`, by the log the recipes keep, and what
 /// it said.
 fn came_of_om(ont: &Path, goal: &str) -> (Came, String) {
-    let out = bin().args(["make", goal, "-C"]).arg(ont).output().unwrap();
+    let out = bin().arg("make").args(goal.split(' ')).arg("-C").arg(ont).output().unwrap();
     let said = String::from_utf8_lossy(&out.stderr).to_string();
     let came = match said.split_once("no rule to make target `") {
         Some((_, rest)) => {
@@ -3545,6 +3546,126 @@ fn came_of_om(ont: &Path, goal: &str) -> (Came, String) {
         }
     };
     (came, said)
+}
+
+/// An import module whose rule names no mirror is made by that rule and nothing
+/// is fetched for it: RO's `other`, `mirror_type: no_mirror`, whose rule prints a
+/// line and touches the module (#419). It is so where a file of the mirror's name
+/// happens to be there, which is not read. The mirror itself is a target where the
+/// build has a rule for it (`kept`), and none where it has not (`other`).
+#[test]
+fn a_module_whose_rule_names_no_mirror_is_made_by_that_rule() {
+    let root = scratch("module_without_a_mirror");
+    let ont = root.join("src/ontology");
+    let ontology = |id: &str| {
+        format!("Ontology(<http://example.org/{id}.owl>\nDeclaration(Class(<http://example.org/{id}/1>))\n)\n")
+    };
+    let laid_out = |plan: Option<&str>, module: bool, mirror: bool| {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &ont.join("Makefile"),
+            "ONT = x\n\
+             MIR = true\n\
+             IMP = true\n\
+             IMPORTS = other kept\n\
+             \n\
+             all: all_imports\n\
+             \n\
+             .PHONY: all_imports mirror-kept\n\
+             all_imports: $(patsubst %, imports/%_import.owl, $(IMPORTS))\n\
+             \n\
+             ifeq ($(MIR),true)\n\
+             mirror-kept:\n\
+             \tmkdir -p tmp && cp kept.ofn tmp/mirror-kept.owl\n\
+             \n\
+             mirror/kept.owl: mirror-kept\n\
+             \tmkdir -p mirror && cp tmp/mirror-kept.owl $@\n\
+             \n\
+             endif\n\
+             \n\
+             ifeq ($(IMP),true)\n\
+             imports/%_import.owl:\n\
+             \t@echo \"$@ is manually maintained.\" && touch $@\n\
+             \techo $@ >> log.txt\n\
+             \n\
+             imports/other_import.owl:\n\
+             \t@echo \"$@ is manually maintained.\" && touch $@\n\
+             \techo $@ >> log.txt\n\
+             endif\n",
+        );
+        write(
+            &ont.join("x-odk.yaml"),
+            "id: x\nimport_group:\n  products:\n    - id: other\n      module_type: custom\n      \
+             mirror_type: no_mirror\n    - id: kept\n      module_type: custom\n",
+        );
+        write(&ont.join("x-edit.ofn"), &ontology("x"));
+        write(&ont.join("kept.ofn"), &ontology("kept"));
+        if module {
+            write(&ont.join("imports/other_import.owl"), &ontology("committed"));
+            write(&ont.join("imports/kept_import.owl"), &ontology("committed"));
+        } else {
+            std::fs::create_dir_all(ont.join("imports")).unwrap();
+        }
+        if mirror {
+            write(&ont.join("mirror/other.owl"), &ontology("mirror"));
+        }
+        if let Some(plan) = plan {
+            write(&root.join("owlmake.yaml"), plan);
+        }
+    };
+    let (other, kept) = ("imports/other_import.owl", "imports/kept_import.owl");
+    let made = |names: &[&str]| Came::Made(names.iter().map(|n| n.to_string()).collect());
+    let none = |name: &str| Came::NoRule(name.to_string(), None);
+    // Whether the modules are there, whether `mirror/other.owl` is, the goal, and
+    // what comes of it.
+    let cases = [
+        (true, false, other, made(&[])),
+        (true, false, "-B imports/other_import.owl", made(&[other])),
+        (true, true, "-B imports/other_import.owl", made(&[other])),
+        (false, false, other, made(&[other])),
+        (true, false, "all_imports", made(&[])),
+        (true, false, "-B all_imports", made(&[other, kept])),
+        (false, true, "all_imports", made(&[other, kept])),
+        (true, false, "-B imports/other_import.owl IMP=false", made(&[])),
+        (true, false, "mirror/other.owl", none("mirror/other.owl")),
+        (true, false, "mirror-other", none("mirror-other")),
+        (true, true, "mirror/other.owl", made(&[])),
+        (true, false, "mirror/kept.owl", made(&[])),
+    ];
+    for (module, mirror, goal, expected) in &cases {
+        laid_out(None, *module, *mirror);
+        if let Some(came) = came_of_make(&ont, goal) {
+            assert_eq!(&came, expected, "GNU make has something else for `{goal}`");
+        }
+    }
+    laid_out(None, true, false);
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(!plan.contains("purl.obolibrary.org/obo/other.owl"), "an address was made up for `other`:\n{plan}");
+    for how in ["with the Makefile", "from the file alone"] {
+        for (module, mirror, goal, expected) in &cases {
+            laid_out(Some(&plan), *module, *mirror);
+            if how != "with the Makefile" {
+                std::fs::remove_file(ont.join("Makefile")).unwrap();
+                std::fs::remove_file(ont.join("x-odk.yaml")).unwrap();
+            }
+            let (came, said) = came_of_om(&ont, goal);
+            assert_eq!(&came, expected, "{how}, modules there: {module}, mirror there: {mirror}: `om make {goal}`\n{said}");
+            // The recipe touches the module: it is as it was, or empty.
+            for (name, is_made) in [(other, "other"), (kept, "kept")] {
+                let holds = std::fs::read_to_string(ont.join(name)).ok();
+                let expected = match (module, expected) {
+                    (true, _) => Some(ontology("committed")),
+                    (false, Came::Made(names)) if names.iter().any(|n| n == name) => Some(String::new()),
+                    _ => None,
+                };
+                assert_eq!(holds, expected, "{how}: `om make {goal}` left another module of `{is_made}`\n{said}");
+            }
+            assert_eq!(ont.join("mirror/kept.owl").exists(), *goal == "mirror/kept.owl", "{how}: `om make {goal}`\n{said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Naming a file that is there and that no rule makes is no error: there is
@@ -8082,6 +8203,63 @@ fn an_import_is_cut_from_a_mirror_the_repository_holds() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A file says a target exists under a switch (`when`) where the repository put
+/// its rule under one. A module is of the `imports` group because it is an
+/// import's, and a file made from a mirror because it is made from one, whether
+/// or not the repository has such a switch; that is not the repository's to
+/// say, and the file does not hold it. The plan is the same from the Makefile
+/// and from the file alone, groups and all.
+#[test]
+fn a_file_says_when_only_where_the_repository_has_the_switch() {
+    let modules = "imports/%_import.owl: mirror/%.owl imports/%_terms.txt\n\
+         \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -o $@\n\n\
+         mirror/x.owl:\n\
+         \tcurl -L http://example.org/x.owl -o $@\n\n\
+         imports/local.txt: mirror/x.owl\n\
+         \tgrep -c Class $< > $@\n";
+    let head = "ONT = tiny\nROBOT = robot\nSRC = tiny-edit.ofn\nIMPORTS = x\nIMP = true\n\n\
+         all: $(ONT).owl imports/local.txt\n\n\
+         $(ONT).owl: $(SRC) imports/x_import.owl\n\
+         \t$(ROBOT) merge -i $< -i imports/x_import.owl -o $@\n\n";
+    let guarded = "ifeq ($(IMP),true)\nstamp.txt: $(SRC)\n\tcp $< $@\nendif\n";
+    for (name, makefile, said) in [
+        ("when_unswitched", format!("{head}{modules}"), Vec::new()),
+        ("when_switched", format!("{head}{modules}{guarded}"), vec!["src/ontology/stamp.txt"]),
+    ] {
+        let root = scratch(name);
+        let ont = root.join("src/ontology");
+        write(&ont.join("Makefile"), &makefile);
+        write(&ont.join("tiny-edit.ofn"), "Ontology(<http://example.org/tiny.owl>)\n");
+        write(&ont.join("imports/x_terms.txt"), "http://example.org/x/X_1\n");
+        let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        let file = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+        let stated: serde_yaml::Value = serde_yaml::from_str(&file).unwrap();
+        let when: Vec<&str> = stated["targets"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter(|t| t.get("when").is_some())
+            .map(|t| t["target"].as_str().unwrap())
+            .collect();
+        assert_eq!(when, said, "{name}: the targets the file says exist under a switch\n{file}");
+
+        let plan = || {
+            let repo = owlmake::odk::OdkRepo::load(&ont).expect("loading");
+            owlmake::odk::builtin::comparable(&repo.plan(&[]).expect("planning"))
+        };
+        let with_makefile = plan();
+        std::fs::remove_file(ont.join("Makefile")).unwrap();
+        let alone = plan();
+        let differ: Vec<&String> =
+            with_makefile.keys().chain(alone.keys()).filter(|k| with_makefile.get(*k) != alone.get(*k)).collect();
+        assert!(differ.is_empty(), "{name}: the file alone gives another plan: {differ:?}\n{file}");
+        let groups = with_makefile["field refresh_groups"].to_string();
+        assert!(groups.contains("imports/x_import.owl"), "{name}: the module is in no group: {groups}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// A file at the repository root is no target of the build directory, whatever
 /// its name. ZFA commits a copy of each release file at its root: with
 /// `src/ontology/zfa.owl` absent, a check that reads it has it made first, and
@@ -8285,9 +8463,107 @@ fn what_a_release_artefact_is_made_from_is_built_and_not_released() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// `ontology-release-runner` writes a directory of release files, and owlmake has
-/// no implementation of it. A build that reaches one is refused by the command's
-/// name: a release with a product copied out of that directory before anything of
+/// A release directory is a target like any other, made by an
+/// `ontology-release-runner`, and a product is a copy of a file in it. The
+/// runner runs where the directory is missing or older than its input; a product
+/// is copied again where the directory is newer; a file of the directory changed
+/// in place is what is copied, and one that is not there fails the copy. Each
+/// step's outcome is the one GNU Make has with the real runner, and the file
+/// alone builds as the Makefile does.
+#[test]
+fn a_product_is_copied_out_of_a_release_directory_as_make_copies_it() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/release-runner/variants-from-obo");
+    let real = |file: &str| std::fs::read(fixture.join("expect").join(file)).unwrap();
+    for from_the_file_alone in [false, true] {
+        let root = scratch(&format!("release_directory_{from_the_file_alone}"));
+        let ont = root.join("src/ontology");
+        write(
+            &ont.join("Makefile"),
+            "ONT = tiny\n\
+             \n\
+             all: $(ONT)-simple.owl\n\
+             \n\
+             oort: tiny-edit.obo\n\
+             \tontology-release-runner --reasoner elk $< --no-subsets --asserted --relaxed --simple --allow-overwrite --outdir oort\n\
+             \n\
+             $(ONT)-simple.owl: oort\n\
+             \tcp oort/$@ $@\n\
+             \n\
+             $(ONT)-simple.obo: oort\n\
+             \tcp oort/$@ $@\n\
+             \n\
+             build-using-oort: tiny-edit.obo\n\
+             \tontology-release-runner --outdir build --simple --allow-overwrite --reasoner elk tiny-edit.obo\n\
+             \ttouch $@\n",
+        );
+        std::fs::copy(fixture.join("tree/tiny-edit.obo"), ont.join("tiny-edit.obo")).unwrap();
+        let om = |args: &[&str]| {
+            let out = bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+            (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+        };
+        let (ok, said) = om(&["--plan-only", "--regenerate"]);
+        assert!(ok, "the build did not plan:\n{said}");
+        if from_the_file_alone {
+            std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+        }
+        let modified = |file: &str| std::fs::metadata(ont.join(file)).and_then(|m| m.modified()).ok();
+        let watched = ["oort/tiny.owl", "tiny-simple.owl", "tiny-simple.obo", "build/tiny.owl", "build-using-oort"];
+        // Which of the watched files a build makes, and whether it succeeds.
+        let step = |what: &str, goals: &[&str], made: &[&str], succeeds: bool| {
+            let before = watched.map(modified);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let (ok, said) = om(goals);
+            assert_eq!(ok, succeeds, "{what}:\n{said}");
+            let after = watched.map(modified);
+            let remade: Vec<&str> = (0..watched.len()).filter(|&i| before[i] != after[i]).map(|i| watched[i]).collect();
+            assert_eq!(remade, made, "{what}:\n{said}");
+        };
+        let at = |file: &str, seconds: i64| {
+            let time = std::time::SystemTime::now() - std::time::Duration::from_secs(1000) + std::time::Duration::from_secs(seconds as u64);
+            std::fs::File::open(ont.join(file)).unwrap().set_modified(time).unwrap();
+        };
+        at("tiny-edit.obo", 0);
+        step("nothing there", &["tiny-simple.owl"], &["oort/tiny.owl", "tiny-simple.owl"], true);
+        assert!(std::fs::read(ont.join("tiny-simple.owl")).unwrap() == real("tiny-simple.owl"), "not the real runner's file");
+        step("all of it there", &["tiny-simple.owl"], &[], true);
+        step("another product", &["tiny-simple.obo"], &["tiny-simple.obo"], true);
+        assert!(std::fs::read(ont.join("tiny-simple.obo")).unwrap() == real("tiny-simple.obo"), "not the real runner's file");
+
+        std::fs::remove_file(ont.join("tiny-simple.owl")).unwrap();
+        std::fs::write(ont.join("oort/tiny-simple.owl"), "by hand\n").unwrap();
+        step("a file of the directory changed in place", &["tiny-simple.owl"], &["tiny-simple.owl"], true);
+        assert_eq!(std::fs::read_to_string(ont.join("tiny-simple.owl")).unwrap(), "by hand\n");
+
+        std::fs::File::open(ont.join("tiny-edit.obo")).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
+        step(
+            "an input newer than the directory",
+            &["tiny-simple.owl", "tiny-simple.obo"],
+            &["oort/tiny.owl", "tiny-simple.owl", "tiny-simple.obo"],
+            true,
+        );
+        assert!(std::fs::read(ont.join("tiny-simple.owl")).unwrap() == real("tiny-simple.owl"), "not the real runner's file");
+
+        std::fs::remove_file(ont.join("oort/tiny-simple.owl")).unwrap();
+        std::fs::remove_file(ont.join("tiny-simple.owl")).unwrap();
+        step("a directory without the file", &["tiny-simple.owl"], &[], false);
+
+        std::fs::remove_dir_all(ont.join("oort")).unwrap();
+        std::fs::create_dir(ont.join("oort")).unwrap();
+        at("oort", 0);
+        step("an old empty directory", &["tiny-simple.owl"], &["oort/tiny.owl", "tiny-simple.owl"], true);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(ont.join("oort/another.txt"), "").unwrap();
+        step("a file put in the directory", &["tiny-simple.owl"], &["tiny-simple.owl"], true);
+
+        step("a release recorded by a stamp", &["build-using-oort"], &["build/tiny.owl", "build-using-oort"], true);
+        step("the stamp there", &["build-using-oort"], &[], true);
+        step("the default goal", &[], &[], true);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// An `ontology-release-runner` with an option owlmake does not implement writes
+/// nothing. A build that reaches one is refused by the option's name: a release with a product copied out of that directory before anything of
 /// it is built, and any other target when the run comes to the directory. Each
 /// product is planned as its recipe says, the copy of a file of the directory, and
 /// a target that needs none of it is built. The same from the file alone.
@@ -8303,7 +8579,7 @@ fn a_release_directory_owlmake_cannot_write_is_refused_by_name() {
          all: $(ONT)-base.owl $(ONT)-simple.owl\n\
          \n\
          oort: tiny-edit.obo\n\
-         \tontology-release-runner --reasoner elk $< --simple --asserted --allow-overwrite --outdir oort\n\
+         \tontology-release-runner --reasoner elk $< --simple --makeEL --allow-overwrite --outdir oort\n\
          \n\
          $(ONT)-simple.owl: oort\n\
          \tcp oort/$(ONT)-simple.owl $@\n\
@@ -8332,7 +8608,7 @@ fn a_release_directory_owlmake_cannot_write_is_refused_by_name() {
         "the product is not planned as its recipe says:\n{plan}"
     );
 
-    let refusal = "owlmake does not implement `ontology-release-runner`";
+    let refusal = "unsupported option `ontology-release-runner --makeEL`";
     let refused = |how: &str| {
         let (_, said) = om(&["--plan-only"]);
         assert!(said.contains(refusal), "{how}: the plan does not say what it cannot build:\n{said}");

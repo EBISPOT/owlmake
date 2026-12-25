@@ -946,6 +946,7 @@ impl BranchSpec {
             side_effect_only: self.side_effect_only,
             stdout_file: self.stdout_file,
             intermediate: self.intermediate,
+            by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
@@ -967,6 +968,7 @@ impl BranchSpec {
             side_effect_only: b.side_effect_only,
             stdout_file: b.stdout_file.clone(),
             intermediate: b.intermediate,
+            by_pattern: b.by_pattern,
             always: b.always,
             terminal: b.terminal,
             own_variables: b.own_variables.clone(),
@@ -1014,7 +1016,9 @@ pub struct BranchSpec {
     pub stdout_file: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `always`, `terminal` and `own_variables`.
+    /// As the entry's own `by_pattern`, `always`, `terminal` and `own_variables`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_pattern: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub always: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1860,20 +1864,6 @@ pub enum StepSpec {
         command: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         args: Vec<String>,
-    },
-    /// An `ontology-release-runner` invocation: one command that emits a whole set
-    /// of release variants from one input. owlmake does not implement it, and a
-    /// target made of it, or from what it writes, is refused by name.
-    Oort {
-        input: String,
-        outdir: String,
-        reasoner: String,
-        #[serde(default, skip_serializing_if = "is_false")]
-        simple: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        relaxed: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        asserted: bool,
     },
 }
 
@@ -2865,7 +2855,7 @@ const DATA_FIELDS: [&str; 9] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 102] = [
+const STATED_FIELDS: [&str; 101] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -2929,7 +2919,6 @@ const STATED_FIELDS: [&str; 102] = [
     "old",
     "ont_id",
     "options",
-    "outdir",
     "output",
     "output_dir",
     "output_not_translated",
@@ -3105,17 +3094,6 @@ impl StepSpec {
             Step::OwlmakeCli { name, args } => {
                 StepSpec::OwlmakeCli { command: name.clone(), args: args.clone() }
             }
-
-            // A command owlmake does not implement: the file states what the
-            // recipe asks for, and the build of it is refused.
-            Step::Oort(s) => StepSpec::Oort {
-                input: s.input.clone(),
-                outdir: s.outdir.clone(),
-                reasoner: s.reasoner.clone(),
-                simple: s.simple,
-                relaxed: s.relaxed,
-                asserted: s.asserted,
-            },
         }
     }
 
@@ -3793,17 +3771,6 @@ impl StepSpec {
             StepSpec::Refused { message } => Step::Refused { message },
             StepSpec::Capture { commands } => Step::Capture { commands },
             StepSpec::OwlmakeCli { command, args } => Step::OwlmakeCli { name: command, args },
-
-            StepSpec::Oort { input, outdir, reasoner, simple, relaxed, asserted } => {
-                Step::Oort(crate::plan::step::OortSpec {
-                    input,
-                    outdir,
-                    reasoner,
-                    simple,
-                    relaxed,
-                    asserted,
-                })
-            }
         }
     }
 }
@@ -5047,6 +5014,24 @@ impl OwlmakeSpec {
             .emulate_robot_version
             .filter(|_| mine.emulate_robot_version != implied_robot_version(mine.emulate_odk_version))
             .map(format_version);
+    }
+
+    /// State in this file, which is `whole` without the switches its targets
+    /// exist under and without its variables, those of them that `implied`, the
+    /// plan it resolves to as it stands, does not hold.
+    pub fn state_what_is_not_implied(&mut self, whole: &OwlmakeSpec, implied: &Plan) {
+        for (target, said) in self.targets.iter_mut().zip(&whole.targets) {
+            let covered = |group: &String| {
+                implied.refresh_groups.iter().any(|g| g.name == *group && g.targets.contains(&target.target))
+            };
+            target.when = said.when.iter().filter(|group| !covered(group)).cloned().collect();
+        }
+        self.variables = whole
+            .variables
+            .iter()
+            .filter(|(name, value)| implied.variables.get(*name) != Some(*value))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
     }
 }
 
@@ -6402,9 +6387,9 @@ mod format_floor_tests {
         // plan itself, so the floor stays.
         //
         // A target says whether a pattern target makes it where its steps would
-        // tell it wrong (`by_pattern`). A target accepts no field it does not
-        // know, so an older build refuses a file that states it, and the floor
-        // stays.
+        // tell it wrong (`by_pattern`), and so does a branch of one. Neither
+        // accepts a field it does not know, so an older build refuses a file that
+        // states it, and the floor stays.
         //
         // `may-fail` is said of a command a `;` ends as well as of `cmd || true`:
         // the step is as it was and its description says so. An older build runs
@@ -6447,7 +6432,13 @@ mod format_floor_tests {
         // the generation a build that states none follows. The field is as it was.
         // An older build reads the file and writes the frames, which it does for
         // any stated version, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "f805b94658609d89";
+        //
+        // A release runner's command line is a command like any other, stated as it
+        // is written, and there is no step of its own (`oort`) that says it is
+        // refused. This build refuses a file that states one as an operation it
+        // does not know. An older build has no command of the name the line starts
+        // and stops at the step, as it stops at an `oort`, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "9dec974ed1284007";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6540,6 +6531,7 @@ mod round_trip_tests {
                         steps: vec![Step::File(crate::build::recipe::FileOp::Touch {
                             paths: vec!["tiny.owl".into()],
                         })],
+                        by_pattern: Some(false),
                         always: true,
                         own_variables: [("V".to_string(), Some("kept".to_string()))].into_iter().collect(),
                         ..crate::plan::Branch::of(
@@ -6696,6 +6688,12 @@ mod round_trip_tests {
             (back.artefacts[0].branches[0].always, &back.artefacts[0].branches[0].own_variables),
             (true, &plan.artefacts[0].branches[0].own_variables),
             "what a branch says of its target's making was dropped"
+        );
+        assert_eq!(
+            back.artefacts[0].branches[0].by_pattern,
+            Some(false),
+            "by_pattern was dropped of a branch: a target that has a rule of its own under a switch would then \
+             stand where what that rule needs is not there"
         );
         assert_eq!(
             back.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),

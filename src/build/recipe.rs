@@ -1582,11 +1582,13 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
     };
     // The launchers of the programs owlmake serves under any path, as they
     // start `java`: the ontology command's (`java … -jar …/robot.jar ARGS`, or
-    // its main class on a class path) is this binary given ARGS, and the
-    // `owltools` launcher's (its main class on a class path) is this binary's
-    // `owltools`. A program of those names that a script reaches by a path no
-    // command line of a step names is such a launcher, and comes here. Any
-    // other use of `java` is the machine's.
+    // its main class on a class path) is this binary given ARGS, the `owltools`
+    // launcher's (its main class on a class path) is this binary's `owltools`,
+    // and the release runner's (`java … -jar …/owltools-oort-all.jar ARGS`, or
+    // its main class on a class path) is this binary's
+    // `ontology-release-runner`. A program of those names that a script reaches
+    // by a path no command line of a step names is such a launcher, and comes
+    // here. Any other use of `java` is the machine's.
     let java = format!(
         "#!/bin/sh\n\
          n=0\n\
@@ -1594,7 +1596,10 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
          for a in \"$@\"; do\n\
          \x20 n=$((n + 1))\n\
          \x20 if [ \"$value\" = jar ]; then\n\
-         \x20   case \"$a\" in robot.jar|*/robot.jar) shift \"$n\"; exec {exe} \"$@\";; esac\n\
+         \x20   case \"$a\" in\n\
+         \x20     robot.jar|*/robot.jar) shift \"$n\"; exec {exe} \"$@\";;\n\
+         \x20     owltools-oort-all.jar|*/owltools-oort-all.jar) shift \"$n\"; exec {exe} ontology-release-runner \"$@\";;\n\
+         \x20   esac\n\
          \x20   break\n\
          \x20 fi\n\
          \x20 if [ -n \"$value\" ]; then value=; continue; fi\n\
@@ -1604,6 +1609,7 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
          \x20   -*) ;;\n\
          \x20   org.obolibrary.robot.CommandLineInterface) shift \"$n\"; exec {exe} \"$@\";;\n\
          \x20   owltools.cli.CommandLineInterface) shift \"$n\"; exec {exe} owltools \"$@\";;\n\
+         \x20   owltools.ontologyrelease.OboOntologyReleaseRunner) shift \"$n\"; exec {exe} ontology-release-runner \"$@\";;\n\
          \x20   *) break;;\n\
          \x20 esac\n\
          done\n\
@@ -1631,7 +1637,7 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
          {}",
         machines("perl")
     );
-    let shims: [(&str, String); 34] = [
+    let shims: [(&str, String); 35] = [
         ("java", java),
         ("perl", perl),
         // A recipe's fetches, which owlmake makes itself.
@@ -1656,6 +1662,7 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
         ("dosdp-tools", format!("#!/bin/sh\nexec {exe} dosdp \"$@\"\n")),
         ("sssom-cli", format!("#!/bin/sh\nexec {exe} sssom transform \"$@\"\n")),
         ("owltools", format!("#!/bin/sh\nexec {exe} owltools \"$@\"\n")),
+        ("ontology-release-runner", format!("#!/bin/sh\nexec {exe} ontology-release-runner \"$@\"\n")),
         ("sed", format!("#!/bin/sh\nexec {exe} sed \"$@\"\n")),
         ("grep", format!("#!/bin/sh\nexec {exe} grep \"$@\"\n")),
         ("comm", format!("#!/bin/sh\nexec {exe} comm \"$@\"\n")),
@@ -1712,7 +1719,11 @@ fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Resul
 /// bare or by a path, as a command word, in an assignment ahead of a command,
 /// and in an assignment of the run that the processes of a step have in
 /// their environment.
-const SERVED_BY_PATH: [(&str, &str); 2] = [("robot", ""), ("owltools", " owltools")];
+pub(crate) const SERVED_BY_PATH: [(&str, &str); 3] = [
+    ("robot", ""),
+    ("owltools", " owltools"),
+    (crate::cmd::release_runner::NAME, " ontology-release-runner"),
+];
 
 /// The program of [`SERVED_BY_PATH`] that `word` names by a path, where the
 /// path is no directory of `dir`: such a word names a program, and the
@@ -2633,12 +2644,13 @@ mod tests {
         assert_eq!(r, "cp sed.txt grep.bak");
     }
 
-    /// A file called `robot` is the ontology command under any path, and one
-    /// called `owltools` is this binary's `owltools`: as a command word,
+    /// A file called `robot` is the ontology command under any path, one called
+    /// `owltools` is this binary's `owltools`, and one called
+    /// `ontology-release-runner` its release runner: as a command word,
     /// whatever the launcher is. An assignment ahead of a command is no
     /// command word.
     #[test]
-    fn a_command_called_robot_or_owltools_is_this_binary_under_any_path() {
+    fn a_command_owlmake_serves_by_name_is_this_binary_under_any_path() {
         let exe = Path::new("/opt/owlmake");
         for (line, launcher, expected) in [
             ("../../bin/robot merge -i a.owl -o b.owl", "robot", "/opt/owlmake merge -i a.owl -o b.owl"),
@@ -2651,6 +2663,11 @@ mod tests {
             ("../../bin/owltools a.owl -o b.owl", "robot", "/opt/owlmake owltools a.owl -o b.owl"),
             ("OWLTOOLS_MEMORY=20G owltools a.owl -o b.owl", "robot", "OWLTOOLS_MEMORY=20G /opt/owlmake owltools a.owl -o b.owl"),
             ("OWLTOOLS=../../bin/owltools sh x.sh", "robot", "OWLTOOLS=../../bin/owltools sh x.sh"),
+            (
+                "mkdir -p oort && /tools/ontology-release-runner a.owl --outdir oort",
+                "robot",
+                "mkdir -p oort && /opt/owlmake ontology-release-runner a.owl --outdir oort",
+            ),
         ] {
             assert_eq!(rewrite_tools(line, exe, launcher), expected, "{line}");
         }
@@ -2682,6 +2699,7 @@ mod tests {
         let given = |value: &str| exported(&[("ROBOT".to_string(), value.to_string())], &dir, shims)[0].1.clone();
         assert_eq!(given("../../bin/robot"), "/shims/robot");
         assert_eq!(given("../../bin/owltools"), "/shims/owltools");
+        assert_eq!(given("bin/ontology-release-runner"), "/shims/ontology-release-runner");
         assert_eq!(given("bin/robot --catalog catalog-v001.xml"), "/shims/robot --catalog catalog-v001.xml");
         assert_eq!(given("robot --catalog catalog-v001.xml"), "robot --catalog catalog-v001.xml");
         assert_eq!(given("reports/robot"), "reports/robot");
@@ -2700,7 +2718,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let first = Path::new(path.split(':').next().unwrap());
-        for tool in ["robot", "jq", "sssom", "sed", "grep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "odk-helper", "make-release-assets.py", "obo-grep.pl", "java", "perl"] {
+        for tool in ["robot", "jq", "sssom", "sed", "grep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "odk-helper", "make-release-assets.py", "obo-grep.pl", "java", "perl", "owltools", "ontology-release-runner"] {
             assert!(first.join(tool).is_file(), "shim dir missing {tool}");
         }
     }
