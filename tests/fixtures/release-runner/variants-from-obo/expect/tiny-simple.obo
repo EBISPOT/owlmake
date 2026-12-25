@@ -1,0 +1,49 @@
+format-version: 1.2
+data-version: releases/2020-01-02
+ontology: tiny
+
+[Term]
+id: TINY:0000001
+name: body
+def: "The whole." [TINY:cur]
+
+[Term]
+id: TINY:0000002
+name: limb
+synonym: "appendage" BROAD [TINY:cur]
+is_a: TINY:0000001 ! body
+
+[Term]
+id: TINY:0000003
+name: fore part
+comment: In front.
+
+[Term]
+id: TINY:0000004
+name: fore limb
+is_a: TINY:0000002 ! limb
+relationship: part_of TINY:0000003 ! fore part
+
+[Term]
+id: TINY:0000005
+name: arm
+is_a: TINY:0000004 ! fore limb
+relationship: part_of TINY:0000003 ! fore part
+
+[Term]
+id: TINY:0000006
+name: old arm
+is_obsolete: true
+replaced_by: TINY:0000005
+
+[Term]
+id: TINY:0000007
+name: wet arm
+is_a: TINY:0000005 ! arm
+
+[Typedef]
+id: part_of
+name: part of
+xref: BFO:0000050
+is_transitive: true
+

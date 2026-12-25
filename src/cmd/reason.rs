@@ -297,6 +297,34 @@ pub(crate) fn coherence(model: &Model, kind: ReasonerKind) -> Result<(bool, Vec<
     Ok((cls.consistent, cls.unsat))
 }
 
+/// What a reasoner finds of an ontology's named classes ([`named_superclasses`]).
+pub(crate) struct NamedSuperclasses {
+    pub consistent: bool,
+    pub unsatisfiable: Vec<String>,
+    /// Every pair of distinct named classes the first of which is a subclass of
+    /// the second, equivalent classes both ways round and neither `owl:Thing`
+    /// nor `owl:Nothing` in any.
+    pub pairs: Vec<(String, String)>,
+    /// The named classes equivalent to `owl:Thing`.
+    pub top: Vec<String>,
+}
+
+/// Every named superclass `kind` finds each named class of `model` to have.
+pub(crate) fn named_superclasses(model: &Model, kind: ReasonerKind) -> Result<NamedSuperclasses> {
+    let cls = classify(
+        model,
+        kind,
+        true,
+        false,
+        Types::None,
+        false,
+        &HashSet::new(),
+        PropertyCheck::None,
+        kind.datatypes(false),
+    )?;
+    Ok(NamedSuperclasses { consistent: cls.consistent, unsatisfiable: cls.unsat, pairs: cls.all, top: cls.top })
+}
+
 /// How a reasoner finds the object properties that are unsatisfiable — those
 /// whose every use makes a class unsatisfiable.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

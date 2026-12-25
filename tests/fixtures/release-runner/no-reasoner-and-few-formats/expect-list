@@ -1,0 +1,11 @@
+extensions/
+staging/
+subsets/
+tiny-non-classified.obo
+tiny-non-classified.owl
+tiny-relaxed.obo
+tiny-relaxed.owl
+tiny-simple.obo
+tiny-simple.owl
+tiny.obo = tiny-non-classified.obo
+tiny.owl

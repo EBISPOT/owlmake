@@ -1,0 +1,7 @@
+staging/
+staging/extensions/
+staging/subsets/
+staging/tiny.owl
+staging/tiny.owx
+tiny-reasoner-report.txt
+tiny.obo
