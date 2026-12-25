@@ -1872,6 +1872,113 @@ fn a_mirror_converted_in_an_if_is_made_from_the_file_the_command_names() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// **The acceptance test applied to a mirror its rule only converts.**
+///
+/// The ontology a mirror is made from is the one its command names, whether the
+/// repository holds the file or another target downloads it, and the plan says
+/// which. A rule that asks whether the download is there makes nothing where it
+/// is not: the mirror stays as it is, its date with it. What an earlier build
+/// staged for a mirror is not taken for one that is written in place. All of it
+/// holds whether the rules are under the mirrors' switch or under none.
+#[test]
+fn a_mirror_is_made_from_the_file_its_command_names() {
+    for (name, switch, end) in [("switched", "MIR = true\nifeq ($(MIR),true)", "endif"), ("unswitched", "", "")] {
+        let root = scratch(&format!("mirror_converted_{name}"));
+        let ont = root.join("src/ontology");
+        let ontology = |id: &str, term: &str| {
+            format!(
+                "Ontology(<http://example.org/{id}.owl>\n\
+                 Declaration(Class(<http://example.org/{id}/{term}>))\n\
+                 )\n"
+            )
+        };
+        write(&root.join("upstream/up.ofn"), &ontology("up", "UP_1"));
+        write(&ont.join("held/local.ofn"), &ontology("loc", "LOC_1"));
+        write(&ont.join("held/first.ofn"), &ontology("two", "TWO_1"));
+        write(&ont.join("held/second.ofn"), &ontology("two", "TWO_2"));
+        write(
+            &ont.join("mc-odk.yaml"),
+            "id: mc\n\
+             import_group:\n\
+             \x20 products:\n\
+             \x20   - {id: loc, mirror_type: custom}\n\
+             \x20   - {id: two, mirror_type: custom}\n\
+             \x20   - {id: up}\n",
+        );
+        write(&ont.join("mc-edit.ofn"), "Ontology(<http://example.org/mc.owl>)\n");
+        write(
+            &ont.join("Makefile"),
+            &format!(
+                "ONT = mc\n\
+                 SRC = mc-edit.ofn\n\
+                 ROBOT = robot\n\
+                 KEEP = true\n\
+                 {switch}\n\
+                 mirror/loc.owl: held/local.ofn\n\
+                 \tmkdir -p mirror\n\
+                 \t$(ROBOT) convert -i $< -f ofn -o $@\n\
+                 \n\
+                 mirror/two.owl: held/first.ofn held/second.ofn\n\
+                 \tmkdir -p mirror tmp\n\
+                 \t$(ROBOT) convert -i held/first.ofn -f ofn -o tmp/two-first.owl\n\
+                 \tif [ $(KEEP) = true ]; then $(ROBOT) convert -i held/second.ofn -f ofn -o $@; fi\n\
+                 \n\
+                 .PHONY: download-mirror-up\n\
+                 download-mirror-up:\n\
+                 \tmkdir -p tmp mirror && rm -f tmp/$@.owl\n\
+                 \tif [ -f ../../upstream/up.ofn ]; then cp ../../upstream/up.ofn tmp/$@.owl; fi\n\
+                 \n\
+                 mirror/up.owl: download-mirror-up\n\
+                 \t@if [ -f tmp/download-mirror-up.owl ]; then \\\n\
+                 \t        $(ROBOT) convert --input tmp/download-mirror-up.owl \\\n\
+                 \t                         --format ofn --output $@ ; \\\n\
+                 \tfi\n\
+                 {end}\n\
+                 seen.txt: mirror/up.owl\n\
+                 \tgrep -c UP_2 $< > $@ || true\n\
+                 \n\
+                 imports/%_import.owl: mirror/%.owl\n\
+                 \t$(ROBOT) convert -i $< -o $@\n"
+            ),
+        );
+        let ok = |args: &[&str]| {
+            let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+            let log = String::from_utf8_lossy(&out.stderr).to_string();
+            assert!(out.status.success(), "{name}: `om make {}` failed:\n{log}", args.join(" "));
+        };
+        ok(&["--plan-only", "--regenerate"]);
+        for file in ["Makefile", "mc-odk.yaml"] {
+            std::fs::rename(ont.join(file), root.join(format!("{file}.stash"))).unwrap();
+        }
+        write(&ont.join("tmp/mirror-loc.owl"), &ontology("stale", "STALE_1"));
+
+        ok(&["mirror/loc.owl", "mirror/two.owl", "mirror/up.owl"]);
+        let read = |file: &str| std::fs::read_to_string(ont.join(file)).unwrap();
+        let written = |file: &str| std::fs::metadata(ont.join(file)).unwrap().modified().unwrap();
+        for (mirror, term, not) in [("loc", "loc/LOC_1", "STALE_1"), ("two", "two/TWO_2", "TWO_1"), ("up", "up/UP_1", "LOC_1")] {
+            let text = read(&format!("mirror/{mirror}.owl"));
+            assert!(
+                text.contains(&format!("<http://example.org/{term}>")) && !text.contains(not),
+                "{name}: mirror/{mirror}.owl is not what its command converts:\n{text}"
+            );
+        }
+
+        // Another download, for what is made from the mirror, and then none.
+        write(&root.join("upstream/up.ofn"), &ontology("up", "UP_2"));
+        ok(&["seen.txt"]);
+        assert!(read("mirror/up.owl").contains("up/UP_2"), "{name}: the mirror does not follow the download");
+        assert_eq!(read("seen.txt"), "1\n", "{name}: what is made from the mirror does not follow it");
+        std::fs::remove_file(root.join("upstream/up.ofn")).unwrap();
+        age(&ont.join("mirror/up.owl"), 3600);
+        let (before, dated) = (read("mirror/up.owl"), written("mirror/up.owl"));
+        ok(&["mirror/up.owl"]);
+        assert!(!ont.join("tmp/download-mirror-up.owl").exists(), "{name}: the download was not asked for again");
+        assert_eq!(read("mirror/up.owl"), before, "{name}: a mirror with nothing newer upstream was written over");
+        assert_eq!(written("mirror/up.owl"), dated, "{name}: a mirror with nothing newer upstream was dated anew");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// A mirror rule may have another command answer for its download (`curl … ||
 /// cp …`). The mirror is made from the file the download wrote where it
 /// succeeds, and from what the other command put there where it does not, as
