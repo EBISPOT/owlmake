@@ -26,6 +26,7 @@ pub mod builtin;
 pub mod update;
 pub(crate) mod robot;
 pub(crate) mod robot_cli;
+mod run_text;
 pub(crate) mod workflows;
 
 // The executor lives in `crate::build`: a plan is executed the same way whatever

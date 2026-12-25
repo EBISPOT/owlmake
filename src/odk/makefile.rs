@@ -1935,7 +1935,7 @@ impl MakeModel {
         {
             self.stem_use(format!("is read by `$({expanded})`"));
         }
-        let made = self.words_renamed(inner, &from, &to, &of);
+        let made = self.of_the_run(inner, &[from, to, of], &|a| self.words_renamed(inner, &a[0], &a[1], &a[2]));
         Some(self.hold_computed(inner, made))
     }
 
@@ -2029,6 +2029,41 @@ impl MakeModel {
         hold(HeldKind::Computed, &format!("$({call})"), &value)
     }
 
+    /// What `function`, which the reference `$(call)` asks for, gives for `args`, where
+    /// they may hold what only a run knows ([`super::run_text`]): its version, its day
+    /// or its clock. Where the answer depends on what that is, the build runs a
+    /// replacement of text as a command ([`replacement`]), and any other function is
+    /// refused by name.
+    fn of_the_run(&self, call: &str, args: &[String], function: &dyn Fn(&[String]) -> String) -> String {
+        use super::run_text;
+        if !args.iter().any(|arg| run_text::holds(arg)) {
+            return function(args);
+        }
+        // The function is asked for several texts, and what it finds in the first
+        // stands for them all.
+        let asked = std::cell::Cell::new(false);
+        let once = |args: &[String]| {
+            let before = (self.uncarried.borrow().clone(), self.stem_uses.borrow().clone());
+            let made = function(args);
+            if asked.replace(true) {
+                (*self.uncarried.borrow_mut(), *self.stem_uses.borrow_mut()) = before;
+            }
+            made
+        };
+        run_text::computed(args, &once).unwrap_or_else(|references| {
+            if let Some(command) = call.starts_with("subst ").then(|| replacement(args)).flatten() {
+                return self.substitution(HeldKind::Expanded, &command);
+            }
+            self.refuse(format!(
+                "what `$({})` makes of {}: each run gives that its value, and the answer is another one for \
+                 another value. A plan refers to it, and to a time in any format `date` prints",
+                call.trim(),
+                references.iter().map(|r| format!("`{r}`")).collect::<Vec<_>>().join(" and ")
+            ));
+            String::new()
+        })
+    }
+
     /// The words of `text`, each that fits `pattern` made into `to`: the first `%` of `to`
     /// is what the `%` of `pattern` stands for in the word, and any other is a `%`. A
     /// pattern with no `%` fits the word it is, and `to` is then the word it becomes.
@@ -2114,6 +2149,7 @@ impl MakeModel {
                 // The list is walked word by word, so a command it holds is
                 // answered now.
                 let list = self.settle(&list, &|| super::gate::Structural::function(&format!("foreach {args}")));
+                let list = super::run_text::a_reference_a_word(&list);
                 let body = a[2];
                 return list
                     .split_whitespace()
@@ -2197,6 +2233,17 @@ impl MakeModel {
                 .map(|a| self.settle(a, &|| super::gate::Structural::function(&format!("{name} {args}"))))
                 .collect(),
         };
+        match name {
+            "shell" | "eval" | "wildcard" => self.function_of_text(name, args, &expanded, autos),
+            _ => self.of_the_run(&format!("{name} {}", args.trim()), &expanded, &|expanded| {
+                self.function_of_text(name, args, expanded, autos)
+            }),
+        }
+    }
+
+    /// What the function `name`, given `args` as they are written, makes of `expanded`,
+    /// the text each of them is.
+    fn function_of_text(&self, name: &str, args: &str, expanded: &[String], autos: &Autos) -> String {
         let a: Vec<&str> = expanded.iter().map(String::as_str).collect();
         // What a function of one argument is given.
         let eargs = a[0];
@@ -2546,6 +2593,22 @@ impl Autos {
             .collect();
         Autos { map }
     }
+}
+
+/// The command that prints what `$(subst FROM,TO,TEXT)` gives for `args`, where TEXT
+/// alone holds what a run gives: the build runs it once that is known.
+fn replacement(args: &[String]) -> Option<String> {
+    let [from, to, text] = args else { return None };
+    let as_written = |part: &String| !super::run_text::holds(part) && !part.contains('\n');
+    if from.is_empty() || !as_written(from) || !as_written(to) || crate::plan::listing::holds_stand_in(text) {
+        return None;
+    }
+    let escaped = |part: &str, special: &str| {
+        part.chars().fold(String::new(), |out, c| if special.contains(c) { out + "\\" + &c.to_string() } else { out + &c.to_string() })
+    };
+    let script = format!("s/{}/{}/g", escaped(from, "\\/.*[]^$"), escaped(to, "\\/&"));
+    let quoted = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
+    Some(format!("printf %s {} | sed {}", quoted(text), quoted(&script)))
 }
 
 /// Names recognised as Makefile functions (vs. variable references).

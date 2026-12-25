@@ -696,6 +696,26 @@ pub fn bind_clock(text: &str, at: &jiff::Zoned) -> anyhow::Result<String> {
     Ok(out)
 }
 
+/// The references to the clock that `text` holds, each as it is written and with its
+/// format.
+pub fn clock_refs(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut add = |reference: &str, format: &str| {
+        if !out.iter().any(|(known, _)| known == reference) {
+            out.push((reference.to_string(), format.to_string()));
+        }
+    };
+    if text.contains(VERSION_CLOCK) {
+        add(VERSION_CLOCK, DAY_FORMAT);
+    }
+    for (open, _) in text.match_indices(CLOCK_REF_OPEN) {
+        if let Some((format, _)) = text[open + CLOCK_REF_OPEN.len()..].split_once('}') {
+            add(&format!("{CLOCK_REF_OPEN}{format}}}"), format);
+        }
+    }
+    out
+}
+
 /// How a string in a plan refers to what a repository file holds when the
 /// build runs: `{file:PATH}`, PATH as a recipe names the file, from the
 /// directory the build runs in. The file is read when the recipe of the target

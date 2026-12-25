@@ -902,6 +902,29 @@ fn nothing_is_to_be_done_for_a_file_no_rule_makes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A function of what `date` prints is a function of the time the build runs at, which
+/// `CLOCK=` names here as no option of GNU Make does.
+#[test]
+fn a_function_of_a_date_is_one_of_the_time_the_build_runs() {
+    let dir = workdir("function-of-a-date");
+    let makefile = "D = $(shell date +%Y-%m-%d)\nT = $(shell date +'%d:%m:%Y %H:%M')\nout.txt:\n\
+                    \techo \"$(subst -,,$(D)) $(subst -,/,$(D)) $(words $(T)) $(lastword $(T))\" > $@\n\
+                    \techo \"$(subst 0,o,$(D)) $(basename x-$(D).owl) $(foreach t,$(T),<$(t)>)\" >> $@\n";
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    let (ok, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+    assert!(ok, "{said}");
+    for how in ["with the Makefile", "from the plan alone"] {
+        let (ok, said) = make_within(&dir, &["out.txt", "CLOCK=2020-01-02T03:04"], 30).expect("building");
+        assert!(ok, "{how}:\n{said}");
+        let made = std::fs::read_to_string(dir.join("out.txt")).unwrap();
+        let of_that_time = "20200102 2020/01/02 2 03:04\n2o2o-o1-o2 x-2020-01-02 <02:01:2020> <03:04>\n";
+        assert_eq!(made, of_that_time, "{how}");
+        std::fs::remove_file(dir.join("out.txt")).unwrap();
+        let _ = std::fs::remove_file(dir.join("Makefile"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A prerequisite with a wildcard that names no file is a file of that name, as it is
 /// for GNU Make 4.3: what needs it fails, and nothing else does.
 #[test]
