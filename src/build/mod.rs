@@ -469,9 +469,10 @@ fn needed_by(target: &str, built: Result<()>) -> Result<()> {
 /// `$(TMPDIR)/mirror-<id>.owl`, and the `$(MIRRORDIR)/%.owl` rule that copies that
 /// over the pinned `mirror/<id>.owl`.
 /// The plan's `mirrors` refresh group names the second but not the first, so both
-/// are matched here — skipping only the copy still re-downloads.
+/// are matched here — skipping only the copy still re-downloads. A `mirror-<id>` that
+/// is a target of the plan states itself what the switch makes of it.
 fn is_mirror_target(repo: &Repo, target: &str) -> bool {
-    if repo.plan.imports.iter().any(|i| target == format!("mirror-{}", i.id)) {
+    if repo.target(target).is_none() && repo.plan.imports.iter().any(|i| target == format!("mirror-{}", i.id)) {
         return true;
     }
     repo.plan

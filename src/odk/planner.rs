@@ -3190,7 +3190,10 @@ fn refresh_groups(
         // this group, wherever it lives — its own guard says when it rebuilds. A
         // target with no rule at all stays: there is nothing to rebuild it with,
         // and the pin states that.
-        if is_mirror && tests_mir(t) != Some(false) && !mirrors.contains(t) {
+        // A `mirror-<id>` another rule needs states itself what the switch makes of
+        // it, as any target does.
+        let states_it = is_a_target_of_its_own(make, t);
+        if is_mirror && !states_it && tests_mir(t) != Some(false) && !mirrors.contains(t) {
             mirrors.push(t.clone());
         }
     }
@@ -4443,7 +4446,9 @@ fn mirror_dir(make: &super::makefile::MakeModel) -> String {
 /// (ECTO's `mirror/go.owl: download-mirror-go`), is asked for by its path alone.
 /// The plan tells the two apart by what the steps write, since the steps of a
 /// `mirror-<id>` leave a staged copy of that name for the build to install; a name
-/// they do not tell of is one the file states (`native_targets`).
+/// they do not tell of is one the file states (`native_targets`). A `mirror-<id>` that
+/// another rule needs is a target of the plan like any other
+/// ([`MakeModel::mirrors_others_need`]).
 pub(crate) fn native_mirror_targets(
     make: &super::makefile::MakeModel,
     imports: &[ImportPlan],
@@ -4454,6 +4459,10 @@ pub(crate) fn native_mirror_targets(
         let (file, name) = (format!("{mirrordir}/{}.owl", i.id), format!("mirror-{}", i.id));
         let copy = format!("{name}.owl");
         let is_copy = |path: &str| Path::new(path).file_name().is_some_and(|f| f == copy.as_str());
+        if is_a_target_of_its_own(make, &name) {
+            out.insert(file);
+            continue;
+        }
         let staged = i.mirror_steps.iter().any(|s| puts_file(s, &is_copy) || writes_file(s, &is_copy));
         if staged || make.phony.contains(&name) || make.rule_for(&name).is_some() {
             out.insert(name);
@@ -5061,6 +5070,24 @@ fn bound_for(repo: &OdkRepo, rule: &super::makefile::Rule, stem: Option<&Stem>, 
     Autos::of_rule(target, &listed, &expanded_prereqs(repo, rule, stem, target), stem.or(rule.stem.as_ref()))
 }
 
+/// The targets whose recipes make the mirror of the import `id`, in the order they
+/// run: `mirror-<id>` and the mirror's own. A `mirror-<id>` that another rule needs
+/// is a target of the plan ([`MakeModel::mirrors_others_need`]), and what the mirror
+/// is made from, so its recipe is none of the mirror's.
+fn mirror_rules(repo: &OdkRepo, id: &str) -> Vec<String> {
+    let (name, file) = (format!("mirror-{id}"), format!("mirror/{id}.owl"));
+    match is_a_target_of_its_own(&repo.make, &name) {
+        true => vec![file],
+        false => vec![name, file],
+    }
+}
+
+/// Whether `name`, a `mirror-<id>`, is a target of the plan and no part of the
+/// mirror's own steps.
+fn is_a_target_of_its_own(make: &MakeModel, name: &str) -> bool {
+    make.mirrors_others_need().contains(name) && make.rule_for(name).is_some()
+}
+
 /// The IRI a mirror recipe reads DIRECTLY, if it reads one.
 ///
 /// Most ODK mirror rules download to a file first (`curl … -o mirror/<id>.owl`),
@@ -5073,7 +5100,7 @@ fn bound_for(repo: &OdkRepo, rule: &super::makefile::Rule, stem: Option<&Stem>, 
 /// plan records as the import's `source`"); leaving it out leaves the executor
 /// with a pipeline and nothing to feed it.
 fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
-    for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
+    for target in mirror_rules(repo, id) {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
         let mut autos = bound_for(repo, rule, stem.as_ref(), &target);
         repo.make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
@@ -5106,17 +5133,18 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
 /// itself, not an input, so of the prerequisites a rule makes only those that
 /// look like paths or whose recipe makes a file are kept, and any other phony one
 /// with a recipe, which writes what the mirror is made from (`mirror/envo.owl:
-/// download-mirror-envo`).
+/// download-mirror-envo`), as does a `mirror-<id>` that another rule needs too
+/// ([`mirror_rules`]).
 /// A prerequisite no rule makes is a file of the repository whether or not it
 /// is there when the plan is written: the build reads it, and whether it is
 /// there is a question for the build.
 fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
+    for target in mirror_rules(repo, id) {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
         // Order-only prerequisites (`| $(TMPDIR)`) are none of these.
         for p in expanded_prereqs_opt(repo, rule, stem.as_ref(), &target, false) {
-            if p.starts_with("mirror-") {
+            if p.starts_with("mirror-") && !is_a_target_of_its_own(&repo.make, &p) {
                 continue;
             }
             let rule = repo.make.rule_for(&p).map(|(rule, _)| rule);
@@ -5134,7 +5162,7 @@ fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
 /// from — see `ImportPlan::mirror_order_only`.
 fn mirror_order_only(repo: &OdkRepo, id: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
+    for target in mirror_rules(repo, id) {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
         let normal = expanded_prereqs_opt(repo, rule, stem.as_ref(), &target, false);
         for p in order_only_of(&expanded_prereqs(repo, rule, stem.as_ref(), &target), &normal) {
@@ -5176,13 +5204,13 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
     // its post-processing) runs before the target's (compare-and-copy). Both are
     // collected: returning on the first match would record only the copy and drop
     // the fetch entirely.
-    for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
+    for target in mirror_rules(repo, id) {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
         // Installing the staged mirror — comparing `tmp/mirror-<id>.owl` with
         // `mirror/<id>.owl` and copying it over when they differ — is what
         // owlmake does with every mirror once its steps have run, so a rule that
         // does only that is not a step of the mirror.
-        if installs_staged_mirror(rule) {
+        if installs_staged_mirror(rule) && !is_a_target_of_its_own(&repo.make, &format!("mirror-{id}")) {
             continue;
         }
         // With the pattern stem, or MONDO's copy guard

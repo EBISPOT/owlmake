@@ -961,6 +961,43 @@ fn a_mirror_only_a_pattern_rule_makes_goes_when_the_build_is_done() {
     }
 }
 
+/// The recipe of a `mirror-<id>` runs for any target that needs the name, once in a
+/// build, and the mirror is made from what it leaves. The files are GNU Make 4.3's.
+#[test]
+fn a_mirror_name_another_target_needs_runs_for_it() {
+    let download = "mirror-n: n.src\n\tmkdir -p tmp\n\techo ran >> log\n\tcp $< tmp/$@.owl\n";
+    let mirror = "mirror/%.owl: mirror-%\n\tmkdir -p mirror\n\tcp tmp/$<.owl $@\n";
+    let phony = ".PHONY: all mirrors mirror-n\n.PRECIOUS: mirror/%.owl\n";
+    let copy = "made.txt: mirror-n\n\tcp tmp/mirror-n.owl $@\n";
+    let module = "imports/n_import.owl: mirror/n.owl\n\tmkdir -p imports\n\tcp $< $@\n";
+    let src = ("n.src", "new");
+    let staged = ("tmp/mirror-n.owl", "new");
+    let ran = ("log", "ran\n");
+    for (name, makefile, files, args, left) in [
+        ("roll-up", format!("all: mirrors\nmirrors: mirror-n\n{mirror}{download}{phony}"), vec![src], &["all"][..], vec![ran, src, staged]),
+        ("no-mirror", format!("all: made.txt\n{copy}{download}{phony}"), vec![src], &["all"], vec![ran, ("made.txt", "new"), src, staged]),
+        (
+            "once",
+            format!("all: made.txt imports/n_import.owl\n{copy}{module}{mirror}{download}{phony}"),
+            vec![src],
+            &["all"],
+            vec![("imports/n_import.owl", "new"), ran, ("made.txt", "new"), ("mirror/n.owl", "new"), src, staged],
+        ),
+        (
+            "kept",
+            format!("MIR = true\nall: made.txt\n{copy}ifeq ($(MIR),true)\n{mirror}{download}endif\n{phony}"),
+            vec![src, ("tmp/mirror-n.owl", "old")],
+            &["all", "MIR=false"],
+            vec![("made.txt", "old"), src, ("tmp/mirror-n.owl", "old")],
+        ),
+    ] {
+        let left: Vec<(String, String)> = left.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect();
+        for (how, there) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, &makefile, &files, args)) {
+            assert_eq!(there, left, "{name}, {how}");
+        }
+    }
+}
+
 /// A build given no goal makes what the first rule's recipe makes where that does
 /// nothing but run make.
 #[test]

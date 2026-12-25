@@ -451,6 +451,9 @@ pub struct MakeModel {
     /// assigns further on is left to the run where it was read first, and has the
     /// assigned value after.
     read_unassigned: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// The names `mirror-<id>` other rules need ([`MakeModel::mirrors_others_need`]),
+    /// found when they are first asked for.
+    mirrors_others_need: std::cell::OnceCell<std::collections::HashSet<String>>,
     /// What the configuration says of the variables it names in an `export` or
     /// an `unexport`: whether each is exported ([`MakeModel::exported`]).
     exports: std::collections::BTreeMap<String, bool>,
@@ -1487,6 +1490,48 @@ impl MakeModel {
         }
         fits.sort_by_key(|(_, _, stem)| stem.whole().len());
         fits.into_iter().map(|(rule, _, stem)| (rule, stem)).collect()
+    }
+
+    /// The names `mirror-<id>` that a rule needs beside the rule for that mirror. Such a
+    /// name is a target like any other, whose recipe runs for whatever needs it.
+    pub(crate) fn mirrors_others_need(&self) -> &std::collections::HashSet<String> {
+        self.mirrors_others_need.get_or_init(|| {
+            let names: std::collections::BTreeSet<&String> = self
+                .rules
+                .keys()
+                .chain(&self.phony)
+                .filter(|name| name.len() > "mirror-".len() && name.starts_with("mirror-"))
+                .collect();
+            let mut needed = std::collections::HashSet::new();
+            if names.is_empty() {
+                return needed;
+            }
+            let dir = self.expand("$(MIRRORDIR)");
+            let dir = if dir.trim().is_empty() { "mirror" } else { dir.trim() };
+            let is_its_own = |target: &str, name: &str| {
+                crate::build::same_path(target, &format!("{dir}/{}.owl", &name["mirror-".len()..]))
+            };
+            let explicit = self.rules.iter().filter(|(target, _)| !declares_about_targets(target));
+            let by_pattern = self.pattern_rules.iter().flat_map(|rule| rule.targets.iter().map(move |t| (t, rule)));
+            for (target, rule) in explicit.chain(by_pattern) {
+                let of_a_pattern = target.contains('%');
+                for need in rule.prereqs.iter().chain(&rule.order_only) {
+                    for need in self.expand(need).split_whitespace().filter(|need| need.starts_with("mirror-")) {
+                        for name in &names {
+                            // The stem a pattern has where its prerequisite is the name.
+                            let stem = match of_a_pattern && need.contains('%') {
+                                true => match_pattern(need, name),
+                                false => (need == *name).then(String::new),
+                            };
+                            if stem.is_some_and(|stem| !is_its_own(&target.replacen('%', &stem, 1), name)) {
+                                needed.insert(name.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            needed
+        })
     }
 
     /// The pattern rules for any name at all, which are used for a name no other

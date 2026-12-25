@@ -884,9 +884,11 @@ impl OdkRepo {
         let resolve = |spec: &OwlmakeSpec| -> Result<crate::plan::Plan> {
             OdkRepo::from_file(spec.clone(), self.root.clone(), self.dir.clone())?.symbolic_plan(&[])
         };
+        let mut mirrors_others_need = Default::default();
         let mine = match &standard {
             Some((_, changed)) => {
                 let own = Self::load_builtin(&self.dir, changed.clone())?;
+                mirrors_others_need = own.make.mirrors_others_need().clone();
                 // The reasoner is an option every rule reads as `REASONER`, so
                 // rules of its own that give the variable another value state
                 // the option.
@@ -916,7 +918,20 @@ impl OdkRepo {
         short.variables.clear();
         let implied = resolve(&short)?;
         short.state_what_is_not_implied(&spec, &implied);
-        match builtin::comparable(&resolve(&short)?) == builtin::comparable(&whole) {
+        let whole = builtin::comparable(&whole);
+        let spec = match builtin::comparable(&resolve(&short)?) == whole {
+            true => short,
+            false => spec,
+        };
+        if mirrors_others_need.is_empty() {
+            return Ok(spec);
+        }
+        // That a target needs `mirror-<id>` is what makes a target of that name, and
+        // the import's mirror one made from it: the target that needs it says so.
+        let mut short = spec.clone();
+        short.targets.retain(|t| !mirrors_others_need.contains(&t.target));
+        short.imports.retain(|i| !mirrors_others_need.contains(&format!("mirror-{}", i.id)));
+        match resolve(&short).is_ok_and(|plan| builtin::comparable(&plan) == whole) {
             true => Ok(short),
             false => Ok(spec),
         }
