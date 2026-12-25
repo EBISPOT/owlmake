@@ -2182,6 +2182,14 @@ fn plan_rule_by(
         // model, so the scan continues past it; the first robot line that names
         // no input is where the rule's own `$<` comes in, and the scan stops
         // there rather than reaching a later line's `--input`.
+        //
+        // An `owltools` command ahead of every robot one opens the pipeline
+        // instead, over the rule's `$<`: the robot command goes on from what it
+        // made, as the standard subset rule of an ODK 1.5 release does with
+        // `owltools $< … -o $@.tmp.owl && mv $@.tmp.owl $@ && robot annotate --input $@ …`.
+        if !shell_line && !saw_robot_line && opens_with_owltools(&expanded, robot_prefix) && read.iter().any(changes_model) {
+            saw_robot_line = true;
+        }
         if !shell_line && !saw_robot_line && is_robot_line(&expanded, robot_prefix) {
             saw_robot_line = true;
             recipe_input = first_robot_input(&expanded, robot_prefix);
@@ -4613,6 +4621,19 @@ fn is_robot_line(cmd: &str, robot_prefix: &str) -> bool {
     })
 }
 
+/// Whether the first ontology command of a recipe line is an `owltools` one.
+fn opens_with_owltools(cmd: &str, robot_prefix: &str) -> bool {
+    cmd.split(['|', ';', '&'])
+        .map(robot::tokenize)
+        .filter_map(|toks| {
+            let word = toks.iter().find(|t| !robot::is_env_assignment(t))?;
+            let owltools = word == "owltools" || word.ends_with("/owltools");
+            (owltools || robot::is_robot(&toks, robot_prefix)).then_some(owltools)
+        })
+        .next()
+        .unwrap_or(false)
+}
+
 /// The REMOTE ontology a robot line opens over (`--input-iri` / `-I`).
 ///
 /// Kept apart from [`first_robot_input`] because the two answers are used
@@ -5209,6 +5230,12 @@ fn first_command(line_steps: &mut Vec<Step>) -> &mut Vec<Step> {
 /// it. So a write kept for a copy alone keeps the rule's last write of the
 /// target too: `-o $@ && cp $@ tmp/side.owl && robot annotate --input
 /// tmp/side.owl … -o $@` writes the target at its second `-o`.
+///
+/// Once a step has put a file at the target ([`puts_file`]) the target is that
+/// file and the steps have no closing write, so each write after it is kept:
+/// `cp x.owl $@ && robot annotate --input $@ … -o $@` writes the annotated
+/// ontology over the copy, and `cp x.owl $@ && robot verify --input $@ …`
+/// leaves the copy as it is.
 fn drop_target_write(steps: &mut Vec<Step>, target: &str) {
     use crate::build::recipe::FileOp;
     let name = std::path::Path::new(target).file_name().map(|s| s.to_os_string());
@@ -5238,6 +5265,9 @@ fn drop_target_write(steps: &mut Vec<Step>, target: &str) {
             kept[last] = kept[last] || !Step::flattened(&steps[k + 1..last]).any(opens_target);
         }
     }
+    if let Some(put) = steps.iter().position(|s| puts_file(s, &same_file)) {
+        kept[put..].fill(true);
+    }
     let mut i = 0;
     steps.retain(|s| {
         let keep = match s {
@@ -5265,6 +5295,26 @@ fn writes_file(step: &Step, is_file: &dyn Fn(&str) -> bool) -> bool {
     }
 }
 
+/// Whether `step` puts a file at the path `is_file` names that is not the model
+/// the steps go on with: a copy or a move onto it, a fetch to it, a shell
+/// redirect into it, the results of a query, or a branch or a command the recipe
+/// lets fail that may do one of these.
+fn puts_file(step: &Step, is_file: &dyn Fn(&str) -> bool) -> bool {
+    use crate::build::recipe::FileOp;
+    match step {
+        Step::File(FileOp::Copy { dst, .. } | FileOp::Move { dst, .. } | FileOp::Fetch { dst, .. }) => is_file(dst),
+        Step::Op(robot::Op::Query { selects, constructs, .. }) => {
+            selects.iter().chain(constructs).any(|(_, out)| is_file(out))
+        }
+        Step::Shell { .. } | Step::Fallback { .. } => writes_file(step, is_file),
+        Step::Branch { then_steps, else_steps, .. } => {
+            then_steps.iter().chain(else_steps).any(|s| puts_file(s, is_file))
+        }
+        Step::MayFail(cmd) => cmd.iter().any(|s| puts_file(s, is_file)),
+        _ => false,
+    }
+}
+
 /// Whether the model the steps go on with after `step` differs from the one it
 /// was handed: every command does that but a write, and a new invocation opens
 /// a model of its own.
@@ -5288,7 +5338,8 @@ fn changes_model(step: &Step) -> bool {
 /// write to a staging file followed by the move of that file onto the target is
 /// recorded as the write alone: a `convert` keeps its format and loses its
 /// `output`, and a `write` — a write with no format of its own — goes
-/// entirely.
+/// entirely. After a step that puts a file at the target there is no closing
+/// write to stand for them ([`drop_target_write`]), and they stay as they are.
 ///
 /// Two `annotate`s side by side are one annotation of the ontology, and are
 /// recorded as one, unless either clears the existing annotations or both set
@@ -5298,13 +5349,15 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str) {
     let same_file = |a: &str, b: &str| {
         std::path::Path::new(a).file_name() == std::path::Path::new(b).file_name()
     };
-    if let [.., write, Step::File(FileOp::Move { src, dst })] = steps.as_slice() {
+    let put = |steps: &[Step]| steps.iter().any(|s| puts_file(s, &|p| same_file(p, target)));
+    if let [before @ .., write, Step::File(FileOp::Move { src, dst })] = steps.as_slice() {
         let staged = match write {
             Step::Op(robot::Op::Convert { output: Some(o), .. }) => Some(o),
             Step::Op(robot::Op::Write { path }) => Some(path),
             _ => None,
         };
-        let folds = same_file(dst, target)
+        let folds = !put(before)
+            && same_file(dst, target)
             && matches!((staged, src.as_slice()), (Some(o), [only]) if o == only && !same_file(o, target));
         if folds {
             steps.pop();
@@ -5334,8 +5387,9 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str) {
     }
 
     // A closing `convert` that names the target outright is the same write.
+    let stands = put(steps);
     if let Some(Step::Op(robot::Op::Convert { output, .. })) = steps.last_mut() {
-        if output.as_deref().is_some_and(|o| same_file(o, target)) {
+        if !stands && output.as_deref().is_some_and(|o| same_file(o, target)) {
             *output = None;
         }
     }
@@ -5701,5 +5755,25 @@ mod target_write_tests {
             "tmp/x.owl.ofn"
         )
         .is_empty());
+    }
+
+    /// Once a step puts a file at the target, the target is that file and no
+    /// closing write goes over it, so a command's `-o $@` after it is kept.
+    #[test]
+    fn a_write_over_a_file_a_step_put_at_the_target_is_kept() {
+        let after = |put: &str| {
+            kept_writes(&format!("{put} && robot annotate -i tmp/x.owl -V http://x/v/x.owl -o tmp/x.owl"), "tmp/x.owl")
+        };
+        for put in [
+            "cp y.owl tmp/x.owl",
+            "mv y.owl tmp/x.owl",
+            "wget http://example.org/y.owl -O tmp/x.owl",
+            "sed s/a/b/ y.owl > tmp/x.owl",
+            "robot query -i y.owl --query q.rq tmp/x.owl",
+        ] {
+            assert_eq!(after(put), ["tmp/x.owl"], "{put}");
+        }
+        // A copy of the target to somewhere else puts nothing there.
+        assert!(after("cp y.owl tmp/y.owl").is_empty());
     }
 }

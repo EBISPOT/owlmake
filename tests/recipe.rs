@@ -896,6 +896,53 @@ fn a_target_written_again_after_its_copy_holds_the_last_write() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An `owltools` command that opens a recipe reads the rule's `$<`, and writes
+/// the file its `-o` names for the `mv` after it to take, whatever a robot
+/// command goes on to do with the target: the standard subset rule of an ODK 1.5
+/// release.
+#[test]
+fn an_owltools_command_writes_the_file_the_move_after_it_takes() {
+    let dir = workdir("owltools-then-move");
+    std::fs::write(
+        dir.join("x.ofn"),
+        "Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n\
+         Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)\n\
+         Ontology(<http://example.org/x.owl>\n\
+         Declaration(Class(obo:X_1))\nDeclaration(Class(obo:X_2))\n\
+         AnnotationAssertion(oio:inSubset obo:X_1 <http://purl.obolibrary.org/obo/x#slim>)\n)\n",
+    )
+    .unwrap();
+    let makefile = "slim.owl: x.ofn\n\
+         \towltools $< --extract-ontology-subset --fill-gaps --subset slim -o $@.tmp.owl && mv $@.tmp.owl $@ && \
+         robot annotate --input $@ --ontology-iri http://example.org/slim.owl -o $@.tmp.owl && mv $@.tmp.owl $@\n";
+    let check = |how: &str| {
+        let built = std::fs::read_to_string(dir.join("slim.owl")).unwrap_or_else(|e| panic!("{how}: no slim.owl: {e}"));
+        assert!(built.contains("obo/X_1\"") && !built.contains("obo/X_2\""), "{how}: not the subset:\n{built}");
+        assert!(built.contains("<owl:Ontology rdf:about=\"http://example.org/slim.owl\""), "{how}: not annotated:\n{built}");
+        assert!(!dir.join("slim.owl.tmp.owl").exists(), "{how}: the staging file is left behind");
+    };
+    let (ok, err) = make_from_makefile(&dir, makefile, &["-B", "slim.owl"]);
+    assert!(ok, "the build from the Makefile failed:\n{err}");
+    check("from the Makefile");
+
+    let planned = std::process::Command::new(BIN)
+        .args(["make", "--regenerate", "--plan-only"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    std::fs::remove_file(dir.join("slim.owl")).unwrap();
+    let out = std::process::Command::new(BIN)
+        .args(["make", "slim.owl"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(out.status.success(), "the build from the plan alone failed:\n{}", String::from_utf8_lossy(&out.stderr));
+    check("from the plan alone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A class with an annotated definition, and an individual asserted to be one.
 const EMULATED_SOURCE: &str = "Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n\
     Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\

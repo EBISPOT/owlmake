@@ -1950,7 +1950,7 @@ fn generate_patterns(repo: &Repo, plan: &Plan) -> Result<bool> {
     let steps: Vec<crate::plan::step::Step> =
         dosdp.steps.iter().cloned().map(crate::spec::StepSpec::into_step).collect();
     let work = made_work_dir(&repo.dir).unwrap_or_else(|_| work_dir(&repo.dir));
-    let mut defs = run_steps(repo, &steps, defs, &catalog, &work, Some(&dosdp.output), true, true, None, &mut false)?;
+    let mut defs = run_steps(repo, &steps, defs, &catalog, &work, Some(&dosdp.output), true, true, None, &mut Made::OnDisk)?;
     // `definitions.owl` declares only the default prefixes (`:` bound to the
     // ontology IRI plus `owl`/`rdf`/`xml`/`xsd`/`rdfs`), so OBO entity IRIs render
     // in full. That is the shape released pattern files carry; changing it would
@@ -3620,7 +3620,7 @@ fn build_import_module_steps(
         Some(f) => inject_editsig_seed(recorded, f),
         None => recorded.to_vec(),
     };
-    model = run_steps(repo, &steps, model, catalog, work, Some(&imp.output), true, true, Some(&src_path), &mut false)
+    model = run_steps(repo, &steps, model, catalog, work, Some(&imp.output), true, true, Some(&src_path), &mut Made::OnDisk)
         .with_context(|| format!("building import {}", imp.id))?;
 
     // The module is written in the format its pipeline converts to; one that
@@ -4209,51 +4209,96 @@ fn command_names(cmd: &str, target: &str) -> bool {
         .any(|tok| tok == target || tok == base)
 }
 
-/// Whether what the recipe has made of `target` is in the model, and on disk
-/// nowhere, once `step` has run — given whether it was before it.
+/// Where what a recipe has made of its target stands, between two of its steps.
 ///
 /// An ontology command makes the target in the model, its `-o $@` being the
-/// write at the end of the steps, so a shell command that works on the target
-/// before that write is handed the model (see [`run_shell_step_in_pipeline`]).
-/// Whatever else a recipe makes of its target is a file from the start — moved
-/// there, redirected there, written by a script — and so is what a shell command
-/// that was handed the model leaves. A command that works on such a target is
-/// given the file as it stands: the model is then the recipe's INPUT, or an
-/// ontology some other command line read, and writing it there would undo what
-/// the steps before it did.
-fn target_left_in_model(repo: &Repo, step: &Step, target: &str, before: bool) -> bool {
-    use recipe::FileOp;
-    let is_target = |path: &str| names_one_file(repo, path, target);
-    match step {
-        // The model is the ontology a new invocation opens over.
-        Step::Boundary { .. } => false,
-        Step::Op(op) | Step::Partial { op, .. } => match op {
-            Op::Write { path } => before && !is_target(path),
-            Op::Query { updates, selects, constructs, .. } => {
-                let written = selects.iter().chain(constructs).any(|(_, out)| is_target(out));
-                !written && (before || !updates.is_empty())
+/// write at the end of the steps, so a command that works on the target before
+/// that write is handed the model (see [`run_shell_step_in_pipeline`]). Whatever
+/// else a recipe makes of its target is a file from the start — moved there,
+/// redirected there, written by a script — and so is what a shell command that
+/// was handed the model leaves. A command that works on such a target is given
+/// the file as it stands: the model is then the recipe's INPUT, or an ontology
+/// some other command line read, and writing it there would undo what the steps
+/// before it did.
+#[derive(Clone, Copy, PartialEq)]
+enum Made {
+    /// On disk as a shell command left it, or not there yet. The next ontology
+    /// command makes it in the model.
+    OnDisk,
+    /// In the model.
+    InModel,
+    /// On disk, by a write of its own among the steps. An ontology command after
+    /// that makes the target only by another, unless its invocation opens over
+    /// the target: the plan states every write that is not the closing one.
+    Written,
+    /// On disk, put there by a copy, a move, a fetch, a redirect or a query. An
+    /// ontology command after that makes the target only by a write of its own.
+    Put,
+}
+
+impl Made {
+    /// Where it stands once `step` has run.
+    fn after(self, repo: &Repo, step: &Step, target: &str) -> Made {
+        use recipe::FileOp;
+        let is_target = |path: &str| names_one_file(repo, path, target);
+        // An ontology command works on the model, and that is the target unless
+        // the target is a file by now.
+        let in_model = if self == Made::OnDisk { Made::InModel } else { self };
+        // A command left the target as a file, where it was handed the model.
+        let on_disk = if self == Made::InModel { Made::OnDisk } else { self };
+        match step {
+            Step::Boundary { input } => match (self, input) {
+                (Made::Put, _) => Made::Put,
+                (Made::Written, Some(i)) if !is_target(i) => Made::Written,
+                _ => Made::OnDisk,
+            },
+            Step::Op(op) | Step::Partial { op, .. } => match op {
+                Op::Write { path } if is_target(path) && self != Made::Put => Made::Written,
+                Op::Write { .. } => self,
+                Op::Convert { output, .. } => match output {
+                    Some(path) if !is_target(path) => self,
+                    _ => Made::InModel,
+                },
+                Op::Query { updates, selects, constructs, .. } => {
+                    if selects.iter().chain(constructs).any(|(_, out)| is_target(out)) {
+                        Made::Put
+                    } else if updates.is_empty() {
+                        self
+                    } else {
+                        in_model
+                    }
+                }
+                _ => in_model,
+            },
+            Step::OwlmakeCli { name, args } => {
+                if step_built_paths(std::slice::from_ref(step)).iter().any(|p| is_target(p)) {
+                    on_disk
+                } else if is_terminal_command(name, args) {
+                    self
+                } else {
+                    in_model
+                }
             }
-            _ => true,
-        },
-        Step::OwlmakeCli { name, args } => {
-            let written = step_built_paths(std::slice::from_ref(step)).iter().any(|p| is_target(p));
-            !written && (before || !is_terminal_command(name, args))
+            Step::File(op) => match op {
+                FileOp::Copy { dst, .. } | FileOp::Move { dst, .. } | FileOp::Fetch { dst, .. } if is_target(dst) => {
+                    Made::Put
+                }
+                FileOp::Concat { dst, append: false, .. }
+                | FileOp::Print { dst: Some(dst), append: false, .. }
+                | FileOp::Sort { output: dst, .. }
+                    if is_target(dst) =>
+                {
+                    on_disk
+                }
+                _ => self,
+            },
+            // A test asks whether the target is there and makes nothing of it.
+            _ => match step_command_text(step) {
+                Some(cmd) if redirect_targets(&cmd).any(is_target) => Made::Put,
+                Some(cmd) if !recipe::is_status_test(&cmd) && command_names(&cmd, target) => on_disk,
+                _ => self,
+            },
         }
-        Step::File(op) => {
-            let written = match op {
-                FileOp::Copy { dst, .. } | FileOp::Move { dst, .. } | FileOp::Fetch { dst, .. } => Some(dst),
-                FileOp::Concat { dst, append: false, .. } => Some(dst),
-                FileOp::Print { dst, append: false, .. } => dst.as_ref(),
-                FileOp::Sort { output, .. } => Some(output),
-                _ => None,
-            };
-            before && !written.is_some_and(|dst| is_target(dst))
-        }
-        // A test asks whether the target is there and makes nothing of it.
-        _ => match step_command_text(step) {
-            Some(cmd) if !recipe::is_status_test(&cmd) => before && !command_names(&cmd, target),
-            _ => before,
-        },
     }
 }
 
@@ -4288,7 +4333,7 @@ fn model_read_by(steps: &[Step]) -> bool {
 ///
 /// The pipeline holds the ontology in memory while a shell command works on
 /// files. When the command names the rule's own target and the steps before it
-/// left the target in the model ([`target_left_in_model`]), the model is flushed
+/// left the target in the model ([`Made`]), the model is flushed
 /// to it first; where something after the command reads the model, the target is
 /// re-read afterwards. So a `perl`/`sed` pass can sit between two native ops
 /// instead of forcing the whole rule out to a recipe replay. When the command only touches
@@ -4454,9 +4499,9 @@ fn run_steps(
     model_read_after: bool,
     // The file the model handed in was loaded from, if any — see `apply_op`.
     pipeline_input: Option<&Path>,
-    // Whether the target is in the model rather than on disk, as the steps before
-    // these left it and then as these leave it ([`target_left_in_model`]).
-    target_in_model: &mut bool,
+    // Where the target stands, as the steps before these left it and then as
+    // these leave it.
+    made: &mut Made,
 ) -> Result<crate::model::Model> {
     // A `Fallback` runs only when what precedes it failed (shell `||`). Split there
     // and recurse: the head is the "try" block, and its failure — not its success —
@@ -4466,7 +4511,7 @@ fn run_steps(
         let (head, rest) = steps.split_at(pos);
         let Step::Fallback { command, .. } = &rest[0] else { unreachable!() };
         let spare = model.clone();
-        let spare_holds_target = *target_in_model;
+        let spare_made = *made;
         let after = match run_steps(
             repo,
             head,
@@ -4477,7 +4522,7 @@ fn run_steps(
             writes_model_after,
             model_read_after || model_read_by(&rest[1..]),
             pipeline_input,
-            target_in_model,
+            made,
         ) {
             Ok(m) => m,
             Err(head_err) => {
@@ -4486,7 +4531,7 @@ fn run_steps(
                 // `|| <recovery>` that succeeds means the recipe line succeeded.
                 recipe::run_step_command(command, &repo.dir, repo.launcher(command)?, &repo.run_env)
                     .map_err(|_| head_err)?;
-                *target_in_model = spare_holds_target;
+                *made = spare_made;
                 spare
             }
         };
@@ -4500,20 +4545,19 @@ fn run_steps(
             writes_model_after,
             model_read_after,
             pipeline_input,
-            target_in_model,
+            made,
         );
     }
     let mut model = model;
     if let Some(t) = target {
         prime_banner_docs(repo, &mut model, catalog, t, steps)?;
     }
-    let mut staged_by_shell = false;
     // The file the CURRENT invocation's model was loaded from. It changes at every
     // `Boundary`, so it is state rather than a parameter: the ops after a boundary
     // must see the new invocation's input, not the one the caller opened with.
     let mut pipe: Option<PathBuf> = pipeline_input.map(|p| p.to_path_buf());
     for (step_ix, step) in steps.iter().enumerate() {
-        let held_target = *target_in_model;
+        let before = *made;
         match step {
             // A new invocation. It shares nothing with the last but files, so the
             // model it starts from is its OWN `--input` — never what the previous
@@ -4541,7 +4585,6 @@ fn run_steps(
                         pipe = None;
                     }
                 }
-                staged_by_shell = false;
                 if let Some(t) = target {
                     prime_banner_docs(repo, &mut model, catalog, t, steps)?;
                 }
@@ -4558,7 +4601,6 @@ fn run_steps(
                     dump_step(t, &model);
                 }
                 write_step_output(repo, op, &mut model, target, writes_model_after)?;
-                staged_by_shell = false;
             }
             Step::Branch { condition, then_steps, else_steps } => {
                 let body = if eval_condition(repo, condition)? { then_steps } else { else_steps };
@@ -4572,7 +4614,7 @@ fn run_steps(
                     writes_model_after,
                     model_read_after || model_read_by(&steps[step_ix + 1..]),
                     pipe.as_deref(),
-                    target_in_model,
+                    made,
                 )?;
                 continue;
             }
@@ -4598,7 +4640,7 @@ fn run_steps(
                     false,
                     model_read_after || model_read_by(&steps[step_ix + 1..]),
                     pipe.as_deref(),
-                    target_in_model,
+                    made,
                 ) {
                     Ok(m) => m,
                     Err(e) => {
@@ -4607,55 +4649,37 @@ fn run_steps(
                         if let Some(t) = target.filter(|t| command_writes(cmd, t)) {
                             repo.unwritten.lock().unwrap().insert(t.to_string());
                         }
-                        *target_in_model = held_target;
+                        *made = before;
                         spare
                     }
                 };
                 continue;
             }
-            // A file operation runs where it stands (see `runs_in_place`). A
-            // `cp`/`mv` onto this target is output bookkeeping, which the model
-            // write after these steps handles unless a shell step staged the file
-            // or no model is written.
-            Step::File(op) if runs_in_place(op, target) => {
-                run_file_op(repo, op)?;
-            }
+            // A file operation runs where it stands, a `cp`/`mv` onto this target
+            // among them: MONDO's `filtered.obo` recipe runs two perl filters,
+            // each `… > $@.tmp && mv $@.tmp $@`, and only then an op pipeline
+            // reading `$@`, which works on what the two moves left there.
             Step::File(op) => {
-                if let Some(dst) =
-                    staged_target(repo, op, target).filter(|_| staged_by_shell || !writes_model_after)
-                {
-                    // A `cp`/`mv` onto the target is output bookkeeping the final
-                    // model write stands in for — but only when it is the rule's
-                    // LAST word on the subject. MONDO's `filtered.obo` recipe runs
-                    // two perl filters, each `… > $@.tmp && mv $@.tmp $@`, and only
-                    // THEN an op pipeline reading `$@`. Skipping those two moves
-                    // leaves the pipeline threading the model it loaded from `$<`,
-                    // so every later op runs on the unfiltered source and the 7,910
-                    // `xref:`s the perl deletes come back — one of them,
-                    // `ICD10CM:C85\,7`, making the `skos.ttl` built from it invalid
-                    // Turtle.
-                    //
-                    // So when the shell really did stage a file, perform the move
-                    // and re-read the target: what is on disk is now what the rest
-                    // of the recipe operates on. A closing `mv $@.tmp $@` over a
-                    // temp file the pipeline never wrote still falls through to the
-                    // final write.
-                    run_file_op(repo, op)?;
-                    // Re-read only for a reader of the model. The re-read exists to
-                    // hand the REST of the recipe what is now on disk; with nothing
-                    // left to hand it to, a target whose extension merely looks like
-                    // an ontology must not be parsed as one. `tmp/obo.epm.json` is a
-                    // prefix map that a `.json` reader rejects, and the recipe that
-                    // copies it has no later op.
-                    let read_back = model_read_after || model_read_by(&steps[step_ix + 1..]);
-                    if read_back && crate::io::Format::from_path(Path::new(&dst)).is_ok() {
-                        model = crate::io::load(&repo.dir.join(&dst))
-                            .with_context(|| format!("re-reading {dst} after a staged move"))?;
-                    }
-                } else {
-                    // The model stands for the file the copy would have made.
-                    *target_in_model = true;
+                if writes_model_after && left_to_closing_write(repo, op, target) {
+                    *made = Made::InModel;
                     continue;
+                }
+                if let Some(t) = target.filter(|t| before == Made::InModel && takes_target(repo, op, t)) {
+                    write_part_way(repo, &mut model, t, steps_format(t, steps))?;
+                }
+                run_file_op(repo, op)?;
+                // What is on disk is now what the rest of the recipe operates on,
+                // so a reader of the model is handed that. With nothing left to
+                // hand it to, a target whose extension merely looks like an
+                // ontology must not be parsed as one: `tmp/obo.epm.json` is a
+                // prefix map that a `.json` reader rejects, and the recipe that
+                // copies it has no later op.
+                let read_back = model_read_after || model_read_by(&steps[step_ix + 1..]);
+                if let Some(dst) = target.and_then(|t| copied_onto(repo, op, t)).filter(|_| read_back) {
+                    if crate::io::Format::from_path(Path::new(dst)).is_ok() {
+                        model = crate::io::load(&repo.dir.join(dst))
+                            .with_context(|| format!("re-reading {dst} after a file was put there"))?;
+                    }
                 }
             }
             Step::Inert(_) => {} // no observable effect; never reaches a plan
@@ -4676,12 +4700,11 @@ fn run_steps(
                     model,
                     target,
                     work,
-                    held_target,
+                    before == Made::InModel,
                     pipeline_input,
                     target.and_then(|t| steps_format(t, steps)),
                     model_read_after || model_read_by(&steps[step_ix + 1..]),
                 )?;
-                staged_by_shell = true;
             }
             // A recorded subcommand owlmake cannot run fails by NAME, not as an
             // "internal" error: the plan says exactly which command the recipe
@@ -4692,7 +4715,7 @@ fn run_steps(
             other => bail!("internal: uncovered step reached executor: {}", other.label()),
         }
         if let Some(t) = target {
-            *target_in_model = target_left_in_model(repo, step, t, held_target);
+            *made = before.after(repo, step, t);
         }
     }
     Ok(model)
@@ -5030,7 +5053,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     // and `install_staged_mirror` puts it in place; the model is written there
     // only for a pipeline that names no output of its own.
     // The model is saved below only where the steps wrote no mirror in this run.
-    let mut model = run_steps(repo, rest, model, &catalog, &work, Some(&rel), false, false, src.as_deref(), &mut false)
+    let mut model = run_steps(repo, rest, model, &catalog, &work, Some(&rel), false, false, src.as_deref(), &mut Made::OnDisk)
         .with_context(|| format!("building mirror for import `{}`", imp.id))?;
     if written(&staged) == staged_before && written(dest) == dest_before {
         if let Some(parent) = staged.parent() {
@@ -5827,11 +5850,11 @@ fn run_artefact_steps(
     let target_is_ontology = crate::io::Format::from_path(Path::new(&a.target)).is_ok();
     // Whether this rule has an ontology of its own to serialize at the end.
     //
-    // A `cp`/`mv` of the target is output bookkeeping the final write stands in
-    // for, in a recipe that builds a model. A SIDE-EFFECT file op is not:
-    // `touch $@` asks for an empty file and `wget … -O $@` writes the download,
-    // and serializing a model over either replaces what the recipe built with an
-    // ontology it never asked for.
+    // Only an ontology command makes one. A file operation, a `cp` or `mv` of the
+    // target among them, makes a file: `cp x.owl $@` is the whole of the target
+    // until a line after it edits it, and serializing a model over that, or over
+    // what `touch $@` or `wget … -O $@` made, replaces what the recipe built with
+    // an ontology it never asked for.
     //
     // This target's recipe is its own run, so its blank nodes number from the
     // start: the ids an artefact carries are the same whether it is built alone
@@ -5839,15 +5862,8 @@ fn run_artefact_steps(
     // prerequisite walk — a prerequisite built on the way in is a run of its own
     // and leaves the counter wherever its last parse did.
     crate::io::reset_anon_counter();
-    let threads_model = a.steps.iter().any(|s| match s {
-        Step::File(op) => !op.is_side_effect(),
-        Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. } => true,
-        _ => false,
-    });
-    // A recipe of file operations alone builds no model, so no write stands in
-    // for anything: `cp $< $@` is what makes the target, a byte copy of a file
-    // that is never parsed, whatever its name says it holds.
-    let file_ops_only = a.steps.iter().all(|s| matches!(s, Step::File(_) | Step::Inert(_)));
+    let threads_model =
+        a.steps.iter().any(|s| matches!(s, Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. }));
     // A *source* op (`babelon convert`) reads a non-OWL input — `$<` is a TSV — and
     // builds the model itself, so `!input_is_ontology` must NOT divert it into the
     // branch below. That branch writes the target only when it does not already
@@ -5866,17 +5882,13 @@ fn run_artefact_steps(
         && (!input_is_ontology
             || !target_is_ontology
             || !threads_model
-            || file_ops_only
             || step_writes_target(&a.steps, &a.target))
     {
-        // A rule whose whole recipe is file operations never looks at an ontology,
+        // A rule with no ontology command in its recipe never looks at an ontology,
         // so do not parse one: `release: … ; cp $^ $(RELEASEDIR)` names
-        // `build/efo.owl` as its first prerequisite and was reading all 349 MB of
-        // it to copy four files.
-        let needs_model = a
-            .steps
-            .iter()
-            .any(|s| !matches!(s, Step::File(_) | Step::Inert(_)));
+        // `build/efo.owl`, 349 MB of it, as its first prerequisite, and
+        // `sed 's/&nbsp;/ /' $< > $@` may be what makes a file parse at all.
+        let needs_model = a.steps.iter().any(works_on_model);
         let mut model = match &input_path {
             Some(p) if input_is_ontology && needs_model => crate::io::load(p)?,
             _ => crate::model::Model::new(),
@@ -5939,20 +5951,23 @@ fn run_artefact_steps(
         // model built from a TSV, and every one of those files is committed — so
         // a presence test skips the write and the release ships the previous
         // release's translation under this release's version IRI.
-        // …and only when there is a model to write. A recipe made entirely of file
-        // operations threads nothing: `needs_model` is false, so the model here is
-        // the empty one, and serializing it over the target replaces whatever the
-        // recipe produced with an empty ontology.
+        // …and only when there is a model to write. A recipe with no ontology
+        // command in it threads nothing, so the model here is the empty one, and
+        // serializing it over the target replaces whatever the recipe produced.
         //
         // …and never for a phony target. A phony names no file, so the model a
         // rule like `component-download-<x>.owl` threads belongs wherever its own
         // `--output` puts it, and writing it under the target's name as well leaves
         // a file the build configuration says does not exist.
+        //
+        // …and never where a `cp` or `mv` of the recipe puts a file at the target:
+        // the target is that file, and a command that writes it again after that
+        // has a write of its own among the steps.
         let writes_model_after = target_is_ontology
             && threads_model
-            && needs_model
             && !repo.plan.is_phony(&a.target)
-            && !step_writes_target(&a.steps, &a.target);
+            && !step_writes_target(&a.steps, &a.target)
+            && !a.steps.iter().any(|s| matches!(s, Step::File(op) if copied_onto(repo, op, &a.target).is_some()));
         let mut model = run_steps(
             repo,
             &a.steps,
@@ -5963,7 +5978,7 @@ fn run_artefact_steps(
             writes_model_after,
             writes_model_after,
             threaded_from.as_deref(),
-            &mut false,
+            &mut Made::OnDisk,
         )
         .with_context(|| format!("building {}", a.target))?;
         if writes_model_after {
@@ -6069,19 +6084,15 @@ fn run_artefact_steps(
         std::collections::HashSet::new()
     };
 
-    // Whether the target is in the model rather than on disk
-    // ([`target_left_in_model`]).
-    let mut target_in_model = false;
-    // See `run_steps`: where this loop writes the model at the end, a `mv`/`cp`
-    // onto the target counts only when a SHELL step staged the file. Where it
-    // writes none, the copy is the only thing that puts the file there.
-    let mut staged_by_shell = false;
-    // …unless a shell step REDIRECTED into the target, in which case that file is
-    // the artefact and the model write below would clobber it. MONDO's `mondo.obo`
-    // ends `grep -v ^owl-axioms $@.tmp.obo > $@`, whose whole job is to drop a line
-    // the model still holds — serialising the model over it would put
-    // `owl-axioms:` straight back.
-    let mut shell_wrote_target = false;
+    // Where the target stands between the steps.
+    let mut made = Made::OnDisk;
+    // Whether a step put a file at the target — a `cp` or `mv` onto it, or a shell
+    // step's REDIRECT into it — in which case that file is the artefact and the
+    // model write below would clobber it. MONDO's `mondo.obo` ends
+    // `grep -v ^owl-axioms $@.tmp.obo > $@`, whose whole job is to drop a line the
+    // model still holds — serialising the model over it would put `owl-axioms:`
+    // straight back.
+    let mut put_on_disk = false;
     // Whether the model is written over the target at the end (see below). With
     // it, every step's model has a reader; without it, only a later op reads one.
     let no_model_op = !a.steps.is_empty()
@@ -6092,7 +6103,7 @@ fn run_artefact_steps(
     let written_at = if model_written { target_written_at(&a.target, &a.steps) } else { None };
     for (ix, step) in a.steps.iter().enumerate() {
         let read_back =
-            (model_written && written_at.is_none_or(|w| ix < w)) || model_read_by(&a.steps[ix + 1..]);
+            (model_written && !put_on_disk && written_at.is_none_or(|w| ix < w)) || model_read_by(&a.steps[ix + 1..]);
         if written_at == Some(ix) {
             // The steps after it go on with the model the command wrote, so the
             // write that declares what the document needs takes a copy when one
@@ -6104,8 +6115,7 @@ fn run_artefact_steps(
             };
             write_artefact(repo, a, doc, &mut closure, &mut closure_loaded, catalog, work, out, false, false)?;
             // A command after it that works on the target finds it as written here.
-            target_in_model = out != repo.dir.join(&a.target);
-            staged_by_shell = false;
+            made = made.after(repo, step, &a.target);
             continue;
         }
         let op = match step {
@@ -6141,35 +6151,30 @@ fn run_artefact_steps(
                         threaded_from = None;
                     }
                 }
-                target_in_model = false;
-                staged_by_shell = false;
+                made = made.after(repo, step, &a.target);
                 continue;
             }
             Step::Inert(_) => continue,
-            // A file operation runs where it stands, as in `run_steps`. A
-            // `cp`/`mv` onto the target is output bookkeeping, which the model
-            // write at the end handles unless a shell step staged the file or
-            // no model is written.
+            // A file operation runs where it stands, as in `run_steps`. A `cp` or
+            // `mv` onto the target puts the file there that is the target: the
+            // steps after it work on that file, and no closing write goes over it.
             Step::File(op) => {
-                if runs_in_place(op, Some(&a.target)) {
-                    run_file_op(repo, op)?;
-                } else if let Some(dst) =
-                    staged_target(repo, op, Some(&a.target)).filter(|_| staged_by_shell || !model_written)
-                {
-                    // See `staged_target`: a mid-recipe `mv $@.tmp $@` over a file
-                    // a shell step really produced is not bookkeeping — the rest of
-                    // the recipe reads it.
-                    run_file_op(repo, op)?;
-                    if read_back && crate::io::Format::from_path(Path::new(&dst)).is_ok() {
-                        model = crate::io::load(&repo.dir.join(&dst))
-                            .with_context(|| format!("re-reading {dst} after a staged move"))?;
-                    }
-                } else {
-                    // The model stands for the file the copy would have made.
-                    target_in_model = true;
+                if model_written && left_to_closing_write(repo, op, Some(&a.target)) {
+                    made = Made::InModel;
                     continue;
                 }
-                target_in_model = target_left_in_model(repo, step, &a.target, target_in_model);
+                if made == Made::InModel && takes_target(repo, op, &a.target) {
+                    write_part_way(repo, &mut model, &a.target, recipe_format(a))?;
+                }
+                run_file_op(repo, op)?;
+                if let Some(dst) = copied_onto(repo, op, &a.target) {
+                    put_on_disk = true;
+                    if model_read_by(&a.steps[ix + 1..]) && crate::io::Format::from_path(Path::new(dst)).is_ok() {
+                        model = crate::io::load(&repo.dir.join(dst))
+                            .with_context(|| format!("re-reading {dst} after a file was put there"))?;
+                    }
+                }
+                made = made.after(repo, step, &a.target);
                 continue;
             }
             // A branch: decide on the (natively-evaluated) condition and run the
@@ -6186,7 +6191,7 @@ fn run_artefact_steps(
                     true,
                     read_back,
                     threaded_from.as_deref(),
-                    &mut target_in_model,
+                    &mut made,
                 )?;
                 continue;
             }
@@ -6203,7 +6208,7 @@ fn run_artefact_steps(
                     true,
                     read_back,
                     threaded_from.as_deref(),
-                    &mut target_in_model,
+                    &mut made,
                 )?;
                 continue;
             }
@@ -6216,7 +6221,7 @@ fn run_artefact_steps(
                         .and_then(|f| f.to_str())
                         .unwrap_or(a.target.as_str());
                     if redirect_targets(&cmd).any(|d| d == a.target || d == base) {
-                        shell_wrote_target = true;
+                        put_on_disk = true;
                     }
                 }
                 model = run_shell_step_in_pipeline(
@@ -6225,13 +6230,12 @@ fn run_artefact_steps(
                     model,
                     Some(&a.target),
                     work,
-                    target_in_model,
+                    made == Made::InModel,
                     threaded_from.as_deref(),
                     recipe_format(a),
                     read_back,
                 )?;
-                target_in_model = target_left_in_model(repo, s, &a.target, target_in_model);
-                staged_by_shell = true;
+                made = made.after(repo, s, &a.target);
                 continue;
             }
             Step::UnsupportedSubcommand(name) => {
@@ -6260,9 +6264,8 @@ fn run_artefact_steps(
             model.banner_docs = docs;
         }
         dump_step(&a.target, &model);
-        write_step_output(repo, op, &mut model, Some(&a.target), true)?;
-        target_in_model = target_left_in_model(repo, step, &a.target, target_in_model);
-        staged_by_shell = false;
+        write_step_output(repo, op, &mut model, Some(&a.target), !put_on_disk)?;
+        made = made.after(repo, step, &a.target);
         if exclude_external && matches!(op, Op::Reduce { .. }) {
             model = strip_external_subject_axioms(model, &internal_classes);
         }
@@ -6270,14 +6273,14 @@ fn run_artefact_steps(
     if written_at.is_some() {
         return Ok(());
     }
-    write_artefact(repo, a, model, &mut closure, &mut closure_loaded, catalog, work, out, shell_wrote_target, no_model_op)
+    write_artefact(repo, a, model, &mut closure, &mut closure_loaded, catalog, work, out, put_on_disk, no_model_op)
 }
 
 /// Write an artefact's target from `model`, as the closing write of its steps:
 /// in the format the recipe writes it in, declaring what the document needs, and
-/// with the cache a later step reads in place of the file. A target a shell step
-/// redirected into (`shell_wrote_target`), or a rule with no pipeline op
-/// (`no_model_op`), keeps what its steps produced.
+/// with the cache a later step reads in place of the file. A target a step put a
+/// file at (`put_on_disk`), or a rule with no pipeline op (`no_model_op`), keeps
+/// what its steps produced.
 #[allow(clippy::too_many_arguments)]
 fn write_artefact(
     repo: &Repo,
@@ -6288,7 +6291,7 @@ fn write_artefact(
     catalog: &BTreeMap<String, PathBuf>,
     work: &Path,
     out: &Path,
-    shell_wrote_target: bool,
+    put_on_disk: bool,
     no_model_op: bool,
 ) -> Result<()> {
     // Resolve the import closure before writing: the writer needs the closure's
@@ -6354,9 +6357,10 @@ fn write_artefact(
     // re-reads the previous file's prefix map, why every downstream artefact
     // carries them too. The closure's entities are recorded above.
     let explicit_fmt = recipe_format(a);
-    // A shell step already produced the artefact by redirection — that file IS the
-    // output, and re-serialising the model would undo whatever the command did.
-    if shell_wrote_target && repo.dir.join(&a.target).exists() {
+    // A step already produced the artefact, by a copy, a move or a redirection —
+    // that file IS the output, and re-serialising the model would undo whatever
+    // the step did.
+    if put_on_disk && repo.dir.join(&a.target).exists() {
         return surface_produced(repo, &a.target, &a.steps, out);
     }
     // Same for a recipe with NO PIPELINE OP in it at all — only file operations
@@ -7263,40 +7267,52 @@ fn strip_external_subject_axioms(
     out
 }
 
-/// Apply one mapped operation to the in-memory model. `closure`, when present, is
-/// the import closure used as a read-only reasoning context (see `run_artefact`).
-/// The destination of a `cp`/`mv` that lands on the artefact target from sources
-/// a shell step actually produced — i.e. one the model pipeline must honour rather
-/// than leave to its own final write. `None` for every other file op, including a
-/// move whose source is not on disk (a closing `mv $@.tmp $@` the pipeline never
-/// staged).
-/// Whether a `cp`/`mv` writes the rule's own target — i.e. whether it is output
-/// bookkeeping [`staged_target`] may stand in for, rather than a copy the recipe
-/// wants performed for its own sake.
-fn names_target(op: &recipe::FileOp, target: Option<&str>) -> bool {
-    use recipe::FileOp;
-    let dst = match op {
-        FileOp::Copy { dst, .. } | FileOp::Move { dst, .. } => dst,
-        // Anything else reaching the non-side-effect arm is not a file write at
-        // all; leave it to the existing path.
-        _ => return true,
-    };
-    target.is_some_and(|t| Path::new(t).file_name() == Path::new(dst).file_name())
+/// The path a `cp` or `mv` names, when that is the rule's own target: the file
+/// it puts there is then the target, for the steps after it to work on. `None`
+/// for every other operation, and for a copy to any other file, which is work
+/// the rule asks for and nothing else does: EFO's
+/// `release: … ; cp $^ $(RELEASEDIR)` publishes the four artefacts to the
+/// repository root, and a rule that keeps a copy of a file as it goes
+/// (`cp x.owl tmp/side.owl`) leaves it for the steps after it and for the next
+/// build.
+fn copied_onto<'a>(repo: &Repo, op: &'a recipe::FileOp, target: &str) -> Option<&'a str> {
+    match op {
+        recipe::FileOp::Copy { dst, .. } | recipe::FileOp::Move { dst, .. } => {
+            names_one_file(repo, dst, target).then_some(dst.as_str())
+        }
+        _ => None,
+    }
 }
 
-/// Whether a file operation in a step pipeline runs where it stands: every one
-/// but a `cp`/`mv` onto the rule's own target, which is output bookkeeping the
-/// pipeline's closing write may stand in for ([`staged_target`]). Both step
-/// loops ask this, so a step runs in one exactly when it runs in the other.
+/// Whether a file operation reads the rule's own target: `cp $@ ../$@` after a
+/// `convert … -o $@`, whose write is the closing one. The target is then put on
+/// disk for it, as it is for a shell command that works on it.
+fn takes_target(repo: &Repo, op: &recipe::FileOp, target: &str) -> bool {
+    use recipe::FileOp;
+    match op {
+        FileOp::Copy { src, .. } | FileOp::Move { src, .. } | FileOp::Concat { src, .. } => {
+            src.iter().any(|s| names_one_file(repo, s, target))
+        }
+        FileOp::Sort { input, .. } => input.as_ref().is_some_and(|s| names_one_file(repo, s, target)),
+        _ => false,
+    }
+}
+
+/// Whether a `cp` or `mv` onto the target is left to the pipeline's closing
+/// write: its source is a staging file no step leaves on disk
+/// ([`write_step_output`]), whose bytes that write puts straight on the target.
+/// Asked only where a closing write follows; where none does, a copy with no
+/// source fails, as any does.
 ///
-/// A side effect (`rm`, `mkdir`, `touch`, `cat … >`, a fetch) changes files later
-/// steps read. A `cp`/`mv` to any other file is work the rule asks for and
-/// nothing else does: EFO's `release: … ; cp $^ $(RELEASEDIR)` publishes the
-/// four artefacts to the repository root, and a rule that keeps a copy of a file
-/// as it goes (`cp x.owl tmp/side.owl`) leaves it for the steps after it and for
-/// the next build.
-fn runs_in_place(op: &recipe::FileOp, target: Option<&str>) -> bool {
-    op.is_side_effect() || !names_target(op, target)
+/// A source owlmake serves from its own bytes counts as present. It exists at
+/// the reference image's path rather than this machine's, and the copy
+/// materialises it when it runs.
+fn left_to_closing_write(repo: &Repo, op: &recipe::FileOp, target: Option<&str>) -> bool {
+    let (recipe::FileOp::Copy { src, .. } | recipe::FileOp::Move { src, .. }) = op else {
+        return false;
+    };
+    target.is_some_and(|t| copied_onto(repo, op, t).is_some())
+        && !src.iter().all(|s| repo.target_file(s).is_some() || recipe::is_served_image_asset(s))
 }
 
 /// The format the recipe states for the file it is building, which WINS over the
@@ -7378,37 +7394,6 @@ fn clear_staging_of(repo: &Repo, target: &str, steps: &[Step]) {
     }
 }
 
-fn staged_target(
-    repo: &Repo,
-    op: &recipe::FileOp,
-    target: Option<&str>,
-) -> Option<String> {
-    use recipe::FileOp;
-    let (src, dst) = match op {
-        FileOp::Copy { src, dst, .. } | FileOp::Move { src, dst } => (src, dst),
-        _ => return None,
-    };
-    let t = target?;
-    if Path::new(t).file_name() != Path::new(dst).file_name() {
-        return None;
-    }
-    // Every source must be there to move. The destination does NOT have to be an
-    // ontology: MONDO's `reports/mondo_obsoletioncandidates.tsv` rule is
-    // `cp reports/report-base-…tsv $@` followed by three `sed -i $@`, so gating on
-    // a readable model would skip the `cp` and leave every `sed` failing on a file
-    // that was never created. The caller re-reads the model only when it can.
-    // A source owlmake serves from its own bytes counts as present. It exists at
-    // the reference image's path rather than this machine's, and the copy
-    // materialises it when it runs — so asking the filesystem alone skips the
-    // step that would have created the file.
-    let available =
-        |s: &String| repo.dir.join(s).exists() || recipe::is_served_image_asset(s);
-    if src.is_empty() || !src.iter().all(available) {
-        return None;
-    }
-    Some(dst.clone())
-}
-
 /// Every target the plan builds as an artefact of its own. A step's `-o` that
 /// names one of these must NOT be written here: it is a CO-TARGET of a
 /// multi-output rule (MONDO's `$(ONT).owl tmp/mondo.owl.ofn: reasoned.owl`),
@@ -7475,7 +7460,8 @@ fn write_step_output(
         None if is_planned_target(path) => return Ok(()),
         None => {}
     }
-    write_part_way(repo, model, path, format.as_deref())
+    let format = format.as_deref().and_then(|f| crate::io::Format::from_name(f).ok());
+    write_part_way(repo, model, path, format)
 }
 
 /// Write the model to `path`, part way through a pipeline that goes on with
@@ -7484,14 +7470,17 @@ fn write_step_output(
 /// `format` names the format; without one the path's extension does, as it
 /// does for the `convert` command: OBA writes functional syntax to a `.owl`
 /// path.
-fn write_part_way(repo: &Repo, model: &mut crate::model::Model, path: &str, format: Option<&str>) -> Result<()> {
+fn write_part_way(
+    repo: &Repo,
+    model: &mut crate::model::Model,
+    path: &str,
+    format: Option<crate::io::Format>,
+) -> Result<()> {
     let out = repo.dir.join(path);
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent).ok();
     }
-    let fmt = format
-        .and_then(|f| crate::io::Format::from_name(f).ok())
-        .or_else(|| crate::io::Format::from_path(&out).ok());
+    let fmt = format.or_else(|| crate::io::Format::from_path(&out).ok());
     // What the closure declares decides what this document must stub, exactly as
     // it does for a target's own closing write. A mirror recipe is the case:
     // `convert -I …/taxslim-disjoint-over-in-taxon.owl -o tmp/mirror-<id>.owl`

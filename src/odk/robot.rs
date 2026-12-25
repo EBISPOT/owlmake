@@ -860,12 +860,14 @@ fn parse_owltools(toks: &[String], sub: &str) -> Vec<Step> {
     // …`, so the write is the whole point of the line and the `mv` that follows
     // has nothing to rename without it.
     let mut out_file: Option<String> = None;
+    let mut out_format: Option<String> = None;
     let mut i = 1;
     while i < toks.len() {
         let t = &toks[i];
         if t == "-o" {
             let mut j = i + 1;
             if toks.get(j).is_some_and(|f| f == "-f") {
+                out_format = toks.get(j + 1).cloned();
                 j += 2;
             }
             out_file = toks.get(j).cloned();
@@ -909,6 +911,8 @@ fn parse_owltools(toks: &[String], sub: &str) -> Vec<Step> {
                         "-u" | "--iri" | "--uri" | "-i" | "--input-file" => {
                             j += 1; // consume this option's value
                         }
+                        // Where the line writes what the operation made.
+                        "-o" => break,
                         other if other.starts_with("--extract") || other.starts_with("--make") => break,
                         _ => {}
                     }
@@ -986,6 +990,12 @@ fn parse_owltools(toks: &[String], sub: &str) -> Vec<Step> {
             // Nothing to do and nothing to write — the line only reads.
             None => steps.push(Step::Inert(sub.to_string())),
         }
+    } else if let Some(path) = out_file {
+        // The file the operations end in, for the `mv` that takes it from there.
+        steps.push(Step::Op(match out_format {
+            Some(_) => Op::Convert { format: out_format, clean_obo: None, output: Some(path), check: None },
+            None => Op::Write { path },
+        }));
     }
     steps
 }
