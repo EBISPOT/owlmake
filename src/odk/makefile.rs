@@ -39,7 +39,7 @@ pub fn refers_to(text: &str, name: &str) -> bool {
     })
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Rule {
     pub targets: Vec<String>,
     /// Normal prerequisites — what `$^` expands to, and whose first element is
@@ -68,9 +68,78 @@ pub struct Rule {
     /// The rule's targets are made together (`a b &: c`): its recipe runs once
     /// and writes every one of them.
     pub grouped: bool,
+    /// What the `%` of a static pattern rule stands for in the rule's one target
+    /// (`b.out: %.out: %.in`), which its recipe's `$*` gives. The prerequisites
+    /// are the target's own already, with that text in them.
+    pub stem: Option<Stem>,
+    /// The rule has a double colon (`x:: y`). One with no prerequisites is run
+    /// every time its target is reached, and a target may have several, each a
+    /// rule of its own ([`Rule::several`]). A pattern rule with one is used only
+    /// for a name whose prerequisites are there without another pattern rule to
+    /// make them.
+    pub double_colon: bool,
+    /// Where the target has several double-colon rules, how many lines of the
+    /// recipe are each one's, and what it needs, in the order they are written:
+    /// `recipe` and `prereqs` hold those of all of them. Empty for one rule.
+    pub several: Vec<(usize, Vec<String>)>,
 }
 
 impl Rule {
+    /// Take `next`, another double-colon rule of the same target, after what this
+    /// holds.
+    fn and_then(&mut self, next: &Rule) {
+        if self.several.is_empty() {
+            self.several.push((self.recipe.len(), self.prereqs.clone()));
+        }
+        self.several.push((next.recipe.len(), next.prereqs.clone()));
+        self.recipe.extend(next.recipe.iter().cloned());
+        let add = |into: &mut Vec<String>, from: &[String]| {
+            for name in from {
+                if !into.contains(name) {
+                    into.push(name.clone());
+                }
+            }
+        };
+        add(&mut self.prereqs, &next.prereqs);
+        add(&mut self.order_only, &next.order_only);
+        // No switch that is around one of them takes the others away.
+        self.guards.retain(|flag| next.guards.contains(flag));
+    }
+
+    /// The rule a static pattern rule with the target pattern `pattern` gives each
+    /// of its targets: the text the `%` stands for in the target's name stands for
+    /// it in each prerequisite. A target the pattern does not fit is made by the
+    /// recipe from nothing, and its whole name is what the recipe's `$*` gives.
+    fn for_each_target(self, pattern: &str) -> Vec<Rule> {
+        let rule = |target: &String| {
+            let Some(text) = match_pattern(pattern, target) else {
+                status!("make: target `{target}` does not fit the target pattern `{pattern}`");
+                return Rule {
+                    targets: vec![target.clone()],
+                    prereqs: vec![],
+                    order_only: vec![],
+                    stem: Some(Stem { folder: String::new(), text: target.clone() }),
+                    ..self.clone()
+                };
+            };
+            let named = |names: &[String]| names.iter().map(|name| name.replacen('%', &text, 1)).collect();
+            Rule {
+                targets: vec![target.clone()],
+                prereqs: named(&self.prereqs),
+                order_only: named(&self.order_only),
+                stem: Some(Stem { folder: String::new(), text: text.clone() }),
+                ..self.clone()
+            }
+        };
+        self.targets.iter().map(rule).collect()
+    }
+
+    /// Whether the target is made every time it is reached: by a double-colon
+    /// rule that needs nothing, or several that all need nothing.
+    pub fn runs_always(&self) -> bool {
+        self.double_colon && self.prereqs.is_empty() && !self.recipe.is_empty()
+    }
+
     /// This pattern rule for the target `stem` stands for, with what `own`, the
     /// target's own rule, gives it to need after what the pattern rule does. A
     /// name both give stands where the pattern rule gives it, and is order-only
@@ -118,6 +187,59 @@ impl Variable {
     /// A simply expanded variable holding `value`, already expanded.
     pub fn simple(value: impl Into<String>) -> Variable {
         Variable { value: value.into(), simple: true }
+    }
+}
+
+/// A variable a line of the configuration gives a value for one target, or for
+/// each whose name fits a pattern: `x: V = 1`, `%.txt: V += 1`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TargetVariable {
+    /// The target, or the pattern.
+    of: String,
+    name: String,
+    /// The value adds to what the variable holds for the target already (`+=`).
+    adds: bool,
+    /// The value as written, or as it was when the line was read (`:=`).
+    value: Variable,
+    how: Given,
+}
+
+/// How a line gives a target a variable ([`TargetVariable`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Given {
+    /// What the target needs is not given it (`private`).
+    pub private: bool,
+    /// No command line gives it another value (`override`).
+    pub overriding: bool,
+    /// The recipe has it in its environment (`export`).
+    pub exported: bool,
+    /// It is the target's only where the run gives the variable none (`?=`).
+    pub yields: bool,
+}
+
+/// A variable as the lines for a target leave it ([`MakeModel::own_variables`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnVariable {
+    /// What the variable holds for every target comes first.
+    after_the_builds: bool,
+    parts: Vec<Variable>,
+    pub how: Given,
+}
+
+/// While it stands, a variable the lines for its target give a value is read as
+/// that ([`MakeModel::reading_for`]).
+pub struct ReadingFor<'a> {
+    make: &'a MakeModel,
+    target: String,
+    before: std::collections::BTreeMap<String, OwnVariable>,
+}
+
+impl Drop for ReadingFor<'_> {
+    fn drop(&mut self) {
+        let own = std::mem::take(&mut self.before);
+        *self.make.own.borrow_mut() = own;
+        let read = self.make.read.take();
+        self.make.read_by.borrow_mut().insert(std::mem::take(&mut self.target), read);
     }
 }
 
@@ -175,6 +297,17 @@ pub struct MakeModel {
     ///
     /// [`cond_vars`]: MakeModel::cond_vars
     pub switch_vars: std::collections::BTreeSet<String>,
+    /// The boolean words the conditionals compare each switch with, by its
+    /// name: `true` for `ifeq ($(BRI),true)`, `yes` for `ifneq ($(X),yes)`.
+    switch_words: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The switches a rule stands under in a half of a conditional this
+    /// resolution does not take. Another value of one of these may have a rule
+    /// for a target this resolution has none for.
+    pub other_halves: std::collections::BTreeSet<String>,
+    /// The variables an assignment inside a conditional on a switch gives a
+    /// value, in either half: the switch may give each another value, so the plan
+    /// is written under the one it has ([`MakeModel::recipe_only_candidates`]).
+    switched: std::collections::BTreeSet<String>,
     /// The release version this configuration produces when the run says nothing:
     /// either a literal it pins, or [`VERSION_TODAY`] when it is the date of the
     /// build. Set by [`MakeModel::bind_release_version`].
@@ -208,6 +341,17 @@ pub struct MakeModel {
     /// The targets a plan file states as the whole of how each is made, steps or
     /// none: no pattern rule makes one that has no steps.
     pub stated: std::collections::HashSet<String>,
+    /// The variables lines of the configuration give a target, or the targets of
+    /// a pattern, in the order they are read.
+    target_variables: Vec<TargetVariable>,
+    /// The variables of the target being read for ([`MakeModel::reading_for`]).
+    own: std::cell::RefCell<std::collections::BTreeMap<String, OwnVariable>>,
+    /// Which of them have been read for it.
+    own_read: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// The variables of the build read since the target being read for was
+    /// taken up, and those read for each target before it.
+    read: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    read_by: std::cell::RefCell<HashMap<String, std::collections::BTreeSet<String>>>,
     /// Directory the Makefile lives in (`src/ontology`). Its relative paths are
     /// written against this directory, so a `$(wildcard …)` lists from here and
     /// a listing the plan's shape depends on is read from here, wherever
@@ -409,14 +553,14 @@ impl MakeModel {
 
     /// Whether a variable is an input of every run rather than configuration, and
     /// so is not bound while the configuration is parsed.
-    fn is_run_input(name: &str) -> bool {
+    pub(super) fn is_run_input(name: &str) -> bool {
         Self::RELEASE_VERSION_VARS.contains(&name)
     }
 
     /// Take `name` for a switch, which a conditional tests: a workflow switch the
     /// configuration gives no value is on, and one it gives a default
     /// (`PAT ?= true`) is the switch's value here and no parameter.
-    pub(super) fn switched(&mut self, name: &str) {
+    pub(super) fn take_for_a_switch(&mut self, name: &str) {
         if Self::WORKFLOW_FLAGS.contains(&name) {
             self.vars.entry(name.to_string()).or_insert_with(|| Variable::recursive("true"));
             self.defaulted.remove(name);
@@ -617,6 +761,11 @@ impl MakeModel {
                 continue;
             }
             let active = cond.iter().all(|c| c.active);
+            if let Some((name, _, _)) = parse_assignment(&line) {
+                if cond.iter().flat_map(|c| &c.flags).any(|flag| self.switch_vars.contains(flag)) {
+                    self.switched.insert(name.to_string());
+                }
+            }
             // A `define VAR … endef` multi-line variable. The block body is
             // a *variable value*, not rules — this is essential because ODK's
             // `define data`/help block contains lines like `* test: …`,
@@ -661,6 +810,10 @@ impl MakeModel {
                 continue;
             }
             if !active {
+                if rule_colon(&line).is_some() && parse_assignment(&line).is_none() {
+                    let untaken = cond.iter().filter(|c| !c.active).flat_map(|c| &c.flags);
+                    self.other_halves.extend(untaken.cloned());
+                }
                 continue;
             }
             // include directives are resolved by the caller (override overlay);
@@ -702,7 +855,15 @@ impl MakeModel {
                     Some(targets) => (targets.trim().to_string(), true),
                     None => (line[..colon].trim().to_string(), false),
                 };
-                let rest = line[colon + 1..].trim().to_string();
+                let (rest, double_colon) = match line[colon + 1..].strip_prefix(':') {
+                    Some(rest) => (rest.trim().to_string(), true),
+                    None => (line[colon + 1..].trim().to_string(), false),
+                };
+                // Where the value holds a `;`, a `#` after it is part of the value.
+                let whole = unquoted_semicolon(raw).and(rule_colon(raw)).map_or(rest.as_str(), |at| &raw[at + 1..]);
+                if self.give_targets_a_variable(&targets_s, whole) {
+                    continue;
+                }
                 // Collect the following recipe lines (tab-prefixed) — THROUGH any
                 // make conditional that guards them. ODK puts the whole body of
                 // `sparql_test` and `custom_reports` inside an
@@ -789,11 +950,15 @@ impl MakeModel {
                     self.expand_for(&rest, &|| super::gate::Structural::prerequisites(&targets.join(" ")));
                 // A variable among the prerequisites may bring the `;` and the
                 // recipe line after it.
-                let may_bring_one = own_recipe.is_none() && parse_assignment(&rest).is_none();
+                let may_bring_one = own_recipe.is_none();
                 if let Some(at) = may_bring_one.then(|| unquoted_semicolon(&needs)).flatten() {
                     recipe.insert(0, before_comment(needs[at + 1..].trim_start()).to_string());
                     needs.truncate(at);
                 }
+                let pattern = static_pattern(&needs).map(|(pattern, rest)| {
+                    needs = rest;
+                    pattern
+                });
                 let all: Vec<String> = needs.split_whitespace().map(str::to_string).collect();
                 let bar = all.iter().position(|t| t == "|");
                 let (prereqs, order_only) = match bar {
@@ -807,8 +972,13 @@ impl MakeModel {
                     recipe: sent_to_the_plan_file(recipe, &targets_s),
                     guards: rule_guards,
                     grouped,
+                    double_colon,
+                    ..Rule::default()
                 };
-                self.add_rule(rule);
+                match pattern {
+                    Some(pattern) => rule.for_each_target(&pattern).into_iter().for_each(|rule| self.add_rule(rule)),
+                    None => self.add_rule(rule),
+                }
             }
         }
         Ok(())
@@ -871,6 +1041,15 @@ impl MakeModel {
                     }
                     std::collections::hash_map::Entry::Occupied(mut e) => {
                         let old = e.get_mut();
+                        if old.double_colon != rule.double_colon && !declares_about_targets(t) {
+                            self.uncarried.borrow_mut().insert(format!(
+                                "`{t}` has a rule with one colon and another with two, which is no build make reads"
+                            ));
+                        }
+                        if old.double_colon && rule.double_colon {
+                            old.and_then(&rule);
+                            continue;
+                        }
                         // Which END the later rule's prerequisites join
                         // depends on whether it also carries a RECIPE.
                         // For `t: a a2` followed by `t: b b2`:
@@ -929,6 +1108,7 @@ impl MakeModel {
                                 );
                             }
                             old.recipe = rule.recipe.clone();
+                            old.stem = rule.stem.clone();
                         }
                         for tg in &rule.targets {
                             if !old.targets.contains(tg) {
@@ -950,7 +1130,7 @@ impl MakeModel {
     /// what a conditional makes of the run's is said by the parameter's cases.
     fn consulted(&mut self, k: &CondKind) {
         let names = Self::cond_var_names(k);
-        names.iter().for_each(|name| self.switched(name));
+        names.iter().for_each(|name| self.take_for_a_switch(name));
         let is_switch = self.tests_a_boolean(k);
         for name in names {
             let tested = format!("$({name})");
@@ -960,6 +1140,8 @@ impl MakeModel {
             let value = self.expand_for(&tested, &|| super::gate::Structural::conditional(&tested)).trim().to_string();
             if is_switch {
                 self.switch_vars.insert(name.clone());
+                let words = self.words_compared_with(k, &name);
+                self.switch_words.entry(name.clone()).or_default().extend(words);
             }
             self.cond_vars.entry(name).or_insert(value);
         }
@@ -1027,11 +1209,7 @@ impl MakeModel {
     fn tests_a_boolean(&self, k: &CondKind) -> bool {
         let boolean = |s: &str| {
             let operand = self.expand_inner(s, &Autos::default(), 0);
-            !holds_command(&operand)
-                && matches!(
-                    operand.trim().to_ascii_lowercase().as_str(),
-                    "true" | "false" | "yes" | "no" | "on" | "off" | "1" | "0"
-                )
+            !holds_command(&operand) && is_boolean_word(&operand)
         };
         match k {
             CondKind::Eq(a, b) | CondKind::Ne(a, b) => boolean(a) || boolean(b),
@@ -1039,6 +1217,27 @@ impl MakeModel {
             // fact about the repository and not a question with two answers.
             CondKind::Def(_) | CondKind::Ndef(_) => false,
         }
+    }
+
+    /// The boolean words the conditional `k` compares the switch `name` with.
+    fn words_compared_with(&self, k: &CondKind, name: &str) -> Vec<String> {
+        let (CondKind::Eq(a, b) | CondKind::Ne(a, b)) = k else { return Vec::new() };
+        [a, b]
+            .into_iter()
+            .filter(|operand| !refers_to(operand, name))
+            .map(|operand| self.expand_inner(operand, &Autos::default(), 0).trim().to_string())
+            .filter(|word| is_boolean_word(word))
+            .collect()
+    }
+
+    /// The value that selects the other half of the conditionals on the switch
+    /// `flag`: the word they compare it with that says the opposite of what the
+    /// configuration sets it to, else `true` for `false` and `false` for `true`.
+    pub fn other_value(&self, flag: &str) -> String {
+        let on = crate::plan::is_on(self.cond_vars.get(flag).map(String::as_str).unwrap_or(""));
+        let words = self.switch_words.get(flag).into_iter().flatten();
+        let opposite = words.into_iter().find(|word| crate::plan::is_on(word) != on);
+        opposite.cloned().unwrap_or_else(|| (!on).to_string())
     }
 
     /// The variable names a conditional consults, for [`MakeModel::cond_vars`].
@@ -1435,7 +1634,7 @@ impl MakeModel {
     }
 
     /// `s` without the references it makes itself to variables the
-    /// configuration never assigns.
+    /// configuration never assigns, the target being read for included.
     fn without_unassigned(&self, s: &str) -> String {
         let mut out = String::with_capacity(s.len());
         let mut i = 0;
@@ -1444,7 +1643,8 @@ impl MakeModel {
             match s[at + 1..].chars().next() {
                 Some('(' | '{') => {
                     let (inner, end) = read_balanced(s, at + 1);
-                    if !(crate::plan::is_parameter_name(&inner) && !self.vars.contains_key(&inner)) {
+                    let assigned = self.vars.contains_key(&inner) || self.own.borrow().contains_key(&inner);
+                    if assigned || !crate::plan::is_parameter_name(&inner) {
                         out.push_str(&s[at..end]);
                     }
                     i = end;
@@ -1639,6 +1839,36 @@ impl MakeModel {
         if name.contains(crate::plan::stems::MARK) {
             self.stem_use(format!("names the variable `$({name})`"));
         }
+        if let Some(value) = self.own_value(&name, autos, depth) {
+            return value;
+        }
+        self.value_of_the_builds(&name, autos, depth)
+    }
+
+    /// What the target being read for has as the value of the variable `name`,
+    /// where a line gives it one of its own.
+    fn own_value(&self, name: &str, autos: &Autos, depth: usize) -> Option<String> {
+        let own = self.own.borrow().get(name).cloned()?;
+        self.own_read.borrow_mut().insert(name.to_string());
+        // What is added to follows a blank only where there is something to follow,
+        // so a run cannot be left to say whether there is.
+        let first = own.after_the_builds.then(|| {
+            let value = self.value_of_the_builds(name, autos, depth);
+            match self.recipe_only.contains(name) {
+                true => self.at_defaults(&value),
+                false => self.settle_parameters(&value, &|| super::gate::Structural::plan_value(&format!("$({name})"))),
+            }
+        });
+        let parts = own.parts.iter().map(|part| {
+            crate::plan::listing::read_again(&self.value_of(part, autos, depth + 1), &mut || self.next_reading())
+        });
+        Some(first.into_iter().chain(parts).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" "))
+    }
+
+    /// What the variable `name` is for a target no line gives one of its own.
+    fn value_of_the_builds(&self, name: &str, autos: &Autos, depth: usize) -> String {
+        self.read.borrow_mut().insert(name.to_string());
+        let name = name.to_string();
         match self.vars.get(&name) {
             Some(var) => {
                 if !self.reads.borrow().contains(&name) {
@@ -2094,6 +2324,16 @@ pub struct Autos {
 }
 
 impl Autos {
+    /// Each automatic variable bound to text no file name holds, so that a value
+    /// made of the target being built shows that it is.
+    fn bound() -> Autos {
+        let mut autos = Autos::default();
+        for automatic in ["@", "<", "^", "+", "?", "*", "|"] {
+            autos.set(automatic, &format!("{NO_TARGET}/{NO_TARGET}"));
+        }
+        autos
+    }
+
     pub fn set(&mut self, k: &str, v: &str) {
         self.map.insert(k.to_string(), v.to_string());
     }
@@ -2322,6 +2562,13 @@ enum CondKind {
 /// Parse a non-recipe line as a Makefile conditional directive, or `None` if it
 /// is not one. Handles `ifeq`/`ifneq` (both `(a,b)` and quoted `"a" "b"` forms),
 /// `ifdef`/`ifndef`, `else` (bare and `else if…`), and `endif`.
+fn is_boolean_word(text: &str) -> bool {
+    matches!(
+        text.trim().to_ascii_lowercase().as_str(),
+        "true" | "false" | "yes" | "no" | "on" | "off" | "1" | "0"
+    )
+}
+
 fn parse_conditional(trimmed: &str) -> Option<Directive> {
     if trimmed == "endif" {
         return Some(Directive::Endif);
@@ -2502,6 +2749,26 @@ fn parse_assignment(line: &str) -> Option<(&str, &str, &str)> {
     None
 }
 
+/// The variable a rule's line gives its targets, from what the line has after
+/// the colon, where that is one: how it gives it, its name, the operator and the
+/// value (`private V = 1`).
+fn parse_target_variable(rest: &str) -> Option<(Given, &str, &str, &str)> {
+    let mut how = Given::default();
+    let mut line = rest.trim_start();
+    while let Some((word, after)) = line.split_once(char::is_whitespace) {
+        match word {
+            "private" => how.private = true,
+            "override" => how.overriding = true,
+            "export" => how.exported = true,
+            _ => break,
+        }
+        line = after.trim_start();
+    }
+    let (name, op, value) = parse_assignment(line)?;
+    how.yields = op == "?=";
+    Some((how, name, op, value))
+}
+
 /// Index of the rule-separating ':' (not part of `:=` and not a Windows drive).
 fn rule_colon(line: &str) -> Option<usize> {
     let bytes = line.as_bytes();
@@ -2512,8 +2779,8 @@ fn rule_colon(line: &str) -> Option<usize> {
             b'(' | b'{' => depth += 1,
             b')' | b'}' => depth -= 1,
             b':' if depth == 0 => {
-                if i + 1 < bytes.len() && bytes[i + 1] == b'=' {
-                    return None; // := assignment
+                if bytes[i + 1..].starts_with(b"=") || bytes[i + 1..].starts_with(b":=") {
+                    return None; // := or ::= assignment
                 }
                 return Some(i);
             }
@@ -2533,7 +2800,7 @@ fn own_line_recipe(line: &str) -> Option<usize> {
     }
     let colon = rule_colon(line)?;
     let at = unquoted_semicolon(line)?;
-    (at > colon && parse_assignment(&line[colon + 1..]).is_none()).then_some(at)
+    (at > colon && parse_target_variable(&line[colon + 1..]).is_none()).then_some(at)
 }
 
 /// Index of the first `;` of `text` that stands for itself: one before any
@@ -2552,6 +2819,15 @@ fn unquoted_semicolon(text: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// The target pattern of a static pattern rule, whose colon `needs` holds, and
+/// what follows it: `%.out` and `%.in` for `b.out: %.out: %.in`.
+fn static_pattern(needs: &str) -> Option<(String, String)> {
+    let (pattern, rest) = needs.split_once(':')?;
+    let pattern = pattern.trim();
+    let one = pattern.contains('%') && !pattern.contains(char::is_whitespace);
+    one.then(|| (pattern.to_string(), rest.to_string()))
 }
 
 /// Read a balanced `(...)`/`{...}` starting at `open` (index of the bracket).
@@ -3911,7 +4187,9 @@ mod tests {
         assert_eq!(rule("e"), read("x", "", &["two"]));
         assert_eq!(rule("f"), read("in.txt", "", &["one", "two"]));
         assert_eq!(rule("g"), read("x", "", &["one &&  two ; three"]));
-        assert!(rule("h").2.is_empty());
+        assert!(!m.rules.contains_key("h"), "a line that gives a variable is no rule");
+        let _own = m.reading_for("h");
+        assert_eq!(m.expand("$(V)"), "p ; q");
     }
 
     /// A rule that can only say the repository has to write it sends its
@@ -4974,6 +5252,167 @@ const CURDIR: &str = "CURDIR";
 /// written under the default and says so, and a run that gives another value
 /// is refused.
 impl MakeModel {
+    /// Read `rest`, what a line has after the colon of `targets`, as a variable
+    /// the line gives them, where it is one: `x: V = 1`. Whether it was.
+    fn give_targets_a_variable(&mut self, targets: &str, rest: &str) -> bool {
+        let Some((how, name, op, value)) = parse_target_variable(rest) else { return false };
+        let targets = self.expand_for(targets, &|| super::gate::Structural::target_names(targets));
+        for of in targets.split_whitespace().map(str::to_string).collect::<Vec<_>>() {
+            // What is read now is read with what the lines before gave this target
+            // by name: those for a pattern, and one's own, are the recipe's.
+            let so_far = match of.contains('%') {
+                true => Default::default(),
+                false => self.as_lines_give(self.target_variables.iter().filter(|line| line.of == of)),
+            };
+            let has = so_far.contains_key(name) || self.vars.contains_key(name);
+            if op == "?=" && has {
+                continue;
+            }
+            // What is added to a variable the target was given expanded is
+            // expanded when it is read too.
+            let simple = so_far.get(name).and_then(|own| own.parts.last()).is_some_and(|part| part.simple);
+            let value = if matches!(op, ":=" | "::=") || (op == "+=" && simple) {
+                let before = self.own.replace(so_far);
+                let value = self.expanded_once(name, value);
+                *self.own.borrow_mut() = before;
+                Variable::simple(value)
+            } else {
+                Variable::recursive(value)
+            };
+            self.target_variables.push(TargetVariable { of, name: name.to_string(), adds: op == "+=", value, how });
+        }
+        true
+    }
+
+    /// The variables lines of the configuration give `target`, by name: those for
+    /// a pattern its name fits, the longer pattern after the shorter, and then its
+    /// own.
+    pub fn own_variables(&self, target: &str) -> std::collections::BTreeMap<String, OwnVariable> {
+        if self.target_variables.is_empty() {
+            return Default::default();
+        }
+        let fits = |line: &&TargetVariable| match line.of.contains('%') {
+            true => self.fits_a_variables_pattern(&line.of, target),
+            false => line.of == target,
+        };
+        let mut lines: Vec<&TargetVariable> = self.target_variables.iter().filter(fits).collect();
+        lines.sort_by_key(|line| if line.of.contains('%') { line.of.len() } else { usize::MAX });
+        self.as_lines_give(lines.into_iter())
+    }
+
+    /// The variables `lines` give one target, by name, each line after those
+    /// before it.
+    fn as_lines_give<'a>(
+        &self,
+        lines: impl Iterator<Item = &'a TargetVariable>,
+    ) -> std::collections::BTreeMap<String, OwnVariable> {
+        let mut out: std::collections::BTreeMap<String, OwnVariable> = Default::default();
+        for line in lines {
+            if self.command_line_vars.contains(&line.name) && !line.how.overriding && !Self::is_run_input(&line.name) {
+                continue;
+            }
+            let new = OwnVariable { after_the_builds: line.adds, parts: Vec::new(), how: line.how };
+            let own = match line.adds {
+                true => out.entry(line.name.clone()).or_insert(new),
+                false => {
+                    out.insert(line.name.clone(), new);
+                    out.get_mut(&line.name).expect("inserted above")
+                }
+            };
+            own.parts.push(line.value.clone());
+            own.how.private |= line.how.private;
+            own.how.overriding |= line.how.overriding;
+            own.how.exported |= line.how.exported;
+        }
+        out
+    }
+
+    /// Whether the pattern of a line that gives a variable fits `target`. For a
+    /// pattern target, named with [`crate::plan::stems::MARK`], it does where it
+    /// fits every name of the target's shape; where it may fit some of them, the
+    /// target is no one target for all ([`MakeModel::stem_uses`]).
+    fn fits_a_variables_pattern(&self, pattern: &str, target: &str) -> bool {
+        use crate::plan::stems::MARK;
+        let (Some((before, after)), Some((opens, closes))) = (pattern.split_once('%'), target.split_once(MARK)) else {
+            return match_pattern(pattern, target).is_some();
+        };
+        let fits = opens.starts_with(before) && closes.ends_with(after);
+        let may = (opens.starts_with(before) || before.starts_with(opens))
+            && (closes.ends_with(after) || after.ends_with(closes));
+        if may && !fits {
+            self.stem_use(format!("decides whether the variables given for `{pattern}` are its own"));
+        }
+        fits
+    }
+
+    /// Read for `target` until what this returns is dropped: a variable a line
+    /// gives the target is read as that value, and which others are read is kept
+    /// ([`MakeModel::read_for`]).
+    pub fn reading_for(&self, target: &str) -> ReadingFor<'_> {
+        let before = self.own.replace(self.own_variables(target));
+        self.own_read.take();
+        self.read.take();
+        ReadingFor { make: self, target: target.to_string(), before }
+    }
+
+    /// The variables of the build that were read for `target`, where it was read
+    /// for: those no line gives it a value of its own for.
+    pub fn read_for(&self, target: &str) -> Option<std::collections::BTreeSet<String>> {
+        self.read_by.borrow().get(target).cloned()
+    }
+
+    /// The variables of its own that have been read for the target last read for.
+    pub fn read_of_its_own(&self) -> std::collections::BTreeSet<String> {
+        self.own_read.borrow().clone()
+    }
+
+    /// The variables of its own that have been read for the target being read
+    /// for, each with the value a command line may give it and change nothing.
+    pub fn own_variables_read(&self) -> std::collections::BTreeMap<String, Option<String>> {
+        let own = self.own.borrow().clone();
+        self.read_of_its_own()
+            .into_iter()
+            .filter(|name| own.get(name).is_some_and(|own| !own.how.overriding))
+            .map(|name| {
+                let value = self.stated_value(&self.own_value(&name, &Autos::bound(), 0).unwrap_or_default());
+                (name, value)
+            })
+            .collect()
+    }
+
+    /// Whether `target` is given a value of the variable `name` that differs from
+    /// the one every other target has.
+    pub fn gives_another_value(&self, target: &str, name: &str) -> bool {
+        // Asking reads neither for the build.
+        let reads = self.reads.borrow().clone();
+        let before = self.own.replace(self.own_variables(target));
+        let autos = Autos::bound();
+        let own = self.own_value(name, &autos, 0);
+        let differs = own.is_some_and(|own| own.trim() != self.value_of_the_builds(name, &autos, 0).trim());
+        *self.own.borrow_mut() = before;
+        *self.reads.borrow_mut() = reads;
+        differs
+    }
+
+    /// The targets a line gives a variable by name.
+    pub fn given_variables(&self) -> impl Iterator<Item = &String> {
+        self.target_variables.iter().map(|line| &line.of).filter(|of| !of.contains('%'))
+    }
+
+    /// `value`, a variable's, where a command line can spell it: `None` for one
+    /// made of what a command prints, of the files a pattern names, of the run's
+    /// version or clock, of the target being built, or of several lines.
+    fn stated_value(&self, value: &str) -> Option<String> {
+        use crate::plan::{step::CAPTURE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN, VERSION_CLOCK, VERSION_REF, VERSION_TODAY};
+        let references = [VERSION_REF, VERSION_TODAY, VERSION_CLOCK, BUILD_DIR_REF, PARAM_REF_OPEN, CAPTURE_REF_OPEN];
+        let spelled = !holds_command(value)
+            && !value.trim().contains('\n')
+            && !crate::plan::listing::holds_stand_in(value)
+            && !value.contains(NO_TARGET)
+            && !references.iter().any(|r| value.contains(r));
+        spelled.then(|| value.trim().to_string())
+    }
+
     /// What a reference to `name` expands to when no assignment of the
     /// configuration gives it a value.
     fn unassigned(&self, name: &str) -> String {
@@ -5172,7 +5611,8 @@ impl MakeModel {
     /// environment gives a value there and nowhere else.
     ///
     /// A switch, a parameter, an input of every run and the ontology command
-    /// are declared as what they are.
+    /// are declared as what they are. Nor is one whose value a switch decides
+    /// any of them: a parameter has one default, whatever the run's switches.
     fn recipe_only_candidates(&self) -> std::collections::BTreeMap<&str, &str> {
         let (reads, read_unassigned) = (self.reads.borrow(), self.read_unassigned.borrow());
         self.vars
@@ -5187,6 +5627,7 @@ impl MakeModel {
                     && !self.command_line_vars.contains(*name)
                     && !self.cond_vars.contains_key(*name)
                     && !self.switch_vars.contains(*name)
+                    && !self.switched.contains(*name)
                     && !reads.contains(*name)
                     && !read_unassigned.contains(*name)
                     && !value.value.contains(['$', '`', '\n'])
@@ -5274,7 +5715,7 @@ impl MakeModel {
     /// of the names a listing gives the plan, is none a plan states.
     pub(super) fn exported(&self) -> std::collections::BTreeMap<String, crate::plan::Exported> {
         use crate::plan::Exported;
-        let autos = Self::autos_of_no_target();
+        let autos = Autos::bound();
         let mut out = std::collections::BTreeMap::new();
         for name in self.exported_names() {
             // One the configuration only gives a default is the run's.
@@ -5307,20 +5748,9 @@ impl MakeModel {
     /// The value of each exported variable as text, for a reader that only looks
     /// at what it holds.
     pub(super) fn exported_text(&self) -> Vec<String> {
-        let autos = Self::autos_of_no_target();
+        let autos = Autos::bound();
         let names = self.exported_names();
         names.iter().map(|name| self.at_defaults(&self.value_of(&self.vars[*name], &autos, 0))).collect()
-    }
-
-    /// The automatic variables of a recipe bound to text no file name holds
-    /// ([`NO_TARGET`]), so a value made of the target being built shows that it
-    /// is.
-    fn autos_of_no_target() -> Autos {
-        let mut autos = Autos::default();
-        for automatic in ["@", "<", "^", "+", "?", "*", "|"] {
-            autos.set(automatic, &format!("{NO_TARGET}/{NO_TARGET}"));
-        }
-        autos
     }
 
     /// The variables the configuration assigns that the build reads, each
@@ -5336,7 +5766,7 @@ impl MakeModel {
     /// or clock, of the target being built, or of several lines, is none a
     /// command line spells.
     pub fn assigned(&self) -> std::collections::BTreeMap<String, Option<String>> {
-        let autos = Self::autos_of_no_target();
+        let autos = Autos::bound();
         let names: Vec<String> = self.reads.borrow().iter().cloned().collect();
         let mut out = std::collections::BTreeMap::new();
         for name in names {
@@ -5350,16 +5780,8 @@ impl MakeModel {
             }
             // One this resolution does not assign is read from the run here.
             let Some(var) = self.vars.get(&name) else { continue };
-            let value = Some(self.value_of(var, &autos, 0)).filter(|value| {
-                use crate::plan::{step::CAPTURE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN, VERSION_CLOCK, VERSION_REF, VERSION_TODAY};
-                let references = [VERSION_REF, VERSION_TODAY, VERSION_CLOCK, BUILD_DIR_REF, PARAM_REF_OPEN, CAPTURE_REF_OPEN];
-                !holds_command(value)
-                    && !value.trim().contains('\n')
-                    && !crate::plan::listing::holds_stand_in(value)
-                    && !value.contains(NO_TARGET)
-                    && !references.iter().any(|r| value.contains(r))
-            });
-            out.insert(name, value.map(|value| value.trim().to_string()));
+            let value = self.stated_value(&self.value_of(var, &autos, 0));
+            out.insert(name, value);
         }
         out
     }
