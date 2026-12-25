@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use super::robot::before_comment;
+use crate::plan::listing::{first_prerequisite, names_a_listing_for};
 use crate::plan::stems::Stem;
 use crate::plan::step::{Step, HELD_CLOSE, HELD_OPEN};
 
@@ -2901,23 +2902,6 @@ fn wildcard_command(patterns: &str) -> String {
 /// Whether `text` holds a stand-in outside every command it holds.
 fn unheld_stand_in(text: &str) -> bool {
     pieces(text).iter().any(|p| matches!(p, Piece::Text(t) if crate::plan::listing::holds_stand_in(t)))
-}
-
-/// Whether `text` holds a stand-in for each name of a listing that is no part
-/// of the name of `target`: one a rule of `target` takes all the names of.
-fn names_a_listing_for(text: &str, target: &str) -> bool {
-    use crate::plan::listing;
-    let own = listing::marks(target);
-    listing::marks(text).iter().any(|m| !m.first && !own.iter().any(|o| o.reading == m.reading && o.each == m.each))
-}
-
-/// The first prerequisite of `target` as a step names it: where it stands
-/// for the names of a listing, the first of them alone.
-pub(super) fn first_prerequisite(first: &str, target: &str) -> String {
-    match names_a_listing_for(first, target) {
-        true => crate::plan::listing::first_of(first),
-        false => first.to_string(),
-    }
 }
 
 /// A recipe line with each command it holds standing as one plain word, and

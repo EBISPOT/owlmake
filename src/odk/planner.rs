@@ -10,6 +10,7 @@ use std::path::Path;
 
 use anyhow::Result;
 
+use crate::plan::listing::{first_prerequisite, in_any_list};
 use crate::plan::stems::Stem;
 use crate::plan::step::{Capture, Condition, Op, Step};
 use crate::plan::{ArtefactPlan, ImportPlan, Plan};
@@ -589,7 +590,7 @@ fn started_makes(plan: &Plan, goals: Option<&[String]>) -> Vec<Vec<String>> {
                     walk(then_steps, capture, out);
                     walk(else_steps, capture, out);
                 }
-                Step::MayFail(cmd) => walk(cmd, capture, out),
+                Step::MayFail(steps) | Step::OrElse { steps, .. } => walk(steps, capture, out),
                 _ => {}
             }
         }
@@ -744,7 +745,12 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                     landings(else_steps, ontology, landed, tests);
                 }
                 Step::MayFail(cmd) => landings(cmd, ontology, landed, tests),
-                Step::Shell { .. } | Step::Fallback { .. } | Step::Inert(_) if !ontology => {
+                Step::OrElse { steps, command, requires } => {
+                    landings(steps, ontology, landed, tests);
+                    let answer = Step::OrElse { steps: vec![], command: command.clone(), requires: requires.clone() };
+                    strings(&answer, &|_, field| !ontology && field != "requires", landed);
+                }
+                Step::Shell { .. } | Step::Inert(_) if !ontology => {
                     strings(step, &|_, field| field != "requires", landed);
                 }
                 Step::File(op) if !ontology && as_its_shell_runs_it(op) => strings(step, &|_, _| true, landed),
@@ -841,6 +847,7 @@ fn shape(steps: &[Step]) -> Vec<String> {
         .map(|step| match step {
             Step::Branch { then_steps, else_steps, .. } => format!("if {:?} else {:?}", shape(then_steps), shape(else_steps)),
             Step::MayFail(cmd) => format!("may fail {:?}", shape(cmd)),
+            Step::OrElse { steps, .. } => format!("{:?} or else", shape(steps)),
             Step::Op(op) | Step::Partial { op, .. } => {
                 format!("{:?} {:?}", std::mem::discriminant(step), std::mem::discriminant(op))
             }
@@ -1574,7 +1581,7 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan, to_make: &dyn Fn
     };
     let opens_closure = |a: &crate::plan::ArtefactPlan| {
         let opens_edit = a.input.as_deref().is_some_and(|i| same_file(i, &edit_path))
-            || a.steps.iter().any(|s| match s {
+            || Step::flattened(&a.steps).any(|s| match s {
                 Step::Op(Op::Merge { inputs, .. }) | Step::Partial { op: Op::Merge { inputs, .. }, .. } => {
                     inputs.iter().any(|i| same_file(i, &edit_path))
                 }
@@ -1588,7 +1595,7 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan, to_make: &dyn Fn
             _ => true,
         };
         opens_edit
-            && a.steps.iter().any(|s| match s {
+            && Step::flattened(&a.steps).any(|s| match s {
                 Step::Op(op) | Step::Partial { op, .. } => reads_closure(op),
                 Step::OwlmakeCli { name, .. } => !matches!(
                     name.as_str(),
@@ -1901,7 +1908,7 @@ fn read_own_catalog(plan: &mut Plan) {
                 read(else_steps, names_own);
                 true
             }
-            Step::MayFail(steps) => {
+            Step::MayFail(steps) | Step::OrElse { steps, .. } => {
                 read(steps, names_own);
                 true
             }
@@ -2063,7 +2070,11 @@ fn own_rule_beside(
         let by = Some((&way.rule, Some(way.stem.clone())));
         let planned = plan_rule_by(repo, make, robot_prefix, target, false, by);
         let made = crate::plan::stems::made_for(&among[*i], stem).ok().map(|made| made.joined_to(&own));
-        let alike = |(planned, made): (ArtefactPlan, ArtefactPlan)| planned.input == made.input && built_alike(&planned, &made);
+        let input = |a: &ArtefactPlan| a.input.as_deref().map(in_any_list);
+        let needing = |a: ArtefactPlan| ArtefactPlan { needs: a.needs.iter().map(|n| in_any_list(n)).collect(), ..a };
+        let alike = |(planned, made): (ArtefactPlan, ArtefactPlan)| {
+            input(&planned) == input(&made) && built_alike(&needing(planned), &needing(made))
+        };
         !crate::plan::stems::is_refused(&among[*i]) && planned.zip(made).is_some_and(alike)
     };
     let told = ways.len() == 1 || (ways.len() == makers.len() && ways.iter().zip(&makers).skip(1).all(as_stated));
@@ -2160,7 +2171,7 @@ fn plan_rule_by(
     // off, owlmake would not be building it. One no conditional tests is a
     // variable of the recipe, which the step refers to and the run gives its
     // value: MONDO's recipes hold `[ {param:IMP} = true ]`.
-    let prereq_input = prereqs.first().map(|first| super::makefile::first_prerequisite(first, target));
+    let prereq_input = prereqs.first().map(|first| first_prerequisite(first, target));
     // What the recipe's FIRST invocation opens its pipeline with, which is what
     // the pipeline actually reads. A rule's first prerequisite is a dependency
     // edge; only a recipe that spells `$<` also makes it the input.
@@ -2211,7 +2222,11 @@ fn plan_rule_by(
             line,
             &autos,
             target,
-            &|line| steps_of_line(line, robot_prefix, as_lines),
+            &|line| {
+                let mut steps = steps_of_line(line, robot_prefix, as_lines);
+                open_the_first_listed(&mut steps, target);
+                steps
+            },
             &|line| is_robot_line(line, robot_prefix),
         );
         let expanded = parked.line.clone();
@@ -2238,9 +2253,23 @@ fn plan_rule_by(
         // model, so the scan continues past it; the first robot line that names
         // no input is where the rule's own `$<` comes in, and the scan stops
         // there rather than reaching a later line's `--input`.
-        if !shell_line && !saw_robot_line && is_robot_line(&expanded, robot_prefix) {
-            saw_robot_line = true;
-            recipe_input = first_robot_input(&expanded, robot_prefix);
+        //
+        // A command in an `if` opens its own input ([`robot::parse_command`]):
+        // the first file such a command opens is the recipe's input, and is read
+        // where the command stands.
+        let in_an_if = robot::opens_with_an_if(&expanded);
+        if !shell_line && !saw_robot_line {
+            let first = read.iter().find(|s| works_on_an_ontology(s));
+            if let Some(branch @ Step::Branch { .. }) = first {
+                saw_robot_line = true;
+                recipe_input = first_opened(branch).filter(|file| opens_as_the_input(file, target)).map(str::to_string);
+            } else if in_an_if && first.is_some() {
+                saw_robot_line = true;
+            } else if is_robot_line(&expanded, robot_prefix) {
+                saw_robot_line = true;
+                recipe_input = first_robot_input(&expanded, robot_prefix)
+                    .map(|file| first_prerequisite(&file, target));
+            }
         }
         if stdout_file.is_none() && !as_lines {
             stdout_file = robot::chain_stdout_file(&expanded, robot_prefix);
@@ -2286,10 +2315,8 @@ fn plan_rule_by(
         {
             let opens_with = match first_robot_iri_input(&expanded, robot_prefix) {
                 Some(iri) => Some(iri),
-                // Where the line opens over the names of a listing, it opens
-                // over the first of them and reads the others as its inputs.
                 None if command_lines > 0 => first_robot_input(&expanded, robot_prefix)
-                    .map(|file| super::makefile::first_prerequisite(&file, target)),
+                    .map(|file| first_prerequisite(&file, target)),
                 None => None,
             };
             if let Some(input) = opens_with {
@@ -2315,6 +2342,16 @@ fn plan_rule_by(
             if let Step::Op(Op::Mint { id_ranges, .. }) = step {
                 if id_ranges.is_empty() {
                     id_ranges.push(crate::plan::Each::of(ID_RANGES, &[]).stand_in(make.next_reading()));
+                }
+            }
+        }
+        // An `if` decided as its line was read leaves the commands of its body as
+        // the recipe's own, and the first of them opens the recipe's input.
+        if in_an_if && steps.is_empty() {
+            if let Some(Step::Boundary { input: Some(file) }) = line_steps.first() {
+                if opens_as_the_input(file, target) {
+                    recipe_input = Some(file.clone());
+                    line_steps.remove(0);
                 }
             }
         }
@@ -2385,7 +2422,10 @@ fn plan_rule_by(
         && !names_target
         && steps
             .iter()
-            .any(|s| matches!(s, Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. }))
+            .any(|s| match s {
+                Step::OrElse { steps, .. } => steps.iter().any(works_on_an_ontology),
+                s => matches!(s, Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. }),
+            })
         && !crate::plan::gaps::recipe_outputs(&steps).iter().any(|o| o == target);
     Some(ArtefactPlan {
         target: target.to_string(),
@@ -3614,7 +3654,7 @@ fn dosdp_merge_steps(
         let mut steps: Vec<Step> = Vec::new();
         for line in &rule.recipe {
             steps.extend(m.engine_steps(line, &autos, "the pattern products", &|line| {
-                where_tables_are_listed(recorded_steps(line, &robot_prefix))
+                on_the_engines_ontology(where_tables_are_listed(recorded_steps(line, &robot_prefix)))
             }));
         }
         // The merge the recipe opens with, and the output bookkeeping it closes
@@ -4677,7 +4717,7 @@ fn makes_no_file(repo: &OdkRepo, name: &str) -> bool {
 fn downloaded_by_another_target(repo: &OdkRepo, id: &str) -> bool {
     use crate::build::recipe::FileOp;
     mirror_inputs(repo, id).iter().any(|input| makes_no_file(repo, input))
-        && !mirror_steps(repo, id).iter().any(|s| matches!(s, Step::File(FileOp::Fetch { .. })))
+        && !Step::flattened(&mirror_steps(repo, id)).any(|s| matches!(s, Step::File(FileOp::Fetch { .. })))
 }
 
 /// The steps of a custom mirror rule (`mirror-<id>` or `mirror/<id>.owl`), so a
@@ -4740,7 +4780,7 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
             // runs natively. Recording them as opaque shell would make a mirror
             // "custom" in practice as well as in name.
             steps.extend(repo.make.engine_steps(line, &autos, &format!("the mirror of `{id}`"), &|line| {
-                steps_of_line(line, &robot_prefix, as_lines)
+                on_the_engines_ontology(steps_of_line(line, &robot_prefix, as_lines))
             }));
         }
     }
@@ -4803,8 +4843,7 @@ fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> V
         if steps.is_empty() {
             continue;
         }
-        let source = steps
-            .iter()
+        let source = Step::flattened(&steps)
             .find_map(|s| match s {
                 Step::File(FileOp::Fetch { url, .. }) => Some(url.clone()),
                 _ => None,
@@ -4941,22 +4980,78 @@ fn recorded_steps(cmd: &str, robot_prefix: &str) -> Vec<Step> {
 /// steps or, where the recipe runs `as_lines` ([`runs_as_lines`]) and the line
 /// works on an ontology, as the line it is.
 fn steps_of_line(line: &str, robot_prefix: &str, as_lines: bool) -> Vec<Step> {
-    fn works_on_an_ontology(steps: &[Step]) -> bool {
-        steps.iter().any(|s| match s {
-            Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
-            Step::OwlmakeCli { name, .. } => name != "make",
-            Step::MayFail(cmd) => works_on_an_ontology(cmd),
-            Step::Branch { then_steps, else_steps, .. } => {
-                works_on_an_ontology(then_steps) || works_on_an_ontology(else_steps)
-            }
-            _ => false,
-        })
-    }
     let steps = reading_files_when_run(recorded_steps(line, robot_prefix), line);
-    if as_lines && works_on_an_ontology(&steps) && steps.iter().all(|s| s.gaps().is_empty()) {
+    if as_lines && steps.iter().any(works_on_an_ontology) && steps.iter().all(|s| s.gaps().is_empty()) {
         return vec![robot::shell_step(line.trim().to_string())];
     }
     steps
+}
+
+/// Whether a step is an ontology command's, on its own or in a command the
+/// recipe lets fail or a branch.
+fn works_on_an_ontology(step: &Step) -> bool {
+    match step {
+        Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
+        Step::OwlmakeCli { name, .. } => name != "make",
+        Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(works_on_an_ontology),
+        Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(works_on_an_ontology),
+        _ => false,
+    }
+}
+
+/// Where a command of `target`'s recipe opens over the names of a listing
+/// (`robot merge $(patsubst %,-i %,$^)`), have it open over the first of them:
+/// it reads the others as its inputs.
+fn open_the_first_listed(steps: &mut [Step], target: &str) {
+    for step in steps {
+        match step {
+            Step::Boundary { input: Some(file) } => *file = first_prerequisite(file, target),
+            Step::MayFail(steps) | Step::OrElse { steps, .. } => open_the_first_listed(steps, target),
+            Step::Branch { then_steps, else_steps, .. } => {
+                open_the_first_listed(then_steps, target);
+                open_the_first_listed(else_steps, target);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The first file an ontology command of `step` opens as a step of its own says
+/// ([`Step::Boundary`]).
+fn first_opened(step: &Step) -> Option<&str> {
+    match step {
+        Step::Boundary { input } => input.as_deref(),
+        Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().find_map(first_opened),
+        Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).find_map(first_opened),
+        _ => None,
+    }
+}
+
+/// The steps of a line of something owlmake builds with an engine of its own —
+/// a mirror, an import module, the pattern products — which gives the line's
+/// first command the ontology it works on. An `if` decided as the line was read,
+/// or a command that answers for the line's, leaves that command saying which
+/// file it opens, and the engine has it open.
+fn on_the_engines_ontology(mut steps: Vec<Step>) -> Vec<Step> {
+    match steps.first_mut() {
+        Some(Step::Boundary { input: Some(_) }) => {
+            steps.remove(0);
+        }
+        Some(Step::OrElse { steps: list, .. }) => *list = on_the_engines_ontology(std::mem::take(list)),
+        _ => {}
+    }
+    steps
+}
+
+/// Whether the file a recipe's first command opens is stated as the target's
+/// input: a file that is there before the recipe runs. An address, the target
+/// itself and a name the run computes are opened by the step that names them.
+fn opens_as_the_input(file: &str, target: &str) -> bool {
+    !file.starts_with("http://")
+        && !file.starts_with("https://")
+        && file != target
+        && crate::plan::step::capture_refs(file).is_empty()
+        && crate::plan::param_refs(file).is_empty()
 }
 
 /// Whether a recipe's ontology commands run as the lines they are, each in a
@@ -4986,11 +5081,17 @@ fn runs_as_lines(
 fn drop_inert(steps: &mut Vec<Step>) {
     steps.retain(|s| !matches!(s, Step::Inert(_)));
     for s in steps.iter_mut() {
-        if let Step::Branch { then_steps, else_steps, .. } = s {
-            drop_inert(then_steps);
-            drop_inert(else_steps);
+        match s {
+            Step::Branch { then_steps, else_steps, .. } => {
+                drop_inert(then_steps);
+                drop_inert(else_steps);
+            }
+            Step::OrElse { steps, .. } => drop_inert(steps),
+            _ => {}
         }
     }
+    // What answers for a list with nothing in it to fail never runs.
+    steps.retain(|s| !matches!(s, Step::OrElse { steps, .. } if steps.is_empty()));
 }
 
 /// Replace every branch whose condition is already decided by the body that will
@@ -5014,6 +5115,9 @@ fn fold_static_branches(steps: Vec<Step>) -> Vec<Step> {
                     else_steps: fold_static_branches(else_steps),
                 }),
             },
+            Step::OrElse { steps, command, requires } => {
+                out.push(Step::OrElse { steps: fold_static_branches(steps), command, requires });
+            }
             s => out.push(s),
         }
     }
@@ -5104,6 +5208,12 @@ fn resolve_build_config_branches(steps: &mut Vec<Step>, repo: &OdkRepo) {
                         ));
                         out.push(Step::Branch { condition, then_steps, else_steps });
                     }
+                }
+            }
+            Step::OrElse { steps: mut list, command, requires } => {
+                resolve_build_config_branches(&mut list, repo);
+                if !list.is_empty() {
+                    out.push(Step::OrElse { steps: list, command, requires });
                 }
             }
             s => out.push(s),
@@ -5289,7 +5399,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 line,
                 &autos,
                 &target,
-                &|line| steps_of_line(line, &robot_prefix, as_lines),
+                &|line| on_the_engines_ontology(steps_of_line(line, &robot_prefix, as_lines)),
                 &|_| true,
             );
             if parked.runs_backticks() {
@@ -5452,11 +5562,14 @@ fn first_command(line_steps: &mut Vec<Step>) -> &mut Vec<Step> {
 
 /// Whether the first step of a line that works on an ontology opens the file it
 /// reads (`true`) or goes on from the ontology in hand; `None` where none does.
+/// Each command in a branch, or in a list another command answers for, opens
+/// its own ([`robot::parse_command`]).
 fn opens_its_input(line_steps: &[Step]) -> Option<bool> {
     line_steps.iter().find_map(|step| match step {
         Step::Boundary { .. } => Some(true),
+        Step::Branch { .. } if works_on_an_ontology(step) => Some(true),
         Step::Op(_) | Step::Partial { .. } => Some(false),
-        Step::MayFail(cmd) => opens_its_input(cmd),
+        Step::MayFail(steps) | Step::OrElse { steps, .. } => opens_its_input(steps),
         _ => None,
     })
 }
@@ -5501,15 +5614,15 @@ fn drop_target_write(steps: &mut Vec<Step>, target: &str) {
             Step::Branch { then_steps, else_steps, .. } => {
                 then_steps.iter().chain(else_steps).any(|s| copies(s, same_file))
             }
-            Step::MayFail(cmd) => cmd.iter().any(|s| copies(s, same_file)),
+            Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(|s| copies(s, same_file)),
             _ => false,
         }
     }
-    let opens_target = |s: &Step| matches!(s, Step::Boundary { input: Some(f) } if same_file(f));
+    let opens_target = |s: &Step| s.opens(&same_file);
     let mut kept: Vec<bool> = (0..steps.len())
         .map(|i| {
             let later = &steps[i + 1..];
-            let read_back = Step::flattened(later).any(|s| opens_target(s) || copies(s, &same_file));
+            let read_back = later.iter().any(|s| opens_target(s) || copies(s, &same_file));
             read_back || (!later.iter().any(|s| writes_file(s, &same_file)) && later.iter().any(changes_model))
         })
         .collect();
@@ -5517,7 +5630,7 @@ fn drop_target_write(steps: &mut Vec<Step>, target: &str) {
     if let Some(last) = steps.iter().rposition(writes_target) {
         let kept_before = (0..last).rev().find(|&i| kept[i] && writes_target(&steps[i]));
         if let Some(k) = kept_before {
-            kept[last] = kept[last] || !Step::flattened(&steps[k + 1..last]).any(opens_target);
+            kept[last] = kept[last] || !steps[k + 1..last].iter().any(opens_target);
         }
     }
     if let Some(put) = steps.iter().position(|s| puts_file(s, &same_file)) {
@@ -5546,6 +5659,9 @@ fn writes_file(step: &Step, is_file: &dyn Fn(&str) -> bool) -> bool {
             then_steps.iter().chain(else_steps).any(|s| writes_file(s, is_file))
         }
         Step::MayFail(cmd) => cmd.iter().any(|s| writes_file(s, is_file)),
+        Step::OrElse { steps, command, .. } => {
+            steps.iter().any(|s| writes_file(s, is_file)) || writes_file(&robot::answering_step(command), is_file)
+        }
         s => crate::plan::gaps::recipe_outputs(std::slice::from_ref(s)).iter().any(|o| is_file(o)),
     }
 }
@@ -5561,7 +5677,10 @@ fn puts_file(step: &Step, is_file: &dyn Fn(&str) -> bool) -> bool {
         Step::Op(robot::Op::Query { selects, constructs, .. }) => {
             selects.iter().chain(constructs).any(|(_, out)| is_file(out))
         }
-        Step::Shell { .. } | Step::Fallback { .. } => writes_file(step, is_file),
+        Step::Shell { .. } => writes_file(step, is_file),
+        Step::OrElse { steps, command, .. } => {
+            steps.iter().any(|s| puts_file(s, is_file)) || puts_file(&robot::answering_step(command), is_file)
+        }
         Step::Branch { then_steps, else_steps, .. } => {
             then_steps.iter().chain(else_steps).any(|s| puts_file(s, is_file))
         }
@@ -5580,7 +5699,7 @@ fn changes_model(step: &Step) -> bool {
         }
         Step::Boundary { .. } => true,
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(changes_model),
-        Step::MayFail(cmd) => cmd.iter().any(changes_model),
+        Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(changes_model),
         _ => false,
     }
 }
@@ -5742,7 +5861,7 @@ fn reading_files_when_run(steps: Vec<Step>, line: &str) -> Vec<Step> {
             .map(|s| match s {
                 Step::File(FileOp::Fetch { form, .. }) => form.iter().filter(|f| f.join_lines).count(),
                 Step::Branch { then_steps, else_steps, .. } => read(then_steps) + read(else_steps),
-                Step::MayFail(cmd) => read(cmd),
+                Step::MayFail(steps) | Step::OrElse { steps, .. } => read(steps),
                 _ => 0,
             })
             .sum()
