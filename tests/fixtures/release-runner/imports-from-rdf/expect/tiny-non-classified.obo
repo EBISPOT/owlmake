@@ -1,0 +1,31 @@
+format-version: 1.2
+data-version: releases/2020-01-02
+remark: A tiny ontology
+import: http://purl.obolibrary.org/obo/tiny/other_import.owl
+ontology: tiny
+property_value: IAO:0000232 "header" xsd:string
+property_value: IAO:0000999 "only in the header" xsd:string
+
+[Term]
+id: TINY:0000001
+name: one
+is_a: OTHER:0000002
+
+[Term]
+id: TINY:0000002
+name: two
+relationship: BFO:0000050 TINY:0000001 ! one
+
+[Term]
+id: TINY:0000003
+intersection_of: TINY:0000001 ! one
+intersection_of: BFO:0000050 TINY:0000002 ! two
+
+[Term]
+id: TINY:0000004
+relationship: RO:0000001 TINY:0000003 {comment="why"}
+
+[Typedef]
+id: RO:0000001
+transitive_over: BFO:0000050
+

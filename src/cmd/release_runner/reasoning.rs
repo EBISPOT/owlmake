@@ -165,7 +165,12 @@ impl Release<'_> {
             self.save_module(&self.closure(), "equivalent-classes", &seed)?;
             if !self.options.allow_equivalent_pairs && !self.options.force {
                 self.save_report(report)?;
-                bail!("the ontology {} has equivalent named classes\n{}", self.id, stated.join("\n"));
+                let named: BTreeSet<&str> = stated.iter().map(String::as_str).collect();
+                bail!(
+                    "the ontology {} has equivalent named classes\n{}",
+                    self.id,
+                    named.into_iter().collect::<Vec<_>>().join("\n")
+                );
             }
         }
 

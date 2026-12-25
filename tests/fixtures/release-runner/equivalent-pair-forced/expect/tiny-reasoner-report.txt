@@ -1,0 +1,8 @@
+EQUIVALENT_CLASS_PAIR	EquivalentClasses(TINY:0000003 'ab one' TINY:0000004 'ab two' )
+EQUIVALENT_CLASS_PAIR	EquivalentClasses(TINY:0000003 'ab one' TINY:0000004 'ab two' )
+NEW, INFERRED	EquivalentClasses(TINY:0000003 'ab one' TINY:0000004 'ab two' )
+NEW, INFERRED	SubClassOf(TINY:0000003 'ab one' TINY:0000001 'a')
+NEW, INFERRED	SubClassOf(TINY:0000004 'ab two' TINY:0000001 'a')
+NEW, INFERRED	SubClassOf(TINY:0000005 'e' TINY:0000003 'ab one')
+NEW, TRANSLATED	SubClassOf(TINY:0000003 'ab one' ObjectSomeValuesFrom(BFO:0000050 'part of' TINY:0000002 'b'))
+NEW, TRANSLATED	SubClassOf(TINY:0000004 'ab two' ObjectSomeValuesFrom(BFO:0000050 'part of' TINY:0000002 'b'))
