@@ -25,7 +25,7 @@
 //! * real repositories, named in `OM_ORACLE_REPOS` (colon-separated roots, each
 //!   holding `src/ontology`), for the shapes only a working repository has.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use owlmake::odk::OdkRepo;
@@ -100,8 +100,11 @@ fn repository_for(fixture: &Path, test: &str) -> std::path::PathBuf {
     std::fs::create_dir_all(&ont).unwrap();
     std::fs::write(ont.join(format!("{id}-odk.yaml")), &config).unwrap();
     std::fs::copy(fixture.join("Makefile"), ont.join("Makefile")).unwrap();
-    if fixture.join("own.Makefile").exists() {
-        std::fs::copy(fixture.join("own.Makefile"), ont.join(format!("{id}.Makefile"))).unwrap();
+    let own = ont.join(format!("{id}.Makefile"));
+    match fixture.join("own.Makefile").exists() {
+        true => std::fs::copy(fixture.join("own.Makefile"), own).map(|_| ()).unwrap(),
+        // The generated file includes it, and GNU Make reads neither without it.
+        false => std::fs::write(own, "").unwrap(),
     }
     // Files the rules read off the repository — pattern and data tables, which
     // the pattern rules find by listing directories.
@@ -998,6 +1001,196 @@ fn a_plan_states_each_name_a_pattern_rule_makes_for_its_targets() {
     }
     assert!(compared > 100, "only {compared} plans were looked at");
     assert!(failed.is_empty(), "plans that lack a target:\n{}", failed.join("\n"));
+}
+
+/// Copy the repository at `from` to `to`, which is made anew, but for its
+/// history.
+fn copy_without_history(from: &Path, to: &Path) {
+    let _ = std::fs::remove_dir_all(to);
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten().filter(|e| e.file_name() != ".git") {
+        let copied = std::process::Command::new("cp").arg("-a").arg(entry.path()).arg(to).status();
+        assert!(copied.is_ok_and(|s| s.success()), "copying {}", entry.path().display());
+    }
+}
+
+/// Run GNU Make in `dir` with `args`: what it printed on standard output, and
+/// on standard error. It is the reference two tests compare with, so a machine
+/// without it fails them.
+fn gnu_make(dir: &Path, args: &[&str]) -> (String, String) {
+    let out = std::process::Command::new("make")
+        .args(args)
+        .current_dir(dir)
+        .env_remove("MAKEFLAGS")
+        .env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("running GNU Make, which this test compares a plan with");
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    (text(&out.stdout), text(&out.stderr))
+}
+
+/// The targets GNU Make has a rule for in `dir` under the assignments `given`,
+/// as its own database lists them (`make -p`), a pattern rule's `%` written
+/// `{stem}`. A pattern rule with no recipe is none, and neither is a phony name
+/// that needs nothing and has no recipe.
+fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
+    let mut args = vec!["-rRnpq"];
+    args.extend(given);
+    args.push(".DEFAULT");
+    let (database, said) = gnu_make(dir, &args);
+    assert!(!said.contains("akefile'.  Stop."), "{}: GNU Make cannot read the Makefile: {said}", dir.display());
+    let mut out = BTreeSet::new();
+    let mut patterns = None;
+    // The rule being read: its name, whether it is a pattern rule, whether it
+    // needs something, has a recipe, and is phony.
+    let mut rule: Option<(String, bool, bool, bool, bool)> = None;
+    let (mut skip, mut continued) = (false, false);
+    let mut close = |rule: &mut Option<(String, bool, bool, bool, bool)>| {
+        if let Some((name, pattern, needs, recipe, phony)) = rule.take() {
+            if recipe || !(pattern || (phony && !needs)) {
+                out.insert(name.replace('%', "{stem}"));
+            }
+        }
+    };
+    for line in database.lines() {
+        // A recipe is printed as it is written, so a line one of its lines runs
+        // on to may begin anywhere.
+        let continues = std::mem::replace(&mut continued, line.ends_with('\\'));
+        if continues || line.starts_with('\t') {
+            continue;
+        }
+        match line {
+            "" => close(&mut rule),
+            "# Implicit Rules" => patterns = Some(true),
+            "# Files" => patterns = Some(false),
+            "# Not a target:" => skip = true,
+            _ if line.starts_with("# files hash-table") => patterns = None,
+            _ if line.starts_with('#') => {
+                if let Some((_, _, _, recipe, phony)) = &mut rule {
+                    *recipe |= line.starts_with("#  recipe to execute");
+                    *phony |= line.starts_with("#  Phony target");
+                }
+            }
+            _ => {
+                let (Some(pattern), None, Some((name, needs))) = (patterns, &rule, line.split_once(':')) else {
+                    continue;
+                };
+                // `.PHONY`, `.PRECIOUS` and the like say something of other names.
+                let special = name.strip_prefix('.').is_some_and(|n| n.chars().all(|c| c.is_ascii_uppercase()));
+                if !std::mem::take(&mut skip) && !special {
+                    let needs = !needs.trim_matches([':', ' ']).is_empty();
+                    rule = Some((name.to_string(), pattern, needs, false, false));
+                }
+            }
+        }
+    }
+    close(&mut rule);
+    assert!(!out.is_empty(), "GNU Make lists no target in {}: {said}", dir.display());
+    out
+}
+
+/// Why no plan holds `target`, which a Makefile has a rule for, where there is
+/// a reason: a target a generated Makefile manages itself with, or a list the
+/// pattern engine makes on its way to the import seed (`native_targets`).
+fn left_out_of_plans(target: &str) -> Option<&'static str> {
+    match target {
+        "odkversion" | "config_check" | "check_for_robot_updates" | "help" | "update_repo" | "all_robot_plugins"
+        | "custom_robot_plugins" | "extra_robot_plugins" => Some("manages the generated Makefile"),
+        _ if target.starts_with("tmp/plugins/") => Some("a plugin of a program no build runs"),
+        "tmp/all_pattern_terms.txt" | "tmp/pattern_owl_seed.txt" => Some("made by the pattern engine"),
+        _ => None,
+    }
+}
+
+/// How the targets `om make --list-targets` prints in `dir` differ from those
+/// GNU Make has there, both under the assignments `given`. A target GNU Make
+/// has a rule for and the list lacks is one the plan lost. Under no assignment,
+/// a name of the list GNU Make says there is no rule for is one it should not
+/// hold: GNU Make is asked for each name, so one a pattern rule makes is a
+/// target where what it is made from is there. Under a switch turned off the
+/// list still holds what the switch guards, whose files such a run keeps.
+fn differences_from_make(dir: &Path, given: &[&str]) -> Vec<String> {
+    let mut args = vec!["make", "--list-targets"];
+    args.extend(given);
+    let (out, said) = om_in(dir, &args);
+    assert!(out.status.success(), "{}: listing the targets: {said}", dir.display());
+    let listed: BTreeSet<String> = String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect();
+    let mut found: Vec<String> = targets_of_make(dir, given)
+        .into_iter()
+        .filter(|t| !listed.contains(t) && left_out_of_plans(t).is_none())
+        .map(|t| format!("`{t}`, which GNU Make has a rule for, is not in the plan"))
+        .collect();
+    if !given.is_empty() {
+        return found;
+    }
+    let names: Vec<&str> = listed.iter().map(String::as_str).filter(|t| !t.contains("{stem}")).collect();
+    // Each alone: a name given with others is a file GNU Make takes to exist,
+    // and so makes a pattern rule that needs it fit.
+    for name in names {
+        if gnu_make(dir, &["-rRn", name]).1.contains(&format!("No rule to make target '{name}'.  Stop.")) {
+            found.push(format!("`{name}` is in the plan, and GNU Make has no rule for it"));
+        }
+    }
+    found
+}
+
+/// The targets of a plan are the targets of the Makefile it was written from,
+/// as GNU Make lists them. Comparing the plan of a Makefile with the plan of its
+/// `owlmake.yaml` shows no target that both lack, and none that both add; GNU
+/// Make is neither. Over every fixture there is and each repository
+/// `OM_ORACLE_REPOS` names, with the switches as the configuration sets them
+/// and with each one the plan declares turned off.
+#[test]
+fn a_plan_has_the_targets_gnu_make_has() {
+    let compare = |name: &str, dir: &Path| -> Vec<String> {
+        let plan = OdkRepo::load(dir).and_then(|repo| repo.plan(&[])).unwrap_or_else(|e| panic!("{name}: {e:#}"));
+        let flags = plan.refresh_groups.iter().filter(|g| !g.flag.is_empty()).map(|g| format!("{}=false", g.flag));
+        let off: Vec<String> = flags.collect();
+        [Vec::new(), off.iter().map(String::as_str).collect()]
+            .iter()
+            .flat_map(|given| {
+                let found = differences_from_make(dir, given);
+                found.into_iter().map(|f| format!("{name} {}: {f}", given.join(" "))).collect::<Vec<_>>()
+            })
+            .collect()
+    };
+    let named = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
+    let plan_time = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plan-time");
+    let repositories = std::env::var("OM_ORACLE_REPOS").unwrap_or_default();
+    let mut all: Vec<_> = ["odk-1.5.4", "odk-1.6", "odk-1.6.1"].iter().flat_map(|r| fixtures_of(r)).collect();
+    all.extend(std::fs::read_dir(plan_time).unwrap().flatten().map(|e| e.path()).filter(|f| !f.join("refused").is_file()));
+    all.extend(repositories.split(':').filter(|r| !r.is_empty()).map(std::path::PathBuf::from));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get()) {
+            scope.spawn(|| {
+                while let Some(at) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let (root, dir) = if at.join("config.yaml").exists() {
+                        // Fixtures of two releases may have one name.
+                        let root = repository_for(at, &format!("make-{}", named(at.parent().unwrap())));
+                        (root.clone(), root.join("src/ontology"))
+                    } else {
+                        let root = std::env::temp_dir().join(format!("owlmake_make_{}_{}", std::process::id(), named(at)));
+                        let (tree, dir) = match at.join("tree").is_dir() {
+                            true => (at.join("tree"), root.clone()),
+                            false => (at.clone(), root.join("src/ontology")),
+                        };
+                        copy_without_history(&tree, &root);
+                        (root, dir)
+                    };
+                    let found = compare(&named(at), &dir);
+                    let _ = std::fs::remove_dir_all(&root);
+                    failed.lock().unwrap().extend(found);
+                }
+            });
+        }
+    });
+    let mut failed = failed.into_inner().unwrap();
+    failed.sort();
+    assert!(all.len() > 150, "only {} plans were compared", all.len());
+    assert!(failed.is_empty(), "{} difference(s) from GNU Make:\n{}", failed.len(), failed.join("\n"));
 }
 
 /// The same acceptance test over working repositories, which hold what no

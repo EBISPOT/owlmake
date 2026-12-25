@@ -894,7 +894,12 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let mut imports = Vec::new();
     if let Some(g) = ig {
         for p in &g.products {
-            let source = if p.mirror_type.as_deref() == Some("custom") {
+            let source = if p.mirror_type.as_deref() == Some("no_mirror") {
+                // The configuration says there is no mirror to fetch, so there is
+                // no address either: a `mirror/<id>.owl` is a file of the
+                // repository, where there is one.
+                "<custom mirror script>".to_string()
+            } else if p.mirror_type.as_deref() == Some("custom") {
                 // A custom mirror usually has no single URL, but where its recipe
                 // reads one directly the plan must name it — see
                 // `mirror_input_iri`.
@@ -3050,8 +3055,10 @@ fn refresh_groups(
     // it exactly as it gates a URL one — so it belongs in the list that enumerates
     // what the switch reaches. ECTO's `mirror/foodon.owl` is the case: eighteen
     // imports, one of them custom, and `--rebuild mirrors` covers all eighteen.
+    // A mirror nothing in the build makes is a file, and no switch reaches it.
     let mut mirrors: Vec<String> = imports
         .iter()
+        .filter(|i| !i.has_no_mirror_rule())
         .map(|i| format!("{mirrordir}/{}.owl", i.id))
         .collect();
     // A rule's own guard decides its group. The merged mirror is the case in
@@ -4263,15 +4270,25 @@ fn mirror_dir(make: &super::makefile::MakeModel) -> String {
 /// gap: `imports/<id>_import.owl: mirror/<id>.owl` is every ODK import rule, and
 /// treating that prerequisite as unbuildable would make the whole import chain
 /// unrunnable from the plan.
+///
+/// Only what the build has a way to make is here. A mirror nothing makes is a
+/// file ([`ImportPlan::has_no_mirror_rule`]), and `mirror-<id>` is a name only
+/// where the build defines it: a mirror fetched under another name (ECTO's
+/// `mirror/go.owl: download-mirror-go`) or by its own rule has none.
 pub(crate) fn native_mirror_targets(
     make: &super::makefile::MakeModel,
     imports: &[ImportPlan],
 ) -> std::collections::HashSet<String> {
     let mirrordir = mirror_dir(make);
-    imports
-        .iter()
-        .flat_map(|i| [format!("mirror-{}", i.id), format!("{mirrordir}/{}.owl", i.id)])
-        .collect()
+    let mut out = std::collections::HashSet::new();
+    for i in imports.iter().filter(|i| !i.has_no_mirror_rule()) {
+        out.insert(format!("{mirrordir}/{}.owl", i.id));
+        let name = format!("mirror-{}", i.id);
+        if make.phony.contains(&name) || make.rule_for(&name).is_some() {
+            out.insert(name);
+        }
+    }
+    out
 }
 
 /// The pattern products owlmake builds NATIVELY, so they are not plan content.
