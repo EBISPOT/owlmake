@@ -2313,33 +2313,14 @@ pub fn save_as(model: &mut Model, path: &Path, fmt: Format) -> Result<()> {
     // `DisjointClasses(UBERON_0000001 GO_0110165)` twice, once per member's
     // frame, in every artefact of the recipe route.
     normalize_set_operands(model);
-    // The `#…` marker lines the Functional writer uses to carry source state
-    // (xmlns block, shared blank nodes, cleared prefixes) belong to owlmake's
-    // own `*.ofn` cache files, never to a released artefact: MONDO's
-    // `imports/merged_import.owl` is written by `convert -f ofn` under a `.owl`
-    // name, and a released document carries no such lines.
-    // …and only for owlmake's OWN cache, which is named for the target it stands
-    // in for: the cache for `mondo.owl` is `mondo.owl.ofn`, so the stem still
-    // carries an ontology extension. A `.ofn` a REPO names as a target has no
-    // such second extension and is that repo's own artefact — uPheno's
-    // `$(SRCMERGED)` is `tmp/merged-upheno-edit.ofn`, written by `convert -f ofn`
-    // and read back by the term queries and the edit report, and OBA builds
-    // `patterns/definitions.owl` through a `definitions.ofn` in `src/ontology`.
-    // Neither may gain a marker line. Anything under `.owlmake-odk-tmp` is
-    // owlmake's by construction, whatever it is called.
-    let cache_name = path
-        .file_stem()
-        .map(Path::new)
-        .and_then(|s| s.extension())
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| matches!(e, "owl" | "obo" | "ofn" | "omn" | "owx" | "ttl" | "json"));
+    // The source state the Functional writer can carry beside a document (xmlns
+    // block, shared blank nodes, cleared prefixes) goes with a file one command
+    // of a build hands another, in the run's working directory, and with no
+    // other. A file a step names is the document it holds and nothing more,
+    // whatever its name: MONDO's `tmp/mondo.owl.ofn` and EFO's staged
+    // `efo-edit.owl.ofn` are read as what their text says.
     OFN_CACHE.with(|c| {
-        c.set(
-            path.extension().and_then(|e| e.to_str()) == Some("ofn")
-                && (cache_name
-                    || path.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str())
-                        == Some(".owlmake-odk-tmp")),
-        )
+        c.set(path.extension().and_then(|e| e.to_str()) == Some("ofn") && crate::build::is_work_file(path))
     });
     OUT_NAME.with(|c| *c.borrow_mut() = display_name(path));
     if is_gzipped_path(path) {
@@ -2780,9 +2761,9 @@ pub fn robot_ofn_prefixes(model: &Model) -> PrefixMapping {
 }
 
 thread_local! {
-    /// Whether the Functional writer is currently producing owlmake's own
-    /// `*.ofn` cache (rather than a released `.owl`/stdout document), and may
-    /// therefore prepend its `#…` state markers. Set by [`save_as`].
+    /// Whether the Functional writer is currently producing a file one command of
+    /// a build hands another (rather than a document a step or a caller names),
+    /// whose source state goes in a companion. Set by [`save_as`].
     static OFN_CACHE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
