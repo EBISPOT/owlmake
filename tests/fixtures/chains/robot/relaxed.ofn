@@ -8,6 +8,7 @@ Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
 
 Ontology(<http://e.org/x>
 Import(<http://e.org/imp>)
+Import(<http://e.org/2D_shapes>)
 
 Declaration(Class(:A))
 Declaration(Class(:D))

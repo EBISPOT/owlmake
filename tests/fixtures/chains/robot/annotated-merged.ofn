@@ -9,6 +9,7 @@ Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
 Ontology(<http://e.org/x>
 Annotation(rdfs:comment "y")
 
+Declaration(Class(<http://e.org/2D_shapes#S>))
 Declaration(Class(<http://e.org/deep#C>))
 Declaration(Class(<http://e.org/imp#B>))
 Declaration(Class(<http://e.org/imp#E>))
@@ -21,6 +22,10 @@ Declaration(ObjectProperty(<http://e.org/imp#p>))
 ############################
 #   Classes
 ############################
+
+# Class: <http://e.org/2D_shapes#S> (s)
+
+AnnotationAssertion(rdfs:label <http://e.org/2D_shapes#S> "s")
 
 # Class: <http://e.org/deep#C> (c)
 

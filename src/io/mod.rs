@@ -2691,8 +2691,14 @@ fn write_to_with<W: Write>(
                 );
             }
             let labels_opt = if labels.is_empty() { None } else { Some(&labels) };
-            let order = model.import_order.clone();
-            let order_opt = if order.is_empty() { None } else { Some(order.as_slice()) };
+            // A document's imports are written in the order of their IRIs, by
+            // namespace and then by the rest, unless it has an order of its own.
+            let mut order = model.import_order.clone();
+            if order.is_empty() {
+                order = model.imports();
+                order.sort_by(|a, b| crate::owlapi_hash::iri_cmp(a, b));
+            }
+            let order_opt = Some(order.as_slice());
             // Carry the RDF/XML document prefixes (the verbatim input xmlns, incl.
             // unused ones like `its`/`swrl`) to the command a build hands this file
             // to. The owlrdf writer builds its xmlns block from

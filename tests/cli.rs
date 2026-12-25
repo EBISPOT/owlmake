@@ -14213,7 +14213,7 @@ fn a_chain_gives_each_command_the_ontology_or_its_closure() {
     let dir = tmp("chains");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let sources = ["x.ofn", "imp.ofn", "deep.ofn", "up.ru", "none.ru", "labels.rq", "closure.xml"];
+    let sources = ["x.ofn", "shapes.ofn", "imp.ofn", "deep.ofn", "up.ru", "none.ru", "labels.rq", "closure.xml"];
     for file in sources {
         std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
     }

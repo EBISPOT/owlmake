@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <catalog prefer="public" xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
 <uri name="http://e.org/imp" uri="imp.ofn"/>
+<uri name="http://e.org/2D_shapes" uri="shapes.ofn"/>
 <uri name="http://e.org/deep" uri="deep.ofn"/>
 </catalog>
