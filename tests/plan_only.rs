@@ -241,14 +241,8 @@ fn a_repo_can_delete_its_makefile_and_still_build() {
         String::from_utf8_lossy(&bare.stderr)
     );
     assert!(ont.join("tiny.owl").is_file(), "the bare build produced no release artefact");
-    // …and publishes it at the root, as the build with the Makefile did: the
-    // file says which of its targets are the release, and a target it merely
-    // builds is not.
-    assert!(
-        root.join("tiny.owl").is_file(),
-        "the release artefact was not published from the plan alone: the plan no longer \
-         knows `tiny.owl` is a release artefact"
-    );
+    // …and leaves it there: no recipe the goal reaches copies it anywhere else.
+    assert!(!root.join("tiny.owl").exists(), "the bare build copied the release artefact to the repository root");
 
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
@@ -1303,6 +1297,146 @@ fn the_merged_import_makes_a_seed_list_before_it_reads_it() {
     );
     assert!(!merged.contains("A_3"), "a leaf nothing seeds is in the merged import:\n{merged}");
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `no-mirror-refresh-imports` makes every import module again from the mirrors
+/// on disk: its recipe is a build of `all_imports` with `MIR=false`, where no rule
+/// for a mirror exists. So nothing is fetched, the mirrors stay as they are, and a
+/// module that is already current is made again. The same with a module for each
+/// product and with one merged module, whose mirror is the merged one.
+#[test]
+fn the_imports_are_refreshed_without_their_mirrors() {
+    for merging in [false, true] {
+        let root = scratch(if merging { "nomirror_merged" } else { "nomirror_each" });
+        let ont = root.join("src/ontology");
+        // Nothing listens on the port: a run that fetches a mirror fails.
+        write(
+            &root.join("owlmake.yaml"),
+            &format!(
+                "emulate_odk_version: 1.6.1\n\
+                 id: tiny\n\
+                 uribase: http://example.org\n\
+                 edit_format: ofn\n\
+                 release_artefacts:\n- full\n\
+                 export_formats:\n- owl\n\
+                 import_group:\n  use_base_merging: {merging}\n  products:\n  - id: x\n\
+                 \x20   mirror_from: http://127.0.0.1:9/x.owl\n"
+            ),
+        );
+        write(
+            &ont.join("tiny-edit.ofn"),
+            "Ontology(<http://example.org/tiny.owl>\n\
+             Declaration(Class(<http://example.org/tiny/TINY_0000001>))\n\
+             )\n",
+        );
+        write(
+            &root.join("src/sparql/terms.sparql"),
+            "SELECT DISTINCT ?term WHERE { { ?s ?p ?term . } UNION { ?term ?p2 ?o . } FILTER(isIRI(?term)) }\n",
+        );
+        let mirror = "Ontology(<http://example.org/x.owl>\n\
+             Declaration(Class(<http://example.org/x/X_1>))\n\
+             Declaration(Class(<http://example.org/x/X_2>))\n\
+             Declaration(Class(<http://example.org/x/X_3>))\n\
+             SubClassOf(<http://example.org/x/X_1> <http://example.org/x/X_2>)\n\
+             )\n";
+        let mirrors: &[&str] = if merging { &["mirror/x.owl", "mirror/merged.owl"] } else { &["mirror/x.owl"] };
+        for name in mirrors {
+            write(&ont.join(name), mirror);
+        }
+        write(&ont.join("imports/x_terms.txt"), "http://example.org/x/X_1\n");
+        let module = ont.join(if merging { "imports/merged_import.owl" } else { "imports/x_import.owl" });
+        // Newer than all it is made from, and not what is made from it.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        write(&module, "Ontology(<http://example.org/stale.owl>)\n");
+
+        let out = bin().args(["make", "no-mirror-refresh-imports", "-C"]).arg(&root).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(out.status.success(), "base merging {merging}: the imports were not refreshed:\n{said}");
+        let made = std::fs::read_to_string(&module).unwrap();
+        assert!(
+            made.contains("X_1") && made.contains("X_2") && !made.contains("X_3"),
+            "base merging {merging}: the module was not made again from its mirror:\n{made}\n{said}"
+        );
+        for name in mirrors {
+            assert_eq!(std::fs::read_to_string(ont.join(name)).unwrap(), mirror, "`{name}` was written:\n{said}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// An import module holds what its recipe asks for, and nothing the edit file
+/// adds: the terms of an `extract` or a `filter` are the ones its options name,
+/// whether by `--term`, by a term file or by a `--select` alone, and an `extract`
+/// that names none is refused. The expected classes are those of the modules
+/// ROBOT 1.9.10 writes under GNU Make 4.3.
+#[test]
+fn an_import_is_seeded_by_its_recipe_alone() {
+    let term = "http://purl.obolibrary.org/obo/F_2";
+    let cases: [(&str, String, Result<&[&str], &str>); 6] = [
+        ("bot", format!("extract -i $< --method BOT --term {term} -o $@"), Ok(&["F_0", "F_1", "F_2"])),
+        ("subset", format!("extract -i $< --method subset --term {term} -o $@"), Ok(&["F_2"])),
+        ("mireot", format!("extract -i $< --method MIREOT --lower-term {term} -o $@"), Ok(&["F_0", "F_1", "F_2"])),
+        (
+            "filter",
+            format!("filter -i $< --term {term} --select \"self ancestors annotations\" -o $@"),
+            Ok(&["F_0", "F_1", "F_2"]),
+        ),
+        ("select", "filter -i $< --select classes -o $@".to_string(), Ok(&["F_0", "F_1", "F_2", "F_3"])),
+        ("no_terms", "extract -i $< --method BOT -o $@".to_string(), Err("MISSING TERMS ERROR")),
+    ];
+    for (name, command, expected) in cases {
+        let root = scratch(&format!("import_seed_{name}"));
+        write(
+            &root.join("Makefile"),
+            &format!(
+                "ONT = x\nSRC = x-edit.ofn\nIMPORTS = f\nROBOT = robot\n\n\
+                 all_imports: imports/f_import.owl\n\n\
+                 imports/f_import.owl: mirror/f.owl\n\
+                 \t$(ROBOT) {command}\n\n\
+                 x.owl: $(SRC)\n\
+                 \t$(ROBOT) convert -i $< -o $@\n"
+            ),
+        );
+        // The edit file uses `F_3`, which no recipe names.
+        write(
+            &root.join("x-edit.ofn"),
+            "Prefix(:=<http://purl.obolibrary.org/obo/>)\n\
+             Ontology(<http://purl.obolibrary.org/obo/x.owl>\n\
+             Declaration(Class(:X_1))\n\
+             SubClassOf(:X_1 :F_3)\n\
+             )\n",
+        );
+        write(
+            &root.join("mirror/f.owl"),
+            "Prefix(:=<http://purl.obolibrary.org/obo/>)\n\
+             Ontology(<http://purl.obolibrary.org/obo/f.owl>\n\
+             Declaration(Class(:F_0))\n\
+             Declaration(Class(:F_1))\n\
+             Declaration(Class(:F_2))\n\
+             Declaration(Class(:F_3))\n\
+             SubClassOf(:F_1 :F_0)\n\
+             SubClassOf(:F_2 :F_1)\n\
+             SubClassOf(:F_3 :F_1)\n\
+             )\n",
+        );
+        let out = bin().args(["make", "imports/f_import.owl", "-C"]).arg(&root).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).to_string();
+        let module = std::fs::read_to_string(root.join("imports/f_import.owl"));
+        match expected {
+            Ok(classes) => {
+                assert!(out.status.success(), "`{command}` failed:\n{said}");
+                let module = module.unwrap();
+                let held: Vec<&str> =
+                    ["F_0", "F_1", "F_2", "F_3"].into_iter().filter(|c| module.contains(c)).collect();
+                assert_eq!(held, classes, "`{command}` made another module:\n{module}");
+            }
+            Err(text) => {
+                assert!(!out.status.success() && said.contains(text), "`{command}` was not refused:\n{said}");
+                assert!(module.is_err(), "`{command}` wrote a module:\n{said}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 /// Under base merging no product's module has a rule of its own, and each
@@ -3936,8 +4070,9 @@ fn a_listing_of_named_files_stops_its_recipe_when_one_is_missing() {
 /// A default goal that reaches every release product through a grouping
 /// target (`all: qc all_things`, `all_things: <the product>`) is the release:
 /// the plan lists the release where the goal reaches it, after the check, and a
-/// bare build runs the check, then the release plan, and publishes the release.
-/// The same from the file alone.
+/// bare build runs the check, then the release plan. It copies nothing to the
+/// repository root, where no recipe of the goal puts anything: that is what
+/// `prepare_release` is for. The same from the file alone.
 #[test]
 fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
     let root = scratch("goal_reaches_release");
@@ -3989,7 +4124,8 @@ fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
         let log = err(&out);
         assert!(out.status.success(), "{what}: the bare build failed:\n{log}");
         assert!(log.contains("executing release plan"), "{what}: the release plan did not run:\n{log}");
-        assert!(root.join("slim.owl").is_file(), "{what}: the release was not published:\n{log}");
+        assert!(ont.join("slim.owl").is_file(), "{what}: the release was not built:\n{log}");
+        assert!(!root.join("slim.owl").exists(), "{what}: the bare build published the release:\n{log}");
         let checked = std::fs::read_to_string(ont.join("qc.log")).unwrap_or_default();
         assert_eq!(checked.lines().count(), 1, "{what}: the check did not run once:\n{log}");
         assert!(
@@ -6452,44 +6588,74 @@ fn what_a_release_artefact_is_made_from_is_built_and_not_released() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A product copied out of the directory a release rule writes
-/// (`tiny-simple.owl: oort`, `cp oort/tiny-simple.owl $@`) is planned as the
-/// steps that make it from the source ontology. The directory is what the
-/// product is made from, and is no artefact itself.
+/// `ontology-release-runner` writes a directory of release files, and owlmake has
+/// no implementation of it. A build that reaches one is refused by the command's
+/// name: a release with a product copied out of that directory before anything of
+/// it is built, and any other target when the run comes to the directory. Each
+/// product is planned as its recipe says, the copy of a file of the directory, and
+/// a target that needs none of it is built. The same from the file alone.
 #[test]
-fn a_product_copied_out_of_a_release_directory_is_planned_from_its_source() {
+fn a_release_directory_owlmake_cannot_write_is_refused_by_name() {
     let root = scratch("release_directory");
     let ont = root.join("src/ontology");
     write(
         &ont.join("Makefile"),
         "ONT = tiny\n\
-         MAIN_PRODUCTS = $(ONT) $(ONT)-simple\n\
+         MAIN_PRODUCTS = $(ONT)-base $(ONT)-simple\n\
          \n\
-         all: $(ONT).owl $(ONT)-simple.owl\n\
+         all: $(ONT)-base.owl $(ONT)-simple.owl\n\
          \n\
          oort: tiny-edit.obo\n\
          \tontology-release-runner --reasoner elk $< --simple --asserted --allow-overwrite --outdir oort\n\
          \n\
-         $(ONT).owl: oort\n\
-         \tcp oort/$(ONT).owl $@\n\
-         \n\
          $(ONT)-simple.owl: oort\n\
-         \tcp oort/$(ONT)-simple.owl $@\n",
+         \tcp oort/$(ONT)-simple.owl $@\n\
+         \n\
+         $(ONT)-base.owl: tiny-edit.obo\n\
+         \trobot convert -i $< -o $@\n\
+         \n\
+         copied.txt: oort\n\
+         \tcp oort/$(ONT)-metadata.txt $@\n\
+         \n\
+         other.txt:\n\
+         \techo other > $@\n",
     );
     write(&ont.join("tiny-edit.obo"), "format-version: 1.2\nontology: tiny\n\n[Term]\nid: TINY:0000001\nname: a\n");
-    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
-    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
-    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
-    let entry = |name: &str| {
-        plan.split("- target: ").find(|t| t.starts_with(&format!("{name}\n"))).unwrap_or_else(|| panic!("no {name}:\n{plan}"))
+    let om = |args: &[&str]| {
+        let out = bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+        (out.status.success(), said)
     };
-    for name in ["src/ontology/tiny.owl", "src/ontology/tiny-simple.owl"] {
-        let entry = entry(name);
-        assert!(
-            entry.contains("input: src/ontology/tiny-edit.obo\n") && entry.contains("op: reason") && !entry.contains("op: copy-file"),
-            "`{name}` is not planned from the source ontology:\n{plan}"
-        );
-    }
+    let (ok, said) = om(&["--plan-only", "--regenerate"]);
+    assert!(ok, "the build did not plan:\n{said}");
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let simple = plan.split("- target: ").find(|t| t.starts_with("src/ontology/tiny-simple.owl\n")).unwrap();
+    assert!(
+        simple.contains("op: copy-file") && !simple.contains("op: reason"),
+        "the product is not planned as its recipe says:\n{plan}"
+    );
+
+    let refusal = "owlmake does not implement `ontology-release-runner`";
+    let refused = |how: &str| {
+        let (_, said) = om(&["--plan-only"]);
+        assert!(said.contains(refusal), "{how}: the plan does not say what it cannot build:\n{said}");
+        for (args, reason) in [
+            (&[][..], "a release"),
+            (&["tiny-simple.owl"], "a product"),
+            (&["copied.txt"], "a target that needs the directory"),
+            (&["oort"], "the directory"),
+        ] {
+            let (ok, said) = om(args);
+            assert!(!ok && said.contains(refusal), "{how}: {reason} was not refused by name:\n{said}");
+            assert!(!ont.join("tiny-base.owl").exists(), "{how}: {reason} was refused after it was begun:\n{said}");
+        }
+        let _ = std::fs::remove_file(ont.join("other.txt"));
+        let (ok, said) = om(&["other.txt"]);
+        assert!(ok && ont.join("other.txt").is_file(), "{how}: a target that needs none of it was not built:\n{said}");
+    };
+    refused("with the Makefile");
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    refused("from the file alone");
 
     let _ = std::fs::remove_dir_all(&root);
 }
