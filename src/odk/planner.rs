@@ -318,7 +318,10 @@ type Values = std::collections::BTreeMap<String, String>;
 
 /// Record how each target is built under the values the build's own recipes
 /// give variables the configuration assigns, when a recipe starts a make
-/// (`$(MAKE) check TSV=data.tsv`).
+/// (`$(MAKE) check TSV=data.tsv`), and variables it reads and leaves to its
+/// caller where part of the plan's shape is decided by the value
+/// ([`crate::plan::Parameter::fixed`]). A value a recipe gives any other
+/// parameter is a run's like any, and the steps that read it are handed it.
 ///
 /// That make reads the configuration with those values in place of what it
 /// assigns, as it does for any command line, and with what the make that ran
@@ -348,11 +351,14 @@ type Values = std::collections::BTreeMap<String, String>;
 /// refused by name, as it is for any value the configuration does not give.
 fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Result<()> {
     use crate::plan::{Branch, BranchOf, GoalCase};
-    let assigned = plan.assigned.clone();
+    let mut assigned = plan.assigned.clone();
+    for (name, parameter) in plan.parameters.iter().filter(|(_, p)| p.fixed) {
+        assigned.entry(name.clone()).or_insert_with(|| Some(parameter.default.clone()));
+    }
     let catalog = plan.catalog_file.clone();
     let parameters = plan.parameters.clone();
-    // Whether `value` is what the configuration itself gives `name`: also where
-    // it reads the variable before it assigns it, if it does.
+    // Whether `value` is what the plan is written under for `name`: also where
+    // the configuration reads the variable before it assigns it, if it does.
     let own = |name: &str, value: &str| match assigned.get(name) {
         _ if parameters.get(name).is_some_and(|p| p.fixed && p.default.trim() != value.trim()) => false,
         Some(Some(own)) if own.trim() == value.trim() => true,
@@ -362,8 +368,8 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
         _ => false,
     };
     // What a make started with `args` by a make given `under` is given of
-    // the variables the configuration assigns, where it differs from what
-    // they are assigned, and the goals it names.
+    // those variables, where it differs from what the plan is written under,
+    // and the goals it names.
     let started = |args: &[String], under: &Values| -> (Values, Vec<String>) {
         let mut values = under.clone();
         for (name, value) in args.iter().filter_map(|a| command_line_assignment(a)) {
@@ -483,8 +489,8 @@ fn recipe_assignment_branches(
 ) -> Result<Option<(Vec<(String, crate::plan::Branch)>, Option<crate::plan::GoalCase>, Option<crate::plan::ExportCase>)>> {
     use crate::plan::Branch;
     // What a plan says besides its targets, its default goal and the values
-    // of the variables the configuration assigns, the ones given here as
-    // parameters among them: one the build reads before it assigns it.
+    // of the variables the configuration assigns. One given here is no parameter
+    // of the build under the set, which has its value.
     let rest = |plan: &Plan| -> Result<serde_json::Value> {
         let mut value = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan))?;
         let artefacts: Vec<&str> = plan.artefacts.iter().map(|a| a.target.as_str()).collect();
