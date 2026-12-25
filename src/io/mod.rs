@@ -1629,9 +1629,9 @@ pub(crate) fn model_from_statements(read: rdfxml::Read, syntax: &str) -> Result<
 /// which an object and a data property share. Properties related only to each
 /// other have no kind, and a read that is not strict takes them for annotation
 /// properties ([`annotation_sub_properties`]).
-fn kindless_sub_properties(statements: &[oxigraph::model::Triple]) -> Vec<(String, String)> {
-    use oxigraph::model::{NamedOrBlankNode, Term};
-    use std::collections::{HashMap, HashSet};
+fn kindless_sub_properties(statements: &rdfxml::Triples) -> Vec<(String, String)> {
+    use rdfxml::order::Term;
+    use rustc_hash::{FxHashMap, FxHashSet};
     const SUB_PROPERTY: &str = "http://www.w3.org/2000/01/rdf-schema#subPropertyOf";
     const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
     const OWL: &str = "http://www.w3.org/2002/07/owl#";
@@ -1670,60 +1670,65 @@ fn kindless_sub_properties(statements: &[oxigraph::model::Triple]) -> Vec<(Strin
         "http://www.w3.org/2002/07/owl#propertyDisjointWith",
         "http://www.w3.org/2002/07/owl#annotatedProperty",
     ];
+    let Some(sub_property) = statements.term(SUB_PROPERTY) else { return Vec::new() };
+    // The IRI a node is, and nothing for a blank node or a literal.
+    let iri = |t: Term| (!statements.is_blank(t)).then_some(t);
+    let object_iri = |o: rdfxml::Object| match o {
+        rdfxml::Object::Node(t) => iri(t),
+        rdfxml::Object::Literal(..) => None,
+    };
     // The statements between two named properties, and every property they name.
-    let mut edges: Vec<(&str, &str)> = Vec::new();
-    let mut kinded: HashSet<&str> = HashSet::new();
-    let mut named: HashSet<&str> = HashSet::new();
-    for t in statements {
-        if t.predicate.as_str() != SUB_PROPERTY {
-            continue;
-        }
-        match (&t.subject, &t.object) {
-            (NamedOrBlankNode::NamedNode(s), Term::NamedNode(o)) => {
-                edges.push((s.as_str(), o.as_str()));
-                named.extend([s.as_str(), o.as_str()]);
+    let mut edges: Vec<(Term, Term)> = Vec::new();
+    let mut kinded: FxHashSet<Term> = FxHashSet::default();
+    let mut named: FxHashSet<Term> = FxHashSet::default();
+    for (s, _, o) in statements.stated().filter(|(_, p, _)| *p == sub_property) {
+        match (iri(s), object_iri(o)) {
+            (Some(s), Some(o)) => {
+                edges.push((s, o));
+                named.extend([s, o]);
             }
             // A property related to an expression has the expression's kind.
-            (NamedOrBlankNode::NamedNode(s), _) => {
-                kinded.insert(s.as_str());
+            (Some(s), None) => {
+                kinded.insert(s);
             }
-            (_, Term::NamedNode(o)) => {
-                kinded.insert(o.as_str());
+            (None, Some(o)) => {
+                kinded.insert(o);
             }
-            _ => {}
+            (None, None) => {}
         }
     }
     if edges.is_empty() {
         return Vec::new();
     }
-    kinded.extend(named.iter().copied().filter(|p| BUILT_IN.iter().any(|ns| p.starts_with(ns))));
-    for t in statements {
-        let p = t.predicate.as_str();
-        if named.contains(p) {
+    kinded.extend(named.iter().copied().filter(|&p| BUILT_IN.iter().any(|ns| statements.name(p).starts_with(ns))));
+    let terms = |names: &[&str]| -> Vec<Term> { names.iter().filter_map(|n| statements.term(n)).collect() };
+    let rdf_type = statements.term(RDF_TYPE);
+    let (kinds, of_a_property, to_a_property) = (terms(&KIND), terms(&OF_A_PROPERTY), terms(&TO_A_PROPERTY));
+    for (s, p, o) in statements.stated() {
+        if named.contains(&p) {
             kinded.insert(p);
         }
-        if let NamedOrBlankNode::NamedNode(s) = &t.subject {
-            let typed = p == RDF_TYPE
-                && matches!(&t.object, Term::NamedNode(o) if KIND.contains(&o.as_str()));
-            if (typed || OF_A_PROPERTY.contains(&p)) && named.contains(s.as_str()) {
-                kinded.insert(s.as_str());
+        if named.contains(&s) {
+            let typed = Some(p) == rdf_type && object_iri(o).is_some_and(|o| kinds.contains(&o));
+            if typed || of_a_property.contains(&p) {
+                kinded.insert(s);
             }
         }
-        if let Term::NamedNode(o) = &t.object {
-            if TO_A_PROPERTY.contains(&p) && named.contains(o.as_str()) {
-                kinded.insert(o.as_str());
+        if let Some(o) = object_iri(o).filter(|o| named.contains(o)) {
+            if to_a_property.contains(&p) {
+                kinded.insert(o);
             }
         }
     }
     // A kind reaches every property related to the one that has it.
-    let mut related: HashMap<&str, Vec<&str>> = HashMap::new();
-    for (s, o) in &edges {
+    let mut related: FxHashMap<Term, Vec<Term>> = FxHashMap::default();
+    for &(s, o) in &edges {
         related.entry(s).or_default().push(o);
         related.entry(o).or_default().push(s);
     }
-    let mut reach: Vec<&str> = kinded.iter().copied().collect();
+    let mut reach: Vec<Term> = kinded.iter().copied().collect();
     while let Some(p) = reach.pop() {
-        for q in related.get(p).into_iter().flatten() {
+        for &q in related.get(&p).into_iter().flatten() {
             if kinded.insert(q) {
                 reach.push(q);
             }
@@ -1732,7 +1737,7 @@ fn kindless_sub_properties(statements: &[oxigraph::model::Triple]) -> Vec<(Strin
     edges
         .into_iter()
         .filter(|(s, _)| !kinded.contains(s))
-        .map(|(s, o)| (s.to_string(), o.to_string()))
+        .map(|(s, o)| (statements.name(s).to_string(), statements.name(o).to_string()))
         .collect()
 }
 
@@ -1869,6 +1874,8 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let owl_shared_owners = scan_owl_shared_owners(&buf, &definitions);
             let cross_shared = scan_cross_owner_shared(&buf, &definitions);
             drop(definitions);
+            // Everything the text says is read.
+            drop(buf);
             let mut model = model_from_statements(read, "RDF/XML")?;
             model.idspaces = idspaces;
             model.rdf_prefixes = rdf_prefixes;

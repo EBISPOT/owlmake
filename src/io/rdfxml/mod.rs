@@ -9,10 +9,13 @@
 pub(crate) mod order;
 pub(crate) mod parse;
 
+use std::rc::Rc;
+
 use anyhow::Result;
 use oxigraph::model::{BlankNode, Literal, NamedNode, NamedOrBlankNode, Triple};
+use rustc_hash::{FxHashMap, FxHashSet};
 
-use order::Term;
+use order::{Lit, Term};
 
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 const OWL_IMPORTS: &str = "http://www.w3.org/2002/07/owl#imports";
@@ -21,10 +24,8 @@ const OWL_IMPORTS: &str = "http://www.w3.org/2002/07/owl#imports";
 /// what reading them names.
 pub(crate) struct Read {
     /// The statements, their predicates and objects in the current vocabulary
-    /// ([`order::Order::synonym`]). A blank node that is an anonymous
-    /// individual is labelled with the name it takes; any other keeps the
-    /// parse's label.
-    pub statements: Vec<Triple>,
+    /// ([`order::Order::synonym`]).
+    pub statements: Triples,
     /// The order its statements are read in, beyond the order the parse made
     /// them: the axiom nodes and `owl:Annotation` nodes, by label, in the order
     /// their annotations are read, and the statements whose literal the
@@ -58,25 +59,137 @@ const OWL_ANNOTATION_PROPERTIES: [&str; 5] = [
     "http://www.w3.org/2002/07/owl#incompatibleWith",
 ];
 
-#[derive(Clone, PartialEq, Eq, Hash)]
-enum Object {
+/// A statement: its subject, its predicate and its object, by number.
+type Statement = (Term, Term, Object);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Object {
     Node(Term),
-    Literal { value: String, lang: Option<String>, datatype: Option<Term> },
+    /// A literal as it is filed, and how the document spells it: a number
+    /// among the document's spellings.
+    Literal(Lit, u32),
+}
+
+/// How a document spells a literal beside its text: the datatype it states,
+/// and the language tag in force, in lower case.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Spelling {
+    datatype: Option<Term>,
+    lang: Option<String>,
+}
+
+/// A document's statements by the numbers of their terms and literals, with
+/// what each number stands for. Each term's name and each literal's text is
+/// held once, however many statements it is in, and a statement becomes a
+/// [`Triple`] only as it is read.
+pub(crate) struct Triples {
+    statements: Vec<Statement>,
+    names: Vec<Rc<str>>,
+    texts: Vec<Rc<str>>,
+    spellings: Vec<Spelling>,
+    /// The number each anonymous individual's name takes, by its blank node.
+    individuals: FxHashMap<Term, u64>,
+}
+
+impl Triples {
+    /// Every statement, by number.
+    pub(crate) fn stated(&self) -> impl Iterator<Item = (Term, Term, Object)> + '_ {
+        self.statements.iter().copied()
+    }
+
+    /// The IRI `t` stands for; a blank node's name starts `_:`.
+    pub(crate) fn name(&self, t: Term) -> &str {
+        &self.names[t as usize]
+    }
+
+    /// Whether `t` is a blank node.
+    pub(crate) fn is_blank(&self, t: Term) -> bool {
+        self.name(t).starts_with("_:")
+    }
+
+    /// Whether `t` is the blank node of an anonymous individual.
+    pub(crate) fn is_individual(&self, t: Term) -> bool {
+        self.individuals.contains_key(&t)
+    }
+
+    /// The number of the term named `name`. The reader's own vocabulary has the
+    /// first numbers, so a term of it is found at once.
+    pub(crate) fn term(&self, name: &str) -> Option<Term> {
+        self.names.iter().position(|n| **n == *name).map(|t| t as Term)
+    }
+
+    /// A node as a triple names it: a blank node that is an anonymous
+    /// individual by the name it takes, any other by the parse's label.
+    fn node(&self, t: Term) -> NamedOrBlankNode {
+        let name = self.name(t);
+        match (name.strip_prefix("_:"), self.individuals.get(&t)) {
+            (Some(_), Some(n)) => BlankNode::new_unchecked(format!("genid{n}")).into(),
+            (Some(label), None) => BlankNode::new_unchecked(label).into(),
+            (None, _) => NamedNode::new_unchecked(name).into(),
+        }
+    }
+
+    fn triple(&self, (s, p, o): Statement) -> Triple {
+        let object: oxigraph::model::Term = match o {
+            Object::Node(o) => self.node(o).into(),
+            Object::Literal(l, spelling) => {
+                let text = &*self.texts[l as usize];
+                let Spelling { datatype, lang } = &self.spellings[spelling as usize];
+                match (datatype, lang) {
+                    (Some(d), _) => Literal::new_typed_literal(text, NamedNode::new_unchecked(self.name(*d))).into(),
+                    (None, Some(l)) => Literal::new_language_tagged_literal_unchecked(text, l.clone()).into(),
+                    (None, None) => Literal::new_simple_literal(text).into(),
+                }
+            }
+        };
+        Triple::new(self.node(s), NamedNode::new_unchecked(self.name(p)), object)
+    }
+}
+
+impl IntoIterator for Triples {
+    type Item = Triple;
+    type IntoIter = IntoTriples;
+
+    fn into_iter(self) -> IntoTriples {
+        IntoTriples { triples: self, at: 0 }
+    }
+}
+
+/// The triples of a document, each made as it is taken.
+pub(crate) struct IntoTriples {
+    triples: Triples,
+    at: usize,
+}
+
+impl Iterator for IntoTriples {
+    type Item = Triple;
+
+    fn next(&mut self) -> Option<Triple> {
+        let statement = *self.triples.statements.get(self.at)?;
+        self.at += 1;
+        Some(self.triples.triple(statement))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let left = self.triples.statements.len() - self.at;
+        (left, Some(left))
+    }
 }
 
 /// A document's statements as the parse makes them, and the order the reader
 /// translates them in.
 pub(crate) struct Statements {
     order: order::Order,
-    statements: Vec<(Term, Term, Object)>,
+    statements: Vec<Statement>,
     /// The subject, predicate and text of every untyped literal statement
     /// and every one typed `xsd:string`, which are one literal: of the two,
     /// the subject's statement is the one the document makes first.
-    strings: std::collections::HashSet<(Term, Term, String)>,
-    typed_strings: std::collections::HashSet<usize>,
-    /// Each literal statement, by the subject, predicate and literal the
-    /// reader files it under, with its index.
-    literals: std::collections::HashMap<(Term, Term, u32), usize>,
+    strings: FxHashSet<(Term, Term, Lit)>,
+    spellings: Vec<Spelling>,
+    spelling_ids: FxHashMap<Spelling, u32>,
+    /// The literal statements the reader files under another subject or
+    /// predicate than the document's, by index, with what it files them under.
+    refiled: FxHashMap<usize, (Term, Term, Lit)>,
     prefixes: Vec<(String, String)>,
     trace: bool,
 }
@@ -92,8 +205,9 @@ impl Statements {
             order: order::Order::new(first_id, trace),
             statements: Vec::new(),
             strings: Default::default(),
-            typed_strings: Default::default(),
-            literals: Default::default(),
+            spellings: Vec::new(),
+            spelling_ids: Default::default(),
+            refiled: Default::default(),
             prefixes: Vec::new(),
             trace,
         }
@@ -102,79 +216,78 @@ impl Statements {
     /// The document read: its statements, each once where the document first
     /// makes it, each anonymous individual labelled with the name it takes.
     pub(crate) fn finish(mut self) -> Read {
+        self.strings = Default::default();
         let names = self.order.end();
         // The reader holds a document's statements as a set: a statement made
         // twice is one statement.
-        let mut seen = std::collections::HashSet::with_capacity(self.statements.len());
+        let mut seen = FxHashSet::with_capacity_and_hasher(self.statements.len(), Default::default());
         let mut kept = vec![false; self.statements.len()];
         // An anonymous individual's statements under OWL's own annotation
-        // properties are set aside, with whether each literal is typed
-        // `xsd:string`. The header of an ontology with no IRI is a blank node
-        // that is no individual: what it states annotates the ontology.
-        let mut individual_annotations: Vec<((Term, Term, Object), bool)> = Vec::new();
+        // properties are set aside. The header of an ontology with no IRI is a
+        // blank node that is no individual: what it states annotates the
+        // ontology.
+        let mut set_aside: Vec<Statement> = Vec::new();
         for (i, statement) in self.statements.iter().enumerate() {
-            if !seen.insert(statement) {
+            if !seen.insert(*statement) {
                 continue;
             }
             let (s, p, _) = statement;
             if !names.individuals.is_empty()
                 && OWL_ANNOTATION_PROPERTIES.contains(&self.order.name(*p))
-                && names.individuals.contains_key(self.order.name(*s))
+                && names.individuals.contains_key(s)
                 && !self.order.is_ontology(*s)
             {
-                individual_annotations.push((statement.clone(), self.typed_strings.contains(&i)));
+                set_aside.push(*statement);
             } else {
                 kept[i] = true;
             }
         }
         drop(seen);
-        let mut position = 0;
-        let mut positions = vec![None; kept.len()];
-        let mut typed_strings = std::collections::HashSet::with_capacity(self.typed_strings.len());
-        for (i, &keep) in kept.iter().enumerate() {
-            if keep {
-                if self.typed_strings.contains(&i) {
-                    typed_strings.insert(position);
+        // Where each literal statement a header copy repeats is, among those
+        // kept: the first filed as the copy names it.
+        let mut copied: FxHashMap<(Term, Term, Lit), Option<usize>> = names
+            .header_copies
+            .iter()
+            .filter_map(|copy| match copy {
+                order::HeaderCopy::Statement(s, p, l) => Some(((*s, *p, *l), None)),
+                order::HeaderCopy::Block(_) => None,
+            })
+            .collect();
+        if !copied.is_empty() {
+            let mut wanted = copied.len();
+            let mut position = 0;
+            for (i, &(s, p, o)) in self.statements.iter().enumerate() {
+                if let Object::Literal(l, _) = o {
+                    let filed = self.refiled.get(&i).copied().unwrap_or((s, p, l));
+                    if let Some(at @ None) = copied.get_mut(&filed) {
+                        // A later statement filed alike is not looked for, kept
+                        // or not.
+                        *at = Some(if kept[i] { position } else { usize::MAX });
+                        wanted -= 1;
+                        if wanted == 0 {
+                            break;
+                        }
+                    }
                 }
-                positions[i] = Some(position);
-                position += 1;
+                position += usize::from(kept[i]);
             }
         }
         let mut keep = kept.into_iter();
         self.statements.retain(|_| keep.next().unwrap_or(true));
-        self.typed_strings = typed_strings;
-        let order = &self.order;
-        let label = |t: Term| -> String {
-            let name = order.name(t);
-            match names.individuals.get(name) {
-                Some(n) => format!("genid{n}"),
-                None => name.strip_prefix("_:").unwrap_or(name).to_string(),
-            }
-        };
-        let node = |t: Term| -> NamedOrBlankNode {
-            let name = order.name(t);
-            if name.starts_with("_:") {
-                BlankNode::new_unchecked(label(t)).into()
-            } else {
-                NamedNode::new_unchecked(name).into()
-            }
-        };
-        let triple = |(s, p, o): &(Term, Term, Object)| -> Triple {
-            let object: oxigraph::model::Term = match o {
-                Object::Node(o) => node(*o).into(),
-                Object::Literal { value, lang, datatype } => match (datatype, lang) {
-                    (Some(d), _) => {
-                        Literal::new_typed_literal(value.clone(), NamedNode::new_unchecked(order.name(*d))).into()
-                    }
-                    (None, Some(l)) => Literal::new_language_tagged_literal_unchecked(value.clone(), l.clone()).into(),
-                    (None, None) => Literal::new_simple_literal(value.clone()).into(),
-                },
-            };
-            Triple::new(node(*s), NamedNode::new_unchecked(order.name(*p)), object)
-        };
-        let statements = self.statements.iter().map(triple).collect();
-        let individual_annotations =
-            individual_annotations.iter().map(|(statement, typed)| (triple(statement), *typed)).collect();
+        drop(keep);
+        let typed: Vec<bool> = self
+            .spellings
+            .iter()
+            .map(|spelling| spelling.datatype.is_some_and(|d| self.order.name(d) == XSD_STRING))
+            .collect();
+        let is_typed_string = |o: Object| matches!(o, Object::Literal(_, spelling) if typed[spelling as usize]);
+        let typed_strings = self
+            .statements
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, _, o))| is_typed_string(*o))
+            .map(|(i, _)| i)
+            .collect();
         let unlabel = |nodes: &[String]| -> Vec<String> {
             nodes.iter().map(|n| n.strip_prefix("_:").unwrap_or(n).to_string()).collect()
         };
@@ -182,10 +295,8 @@ impl Statements {
             .header_copies
             .iter()
             .filter_map(|copy| match copy {
-                order::HeaderCopy::Statement(s, p, l) => self
-                    .literals
-                    .get(&(*s, *p, *l))
-                    .and_then(|&i| positions[i])
+                order::HeaderCopy::Statement(s, p, l) => copied[&(*s, *p, *l)]
+                    .filter(|&position| position != usize::MAX)
                     .map(horned_owl::io::rdf::reader::HeaderCopy::Statement),
                 order::HeaderCopy::Block(b) => Some(horned_owl::io::rdf::reader::HeaderCopy::Block(
                     b.strip_prefix("_:").unwrap_or(b).to_string(),
@@ -195,10 +306,30 @@ impl Statements {
         let order = horned_owl::io::rdf::reader::StatementOrder {
             axiom_nodes: unlabel(&names.axiom_nodes),
             annotation_nodes: unlabel(&names.annotation_nodes),
-            typed_strings: self.typed_strings,
+            typed_strings,
             header_copies,
         };
+        let (term_names, texts) = self.order.into_names();
+        let statements = Triples {
+            statements: self.statements,
+            names: term_names,
+            texts,
+            spellings: self.spellings,
+            individuals: names.individuals,
+        };
+        let individual_annotations =
+            set_aside.into_iter().map(|t| (statements.triple(t), is_typed_string(t.2))).collect();
         Read { statements, order, next: names.next, prefixes: self.prefixes, individual_annotations }
+    }
+
+    fn spelling(&mut self, spelling: Spelling) -> u32 {
+        if let Some(&n) = self.spelling_ids.get(&spelling) {
+            return n;
+        }
+        let n = self.spellings.len() as u32;
+        self.spellings.push(spelling.clone());
+        self.spelling_ids.insert(spelling, n);
+        n
     }
 }
 
@@ -211,9 +342,8 @@ impl parse::Sink for Statements {
             eprintln!("T {s} {p} {o}");
         }
         let (st, pt, ot) = (self.order.term(s), self.order.term(p), self.order.term(o));
-        let (pt, ot) = (self.order.synonym(pt), self.order.synonym(ot));
-        self.statements.push((st, pt, Object::Node(ot)));
-        self.order.resource(s, p, o);
+        self.statements.push((st, self.order.synonym(pt), Object::Node(self.order.synonym(ot))));
+        self.order.resource(st, pt, ot);
         // An imported document is numbered where its importer names it.
         if p == OWL_IMPORTS && !o.starts_with("_:") {
             let next = self.order.next();
@@ -229,19 +359,19 @@ impl parse::Sink for Statements {
         if self.trace {
             eprintln!("{}", literal_line(s, p, v, lang, dt));
         }
-        let (st, pt) = (self.order.term(s), self.order.term(p));
-        let pt = self.order.synonym(pt);
+        let (st, named) = (self.order.term(s), self.order.term(p));
+        let pt = self.order.synonym(named);
         let datatype = dt.map(|d| self.order.term(d));
         let tag = lang.filter(|l| !l.is_empty()).map(str::to_ascii_lowercase);
-        let typed = dt == Some(XSD_STRING);
-        let string = typed || (dt.is_none() && tag.is_none());
-        let filed = self.order.literal(s, p, v, lang, dt);
-        if !string || self.strings.insert((st, pt, v.to_string())) {
-            if typed {
-                self.typed_strings.insert(self.statements.len());
+        let string = dt == Some(XSD_STRING) || (dt.is_none() && tag.is_none());
+        let filed = self.order.literal(st, named, v, lang, dt);
+        let literal = filed.2;
+        if !string || self.strings.insert((st, pt, literal)) {
+            if filed != (st, pt, literal) {
+                self.refiled.insert(self.statements.len(), filed);
             }
-            self.literals.entry(filed).or_insert(self.statements.len());
-            self.statements.push((st, pt, Object::Literal { value: v.to_string(), lang: tag, datatype }));
+            let spelling = self.spelling(Spelling { datatype, lang: tag });
+            self.statements.push((st, pt, Object::Literal(literal, spelling)));
         }
         Ok(())
     }
@@ -315,8 +445,9 @@ mod tests {
 </rdf:RDF>
 "#;
         let read = read(doc.as_bytes(), 2147483648, false, None).unwrap();
+        let statements: Vec<Triple> = read.statements.into_iter().collect();
         let subject = |p: &str| -> String {
-            let t = read.statements.iter().find(|t| t.predicate.as_str() == p && t.subject.is_blank_node()).unwrap();
+            let t = statements.iter().find(|t| t.predicate.as_str() == p && t.subject.is_blank_node()).unwrap();
             t.subject.to_string()
         };
         assert_eq!(subject("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"), "_:genid2147483649");
