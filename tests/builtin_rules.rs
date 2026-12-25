@@ -87,8 +87,8 @@ fn bundled_tools_as_om() {
 fn repository_for(fixture: &Path, test: &str) -> std::path::PathBuf {
     bundled_tools_as_om();
     let config = std::fs::read_to_string(fixture.join("config.yaml")).expect("config.yaml");
-    let parsed: serde_yaml::Value = serde_yaml::from_str(&config).expect("a YAML configuration");
-    let id = parsed.get("id").and_then(|i| i.as_str()).expect("a configuration names its id");
+    // Its own line, since a configuration may repeat a key, which a YAML reader refuses.
+    let id = config.lines().find_map(|line| line.strip_prefix("id:")).expect("a configuration names its id").trim();
     let mut root = std::env::temp_dir();
     root.push(format!(
         "owlmake_builtin_{}_{test}_{}",
@@ -98,7 +98,7 @@ fn repository_for(fixture: &Path, test: &str) -> std::path::PathBuf {
     let _ = std::fs::remove_dir_all(&root);
     let ont = root.join("src/ontology");
     std::fs::create_dir_all(&ont).unwrap();
-    std::fs::write(ont.join(format!("{id}-odk.yaml")), config).unwrap();
+    std::fs::write(ont.join(format!("{id}-odk.yaml")), &config).unwrap();
     std::fs::copy(fixture.join("Makefile"), ont.join("Makefile")).unwrap();
     if fixture.join("own.Makefile").exists() {
         std::fs::copy(fixture.join("own.Makefile"), ont.join(format!("{id}.Makefile"))).unwrap();
@@ -247,6 +247,41 @@ fn a_standard_build_rebuilds_its_mirrors_and_imports_by_default() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A configuration may give a key more than once, at the top level or inside a
+/// mapping, and may merge one mapping into another (`<<`). The last value of a
+/// key stands, and the file states the options that come of it, in the words of
+/// a configuration that gives each key once. The fixture gives `export_formats`
+/// and `import_group` twice each. A repository with no Makefile reads the same
+/// options.
+#[test]
+fn a_key_given_more_than_once_takes_its_last_value() {
+    let words = |s: &str| -> Vec<String> { s.split(' ').map(str::to_string).collect() };
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/repeated-key");
+    let root = repository_for(&fixture, "repeated");
+    let spec = OdkRepo::spec_for(&root).expect("writing the file");
+    assert!(spec.use_builtin_rules, "the file does not keep the standard build");
+    let stated = serde_json::Value::Object(spec.options.clone());
+    assert_eq!(
+        stated,
+        serde_json::json!({
+            "title": "Keys given more than once",
+            "export_formats": ["owl"],
+            "release_artefacts": ["base", "full", "simple"],
+            "import_group": { "products": [
+                { "id": "ro", "is_large": true },
+                { "id": "pato", "is_large": true },
+                { "id": "omo", "make_base": true },
+            ] },
+        })
+    );
+    std::fs::remove_file(root.join("src/ontology/Makefile")).unwrap();
+    std::fs::write(root.join("src/ontology/twice-edit.owl"), "").unwrap();
+    let options = OdkRepo::load(&root).expect("loading with no Makefile").yaml;
+    let imports: Vec<String> = options.import_group.unwrap().products.into_iter().map(|p| p.id).collect();
+    assert_eq!((options.export_formats, imports), (words("owl"), words("ro pato omo")), "with no Makefile");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 use owlmake::odk::builtin::differences;
 
 /// **The acceptance test for `owlmake.yaml`.** Write the file a repository
@@ -258,19 +293,16 @@ use owlmake::odk::builtin::differences;
 ///
 /// The two plans are compared as they stand: every field, every target, the
 /// order the targets are listed in, with no blank collapsed and no path
-/// respelled. A spelling that differs is a difference.
+/// respelled. A spelling that differs is a difference. Every fixture's file
+/// has to keep the standard build: one that states every target resolves to the
+/// same plan and holds none of the repository's options.
 #[test]
 fn a_standard_file_alone_resolves_to_the_same_plan() {
     let mut failed = Vec::new();
-    for (fixture, standard) in fixtures_of("odk-1.6.1")
-        .into_iter()
-        .map(|f| (f, None))
-        .chain(fixtures_of("odk-1.6").into_iter().map(|f| (f, Some(true))))
-    {
-        let fixture = &fixture;
+    for fixture in &fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.6")).collect::<Vec<_>>() {
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
         let root = repository_for(fixture, "standard");
-        let (lines, problems) = file_alone_differences(&root, &name, standard);
+        let (lines, problems) = file_alone_differences(&root, &name, true);
         eprintln!("== standard file {name}: {lines} lines, {} difference(s)", problems.len());
         for p in &problems {
             eprintln!("{p}\n");
@@ -295,7 +327,7 @@ fn a_file_that_states_every_target_alone_resolves_to_the_same_plan() {
     for fixture in &fixtures_of("odk-1.5.4") {
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
         let root = repository_for(fixture, "own");
-        let (lines, problems) = file_alone_differences(&root, &name, Some(false));
+        let (lines, problems) = file_alone_differences(&root, &name, false);
         eprintln!("== own file {name}: {lines} lines, {} difference(s)", problems.len());
         for p in &problems {
             eprintln!("{p}\n");
@@ -402,7 +434,7 @@ fn a_generated_build_file_with_changed_recipes_keeps_the_standard_build() {
         steps("components/fetched.owl")
     );
 
-    let (lines, problems) = file_alone_differences(&root, "changed", Some(true));
+    let (lines, problems) = file_alone_differences(&root, "changed", true);
     assert!(
         problems.is_empty(),
         "the plan from the {lines}-line file alone differs from the plan it was written from:\n{}",
@@ -475,12 +507,10 @@ fn a_path_is_spelled_one_way_however_the_plan_was_resolved() {
 /// Write the file of the repository at `root`, take its build files out, and
 /// say how the plan from the file alone differs from the plan the file was
 /// written from, with the number of lines the file has. `standard` is whether
-/// the file must keep the standard build, where the caller knows.
-fn file_alone_differences(root: &Path, name: &str, standard: Option<bool>) -> (usize, Vec<String>) {
+/// the file must keep the standard build.
+fn file_alone_differences(root: &Path, name: &str, standard: bool) -> (usize, Vec<String>) {
     let spec = OdkRepo::spec_for(root).expect("writing the file");
-    if let Some(standard) = standard {
-        assert_eq!(spec.use_builtin_rules, standard, "{name}: the file is not of the kind this test is about");
-    }
+    assert_eq!(spec.use_builtin_rules, standard, "{name}: the file is not of the kind this test is about");
     let before = plan_the_file_was_written_from(root);
     let file = root.join("owlmake.yaml");
     owlmake::spec::save(&spec, &file).expect("saving owlmake.yaml");

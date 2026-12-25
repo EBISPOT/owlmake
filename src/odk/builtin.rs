@@ -878,7 +878,8 @@ fn default_sparql_exports() -> Vec<String> {
 impl Config {
     /// Read an ODK configuration: its options, under owlmake's names.
     pub fn parse_odk(text: &str) -> Result<Config> {
-        let raw: serde_json::Value = serde_yaml::from_str(text).context("not a YAML document")?;
+        let raw = serde_json::to_value(super::odk_document(text).context("not a YAML document")?)
+            .context("not a document of options")?;
         Self::from_options(from_odk_options(raw, false))
     }
 
