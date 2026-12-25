@@ -4784,6 +4784,63 @@ fn obo_tags_are_read_and_written_as_robot_does() {
     }
 }
 
+/// `convert --clean-obo drop-untranslatable-axioms`, and `simple`, which holds
+/// it, leave the `owl-axioms:` line out of the OBO document that `convert`
+/// writes and nothing else: a class that only an axiom of that line is about
+/// has its `[Term]`, and the next command of the chain has the axiom, whose OBO
+/// document carries the line. What `drop-gci-axioms` and the `drop-extra-*`
+/// options drop is gone from the chain. As ROBOT 1.9.10 writes each file
+/// (`scripts/gen_clean_obo_fixture.sh`).
+#[test]
+fn clean_obo_leaves_the_axioms_it_does_not_write_in_the_ontology() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clean-obo");
+    for option in ["drop-untranslatable-axioms", "simple"] {
+        let files = ["obo", "next.ofn", "next.obo"].map(|ext| tmp(&format!("clean-obo-{option}.{ext}")));
+        let run = bin()
+            .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"])
+            .args(["convert", "--check", "false", "--clean-obo", option, "-i"])
+            .arg(dir.join("axioms.ofn"))
+            .arg("-o")
+            .arg(&files[0])
+            .args(["convert", "-o"])
+            .arg(&files[1])
+            .args(["convert", "--check", "false", "-o"])
+            .arg(&files[2])
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{option}: {}", String::from_utf8_lossy(&run.stderr));
+        for (file, ext) in files.iter().zip(["obo", "next.ofn", "next.obo"]) {
+            let expected = std::fs::read_to_string(dir.join(format!("{option}.{ext}"))).unwrap();
+            assert_eq!(std::fs::read_to_string(file).unwrap(), expected, "{option}.{ext}");
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
+/// `convert --check false` writes ITS document however a frame of it repeats a
+/// single-valued tag. A later command of the chain that writes the ontology as
+/// OBO is refused, as a command that starts from the file would be.
+#[test]
+fn an_unchecked_conversion_leaves_the_next_command_checked() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clean-obo/axioms.ofn");
+    let (first, second) = (tmp("unchecked.obo"), tmp("unchecked-next.obo"));
+    let run = bin()
+        .args(["convert", "--check", "false", "-i"])
+        .arg(&source)
+        .arg("-o")
+        .arg(&first)
+        .args(["annotate", "--annotation", "rdfs:comment", "x", "-o"])
+        .arg(&second)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(1), "{said}");
+    assert!(said.contains("multiple name tags not allowed"), "{said}");
+    assert!(std::fs::read_to_string(&first).unwrap().contains("name: two b"));
+    let _ = std::fs::remove_file(&first);
+    let _ = std::fs::remove_file(&second);
+}
+
 /// An OBO document's `idspace:` lines, and the prefixes its ids are shortened
 /// with, are the ones its source declared: a Turtle or RDF/XML source's
 /// prefixes, an OBO source's own `idspace:` lines, less the OBO PURL and

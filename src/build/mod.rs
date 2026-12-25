@@ -8174,6 +8174,11 @@ fn apply_op(
     if matches!(op, Op::Prefixes { .. }) {
         return run_op(repo, op, model, catalog, work, closure, pipeline_input);
     }
+    let mut model = model;
+    // A command's own `-o` is a step of its own, after the command's.
+    if !matches!(op, Op::Write { .. }) {
+        model.begin_command();
+    }
     let context = model.context.clone();
     let added = model.added_prefixes.clone();
     if model.unopened && !opens_an_ontology(op) {
@@ -8974,7 +8979,7 @@ fn run_op(
             model
         }
         // Format is applied by the final write. `--clean-obo` transforms the
-        // model up-front (drop GCI/untranslatable axioms, merge comments) when
+        // model up-front (drop GCI axioms, merge comments) when
         // the artefact is written as OBO — CL's cl.obo uses
         // `--clean-obo 'simple merge-comments'`.
         Op::Convert { clean_obo, format, check, .. } => {

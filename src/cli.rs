@@ -841,6 +841,7 @@ fn run_clap_chain(
         if let Some(model) = state.as_mut() {
             model.context = Default::default();
             model.added_prefixes.clear();
+            model.begin_command();
             if flags.get(&seg[0]).is_some_and(|f| f.contains_key("--add-prefix")) {
                 seg.splice(1..1, chain_prefixes.iter().cloned());
             }

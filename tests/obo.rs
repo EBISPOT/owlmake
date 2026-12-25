@@ -611,11 +611,8 @@ AnnotationAssertion(Annotation(obo:CLM_0010002 \"0.2\") Annotation(<http://www.g
 /// survivor is the lexically smallest value — including when that value is the
 /// empty string, which writes no line at all.
 ///
-/// The empty value is also untranslatable, so `drop-untranslatable-axioms` removes
-/// it. The two must happen in that order: the slot is claimed first and emptied
-/// second. Dropping the empty value first hands the slot to the other value and
-/// writes a line the frame should not have — `CEPH:0000138` holds `rdfs:comment ""`
-/// beside `rdfs:comment "The siphon of Cephalopoda"`, and ends up with neither.
+/// `CEPH:0000138` holds `rdfs:comment ""` beside `rdfs:comment "The siphon of
+/// Cephalopoda"`, and has no `comment:` at all.
 #[test]
 fn clean_obo_strict_gives_the_single_slot_to_the_empty_value() {
     let ofn = format!(
@@ -769,18 +766,17 @@ fn obo_instances_round_trip_through_owl() {
 
 /// A build that emulates an ODK release writes the `.obo` that release does: no
 /// `[Instance]` frames, its class assertions dropped, and its object property
-/// assertions left to `owl-axioms:` — the axioms `drop-untranslatable-axioms`
-/// removes.
+/// assertions left to `owl-axioms:`.
 #[test]
 fn obo_writer_omits_instance_frames_when_emulating_odk() {
     let _turn = INSTANCE_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     let model = io::load_from(std::io::Cursor::new(INDIVIDUALS.as_bytes().to_vec()), Format::Functional)
         .unwrap();
-    let (obo, untranslatable) = {
+    let obo = {
         let _odk = EmulatingOdk::start();
         let mut out = Vec::new();
         io::write_to_ref(&model, &mut out, Format::Obo).unwrap();
-        (String::from_utf8(out).unwrap(), owlmake::io::obo::untranslatable_axioms(&model))
+        String::from_utf8(out).unwrap()
     };
     assert!(!obo.contains("[Instance]"), "{obo}");
     assert!(!obo.contains("instance_of:"), "{obo}");
@@ -793,11 +789,7 @@ fn obo_writer_omits_instance_frames_when_emulating_odk() {
         "{owl_axioms}"
     );
     assert!(!owl_axioms.contains("ClassAssertion("), "{owl_axioms}");
-    let count = |kind: fn(&Component<horned_owl::model::RcStr>) -> bool| {
-        untranslatable.iter().filter(|ac| kind(&ac.component)).count()
-    };
-    assert_eq!(count(|c| matches!(c, Component::ObjectPropertyAssertion(_))), 2);
-    assert_eq!(count(|c| matches!(c, Component::ClassAssertion(_))), 0);
+    assert_eq!(owl_axioms.matches("ObjectPropertyAssertion(").count(), 2, "{owl_axioms}");
 }
 
 /// A build that emulates an ODK release reads an OBO document the way that

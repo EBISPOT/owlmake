@@ -3350,19 +3350,6 @@ fn dc_untranslatable(ops: &[CE<RcStr>]) -> bool {
     ops.len() != 2 || ops.iter().any(ce_is_top_or_bottom) || !ops.iter().all(ce_named_class)
 }
 
-/// Whether `--clean-obo drop-untranslatable-axioms` should DROP this
-/// `DisjointClasses`, which is not the same question as whether it belongs in the
-/// `owl-axioms:` bag.
-///
-/// An n-ary one is PARTIALLY translatable: one `disjoint_from:` is written for its
-/// first two members in IRI order and the other pairs are lost, so it lands
-/// in the bag (MONDO's `mondo-international.obo` bags a four-member FOODON
-/// disjointness) AND still contributes its clause (MONDO's `mondo.obo` and OBA's
-/// `oba.obo` both carry it). Dropping it would take the clause with it.
-fn dc_droppable(ops: &[CE<RcStr>]) -> bool {
-    ops.len() < 2 || ops.iter().any(ce_is_top_or_bottom) || !ops.iter().all(ce_named_class)
-}
-
 /// The first and last members, in canonical order, of an equivalence or
 /// disjointness of object properties that has two or more members, every one a
 /// named property; `None` otherwise, when the axiom has no OBO clause.
@@ -3706,24 +3693,13 @@ fn conflicting_ids<'a>(ctx: &Ctx, model: &'a Model) -> Vec<&'a horned_owl::model
 fn collect_untranslatable(
     model: &Model,
 ) -> Vec<&horned_owl::model::AnnotatedComponent<RcStr>> {
-    collect_untranslatable_opt(model, false)
-}
-
-/// As [`collect_untranslatable`]; `for_drop` asks the narrower question of what
-/// `--clean-obo drop-untranslatable-axioms` may REMOVE, which excludes the
-/// partially-translatable n-ary `DisjointClasses` (see [`dc_droppable`]).
-fn collect_untranslatable_opt(
-    model: &Model,
-    for_drop: bool,
-) -> Vec<&horned_owl::model::AnnotatedComponent<RcStr>> {
     use horned_owl::model::AnnotationSubject as AS;
     let alt_unrelated = alt_id_unrelated(model);
     // Under a declared `logical-definition-view-relation`, every EquivalentClasses
     // axiom is rewritten before anything is decided, so translatability must be
-    // judged on the REWRITTEN axiom. Judging the original calls
-    // `HP:0000002 ≡ has_part some (…)` untranslatable and lets
-    // `--clean-obo drop-untranslatable-axioms` delete it before the writer can
-    // unwrap it — every one of `hp-base.obo`'s 12,806 `intersection_of:` lines.
+    // judged on the REWRITTEN axiom: `HP:0000002 ≡ has_part some (…)` is
+    // untranslatable as it stands, and is one of `hp-base.obo`'s 12,806
+    // `intersection_of:` clauses once unwrapped.
     let view_rel = declares_view_relation(model);
     // A subset's comment is its `subsetdef:` line's description, which the header
     // writes even when it is empty; it is never a frame's `comment:` clause.
@@ -3809,13 +3785,7 @@ fn collect_untranslatable_opt(
                     ec_untranslatable(&ax.0, order)
                 }
             }
-            Component::DisjointClasses(ax) => {
-                if for_drop {
-                    dc_droppable(&ax.0)
-                } else {
-                    dc_untranslatable(&ax.0)
-                }
-            }
+            Component::DisjointClasses(ax) => dc_untranslatable(&ax.0),
             Component::ObjectPropertyRange(ax) => opr_untranslatable(&ax.ope, &ax.ce),
             // A domain on an inverse property, or one that is owl:Thing or
             // owl:Nothing. A class expression as domain is written nowhere.
@@ -3853,15 +3823,6 @@ fn collect_untranslatable_opt(
         }
     }
     out
-}
-
-/// The set of axioms the OBO writer would divert into the `owl-axioms:` header
-/// block — i.e. those `--clean-obo drop-untranslatable-axioms` removes. Owned
-/// clones so callers can filter the model against them.
-pub fn untranslatable_axioms(
-    model: &Model,
-) -> HashSet<horned_owl::model::AnnotatedComponent<RcStr>> {
-    collect_untranslatable_opt(model, true).into_iter().cloned().collect()
 }
 
 /// Whether the ontology declares `oboInOwl:logical-definition-view-relation`.
@@ -4531,9 +4492,8 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     }
     // The `owl-axioms:` clause — OWL functional syntax carrying the axioms OBO has
     // no tag for, escaped as an unquoted value (a tab stays as it is).
-    // `--clean-obo drop-untranslatable-axioms` throws the untranslatable
-    // remainder away instead of parking it here, so the clause is omitted
-    // entirely (see `Model::obo_drop_untranslatable`).
+    // `--clean-obo drop-untranslatable-axioms` leaves the clause out (see
+    // `Model::obo_drop_untranslatable`).
     {
         let mut unt =
             if model.obo_drop_untranslatable { Vec::new() } else { collect_untranslatable(model) };
@@ -5652,7 +5612,7 @@ fn record_annotation(
     let e = data.entry(subj.to_string()).or_default();
     e.ann_count += 1;
     // A blank value of a tag, and a value no `property_value:` can spell, go to
-    // `owl-axioms` instead (see `collect_untranslatable_opt`).
+    // `owl-axioms` instead (see `collect_untranslatable`).
     let blank = matches!(&ann.av, AnnotationValue::Literal(l)
         if l.literal().trim().is_empty() && !is_boolean_literal(l));
     if (blank && annotation_tag(prop).is_some()) || unspellable_property_value(ann) {
