@@ -1898,8 +1898,8 @@ fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool, named:
                 continue;
             }
             // Re-mirrored by definition — unless the same command line pinned the
-            // mirrors (`MIR=false`, ODK's `no_mirror_refresh_imports`), which
-            // outranks the request exactly as a pinned import does above.
+            // mirrors (`MIR=false`), which outranks the request exactly as a
+            // pinned import does above.
             ensure_mirror(repo, imp, !repo.mirrors_pinned)?;
             build_one_import(repo, plan, imp, &catalog, &work)
                 .with_context(|| format!("rebuilding import module `{}`", imp.id))?;
@@ -3843,38 +3843,25 @@ fn build_import_module_steps(
     // `<…/GOCHE_*>`).
     model = drop_excluded(model, plan)?;
 
-    // Fallback seed: an extract or filter that declares no seed term file is
-    // seeded from the edit ontology's signature, materialized as a temp term
-    // file injected into the first of them. A synthesized pipeline always
-    // declares its product's term list, so it never comes here.
-    let needs_editsig = imp.seed_term_files().is_empty()
-        && imp
-            .steps
-            .iter()
-            .any(|s| matches!(s, Step::Op(Op::Extract { .. }) | Step::Op(Op::Filter(_))));
-    let editsig = if needs_editsig { write_edit_signature(repo, work, &imp.id)? } else { None };
-
-    // Inject the edit-signature seed into the first extract/filter, if needed.
     // The commands whose output the module's steps take run now, the mirror
     // being there to read.
     let captured = steps_with_captures(repo, &imp.output, &imp.steps)?;
-    let recorded: &[Step] = captured.as_deref().unwrap_or(&imp.steps);
-    let steps: Vec<Step> = match &editsig {
-        Some(f) => inject_editsig_seed(recorded, f),
-        None => recorded.to_vec(),
-    };
-    model = run_steps(repo, &steps, model, catalog, work, Some(&imp.output), true, true, Some(&src_path), &mut Made::OnDisk)
+    // The terms of an extract or a filter are the ones the step names, and none
+    // come from anywhere else: a step that names none is judged as the command
+    // is, which refuses an `extract` without terms.
+    let steps: &[Step] = captured.as_deref().unwrap_or(&imp.steps);
+    model = run_steps(repo, steps, model, catalog, work, Some(&imp.output), true, true, Some(&src_path), &mut Made::OnDisk)
         .with_context(|| format!("building import {}", imp.id))?;
 
     // The module is written in the format its pipeline converts to; one that
     // names none is RDF/XML.
-    let format = steps_format(&imp.output, &steps).unwrap_or(crate::io::Format::RdfXml);
+    let format = steps_format(&imp.output, steps).unwrap_or(crate::io::Format::RdfXml);
     crate::io::save_as(&mut model, &out, format)?;
-    clear_staging_of(repo, &imp.output, &steps);
+    clear_staging_of(repo, &imp.output, steps);
     // The stage files this pipeline threaded the model through carried it from
     // one step to the next and nothing reads them again; the built tree holds the
     // module, not the ⊥-module it was filtered from.
-    for step in &steps {
+    for step in steps {
         if let Step::Op(Op::Write { path }) = step {
             remove_transient(repo, path);
         }
@@ -5091,38 +5078,6 @@ fn read_back_by(steps: &[Step], target: &str) -> bool {
     steps.iter().any(|s| s.opens(&|file| same_path(file, target)))
 }
 
-/// Return a copy of `steps` with the edit-signature term file appended to the
-/// seed of the first `extract`/`filter` op (the fallback seeding).
-fn inject_editsig_seed(steps: &[Step], editsig: &str) -> Vec<Step> {
-    use crate::plan::step::Op;
-    let mut out = Vec::with_capacity(steps.len());
-    let mut injected = false;
-    for step in steps {
-        if injected {
-            out.push(step.clone());
-            continue;
-        }
-        match step {
-            Step::Op(op @ Op::Extract { .. }) => {
-                injected = true;
-                let mut op = op.clone();
-                if let Op::Extract { term_files, .. } = &mut op {
-                    term_files.push(editsig.to_string());
-                }
-                out.push(Step::Op(op));
-            }
-            Step::Op(Op::Filter(spec)) => {
-                injected = true;
-                let mut spec = spec.clone();
-                spec.term_files.push(editsig.to_string());
-                out.push(Step::Op(Op::Filter(spec)));
-            }
-            _ => out.push(step.clone()),
-        }
-    }
-    out
-}
-
 /// The directory mirrors live in — the plan's `$(MIRRORDIR)` when the repo sets
 /// one, the conventional `mirror/` otherwise.
 fn mirror_dir(repo: &Repo) -> PathBuf {
@@ -5548,22 +5503,6 @@ fn run_custom_mirror(repo: &Repo, id: &str, recorded: &[Step]) -> Result<()> {
     bail!(
         "import `{id}` uses a custom mirror but the plan records no steps for it and no `{target}` / `{phony}` target; provide a cached mirror/{id}.owl"
     )
-}
-
-/// Write the edit ontology's signature (one IRI per line) to a temp term file
-/// under `work`, returning its absolute path for use as an extract seed. Returns
-/// `None` when the repo has no readable edit ontology.
-fn write_edit_signature(repo: &Repo, work: &Path, id: &str) -> Result<Option<String>> {
-    let Some(srcfile) = edit_file(repo) else { return Ok(None) };
-    let Ok(m) = crate::io::load(&srcfile) else { return Ok(None) };
-    let mut seed = std::collections::BTreeSet::new();
-    for ac in m.ont.iter() {
-        seed.extend(crate::sig::signature(&ac.component));
-    }
-    std::fs::create_dir_all(work)?;
-    let path = work.join(format!("{id}_editsig_terms.txt"));
-    std::fs::write(&path, seed.into_iter().collect::<Vec<_>>().join("\n"))?;
-    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 pub(crate) fn empty_model() -> crate::model::Model {
