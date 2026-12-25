@@ -123,6 +123,7 @@ pub(crate) fn cmp_annotation_value(a: &AnnotationValue<RcStr>, b: &AnnotationVal
     }
     match (a, b) {
         (AnnotationValue::IRI(x), AnnotationValue::IRI(y)) => iri_cmp(x.as_ref(), y.as_ref()),
+        (AnnotationValue::AnonymousIndividual(x), AnnotationValue::AnonymousIndividual(y)) => x.0.cmp(&y.0),
         // Two literals compare on their DATATYPE first, then on the lexical form,
         // then on the language. Two literals that render the same can still order
         // differently: `xsd:string` (what the OBO parser builds) sorts after

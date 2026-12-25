@@ -1066,8 +1066,10 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     for oa in header.all("owl-axioms") {
         let mut cfg = horned_owl::io::ParserConfiguration::default();
         cfg.lax = true;
-        let (parsed, _): (SetOntology<RcStr>, _) = horned_owl::io::ofn::reader::read(&mut oa.as_bytes(), cfg)
+        let oa = super::remint_anon_labels(oa);
+        let (mut parsed, _): (SetOntology<RcStr>, _) = horned_owl::io::ofn::reader::read(&mut oa.as_bytes(), cfg)
             .map_err(|e| anyhow::anyhow!("the owl-axioms header clause is not an ontology in functional syntax: {e}"))?;
+        super::bare_labels(&mut parsed);
         for ac in parsed {
             if matches!(ac.component, Component::OntologyID(_) | Component::OntologyAnnotation(_)) {
                 continue;
@@ -1075,6 +1077,9 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
             ont.insert(ac);
         }
     }
+    // Its anonymous individuals are the document's only ones, and what the
+    // document imports is numbered after them.
+    super::imports::named_first(header.all("import").map(|iri| iri.trim().to_string()));
 
     for (kind, st) in &stanzas {
         match kind.as_str() {
@@ -4233,13 +4238,24 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             }
         }
     }
-    // A clause target with no stanza of its own — an entity declared and
-    // labelled by an import — is commented from the closure's labels, while the
-    // document imports them. The document's own label wins where both exist.
+    // An id no frame of the document names — that of an entity an import
+    // labels, or of an individual — is commented with the name the ontologies
+    // give the entity it stands for, while the document imports any and has
+    // their labels.
     let importing = model.ont.iter().any(|ac| matches!(ac.component, horned_owl::model::Component::Import(_)));
-    if importing {
-        for (iri, label) in &model.banner_labels {
-            labels.entry(ctx.id(iri)).or_insert_with(|| label.clone());
+    if let Some(closure) = model.imports_closure.as_ref().filter(|closure| importing && !closure.labels.is_empty()) {
+        for (iri, name) in closure.names(&crate::cmd::banner_doc_of(model, true)) {
+            let id = ctx.id(&iri);
+            // An id under a prefix of the document's own stands for the OBO IRI
+            // that a reader of the id alone takes it for, and one with no
+            // prefix, a relation's shorthand, for what its frame's `xref:` says.
+            let stands_for = match id.contains(':') {
+                true => Some(id.as_str()),
+                false => data.get(&iri).filter(|_| obj_props.contains(&iri) || ann_props.contains(&iri)).and_then(|sd| expanded_shorthand(&id, sd)),
+            };
+            if stands_for.is_some_and(|id| vocabulary_iri(id).unwrap_or_else(|| expand_obo_id(id)) == iri) {
+                labels.entry(id).or_insert(name);
+            }
         }
     }
 
@@ -6831,6 +6847,16 @@ fn write_sorted<W: Write>(writer: &mut W, tag: &str, mut lines: Vec<(String, Str
         writeln!(writer, "{tag}: {line}")?;
     }
     Ok(())
+}
+
+/// The id a relation's shorthand `id` stands for by the `xref:` clauses of its
+/// frame: the first that is not the shorthand itself, or the last `RO` or `BFO`
+/// one after it.
+fn expanded_shorthand<'a>(id: &str, sd: &'a SubjData) -> Option<&'a str> {
+    let mut xrefs: Vec<&str> = sd.xrefs.iter().map(|(x, _)| xref_id_desc(x.trim()).0).filter(|x| *x != id).collect();
+    xrefs.sort_unstable();
+    let preferred = xrefs.iter().skip(1).rfind(|x| x.starts_with("RO") || x.starts_with("BFO"));
+    preferred.or(xrefs.first()).copied()
 }
 
 fn write_stanza<W: Write>(

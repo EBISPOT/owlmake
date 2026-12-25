@@ -1449,7 +1449,9 @@ fn run_cli(args: &[String]) -> Result<i32> {
             let onto = val(&["--ontology", "--input", "-i"]).ok_or_else(|| anyhow!("--ontology is required"))?;
             let path = std::path::Path::new(&onto);
             let catalog = val(&["--catalog", "-c"]);
-            let graph = query_graph(crate::io::load(path)?, catalog.as_deref().map(std::path::Path::new), path)?;
+            let catalog = catalog.as_deref().map(std::path::Path::new);
+            let graph =
+                query_graph(crate::cmd::load_before_imports(catalog, Some(path), || crate::io::load(path))?, catalog, path)?;
             for (pattern, table) in &targets {
                 let text = std::fs::read_to_string(pattern).map_err(|e| anyhow!("reading template {pattern}: {e}"))?;
                 let sparql = query_sparql(&text, &opts).with_context(|| format!("pattern {pattern}"))?;
@@ -1718,10 +1720,9 @@ fn annotation_index_from_with_catalog(
 fn supplied_ontology(path: Option<&str>, catalog: Option<&std::path::Path>) -> Result<Option<Model>> {
     let Some(p) = path else { return Ok(None) };
     let p = std::path::Path::new(p);
-    let mut m = crate::io::load(p)?;
-    if let Some(cat) = catalog {
-        crate::cmd::merge_import_closure(&mut m, cat, Some(p))?;
-    }
+    let Some(cat) = catalog else { return crate::io::load(p).map(Some) };
+    let mut m = crate::cmd::load_before_imports(catalog, Some(p), || crate::io::load(p))?;
+    crate::cmd::merge_import_closure(&mut m, cat, Some(p))?;
     Ok(Some(m))
 }
 

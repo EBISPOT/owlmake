@@ -9,11 +9,16 @@
 pub(crate) mod order;
 pub(crate) mod parse;
 
+use std::collections::{HashMap, HashSet};
+
 use anyhow::Result;
 use oxigraph::model::{BlankNode, Literal, NamedNode, NamedOrBlankNode, Triple};
 
+use crate::io::entities::Kind;
+use crate::io::imports::KindSet;
 use order::Term;
 
+const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 const OWL_IMPORTS: &str = "http://www.w3.org/2002/07/owl#imports";
 
@@ -43,6 +48,10 @@ pub(crate) struct Read {
     /// annotation of its individual and nothing else, and is translated as
     /// one where the model is made ([`crate::io::model_from_statements`]).
     pub individual_annotations: Vec<(Triple, bool)>,
+    /// The kinds the document's statements read an IRI under that only an
+    /// ontology it imports gives it: the statements are translated as though it
+    /// declared each, which it does not ([`crate::io::model_from_statements`]).
+    pub lent: Vec<(Kind, String)>,
 }
 
 /// The annotation properties OWL defines in its own namespace. A statement
@@ -173,6 +182,7 @@ impl Statements {
             Triple::new(node(*s), NamedNode::new_unchecked(order.name(*p)), object)
         };
         let statements = self.statements.iter().map(triple).collect();
+        let lent = self.lent();
         let individual_annotations =
             individual_annotations.iter().map(|(statement, typed)| (triple(statement), *typed)).collect();
         let unlabel = |nodes: &[String]| -> Vec<String> {
@@ -198,9 +208,86 @@ impl Statements {
             typed_strings: self.typed_strings,
             header_copies,
         };
-        Read { statements, order, next: names.next, prefixes: self.prefixes, individual_annotations }
+        Read { statements, order, next: names.next, prefixes: self.prefixes, individual_annotations, lent }
+    }
+
+    /// What [`Read::lent`] holds: the kinds a statement of the document is read
+    /// by and the document does not state.
+    ///
+    /// A property the document gives no kind has every one its imports give it,
+    /// but that one of them an annotation property states no value as data. An
+    /// annotation property of the document's own is still an object property
+    /// where an import has it as one. A datatype is one, and a class beside it
+    /// decides what is read of an IRI that is both. Any other class is taken for
+    /// one where it stands, and has to be stated only where the document defines
+    /// it by a connective of its own.
+    fn lent(&self) -> Vec<(Kind, String)> {
+        let mut stated: HashMap<Term, KindSet> = HashMap::new();
+        let mut defined: HashSet<Term> = HashSet::new();
+        let mut lent = self.order.lent().peekable();
+        if lent.peek().is_none() {
+            return Vec::new();
+        }
+        for (s, p, o) in &self.statements {
+            let Object::Node(o) = o else { continue };
+            match self.order.name(*p) {
+                RDF_TYPE => {
+                    let object = self.order.name(*o);
+                    if let Some((_, kind)) = DECLARED.iter().find(|(name, _)| *name == object) {
+                        stated.entry(*s).or_default().add(*kind);
+                    }
+                }
+                p if CONNECTIVES.contains(&p) => {
+                    defined.insert(*s);
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for (t, known) in lent {
+            use Kind::{AnnotationProperty as Annotation, Class, DataProperty as Data, Datatype, ObjectProperty as Object};
+            let own = stated.get(&t).copied().unwrap_or_default();
+            let mut read_as = |kind: Kind| out.push((kind, self.order.name(t).to_string()));
+            if ![Object, Data, Annotation].iter().any(|kind| own.has(*kind)) {
+                for kind in [Object, Annotation] {
+                    if known.has(kind) {
+                        read_as(kind);
+                    }
+                }
+                if known.has(Data) && !known.has(Annotation) {
+                    read_as(Data);
+                }
+            } else if known.has(Object) && !own.has(Object) && !own.has(Data) {
+                read_as(Object);
+            }
+            if known.has(Datatype) && !own.has(Datatype) {
+                read_as(Datatype);
+            }
+            let both = known.has(Datatype) || own.has(Datatype);
+            if known.has(Class) && !own.has(Class) && (both || defined.contains(&t)) {
+                read_as(Class);
+            }
+        }
+        out
     }
 }
+
+/// The type a declaration of each kind of entity states.
+pub(crate) const DECLARED: [(&str, Kind); 5] = [
+    ("http://www.w3.org/2002/07/owl#Class", Kind::Class),
+    ("http://www.w3.org/2002/07/owl#ObjectProperty", Kind::ObjectProperty),
+    ("http://www.w3.org/2002/07/owl#DatatypeProperty", Kind::DataProperty),
+    ("http://www.w3.org/2002/07/owl#AnnotationProperty", Kind::AnnotationProperty),
+    ("http://www.w3.org/2000/01/rdf-schema#Datatype", Kind::Datatype),
+];
+
+/// The predicates that define a named class where it is their subject.
+const CONNECTIVES: [&str; 4] = [
+    "http://www.w3.org/2002/07/owl#intersectionOf",
+    "http://www.w3.org/2002/07/owl#unionOf",
+    "http://www.w3.org/2002/07/owl#oneOf",
+    "http://www.w3.org/2002/07/owl#complementOf",
+];
 
 impl parse::Sink for Statements {
     fn next_id(&mut self) -> u64 {
@@ -217,11 +304,13 @@ impl parse::Sink for Statements {
         // An imported document is numbered where its importer names it.
         if p == OWL_IMPORTS && !o.starts_with("_:") {
             let next = self.order.next();
-            let after = crate::io::imports::named(o, next);
+            let named = crate::io::imports::named(o, next);
+            let after = next + named.taken;
             if self.trace && after != next {
                 eprintln!("IMPORT {o} takes {next}..{after}");
             }
             self.order.go_on_from(after);
+            self.order.learn(named.kinds);
         }
         Ok(())
     }

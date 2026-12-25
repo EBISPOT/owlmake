@@ -336,7 +336,8 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     }
 
     let (first, rest) = inputs.split_first().context("owltools: no input ontology given")?;
-    let mut model = crate::io::load(std::path::Path::new(first))
+    let input = std::path::Path::new(first);
+    let mut model = crate::cmd::load_before_imports(None, Some(input), || crate::io::load(input))
         .with_context(|| format!("owltools: loading {first}"))?;
     // The source ontology's own classes, before its closure joins the model: a
     // report over "the ontology" lists these and reasons over everything.
@@ -351,7 +352,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     // sibling catalog when one exists): the reasoner and the module extractor
     // must see the closure's axioms, while a save still writes only the root
     // ontology's own components.
-    crate::cmd::resolve_imports_auto(&mut model, None, Some(std::path::Path::new(first)))
+    crate::cmd::resolve_imports_auto(&mut model, None, Some(input))
         .with_context(|| format!("owltools: resolving imports of {first}"))?;
     let mut support: Vec<Model> = Vec::new();
     for p in rest {
@@ -437,7 +438,7 @@ fn merge_imports_closure(mut model: Model) -> Result<Model> {
     for source in std::mem::take(&mut model.import_sources) {
         let imported = match &source.path {
             Some(path) => crate::io::load_import(path)?,
-            None => crate::io::load_iri(&source.iri, None)?,
+            None => crate::io::load_import_iri(&source.iri)?,
         };
         let (iri, version) = crate::cmd::annotate::ontology_iris(&imported);
         let iri = iri.with_context(|| {

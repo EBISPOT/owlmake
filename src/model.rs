@@ -25,8 +25,9 @@ pub type Onto = SetOntology<RcStr>;
 /// Component-mapped ontology, required by horned-owl's serializers.
 pub type CmOnto = ComponentMappedOntology<RcStr, RcAnnotatedComponent>;
 
-/// A loaded document as a functional write's banners see it.
-#[derive(Clone, Debug)]
+/// A loaded document as a functional write's banners see it, and as the names
+/// of an OBO write's clauses do ([`ImportsClosure::names`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BannerDoc {
     pub iri: Option<String>,
     pub version: Option<String>,
@@ -97,6 +98,11 @@ pub struct ImportsClosure {
     /// functional syntax and OWL/XML write an ontology that imports nothing
     /// among no closure.
     pub outlives_imports: bool,
+    /// The labels each imported ontology gives, which an OBO document names a
+    /// clause's target by where it has no name for it itself. Empty for a
+    /// document that names only what it labels itself, as those of a release
+    /// `ontology-release-runner` writes do.
+    pub labels: Vec<BannerDoc>,
 }
 
 impl ImportsClosure {
@@ -106,6 +112,7 @@ impl ImportsClosure {
         let mut closure = ImportsClosure::default();
         closure.add_entities(imported);
         closure.documents = imported.import_sources.clone();
+        closure.labels = imported.banner_docs.iter().filter(|doc| !doc.root).cloned().collect();
         closure
     }
 
@@ -113,6 +120,31 @@ impl ImportsClosure {
     pub fn add(&mut self, source: ImportSource, imported: &Model) {
         self.add_entities(imported);
         self.documents.push(source);
+    }
+
+    /// The name each entity has among `root` and the ontologies of its closure:
+    /// the literal label of the first that gives it one, the ontologies taken in
+    /// the order of their identities, `root` among them.
+    pub fn names(&self, root: &BannerDoc) -> std::collections::HashMap<String, String> {
+        // An ontology's identity compares as the text that states it.
+        let identity = |doc: &BannerDoc| -> Vec<u16> {
+            let text = match &doc.iri {
+                Some(iri) => format!("<{iri}> <{}>", doc.version.as_deref().unwrap_or("null")),
+                None => String::new(),
+            };
+            text.encode_utf16().collect()
+        };
+        let mut docs: Vec<&BannerDoc> = self.labels.iter().chain([root]).collect();
+        docs.sort_by_key(|doc| identity(doc));
+        let mut names = std::collections::HashMap::new();
+        for doc in docs {
+            for (subject, label) in doc.labels.iter() {
+                if let DocLabel::Literal(text) = label {
+                    names.entry(subject.clone()).or_insert_with(|| text.clone());
+                }
+            }
+        }
+        names
     }
 
     fn add_entities(&mut self, imported: &Model) {
@@ -331,14 +363,6 @@ pub struct Model {
     /// functional-syntax or OWL/XML write of an ontology whose content is no
     /// longer as read declares none of the entities only its imports name.
     pub root_as_read: Option<u64>,
-    /// Anonymous-individual node labels in the order the SOURCE DOCUMENT first
-    /// mentions them. An anonymous individual is re-minted the first time it is
-    /// asked for and the set renders sorted by the minted id, so for a
-    /// functional-syntax document — where the parser meets them in document order
-    /// — the rendered order IS document order. The model is a set and cannot
-    /// recover that, so it is scanned off the text.
-    pub anon_doc_order: Vec<String>,
-
     /// True when this model's untyped literals are `xsd:string` rather than
     /// `rdf:PlainLiteral` — which changes the RDF/XML writer's ordering.
     ///
@@ -485,7 +509,6 @@ impl Model {
             owl_label_order: std::collections::HashMap::new(),
             imports_closure: None,
             root_as_read: None,
-            anon_doc_order: Vec::new(),
             plain_literals_typed: false,
             owlapi_456: false,
             context: Default::default(),
@@ -531,7 +554,6 @@ impl Model {
             owl_label_order: std::collections::HashMap::new(),
             imports_closure: None,
             root_as_read: None,
-            anon_doc_order: Vec::new(),
             plain_literals_typed: false,
             owlapi_456: false,
             context: Default::default(),
@@ -573,7 +595,6 @@ impl Model {
         self.owl_label_order = other.owl_label_order.clone();
         self.imports_closure = other.imports_closure.clone();
         self.root_as_read = other.root_as_read;
-        self.anon_doc_order = other.anon_doc_order.clone();
         self.plain_literals_typed = other.plain_literals_typed;
         self.owlapi_456 = other.owlapi_456;
         self.context = other.context.clone();
@@ -714,7 +735,6 @@ impl Clone for Model {
         m.owl_label_order = self.owl_label_order.clone();
         m.imports_closure = self.imports_closure.clone();
         m.root_as_read = self.root_as_read;
-        m.anon_doc_order = self.anon_doc_order.clone();
         m.plain_literals_typed = self.plain_literals_typed;
         m.owlapi_456 = self.owlapi_456;
         m.context = self.context.clone();

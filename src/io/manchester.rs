@@ -13,13 +13,12 @@ use std::io::BufRead;
 use anyhow::Result;
 use horned_owl::io::ParserConfiguration;
 use horned_owl::model::{
-    AnnotatedComponent, AnonymousIndividual, Build, ClassExpression as CE, Component, DataProperty, DifferentIndividuals,
+    AnnotatedComponent, Build, ClassExpression as CE, Component, DataProperty, DifferentIndividuals,
     DisjointClasses, DisjointDataProperties, DisjointObjectProperties, EquivalentClasses,
     EquivalentDataProperties, EquivalentObjectProperties, Individual, InverseObjectProperties,
     MutableOntology, ObjectPropertyExpression as OPE, RcStr, SameIndividual,
 };
 use horned_owl::ontology::set::SetOntology;
-use horned_owl::visitor::mutable::{VisitMut, WalkMut};
 
 use crate::io::natural_order::{iri_cmp, NaturalOrder};
 use crate::model::{Model, Onto};
@@ -34,7 +33,10 @@ use crate::model::{Model, Onto};
 pub fn load<R: BufRead>(mut reader: R, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
     let mut text = String::new();
     reader.read_to_string(&mut text)?;
-    let (text, labels) = remint_node_ids(&text);
+    // The imports stand ahead of every node id, so what they hold is numbered
+    // first.
+    super::imports::named_first(imports(&text));
+    let text = remint_node_ids(&text);
     let (ont, prefixes): (Onto, horned_owl::curie::PrefixMapping) =
         horned_owl::io::omn::read(text.as_bytes(), cfg)
             .map_err(|e| anyhow::anyhow!("Manchester syntax parse error: {e}"))?;
@@ -43,8 +45,38 @@ pub fn load<R: BufRead>(mut reader: R, cfg: ParserConfiguration<RcStr>) -> Resul
     // The document's `Prefix:` declarations are its format prefixes, which a
     // write in another format carries over.
     model.rdf_prefixes = declared;
-    model.anon_doc_order = labels;
     Ok(model)
+}
+
+/// The IRIs a Manchester document's `Import:` statements name, in document
+/// order. Its prefixes and the ontology's IRI and version IRI stand ahead of
+/// them, and the first thing there that is none of these ends them.
+fn imports(text: &str) -> Vec<String> {
+    let mut words = text.lines().flat_map(|line| line.split_whitespace().take_while(|word| !word.starts_with('#')));
+    let mut prefixes: Vec<(&str, &str)> = Vec::new();
+    let mut imports = Vec::new();
+    while let Some(word) = words.next() {
+        match word {
+            "Prefix:" => {
+                let (Some(name), Some(iri)) = (words.next(), words.next()) else { break };
+                prefixes.push((name.trim_end_matches(':'), iri.trim_start_matches('<').trim_end_matches('>')));
+            }
+            "Import:" => {
+                let Some(name) = words.next() else { break };
+                imports.extend(match name.strip_prefix('<') {
+                    Some(iri) => Some(iri.trim_end_matches('>').to_string()),
+                    None => {
+                        let (prefix, local) = name.split_once(':').unwrap_or(("", name));
+                        prefixes.iter().find(|(p, _)| *p == prefix).map(|(_, ns)| format!("{ns}{local}"))
+                    }
+                });
+            }
+            "Ontology:" => {}
+            _ if word.starts_with('<') || (word.contains(':') && !word.ends_with(':')) => {}
+            _ => break,
+        }
+    }
+    imports
 }
 
 /// The byte spans of the `_:label` node ids a Manchester document states, in
@@ -91,9 +123,8 @@ fn node_id_spans(text: &str) -> Vec<(usize, usize)> {
     out
 }
 
-/// Re-mint a Manchester document's node ids, returning the rewritten document
-/// and its new labels in first-mention order.
-fn remint_node_ids(text: &str) -> (String, Vec<String>) {
+/// Re-mint a Manchester document's node ids, in first-mention order.
+fn remint_node_ids(text: &str) -> String {
     let spans = node_id_spans(text);
     let mut index: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     for &(s, e) in &spans {
@@ -101,45 +132,26 @@ fn remint_node_ids(text: &str) -> (String, Vec<String>) {
         index.entry(&text[s + 2..e]).or_insert(n);
     }
     let base = super::mint_anon_ids(index.len());
-    let labels: Vec<String> = (0..index.len()).map(|k| format!("genid{}", base + k as u64)).collect();
     let mut out = String::with_capacity(text.len());
     let mut last = 0usize;
     for &(s, e) in &spans {
         out.push_str(&text[last..s]);
-        out.push_str("_:");
-        out.push_str(&labels[index[&text[s + 2..e]]]);
+        out.push_str(&format!("_:genid{}", base + index[&text[s + 2..e]] as u64));
         last = e;
     }
     out.push_str(&text[last..]);
-    (out, labels)
+    out
 }
 
-/// Puts `_:` back on the node ids the parser strips it from, so an anonymous
-/// individual read from Manchester is the one a functional-syntax read of the
-/// same id gives.
-struct NodeIds;
-
-impl VisitMut<RcStr> for NodeIds {
-    fn visit_anonymous_individual(&mut self, a: &mut AnonymousIndividual<RcStr>) {
-        if !a.0.starts_with("_:") {
-            a.0 = RcStr::from(format!("_:{}", &*a.0));
-        }
-    }
-}
-
-/// `ont` with every node id spelled with its `_:`, and the members of every
-/// n-ary axiom in natural order, each once.
+/// `ont` with the members of every n-ary axiom in natural order, each once.
 fn normalise(ont: Onto) -> Onto {
     use Component as C;
     let order = NaturalOrder::default();
     fn members<T: Clone>(v: &[T], cmp: impl Fn(&T, &T) -> std::cmp::Ordering) -> Vec<T> {
         crate::io::natural_order::sorted_set(v, cmp).into_iter().cloned().collect()
     }
-    let mut walk = WalkMut::new(NodeIds);
     let mut out: Onto = SetOntology::new();
-    for mut ac in ont {
-        walk.annotated_component(&mut ac);
-        let AnnotatedComponent { component, ann } = ac;
+    for AnnotatedComponent { component, ann } in ont {
         let component = match component {
             C::EquivalentClasses(x) => C::EquivalentClasses(EquivalentClasses(members(&x.0, |a, b| order.ce(a, b)))),
             C::DisjointClasses(x) => C::DisjointClasses(DisjointClasses(members(&x.0, |a, b| order.ce(a, b)))),

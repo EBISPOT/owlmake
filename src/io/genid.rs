@@ -1501,12 +1501,12 @@ pub fn compute(model: &Model, debug_lo: u64, debug_hi: u64) -> Genids {
         // and takes the document's FIRST blank node.
         let bodied = |i: &String| bodied_entities.contains(i);
         let keep_ap = |i: &String| bodied(i) || (undeclared("ap", i) && !builtin(i));
-        let keep_class = |i: &String| bodied(i) || (undeclared("class", i) && !builtin(i));
         ann_props.extend(sig.annotation_properties.iter().filter(|i| keep_ap(i)).cloned());
-        // A property or an individual that an imported ontology has is walked for
-        // the axioms this one states about it: RO's edit file states chains of
-        // properties its components declare.
+        // An entity that an imported ontology has is walked for the axioms this
+        // one states about it: RO's edit file states chains of properties its
+        // components declare.
         let stated = |i: &String| bodied(i) || by_entity.contains_key(i);
+        let keep_class = |i: &String| stated(i) || (undeclared("class", i) && !builtin(i));
         let keep = |kind: &str, i: &String| (undeclared(kind, i) || stated(i)) && !builtin(i);
         obj_props.extend(sig.object_properties.iter().filter(|i| keep("op", i)).cloned());
         data_props.extend(sig.data_properties.iter().filter(|i| keep("dp", i)).cloned());
@@ -1515,7 +1515,7 @@ pub fn compute(model: &Model, debug_lo: u64, debug_hi: u64) -> Genids {
         datatypes.extend(
             sig.datatypes
                 .iter()
-                .filter(|d| !builtin_dt(d) && undeclared("dt", d))
+                .filter(|d| !builtin_dt(d) && (undeclared("dt", d) || stated(d)))
                 .cloned(),
         );
     }
@@ -1645,10 +1645,6 @@ pub fn compute(model: &Model, debug_lo: u64, debug_hi: u64) -> Genids {
         // of its own, of those statements, in node order. A difference of
         // more than two, or of two of which it is the second, is passed
         // over.
-        let pos = |id: &str| {
-            let bare = id.strip_prefix("_:").unwrap_or(id);
-            model.anon_doc_order.iter().position(|l| l == bare).unwrap_or(usize::MAX)
-        };
         let mut naming: HashMap<String, Vec<&AnnotatedComponent<RcStr>>> = HashMap::new();
         for ac in model.ont.iter() {
             for x in referenced_anonymous(ac) {
@@ -1656,7 +1652,7 @@ pub fn compute(model: &Model, debug_lo: u64, debug_hi: u64) -> Genids {
             }
         }
         let mut ids: Vec<String> = naming.keys().cloned().collect();
-        ids.sort_by(|a, b| pos(a).cmp(&pos(b)).then_with(|| a.cmp(b)));
+        ids.sort();
         for x in ids {
             let mut refs = naming[&x].clone();
             refs.sort_by(|a, b| cmp_annotated_axiom(a, b));

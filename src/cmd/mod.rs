@@ -233,17 +233,13 @@ fn single_input(input: Option<&Path>, common: &CommonArgs) -> Result<(Model, Str
             Some(c) => parse_catalog(c).with_context(|| format!("reading catalog {}", c.display()))?,
             None => Default::default(),
         };
-        return Ok((load_iri_via_catalog(iri, fmt, &catalog)?, iri.clone()));
+        let model =
+            load_before_imports(common.catalog.as_deref(), None, || load_iri_via_catalog(iri, fmt, &catalog))?;
+        return Ok((model, iri.clone()));
     }
     let path = input
         .context("missing input: provide --input/--input-iri or pipe from a previous command")?;
-    // A catalog the command names is where the document's imports are found
-    // as it names them. One that cannot be read is reported where an import
-    // is read through it, and a document that imports nothing never asks.
-    let model = match common.catalog.as_deref().and_then(|c| parse_catalog(c).ok()) {
-        Some(catalog) => io::imports::through(&catalog, || io::load_with(path, fmt))?,
-        None => io::load_with(path, fmt)?,
-    };
+    let model = load_before_imports(common.catalog.as_deref(), Some(path), || io::load_with(path, fmt))?;
     Ok((model, path.display().to_string()))
 }
 
@@ -709,7 +705,7 @@ pub(crate) fn for_each_import(
                 // violations, a module missing half its terms — is
                 // indistinguishable from the right one. A declared import that
                 // cannot be resolved is a broken input, and it is named as such.
-                crate::io::load_iri(&iri, None)
+                crate::io::load_import_iri(&iri)
                     .map(|m| (m, format!("<{iri}> (network)")))
                     .with_context(|| {
                         format!(
@@ -759,8 +755,11 @@ pub(crate) fn lend_import(model: &mut Model, source: crate::model::ImportSource,
     // borrowed axioms again, which is exactly when this record is the only
     // thing left that knows.
     model.import_sources.push(source.clone());
-    model.imports_closure.get_or_insert_with(Default::default).add(source, imported);
-    model.banner_docs.push(crate::cmd::banner_doc_of(imported, false));
+    let labels = banner_doc_of(imported, false);
+    let closure = model.imports_closure.get_or_insert_with(Default::default);
+    closure.add(source, imported);
+    closure.labels.push(labels.clone());
+    model.banner_docs.push(labels);
     crate::cmd::merge::merge_into(model, imported, &crate::cmd::merge::MergeOptions::default());
     for c in borrowed {
         if model.ont.i().contains(&c) {
@@ -946,6 +945,24 @@ pub(crate) fn import_resolution(
     Ok((map, base))
 }
 
+/// Read a document with `load`, its imports to be read after it through
+/// `catalog`, else the catalog beside the document at `input`: they are found as
+/// it names them where they will be read. A catalog that cannot be read is
+/// reported where an import is read through it, and a document that imports
+/// nothing never asks.
+pub(crate) fn load_before_imports(
+    catalog: Option<&Path>,
+    input: Option<&Path>,
+    load: impl FnOnce() -> Result<Model>,
+) -> Result<Model> {
+    match import_resolution(catalog, input) {
+        Ok((catalog, folder)) => {
+            io::imports::through(io::imports::Places { catalog, folder: Some(folder), web: true }, load)
+        }
+        Err(_) => load(),
+    }
+}
+
 /// An on-disk dataset [`materialize_tdb`] wrote, and exactly which of its paths
 /// belong to owlmake. Cleanup removes those and nothing else, so a directory the
 /// caller pointed at keeps whatever else it held.
@@ -1097,7 +1114,7 @@ pub(crate) fn catalog_resolve(
 
 /// Fallback for an import with no catalog entry: a sibling file named after the
 /// IRI's last path/fragment segment, if it exists next to the catalog/input.
-fn default_local(iri: &str, dir: &Path) -> Option<std::path::PathBuf> {
+pub(crate) fn default_local(iri: &str, dir: &Path) -> Option<std::path::PathBuf> {
     let name = iri.rsplit(['/', '#']).next()?;
     if name.is_empty() {
         return None;

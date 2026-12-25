@@ -5094,6 +5094,171 @@ fn an_import_is_numbered_where_its_importer_names_it() {
     let _ = std::fs::remove_dir_all(&apart);
 }
 
+/// Check what `command` writes of each input under `tests/fixtures/DIR`
+/// against the file recorded for it there.
+fn assert_fixture_writes(dir: &str, cases: &[(&str, &str, &str)]) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(dir);
+    let mut wrong = Vec::new();
+    for (command, input, expected) in cases {
+        let out = tmp(&format!("{}-{expected}", dir.file_name().unwrap().to_string_lossy()));
+        let run = bin().arg(command).arg("-i").arg(dir.join(input)).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{command} {input}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        if written == std::fs::read_to_string(dir.join(expected)).unwrap() {
+            let _ = std::fs::remove_file(&out);
+        } else {
+            wrong.push(format!("{command} {input}: compare {expected} and {}", out.display()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The imports a document names are numbered where its syntax has them: ahead
+/// of its own anonymous individuals in functional syntax, OWL/XML and
+/// Manchester syntax, after those of the `owl-axioms:` clause in OBO, and among
+/// them in Turtle. A node id of the document is a name of its own, whatever it
+/// spells. The individuals of a merged ontology are written in the order of
+/// their numbers, whichever document each is from. As ROBOT 1.9.11 converts
+/// and merges `import-numbering/syntaxes`, whose `imp1.ofn` imports `deep.owl`.
+#[test]
+fn an_import_is_numbered_where_each_syntax_names_it() {
+    assert_fixture_writes(
+        "import-numbering/syntaxes",
+        &[
+            ("convert", "root.ofn", "ofn.convert.robot.ofn"),
+            ("merge", "root.ofn", "ofn.merge.robot.ofn"),
+            ("merge", "root.ofn", "ofn.merge.robot.owl"),
+            ("merge", "root.ofn", "ofn.merge.robot.ttl"),
+            ("merge", "root.ofn", "ofn.merge.robot.omn"),
+            ("convert", "root.owx", "owx.convert.robot.ofn"),
+            ("merge", "root.owx", "owx.merge.robot.ofn"),
+            ("convert", "root.omn", "omn.convert.robot.ofn"),
+            ("merge", "root.omn", "omn.merge.robot.ofn"),
+            ("convert", "root.obo", "obo.convert.robot.ofn"),
+            ("merge", "root.obo", "obo.merge.robot.ofn"),
+            ("convert", "root.ttl", "ttl.convert.robot.ofn"),
+            ("merge", "root.ttl", "ttl.merge.robot.ofn"),
+        ],
+    );
+}
+
+/// Of the values one annotation property has, RDF/XML and Turtle write the IRIs
+/// first, then the anonymous individuals in the order of their node ids, then
+/// the literals: of an ontology, of an entity, of an anonymous individual and
+/// of an axiom. As ROBOT 1.9.11 converts `anonymous-values.ofn`.
+#[test]
+fn anonymous_values_are_written_between_iris_and_literals() {
+    for ext in ["owl", "ttl"] {
+        assert_eq!(
+            convert_fixture("anonymous-values.ofn", &format!("anonymous-values.{ext}"), &[]),
+            fixture_text(&format!("anonymous-values.robot.{ext}")),
+            "{ext}"
+        );
+    }
+}
+
+/// Functional syntax names the imports of an ontology in the order of their
+/// IRIs, namespace before local name, and a local name starts no earlier than
+/// at a letter: `components/2DFTU.owl` is `DFTU.owl` in `components/2`, after
+/// all of `components/`. As ROBOT 1.9.11 converts `import-order/root.ofn`.
+#[test]
+fn functional_syntax_names_imports_in_the_order_of_their_iris() {
+    assert_fixture_writes("import-order", &[("convert", "root.ofn", "root.robot.ofn")]);
+}
+
+/// An import that only its own IRI leads to is numbered where the document names
+/// it as one in a file is, and is fetched once: `import-numbering/syntaxes`
+/// with its imports behind a server merges as it does through a catalog.
+#[test]
+fn a_fetched_import_is_numbered_where_its_importer_names_it() {
+    use std::io::{BufRead as _, Write as _};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/import-numbering/syntaxes");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://127.0.0.1:{}/", listener.local_addr().unwrap().port());
+    let served = |file: &str| {
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        ["imp1.owl", "imp2.owl", "deep.owl"].iter().fold(text, |text, name| {
+            text.replace(&format!("Import(<http://example.org/{name}>)"), &format!("Import(<{base}{name}>)"))
+        })
+    };
+    let documents: std::collections::HashMap<&str, String> =
+        [("/imp1.owl", served("imp1.ofn")), ("/imp2.owl", served("imp2.owl")), ("/deep.owl", served("deep.owl"))].into();
+    let root = tmp("fetched-imports-root.ofn");
+    std::fs::write(&root, served("root.ofn").replace("Import(ex:imp1.owl)", &format!("Import(<{base}imp1.owl>)"))).unwrap();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = asked.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            let _ = reader.read_line(&mut request);
+            let mut header = String::new();
+            while reader.read_line(&mut header).unwrap_or(0) > 0 && !header.trim().is_empty() {
+                header.clear();
+            }
+            let path = request.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let body = documents.get(path.as_str()).cloned().unwrap_or_default();
+            log.lock().unwrap().push(path);
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    let out = tmp("fetched-imports.ofn");
+    let run = bin().arg("merge").arg("-i").arg(&root).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        std::fs::read_to_string(dir.join("ofn.merge.robot.ofn")).unwrap()
+    );
+    assert_eq!(*asked.lock().unwrap(), ["/imp2.owl", "/imp1.owl", "/deep.owl"]);
+    let _ = std::fs::remove_file(&root);
+    let _ = std::fs::remove_file(&out);
+}
+
+/// What an ontology of a document's imports takes an IRI for, declared there or
+/// only used, the document's own RDF is read with: which assertion a statement
+/// makes, whether a restriction, a domain or a range is of data, and which
+/// kind of property a sub-, an equivalent or a disjoint property is. Of a
+/// property they have as an annotation property and as another kind too, a
+/// literal makes an annotation and an IRI an object property assertion; one
+/// nothing gives a kind is an annotation property. As ROBOT 1.9.11 converts and merges `import-kinds/root.owl`, which
+/// imports `imp.ofn`, and that `deep.owl`, and the Turtle ROBOT writes of it.
+#[test]
+fn an_rdf_document_takes_the_kinds_of_entities_from_its_imports() {
+    assert_fixture_writes(
+        "import-kinds",
+        &[
+            ("convert", "root.owl", "root.robot.ofn"),
+            ("convert", "root.owl", "root.robot.ttl"),
+            ("convert", "root.owl", "root.robot.owl"),
+            ("convert", "root.owl", "root.robot.owx"),
+            ("convert", "root.owl", "root.robot.omn"),
+            ("convert", "root.ttl", "turtle.robot.ofn"),
+            ("merge", "root.owl", "merged.robot.ofn"),
+        ],
+    );
+}
+
+/// RDF/XML and Turtle write every axiom about an entity that only an import
+/// declares, as a block that states no type for it, whatever the axiom; and an
+/// IRI the ontology uses as two kinds of property has a block for each that
+/// some axiom gives it, with its annotations in neither but at the end. As
+/// ROBOT 1.9.11 converts `imported-entities/axioms.ofn`, which has one
+/// annotated axiom of each kind over entities `imp.ofn` declares, and
+/// `punned.ofn`.
+#[test]
+fn axioms_about_imported_entities_are_written_in_rdf() {
+    assert_fixture_writes(
+        "imported-entities",
+        &[
+            ("convert", "axioms.ofn", "axioms.robot.owl"),
+            ("convert", "axioms.ofn", "axioms.robot.ttl"),
+            ("convert", "punned.ofn", "punned.robot.owl"),
+            ("convert", "punned.ofn", "punned.robot.ttl"),
+        ],
+    );
+}
+
 /// An annotation of the ontology takes the annotations of the first node that
 /// names it, in the order the reader reads them: an `owl:Annotation` node, or an
 /// `owl:Axiom` block naming the ontology as its source, with a literal typed
@@ -13745,4 +13910,17 @@ fn owltools_reads_and_writes_in_its_own_profile() {
             let _ = std::fs::remove_file(&out);
         }
     }
+}
+
+/// An OBO file of an ontology that imports others comments a clause's target
+/// with the name its own frame gives it, and one without such a name by the
+/// label of the first ontology that has a literal one, the ontologies taken in
+/// the order of their IRIs, whatever order they are imported in and however
+/// deep. An IRI as a label names nothing. A relation's shorthand stands for
+/// the entity its frame's `xref:` names, and with no such clause for none.
+#[test]
+fn an_obo_file_names_what_only_its_imports_label() {
+    let catalog = robot_fixture("closure-names-catalog.xml");
+    let args = ["--catalog", catalog.to_str().unwrap()];
+    assert_eq!(convert_fixture("closure-names.ofn", "closure-names.obo", &args), fixture_text("closure-names.robot.obo"));
 }

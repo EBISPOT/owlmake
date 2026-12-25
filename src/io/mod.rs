@@ -275,12 +275,21 @@ fn read_bytes(path: &Path, bytes: Vec<u8>, fmt: Format) -> Result<Model> {
 /// ([`imports`]), with the run's count left where it stands. An import nothing
 /// was set aside for is numbered from the count, as any document is.
 pub(crate) fn load_import(path: &Path) -> Result<Model> {
+    read_import(&imports::Origin::File(path.to_path_buf()))
+}
+
+/// Read the import of `origin`, as [`load_import`] does one in a file.
+fn read_import(origin: &imports::Origin) -> Result<Model> {
     let resume = anon_counter();
-    if let Some(block) = imports::set_aside_for(path) {
+    if let Some(mut block) = imports::set_aside_for(origin) {
+        if let Some(held) = block.read.take() {
+            set_anon_counter(resume.max(block.first + block.count));
+            return Ok(held.document);
+        }
         set_anon_counter(block.first);
         let read = {
-            let _open = imports::under(path, &block);
-            read_document(path, None)
+            let _open = imports::under(origin, &block);
+            read_origin(origin)
         };
         let taken = anon_counter().saturating_sub(block.first);
         set_anon_counter(resume.max(block.first + block.count));
@@ -291,48 +300,66 @@ pub(crate) fn load_import(path: &Path) -> Result<Model> {
         }
         set_anon_counter(resume.max(block.first + block.count.max(taken)));
     }
-    let _open = imports::following(path);
-    read_document(path, None)
+    let _open = imports::following(origin);
+    read_origin(origin)
 }
 
-/// How many numbers reading the document at `path` from `first` takes, those
-/// of what it imports with its own, and how far the count moves at each import
-/// it names. The run's own count stays where it is. None for a document that
+/// The document of `origin`, as the one being read.
+fn read_origin(origin: &imports::Origin) -> Result<Model> {
+    match origin {
+        imports::Origin::File(path) => read_document(path, None),
+        imports::Origin::Web(iri) => fetch_document(iri, None),
+    }
+}
+
+/// An imported document as [`number_import`] reads it.
+pub(crate) struct Numbered {
+    /// How many numbers it takes, those of what it imports with its own.
+    count: u64,
+    /// What each import it names did.
+    imports: Vec<imports::Named>,
+    /// What the ontology itself takes each IRI for.
+    own: std::sync::Arc<imports::Kinds>,
+    /// The document, as [`load_import`] would read it from the same number;
+    /// none where nothing had to be read.
+    read: Option<imports::Held>,
+}
+
+/// Read the document of `origin`, which another imports, numbering its nodes from
+/// `first`. The run's own count stays where it is. None for a document that
 /// cannot be read.
 ///
-/// What a file that names no import takes is the same wherever it is read
-/// from, so it is counted once for as long as the file is as it was.
-fn numbers_taken(path: &Path, first: u64) -> Option<(u64, Vec<u64>)> {
-    use std::sync::{LazyLock, Mutex};
-    type Stamp = (std::path::PathBuf, u64, std::time::SystemTime);
-    static COUNTED: LazyLock<Mutex<std::collections::HashMap<Stamp, u64>>> = LazyLock::new(Default::default);
-    let meta = std::fs::metadata(path).ok()?;
-    let stamp: Stamp = (path.canonicalize().ok()?, meta.len(), meta.modified().ok()?);
-    if let Some(&count) = COUNTED.lock().unwrap().get(&stamp) {
-        return Some((count, Vec::new()));
+/// What a file that names no import takes, and what it takes an IRI for, are the
+/// same wherever it is read from, so the file is read for them once for as long
+/// as it is as it was.
+fn number_import(origin: &imports::Origin, first: u64) -> Option<Numbered> {
+    use std::sync::{Arc, LazyLock, Mutex};
+    type Seen = std::collections::HashMap<(imports::Origin, imports::Stamp), (u64, Arc<imports::Kinds>)>;
+    static SEEN: LazyLock<Mutex<Seen>> = LazyLock::new(Default::default);
+    let stamp = origin.stamp();
+    let file = stamp.and_then(|stamp| Some((origin.settled()?, stamp)));
+    if let Some((count, own)) = file.as_ref().and_then(|file| SEEN.lock().unwrap().get(file).cloned()) {
+        return Some(Numbered { count, imports: Vec::new(), own, read: None });
     }
-    let bytes = read_ontology_bytes(path).ok()?;
-    let fmt = document_format(path, &bytes).ok()?;
-    let open = imports::alone(path);
-    let next = match fmt {
-        Format::RdfXml => rdfxml::read(&bytes, first, false, file_iri(path)).ok()?.next,
-        _ => {
-            let (resume, unlabelled) = (anon_counter(), unlabelled_nodes());
-            set_anon_counter(first);
-            let read = read_bytes(path, bytes, fmt);
-            let next = anon_counter();
-            set_anon_counter(resume);
-            set_unlabelled_nodes(unlabelled);
-            read.ok()?;
-            next
-        }
-    };
-    let moves = open.moves();
+    let open = imports::numbering(origin);
+    let (resume, unlabelled) = (anon_counter(), unlabelled_nodes());
+    set_anon_counter(first);
+    let read = read_origin(origin);
+    let next = anon_counter();
+    set_anon_counter(resume);
+    set_unlabelled_nodes(unlabelled);
+    let read = read.ok()?;
+    let imports = open.imports();
     let count = next.checked_sub(first)?;
-    if moves.is_empty() {
-        COUNTED.lock().unwrap().insert(stamp, count);
+    let mut own = imports::Kinds::new();
+    for (kind, iri) in entities::signature(&read) {
+        own.entry(iri).or_default().add(kind);
     }
-    Some((count, moves))
+    let own = Arc::new(own);
+    if let Some(file) = file.filter(|_| imports.is_empty()) {
+        SEEN.lock().unwrap().insert(file, (count, own.clone()));
+    }
+    Some(Numbered { count, imports, own, read: Some(imports::Held { document: read, stamp }) })
 }
 
 /// The format [`load`] reads the document at `path` in.
@@ -477,6 +504,21 @@ pub fn load_iri(iri: &str, format: Option<&str>) -> Result<Model> {
     if let Some(path) = file_iri_path(iri) {
         return load_with(&path, format).with_context(|| format!("loading {iri}"));
     }
+    let _open = imports::alone(Path::new(iri));
+    fetch_document(iri, format)
+}
+
+/// Fetch and parse the ontology `iri` as an import of a document read before
+/// it ([`load_import`]).
+pub(crate) fn load_import_iri(iri: &str) -> Result<Model> {
+    if let Some(path) = file_iri_path(iri) {
+        return load_import(&path).with_context(|| format!("loading {iri}"));
+    }
+    read_import(&imports::Origin::Web(iri.to_string()))
+}
+
+/// Fetch the document at `iri` and parse it.
+fn fetch_document(iri: &str, format: Option<&str>) -> Result<Model> {
     let asks_for_gzip_file = iri.ends_with(".gz");
     let coding = if asks_for_gzip_file { Coding::AsSent } else { Coding::Decoded };
     let answer = http_send("GET", iri, coding, &[], None, false).with_context(|| format!("fetching {iri}"))?;
@@ -1403,8 +1445,8 @@ fn anon_label_spans(text: &str) -> Vec<(usize, usize)> {
     out
 }
 
-/// Re-mint a functional-syntax document's anonymous individuals, returning the
-/// rewritten document and its new labels in first-mention order.
+/// Re-mint a functional-syntax document's anonymous individuals, in the order it
+/// first mentions them. A document that names none comes back as it was.
 ///
 /// A node id is local to the document that states it: two files both naming
 /// `_:genid1` mean two different individuals, so each parse takes a fresh
@@ -1418,10 +1460,10 @@ fn anon_label_spans(text: &str) -> Vec<(usize, usize)> {
 /// and the Individuals section renders in id order: a document naming `_:zzz`,
 /// `_:aaa`, `_:mmm` in that order comes out `zzz aaa mmm`, and reversing the three
 /// assertions reverses the output — the labels themselves order nothing.
-pub(crate) fn remint_anon_labels(text: &str) -> (std::borrow::Cow<'_, str>, Vec<String>) {
+pub(crate) fn remint_anon_labels(text: &str) -> std::borrow::Cow<'_, str> {
     let spans = anon_label_spans(text);
     if spans.is_empty() {
-        return (std::borrow::Cow::Borrowed(text), Vec::new());
+        return std::borrow::Cow::Borrowed(text);
     }
     let mut index: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     let mut count = 0usize;
@@ -1443,7 +1485,7 @@ pub(crate) fn remint_anon_labels(text: &str) -> (std::borrow::Cow<'_, str>, Vec<
         last = e;
     }
     out.push_str(&text[last..]);
-    (std::borrow::Cow::Owned(out), labels)
+    std::borrow::Cow::Owned(out)
 }
 
 /// An `owl:versionIRI` statement about the ontology is its version IRI wherever
@@ -1573,6 +1615,45 @@ fn literals_as_made(ont: &mut Onto) {
     }
 }
 
+/// Take the `_:` a parser leaves on the labels of anonymous individuals off
+/// them. A label is held without it whatever syntax it was read from, so the
+/// individuals of a document and of what it imports are ordered by number.
+fn bare_labels(ont: &mut Onto) {
+    use horned_owl::model::{AnonymousIndividual, MutableOntology, RcStr};
+    use horned_owl::visitor::immutable::{Visit, Walk};
+    use horned_owl::visitor::mutable::{VisitMut, WalkMut};
+
+    struct Marked(bool);
+    impl Visit<RcStr> for Marked {
+        fn visit_anonymous_individual(&mut self, a: &AnonymousIndividual<RcStr>) {
+            self.0 |= a.0.starts_with("_:");
+        }
+    }
+    let marked: Vec<_> = ont
+        .iter()
+        .filter(|ac| {
+            let mut walk = Walk::new(Marked(false));
+            walk.annotated_component(ac);
+            walk.into_visit().0
+        })
+        .cloned()
+        .collect();
+    struct Bare;
+    impl VisitMut<RcStr> for Bare {
+        fn visit_anonymous_individual(&mut self, a: &mut AnonymousIndividual<RcStr>) {
+            if let Some(bare) = a.0.strip_prefix("_:") {
+                a.0 = RcStr::from(bare);
+            }
+        }
+    }
+    let mut bare = WalkMut::new(Bare);
+    for mut ac in marked {
+        ont.remove(&ac);
+        bare.annotated_component(&mut ac);
+        ont.insert(ac);
+    }
+}
+
 /// Run a parser closure, turning a panic into a clean error. The vendored
 /// parsers can `unwrap`/`panic!` on malformed or non-ontology input — e.g.
 /// horned-owl's RDF/XML reader unwraps an `oxrdfio` error on garbage or binary
@@ -1643,13 +1724,29 @@ pub(crate) fn model_from_statements(read: rdfxml::Read, syntax: &str) -> Result<
     let mut rdf_cfg = ParserConfiguration::new(&b);
     rdf_cfg.lax = !run_options().strict;
     rdf_cfg.hold_ontology_annotations = Some(crate::owlapi_annotations::hold);
-    let kindless = if rdf_cfg.lax { kindless_sub_properties(&read.statements) } else { Vec::new() };
+    // What the document's imports take an IRI for is stated for the translation
+    // and taken back out of what it makes.
+    let mut statements = read.statements;
+    statements.extend(read.lent.iter().map(|(kind, iri)| {
+        use oxigraph::model::{NamedNode, Triple};
+        let named = rdfxml::DECLARED.iter().find(|(_, k)| k == kind).map(|(name, _)| *name).unwrap_or_default();
+        Triple::new(
+            NamedNode::new_unchecked(iri),
+            oxigraph::model::vocab::rdf::TYPE,
+            NamedNode::new_unchecked(named),
+        )
+    }));
+    let kindless = if rdf_cfg.lax { kindless_sub_properties(&statements) } else { Vec::new() };
     let (rdfo, _): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
-        horned_owl::io::rdf::reader::read_statements(read.statements, rdf_cfg, &read.order)
+        horned_owl::io::rdf::reader::read_statements(statements, rdf_cfg, &read.order)
             .map_err(|e| anyhow::anyhow!("{syntax} parse error: {e}"))?;
     // Move components out of the parser's Rc set rather than deep-cloning
     // every one (the naive From<ConcreteRDFOntology>).
     let mut ont: Onto = rdfo.into_set_ontology_fast();
+    for (kind, iri) in &read.lent {
+        use horned_owl::model::MutableOntology;
+        ont.remove(&entities::declaration_of(&b, *kind, iri).into());
+    }
     annotation_sub_properties(&b, &mut ont, &kindless);
     // What the document states of an anonymous individual under OWL's own
     // annotation properties annotates it. Those statements are translated
@@ -1937,7 +2034,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // `abbreviatedIRI` names its IRI by prefix.
             let mut text = String::new();
             reader.read_to_string(&mut text)?;
-            let (text, declared) = owx::normalise_iris(&text)?;
+            let owx::Normalised { text, prefixes: declared } = owx::normalise(&text)?;
             let (ont, _): (Onto, PrefixMapping) =
                 horned_owl::io::owx::reader::read(&mut text.as_bytes(), cfg)
                     .map_err(|e| anyhow::anyhow!("OWL/XML parse error: {e}"))?;
@@ -2050,13 +2147,17 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // label can occupy — an assertion's subject, an annotation's value, a
             // `SameIndividual` operand — is rewritten at once, and the parsed model
             // needs no second walk to agree with the labels this document is read
-            // back under.
-            let (text, anon_labels) = remint_anon_labels(&text);
-            let (ont, prefixes): (Onto, PrefixMapping) =
+            // back under. The imports a document names stand ahead of all of
+            // them, so what those import is numbered first.
+            imports::named_first(functional_imports(&original_text));
+            let text = remint_anon_labels(&text);
+            let (mut ont, prefixes): (Onto, PrefixMapping) =
                 horned_owl::io::ofn::reader::read(&mut text.as_bytes(), cfg)
                     .map_err(|e| anyhow::anyhow!("Functional Syntax parse error: {e}"))?;
+            if matches!(text, std::borrow::Cow::Owned(_)) {
+                bare_labels(&mut ont);
+            }
             let mut model = Model::from_parts(ont, prefixes);
-            model.anon_doc_order = anon_labels;
             model.idspaces = idspaces;
             // A document owlmake wrote carries its source's xmlns in `#rdfxmlns`.
             // A GENUINE Functional document (HPO edits `hp-edit.owl` in OFN) has no
@@ -2335,7 +2436,7 @@ pub(crate) fn closure_documents(model: &Model, consequence: &str) -> Result<Vec<
         .iter()
         .map(|source| match &source.path {
             Some(path) => load(path).with_context(|| format!("reading import <{}> from {}", source.iri, path.display())),
-            None => load_iri(&source.iri, None),
+            None => load_import_iri(&source.iri),
         })
         .collect()
 }
@@ -2624,8 +2725,18 @@ fn write_to_with<W: Write>(
                 );
             }
             let labels_opt = if labels.is_empty() { None } else { Some(&labels) };
-            let order = model.import_order.clone();
-            let order_opt = if order.is_empty() { None } else { Some(order.as_slice()) };
+            // Imports whose order the document is to keep come first; the others
+            // follow in the order of their IRIs, namespace before local name.
+            let mut order: Vec<String> = model
+                .ont
+                .iter()
+                .filter_map(|ac| match &ac.component {
+                    horned_owl::model::Component::Import(i) => Some(i.0.to_string()),
+                    _ => None,
+                })
+                .collect();
+            order.sort_by(|a, b| natural_order::iri_cmp(a, b));
+            order.splice(..0, model.import_order.iter().cloned());
             // Carry the RDF/XML document prefixes (the verbatim input xmlns, incl.
             // unused ones like `its`/`swrl`) to the command a build hands this file
             // to. The owlrdf writer builds its xmlns block from
@@ -2672,7 +2783,7 @@ fn write_to_with<W: Write>(
                 &cm,
                 Some(&prefixes),
                 labels_opt,
-                order_opt,
+                Some(order.as_slice()),
                 Some(&declare),
             )
             .map_err(|e| anyhow::anyhow!("Functional Syntax write error: {e}"));
@@ -2724,6 +2835,58 @@ fn document_ofn_prefixes(text: &str) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+/// The IRIs a Functional document's `Import(…)` statements name, in document
+/// order. They stand at the head of the ontology, after its IRI and version
+/// IRI: the first thing there that is not one ends them.
+fn functional_imports(text: &str) -> Vec<String> {
+    /// The next token of `text` and what follows it: a parenthesis, an
+    /// `<IRI>`, or a run of anything else.
+    fn token(text: &str) -> Option<(&str, &str)> {
+        let mut text = text.trim_start();
+        while let Some(comment) = text.strip_prefix('#') {
+            text = comment.split_once('\n')?.1.trim_start();
+        }
+        let end = match text.chars().next()? {
+            '(' | ')' => 1,
+            '<' => text.find('>')? + 1,
+            _ => text.find(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '<')).unwrap_or(text.len()),
+        };
+        Some(text.split_at(end))
+    }
+    let iri = |name: &str, prefixes: &[(String, String)]| match name.strip_prefix('<') {
+        Some(iri) => Some(iri.trim_end_matches('>').to_string()),
+        None => {
+            let (prefix, local) = name.split_once(':')?;
+            let (_, ns) = prefixes.iter().rev().find(|(p, _)| p == prefix)?;
+            Some(format!("{ns}{local}"))
+        }
+    };
+    let mut imports = Vec::new();
+    let mut prefixes = None;
+    let mut rest = text;
+    let mut in_ontology = false;
+    while let Some((word, after)) = token(rest) {
+        rest = after;
+        if !in_ontology {
+            in_ontology = word == "Ontology";
+            continue;
+        }
+        match word {
+            "Import" => {
+                let Some(("(", after)) = token(rest) else { break };
+                let Some((name, after)) = token(after) else { break };
+                let Some((")", after)) = token(after) else { break };
+                imports.extend(iri(name, prefixes.get_or_insert_with(|| document_ofn_prefixes(text))));
+                rest = after;
+            }
+            "(" => {}
+            _ if word.starts_with('<') || word.contains(':') => {}
+            _ => break,
+        }
+    }
+    imports
 }
 
 /// `Prefix(...)` declarations for the standard namespaces (`rdf`, `rdfs`, `xsd`,
