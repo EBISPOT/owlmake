@@ -2174,6 +2174,15 @@ pub fn bind_version(
     Ok(bound.into_plan(dir))
 }
 
+/// Whether a shell reads `c`, in a value that stands in the `field` of a step,
+/// as more than text: inside double quotes, or, where the value is part of an
+/// unquoted `word`, there. The address of a fetch names no file, so what makes
+/// a word a pattern of file names is text in it: `http://x/q?format=owl`.
+pub(crate) fn read_as_more(c: char, word: bool, field: &str) -> bool {
+    let bare = if field == "url" { "';&|<>(){}*[]" } else { "';&|<>(){}*?[]#~!" };
+    "\"$`\\".contains(c) || (word && (c.is_whitespace() || bare.contains(c)))
+}
+
 /// `plan` with every reference to a parameter replaced by the value this run
 /// gives it (`values`, one for each parameter the plan declares), and every
 /// reference to the directory the build runs in by `dir`.
@@ -2229,10 +2238,7 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
                     );
                 }
                 let word = parameters.get(name).is_some_and(|p| p.word);
-                let read_as_more = |c: char| {
-                    "\"$`\\".contains(c) || (word && (c.is_whitespace() || "';&|<>(){}*?[]#~!".contains(c)))
-                };
-                if given.contains(read_as_more) {
+                if given.contains(|c| read_as_more(c, word, field)) {
                     bail!(
                         "target `{target}`: `{name}={given}` holds what a shell would read as more than the \
                          plain text of {}, and a step takes it as that in its `{field}`",

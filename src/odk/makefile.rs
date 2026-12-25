@@ -13,7 +13,7 @@ use anyhow::Result;
 
 use super::robot::before_comment;
 use crate::plan::stems::Stem;
-use crate::plan::step::Step;
+use crate::plan::step::{Step, HELD_CLOSE, HELD_OPEN};
 
 /// The names `text` refers to as `$(NAME)` or `${NAME}`, in the order it
 /// writes them. A function call gives the function's name.
@@ -2639,9 +2639,7 @@ pub(crate) fn match_pattern(pat: &str, word: &str) -> Option<String> {
 /// kind, a key, and the command, between marks no recipe writes. It is written
 /// into no plan — [`MakeModel::carry`] writes each as what the plan says, and
 /// [`MakeModel::settle`] answers the ones a plan's shape depends on.
-const HELD_OPEN: char = '\u{2}';
 const HELD_SEP: char = '\u{4}';
-const HELD_CLOSE: char = '\u{3}';
 
 /// What kind of command an expansion holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -5277,10 +5275,18 @@ impl MakeModel {
         match steps {
             None => (0..fixed.len()).for_each(|n| fixed[n] = word(n)),
             Some(steps) => {
-                let _ = crate::spec::rewrite_step_strings(steps, &mut |position, _, text| {
+                // The address of a fetch is one word whatever a run gives it:
+                // an empty one is a fetch that fails, as its tool's would. Not
+                // where the default is more than an address, an option before
+                // it, say.
+                let address = |n: usize| {
+                    let (held, _) = &parked.held[n];
+                    !self.default_of(&held.key).contains(|c| crate::spec::read_as_more(c, true, "url"))
+                };
+                let _ = crate::spec::rewrite_step_strings(steps, &mut |position, field, text| {
                     if position == crate::spec::StepText::Data {
                         for n in 0..parked.held.len() {
-                            fixed[n] |= word(n) && text.contains(&parked_word(n));
+                            fixed[n] |= word(n) && text.contains(&parked_word(n)) && !(field == "url" && address(n));
                         }
                     }
                     Ok(None)

@@ -4556,8 +4556,9 @@ fn a_plan_only_repo_fails_a_step_whose_input_is_missing() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
-/// Answer `GET` or `POST` of `/there` with `there\n`, and of any other path with
-/// a 404 and a page that says so, on a local port. The port.
+/// Answer `GET` or `POST` of `/there`, whatever query follows it, with `there\n`,
+/// and of any other path with a 404 and a page that says so, on a local port.
+/// The port.
 fn serve_there_or_404() -> u16 {
     use std::io::{BufRead as _, BufReader, Read as _, Write as _};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -4579,7 +4580,7 @@ fn serve_there_or_404() -> u16 {
                 }
             }
             let _ = reader.read_exact(&mut vec![0; length]);
-            let (status, body) = match request.split_whitespace().nth(1) {
+            let (status, body) = match request.split(['?', ' ']).nth(1) {
                 Some("/there") => ("200 OK", "there\n"),
                 _ => ("404 Not Found", "not found\n"),
             };
@@ -4666,6 +4667,65 @@ fn a_download_that_gets_an_http_error_fails_and_leaves_no_file() {
         }
         assert!(wrong.is_empty(), "the {run} run:\n{}\n\n{log}", wrong.join("\n"));
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// **The acceptance test applied to a download whose address the run gives.**
+///
+/// A variable a recipe's `curl` or `wget` line names is the run's to give,
+/// wherever it stands in the line: the server ahead of a path, the whole
+/// address, a header, an option's value. The plan refers to it, so with the
+/// build configuration gone each download is made from the address this run
+/// names, on its command line or in its environment, and from the default
+/// where it names none.
+#[test]
+fn a_download_is_made_from_the_address_the_run_gives() {
+    let root = scratch("fetch_addresses");
+    let server = format!("http://127.0.0.1:{}", serve_there_or_404());
+    let rules = [
+        ("to-file.txt", "wget $(U)/there -O $@"),
+        ("curl.txt", "curl -sL -H \"$(HEADER)\" $(U)/there -o $@"),
+        ("quoted.txt", "curl -sL \"$(U)/there\" > $@"),
+        ("named.txt", "wget $(U)/there && mv there $@"),
+        ("piped.txt", "curl -sL $(U)/there | cat > $@"),
+        ("decoded.txt", "wget --compression=$(CODING) $(U)/there -O $@"),
+        ("whole.txt", "wget $(URL) -O $@"),
+        ("unset.txt", "wget $(UNSET)/there -O $@"),
+    ];
+    let targets: Vec<&str> = rules.iter().map(|(target, _)| *target).collect();
+    let text: String = rules.iter().map(|(target, recipe)| format!("{target}:\n\t{recipe}\n")).collect();
+    // Nothing answers on the port the defaults name but the last one.
+    let makefile = |u: &str| {
+        format!(
+            "U ?= {u}\nURL ?= {u}/there?as=text\nHEADER ?= Accept: text/plain\nCODING ?= gzip\nall: {}\n{text}",
+            targets.join(" ")
+        )
+    };
+    let build = |u: &str, args: &[String], env: &[(&str, String)]| {
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root.join("Makefile"), &makefile(u));
+        let om = |args: &[String], env: &[(&str, String)]| {
+            let out = bin().arg("make").args(args).arg("-C").arg(&root).envs(env.iter().cloned()).output().unwrap();
+            (out.status.success(), String::from_utf8_lossy(&out.stderr).to_string())
+        };
+        let (planned, log) = om(&["--plan-only".to_string(), "--regenerate".to_string()], &[]);
+        assert!(planned, "{log}");
+        std::fs::remove_file(root.join("Makefile")).unwrap();
+        let mut given = vec!["-k".to_string(), "all".to_string()];
+        given.extend(args.iter().cloned());
+        let (_, log) = om(&given, env);
+        for target in &targets {
+            let made = std::fs::read_to_string(root.join(target)).ok();
+            assert_eq!(made.as_deref(), Some("there\n"), "{target} under {args:?} and {env:?}\n{log}");
+        }
+    };
+    let nowhere = "http://127.0.0.1:9";
+    let given = |name: &str, value: &str| format!("{name}={value}");
+    let unset = given("UNSET", &server);
+    let (u, url) = (server.clone(), format!("{server}/there"));
+    build(nowhere, &[given("U", &u), given("URL", &url), unset.clone()], &[]);
+    build(nowhere, &[], &[("U", u), ("URL", url), ("UNSET", server.clone())]);
+    build(&server, &[unset], &[]);
     let _ = std::fs::remove_dir_all(&root);
 }
 
