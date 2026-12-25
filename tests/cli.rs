@@ -5113,6 +5113,67 @@ fn assert_fixture_writes(dir: &str, cases: &[(&str, &str, &str)]) {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// A document is read by its own words, though what it imports is read in the
+/// middle of it: `nested-documents/root.obo` has the id space, the ontology id
+/// and the `[Typedef]`s it states, and not those of the OBO file it imports,
+/// which gives the same prefix and the same names other meanings. As ROBOT
+/// 1.9.11 converts and merges it.
+#[test]
+fn an_obo_document_keeps_its_ids_from_the_obo_document_it_imports() {
+    assert_fixture_writes(
+        "nested-documents",
+        &[
+            ("convert", "root.obo", "root.convert.robot.ofn"),
+            ("convert", "root.obo", "root.convert.robot.obo"),
+            ("merge", "root.obo", "root.merge.robot.ofn"),
+            ("merge", "root.obo", "root.merge.robot.obo"),
+        ],
+    );
+}
+
+/// The relative IRIs of a document fetched by its IRI are relative to that, and
+/// those of a file it imports to the file's, as ROBOT 1.9.11 reads
+/// `nested-documents/importing.ttl` behind a server.
+#[test]
+fn the_import_of_a_fetched_document_has_the_base_of_its_own_file() {
+    use std::io::{BufRead as _, Write as _};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/nested-documents");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let root = format!("http://127.0.0.1:{}/importing.ttl", listener.local_addr().unwrap().port());
+    let body = std::fs::read_to_string(dir.join("importing.ttl")).unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 && !line.trim().is_empty() {
+                line.clear();
+            }
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    let out = tmp("import-of-a-fetched-document.ofn");
+    let run = bin()
+        .args(["merge", "--catalog"])
+        .arg(dir.join("catalog-v001.xml"))
+        .args(["--input-iri", &root, "-o"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let written = std::fs::read_to_string(&out).unwrap();
+    let declared: Vec<&str> = written.lines().filter(|l| l.starts_with("Declaration(")).collect();
+    assert_eq!(
+        declared,
+        [
+            format!("Declaration(Class(<file:{}/relative.ttl#a>))", dir.display()),
+            format!("Declaration(Class(<{root}#other>))"),
+            format!("Declaration(Class(<{root}#own>))"),
+        ]
+    );
+    let _ = std::fs::remove_file(&out);
+}
+
 /// The imports a document names are numbered where its syntax has them: ahead
 /// of its own anonymous individuals in functional syntax, OWL/XML and
 /// Manchester syntax, after those of the `owl-axioms:` clause in OBO, and among
