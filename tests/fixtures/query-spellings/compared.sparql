@@ -1,0 +1,2 @@
+PREFIX : <http://example.org/>
+SELECT ?v (?v = 1 AS ?equal) (?v < 2 AS ?less) (?v IN (1, 7) AS ?in) (sameTerm(?v, 1) AS ?same) WHERE { ?s :p|:r ?v FILTER(isNumeric(?v)) } ORDER BY STR(?v)

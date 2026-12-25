@@ -1,0 +1,2 @@
+PREFIX : <http://example.org/>
+SELECT ?v WHERE { ?s :p ?v FILTER NOT EXISTS { ?t :q ?v } } ORDER BY STR(?v)

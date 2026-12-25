@@ -1,0 +1,2 @@
+PREFIX : <http://example.org/>
+SELECT ?v ?s WHERE { ?s :p|:r ?v VALUES ?v { 1 7 1.5 } } ORDER BY STR(?v)

@@ -1,7 +1,7 @@
 //! `merge` — combine multiple ontologies (and optionally their import
 //! closures) into a single ontology.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::Args as ClapArgs;
 use std::collections::{BTreeSet, HashSet};
@@ -124,7 +124,7 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
     let mut sources: Vec<Source> = args.inputs.iter().cloned().map(Source::File).collect();
     sources.extend(args.common.input_iri.iter().cloned().map(Source::Iri));
     if let Some(pattern) = args.input_globs.first() {
-        sources.extend(expand_glob(pattern)?.into_iter().map(Source::File));
+        sources.extend(expand_glob(pattern, Path::new(""))?.into_iter().map(Source::File));
     }
     // Drop empty *stamp* inputs (e.g. UBERON's `tmp/bridges`, a `touch`ed marker
     // listed among a `merge`'s prerequisites): they carry no axioms, so merging
@@ -882,19 +882,19 @@ pub(crate) fn ontology_iri(model: &Model) -> Option<String> {
     None
 }
 
-/// The files an `--inputs` pattern names: those in the pattern's directory
-/// whose names match its last component, where `*` matches any run of
-/// characters and `?` exactly one. A pattern with neither is refused. A
-/// directory that does not exist, or a pattern nothing matches, names no file
-/// and says so. The files come in name order.
-pub(crate) fn expand_glob(pattern: &str) -> anyhow::Result<Vec<PathBuf>> {
+/// The files an `--inputs` pattern names, read from the directory `base`: those
+/// in the pattern's directory whose names match its last component, where `*`
+/// matches any run of characters and `?` exactly one. A pattern with neither is
+/// refused. A directory that does not exist, or a pattern nothing matches, names
+/// no file and says so. The files come in name order.
+pub(crate) fn expand_glob(pattern: &str, base: &Path) -> anyhow::Result<Vec<PathBuf>> {
     if !pattern.contains('*') && !pattern.contains('?') {
         anyhow::bail!("WILDCARD ERROR --inputs argument must be a quoted wildcard pattern");
     }
     let path = PathBuf::from(pattern);
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
-    if !dir.is_dir() {
+    if !base.join(&dir).is_dir() {
         status!("ERROR '{}' is not a valid directory for --inputs pattern", dir.display());
         return Ok(Vec::new());
     }
@@ -903,7 +903,7 @@ pub(crate) fn expand_glob(pattern: &str) -> anyhow::Result<Vec<PathBuf>> {
         .map(|f| f.to_string_lossy().to_string())
         .unwrap_or_default();
     let mut out = Vec::new();
-    let rd = std::fs::read_dir(&dir)
+    let rd = std::fs::read_dir(base.join(&dir))
         .map_err(|e| anyhow::anyhow!("reading dir for pattern `{pattern}` ({}): {e}", dir.display()))?;
     for entry in rd.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();

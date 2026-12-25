@@ -138,123 +138,6 @@ enum ResultFormat {
     Txt,
 }
 
-/// The marker prefixed to a literal's datatype IRI while it sits in the store.
-const LITERAL_MASK: &str = "urn:owlmake:lexical:";
-
-/// The datatypes oxigraph's storage layer encodes as a parsed VALUE rather than
-/// as a lexical form (`EncodedTerm::{Float,Double,Integer,Decimal,DateTime,…}`),
-/// so that `"0.0"^^xsd:float` comes back out of the store as `"0"^^xsd:float` and
-/// `"0"^^xsd:short` as `"0"^^xsd:integer`.
-fn value_encoded_datatype(dt: &str) -> bool {
-    matches!(
-        dt.strip_prefix("http://www.w3.org/2001/XMLSchema#"),
-        Some(
-            "float"
-                | "double"
-                | "integer"
-                | "byte"
-                | "short"
-                | "int"
-                | "long"
-                | "unsignedByte"
-                | "unsignedShort"
-                | "unsignedInt"
-                | "unsignedLong"
-                | "positiveInteger"
-                | "negativeInteger"
-                | "nonPositiveInteger"
-                | "nonNegativeInteger"
-                | "decimal"
-                | "dateTime"
-                | "dateTimeStamp"
-                | "time"
-                | "date"
-                | "gYearMonth"
-                | "gYear"
-                | "gMonthDay"
-                | "gDay"
-                | "gMonth"
-                | "duration"
-                | "yearMonthDuration"
-                | "dayTimeDuration"
-        )
-    )
-}
-
-/// Load `rdf` into `store` with every literal's exact lexical form and datatype
-/// intact: a SPARQL UPDATE that never mentions a literal must leave its spelling
-/// alone.
-///
-/// oxigraph stores the datatypes above as parsed values, so the lexical form is
-/// whatever its writer chooses to print — `"0.0"^^xsd:float` becomes `"0"`, and
-/// `"0"^^xsd:short` loses `short` for `integer`. A literal whose spelling the
-/// store would not give back is therefore stored under a MARKED datatype the
-/// encoder has no native form for, so it is kept as a lexical form; the marker
-/// comes back off the dumped bytes in [`unmask_literals`]. Literals the store
-/// does reproduce exactly are left as they are, so SPARQL keeps its numeric and
-/// date semantics for every value that is written canonically.
-fn load_preserving_literals(store: &Store, rdf: &[u8]) -> anyhow::Result<()> {
-    use oxigraph::model::{Literal, NamedNode, Quad, Term};
-    use std::collections::HashMap;
-
-    let probe = Store::new().map_err(|e| anyhow!("store init: {e}"))?;
-    let subj = NamedNode::new_unchecked(format!("{LITERAL_MASK}probe"));
-    let pred = NamedNode::new_unchecked(format!("{LITERAL_MASK}probe"));
-    // (datatype, lexical form) -> does the store give the same spelling back?
-    let mut preserved: HashMap<(String, String), bool> = HashMap::new();
-    let mut roundtrips = |lex: &str, dt: &str| -> anyhow::Result<bool> {
-        let k = (dt.to_string(), lex.to_string());
-        if let Some(&hit) = preserved.get(&k) {
-            return Ok(hit);
-        }
-        let lit = Literal::new_typed_literal(lex, NamedNode::new_unchecked(dt));
-        let q = Quad::new(subj.clone(), pred.clone(), lit, GraphNameRef::DefaultGraph);
-        probe.insert(&q).map_err(|e| anyhow!("literal probe: {e}"))?;
-        let back = probe
-            .iter()
-            .next()
-            .transpose()
-            .map_err(|e| anyhow!("literal probe: {e}"))?;
-        let same = match back.as_ref().map(|q| &q.object) {
-            Some(Term::Literal(l)) => l.value() == lex && l.datatype().as_str() == dt,
-            _ => false,
-        };
-        probe.clear().map_err(|e| anyhow!("literal probe: {e}"))?;
-        preserved.insert(k, same);
-        Ok(same)
-    };
-
-    for quad in RdfParser::from_format(RdfFormat::RdfXml).for_slice(rdf) {
-        let mut quad = quad.map_err(|e| anyhow!("loading ontology triples: {e}"))?;
-        if let Term::Literal(l) = &quad.object {
-            let dt = l.datatype().as_str().to_string();
-            if value_encoded_datatype(&dt) && !roundtrips(l.value(), &dt)? {
-                quad.object = Literal::new_typed_literal(
-                    l.value(),
-                    NamedNode::new_unchecked(format!("{LITERAL_MASK}{dt}")),
-                )
-                .into();
-            }
-        }
-        store.insert(&quad).map_err(|e| anyhow!("loading ontology triples: {e}"))?;
-    }
-    Ok(())
-}
-
-/// Strip the datatype marker [`load_preserving_literals`] applied, restoring each
-/// masked literal's original datatype IRI in the dumped RDF/XML. Only the
-/// `rdf:datatype` attribute is rewritten, so a literal whose own text happens to
-/// contain the marker is left alone.
-fn unmask_literals(dumped: Vec<u8>) -> Vec<u8> {
-    let marked = format!("rdf:datatype=\"{LITERAL_MASK}");
-    if !dumped.windows(marked.len()).any(|w| w == marked.as_bytes()) {
-        return dumped;
-    }
-    String::from_utf8_lossy(&dumped)
-        .replace(marked.as_str(), "rdf:datatype=\"")
-        .into_bytes()
-}
-
 /// A `GROUP_CONCAT` column: which output column it is, the separator, and the
 /// predicate whose objects it concatenates.
 struct ConcatCol {
@@ -864,6 +747,18 @@ fn optional_patterns(sparql: &str) -> Vec<(String, String, String)> {
     out
 }
 
+/// The triple pattern `terms` completes, the subject and the predicate carried
+/// over a `;` or a `,` from the pattern before it.
+fn completed_pattern(subject: &str, predicate: &str, terms: &[String]) -> Option<(String, String, String)> {
+    let (s, p, o) = match terms {
+        [s, p, o] => (s.as_str(), p.as_str(), o),
+        [p, o] => (subject, p.as_str(), o),
+        [o] => (subject, predicate, o),
+        _ => return None,
+    };
+    Some((s.to_string(), p.to_string(), o.clone()))
+}
+
 /// The triple patterns of one group, in the order written.
 fn patterns_in(block: &str) -> Vec<(String, String, String)> {
     let mut out = Vec::new();
@@ -878,6 +773,11 @@ fn patterns_in(block: &str) -> Vec<(String, String, String)> {
             || up.starts_with("BIND")
             || raw.starts_with('[')
         {
+            // A clause ends the pattern before it, with a `.` between them or
+            // without; a `[` is part of one.
+            if !raw.starts_with('[') {
+                out.extend(completed_pattern(&subject, &predicate, &terms));
+            }
             break;
         }
         let mut tok = raw;
@@ -902,18 +802,9 @@ fn patterns_in(block: &str) -> Vec<(String, String, String)> {
             None => {}
         }
         for sep in ends {
-            match terms.len() {
-                3 => {
-                    subject = terms[0].clone();
-                    predicate = terms[1].clone();
-                    out.push((terms[0].clone(), terms[1].clone(), terms[2].clone()));
-                }
-                2 => {
-                    predicate = terms[0].clone();
-                    out.push((subject.clone(), terms[0].clone(), terms[1].clone()));
-                }
-                1 => out.push((subject.clone(), predicate.clone(), terms[0].clone())),
-                _ => {}
+            if let Some(pattern) = completed_pattern(&subject, &predicate, &terms) {
+                (subject, predicate) = (pattern.0.clone(), pattern.1.clone());
+                out.push(pattern);
             }
             terms.clear();
             if sep == '.' || sep == '}' {
@@ -1198,7 +1089,7 @@ fn finish_table(
     // in slot order. That happens above the graph, so it stands whether or not the
     // rows came from `--tdb`.
     let grouped = modifiers.order_by.is_none()
-        && apply_jena_group_order(table, q, sparql, &modifiers.group_by);
+        && apply_jena_group_order(table, q, sparql, &modifiers);
     // An `ORDER BY` sorts by its conditions and then, for solutions those leave
     // equal, by the whole binding — see `apply_order_by_tiebreak`.
     if let Some(order) = &modifiers.order_by {
@@ -1333,6 +1224,51 @@ fn apply_jena_path_distinct_order(table: &mut QueryTable, q: &Queryable, sparql:
     true
 }
 
+/// The first pattern of a body, where it fixes its predicate alone: its subject's
+/// variable, the predicate and its object's variable.
+fn leading_predicate(sparql: &str) -> Option<(String, String, String)> {
+    let patterns = main_patterns(sparql);
+    let (s, p, o) = patterns.first().filter(|(_, p, _)| !p.ends_with(['*', '+', '?']))?;
+    let predicate = match p.strip_prefix('<').and_then(|x| x.strip_suffix('>')) {
+        Some(iri) => iri.to_string(),
+        None if p == "a" => "http://www.w3.org/1999/02/22-rdf-syntax-ns#type".to_string(),
+        None => {
+            let (name, local) = p.split_once(':')?;
+            let prefixes = query_prefixes(sparql);
+            let (_, ns) = prefixes.iter().find(|(n, _)| n == name)?;
+            format!("{ns}{local}")
+        }
+    };
+    Some((bare_var(s)?, predicate, bare_var(o)?))
+}
+
+/// Order the rows of a body whose first pattern fixes only its predicate, and
+/// where no other fixes its object: the graph answers that pattern from the
+/// predicate's bunch, in slot order, and joins the others to each pair it finds.
+/// The rows of one pair keep the order they arrived in. The table shows both of
+/// the pattern's variables.
+fn apply_jena_predicate_scan_order(table: &mut QueryTable, q: &Queryable, sparql: &str) -> bool {
+    if table.tsv_rows.len() != table.rows.len() {
+        return false;
+    }
+    let Some((s, predicate, o)) = leading_predicate(sparql) else { return false };
+    let col_of = |v: &str| table.columns.iter().position(|c| c == v);
+    let (Some(sc), Some(oc)) = (col_of(&s), col_of(&o)) else { return false };
+    let Some(pairs) = q.predicate_terms(&predicate) else { return false };
+    let mut rank: std::collections::HashMap<(String, String), usize> = Default::default();
+    for (k, (subject, object)) in pairs.into_iter().enumerate() {
+        rank.entry((format!("<{subject}>"), object)).or_insert(k);
+    }
+    let place = |i: usize| {
+        let row = &table.tsv_rows[i];
+        rank.get(&(row[sc].clone(), row[oc].clone())).copied().unwrap_or(usize::MAX)
+    };
+    let mut idx: Vec<usize> = (0..table.rows.len()).collect();
+    idx.sort_by_cached_key(|&i| (place(i), i));
+    reorder_rows(table, &idx);
+    true
+}
+
 /// The groups a block opens with — `{ … } UNION { … } …` — each without its
 /// braces, and whatever follows the last of them. A block that does not open
 /// with a group has none. `None` when a group's braces do not close.
@@ -1370,17 +1306,17 @@ fn union_groups(inner: &str) -> Option<(Vec<&str>, &str)> {
     }
 }
 
-/// Order the rows of a `SELECT DISTINCT ?w` whose body is a UNION of groups
-/// that each hold one triple pattern — or is a lone pattern with only its
-/// predicate bound — by the order the graph answers it in: the branches in
+/// Order the rows of a `SELECT DISTINCT` whose body is a UNION of groups that
+/// each hold one triple pattern — or, for one column, a lone pattern with only
+/// its predicate bound — by the order the graph answers it in: the branches in
 /// turn, each pattern answered from the index its bound terms select (the
 /// object's bunch when the object is bound, the predicate's when only the
-/// predicate is), and DISTINCT keeping each `?w` at its first appearance. A
+/// predicate is), and DISTINCT keeping each row at its first appearance. A
 /// solution the body's filters remove establishes no appearance: the solutions
 /// come from a run of the same body that projects every variable.
 fn apply_jena_union_scan_order(table: &mut QueryTable, q: &Queryable, sparql: &str) -> bool {
     const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
-    if table.columns.len() != 1 || table.rows.len() < 2 {
+    if table.columns.is_empty() || table.rows.len() < 2 {
         return false;
     }
     if !sparql.to_ascii_uppercase().contains("DISTINCT") {
@@ -1399,12 +1335,11 @@ fn apply_jena_union_scan_order(table: &mut QueryTable, q: &Queryable, sparql: &s
         Some(format!("{ns}{local}"))
     };
     let var_of = |t: &str| t.strip_prefix('?').or_else(|| t.strip_prefix('$')).map(str::to_string);
-    let w = table.columns[0].clone();
     let Some(block) = where_block(sparql) else { return false };
     let inner = &block[1..block.len() - 1];
     let Some((groups, rest)) = union_groups(inner) else { return false };
     let branches: Vec<(String, String, String)> = match groups.len() {
-        0 => {
+        0 if table.columns.len() == 1 => {
             let pats = patterns_in(&format!("{inner} ."));
             let [(s, p, o)] = pats.as_slice() else { return false };
             if var_of(s).is_none() || var_of(p).is_some() || var_of(o).is_none() {
@@ -1412,7 +1347,7 @@ fn apply_jena_union_scan_order(table: &mut QueryTable, q: &Queryable, sparql: &s
             }
             vec![(s.clone(), p.clone(), o.clone())]
         }
-        1 => return false,
+        0 | 1 => return false,
         _ => {
             // Anything after the union other than a filter joins against it.
             let tail = rest.trim();
@@ -1455,7 +1390,7 @@ fn apply_jena_union_scan_order(table: &mut QueryTable, q: &Queryable, sparql: &s
             })
             .collect()
     };
-    let mut rank: std::collections::HashMap<String, usize> = Default::default();
+    let mut rank: std::collections::HashMap<Vec<String>, usize> = Default::default();
     for (s, p, o) in &branches {
         let (Some(sv), Some(pred)) = (var_of(s), expand(p)) else { return false };
         if p.ends_with('*') {
@@ -1479,10 +1414,9 @@ fn apply_jena_union_scan_order(table: &mut QueryTable, q: &Queryable, sparql: &s
             if !surviving.contains(&key) {
                 continue;
             }
-            if let Some((_, value)) = solution.into_iter().find(|(v, _)| *v == w) {
-                let next = rank.len();
-                rank.entry(value).or_insert(next);
-            }
+            let value_of = |c: &String| solution.iter().find(|(v, _)| v == c).map(|(_, value)| value.clone());
+            let next = rank.len();
+            rank.entry(table.columns.iter().map(|c| value_of(c).unwrap_or_default()).collect()).or_insert(next);
         }
     }
     if rank.is_empty() {
@@ -1490,8 +1424,7 @@ fn apply_jena_union_scan_order(table: &mut QueryTable, q: &Queryable, sparql: &s
     }
     let mut idx: Vec<usize> = (0..table.rows.len()).collect();
     idx.sort_by_key(|&i| {
-        let val = table.tsv_rows[i].first().map(String::as_str).unwrap_or("");
-        (rank.get(val).copied().unwrap_or(usize::MAX), i)
+        (rank.get(&table.tsv_rows[i]).copied().unwrap_or(usize::MAX), i)
     });
     reorder_rows(table, &idx);
     true
@@ -1698,46 +1631,6 @@ fn renumber_blank_nodes(table: &mut QueryTable) {
     }
 }
 
-/// The `?v <p> <o>` pattern a BGP is driven by: the first triple pattern whose
-/// predicate and object are both concrete. It is the outer loop of the scan, so
-/// the order its subjects come back in is the order the whole solution sequence
-/// is built in.
-fn driving_pattern(sparql: &str) -> Option<(String, String, String)> {
-    let prefixes = query_prefixes(sparql);
-    let expand = |t: &str| -> Option<String> {
-        if let Some(i) = t.strip_prefix('<').and_then(|x| x.strip_suffix('>')) {
-            return Some(i.to_string());
-        }
-        if t == "a" {
-            return Some("http://www.w3.org/1999/02/22-rdf-syntax-ns#type".to_string());
-        }
-        let (name, local) = t.split_once(':')?;
-        let (_, ns) = prefixes.iter().find(|(n, _)| n == name)?;
-        Some(format!("{ns}{local}"))
-    };
-    let body = match sparql.to_ascii_uppercase().find("WHERE") {
-        Some(i) => &sparql[i + 5..],
-        None => return None,
-    };
-    let toks: Vec<&str> = body.split_whitespace().collect();
-    let mut i = 0usize;
-    while i + 2 < toks.len() {
-        let s = toks[i].trim_matches(|c: char| matches!(c, '{' | '}' | '.' | ';' | ','));
-        if let Some(var) = s.strip_prefix('?').or_else(|| s.strip_prefix('$')) {
-            let p = toks[i + 1];
-            let o = toks[i + 2].trim_end_matches(['.', ';', ',', '}']);
-            if !p.starts_with('?') && !p.starts_with('$') && !o.starts_with('?') && !o.starts_with('$')
-            {
-                if let (Some(pi), Some(oi)) = (expand(p), expand(o)) {
-                    return Some((var.to_string(), pi, oi));
-                }
-            }
-        }
-        i += 1;
-    }
-    None
-}
-
 /// The `WHERE { … }` block of a query, braces included.
 fn where_block(sparql: &str) -> Option<&str> {
     let at = sparql.to_ascii_uppercase().find("WHERE")?;
@@ -1761,120 +1654,154 @@ fn where_block(sparql: &str) -> Option<&str> {
     None
 }
 
-/// The position each GROUP BY key was first reached in, as a rank.
-///
-/// The groups are accumulated in insertion order within a bucket, and the
-/// insertion order is the order the scan produced them: the driving pattern's
-/// subjects come out of their bunch in slot order, so a key's rank is the lowest
-/// slot of any solution that carries it. `None` when the query has no driving
-/// pattern, or the auxiliary scan cannot be run.
+/// The position each group was first reached in, by the values of its keys in
+/// their solution-table form: the solutions are grouped as they are found, so it
+/// is the order a run of the same body finds the keys in. `None` when no order is
+/// known for the body's solutions.
 fn group_scan_ranks(
     q: &Queryable,
     sparql: &str,
-    vars: &[String],
-) -> Option<std::collections::HashMap<Vec<String>, i32>> {
-    use crate::sparql::jena_order as jo;
-    let (subj_var, pred, obj) = driving_pattern(sparql)?;
-    let cap = jo::capacity_for(q.object_triple_count(&obj))?;
+    keys: &[String],
+) -> Option<std::collections::HashMap<Vec<String>, usize>> {
     let block = where_block(sparql)?;
-    let prologue = {
-        let up = sparql.to_ascii_uppercase();
-        let at = up.find("SELECT")?;
-        &sparql[..at]
-    };
-    let aux = format!("{prologue}SELECT * WHERE {block}");
-    let table = q.query_table(&aux).ok()?;
-    let sc = table.columns.iter().position(|c| *c == subj_var)?;
-    let mut kc: Vec<usize> = Vec::with_capacity(vars.len());
-    for v in vars {
-        kc.push(table.columns.iter().position(|c| c == v)?);
-    }
-    let ph = jo::node_hash(&pred);
-    let oh = jo::node_hash(&obj);
-    let mut out: std::collections::HashMap<Vec<String>, i32> = Default::default();
-    for row in &table.rows {
-        let Some(s) = row.get(sc) else { continue };
-        let slot = jo::slot(jo::node_hash(s), ph, oh, cap);
-        let key: Vec<String> =
-            kc.iter().map(|&c| row.get(c).cloned().unwrap_or_default()).collect();
-        let e = out.entry(key).or_insert(i32::MAX);
-        if slot < *e {
-            *e = slot;
+    let prologue = &sparql[..sparql.to_ascii_uppercase().find("SELECT")?];
+    // The keys, and beside them the variables the solutions are ordered by.
+    let solutions = |others: Vec<String>| -> Option<(String, QueryTable)> {
+        let mut variables = keys.to_vec();
+        for v in others {
+            if !variables.contains(&v) {
+                variables.push(v);
+            }
         }
+        let projected: Vec<String> = variables.iter().map(|v| format!("?{v}")).collect();
+        let body = format!("{prologue}SELECT DISTINCT {} WHERE {block}", projected.join(" "));
+        let table = q.query_table(&body).ok()?;
+        Some((body, table))
+    };
+    let patterns = main_patterns(sparql);
+    let fixes_its_object = |(s, _, o): &(String, String, String)| bare_var(s).is_some() && !o.starts_with(['?', '$']);
+    let union = union_groups(&block[1..block.len() - 1]).is_some_and(|(groups, _)| groups.len() > 1);
+    let fixed = patterns.iter().any(fixes_its_object);
+    // Anything else reads the whole graph, whose order is not known.
+    if !union && !fixed && leading_predicate(sparql).is_none() {
+        return None;
     }
-    Some(out)
+    let (body, mut table) = if union {
+        solutions(Vec::new())?
+    } else {
+        let mut others: Vec<String> = patterns.iter().filter_map(|(s, _, _)| bare_var(s)).collect();
+        others.extend(patterns.first().and_then(|(_, _, o)| bare_var(o)));
+        solutions(others)?
+    };
+    let ordered = if union {
+        apply_jena_union_scan_order(&mut table, q, &body)
+    } else if fixed {
+        apply_jena_scan_order(&mut table, q, &body)
+    } else {
+        apply_jena_predicate_scan_order(&mut table, q, &body)
+    };
+    if !ordered {
+        return None;
+    }
+    let mut ranks = std::collections::HashMap::new();
+    for (rank, row) in table.tsv_rows.iter().enumerate() {
+        ranks.entry(row[..keys.len()].to_vec()).or_insert(rank);
+    }
+    Some(ranks)
 }
 
-/// Put the rows into the order the grouping hash table hands them back: ascending
-/// slot, and within a slot the order the groups were first seen.
+/// The hash of a solution cell's node, from its solution-table form: an IRI's or
+/// a blank node's by its name, and a literal's by its value
+/// ([`crate::sparql::literal_value_hash`]).
+fn cell_hash(cell: &str) -> Option<i32> {
+    let iri = cell.strip_prefix('<').and_then(|c| c.strip_suffix('>'));
+    if let Some(name) = iri.or_else(|| cell.strip_prefix("_:")) {
+        return Some(crate::sparql::jena_order::node_hash(name));
+    }
+    let (value, language, datatype) = literal_parts(cell);
+    crate::sparql::literal_value_hash(&value, &datatype, language.is_some())
+}
+
+/// Put the rows of a `GROUP BY` query into the order the grouping hash table hands
+/// its groups back in: ascending slot, and within a slot the order the groups were
+/// first reached in. The query's `DISTINCT`, `OFFSET` and `LIMIT` are of the rows
+/// in that order. (A slot more than eight groups share is kept as a tree, whose
+/// order this does not reproduce.)
 ///
 /// Returns whether the order was applied. It is not when the query does not group,
-/// when a grouping variable is not projected — the key cannot be rebuilt from the
-/// table then — or when a key value is neither an IRI nor a string, whose hash is
-/// its lexical form's.
-fn apply_jena_group_order(table: &mut QueryTable, q: &Queryable, sparql: &str, vars: &[String]) -> bool {
+/// or when a key has no reproducible hash: an expression without a name, whose
+/// variable is made up on each run, or a value [`cell_hash`] has none for.
+fn apply_jena_group_order(
+    table: &mut QueryTable,
+    q: &Queryable,
+    sparql: &str,
+    modifiers: &crate::sparql::SolutionModifiers,
+) -> bool {
     use crate::sparql::jena_order as jo;
-    if vars.is_empty() || table.rows.len() < 2 || table.tsv_rows.len() != table.rows.len() {
+    let keys = &modifiers.group_by;
+    if keys.is_empty() || table.tsv_rows.len() != table.rows.len() {
         return false;
     }
-    let mut cols: Vec<(String, usize)> = Vec::new();
-    for v in vars {
-        let Some(ci) = table.columns.iter().position(|c| c == v) else { return false };
-        cols.push((v.clone(), ci));
+    // The rows are placed among every group's, by the keys. Where the query shows
+    // neither, they are read again with both.
+    let cut = modifiers.offset > 0 || modifiers.limit.is_some();
+    let hidden = keys.iter().any(|k| !table.columns.contains(k));
+    if hidden && modifiers.reduced {
+        return false;
     }
-    let mut hashes: Vec<i32> = Vec::with_capacity(table.rows.len());
-    for r in 0..table.rows.len() {
-        let mut entries: Vec<(&str, i32)> = Vec::with_capacity(cols.len());
-        for (name, ci) in &cols {
-            let tsv = table.tsv_rows[r].get(*ci).map(String::as_str).unwrap_or("");
-            let val = table.rows[r].get(*ci).map(String::as_str).unwrap_or("");
-            // An unbound value is not in the key at all.
-            if tsv.is_empty() {
-                continue;
-            }
-            let node = if tsv.starts_with('<') && tsv.ends_with('>') {
-                jo::node_hash(val)
-            } else if tsv.starts_with('"') {
-                // A plain, `xsd:string` or language-tagged literal hashes on its
-                // lexical form; any other datatype hashes on its parsed value,
-                // which is not recoverable from the table.
-                let tail = &tsv[tsv.rfind('"').unwrap_or(0) + 1..];
-                if tail.is_empty()
-                    || tail.starts_with('@')
-                    || tail == "^^<http://www.w3.org/2001/XMLSchema#string>"
-                {
-                    jo::node_hash(val)
-                } else {
-                    return false;
-                }
-            } else {
-                return false;
-            };
-            entries.push((name.as_str(), node));
+    let every_row = if cut || hidden {
+        match q.grouped_rows(sparql) {
+            Ok(rows) => Some(rows),
+            Err(_) => return false,
+        }
+    } else {
+        None
+    };
+    let rows = every_row.as_ref().unwrap_or(table);
+    let mut cols: Vec<usize> = Vec::with_capacity(keys.len());
+    for key in keys {
+        let Some(col) = rows.columns.iter().position(|c| c == key) else { return false };
+        cols.push(col);
+    }
+    let mut hashes: Vec<i32> = Vec::with_capacity(rows.rows.len());
+    for row in &rows.tsv_rows {
+        let mut entries: Vec<(&str, i32)> = Vec::with_capacity(keys.len());
+        // An unbound value is not in the key at all.
+        for (key, cell) in keys.iter().zip(cols.iter().map(|&c| &row[c])).filter(|(_, cell)| !cell.is_empty()) {
+            let Some(hash) = cell_hash(cell) else { return false };
+            entries.push((key, hash));
         }
         hashes.push(jo::binding_hash(&entries));
     }
-    // One row per group, so the table holds exactly as many keys as there are rows.
-    let cap = jo::group_table_capacity(table.rows.len());
-    let slots: Vec<usize> = hashes.iter().map(|h| jo::group_slot(*h, cap)).collect();
-    // Two keys in one slot come out in the order they were FIRST REACHED, which is
-    // the scan order — not the order the engine happened to return the groups in.
+    // The table holds every group, those a `HAVING` leaves out among them.
+    let groups = if modifiers.filters_groups { q.group_count(sparql).ok() } else { None };
+    let capacity = jo::group_table_capacity(groups.unwrap_or(rows.rows.len()));
+    let slots: Vec<usize> = hashes.iter().map(|h| jo::group_slot(*h, capacity)).collect();
     // The extra scan is only worth its cost when a slot really is shared.
     let shared = {
         let mut seen = std::collections::HashSet::new();
         slots.iter().any(|s| !seen.insert(*s))
     };
-    let ranks = if shared { group_scan_ranks(q, sparql, vars) } else { None };
-    let rank_of = |i: usize| -> i32 {
-        let Some(r) = ranks.as_ref() else { return i32::MAX };
-        let key: Vec<String> =
-            cols.iter().map(|(_, c)| table.rows[i].get(*c).cloned().unwrap_or_default()).collect();
-        r.get(&key).copied().unwrap_or(i32::MAX)
+    let ranks = if shared { group_scan_ranks(q, sparql, keys) } else { None };
+    let rank_of = |i: usize| -> usize {
+        let key: Vec<String> = cols.iter().map(|&c| rows.tsv_rows[i][c].clone()).collect();
+        ranks.as_ref().and_then(|r| r.get(&key)).copied().unwrap_or(usize::MAX)
     };
-    let mut idx: Vec<usize> = (0..table.rows.len()).collect();
-    idx.sort_by_key(|&i| (slots[i], rank_of(i), i));
-    table.rows = idx.iter().map(|&i| table.rows[i].clone()).collect();
-    table.tsv_rows = idx.iter().map(|&i| table.tsv_rows[i].clone()).collect();
+    let mut idx: Vec<usize> = (0..rows.rows.len()).collect();
+    idx.sort_by_cached_key(|&i| (slots[i], rank_of(i), i));
+    let Some(rows) = every_row else {
+        reorder_rows(table, &idx);
+        return true;
+    };
+    // Back to the query's own columns, and to the rows it keeps.
+    let own = table.columns.len();
+    if modifiers.distinct {
+        let mut seen = std::collections::HashSet::new();
+        idx.retain(|&i| seen.insert(&rows.tsv_rows[i][..own]));
+    }
+    let kept = idx.iter().skip(modifiers.offset).take(modifiers.limit.unwrap_or(usize::MAX));
+    (table.rows, table.tsv_rows) =
+        kept.map(|&i| (rows.rows[i][..own].to_vec(), rows.tsv_rows[i][..own].to_vec())).unzip();
     true
 }
 
@@ -2166,8 +2093,11 @@ pub fn step(
     // oxigraph store: load triples, apply updates, dump back, reparse.
     if !args.update.is_empty() {
         let rdf = crate::io::rendering(&model)?;
-        let store = Store::new().map_err(|e| anyhow!("store init: {e}"))?;
-        load_preserving_literals(&store, &rdf)?;
+        let store = Store::matching_values().map_err(|e| anyhow!("store init: {e}"))?;
+        for quad in RdfParser::from_format(RdfFormat::RdfXml).for_slice(&rdf) {
+            let quad = quad.map_err(|e| anyhow!("loading ontology triples: {e}"))?;
+            store.insert(&quad).map_err(|e| anyhow!("loading ontology triples: {e}"))?;
+        }
         crate::sparql::type_list_cells(&store)?;
         for upath in &args.update {
             let sparql = std::fs::read_to_string(upath)
@@ -2212,7 +2142,6 @@ pub fn step(
         store
             .dump_graph_to_writer(GraphNameRef::DefaultGraph, RdfFormat::RdfXml, &mut dumped)
             .map_err(|e| anyhow!("dumping updated store: {e}"))?;
-        let dumped = unmask_literals(dumped);
         let updated = crate::io::load_from(std::io::Cursor::new(dumped), Format::RdfXml)?;
         // Preserve the original prefix map and document metadata for downstream
         // serialization — `from_parts` alone would drop the scanned xmlns/idspaces

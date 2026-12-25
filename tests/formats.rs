@@ -141,6 +141,46 @@ fn obograph_json_omits_an_individuals_existential_when_emulating_odk() {
     assert!(!edges.iter().any(|e| e["pred"] == format!("{NS}r")), "{edges:?}");
 }
 
+/// The values of a property are ordered in a JSON graph by what the document
+/// itself types its untyped literals: `xsd:string` in Turtle, after an
+/// `xsd:anyURI`, and `rdf:PlainLiteral` in functional syntax, before it. A
+/// Turtle document written as RDF/XML by the same process leaves the order of a
+/// functional one as it was. ROBOT 1.9.10 orders each document's so.
+#[test]
+fn obograph_json_orders_literals_by_the_documents_own_untyped_datatype() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let comments = |m: &Model| -> serde_json::Value {
+        let mut json = Vec::new();
+        io::write_to_ref(m, &mut json, Format::OboGraph).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        doc["graphs"][0]["nodes"][0]["meta"]["comments"].clone()
+    };
+    let read = |text: &str, format: Format| io::load_from(std::io::Cursor::new(text.as_bytes().to_vec()), format).unwrap();
+    let mut turtle = read(
+        "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\
+         @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         <http://x/o> a owl:Ontology .\n\
+         <http://x/A> a owl:Class ; rdfs:comment \"m\" , \"z\"^^xsd:anyURI .\n",
+        Format::Turtle,
+    );
+    let functional = read(
+        "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\n\
+         Ontology(<http://x/o>\n\
+         Declaration(Class(<http://x/A>))\n\
+         AnnotationAssertion(rdfs:comment <http://x/A> \"m\")\n\
+         AnnotationAssertion(rdfs:comment <http://x/A> \"z\"^^xsd:anyURI)\n)\n",
+        Format::Functional,
+    );
+    assert_eq!(comments(&turtle), serde_json::json!(["z", "m"]));
+    assert_eq!(comments(&functional), serde_json::json!(["m", "z"]));
+    let out = std::env::temp_dir().join(format!("owlmake_formats_{}_untyped.owl", std::process::id()));
+    io::save(&mut turtle, &out).unwrap();
+    let _ = std::fs::remove_file(&out);
+    assert_eq!(comments(&functional), serde_json::json!(["m", "z"]));
+}
+
 #[test]
 fn manchester_roundtrip() {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());

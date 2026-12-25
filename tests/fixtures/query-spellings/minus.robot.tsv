@@ -1,0 +1,7 @@
+?v
+01
+1.0
+1.50
+"2"^^<http://www.w3.org/2001/XMLSchema#short>
+"2.5"^^<http://www.w3.org/2001/XMLSchema#double>
+"2020-01-01T00:00:00+00:00"^^<http://www.w3.org/2001/XMLSchema#dateTime>

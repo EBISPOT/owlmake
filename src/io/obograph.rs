@@ -21,8 +21,8 @@ use horned_owl::model::{
 use horned_owl::ontology::set::SetOntology;
 use serde::{Deserialize, Serialize};
 
+use crate::io::natural_order::NaturalOrder;
 use crate::io::obo::expand_id;
-use crate::io::owlfunc::cmp_ce;
 use crate::model::{default_prefixes, Model, XSD_BOOLEAN};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -284,9 +284,9 @@ struct GraphBuilder {
     domain_range: Vec<DomainRangeAxiom>,
     domain_range_of: HashMap<String, usize>,
     property_chains: Vec<PropertyChainAxiom>,
-    /// The document types its untyped literals `xsd:string`
-    /// (`Model::plain_literals_typed`).
-    plain_literals_typed: bool,
+    /// The order of the document's objects, which says whether it types its
+    /// untyped literals `xsd:string` (`Model::plain_literals_typed`).
+    order: NaturalOrder,
 }
 
 impl GraphBuilder {
@@ -471,13 +471,13 @@ fn is_deprecation(a: &Annotation<RcStr>) -> bool {
             if datatype_iri.as_ref() == XSD_BOOLEAN && literal.eq_ignore_ascii_case("true"))
 }
 
-/// Annotations in their order: by property, then by value.
-fn sorted_annotations<'a>(anns: impl IntoIterator<Item = &'a Annotation<RcStr>>) -> Vec<&'a Annotation<RcStr>> {
+/// Annotations in the document's `order`: by property, then by value.
+fn sorted_annotations<'a>(
+    order: NaturalOrder,
+    anns: impl IntoIterator<Item = &'a Annotation<RcStr>>,
+) -> Vec<&'a Annotation<RcStr>> {
     let mut sorted: Vec<&Annotation<RcStr>> = anns.into_iter().collect();
-    sorted.sort_by(|a, b| {
-        crate::owlapi_hash::iri_cmp(a.ap.0.as_ref(), b.ap.0.as_ref())
-            .then_with(|| crate::io::owlfunc::cmp_annotation_value(&a.av, &b.av))
-    });
+    sorted.sort_by(|a, b| order.annotation(a, b));
     sorted
 }
 
@@ -485,9 +485,9 @@ fn sorted_annotations<'a>(anns: impl IntoIterator<Item = &'a Annotation<RcStr>>)
 /// `owl:deprecated true` deprecates it, a `hasDbXref` is an xref, an
 /// `inSubset` or `hasSynonymType` a subset, and any other annotation a
 /// property value.
-fn annotations_meta<'a>(anns: impl IntoIterator<Item = &'a Annotation<RcStr>>) -> Meta {
+fn annotations_meta<'a>(order: NaturalOrder, anns: impl IntoIterator<Item = &'a Annotation<RcStr>>) -> Meta {
     let mut meta = Meta::default();
-    for a in sorted_annotations(anns) {
+    for a in sorted_annotations(order, anns) {
         let val = value_text(&a.av);
         let prop = a.ap.0.as_ref();
         if is_deprecation(a) {
@@ -518,9 +518,9 @@ fn value_meta(meta: &Meta) -> Option<Box<Meta>> {
 /// restriction on a named property to a named class a restriction. An
 /// existential restriction of any other shape is left out and the definition
 /// stands without it; an operand of any other kind leaves no definition.
-fn logical_definition(defined: &str, operands: &[CE<RcStr>]) -> Option<LogicalDefinition> {
+fn logical_definition(order: NaturalOrder, defined: &str, operands: &[CE<RcStr>]) -> Option<LogicalDefinition> {
     let mut sorted: Vec<&CE<RcStr>> = operands.iter().collect();
-    sorted.sort_by(|a, b| cmp_ce(a, b));
+    sorted.sort_by(|a, b| order.ce(a, b));
     sorted.dedup();
     let mut genus_ids = Vec::new();
     let mut restrictions = Vec::new();
@@ -559,16 +559,16 @@ fn annotate(g: &mut GraphBuilder, subject: &str, ann: &Annotation<RcStr>, axiom:
         (RDFS_COMMENT, Some(v)) => g.meta(subject).comments.push(v),
         (OIO_ID, _) => {}
         (IN_SUBSET, _) => {
-            let subset = value_object_text(&ann.av, g.plain_literals_typed);
+            let subset = value_object_text(&ann.av, g.order.plain_literals_typed);
             g.meta(subject).subsets.push(subset);
         }
         (p, Some(v)) if synonym_pred(p).is_some() => {
             // Of several synonym types, the last in annotation order is the one
             // the synonym has.
-            let synonym_type = sorted_annotations(&axiom.ann)
+            let synonym_type = sorted_annotations(g.order, &axiom.ann)
                 .into_iter()
                 .rfind(|a| a.ap.0.as_ref() == HAS_SYNONYM_TYPE)
-                .map(|a| value_object_text(&a.av, g.plain_literals_typed))
+                .map(|a| value_object_text(&a.av, g.order.plain_literals_typed))
                 .unwrap_or_default();
             let synonym = Synonym {
                 synonym_type,
@@ -650,11 +650,12 @@ fn generate_graph(model: &Model) -> Graph {
             _ => axioms.push(ac),
         }
     }
-    axioms.sort_by(|a, b| crate::io::genid::cmp_annotated_axiom(a, b));
+    let order = model.natural_order();
+    axioms.sort_by(|a, b| order.axiom(a, b));
 
-    let mut g = GraphBuilder { plain_literals_typed: model.plain_literals_typed, ..GraphBuilder::default() };
+    let mut g = GraphBuilder { order, ..GraphBuilder::default() };
     for ac in axioms {
-        let meta = annotations_meta(&ac.ann);
+        let meta = annotations_meta(order, &ac.ann);
         match &ac.component {
             Component::DeclareClass(d) => g.set_type(d.0 .0.as_ref(), CLASS),
             Component::DeclareObjectProperty(d) => g.set_type(d.0 .0.as_ref(), OBJECT_PROPERTY),
@@ -712,7 +713,7 @@ fn generate_graph(model: &Model) -> Graph {
             }
             Component::EquivalentClasses(eq) => {
                 let mut members: Vec<&CE<RcStr>> = eq.0.iter().collect();
-                members.sort_by(|a, b| cmp_ce(a, b));
+                members.sort_by(|a, b| order.ce(a, b));
                 members.dedup();
                 let named: Vec<&str> = members
                     .iter()
@@ -730,7 +731,7 @@ fn generate_graph(model: &Model) -> Graph {
                         meta: if NEST_AXIOM_ANNS.load(Ordering::Relaxed) { non_empty(meta.clone()) } else { None },
                     });
                 } else if let ([defined], [CE::ObjectIntersectionOf(operands)]) = (named.as_slice(), anonymous.as_slice()) {
-                    if let Some(ld) = logical_definition(defined, operands) {
+                    if let Some(ld) = logical_definition(order, defined, operands) {
                         g.logical_definitions.push(ld);
                     }
                 }
@@ -779,7 +780,7 @@ fn generate_graph(model: &Model) -> Graph {
             _ => {}
         }
     }
-    let mut graph_meta = annotations_meta(ontology_annotations);
+    let mut graph_meta = annotations_meta(order, ontology_annotations);
     graph_meta.version = version;
     g.build(graph_id, non_empty(graph_meta))
 }

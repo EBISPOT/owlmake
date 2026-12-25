@@ -109,7 +109,7 @@ pub fn step(
         subtrahends.push(p.clone());
     }
     if let Some(pattern) = &args.inputs {
-        subtrahends.extend(crate::cmd::merge::expand_glob(pattern)?);
+        subtrahends.extend(crate::cmd::merge::expand_glob(pattern, std::path::Path::new(""))?);
     }
     if subtrahends.is_empty() && iris.is_empty() {
         anyhow::bail!("unmerge: no ontology to subtract (give a second -i, --second-input, or --inputs)");

@@ -83,6 +83,19 @@ pub trait QueryableDataset<'a>: Sized + 'a {
     /// Builds a [`Term`] from an internal term
     fn externalize_term(&self, term: Self::InternalTerm) -> Result<Term, Self::Error>;
 
+    /// Whether a pattern whose object is one of two terms finds the other
+    ///
+    /// A dataset may match a literal by its value, and answer
+    /// [`internal_quads_for_pattern`](Self::internal_quads_for_pattern) for `1` with
+    /// a quad that holds `01`.
+    fn is_match(
+        &self,
+        a: &Self::InternalTerm,
+        b: &Self::InternalTerm,
+    ) -> Result<bool, Self::Error> {
+        Ok(a == b)
+    }
+
     // Optional methods that can be overridden for better performances
 
     /// Builds an [`ExpressionTerm`] from an internal term

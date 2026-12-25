@@ -8778,6 +8778,32 @@ fn a_string_literal_subset_or_synonym_type_is_written_as_robot_writes_it_in_json
     }
 }
 
+/// Where a property has several values they are written, and of several labels
+/// or definitions one is kept, in the order of their datatypes, and a Turtle
+/// document's untyped literals are `xsd:string`: after an `xsd:anyURI` and
+/// before an `xsd:token`. So it is for the ontology's annotations, a node's and
+/// an axiom's. The expected file is ROBOT 1.9.10's (ODK v1.6.1), the same twice.
+#[test]
+fn a_turtle_documents_untyped_literals_are_ordered_as_strings_in_json() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/json-from-owl");
+    let path = tmp("untyped-literal-order.json");
+    let run = bin()
+        .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1", "convert", "-i"])
+        .arg(fixtures.join("untyped-literal-order.ttl"))
+        .arg("-o")
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let written = std::fs::read_to_string(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+    let expected = std::fs::read_to_string(fixtures.join("untyped-literal-order.ttl.robot.json")).unwrap();
+    for (i, (got, want)) in written.lines().zip(expected.lines()).enumerate() {
+        assert_eq!(got, want, "line {}", i + 1);
+    }
+    assert_eq!(written, expected);
+}
+
 /// What no graph can hold is refused, as ROBOT 1.9.11 fails to convert it: an
 /// axiom annotated with an anonymous individual, an ontology annotation whose
 /// value is one, and a domain or range of an inverse property.
@@ -9789,6 +9815,42 @@ fn a_rename_rewrites_what_names_the_entity_and_keeps_the_rest() {
     }
 }
 
+/// Two axioms that name one blank node by `rdf:nodeID` hold one expression, and
+/// the node is written once with both naming it, whichever of the axioms is
+/// annotated, whatever the expression's form, and between two classes as within
+/// one; two equal nodes stay two. A rename copies the expressions of the axioms
+/// it rewrites, so what they shared is written for each of them, and an axiom
+/// it leaves alone keeps its node. As ROBOT 1.9.10 (ODK v1.6.1) writes both.
+#[test]
+fn a_blank_node_two_axioms_name_is_written_as_one_node() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes");
+    let rename = [
+        ["--mapping", "http://example.org/X1", "http://example.org/Y1"],
+        ["--mapping", "http://example.org/A", "http://example.org/C"],
+    ];
+    for (command, options, name) in
+        [("convert", Vec::new(), "shared-nodes"), ("rename", rename.concat(), "rename-shared-nodes")]
+    {
+        let out = tmp(&format!("{name}.written.owl"));
+        let run = bin()
+            .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1", command, "-i"])
+            .arg(fixtures.join(format!("{name}.owl")))
+            .args(options)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.owl"))).unwrap();
+        for (i, (got, want)) in written.lines().zip(expected.lines()).enumerate() {
+            assert_eq!(got, want, "{name}, line {}", i + 1);
+        }
+        assert_eq!(written, expected, "{name}");
+    }
+}
+
 /// `repair` gives every reference to a deprecated entity with a replacement
 /// that replacement, all at once, so a replacement that is itself deprecated is
 /// not followed. A class keeps its own axioms and an object property the axioms
@@ -10208,6 +10270,199 @@ fn query_writes_a_constructed_graph_as_turtle_in_the_order_its_leading_path_is_w
     };
     assert_eq!(subjects(&got), subjects(&want), "the subjects are written in another order");
     assert_eq!(got, want);
+}
+
+/// A local name or a prefix of one character is a name like any other: written
+/// after its prefix where the character may start a name (`:B`, `:1`, `:_`,
+/// `o:a`), and as a whole IRI where it may not (`<…/->`). The expected bytes are
+/// ROBOT 1.9.10's (ODK v1.6.1).
+#[test]
+fn query_writes_names_and_prefixes_of_one_character_as_turtle() {
+    let input = tmp("one-character-names.ttl");
+    std::fs::write(
+        &input,
+        "@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<http://example.org/o> a owl:Ontology .
+:B a owl:Class ; rdfs:label \"X amount\" ; rdfs:seeAlso <http://example.org/_> , <http://example.org/1> , <http://example.org/-> , <http://example.org/é> , <http://example.org/.>, <http://example.org/a.>, <http://example.org/> , <http://example.org/ab> , <http://other.org/a>, <http://other.org/->  .
+:AB a owl:Class ; rdfs:label \"two\" .
+",
+    )
+    .unwrap();
+    let prologue = "PREFIX : <http://example.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX o: <http://other.org/>
+";
+    let prefixes = "@prefix :      <http://example.org/> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix o:     <http://other.org/> .
+";
+    for (name, query, graph) in [
+        (
+            "literal",
+            "CONSTRUCT { ?c :m ?l } WHERE { ?c rdfs:label ?l . FILTER(?c = :B) }",
+            ":B      :m      \"X amount\" .",
+        ),
+        (
+            "iris",
+            "CONSTRUCT { ?c rdfs:seeAlso ?l } WHERE { ?c rdfs:seeAlso ?l }",
+            ":B      rdfs:seeAlso  <http://example.org/.> , :1 , : , <http://example.org/-> , o:a , <http://other.org/-> , :ab , :_ , :é , <http://example.org/a.> .",
+        ),
+    ] {
+        let (rq, out) = (tmp(&format!("one-character-{name}.rq")), tmp(&format!("one-character-{name}.ttl")));
+        std::fs::write(&rq, format!("{prologue}{query}\n")).unwrap();
+        let run = bin().args(["query", "-i"]).arg(&input).arg("--query").arg(&rq).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), format!("{prefixes}\n{graph}\n"), "{name}");
+    }
+}
+
+/// A `GROUP BY` query with no `ORDER BY` writes its groups in the order the
+/// grouping hash table hands them back in: by the slot of the key's hash, and
+/// within a slot in the order the groups were first reached in, whatever the key
+/// is. The groups a `HAVING` leaves out count towards the table's size, and
+/// `DISTINCT`, `LIMIT` and `OFFSET` are of the rows in that order. The expected
+/// files are ROBOT 1.9.10's (ODK v1.6.1), the same three times over.
+#[test]
+fn query_writes_groups_in_the_order_the_grouping_table_holds_them() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-groups");
+    for name in [
+        "types",
+        "parents",
+        "joined",
+        "of-classes",
+        "filtered",
+        "having",
+        "limited",
+        "hidden-key",
+        "hidden-distinct",
+        "union",
+        "integers",
+        "decimals",
+        "dates",
+    ] {
+        let out = tmp(&format!("groups-{name}.tsv"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("groups.ofn"))
+            .arg("--query")
+            .arg(fixtures.join(format!("{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("{name}.robot.tsv"))).unwrap(),
+            "{name}"
+        );
+    }
+}
+
+/// A literal keeps the spelling and the datatype it has in the document, and two
+/// spellings of one number or time are two terms: two rows, two groups, two to
+/// `DISTINCT` and to `MINUS`, and in a `VALUES` or a subquery's join. An operator
+/// compares their value, and so does a triple pattern whose object is known, be it
+/// written in the query or bound by the pattern before it. The expected files are
+/// ROBOT 1.9.10's (ODK v1.6.1), the same three times over.
+#[test]
+fn query_keeps_the_spelling_of_a_number_and_matches_its_value() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-spellings");
+    for name in [
+        "rows",
+        "counts",
+        "distinct",
+        "grouped",
+        "sorted",
+        "handed-on",
+        "aggregated",
+        "compared",
+        "constant",
+        "constants",
+        "joined",
+        "joined-back",
+        "optional",
+        "not-exists",
+        "minus",
+        "values",
+        "subquery",
+    ] {
+        let out = tmp(&format!("spellings-{name}.tsv"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("spellings.ofn"))
+            .arg("--query")
+            .arg(fixtures.join(format!("{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("{name}.robot.tsv"))).unwrap(),
+            "{name}"
+        );
+    }
+}
+
+/// An update reads a number by its value however the document writes it, and
+/// writes every literal it leaves alone as it was, as ROBOT 1.9.10 does.
+#[test]
+fn an_update_reads_the_value_of_a_spelled_number() {
+    let (input, out) = (tmp("spelled-update.ofn"), tmp("spelled-update.out.ofn"));
+    std::fs::write(
+        &input,
+        r#"Prefix(:=<http://example.org/>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Ontology(<http://example.org/n.owl>
+Declaration(Class(:T))
+AnnotationAssertion(:r :T "007"^^xsd:integer)
+AnnotationAssertion(:r :T "1.50"^^xsd:decimal)
+AnnotationAssertion(:r :T "2"^^xsd:short)
+)"#,
+    )
+    .unwrap();
+    let update = tmp("spelled-update.ru");
+    std::fs::write(
+        &update,
+        "PREFIX : <http://example.org/> INSERT { ?s :next ?w } WHERE { ?s :r ?v FILTER(?v = 7) BIND(?v + 1 AS ?w) }",
+    )
+    .unwrap();
+    let run = bin().args(["query", "-i"]).arg(&input).arg("--update").arg(&update).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&out).unwrap();
+    for (property, value) in [
+        ("next", r#""8"^^xsd:integer"#),
+        ("r", r#""007"^^xsd:integer"#),
+        ("r", r#""1.50"^^xsd:decimal"#),
+        ("r", r#""2"^^xsd:short"#),
+    ] {
+        let axiom = format!("AnnotationAssertion(<http://example.org/{property}> <http://example.org/T> {value})");
+        assert!(text.contains(&axiom), "no {axiom} in\n{text}");
+    }
+}
+
+/// `arq` keeps the spelling of a number and compares its value, and its triple
+/// patterns match terms: `1` in one finds `1` alone. As Jena arq 4.9.0 does.
+#[test]
+fn arq_keeps_the_spelling_of_a_number_and_matches_the_term() {
+    let data = tmp("spelled-arq.nt");
+    let triple = |s: &str, v: &str| {
+        format!("<http://example.org/{s}> <http://example.org/{}> \"{v}\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n", s.to_lowercase())
+    };
+    std::fs::write(&data, format!("{}{}{}", triple("S", "01"), triple("S", "1"), triple("T", "001"))).unwrap();
+    for (pattern, want) in [
+        ("?s :s ?v", "\"01\"\n\"1\"\n"),
+        ("?s :s ?v FILTER(?v = 1)", "\"01\"\n\"1\"\n"),
+        ("?s :s 1 , ?v", "\"01\"\n\"1\"\n"),
+        ("?s :s ?v VALUES ?v { 1 001 }", "\"1\"\n"),
+    ] {
+        let query = format!("PREFIX : <http://example.org/> SELECT (STR(?v) AS ?text) WHERE {{ {pattern} }} ORDER BY ?text");
+        let run = bin().args(["arq", "--data"]).arg(&data).args(["-e", &query]).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(String::from_utf8_lossy(&run.stdout), format!("?text\n{want}"), "{pattern}");
+    }
 }
 
 /// Numbers sort by value among themselves and as written against a string, so
@@ -12571,6 +12826,37 @@ fn arq_reads_a_replacement_group_by_group() {
     assert_eq!(String::from_utf8_lossy(&run.stdout), "?s\n\"level of X in Y\"\n");
 }
 
+/// `arq` writes one cell for each variable in every row, empty where the row
+/// leaves the variable unbound, so a value stays under its own heading. The
+/// expected bytes are Jena arq 4.9.0's.
+#[test]
+fn arq_writes_an_empty_cell_for_an_unbound_variable() {
+    let (data, rq) = (tmp("arq-unbound.ttl"), tmp("arq-unbound.rq"));
+    std::fs::write(&data, "@prefix : <http://example.org/> .\n:A :label \"a\" .\n:L :label \"l\" ; :n \"n\" .\n").unwrap();
+    for (query, want) in [
+        (
+            "SELECT ?c ?x ?l WHERE { ?c :label ?l OPTIONAL { ?c :n ?x } } ORDER BY ?c",
+            "?c\t?x\t?l\n<http://example.org/A>\t\t\"a\"\n<http://example.org/L>\t\"n\"\t\"l\"\n",
+        ),
+        (
+            "SELECT ?never ?c ?x WHERE { ?c :label ?l OPTIONAL { ?c :n ?x } } ORDER BY ?c",
+            "?never\t?c\t?x\n\t<http://example.org/A>\t\n\t<http://example.org/L>\t\"n\"\n",
+        ),
+    ] {
+        std::fs::write(&rq, format!("PREFIX : <http://example.org/> {query}\n")).unwrap();
+        let run = bin()
+            .args(["arq", "--data"])
+            .arg(&data)
+            .arg("--query")
+            .arg(&rq)
+            .args(["--results", "tsv"])
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(String::from_utf8_lossy(&run.stdout), want, "{query}");
+    }
+}
+
 /// `gzip`, `gunzip` and `zcat` take their options combined in one word, and
 /// `-f` acts: with `-d` and `-c` it copies input that is not gzip, and without
 /// `-c` it replaces an output file that exists. As GNU gzip 1.12 does.
@@ -12754,4 +13040,199 @@ fn validate_id_ranges_prints_the_policy_as_json() {
     let out = bin().args(["validate-id-ranges", "--json"]).arg(&bad).output().unwrap();
     assert!(!out.status.success());
     assert!(out.stdout.is_empty(), "{}", String::from_utf8_lossy(&out.stdout));
+}
+
+/// `om ubergraph` over one input writes the same bytes every time: a blank node
+/// has a label of its own document's making, and the dataset states when it was
+/// made only where `--created` says so.
+#[test]
+fn ubergraph_writes_the_same_dataset_from_the_same_input() {
+    let input = tmp("ubergraph.ofn");
+    std::fs::write(
+        &input,
+        "Prefix(e:=<http://example.org/>)\n\
+         Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://example.org/o>\n\
+         Declaration(Class(e:A))\n\
+         Declaration(Class(e:B))\n\
+         Declaration(ObjectProperty(e:p))\n\
+         AnnotationAssertion(Annotation(rdfs:comment \"c\") rdfs:label e:A \"a\")\n\
+         SubClassOf(e:A ObjectSomeValuesFrom(e:p e:B))\n\
+         EquivalentClasses(e:B ObjectIntersectionOf(e:A ObjectSomeValuesFrom(e:p e:A)))\n\
+         )\n",
+    )
+    .unwrap();
+    let dataset = |run: &str, options: &[&str]| {
+        let out = tmp(&format!("ubergraph-{run}"));
+        let ran = bin().args(["ubergraph", "--offline", "-i"]).arg(&input).arg("-o").arg(&out).args(options).output().unwrap();
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+        std::fs::read_to_string(out.join("ubergraph.nq")).unwrap()
+    };
+    let first = dataset("first", &[]);
+    assert!(first.contains(" _:b0 "), "the restrictions are blank nodes:\n{first}");
+    assert_eq!(first, dataset("second", &[]));
+    assert!(!first.contains("http://purl.org/dc/terms/created"), "{first}");
+
+    let dated = dataset("dated", &["--created", "2026-01-31T09:00:00Z"]);
+    let created: Vec<&str> = dated.lines().filter(|l| !first.lines().any(|f| f == *l)).collect();
+    let graph = "<https://www.ebi.ac.uk/spot/owlmake/ubergraph/ontology>";
+    assert_eq!(
+        created,
+        [format!(
+            "{graph} <http://purl.org/dc/terms/created> \
+             \"2026-01-31T09:00:00Z\"^^<http://www.w3.org/2001/XMLSchema#dateTime> {graph} ."
+        )]
+    );
+    // A value that is no date and time is refused.
+    let refused = bin().args(["ubergraph", "--offline", "--created", "2026-01-31", "-i"]).arg(&input).output().unwrap();
+    assert!(!refused.status.success());
+}
+
+/// A recipe's ontology command that names no input fails, named, and writes
+/// nothing, as ROBOT 1.9.10 fails it under GNU Make: the rule's prerequisite and
+/// the ontology the line before it made are not its input. `template` makes its
+/// ontology from its rows. A target of the plan file whose steps are given no
+/// ontology fails the same way, a command that writes a report among them.
+#[test]
+fn an_ontology_command_with_no_input_fails_and_writes_nothing() {
+    let root = tmp("no-input");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a.ofn"), "Ontology(<http://example.org/a>\nDeclaration(Class(<http://example.org/A>))\n)\n")
+        .unwrap();
+    std::fs::write(root.join("t.tsv"), "ID\tLABEL\nID\tLABEL\nhttp://example.org/T\tt\n").unwrap();
+    std::fs::write(
+        root.join("Makefile"),
+        "convert.owl:\n\trobot convert -o $@\n\
+         merge.owl:\n\trobot merge -o $@\n\
+         annotate.owl:\n\trobot annotate --ontology-iri http://example.org/x -o $@\n\
+         reason.owl:\n\trobot reason -o $@\n\
+         prerequisite.owl: a.ofn\n\trobot convert -o $@\n\
+         second.owl: a.ofn\n\trobot annotate -i $< --ontology-iri http://example.org/x -o first.owl\n\trobot convert -o $@\n\
+         template.owl: t.tsv\n\trobot template --template $< -o $@\n",
+    )
+    .unwrap();
+    let make = |target: &str| {
+        let out = bin().args(["make", target, "-C"]).arg(&root).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).to_string())
+    };
+    for (target, message) in [
+        ("convert.owl", "convert: MISSING INPUT ERROR an --input is required"),
+        ("merge.owl", "merge: MISSING INPUT ERROR at least one --input is required"),
+        ("annotate.owl", "annotate: MISSING INPUT ERROR an --input is required"),
+        ("reason.owl", "reason: MISSING INPUT ERROR an --input is required"),
+        ("prerequisite.owl", "convert: MISSING INPUT ERROR an --input is required"),
+        ("second.owl", "convert: MISSING INPUT ERROR an --input is required"),
+    ] {
+        let (built, said) = make(target);
+        assert!(!built && said.contains(message), "{target}:\n{said}");
+        assert!(!root.join(target).exists(), "{target} was written");
+    }
+    let (built, said) = make("template.owl");
+    assert!(built, "{said}");
+    assert!(std::fs::read_to_string(root.join("template.owl")).unwrap().contains("http://example.org/T"));
+
+    // The same of a build stated in the plan file, with no Makefile.
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    std::fs::remove_file(root.join("template.owl")).unwrap();
+    std::fs::write(
+        root.join("owlmake.yaml"),
+        "use_builtin_rules: false\nid: tiny\nversion: '1'\nontology_iri: http://example.org/tiny.owl\nreasoner: ELK\n\
+         targets:\n\
+         - target: convert.owl\n  steps:\n  - op: convert\n\
+         - target: relaxed.owl\n  steps:\n  - op: relax\n  - {op: write, output: side.owl}\n\
+         - target: merge.owl\n  steps:\n  - op: merge\n\
+         - target: report.tsv\n  steps:\n  - {op: owlmake-cli, command: report, args: [-o, report.tsv]}\n\
+         - target: template.owl\n  steps:\n  - {op: template, templates: [t.tsv]}\n\
+         - target: merged.owl\n  steps:\n  - {op: merge, inputs: [a.ofn]}\n",
+    )
+    .unwrap();
+    for (target, message) in [
+        ("convert.owl", "`convert[owl]` has no ontology to work on"),
+        ("relaxed.owl", "`relax` has no ontology to work on"),
+        ("merge.owl", "has no ontology to work on"),
+        ("report.tsv", "missing input"),
+    ] {
+        let (built, said) = make(target);
+        assert!(!built && said.contains(message), "{target}:\n{said}");
+        assert!(!root.join(target).exists(), "{target} was written");
+    }
+    assert!(!root.join("side.owl").exists());
+    for (target, holds) in [("template.owl", "http://example.org/T"), ("merged.owl", "http://example.org/A")] {
+        let (built, said) = make(target);
+        assert!(built, "{target}:\n{said}");
+        assert!(std::fs::read_to_string(root.join(target)).unwrap().contains(holds), "{target}");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A recipe's `merge --inputs` is the command `om merge --inputs` is, with the
+/// Makefile and from the plan file alone. A pattern nothing matches, or whose
+/// directory is not there, is reported and the merge goes on with its other
+/// inputs; with none it fails, as it does for a pattern with no wildcard. A line
+/// that opens with a pattern works on the files of it, not on the rule's
+/// prerequisite or the line before. Each outcome is ROBOT 1.9.10's under GNU
+/// Make.
+#[test]
+fn a_recipes_merge_reads_the_files_of_its_pattern() {
+    let root = tmp("merge-inputs");
+    std::fs::create_dir_all(root.join("parts")).unwrap();
+    let class = |name: &str| {
+        format!("Ontology(<http://example.org/{name}.owl>\nDeclaration(Class(<http://example.org/{name}>))\n)\n")
+    };
+    std::fs::write(root.join("a.ofn"), class("a")).unwrap();
+    for part in ["p1", "p2", "p10"] {
+        std::fs::write(root.join("parts").join(format!("{part}.ofn")), class(part)).unwrap();
+    }
+    let makefile = root.join("Makefile");
+    std::fs::write(
+        &makefile,
+        "any.ofn: a.ofn\n\trobot merge -i $< --inputs \"parts/p*.ofn\" -o $@\n\
+         one.ofn: a.ofn\n\trobot merge -i $< --inputs \"parts/p?.ofn\" -o $@\n\
+         first.ofn: a.ofn\n\trobot merge -i $< --inputs \"parts/p1.*\" --inputs \"parts/p2.*\" -o $@\n\
+         later.ofn: a.ofn\n\trobot convert -i $< -o side.owl\n\trobot merge --inputs \"parts/p2*.ofn\" -o $@\n\
+         piped.ofn: a.ofn\n\trobot merge -i $< merge --inputs \"parts/p2*.ofn\" -o $@\n\
+         none.ofn: a.ofn\n\trobot merge -i $< --inputs \"none*.ofn\" -o $@\n\
+         nodir.ofn: a.ofn\n\trobot merge -i $< --inputs \"nodir/*.ofn\" -o $@\n\
+         only-none.ofn: a.ofn\n\trobot merge --inputs \"none*.ofn\" -o $@\n\
+         plain.ofn: a.ofn\n\trobot merge -i $< --inputs \"parts/p1.ofn\" -o $@\n",
+    )
+    .unwrap();
+    let make = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).to_string())
+    };
+    let (planned, said) = make(&["--plan-only", "--regenerate"]);
+    assert!(planned, "{said}");
+    for how in ["with the Makefile", "from the plan alone"] {
+        for (target, iri, classes, reported) in [
+            ("any.ofn", "a", &["a", "p1", "p10", "p2"][..], ""),
+            ("one.ofn", "a", &["a", "p1", "p2"], ""),
+            ("first.ofn", "a", &["a", "p1"], ""),
+            ("later.ofn", "p2", &["p2"], ""),
+            ("piped.ofn", "a", &["a", "p2"], ""),
+            ("none.ofn", "a", &["a"], "No files match pattern: none*.ofn"),
+            ("nodir.ofn", "a", &["a"], "'nodir' is not a valid directory for --inputs pattern"),
+        ] {
+            let (built, said) = make(&[target]);
+            assert!(built && said.contains(reported), "{target} {how}:\n{said}");
+            let text = std::fs::read_to_string(root.join(target)).unwrap();
+            assert!(text.contains(&format!("Ontology(<http://example.org/{iri}.owl>")), "{target} {how}:\n{text}");
+            let declared: Vec<&str> = text
+                .lines()
+                .filter_map(|l| l.strip_prefix("Declaration(Class(<http://example.org/")?.strip_suffix(">))"))
+                .collect();
+            assert_eq!(declared, classes, "{target} {how}");
+            std::fs::remove_file(root.join(target)).unwrap();
+        }
+        for (target, message) in [
+            ("only-none.ofn", "MISSING INPUT ERROR at least one --input is required"),
+            ("plain.ofn", "WILDCARD ERROR --inputs argument must be a quoted wildcard pattern"),
+        ] {
+            let (built, said) = make(&[target]);
+            assert!(!built && said.contains(message), "{target} {how}:\n{said}");
+            assert!(!root.join(target).exists(), "{target} was written {how}");
+        }
+        let _ = std::fs::remove_file(&makefile);
+    }
+    std::fs::remove_dir_all(&root).unwrap();
 }

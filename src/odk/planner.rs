@@ -3504,9 +3504,13 @@ fn dosdp_merge_steps(
             let p = m.expand("$(ROBOT)");
             if p.trim().is_empty() { "robot".to_string() } else { p.trim().to_string() }
         };
+        // The opening merge reads `$^`, the products this step generates: one
+        // name stands for them in it, and goes with it.
+        let mut autos = Autos::default();
+        autos.set("^", "products.ofn");
         let mut steps: Vec<Step> = Vec::new();
         for line in &rule.recipe {
-            steps.extend(m.engine_steps(line, &Autos::default(), "the pattern products", &|line| {
+            steps.extend(m.engine_steps(line, &autos, "the pattern products", &|line| {
                 where_tables_are_listed(recorded_steps(line, &robot_prefix))
             }));
         }

@@ -27,6 +27,7 @@ use horned_owl::model::{
 };
 
 use crate::io::owlfunc::{cmp_ce, cmp_component, cmp_individual};
+use crate::io::shared_key;
 use crate::model::Model;
 
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
@@ -403,7 +404,7 @@ pub struct Genids {
     doc_shared_intern: std::collections::HashMap<String, u64>,
     /// `owner\u{1}signature` of each re-linked superclass -> its group.
     span_shared: std::collections::HashMap<String, u64>,
-    /// `owner\u{1}property\u{1}filler` -> group for nodes the source shared across classes.
+    /// `owner\u{1}key` -> group for nodes the source shared across classes.
     cross_shared: std::collections::HashMap<String, u64>,
     /// Group of the re-link currently being translated, if any.
     span_pending: Option<u64>,
@@ -896,8 +897,7 @@ impl Genids {
                 // document referencing one `rdf:nodeID` from both positions.
                 !self.operand_minted.contains(&ce_sig(ce))
                     || self.carried_shared.contains(&crate::io::anon_sig_hash(&ce_sig(ce)))
-                    || shared_key(ce)
-                        .is_some_and(|k| self.owner_shared_in_source.contains(&k))
+                    || self.source_shares(ce)
             }) {
                 if self.trace.as_deref() == Some(self.cur_owner.as_str()) {
                     eprintln!("  [trace {}] REUSE-intern genid{id}", self.cur_owner);
@@ -911,10 +911,10 @@ impl Genids {
             // A node this OWNER's source body shared with itself, already
             // allocated earlier in the same owner.
             //
-            // Owner-qualified, and that is the whole point. `shared_key` is
-            // `property\u{1}filler` with no owner, and `owner_shared_in_source`
-            // means only "this class referenced one `rdf:nodeID` twice INSIDE
-            // ITS OWN BODY" — intra-owner evidence. Published under a
+            // Owner-qualified, and that is the whole point. A `shared_key` names
+            // no owner, and `owner_shared_in_source` means only "this class
+            // referenced one `rdf:nodeID` twice INSIDE ITS OWN BODY" —
+            // intra-owner evidence. Published under a
             // document-wide key it let a later, different class with the same
             // `∃P.C` structure resolve to the FIRST class's node, merging two
             // distinct source blank nodes. MONDO_0013920 and MONDO_0013921 each
@@ -925,10 +925,10 @@ impl Genids {
             // `efo.owl` and `efo.obo`.
             //
             // Sharing ACROSS owners is `cross_shared`'s job — it is keyed
-            // `owner\u{1}property\u{1}filler` from `scan_cross_owner_shared`,
+            // `owner\u{1}key` from `scan_cross_owner_shared`,
             // precisely because, as that scan documents, this evidence "can
             // reuse within one class but never across two".
-            if let Some(k) = shared_key(ce).map(|k| format!("{}\u{1}{k}", self.cur_owner)) {
+            if let Some(k) = shared_key::of(ce).map(|k| format!("{}\u{1}{k}", self.cur_owner)) {
                 if self.owner_shared_in_source.contains(&k[self.cur_owner.len() + 1..]) {
                     if let Some(&id) = self.doc_shared_intern.get(&k) {
                         if self.trace.as_deref() == Some(self.cur_owner.as_str()) {
@@ -2078,8 +2078,7 @@ impl Genids {
                     && !self.carried_used.contains(&sup_sig);
                 let c_sub = self.sub_sigs.contains(&sup_sig);
                 let c_star = self.owner_shared_in_source.contains("*");
-                let c_key = shared_key(&ax.sup)
-                    .is_some_and(|k| self.owner_shared_in_source.contains(&k));
+                let c_key = self.source_shares(&ax.sup);
                 if c_sub { self.by_clause[0] += 1; }
                 if carried_here { self.by_clause[1] += 1; }
                 if c_star { self.by_clause[2] += 1; }
@@ -2116,30 +2115,13 @@ impl Genids {
                         "  [trace {owner}] sup={} span_pending={:?} cross={:?} cross_shared={}",
                         &sup_sig[..sup_sig.len().min(60)],
                         self.span_pending,
-                        shared_key(&ax.sup)
+                        shared_key::of(&ax.sup)
                             .and_then(|k| self.cross_shared.get(&format!("{owner}\u{1}{k}")).copied()),
                         self.cross_shared.len()
                     );
                 }
-                if self.span_pending.is_none() && !self.cross_shared.is_empty() {
-                    if let Some(k) = shared_key(&ax.sup) {
-                        let group =
-                            self.cross_shared.get(&format!("{}\u{1}{}", owner, k)).copied();
-                        // One node however many classes carry it. An ANNOTATED
-                        // member must also be LABELLED, because a reification has
-                        // to point at a named node; a bare one renders its own
-                        // inline copy — each entity references it once — and only
-                        // the numbering is shared, which is what `span_pending`
-                        // does. EFO's `uberon_import.owl` turns on this: the source
-                        // gives UBERON_0000011 and UBERON_0000013 one
-                        // `part_of some UBERON_0002410` between them, and taking
-                        // two ids there moves every later blank node along by one.
-                        if ac.ann.is_empty() {
-                            self.span_pending = group;
-                        } else {
-                            self.cross_pending = group;
-                        }
-                    }
+                if self.span_pending.is_none() {
+                    self.arm_cross_group(owner, &ax.sup, !ac.ann.is_empty());
                 }
                 if let Some(id) =
                     self.single_triple_ce_reif(sub, &ax.sup, &ac.ann, reuse, Some(P_SUBCLASS))
@@ -2862,7 +2844,8 @@ impl Genids {
                         id
                     }
                     None => {
-                        let reuse = self.carried_shared.contains(&crate::io::anon_sig_hash(&sig));
+                        let reuse = self.carried_shared.contains(&crate::io::anon_sig_hash(&sig))
+                            || self.source_shares(object);
                         let id = self.translate_ce_maybe_reuse(object, reuse);
                         self.eq_sigs.insert(twin, id);
                         id
@@ -2987,7 +2970,9 @@ impl Genids {
                         id
                     }
                     None => {
-                        let reuse = self.carried_shared.contains(&crate::io::anon_sig_hash(&objsig));
+                        let reuse = self.carried_shared.contains(&crate::io::anon_sig_hash(&objsig))
+                            || self.source_shares(sorted[j]);
+                        self.arm_cross_group(owner, sorted[j], !anns.is_empty());
                         let id = self.single_triple_ce_reif(subj, sorted[j], anns, reuse, reif_prop);
                         if !matches!(sorted[j], CE::Class(_)) {
                             self.eq_sigs.insert(twin, id);
@@ -2997,6 +2982,11 @@ impl Genids {
                 };
                 if let Some(id) = id {
                     if !matches!(sorted[j], CE::Class(_)) {
+                        // As for a super, sharing on identity is recorded for the
+                        // writer.
+                        if self.source_shares(sorted[j]) {
+                            self.reused.entry(owner.to_string()).or_default().insert(objsig.clone());
+                        }
                         self.intern.entry(objsig).or_insert(id);
                     }
                     if !anns.is_empty() {
@@ -3005,6 +2995,37 @@ impl Genids {
                 }
             }
         }
+    }
+
+    /// Make `ce`, which an axiom of `owner` is about to state, take the node
+    /// the source shares between classes, where it is one
+    /// ([`crate::model::Model::cross_shared`]).
+    ///
+    /// One node however many classes carry it. An ANNOTATED member must also be
+    /// LABELLED, because a reification has to point at a named node; a bare one
+    /// renders its own inline copy — each entity references it once — and only
+    /// the numbering is shared, which is what `span_pending` does. EFO's
+    /// `uberon_import.owl` turns on this: the source gives UBERON_0000011 and
+    /// UBERON_0000013 one `part_of some UBERON_0002410` between them, and taking
+    /// two ids there moves every later blank node along by one.
+    fn arm_cross_group(&mut self, owner: &str, ce: &CE<RcStr>, annotated: bool) {
+        if self.cross_shared.is_empty() {
+            return;
+        }
+        let Some(k) = shared_key::of(ce) else { return };
+        let group = self.cross_shared.get(&format!("{owner}\u{1}{k}")).copied();
+        if annotated {
+            self.cross_pending = group;
+        } else {
+            self.span_pending = group;
+        }
+    }
+
+    /// Whether the source document names `ce`'s one node from two places in
+    /// this class ([`crate::model::Model::owl_shared_owners`]).
+    fn source_shares(&self, ce: &CE<RcStr>) -> bool {
+        !self.owner_shared_in_source.is_empty()
+            && shared_key::of(ce).is_some_and(|k| self.owner_shared_in_source.contains(&k))
     }
 
     fn record_shared(&mut self, owner: &str, ce: &CE<RcStr>, id: u64) {
@@ -3017,7 +3038,7 @@ impl Genids {
         // A node this owner's body shares with itself: publish its id under an
         // OWNER-QUALIFIED key, so the reuse above resolves within this class and
         // cannot reach across to another one (see the note there).
-        if let Some(k) = shared_key(ce) {
+        if let Some(k) = shared_key::of(ce) {
             if self.owner_shared_in_source.contains(&k) {
                 self.doc_shared_intern
                     .entry(format!("{}\u{1}{k}", self.cur_owner))
@@ -3399,19 +3420,6 @@ fn first_named_min(ops: &[CE<RcStr>]) -> Option<String> {
             _ => None,
         })
         .min()
-}
-
-/// The `property\u{1}filler` key used to match a class expression against the
-/// repeated `rdf:nodeID`s scanned out of the RDF source. Only the plain
-/// `R some NamedClass` shape is keyed — the one OBO restrictions take.
-pub(crate) fn shared_key(ce: &CE<RcStr>) -> Option<String> {
-    match ce {
-        CE::ObjectSomeValuesFrom { ope: OPE::ObjectProperty(p), bce } => match &**bce {
-            CE::Class(c) => Some(format!("{}\u{1}{}", p.0.as_ref(), c.0.as_ref())),
-            _ => None,
-        },
-        _ => None,
-    }
 }
 
 /// A structural signature for a class expression, stable across the pre-pass and
