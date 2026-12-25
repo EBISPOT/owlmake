@@ -1002,3 +1002,72 @@ fn a_process_a_step_starts_is_given_what_the_plan_exports() {
     assert!(offenders.is_empty(), "started with the run's assignments alone; use `Repo::environment`:\n{}", offenders.join("\n"));
     assert_eq!(captures, 2, "the captures of the plan and of a target are the two places that take them");
 }
+
+/// **A dry run is the build's own walk.** `om make -n` prints a recipe where a build
+/// would carry it out and takes its target for made, so a question whether a file is
+/// there or how old it is has two answers: the disk's, and that of what the run has
+/// said it would make. What decides which recipes run asks [`Repo::there`],
+/// [`Repo::is_file`] and [`Repo::modified`], which know both.
+///
+/// The functions named here ask the disk itself, because they run only once a recipe is
+/// being carried out or a file is being read, which a dry run never comes to. One that
+/// decides what is built does not belong among them.
+#[test]
+fn the_walk_of_a_build_asks_after_files_in_one_way() {
+    const CARRIES_OUT_A_RECIPE: [&str; 25] = [
+        "build_seed",
+        "cached_module",
+        "edit_file",
+        "eval_condition",
+        "fetch_import_iri",
+        "import_closure",
+        "install_staged_mirror",
+        "mirror_into_ontology_dir",
+        "other_src",
+        "read_catalog",
+        "require_edit_file",
+        "resolve_import",
+        "resolve_input",
+        "resolve_published_targets",
+        "resolve_published_token",
+        "resolve_repo_file",
+        "resolve_term_files",
+        "run_cli_robot_step",
+        "run_file_op",
+        "run_mirror_pipeline",
+        "run_shell_step_in_pipeline",
+        "run_shell_step_of",
+        "surface_produced",
+        "sweep_transients",
+        "write_sharded_merged_import",
+    ];
+    let text = std::fs::read_to_string(src_root().join("build/mod.rs")).unwrap();
+    let code = &text[..text.find("\n#[cfg(test)]\nmod ").unwrap_or(text.len())];
+    let mut function = String::new();
+    let mut asks: std::collections::BTreeMap<String, usize> = Default::default();
+    for (n, line) in code.lines().enumerate() {
+        let line = line.split("//").next().unwrap_or("");
+        let indent = line.len() - line.trim_start().len();
+        if let Some(at) = line.find("fn ").filter(|_| indent <= 4 && !line.trim_start().starts_with("let ")) {
+            function = line[at + 3..].split(['(', '<']).next().unwrap().to_string();
+        }
+        let asked = [".exists()", ".is_file()", ".is_dir()", "fs::metadata(", "symlink_metadata("];
+        if asked.iter().any(|ask| line.contains(ask)) {
+            asks.entry(function.clone()).or_insert(n + 1);
+        }
+    }
+    let new: Vec<String> = asks
+        .iter()
+        .filter(|(function, _)| !CARRIES_OUT_A_RECIPE.contains(&function.as_str()))
+        .map(|(function, line)| format!("  {function} (src/build/mod.rs:{line})"))
+        .collect();
+    assert!(
+        new.is_empty(),
+        "these ask the disk after a file, where a dry run holds what it has said it would make: ask \
+         `repo.there`, `repo.is_file` or `repo.modified`, or, where the function runs only as a recipe \
+         is carried out, name it in this test:\n{}",
+        new.join("\n")
+    );
+    let gone: Vec<&&str> = CARRIES_OUT_A_RECIPE.iter().filter(|f| !asks.contains_key(**f)).collect();
+    assert!(gone.is_empty(), "these no longer ask the disk after a file: {gone:?}");
+}

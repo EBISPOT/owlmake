@@ -78,7 +78,7 @@ fn only_prints(toks: &[String]) -> bool {
 
 /// The make command word, however the recipe spells it (`$(MAKE)` expands to
 /// `make`; a path-qualified `/usr/bin/gmake` is the same tool).
-fn is_make(tok: &str) -> bool {
+pub(crate) fn is_make(tok: &str) -> bool {
     matches!(tok, "make" | "gmake") || tok.ends_with("/make") || tok.ends_with("/gmake")
 }
 

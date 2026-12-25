@@ -1,0 +1,3 @@
+exit 2
+./write.sh script.side.txt
+echo made > script.txt

@@ -5337,7 +5337,7 @@ pub(super) fn first_robot_iri_input(cmd: &str, robot_prefix: &str) -> Option<Str
 /// command reads every `--input` before any `--input-iri`, whichever it is
 /// given first, so it opens over its first `--input`, or over its first
 /// `--input-iri` where it is given no `--input`.
-pub(super) fn opening_robot_input(cmd: &str, robot_prefix: &str) -> Option<String> {
+pub(crate) fn opening_robot_input(cmd: &str, robot_prefix: &str) -> Option<String> {
     for seg in robot::recipe_prefix(cmd).0.split(['|', ';', '&']) {
         let toks = robot::tokenize(seg);
         if toks.is_empty() || !robot::is_robot(&toks, robot_prefix) {

@@ -1,0 +1,5 @@
+# make removes the import module once hp-classes.txt is made of it, as the intermediate it
+# is of two pattern rules. A build of owlmake's leaves it.
+cat iri_dependencies/hp_terms.txt iri_dependencies/relations.txt | sort | uniq > imports/hp_terms.txt
+robot extract --input mirror/hp.owl --method BOT --term-file imports/hp_terms.txt --output imports/hp_import.owl
+grep -o 'HP_[0-9]*' imports/hp_import.owl | sort -u > hp-classes.txt

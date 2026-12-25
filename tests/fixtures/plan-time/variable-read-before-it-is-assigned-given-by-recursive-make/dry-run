@@ -1,0 +1,13 @@
+exit 0
+make second.txt EXTRA=
+cat src.txt > second.txt
+mv second.txt none.txt
+make first.txt second.txt EXTRA=other.txt
+cat src.txt other.txt > first.txt
+cat src.txt other.txt > second.txt
+mv first.txt other-first.txt
+mv second.txt other-second.txt
+make first.txt second.txt
+cat src.txt > first.txt
+cat src.txt axioms.txt > second.txt
+cat none.txt other-first.txt other-second.txt first.txt second.txt > out.txt
