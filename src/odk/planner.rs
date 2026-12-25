@@ -4980,9 +4980,14 @@ fn opens_as_the_input(file: &str, target: &str) -> bool {
 
 /// Whether a recipe's ontology commands run as the lines they are, each in a
 /// process of its own that reads its input and writes its output itself. They
-/// do when one of them keeps its errors in a file (`robot … 2> err.log`), which
-/// takes a process: a command that ran in owlmake's own beside it would hold an
-/// ontology in memory that the other neither reads nor writes.
+/// do when one of them keeps what it says in a file (`robot … 2> err.log`,
+/// `robot … > $@ || true`), which takes a process: a command that ran in
+/// owlmake's own beside it would hold an ontology in memory that the other
+/// neither reads nor writes.
+///
+/// One that is a whole line and the only one of its recipe takes none: the plan
+/// says where the recipe's console output goes ([`robot::chain_stdout_file`]).
+/// With a second ontology command, that would be where both print.
 fn runs_as_lines(
     make: &MakeModel,
     recipe: &[String],
@@ -4991,14 +4996,25 @@ fn runs_as_lines(
     robot_prefix: &str,
 ) -> bool {
     let mut autos = autos.clone();
-    recipe.iter().any(|line| {
+    let (mut ontology_lines, mut printed_lines) = (0, 0);
+    for line in recipe {
         if let Some((name, value)) = parse_eval_assignment(line.trim(), make, &autos) {
             autos.set(&name, &value);
-            return false;
+            continue;
         }
         let line = make.line_words(line, &autos, target);
-        line.contains("2>") && robot::keep_errors(&recorded_steps(&line, robot_prefix), robot_prefix)
-    })
+        if !is_robot_line(&line, robot_prefix) {
+            continue;
+        }
+        ontology_lines += 1;
+        if line.contains('>') {
+            if robot::keep_what_they_say(&recorded_steps(&line, robot_prefix), robot_prefix) {
+                return true;
+            }
+            printed_lines += usize::from(robot::chain_stdout_file(&line, robot_prefix).is_some_and(|f| f != "/dev/null"));
+        }
+    }
+    printed_lines > 0 && ontology_lines > 1
 }
 
 /// Remove the steps the executor would skip, inside conditional branches too.

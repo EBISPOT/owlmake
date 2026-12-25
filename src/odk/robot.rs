@@ -518,7 +518,10 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
             && matches!(seq.get(idx + 1), Some((next, _)) if next.trim() == "true" || next.trim() == ":");
         if tolerated {
             let mut command = steps.split_off(list_steps);
-            let mut parsed = parse_command(sub, robot_prefix);
+            let mut parsed = match keeps_what_it_says(sub, robot_prefix) {
+                true => vec![shell_step(sub.to_string())],
+                false => parse_command(sub, robot_prefix),
+            };
             // A list that also holds an `||` has steps that run on a failure.
             let in_order = seq[list..idx].iter().all(|(_, sep)| matches!(sep, Some(ShellSep::And)));
             if in_order && !parsed.is_empty() && command.iter().chain(&parsed).all(runs_without_a_shell) {
@@ -576,6 +579,7 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
             continue;
         };
         let redirected = !command.redirections.is_empty();
+        let printed_to = command.stdout_file().map(|(file, append)| (file.to_string(), append));
         if command.words.is_empty() {
             // Nothing but redirections, `> $@`: the files they open are the
             // whole of what the command does.
@@ -631,10 +635,17 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
                 let skip = words.iter().take_while(|t| is_env_assignment(t)).count();
                 let mut chain = parse_robot_chain(&words[skip..], robot_prefix);
                 // A file the line sends standard error to holds what the command
-                // says there — the rows of a failing `verify` — so the command
-                // runs as the line it is, in a process whose standard error is
-                // that file. One the plan cannot carry out is still named as such.
-                if errors_go_to_a_file(&command.redirections) && chain.iter().all(|s| s.gaps().is_empty()) {
+                // says there — the rows of a failing `verify` — and one it sends
+                // standard output to what the command prints, so the command runs
+                // as the line it is, in a process that writes to that file. One the
+                // plan cannot carry out is still named as such.
+                //
+                // Where the command is the whole line, the plan can say where its
+                // recipe's console output goes instead ([`chain_stdout_file`]).
+                let alone = seq.len() == 1 && !in_branch;
+                let kept = errors_go_to_a_file(&command.redirections)
+                    || printed_to.is_some_and(|(file, append)| file != "/dev/null" && (append || !alone));
+                if kept && chain.iter().all(|s| s.gaps().is_empty()) {
                     chain = vec![shell_step(sub.to_string())];
                 } else if (opens_its_own || steps.iter().any(may_write_a_file)) && !chain.is_empty() {
                     if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
@@ -2535,15 +2546,18 @@ fn parse_if_body(toks: &[IfTok], pos: &mut usize, robot_prefix: &str) -> Option<
 /// the target, so it is carried separately; without it the rule claims to build a
 /// file none of its steps mentions.
 ///
-/// Only for a single, unpiped ontology command: any other shape is recorded as a
-/// shell step, where the redirect is part of the command line and the shell that
-/// replays it applies the redirect itself.
+/// Only for a single, unpiped ontology command that empties the file first: any
+/// other shape is recorded as a shell step, where the redirect is part of the
+/// command line and is applied when the command runs.
 pub(crate) fn chain_stdout_file(cmd: &str, robot_prefix: &str) -> Option<String> {
     if crate::build::recipe::has_pipe(cmd) || split_shell_seq(cmd).len() != 1 {
         return None;
     }
     let command = SimpleCommand::read_loosely(cmd.trim().trim_start_matches(['@', '+']).trim());
-    let (dst, _) = command.stdout_file()?;
+    let (dst, append) = command.stdout_file()?;
+    if append {
+        return None;
+    }
     let words = &command.words;
     if words.is_empty() || !is_robot(words, robot_prefix) || words.iter().any(|t| t.starts_with("sssom:")) {
         return None;
@@ -2559,22 +2573,30 @@ fn errors_go_to_a_file(redirections: &[Redirection]) -> bool {
         .any(|r| r.fd == 2 && matches!(r.op, RedirectOp::Write | RedirectOp::Append) && r.target != "/dev/null")
 }
 
-/// Whether a recipe's steps hold an ontology command that keeps its errors in
-/// a file, which runs as the line it is ([`parse_command`]).
-pub(crate) fn keep_errors(steps: &[Step], robot_prefix: &str) -> bool {
+/// Whether `part`, one command of a line, is an ontology command that has a file
+/// for what it says: its standard output, its errors, or both.
+fn keeps_what_it_says(part: &str, robot_prefix: &str) -> bool {
+    SimpleCommand::read(part.trim()).is_some_and(|command| {
+        let skip = command.words.iter().take_while(|t| is_env_assignment(t)).count();
+        let printed = command.stdout_file().is_some_and(|(file, _)| file != "/dev/null");
+        (printed || errors_go_to_a_file(&command.redirections))
+            && skip < command.words.len()
+            && is_robot(&command.words[skip..], robot_prefix)
+            && !command.words.iter().any(|t| t.starts_with("sssom:"))
+    })
+}
+
+/// Whether a recipe's steps hold an ontology command that keeps what it says in
+/// a file and runs as the line it is for that ([`parse_command`]).
+pub(crate) fn keep_what_they_say(steps: &[Step], robot_prefix: &str) -> bool {
     steps.iter().any(|s| match s {
-        Step::Shell { command, .. } => split_shell_seq(command).iter().any(|(part, _)| {
-            SimpleCommand::read(part.trim()).is_some_and(|command| {
-                let skip = command.words.iter().take_while(|t| is_env_assignment(t)).count();
-                errors_go_to_a_file(&command.redirections)
-                    && skip < command.words.len()
-                    && is_robot(&command.words[skip..], robot_prefix)
-            })
-        }),
-        Step::Branch { then_steps, else_steps, .. } => {
-            keep_errors(then_steps, robot_prefix) || keep_errors(else_steps, robot_prefix)
+        Step::Shell { command, .. } => {
+            split_shell_seq(command).iter().any(|(part, _)| keeps_what_it_says(part, robot_prefix))
         }
-        Step::OrElse { steps, .. } => keep_errors(steps, robot_prefix),
+        Step::Branch { then_steps, else_steps, .. } => {
+            keep_what_they_say(then_steps, robot_prefix) || keep_what_they_say(else_steps, robot_prefix)
+        }
+        Step::OrElse { steps, .. } => keep_what_they_say(steps, robot_prefix),
         _ => false,
     })
 }
@@ -4439,7 +4461,7 @@ mod redirection_tests {
                 matches!(&step, Step::Shell { command, requires } if command == line && requires.is_empty()),
                 "{line}: {step:?}"
             );
-            assert!(keep_errors(&[step], "robot"), "{line}");
+            assert!(keep_what_they_say(&[step], "robot"), "{line}");
         }
         for line in [
             "robot convert -i a.owl -o b.owl 2>/dev/null",
@@ -4448,7 +4470,7 @@ mod redirection_tests {
         ] {
             let step = one_step(line);
             assert!(matches!(&step, Step::Op(Op::Convert { .. })), "{line}: {step:?}");
-            assert!(!keep_errors(&[step], "robot"), "{line}");
+            assert!(!keep_what_they_say(&[step], "robot"), "{line}");
         }
         let steps = parse_command("robot reason -i a.owl --include-indirect true -o b.owl 2> err.log", "robot");
         assert!(steps.iter().any(|s| matches!(s, Step::UnsupportedOptions { .. })), "{steps:?}");

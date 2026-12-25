@@ -880,6 +880,12 @@ pub fn console_line(line: &str) {
     });
 }
 
+/// The file a target redirects its console output to, for the process of an
+/// ontology command to print to.
+fn console_file() -> Option<PathBuf> {
+    CONSOLE_FILE.with(|c| c.borrow().clone()).map(|path| std::path::absolute(&path).unwrap_or(path))
+}
+
 /// Redirects console output to `path` for as long as it lives.
 struct ConsoleRedirect;
 
@@ -4418,7 +4424,7 @@ fn run_cli_robot_step(
         argv.push(arg_path(&piped_out));
     }
 
-    recipe::run_owlmake_args(&argv, &repo.dir, &repo.run_env)
+    recipe::run_owlmake_args_printing_to(&argv, &repo.dir, &repo.run_env, console_file())
         .with_context(|| format!("step: robot {name}"))?;
 
     if terminal || !piped_out.exists() {
