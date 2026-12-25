@@ -1878,20 +1878,6 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         args: Vec<String>,
     },
-    /// An `ontology-release-runner` invocation: one command that emits a whole set
-    /// of release variants from one input. owlmake does not implement it, and a
-    /// target made of it, or from what it writes, is refused by name.
-    Oort {
-        input: String,
-        outdir: String,
-        reasoner: String,
-        #[serde(default, skip_serializing_if = "is_false")]
-        simple: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        relaxed: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        asserted: bool,
-    },
 }
 
 /// An annotation property/value pair.
@@ -2882,7 +2868,7 @@ const DATA_FIELDS: [&str; 9] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 103] = [
+const STATED_FIELDS: [&str; 102] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -2947,7 +2933,6 @@ const STATED_FIELDS: [&str; 103] = [
     "old",
     "ont_id",
     "options",
-    "outdir",
     "output",
     "output_dir",
     "output_not_translated",
@@ -3123,17 +3108,6 @@ impl StepSpec {
             Step::OwlmakeCli { name, args } => {
                 StepSpec::OwlmakeCli { command: name.clone(), args: args.clone() }
             }
-
-            // A command owlmake does not implement: the file states what the
-            // recipe asks for, and the build of it is refused.
-            Step::Oort(s) => StepSpec::Oort {
-                input: s.input.clone(),
-                outdir: s.outdir.clone(),
-                reasoner: s.reasoner.clone(),
-                simple: s.simple,
-                relaxed: s.relaxed,
-                asserted: s.asserted,
-            },
         }
     }
 
@@ -3811,17 +3785,6 @@ impl StepSpec {
             StepSpec::Refused { message } => Step::Refused { message },
             StepSpec::Capture { commands } => Step::Capture { commands },
             StepSpec::OwlmakeCli { command, args } => Step::OwlmakeCli { name: command, args },
-
-            StepSpec::Oort { input, outdir, reasoner, simple, relaxed, asserted } => {
-                Step::Oort(crate::plan::step::OortSpec {
-                    input,
-                    outdir,
-                    reasoner,
-                    simple,
-                    relaxed,
-                    asserted,
-                })
-            }
         }
     }
 }
@@ -5073,6 +5036,24 @@ impl OwlmakeSpec {
             .emulate_robot_version
             .filter(|_| mine.emulate_robot_version != implied_robot_version(mine.emulate_odk_version))
             .map(format_version);
+    }
+
+    /// State in this file, which is `whole` without the switches its targets
+    /// exist under and without its variables, those of them that `implied`, the
+    /// plan it resolves to as it stands, does not hold.
+    pub fn state_what_is_not_implied(&mut self, whole: &OwlmakeSpec, implied: &Plan) {
+        for (target, said) in self.targets.iter_mut().zip(&whole.targets) {
+            let covered = |group: &String| {
+                implied.refresh_groups.iter().any(|g| g.name == *group && g.targets.contains(&target.target))
+            };
+            target.when = said.when.iter().filter(|group| !covered(group)).cloned().collect();
+        }
+        self.variables = whole
+            .variables
+            .iter()
+            .filter(|(name, value)| implied.variables.get(*name) != Some(*value))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
     }
 }
 
@@ -6490,10 +6471,16 @@ mod format_floor_tests {
         // (`own_rule`), as a target does. A branch takes no key an older build does not
         // know, so that build refuses the file, and the floor stays.
         //
+        // A release runner's command line is a command like any other, stated as it
+        // is written, and there is no step of its own (`oort`) that says it is
+        // refused. This build refuses a file that states one as an operation it
+        // does not know. An older build has no command of the name the line starts
+        // and stops at the step, as it stops at an `oort`, so the floor stays.
+        //
         // A capture may state those of its words that name a file newer than the target
         // (`newer`). A word of a capture is one of the shapes a build knows, so an older
         // one refuses the file, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "f9de71673d592f0f";
+        const PLAN_SCHEMA_DIGEST: &str = "c6635bb3d52f7dac";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

@@ -1,0 +1,11 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://purl.obolibrary.org/obo/tiny.owl>
+Declaration(Class(:TINY_0000001))
+Declaration(Class(:TINY_0000002))
+AnnotationAssertion(rdfs:label :TINY_0000001 "typed"^^xsd:string)
+AnnotationAssertion(rdfs:comment :TINY_0000001 "plain")
+AnnotationAssertion(rdfs:comment :TINY_0000002 "english"@en)
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> :TINY_0000002 "TINY:other")
+)

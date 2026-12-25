@@ -524,22 +524,6 @@ pub struct RewriteDefSpec {
     pub add_annotation_iri: Vec<String>,
 }
 
-/// A parsed whole-release invocation (`ontology-release-runner`): one recipe line
-/// asking for the asserted, relaxed and simple variants at once, written into
-/// `--outdir`. owlmake has no implementation of it, so the step is a gap
-/// ([`Step::gaps`]) and a target made of it, or from what it writes, is refused.
-#[derive(Debug, Clone, Default)]
-pub struct OortSpec {
-    /// The source ontology (the rule's first prerequisite, e.g. `wbbt-edit.owl`).
-    pub input: String,
-    /// `--outdir` (e.g. `oort`).
-    pub outdir: String,
-    pub reasoner: String,
-    pub simple: bool,
-    pub relaxed: bool,
-    pub asserted: bool,
-}
-
 /// Options of `remove` owlmake cannot execute (empty = fully covered). Factored
 /// out so the same coverage rule applies whether a step came from ingest or was
 /// hand-written in `owlmake.json`.
@@ -904,14 +888,6 @@ pub enum Step {
         then_steps: Vec<Step>,
         else_steps: Vec<Step>,
     },
-    /// A whole-release invocation, which owlmake does not implement: always a gap.
-    Oort(OortSpec),
-}
-
-/// What a build says of an `ontology-release-runner` step.
-fn unsupported_release_runner(spec: &OortSpec) -> String {
-    let dir = if spec.outdir.is_empty() { "." } else { &spec.outdir };
-    format!("owlmake does not implement `ontology-release-runner`, which writes the release files of `{dir}`")
 }
 
 impl Step {
@@ -951,7 +927,6 @@ impl Step {
     pub fn gaps(&self) -> Vec<String> {
         match self {
             Step::Op(_) | Step::Inert(_) | Step::Shell { .. } => vec![],
-            Step::Oort(spec) => vec![unsupported_release_runner(spec)],
             // A boundary is bookkeeping about where one invocation ends, not work.
             Step::Boundary { .. } => vec![],
             Step::File(_) | Step::Jq(_) | Step::Sssom(_) | Step::OwlmakeCli { .. } => vec![],
@@ -981,7 +956,6 @@ impl Step {
             Step::Partial { gaps, .. } => gaps.clone(),
             Step::UnsupportedSubcommand(name) => vec![format!("unsupported ontology subcommand `{name}`")],
             Step::UnsupportedOptions { command, options } => unsupported_options(command, options),
-            Step::Oort(spec) => vec![unsupported_release_runner(spec)],
             Step::MayFail(steps) | Step::OrElse { steps, .. } => {
                 steps.iter().flat_map(|s| s.unrunnable_gaps()).collect()
             }
@@ -1032,14 +1006,6 @@ impl Step {
                 cmd.iter().map(|s| s.label()).collect::<Vec<_>>().join(", ")
             ),
             Step::Branch { condition, .. } => format!("if {}", condition.describe()),
-
-            Step::Oort(s) => {
-                let mut v = vec![];
-                if s.asserted { v.push("asserted"); }
-                if s.relaxed { v.push("relaxed"); }
-                if s.simple { v.push("simple"); }
-                format!("oort[{}]", v.join("+"))
-            }
         }
     }
 }

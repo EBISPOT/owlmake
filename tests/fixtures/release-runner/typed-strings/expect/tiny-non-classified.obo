@@ -1,0 +1,16 @@
+format-version: 1.2
+data-version: releases/2020-01-02
+remark: a
+ontology: tiny
+property_value: seeAlso "b" xsd:string
+
+[Term]
+id: TINY:0000001
+name: typed
+comment: plain
+
+[Term]
+id: TINY:0000002
+def: "def" [X:1]
+comment: english
+
