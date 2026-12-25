@@ -651,11 +651,12 @@ fn a_switch_given_as_an_option_builds_what_its_assignment_builds() {
 }
 
 /// The files a build leaves are the ones GNU Make leaves (`expect-left`): a file
-/// a recipe removes is gone. The Makefile, which a build from the plan alone
-/// runs without, owlmake's plan file and its work directory are not counted.
+/// a recipe removes is gone, and owlmake leaves none of its own. The Makefile,
+/// which a build from the plan alone runs without, and the plan file are not
+/// counted.
 /// A fixture recorded without the list is held to nothing here.
 fn assert_leaves_what_make_leaves(fixture: &Path, built: &BTreeMap<String, Vec<u8>>, how: &str, stderr: &str) {
-    let own = |f: &str| f == "Makefile" || f == "owlmake.yaml" || f.starts_with(".owlmake-odk-tmp/");
+    let own = |f: &str| f == "Makefile" || f == "owlmake.yaml";
     let make_left: Vec<String> = lines(fixture, "expect-left").into_iter().filter(|f| !own(f)).collect();
     if make_left.is_empty() {
         return;

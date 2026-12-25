@@ -1443,8 +1443,8 @@ fn make_own_plan_under(root: &Path, fields: &str, targets: &str, goals: &[&str],
 /// A target made by shell commands alone is the file they leave, whatever its
 /// extension. A `.json` names OBO Graphs JSON as an ontology format, but a later
 /// command that merely names the file (`cat`, `ls`) gives nothing a model to read,
-/// so the file is not parsed as one — with `side_effect_only` as without — and a
-/// file that would parse is not cached as an ontology either.
+/// so the file is not parsed as one, with `side_effect_only` as without, and
+/// nothing is written beside it.
 #[test]
 fn a_shell_built_data_file_is_not_read_as_an_ontology() {
     let root = workdir("shell-json");
@@ -1477,10 +1477,13 @@ fn a_shell_built_data_file_is_not_read_as_an_ontology() {
     ] {
         assert_eq!(std::fs::read_to_string(root.join(file)).unwrap().trim(), json, "{file}");
     }
-    let cached: Vec<_> = std::fs::read_dir(root.join(".owlmake-odk-tmp"))
-        .map(|d| d.filter_map(Result::ok).map(|e| e.file_name()).filter(|n| n != ".gitignore").collect())
-        .unwrap_or_default();
-    assert!(cached.is_empty(), "the build cached the data files as ontologies: {cached:?}");
+    let mut left: Vec<_> = std::fs::read_dir(&root).unwrap().flatten().map(|e| e.file_name()).collect();
+    left.sort();
+    assert_eq!(
+        left,
+        ["graph.json", "listed.json", "marked.json", "owlmake.yaml", "source.ofn", "stats.json"],
+        "the build left files beside its targets"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
