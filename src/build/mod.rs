@@ -798,8 +798,8 @@ fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
     !out_of_date(repo, tm, na, 8, &mut Default::default())
 }
 
-/// What is brought up to date before `target` is looked at: each thing its rule
-/// `a` needs, in order, and in the place of a missing intermediate the target
+/// What is brought up to date before `target` is looked at: each of `needs`, what
+/// its rule needs, in order, and in the place of a missing intermediate the target
 /// does not need built ([`skip_missing_intermediate`]) the files that
 /// intermediate is made from, through any further one of its kind. Those files
 /// may be made by this run, and until they are nothing says whether the target
@@ -812,11 +812,11 @@ fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
 ///
 /// Nothing is looked at behind an intermediate the run has no rule for: one its
 /// caller pinned, or one made from a mirror this run cannot make.
-fn looked_at_before<'r>(repo: &Repo<'r>, target: &str, a: &'r ArtefactPlan) -> (Vec<&'r String>, Vec<&'r String>) {
+fn looked_at_before<'r>(repo: &Repo<'r>, target: &str, needs: &'r [String]) -> (Vec<&'r String>, Vec<&'r String>) {
     let mut first: Vec<&'r String> = Vec::new();
     let mut unmade: Vec<&'r String> = Vec::new();
     let mut behind: std::collections::HashSet<&'r str> = Default::default();
-    let mut waiting: Vec<(&'r String, bool)> = a.needs.iter().rev().map(|need| (need, true)).collect();
+    let mut waiting: Vec<(&'r String, bool)> = needs.iter().rev().map(|need| (need, true)).collect();
     while let Some((need, own)) = waiting.pop() {
         if assumed_new(repo, need) || !skip_missing_intermediate(repo, target, need) {
             if own || !first.contains(&need) {
@@ -2823,7 +2823,8 @@ fn report_standing(target: &str, mirror: &str) {
 /// Whether an import module on disk is older than one of its pipeline's
 /// inputs — what its rule is made from ([`module_made_from`]), and the term
 /// files its steps read — or an input is not there yet, which the module's own
-/// build makes.
+/// build makes. An intermediate that is not there makes no module stale
+/// ([`skip_missing_intermediate`]).
 fn import_module_is_stale(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str) -> bool {
     let Some(out) = repo.modified(&repo.dir.join(name)) else {
         return true;
@@ -2831,8 +2832,8 @@ fn import_module_is_stale(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str
     let mut inputs = module_made_from(repo, imp, name, Prerequisites::Normal);
     inputs.extend(crate::plan::gaps::step_term_files(&imp.steps));
     inputs.iter().any(|p| {
-        let p = repo.target_file(p).unwrap_or_else(|| repo.dir.join(p));
-        repo.modified(&p).is_none_or(|t| t > out)
+        let file = repo.target_file(p).unwrap_or_else(|| repo.dir.join(p));
+        repo.modified(&file).map_or_else(|| !skip_missing_intermediate(repo, name, p), |t| t > out)
     })
 }
 
@@ -2996,7 +2997,7 @@ fn ensure_import_module(
         ensure_mirror(repo, imp, false).with_context(|| format!("building import module `{}`", imp.id))?;
     }
     if !present || repo.refresh_imports || follows_its_rule {
-        import_rule_prerequisites(repo, imp, name, seen)?;
+        import_rule_prerequisites(repo, imp, name, seen, false)?;
     }
     if present && !repo.refresh_imports && !(follows_its_rule && import_module_is_stale(repo, imp, name)) {
         return Ok(false);
@@ -3038,17 +3039,22 @@ fn ensure_import_module(
 /// sources are newer, whether or not the module's pipeline reads that list
 /// itself. The module's mirror and any other module are their own pipelines' to
 /// make, a file the module's own pipeline writes is made by that pipeline, once,
-/// and a run that pins the imports makes none of this.
+/// and a run that pins the imports makes none of this. An intermediate among them
+/// that is not there is made only where the module is, which `made_again` says
+/// ([`looked_at_before`]).
 fn import_rule_prerequisites(
     repo: &Repo,
     imp: &crate::plan::ImportPlan,
     target: &str,
     seen: &mut std::collections::HashSet<String>,
+    made_again: bool,
 ) -> Result<()> {
     if repo.imports_pinned {
         return Ok(());
     }
-    for pre in &module_made_from(repo, imp, target, Prerequisites::All) {
+    let made_from = module_made_from(repo, imp, target, Prerequisites::All);
+    let before = if made_again { made_from.iter().collect() } else { looked_at_before(repo, target, &made_from).0 };
+    for pre in before {
         let built_by_recipe = repo.target(pre).is_some_and(|a| !a.steps.is_empty() && !a.missing_rule);
         if !built_by_recipe
             || import_module_for(repo.plan, pre).is_some()
@@ -3241,7 +3247,7 @@ fn visit_target_recipe(
     let mut to_build: Vec<&String> = Vec::new();
     // What is looked at first, and the missing intermediates the target needs
     // only if it is made again.
-    let (looked_at, unmade_intermediates) = looked_at_before(repo, target, a);
+    let (looked_at, unmade_intermediates) = looked_at_before(repo, target, &a.needs);
     for pre in looked_at.iter().copied() {
         // `all_robot_plugins` provisions plugin JARs (kgcl, uberon, …) into a
         // plugin directory. owlmake implements every one of those commands itself
@@ -4164,7 +4170,7 @@ fn build_import_module_steps(
     // before `imports/hancestro_import.owl`, though the module's pipeline reads
     // the lists that term list is made from.
     let mut seen = std::collections::HashSet::new();
-    import_rule_prerequisites(repo, imp, &imp.output, &mut seen)
+    import_rule_prerequisites(repo, imp, &imp.output, &mut seen, true)
         .with_context(|| format!("import `{}`: building what it is made from", imp.id))?;
 
     // A term file the pipeline reads may be one the plan builds — the seed queried
@@ -7404,7 +7410,7 @@ fn visit_prerequisite(
     // set eight months stale, with 893 obsolete terms labelled `"OBSOLETE"@ja` that
     // the release must not carry. Building the tsv first makes it newer, so the
     // translation is regenerated every run.
-    let (looked_at, unmade_intermediates) = looked_at_before(repo, target, p);
+    let (looked_at, unmade_intermediates) = looked_at_before(repo, target, &p.needs);
     for need in looked_at {
         if assumed_new(repo, need) {
             continue;
