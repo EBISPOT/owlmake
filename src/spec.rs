@@ -1756,10 +1756,9 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         args: Vec<String>,
     },
-    /// A release-runner invocation: one command that emits a whole set of release
-    /// variants from one input. Normally rewritten into the artefacts it produces
-    /// before the plan is written; recorded in full when one survives, so it does
-    /// not degrade into an uncovered shell command.
+    /// An `ontology-release-runner` invocation: one command that emits a whole set
+    /// of release variants from one input. owlmake does not implement it, and a
+    /// target made of it, or from what it writes, is refused by name.
     Oort {
         input: String,
         outdir: String,
@@ -2827,9 +2826,8 @@ impl StepSpec {
                 StepSpec::OwlmakeCli { command: name.clone(), args: args.clone() }
             }
 
-            // The release-runner marker is resolved away by `rewrite_oort` before
-            // a plan is persisted; if one survives (no consumer), record it
-            // faithfully.
+            // A command owlmake does not implement: the file states what the
+            // recipe asks for, and the build of it is refused.
             Step::Oort(s) => StepSpec::Oort {
                 input: s.input.clone(),
                 outdir: s.outdir.clone(),
@@ -6038,12 +6036,16 @@ mod format_floor_tests {
         // the mirror is made from. An older build runs each target the field
         // names, as this one does, so the floor stays.
         //
+        // The step of a release runner (`oort`) says of itself that it is refused.
+        // Its fields are as they were, and an older build stops at the step too, so
+        // the floor stays.
+        //
         // `emulate_robot_version` says that a stated version, whichever it is,
         // writes no OBO `[Instance]` frames, and a file states it also where it is
         // the generation a build that states none follows. The field is as it was.
         // An older build reads the file and writes the frames, which it does for
         // any stated version, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "0f7c1a2866d46e4e";
+        const PLAN_SCHEMA_DIGEST: &str = "cebd46637ba3cae0";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

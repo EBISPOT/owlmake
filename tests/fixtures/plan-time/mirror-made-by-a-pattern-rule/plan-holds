@@ -1,0 +1,2 @@
+mirror_inputs: [sources/hp.ofn, sources/header.txt]
+sources/hp.ofn sources/header.txt
