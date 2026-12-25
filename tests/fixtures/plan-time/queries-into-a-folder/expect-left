@@ -1,0 +1,9 @@
+Makefile
+folder.txt
+in.ofn
+named.ttl
+q/a-check.sparql
+q/named.sparql
+results/a-check.csv
+results/named.ttl
+results/names.txt
