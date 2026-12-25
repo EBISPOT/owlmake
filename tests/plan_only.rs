@@ -6461,44 +6461,74 @@ fn what_a_release_artefact_is_made_from_is_built_and_not_released() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A product copied out of the directory a release rule writes
-/// (`tiny-simple.owl: oort`, `cp oort/tiny-simple.owl $@`) is planned as the
-/// steps that make it from the source ontology. The directory is what the
-/// product is made from, and is no artefact itself.
+/// `ontology-release-runner` writes a directory of release files, and owlmake has
+/// no implementation of it. A build that reaches one is refused by the command's
+/// name: a release with a product copied out of that directory before anything of
+/// it is built, and any other target when the run comes to the directory. Each
+/// product is planned as its recipe says, the copy of a file of the directory, and
+/// a target that needs none of it is built. The same from the file alone.
 #[test]
-fn a_product_copied_out_of_a_release_directory_is_planned_from_its_source() {
+fn a_release_directory_owlmake_cannot_write_is_refused_by_name() {
     let root = scratch("release_directory");
     let ont = root.join("src/ontology");
     write(
         &ont.join("Makefile"),
         "ONT = tiny\n\
-         MAIN_PRODUCTS = $(ONT) $(ONT)-simple\n\
+         MAIN_PRODUCTS = $(ONT)-base $(ONT)-simple\n\
          \n\
-         all: $(ONT).owl $(ONT)-simple.owl\n\
+         all: $(ONT)-base.owl $(ONT)-simple.owl\n\
          \n\
          oort: tiny-edit.obo\n\
          \tontology-release-runner --reasoner elk $< --simple --asserted --allow-overwrite --outdir oort\n\
          \n\
-         $(ONT).owl: oort\n\
-         \tcp oort/$(ONT).owl $@\n\
-         \n\
          $(ONT)-simple.owl: oort\n\
-         \tcp oort/$(ONT)-simple.owl $@\n",
+         \tcp oort/$(ONT)-simple.owl $@\n\
+         \n\
+         $(ONT)-base.owl: tiny-edit.obo\n\
+         \trobot convert -i $< -o $@\n\
+         \n\
+         copied.txt: oort\n\
+         \tcp oort/$(ONT)-metadata.txt $@\n\
+         \n\
+         other.txt:\n\
+         \techo other > $@\n",
     );
     write(&ont.join("tiny-edit.obo"), "format-version: 1.2\nontology: tiny\n\n[Term]\nid: TINY:0000001\nname: a\n");
-    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
-    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
-    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
-    let entry = |name: &str| {
-        plan.split("- target: ").find(|t| t.starts_with(&format!("{name}\n"))).unwrap_or_else(|| panic!("no {name}:\n{plan}"))
+    let om = |args: &[&str]| {
+        let out = bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+        (out.status.success(), said)
     };
-    for name in ["src/ontology/tiny.owl", "src/ontology/tiny-simple.owl"] {
-        let entry = entry(name);
-        assert!(
-            entry.contains("input: src/ontology/tiny-edit.obo\n") && entry.contains("op: reason") && !entry.contains("op: copy-file"),
-            "`{name}` is not planned from the source ontology:\n{plan}"
-        );
-    }
+    let (ok, said) = om(&["--plan-only", "--regenerate"]);
+    assert!(ok, "the build did not plan:\n{said}");
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let simple = plan.split("- target: ").find(|t| t.starts_with("src/ontology/tiny-simple.owl\n")).unwrap();
+    assert!(
+        simple.contains("op: copy-file") && !simple.contains("op: reason"),
+        "the product is not planned as its recipe says:\n{plan}"
+    );
+
+    let refusal = "owlmake does not implement `ontology-release-runner`";
+    let refused = |how: &str| {
+        let (_, said) = om(&["--plan-only"]);
+        assert!(said.contains(refusal), "{how}: the plan does not say what it cannot build:\n{said}");
+        for (args, reason) in [
+            (&[][..], "a release"),
+            (&["tiny-simple.owl"], "a product"),
+            (&["copied.txt"], "a target that needs the directory"),
+            (&["oort"], "the directory"),
+        ] {
+            let (ok, said) = om(args);
+            assert!(!ok && said.contains(refusal), "{how}: {reason} was not refused by name:\n{said}");
+            assert!(!ont.join("tiny-base.owl").exists(), "{how}: {reason} was refused after it was begun:\n{said}");
+        }
+        let _ = std::fs::remove_file(ont.join("other.txt"));
+        let (ok, said) = om(&["other.txt"]);
+        assert!(ok && ont.join("other.txt").is_file(), "{how}: a target that needs none of it was not built:\n{said}");
+    };
+    refused("with the Makefile");
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    refused("from the file alone");
 
     let _ = std::fs::remove_dir_all(&root);
 }
