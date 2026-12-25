@@ -1199,8 +1199,14 @@ fn a_plan_has_the_targets_gnu_make_has() {
     let named = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
     let plan_time = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plan-time");
     let repositories = std::env::var("OM_ORACLE_REPOS").unwrap_or_default();
-    let mut all: Vec<_> = ["odk-1.5.4", "odk-1.6", "odk-1.6.1"].iter().flat_map(|r| fixtures_of(r)).collect();
-    all.extend(std::fs::read_dir(plan_time).unwrap().flatten().map(|e| e.path()).filter(|f| !f.join("refused").is_file()));
+    // Every release there are fixtures of, whichever they are.
+    let entries = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+    let mut all: Vec<_> = entries(plan_time.parent().unwrap())
+        .iter()
+        .flat_map(|release| entries(release))
+        .filter(|f| f.join("config.yaml").is_file() && f.join("Makefile").is_file())
+        .collect();
+    all.extend(entries(&plan_time).into_iter().filter(|f| !f.join("refused").is_file()));
     all.extend(repositories.split(':').filter(|r| !r.is_empty()).map(std::path::PathBuf::from));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failed = std::sync::Mutex::new(Vec::new());
