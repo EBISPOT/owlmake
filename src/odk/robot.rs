@@ -1577,7 +1577,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             "mint" => Step::Op(Op::Mint {
                 temp_id_prefix: val("--temp-id-prefix").unwrap_or_default(),
                 id_range_name: val("--id-range-name").unwrap_or_default(),
-                id_ranges: val("--id-ranges"),
+                id_ranges: val("--id-ranges").into_iter().collect(),
             }),
             // owlmake has these as CLI commands but not as pipeline ops, so they
             // run from the recipe's command line. OBA releases

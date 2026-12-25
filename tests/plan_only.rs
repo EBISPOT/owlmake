@@ -1862,6 +1862,86 @@ fn a_plan_only_repo_reads_what_its_files_hold_when_it_runs() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// A repository with an edit file and no build configuration releases every
+/// component file it holds. Its plan file states the folder and not the files
+/// there were, so a component added after it was written is in the release and
+/// one that is gone is not missed.
+#[test]
+fn a_component_file_added_after_the_plan_is_in_the_release() {
+    let root = scratch("components");
+    let ont = root.join("src/ontology");
+    let ontology = |file: &str, class: &str| {
+        write(
+            &ont.join(file),
+            &format!(
+                "Ontology(<http://purl.obolibrary.org/obo/tiny/{file}>\n\
+                 Declaration(Class(<http://purl.obolibrary.org/obo/{class}>))\n\
+                 )\n"
+            ),
+        );
+    };
+    ontology("tiny-edit.ofn", "TINY_0000001");
+    ontology("components/first.ofn", "TINY_0000002");
+    let om = |args: &[&str]| {
+        let out = bin().args(args).arg("-C").arg(&root).output().unwrap();
+        assert!(out.status.success(), "om {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["make", "--regenerate", "--plan-only"]);
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(!plan.contains("first.ofn"), "the plan file names a component there was:\n{plan}");
+
+    std::fs::remove_file(ont.join("components/first.ofn")).unwrap();
+    ontology("components/second.owl", "TINY_0000003");
+    om(&["make", "tiny.owl"]);
+    let released = std::fs::read_to_string(ont.join("tiny.owl")).unwrap();
+    assert!(released.contains("TINY_0000003"), "the component added after the plan is not released:\n{released}");
+    assert!(!released.contains("TINY_0000002"), "a component that is gone is released:\n{released}");
+    assert_eq!(plan, std::fs::read_to_string(root.join("owlmake.yaml")).unwrap(), "the build rewrote the plan file");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A `mint` command that names no ID-range file draws from the one file named
+/// `*-idranges.owl` beside the edit file, whatever there was when the plan was
+/// written: the plan states the pattern, and a run where it names no file, or
+/// more than one, fails and says so.
+#[test]
+fn mint_draws_from_the_id_range_file_there_is_when_it_runs() {
+    let root = scratch("id-ranges");
+    let ranges = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/plan-time/id-range-file-added-after-the-plan");
+    let ont = root.join("src/ontology");
+    std::fs::create_dir_all(&ont).unwrap();
+    std::fs::copy(ranges.join("tree/Makefile"), ont.join("Makefile")).unwrap();
+    std::fs::copy(ranges.join("tree/t-edit.ofn"), ont.join("t-edit.ofn")).unwrap();
+    std::fs::copy(ranges.join("world/t-idranges.owl"), ont.join("before-idranges.owl")).unwrap();
+    let om = |args: &[&str]| {
+        let out = bin().args(args).arg("-C").arg(&root).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let (ok, said) = om(&["make", "--regenerate", "--plan-only"]);
+    assert!(ok, "{said}");
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+
+    std::fs::remove_file(ont.join("before-idranges.owl")).unwrap();
+    let (ok, said) = om(&["make", "out.ofn"]);
+    assert!(!ok && said.contains("no ID-range file to draw from"), "minted with no ID-range file:\n{said}");
+
+    std::fs::copy(ranges.join("world/t-idranges.owl"), ont.join("t-idranges.owl")).unwrap();
+    std::fs::copy(ranges.join("world/t-idranges.owl"), ont.join("other-idranges.owl")).unwrap();
+    let (ok, said) = om(&["make", "out.ofn"]);
+    assert!(
+        !ok && said.contains("more than one ID-range file") && said.contains("other-idranges.owl, t-idranges.owl"),
+        "minted from one of two ID-range files:\n{said}"
+    );
+
+    std::fs::remove_file(ont.join("other-idranges.owl")).unwrap();
+    let (ok, said) = om(&["make", "out.ofn"]);
+    assert!(ok, "{said}");
+    let minted = std::fs::read_to_string(ont.join("out.ofn")).unwrap();
+    assert!(minted.contains("T_0000100") && !minted.contains("T_9990001"), "{minted}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A Makefile that sets no `ONT`, in a repository with no ODK configuration,
 /// builds without an ontology id, and so does its plan: the plan records no `id`,
 /// names no product after one, and builds what the Makefile's rules and default

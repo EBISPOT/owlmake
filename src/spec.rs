@@ -1274,8 +1274,12 @@ pub enum StepSpec {
     Mint {
         temp_id_prefix: String,
         id_range_name: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id_ranges: Option<String>,
+        /// The ID-range file the IDs are drawn from. A command that names none
+        /// draws from the one file named `*-idranges.owl` beside the edit file,
+        /// and the file states that pattern: a build where it names no file, or
+        /// more than one, fails.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        id_ranges: Vec<String>,
     },
     /// Inject subset / synonym-type subproperty declarations.
     Normalize {
@@ -5759,7 +5763,12 @@ mod format_floor_tests {
         // build makes included, and no longer the lists that one is made from.
         // Only the description changes, and an older build reads the field as
         // this one does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a1e6003ffdf3c213";
+        //
+        // A mint step's `id_ranges` is a list, so that a command naming no
+        // ID-range file states the pattern the one file is found by, where the
+        // field was one path. An older build refuses the list and this one a
+        // path standing alone, each loudly, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "2b197a39f9e9cd61";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

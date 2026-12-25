@@ -4066,30 +4066,6 @@ mod tests {
         assert_eq!(super::super::planner::first_robot_input(&line, "robot"), None);
     }
 
-    /// `mint` takes its ID policy from the single `*-idranges.owl` beside the
-    /// edit file, and the PLAN has to name it: when it did not, execution globbed
-    /// for one and globbed the wrong directory, so EFO's `allocate-definitive-ids`
-    /// died with "no *-idranges.owl file found in .". Two candidates is no answer
-    /// — minting from the wrong ID policy is worse than not minting.
-    #[test]
-    fn idranges_is_resolved_when_there_is_exactly_one() {
-        let dir = std::env::temp_dir().join(format!("owlmake_ir_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(super::super::planner::idranges_beside_edit_file(&dir), None);
-
-        std::fs::write(dir.join("efo-idranges.owl"), "").unwrap();
-        assert_eq!(
-            super::super::planner::idranges_beside_edit_file(&dir).as_deref(),
-            Some("efo-idranges.owl")
-        );
-
-        std::fs::write(dir.join("cl-idranges.owl"), "").unwrap();
-        assert_eq!(super::super::planner::idranges_beside_edit_file(&dir), None);
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     /// A command that prints the time is a reference to the clock, in the format
     /// it prints: the day as `{clock}`, any other format as `{clock:FORMAT}`,
     /// however the format is quoted. A command that does anything more is not.
