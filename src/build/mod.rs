@@ -4911,14 +4911,17 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     // annotated and converted.
     let opening = rest.iter().find(|s| !matches!(s, Step::Op(Op::Prefixes { .. })));
     let reads_no_ontology = matches!(opening, Some(Step::Op(Op::Template { merge: false, .. })));
-    let src = match fetched {
-        _ if reads_no_ontology => None,
-        Some(p) => Some(p),
-        None => Some({
-            // A recipe that fetches nothing may still NAME its input:
-            // `mirror-hgnc` opens `merge -i mirror/hgnc_gene.nt`, one of the
-            // `mirror_inputs` `ensure_mirror` brought up to date. Read it, and
-            // let `pipeline_input` stop the `merge` re-reading the same file.
+    let from_file = |p: PathBuf| crate::io::load(&p).map(|model| (model, Some(p)));
+    // The ontology the pipeline starts from, and the file it was read from
+    // where it was read from one.
+    let (model, src) = match fetched {
+        _ if reads_no_ontology => (crate::model::Model::new(), None),
+        Some(p) => from_file(p)?,
+        // A recipe that fetches nothing may still NAME its input:
+        // `mirror-hgnc` opens `merge -i mirror/hgnc_gene.nt`, one of the
+        // `mirror_inputs` `ensure_mirror` brought up to date. Read it, and
+        // let `pipeline_input` stop the `merge` re-reading the same file.
+        None => {
             if let Some(Step::Op(crate::plan::step::Op::Merge { inputs, .. })) = opening {
                 let Some(first) = inputs.first() else {
                     bail!("import `{}`: its mirror recipe merges nothing", imp.id)
@@ -4928,7 +4931,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
                 if !p.exists() {
                     bail!("import `{}`: its mirror recipe reads {rel}, which nothing made", imp.id);
                 }
-                p
+                from_file(p)?
             } else if imp.source == "<custom mirror script>" {
                 bail!(
                     "import `{}`: its mirror steps fetch nothing and it has no source IRI, \
@@ -4940,18 +4943,11 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
                     status!("mirror: {} \u{2190} {}", imp.id, imp.source);
                 }
                 // The recipe reads the IRI as the ontology it names (`convert
-                // -I`), so a coded answer is decoded; the file is only where
-                // the pipeline reads it from.
-                let bytes = crate::io::http_get(&imp.source, crate::io::Coding::Decoded)?;
-                let p = work.join(format!("{}-download.owl", imp.id));
-                std::fs::write(&p, &bytes)?;
-                p
+                // -I`), and it is read here as that command reads one: the IRI's
+                // name decides whether what it answers with is a gzip file.
+                (crate::io::load_iri(&imp.source, None)?, None)
             }
-        }),
-    };
-    let model = match &src {
-        Some(p) => crate::io::load(p)?,
-        None => crate::model::Model::new(),
+        }
     };
     let rel = dest.strip_prefix(&repo.dir).unwrap_or(dest).to_string_lossy().to_string();
     // The steps stage the mirror at `tmp/mirror-<id>.owl` by their own outputs,

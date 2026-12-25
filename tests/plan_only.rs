@@ -4756,6 +4756,84 @@ fn a_plan_only_repo_reads_a_file_its_build_makes_when_the_step_runs() {
     let _ = std::fs::remove_dir_all(&refused);
 }
 
+/// **The acceptance test applied to a mirror read from its address.**
+///
+/// The standard build reads an import's `mirror_from` with `convert -I`, so the
+/// address's name says whether a gzip file is there: a name ending `.gz` must be
+/// answered with one, whether or not it is called a content coding, and gzip
+/// bytes under any other name are no ontology. The mirror step takes and refuses
+/// what the command does, naming the address, and a refused one leaves no
+/// mirror. As ODK 1.6.1 builds each with ROBOT 1.9.10.
+#[test]
+fn a_mirror_is_read_from_its_address_as_convert_reads_it() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    const DOCUMENT: &[u8] = b"<?xml version=\"1.0\"?>\n\
+<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmlns:owl=\"http://www.w3.org/2002/07/owl#\">\n\
+\x20   <owl:Ontology rdf:about=\"http://example.org/a\"/>\n\
+\x20   <owl:Class rdf:about=\"http://example.org/A\"/>\n\
+</rdf:RDF>\n";
+    let gz = {
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(DOCUMENT).unwrap();
+        enc.finish().unwrap()
+    };
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+            let request = lines.next().unwrap_or_default();
+            lines.take_while(|line| !line.is_empty()).for_each(drop);
+            // `/file/…` and `/coded/…` are the gzip file, the second called a
+            // coding; `/plain/…` is the document, and `/moved` leads to a file.
+            let (status, header, body): (&str, &str, &[u8]) = match request.split(['/', ' ']).nth(2).unwrap_or("") {
+                "file" => ("200 OK", "", &gz),
+                "coded" => ("200 OK", "Content-Encoding: gzip\r\n", &gz),
+                "moved" => ("302 Found", "Location: /file/a.owl.gz\r\n", b""),
+                _ => ("200 OK", "", DOCUMENT),
+            };
+            let _ = write!(stream, "HTTP/1.1 {status}\r\n{header}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = stream.write_all(body);
+        }
+    });
+    let addresses = [
+        ("m1", "file/a.owl.gz", true),
+        ("m2", "plain/a.owl.gz", false),
+        ("m3", "file/a.owl", false),
+        ("m4", "moved", true),
+        ("m5", "plain/a.owl", true),
+        ("m6", "coded/a.owl.gz", true),
+        ("m7", "coded/a.owl", true),
+    ];
+    let root = scratch("mirror_gzip");
+    let ont = root.join("src/ontology");
+    write(&ont.join("mini-edit.owl"), "Ontology(<http://purl.obolibrary.org/obo/mini.owl>)\n");
+    let mut file = String::from("id: mini\nimport_group:\n  products:\n");
+    for (id, path, _) in addresses {
+        file.push_str(&format!("  - {{id: {id}, mirror_from: \"http://127.0.0.1:{port}/{path}\"}}\n"));
+        write(&ont.join(format!("imports/{id}_terms.txt")), "");
+    }
+    write(&root.join("owlmake.yaml"), &file);
+    let mut mirrors = Vec::new();
+    for (id, path, taken) in addresses {
+        let mirror = format!("mirror/{id}.owl");
+        let out = bin().args(["make", &mirror, "MIR=true", "IMP=true", "-C"]).arg(&ont).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), taken, "{path}:\n{said}");
+        assert_eq!(ont.join(&mirror).exists(), taken, "{path}:\n{said}");
+        if taken {
+            mirrors.push(std::fs::read_to_string(ont.join(&mirror)).unwrap());
+        } else {
+            let error = said.lines().find(|line| line.contains("[FAIL]") || line.starts_with("Error")).unwrap_or("");
+            assert!(error.contains(&format!("http://127.0.0.1:{port}/{path}")), "{path} is not named:\n{said}");
+        }
+    }
+    assert!(mirrors[0].contains("http://example.org/A"), "{}", mirrors[0]);
+    assert!(mirrors.iter().all(|mirror| *mirror == mirrors[0]), "one document came out as different mirrors");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The variables a machine names its proxies by.
 const PROXY_VARIABLES: [&str; 10] = [
     "http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "ftp_proxy", "FTP_PROXY", "all_proxy", "ALL_PROXY", "no_proxy",
