@@ -1182,7 +1182,8 @@ pub fn make_subset_by_properties(model: Model, prop_tokens: &[String]) -> Model 
 }
 
 /// Rebuild a [`Model`] from a component vector, preserving the prefix map and
-/// serialization metadata of `base`.
+/// serialization metadata of `base`. Components picked from an ontology and what
+/// its imports lent it are complete without the imports, and the result has none.
 fn rebuild(base: Model, comps: Vec<AnnotatedComponent<Str>>) -> Model {
     use horned_owl::model::MutableOntology;
     use horned_owl::ontology::set::SetOntology;
@@ -1194,6 +1195,8 @@ fn rebuild(base: Model, comps: Vec<AnnotatedComponent<Str>>) -> Model {
     m.banner_labels = base.banner_labels;
     m.import_order = base.import_order;
     m.idspaces = base.idspaces;
+    m.closure_lent = base.closure_lent;
+    m.detach_import_closure();
     m
 }
 

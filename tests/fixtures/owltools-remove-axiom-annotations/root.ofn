@@ -1,0 +1,13 @@
+Prefix(:=<http://example.org/x#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+Ontology(<http://example.org/x/root.owl>
+Import(<http://example.org/x/child.owl>)
+Annotation(rdfs:comment "the root")
+Declaration(Class(:A))
+Declaration(Class(:B))
+AnnotationAssertion(Annotation(rdfs:comment "where the label is from") rdfs:label :A "a")
+SubClassOf(Annotation(rdfs:comment "why") :A :B)
+SubClassOf(:B :C)
+)

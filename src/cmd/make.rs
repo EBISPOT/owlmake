@@ -300,8 +300,8 @@ fn pattern_product_targets(plan: &Plan) -> Vec<String> {
 /// `mirror-<id>`, or `<mirrordir>/<id>.owl` under whichever directory the plan's
 /// `mirrors` group puts them in. The merged mirror is NOT one of these — it has a
 /// rule of its own and runs as an ordinary recipe. Neither is a mirror nothing in
-/// the build makes, which is a file, nor the `mirror-<id>` of a mirror that no
-/// phony fetches: the plan's `native_targets` hold each one that it has steps for.
+/// the build makes, which is a file, nor a `mirror-<id>` the build does not
+/// define: the plan's `native_targets` hold each one it does.
 fn mirror_target_id(plan: &Plan, target: &str) -> Option<String> {
     let name = std::path::Path::new(target).file_name()?.to_str()?;
     let (id, phony) = match name.strip_prefix("mirror-") {
@@ -312,8 +312,7 @@ fn mirror_target_id(plan: &Plan, target: &str) -> Option<String> {
         return None;
     }
     let made = |i: &crate::plan::ImportPlan| {
-        !i.has_no_mirror_rule()
-            && (!phony || i.mirror_steps.is_empty() || plan.native_targets.iter().any(|t| t == target))
+        !i.has_no_mirror_rule() && (!phony || plan.native_targets.iter().any(|t| t == target))
     };
     plan.imports.iter().any(|i| i.id == id && made(i)).then_some(id)
 }
@@ -938,6 +937,20 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     }
 
     let output_dir = args.output_dir.clone().unwrap_or_else(|| repo.dir.clone());
+    // A directory the run would write nothing in is one the caller waits for in
+    // vain, so the run is refused before it makes anything. A goal that nothing
+    // makes is an error of its own, named when its turn comes.
+    if args.output_dir.is_some()
+        && !kinds.iter().any(|(_, kind)| matches!(kind, Kind::Artefact | Kind::Unknown))
+        && !build::is_same_entry(&output_dir, &repo.dir)
+    {
+        bail!(
+            "`--output-dir {}` is where a run writes the release targets it makes, and {}: nothing would be written \
+             there. Every other target is written where its own steps write it",
+            output_dir.display(),
+            if full_plan.artefacts.is_empty() { "this build has none" } else { "this run makes none" }
+        );
+    }
     let _run_dirs = crate::build::RunDirs::begin(&[&output_dir, &repo.dir]);
 
     // One selection, run in three phases so the repo's declared order is kept
