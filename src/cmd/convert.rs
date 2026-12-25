@@ -259,6 +259,7 @@ pub fn apply_clean_obo(model: &mut crate::model::Model, spec: &str) {
     }
     clean_obo(model, o.drop_untranslatable, o.drop_gci);
     model.obo_drop_untranslatable |= o.drop_untranslatable;
+    model.obo_cleaned = true;
 }
 
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";

@@ -66,7 +66,7 @@ pub fn run(args: Args) -> anyhow::Result<()> {
 }
 
 pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> {
-    let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
+    let mut model = crate::cmd::take_or_load_no_imports(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
     if args.mappings.is_none() && args.prefix_mappings.is_none() && args.mapping.is_empty() {
         bail!("MISSING MAPPINGS ERROR either a --mappings or a --prefix-mappings file must be specified.");

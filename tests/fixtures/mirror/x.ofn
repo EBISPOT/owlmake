@@ -1,0 +1,12 @@
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(ex:=<http://e.org/x#>)
+Ontology(<http://e.org/x.owl> <http://e.org/x/2020/x.owl>
+Import(<http://e.org/imp.owl>)
+Import(<http://purl.obolibrary.org/obo/yy.owl>)
+Annotation(rdfs:comment "root")
+Declaration(Class(ex:A))
+AnnotationAssertion(rdfs:label ex:A "a")
+SubClassOf(ex:A <http://e.org/imp.owl#B>)
+SubClassOf(ex:A <http://purl.obolibrary.org/obo/YY_1>)
+)

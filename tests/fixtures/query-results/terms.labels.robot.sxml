@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<sparql xmlns="http://www.w3.org/2005/sparql-results#">
+  <head>
+    <variable name="s"/>
+    <variable name="l"/>
+    <variable name="n"/>
+  </head>
+  <results>
+    <result>
+      <binding name="s">
+        <uri>http://example.org/Organ</uri>
+      </binding>
+      <binding name="l">
+        <literal>organ &amp; &lt;tissue&gt;</literal>
+      </binding>
+    </result>
+    <result>
+      <binding name="s">
+        <uri>http://example.org/Leaf</uri>
+      </binding>
+      <binding name="l">
+        <literal xml:lang="en">leaf</literal>
+      </binding>
+      <binding name="n">
+        <literal datatype="http://www.w3.org/2001/XMLSchema#integer">5</literal>
+      </binding>
+    </result>
+  </results>
+</sparql>

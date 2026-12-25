@@ -1,0 +1,526 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/m#"
+     xml:base="http://example.org/m"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/m"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/m#p0 -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/m#p0"/>
+    
+
+
+    <!-- http://example.org/m#p1 -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/m#p1"/>
+    
+
+
+    <!-- http://example.org/m#p2 -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/m#p2">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#TransitiveProperty"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://example.org/m#p3 -->
+
+    <owl:ObjectProperty rdf:about="http://example.org/m#p3">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#TransitiveProperty"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://example.org/m#A0 -->
+
+    <owl:Class rdf:about="http://example.org/m#A0">
+        <rdfs:subClassOf rdf:resource="http://example.org/m#A1"/>
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p1"/>
+                <owl:someValuesFrom>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/m#A3"/>
+                    </owl:Restriction>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A0"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A1"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A2"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A3"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A4"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A5"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A6"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A0"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A1"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A5"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/m#A1 -->
+
+    <owl:Class rdf:about="http://example.org/m#A1">
+        <owl:equivalentClass rdf:resource="http://example.org/m#A5"/>
+        <rdfs:subClassOf rdf:resource="http://example.org/m#A0"/>
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A0"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A1"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A2"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A3"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A4"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A5"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A6"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A0"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A1"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A5"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/m#A2 -->
+
+    <owl:Class rdf:about="http://example.org/m#A2">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/m#A3 -->
+
+    <owl:Class rdf:about="http://example.org/m#A3">
+        <owl:equivalentClass rdf:resource="http://example.org/m#A6"/>
+        <rdfs:subClassOf rdf:resource="http://example.org/m#A0"/>
+        <rdfs:subClassOf rdf:resource="http://example.org/m#A1"/>
+        <rdfs:subClassOf rdf:resource="http://example.org/m#A5"/>
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A0"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A1"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A2"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A3"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A4"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A5"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A6"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A0"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A1"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A5"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/m#A4 -->
+
+    <owl:Class rdf:about="http://example.org/m#A4">
+        <rdfs:subClassOf rdf:resource="http://example.org/m#A0"/>
+        <rdfs:subClassOf rdf:resource="http://example.org/m#A1"/>
+        <rdfs:subClassOf rdf:resource="http://example.org/m#A2"/>
+        <rdfs:subClassOf rdf:resource="http://example.org/m#A3"/>
+        <rdfs:subClassOf rdf:resource="http://example.org/m#A5"/>
+        <rdfs:subClassOf rdf:resource="http://example.org/m#A6"/>
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+        <rdfs:subClassOf>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://example.org/m#A2"/>
+                </owl:intersectionOf>
+            </owl:Class>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A0"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A1"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A2"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A3"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A4"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A5"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A6"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A0"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A1"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A5"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/m#A5 -->
+
+    <owl:Class rdf:about="http://example.org/m#A5">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A0"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A1"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A2"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A3"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A4"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A5"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A6"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A0"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A1"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A5"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://example.org/m#p1"/>
+                        <owl:someValuesFrom rdf:resource="http://example.org/m#A6"/>
+                    </owl:Restriction>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    
+
+
+    <!-- http://example.org/m#A6 -->
+
+    <owl:Class rdf:about="http://example.org/m#A6">
+        <rdfs:subClassOf rdf:resource="http://example.org/m#A0"/>
+        <rdfs:subClassOf rdf:resource="http://example.org/m#A1"/>
+        <rdfs:subClassOf rdf:resource="http://example.org/m#A5"/>
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A0"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A1"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A2"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A3"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A4"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A5"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p2"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A6"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A0"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A1"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://example.org/m#p3"/>
+                <owl:someValuesFrom rdf:resource="http://example.org/m#A5"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

@@ -20,13 +20,17 @@ use crate::sparql::jena_order as jo;
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const RDF_NS: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const RDFS_NS: &str = "http://www.w3.org/2000/01/rdf-schema#";
-const LONG_SUBJECT: usize = 20;
-const LONG_PREDICATE: usize = 30;
-const INDENT_PREDICATE: usize = 8;
-const INDENT_OBJECT: usize = 8;
-const MIN_PREDICATE: usize = 6;
+const RDF_FIRST: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#first";
+const RDF_REST: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#rest";
+const RDF_NIL: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#nil";
+const LONG_SUBJECT: isize = 20;
+const LONG_PREDICATE: isize = 30;
+const INDENT_PREDICATE: isize = 8;
+const INDENT_OBJECT: isize = 8;
+const MIN_PREDICATE: isize = 6;
 const GAP_P_O: usize = 2;
-const PREFIX_IRI: usize = 15;
+const GAP_S_P: usize = 2;
+const PREFIX_IRI: isize = 15;
 
 /// Which command's layout to write. See the module doc.
 #[derive(Clone, Copy, PartialEq)]
@@ -168,29 +172,46 @@ fn safe_prefix(s: &str) -> bool {
     between_ends(&chars).iter().all(|&c| is_pn_chars(c) || c == '.')
 }
 
-/// An IRI as this layout prints it: `prefix:local` when the namespace up to the
-/// last `#` or `/` is declared and both halves are legal, `<iri>` otherwise.
+/// An IRI as this layout prints it: `prefix:local` where a declared namespace
+/// shortens it and both halves are legal, `<iri>` otherwise.
+///
+/// The namespace up to the last `#`, or the last `/` where there is none, is
+/// looked for first. Where it is not declared, the first of `prefixes` whose
+/// namespace the IRI starts with is taken, however short: a namespace need not
+/// end at `#` or `/`, so `MONDO_1011580` under `MONDO: …/MONDO_` prints as
+/// `MONDO:1011580`.
 fn pretty_iri(uri: &str, prefixes: &[(String, String)]) -> String {
-    // Any declared namespace that is a string prefix of the IRI shortens it —
-    // the namespace does not need to end at `#` or `/`, so `MONDO_1011580`
-    // under `MONDO: …/MONDO_` prints as `MONDO:1011580`. The longest declared
-    // namespace wins.
-    let mut best: Option<(&String, usize)> = None;
-    for (p, n) in prefixes {
-        if let Some(local) = uri.strip_prefix(n.as_str()) {
-            if !n.is_empty()
-                && safe_prefix(p)
-                && safe_local(local)
-                && best.map_or(true, |(_, len)| n.len() > len)
-            {
-                best = Some((p, n.len()));
-            }
+    let splits = |namespace: &str| {
+        uri.strip_prefix(namespace).filter(|local| !local.contains(['/', '#']))
+    };
+    let own = uri.rfind('#').or_else(|| uri.rfind('/')).map(|at| &uri[..=at]);
+    let chosen = prefixes
+        .iter()
+        .rfind(|(_, namespace)| Some(namespace.as_str()) == own)
+        .or_else(|| prefixes.iter().find(|(_, namespace)| splits(namespace).is_some()));
+    if let Some((prefix, local)) = chosen.and_then(|(p, namespace)| Some((p, splits(namespace)?))) {
+        if safe_prefix(prefix) && safe_local(local) {
+            return format!("{prefix}:{local}");
         }
     }
-    if let Some((p, len)) = best {
-        return format!("{p}:{}", &uri[len..]);
-    }
     format!("<{uri}>")
+}
+
+/// The text of a literal between its quotes.
+fn esc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            '\u{000C}' => out.push_str("\\f"),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// A literal as this layout prints it.
@@ -200,21 +221,6 @@ fn pretty_literal(
     dt: &Option<String>,
     prefixes: &[(String, String)],
 ) -> String {
-    fn esc(s: &str) -> String {
-        let mut out = String::with_capacity(s.len());
-        for c in s.chars() {
-            match c {
-                '\\' => out.push_str("\\\\"),
-                '"' => out.push_str("\\\""),
-                '\n' => out.push_str("\\n"),
-                '\t' => out.push_str("\\t"),
-                '\r' => out.push_str("\\r"),
-                '\u{000C}' => out.push_str("\\f"),
-                _ => out.push(c),
-            }
-        }
-        out
-    }
     if let Some(l) = lang {
         return format!("\"{}\"@{l}", esc(lex));
     }
@@ -279,41 +285,27 @@ fn predicate_order(a: &str, b: &str) -> std::cmp::Ordering {
 /// column arithmetic (alignment, indents) lives in one place.
 struct Out {
     buf: String,
-    col: usize,
-    /// True right after a newline; the next print pads to `indent` first.
-    at_line_start: bool,
-    indent: usize,
+    col: isize,
+    indent: isize,
 }
 
 impl Out {
     fn new() -> Out {
-        Out { buf: String::new(), col: 0, at_line_start: false, indent: 0 }
+        Out { buf: String::new(), col: 0, indent: 0 }
     }
+    /// Text goes at the indent or after it: a line that has not got that far is
+    /// padded up to it.
     fn print(&mut self, s: &str) {
-        if self.at_line_start {
-            self.at_line_start = false;
-            while self.col < self.indent {
-                self.buf.push(' ');
-                self.col += 1;
-            }
-        }
+        self.pad_to(0);
         self.buf.push_str(s);
-        self.col += s.chars().count();
+        self.col += s.chars().count() as isize;
     }
     fn println(&mut self) {
         self.buf.push('\n');
         self.col = 0;
-        self.at_line_start = true;
     }
     /// Pad with spaces to column `indent + col` (no-op when already past it).
-    fn pad_to(&mut self, col: usize) {
-        if self.at_line_start {
-            self.at_line_start = false;
-            while self.col < self.indent {
-                self.buf.push(' ');
-                self.col += 1;
-            }
-        }
+    fn pad_to(&mut self, col: isize) {
         while self.col < self.indent + col {
             self.buf.push(' ');
             self.col += 1;
@@ -326,328 +318,497 @@ impl Out {
     }
 }
 
-/// Serialize a replayed graph. `None` when the graph uses a shape this layout
-/// does not cover — a blank node referenced more than once, a blank-node cycle,
-/// an RDF list — and the caller keeps its plain serializer.
+/// Whether [`Dialect::Arq`]'s layout covers a graph: each blank node is named by
+/// one triple and has triples of its own, and there is no RDF list. `om arq`
+/// writes any other graph a triple to a line.
+fn arq_covers(graph: &JenaGraph) -> bool {
+    let mut incoming: std::collections::HashMap<&JNode, usize> = Default::default();
+    for (_, o) in graph.clusters.values().flatten() {
+        *incoming.entry(o).or_insert(0) += 1;
+    }
+    graph.subjects.iter().all(|s| !matches!(s, JNode::Bnode(_)) || incoming.get(s) == Some(&1))
+        && graph.clusters.values().flatten().all(|(p, o)| {
+            p != RDF_FIRST && p != RDF_REST && (!matches!(o, JNode::Bnode(_)) || graph.clusters.contains_key(o))
+        })
+}
+
+/// A node's name, by which the graph finds its place.
+fn node_name(n: &JNode) -> &str {
+    match n {
+        JNode::Iri(name) | JNode::Bnode(name) => name,
+        JNode::Lit { .. } => unreachable!("a literal is never a subject"),
+    }
+}
+
+/// The subjects of a graph in the order they are read back in: by ascending slot
+/// in the query layout, by descending slot in the arq layout.
+fn subject_order(graph: &JenaGraph, dialect: Dialect) -> Vec<&JNode> {
+    let hashes: Vec<Option<i32>> = graph.subjects.iter().map(|s| Some(jo::node_hash(node_name(s)))).collect();
+    let mut order = jo::bunch_map_order(&hashes);
+    if dialect == Dialect::Arq {
+        order.reverse();
+    }
+    order.into_iter().map(|i| &graph.subjects[i]).collect()
+}
+
+/// One subject's triples in the order its bunch reads back: reversed while
+/// small; slot order once hashed — ascending in the query layout, descending in
+/// the arq layout.
+fn bunch_iter<'g>(graph: &'g JenaGraph, subject: &JNode, dialect: Dialect) -> Vec<&'g (String, JNode)> {
+    let Some(cluster) = graph.clusters.get(subject) else { return Vec::new() };
+    if cluster.len() < 10 {
+        return cluster.iter().rev().collect();
+    }
+    let sh = jo::node_hash(node_name(subject));
+    let th: Vec<Option<i32>> = cluster
+        .iter()
+        .map(|(p, o)| {
+            let oh = match o {
+                JNode::Iri(_) | JNode::Bnode(_) => Some(jo::node_hash(node_name(o))),
+                JNode::Lit { lex, lang, dt } => crate::sparql::literal_value_hash(
+                    lex,
+                    dt.as_deref().unwrap_or("http://www.w3.org/2001/XMLSchema#string"),
+                    lang.is_some(),
+                ),
+            };
+            oh.map(|oh| jo::triple_hash(sh, jo::node_hash(p), oh))
+        })
+        .collect();
+    let mut order = jo::bunch_order(&th);
+    if dialect == Dialect::Arq {
+        order.reverse();
+    }
+    order.into_iter().map(|i| &cluster[i]).collect()
+}
+
+/// A graph as N-Triples, in the order it is read back in. A blank node keeps its
+/// name.
+pub fn write_ntriples(graph: &JenaGraph) -> Vec<u8> {
+    let node = |n: &JNode| match n {
+        JNode::Iri(iri) => format!("<{iri}>"),
+        JNode::Bnode(name) => format!("_:{name}"),
+        JNode::Lit { lex, lang: Some(lang), .. } => format!("\"{}\"@{lang}", esc(lex)),
+        JNode::Lit { lex, dt: Some(dt), .. } => format!("\"{}\"^^<{dt}>", esc(lex)),
+        JNode::Lit { lex, .. } => format!("\"{}\"", esc(lex)),
+    };
+    let mut out = String::new();
+    for subject in subject_order(graph, Dialect::Query) {
+        for (p, o) in bunch_iter(graph, subject, Dialect::Query) {
+            out.push_str(&format!("{} <{p}> {} .\n", node(subject), node(o)));
+        }
+    }
+    out.into_bytes()
+}
+
+/// How a graph's blank nodes are written.
+///
+/// A list is one whose cells each hold a `rdf:first`, a `rdf:rest` and nothing
+/// else, read up from `rdf:nil`. One that a single triple names is written `( … )`
+/// there; one that several name keeps a label for its first cell, and one that
+/// none names is written after the subjects. Any other blank node is written
+/// `[ … ]`: in the one triple that names it, or as a subject where none does. A
+/// blank node that several triples name is labelled.
+#[derive(Default)]
+struct Shapes<'g> {
+    nested: std::collections::HashSet<&'g JNode>,
+    free: std::collections::HashSet<&'g JNode>,
+    lists: std::collections::HashMap<&'g JNode, Vec<&'g JNode>>,
+    free_lists: Vec<(&'g JNode, Vec<&'g JNode>)>,
+    shared_lists: Vec<(&'g JNode, Vec<&'g JNode>)>,
+    cells: std::collections::HashSet<&'g JNode>,
+}
+
+impl<'g> Shapes<'g> {
+    fn of(graph: &'g JenaGraph) -> Shapes<'g> {
+        // The triples that name each node, by subject and predicate.
+        let mut incoming: std::collections::HashMap<&JNode, Vec<(&'g JNode, &'g str)>> = Default::default();
+        for subject in &graph.subjects {
+            for (p, o) in &graph.clusters[subject] {
+                incoming.entry(o).or_default().push((subject, p.as_str()));
+            }
+        }
+        let links = |n: &JNode| incoming.get(n).map(Vec::as_slice).unwrap_or_default();
+        let mut shapes = Shapes::default();
+
+        // The element of a well-formed cell.
+        let element = |cell: &JNode| -> Option<&'g JNode> {
+            let [a, b] = graph.clusters.get(cell)?.as_slice() else { return None };
+            match (a.0.as_str(), b.0.as_str()) {
+                (RDF_FIRST, RDF_REST) => Some(&a.1),
+                (RDF_REST, RDF_FIRST) => Some(&b.1),
+                _ => None,
+            }
+        };
+        let nil = JNode::Iri(RDF_NIL.to_string());
+        for &(last, p) in links(&nil) {
+            if p != RDF_REST {
+                continue;
+            }
+            let (mut head, mut cells, mut elements) = (None, Vec::new(), Vec::new());
+            let mut cell = last;
+            while let Some(held) = element(cell) {
+                if cells.contains(&cell) {
+                    break;
+                }
+                elements.push(held);
+                cells.push(cell);
+                head = Some(cell);
+                // Up to the cell this one follows, where nothing else names it.
+                match links(cell) {
+                    [(before, RDF_REST)] => cell = before,
+                    _ => break,
+                }
+            }
+            let Some(head) = head else { continue };
+            elements.reverse();
+            match links(head).len() {
+                0 => shapes.free_lists.push((head, elements)),
+                1 => {
+                    shapes.lists.insert(head, elements);
+                }
+                _ => shapes.shared_lists.push((head, elements)),
+            }
+            shapes.cells.extend(cells);
+        }
+
+        for subject in &graph.subjects {
+            if matches!(subject, JNode::Bnode(_)) && links(subject).is_empty() {
+                shapes.free.insert(subject);
+            }
+            for (_, o) in &graph.clusters[subject] {
+                if matches!(o, JNode::Bnode(_)) && links(o).len() == 1 && !shapes.cells.contains(o) {
+                    shapes.nested.insert(o);
+                }
+            }
+        }
+        shapes
+    }
+}
+
+/// The writer of one graph.
+struct Writer<'g> {
+    graph: &'g JenaGraph,
+    dialect: Dialect,
+    prefixes: Vec<(String, String)>,
+    /// Whether `rdf:type` is written `a`. The query layout always writes `a`;
+    /// the arq layout writes it only while no declared prefix names the RDF
+    /// namespace.
+    type_is_a: bool,
+    shapes: Shapes<'g>,
+    /// The nested blank nodes written so far.
+    written: std::collections::HashSet<&'g JNode>,
+    /// The labels of the blank nodes that need one, numbered as they are written.
+    labels: std::collections::HashMap<&'g JNode, usize>,
+    /// Whether blank nodes and lists are written in place. They are not for the
+    /// subjects of a cycle of blank nodes, which no other subject leads to.
+    in_place: bool,
+    out: Out,
+}
+
+impl<'g> Writer<'g> {
+    fn node(&mut self, n: &'g JNode) -> String {
+        match n {
+            JNode::Iri(u) => pretty_iri(u, &self.prefixes),
+            JNode::Lit { lex, lang, dt } => pretty_literal(lex, lang, dt, &self.prefixes),
+            JNode::Bnode(_) => {
+                let next = self.labels.len();
+                format!("_:b{}", self.labels.entry(n).or_insert(next))
+            }
+        }
+    }
+
+    fn predicate(&self, p: &str) -> String {
+        if p == RDF_TYPE && self.type_is_a {
+            "a".to_string()
+        } else {
+            pretty_iri(p, &self.prefixes)
+        }
+    }
+
+    fn is_pretty(&self, n: &JNode) -> bool {
+        self.in_place && (self.shapes.lists.contains_key(n) || self.shapes.nested.contains(n))
+            || matches!(n, JNode::Iri(iri) if iri == RDF_NIL)
+    }
+
+    /// Whether one predicate covers the whole cluster with only plain objects —
+    /// written `[ p o1, o2 ]` on one line.
+    fn is_compact(&self, cluster: &[(String, JNode)]) -> bool {
+        cluster.iter().all(|(p, o)| *p == cluster[0].0 && !self.is_pretty(o))
+    }
+
+    /// Write one predicate, aligned; returns after the P→O gap (or the newline a
+    /// long predicate takes instead).
+    fn write_predicate(&mut self, p: &str, width: isize, first: bool) {
+        if !first {
+            self.out.print(match self.dialect {
+                Dialect::Query => " ;",
+                Dialect::Arq => ";",
+            });
+            self.out.println();
+        }
+        let start = self.out.indent;
+        let ps = self.predicate(p);
+        self.out.print(&ps);
+        if self.out.col - start > LONG_PREDICATE {
+            self.out.println();
+        } else {
+            self.out.pad_to(width);
+            self.out.gap(GAP_P_O);
+        }
+    }
+
+    /// The predicate-object list of one subject, at the current indent: the
+    /// predicates sorted, and of each its literals, its other plain objects, and
+    /// then each object written in place.
+    fn write_predicates(&mut self, subject: &JNode) {
+        let mut groups: std::collections::HashMap<&'g str, Vec<&'g JNode>> = Default::default();
+        for (p, o) in bunch_iter(self.graph, subject, self.dialect) {
+            groups.entry(p).or_default().push(o);
+        }
+        let mut predicates: Vec<&str> = groups.keys().copied().collect();
+        predicates.sort_by(|a, b| predicate_order(a, b));
+        let width = predicates
+            .iter()
+            .map(|p| self.predicate(p).chars().count() as isize)
+            .filter(|&w| w <= LONG_PREDICATE)
+            .max()
+            .unwrap_or(0)
+            .max(MIN_PREDICATE);
+        let mut first = true;
+        for p in predicates {
+            let (literals, others): (Vec<&JNode>, Vec<&JNode>) =
+                groups[p].iter().partition(|o| matches!(o, JNode::Lit { .. }));
+            let (complex, simple): (Vec<&JNode>, Vec<&JNode>) = others.into_iter().partition(|o| self.is_pretty(o));
+            for list in [literals, simple] {
+                if list.is_empty() {
+                    continue;
+                }
+                self.write_predicate(p, width, first);
+                first = false;
+                self.out.indent += INDENT_OBJECT;
+                for (i, o) in list.into_iter().enumerate() {
+                    if i > 0 {
+                        self.out.print(" , ");
+                    }
+                    let o = self.node(o);
+                    self.out.print(&o);
+                }
+                self.out.indent -= INDENT_OBJECT;
+            }
+            for o in complex {
+                self.write_predicate(p, width, first);
+                first = false;
+                self.out.indent += INDENT_OBJECT;
+                self.write_in_place(o);
+                self.out.indent -= INDENT_OBJECT;
+            }
+        }
+    }
+
+    /// Write a node where it stands: a list, a nested blank node, or its name.
+    fn write_in_place(&mut self, n: &'g JNode) {
+        if let Some(elements) = self.shapes.lists.get(n).cloned() {
+            self.write_list(&elements);
+        } else if self.shapes.nested.contains(n) {
+            self.write_nested(n);
+            self.written.insert(n);
+        } else if self.is_pretty(n) {
+            self.out.print("()");
+        } else {
+            let name = self.node(n);
+            self.out.print(&name);
+        }
+    }
+
+    /// Write the `[ … ]` block of a blank node's own triples.
+    fn write_nested(&mut self, b: &JNode) {
+        let Some(cluster) = self.graph.clusters.get(b) else {
+            self.out.print("[] ");
+            return;
+        };
+        if self.is_compact(cluster) {
+            self.out.print("[ ");
+            self.out.indent += 2;
+            self.write_predicates(b);
+            self.out.indent -= 2;
+            self.out.print(" ]");
+            return;
+        }
+        let indent0 = self.out.indent;
+        self.out.pad_to(0);
+        self.out.indent = self.out.col;
+        self.out.print("[ ");
+        self.out.indent += 2;
+        self.write_predicates(b);
+        self.out.indent -= 2;
+        self.out.println();
+        self.out.print("]");
+        self.out.indent = indent0;
+    }
+
+    /// Write a list's elements in parentheses. A blank node starts a line of its
+    /// own and ends it; a list in the list goes on from where the element before
+    /// it ended.
+    fn write_list(&mut self, elements: &[&'g JNode]) {
+        if elements.is_empty() {
+            self.out.print("()");
+            return;
+        }
+        let indent0 = self.out.indent;
+        self.out.pad_to(0);
+        let start = self.out.col;
+        self.out.indent = start;
+        self.out.print("(");
+        self.out.indent += 2;
+        let (mut last_fresh, mut any_fresh) = (false, false);
+        for (i, &n) in elements.iter().enumerate() {
+            let fresh = if self.shapes.lists.contains_key(n) { last_fresh } else { matches!(n, JNode::Bnode(_)) };
+            if i > 0 {
+                if last_fresh || fresh {
+                    self.out.println();
+                } else {
+                    self.out.print(" ");
+                }
+            }
+            self.write_in_place(n);
+            last_fresh = fresh;
+            any_fresh |= fresh;
+        }
+        if any_fresh {
+            self.out.println();
+        } else {
+            self.out.print(" ");
+        }
+        self.out.indent = start;
+        self.out.print(")");
+        self.out.indent = indent0;
+    }
+
+    /// Write a subject and its triples.
+    fn write_subject(&mut self, subject: &'g JNode) {
+        let name = self.node(subject);
+        self.out.print(&name);
+        self.write_subject_gap();
+        self.out.indent += INDENT_PREDICATE;
+        self.out.pad_to(0);
+        self.write_predicates(subject);
+        self.out.indent -= INDENT_PREDICATE;
+        self.out.print(" .");
+        self.out.println();
+    }
+
+    fn write_subject_gap(&mut self) {
+        if self.out.col > LONG_SUBJECT {
+            self.out.println();
+        } else {
+            self.out.gap(GAP_S_P);
+        }
+    }
+
+    /// The blank line between two subjects.
+    fn separate(&mut self, written: &mut bool) {
+        if std::mem::replace(written, true) {
+            self.out.println();
+        }
+    }
+
+    fn write(mut self) -> Vec<u8> {
+        let column = match self.dialect {
+            Dialect::Query => PREFIX_IRI,
+            Dialect::Arq => 10 + self.prefixes.iter().map(|(p, _)| p.chars().count() as isize).max().unwrap_or(0),
+        };
+        for (p, iri) in &self.prefixes {
+            self.out.print(&format!("@prefix {p}: "));
+            self.out.pad_to(column);
+            self.out.print(&format!("<{iri}> ."));
+            self.out.println();
+        }
+        if !self.prefixes.is_empty() && !self.graph.is_empty() {
+            self.out.println();
+        }
+
+        let mut written = false;
+        for subject in subject_order(self.graph, self.dialect) {
+            if self.shapes.nested.contains(subject) || self.shapes.cells.contains(subject) {
+                continue;
+            }
+            self.separate(&mut written);
+            if self.shapes.free.contains(subject) {
+                self.write_nested(subject);
+                self.out.print(" .");
+                self.out.println();
+            } else {
+                self.write_subject(subject);
+            }
+        }
+        // A list several triples name: its first cell under the label they name
+        // it by, and the rest of it in parentheses. What follows one starts eight
+        // columns further left.
+        for (head, elements) in std::mem::take(&mut self.shapes.shared_lists) {
+            self.separate(&mut written);
+            let (name, first) = (self.node(head), self.node(elements[0]));
+            self.out.print(&name);
+            self.write_subject_gap();
+            self.out.pad_to(0);
+            let (rdf_first, rdf_rest) = (self.predicate(RDF_FIRST), self.predicate(RDF_REST));
+            self.out.print(&format!("{rdf_first} {first} ;"));
+            self.out.println();
+            self.out.print(&format!("{rdf_rest}  "));
+            self.write_list(&elements[1..]);
+            self.out.print(" .");
+            self.out.indent -= INDENT_PREDICATE;
+            self.out.println();
+        }
+        for (_, elements) in std::mem::take(&mut self.shapes.free_lists) {
+            self.separate(&mut written);
+            let first = self.node(elements[0]);
+            let (rdf_first, rdf_rest) = (self.predicate(RDF_FIRST), self.predicate(RDF_REST));
+            self.out.print(&format!("[ {rdf_first} {first} ; {rdf_rest} "));
+            self.write_list(&elements[1..]);
+            self.out.print(" ] .");
+            self.out.println();
+        }
+        // What is left is a cycle of blank nodes: each that names one of them is
+        // written as a subject.
+        self.in_place = false;
+        for subject in &self.graph.subjects {
+            for (_, o) in &self.graph.clusters[subject] {
+                if self.shapes.nested.contains(o) && !self.written.contains(o) {
+                    self.separate(&mut written);
+                    self.write_subject(subject);
+                }
+            }
+        }
+        self.out.buf.into_bytes()
+    }
+}
+
+/// Serialize a replayed graph. `None` when it uses a shape the arq layout does
+/// not cover, and the caller keeps its plain serializer; the query layout covers
+/// every graph.
 pub fn write_pretty(
     graph: &JenaGraph,
     prefixes: &[(String, String)],
     dialect: Dialect,
 ) -> Option<Vec<u8>> {
-    // Blank-node shape: each blank node is written inline, inside the one
-    // triple that references it. Anything else is outside this layout.
-    let mut incoming: std::collections::HashMap<&str, usize> = Default::default();
-    for objs in graph.clusters.values() {
-        for (_, o) in objs {
-            if let JNode::Bnode(b) = o {
-                *incoming.entry(b.as_str()).or_insert(0) += 1;
-            }
-        }
+    if dialect == Dialect::Arq && !arq_covers(graph) {
+        return None;
     }
-    for s in &graph.subjects {
-        if let JNode::Bnode(b) = s {
-            if incoming.get(b.as_str()).copied().unwrap_or(0) != 1 {
-                return None;
-            }
-        }
-    }
-    for objs in graph.clusters.values() {
-        for (p, o) in objs {
-            if p == "http://www.w3.org/1999/02/22-rdf-syntax-ns#first"
-                || p == "http://www.w3.org/1999/02/22-rdf-syntax-ns#rest"
-            {
-                return None;
-            }
-            if let JNode::Bnode(b) = o {
-                // A referenced blank node with no cluster of its own would print
-                // as `[] `; none of the graphs this writes have one.
-                if !graph.clusters.contains_key(&JNode::Bnode(b.clone())) {
-                    return None;
-                }
-            }
-        }
-    }
-
-    let prefixes: Vec<(String, String)> = match dialect {
-        Dialect::Query => prefix_map_order(prefixes),
-        Dialect::Arq => {
-            let mut v = prefix_map_order(prefixes);
-            v.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
-            v
-        }
-    };
-
-    let mut out = Out::new();
-    let prefix_col = match dialect {
-        Dialect::Query => PREFIX_IRI,
-        Dialect::Arq => {
-            10 + prefixes.iter().map(|(p, _)| p.chars().count()).max().unwrap_or(0)
-        }
-    };
-    for (p, iri) in &prefixes {
-        out.print(&format!("@prefix {p}: "));
-        out.pad_to(prefix_col);
-        out.print(&format!("<{iri}> ."));
-        out.println();
-    }
-    if !prefixes.is_empty() && !graph.is_empty() {
-        out.println();
-        out.at_line_start = false;
-    }
-
-    let node_label = |n: &JNode| -> String {
-        match n {
-            JNode::Iri(u) => u.clone(),
-            JNode::Bnode(b) => b.clone(),
-            JNode::Lit { .. } => unreachable!("a literal is never a subject"),
-        }
-    };
-    let hashes: Vec<i32> = graph.subjects.iter().map(|s| jo::node_hash(&node_label(s))).collect();
-    // The query layout reads the subject slots ascending; the arq layout reads
-    // them descending.
-    let mut order = jo::bunch_map_order(&hashes);
+    let mut prefixes = prefix_map_order(prefixes);
     if dialect == Dialect::Arq {
-        order.reverse();
+        prefixes.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
     }
-
-    // Whether `rdf:type` prints as `a`. The query layout always writes `a`;
-    // the arq layout writes it only while no declared prefix names the RDF
-    // namespace.
-    let rdf_declared = match dialect {
-        Dialect::Query => false,
-        Dialect::Arq => prefixes.iter().any(|(_, ns)| ns == RDF_NS),
+    let type_is_a = dialect == Dialect::Query || !prefixes.iter().any(|(_, ns)| ns == RDF_NS);
+    let writer = Writer {
+        graph,
+        dialect,
+        prefixes,
+        type_is_a,
+        shapes: Shapes::of(graph),
+        written: Default::default(),
+        labels: Default::default(),
+        in_place: true,
+        out: Out::new(),
     };
-    let sep = match dialect {
-        Dialect::Query => " ;",
-        Dialect::Arq => ";",
-    };
-
-    let node_str = |n: &JNode| -> String {
-        match n {
-            JNode::Iri(u) => pretty_iri(u, &prefixes),
-            JNode::Bnode(b) => format!("_:{b}"),
-            JNode::Lit { lex, lang, dt } => pretty_literal(lex, lang, dt, &prefixes),
-        }
-    };
-    let pred_str = |p: &str| -> String {
-        if p == RDF_TYPE && !rdf_declared {
-            "a".to_string()
-        } else {
-            pretty_iri(p, &prefixes)
-        }
-    };
-
-    /// One subject's triples in the order its bunch reads back: reversed while
-    /// small; slot order once hashed — ascending in the query layout,
-    /// descending in the arq layout.
-    fn bunch_iter<'g>(
-        subject: &JNode,
-        cluster: &'g [(String, JNode)],
-        dialect: Dialect,
-    ) -> Vec<&'g (String, JNode)> {
-        if cluster.len() < 10 {
-            return cluster.iter().rev().collect();
-        }
-        let sh = jo::node_hash(match subject {
-            JNode::Iri(u) => u,
-            JNode::Bnode(b) => b,
-            JNode::Lit { .. } => unreachable!(),
-        });
-        let th: Vec<Option<i32>> = cluster
-            .iter()
-            .map(|(p, o)| {
-                let oh = match o {
-                    JNode::Iri(u) => Some(jo::node_hash(u)),
-                    JNode::Bnode(b) => Some(jo::node_hash(b)),
-                    JNode::Lit { lex, lang, dt } => crate::sparql::literal_value_hash(
-                        lex,
-                        dt.as_deref().unwrap_or("http://www.w3.org/2001/XMLSchema#string"),
-                        lang.is_some(),
-                    ),
-                };
-                oh.map(|oh| jo::triple_hash(sh, jo::node_hash(p), oh))
-            })
-            .collect();
-        let mut order = jo::bunch_order(&th);
-        if dialect == Dialect::Arq {
-            order.reverse();
-        }
-        order.into_iter().map(|i| &cluster[i]).collect()
-    }
-
-    /// The cluster grouped by predicate: predicates sorted, each group's
-    /// objects in bunch order.
-    fn group<'g>(
-        subject: &JNode,
-        cluster: &'g [(String, JNode)],
-        dialect: Dialect,
-    ) -> Vec<(&'g str, Vec<&'g JNode>)> {
-        let mut preds: Vec<&str> = Vec::new();
-        let mut by: std::collections::HashMap<&str, Vec<&JNode>> = Default::default();
-        for (p, o) in bunch_iter(subject, cluster, dialect) {
-            if !by.contains_key(p.as_str()) {
-                preds.push(p.as_str());
-                by.insert(p.as_str(), Vec::new());
-            }
-            by.get_mut(p.as_str()).unwrap().push(o);
-        }
-        preds.sort_by(|a, b| predicate_order(a, b));
-        preds.into_iter().map(|p| (p, by.remove(p).unwrap())).collect()
-    }
-
-    // Whether one predicate covers the whole cluster with only plain objects —
-    // written `[ p o1, o2 ]` on one line.
-    fn is_compact(cluster: &[(String, JNode)]) -> bool {
-        let mut pred: Option<&str> = None;
-        for (p, o) in cluster {
-            if matches!(o, JNode::Bnode(_)) {
-                return false;
-            }
-            match pred {
-                Some(q) if q != p => return false,
-                _ => pred = Some(p),
-            }
-        }
-        true
-    }
-
-    struct W<'a> {
-        graph: &'a JenaGraph,
-        dialect: Dialect,
-        sep: &'static str,
-        pred_str: &'a dyn Fn(&str) -> String,
-        node_str: &'a dyn Fn(&JNode) -> String,
-    }
-
-    impl W<'_> {
-        fn predicate_width(&self, groups: &[(&str, Vec<&JNode>)]) -> usize {
-            groups
-                .iter()
-                .map(|(p, _)| (self.pred_str)(p).chars().count())
-                .filter(|&w| w <= LONG_PREDICATE)
-                .max()
-                .unwrap_or(0)
-                .max(MIN_PREDICATE)
-        }
-
-        /// Write one predicate, aligned; returns after the P→O gap (or the
-        /// newline a long predicate takes instead).
-        fn write_predicate(&self, out: &mut Out, p: &str, width: usize, first: bool) {
-            if !first {
-                out.print(self.sep);
-                out.println();
-            }
-            let start = out.indent;
-            let ps = (self.pred_str)(p);
-            out.print(&ps);
-            let w = out.col - start;
-            if w > LONG_PREDICATE {
-                out.println();
-            } else {
-                out.pad_to(width);
-                out.gap(GAP_P_O);
-            }
-        }
-
-        /// Write a nested `[ … ]` block for a blank node's own cluster.
-        fn write_nested(&self, out: &mut Out, b: &JNode) {
-            let cluster = &self.graph.clusters[b];
-            if is_compact(cluster) {
-                out.print("[ ");
-                let indent0 = out.indent;
-                out.indent += 2;
-                self.write_pol(out, b, cluster);
-                out.indent = indent0;
-                out.print(" ]");
-                return;
-            }
-            let indent0 = out.indent;
-            out.indent = out.col;
-            out.print("[ ");
-            out.indent += 2;
-            self.write_pol(out, b, cluster);
-            out.indent -= 2;
-            out.println();
-            out.print("]");
-            out.indent = indent0;
-        }
-
-        /// The predicate-object list of one cluster, at the current indent.
-        fn write_pol(&self, out: &mut Out, subject: &JNode, cluster: &[(String, JNode)]) {
-            let groups = group(subject, cluster, self.dialect);
-            let width = self.predicate_width(&groups);
-            let mut first = true;
-            for (p, objs) in &groups {
-                let (mut lits, mut simples, mut complexes) =
-                    (Vec::new(), Vec::new(), Vec::new());
-                for o in objs {
-                    match o {
-                        JNode::Lit { .. } => lits.push(*o),
-                        JNode::Bnode(_) => complexes.push(*o),
-                        JNode::Iri(_) => simples.push(*o),
-                    }
-                }
-                for list in [&mut lits, &mut simples] {
-                    if list.is_empty() {
-                        continue;
-                    }
-                    self.write_predicate(out, p, width, first);
-                    first = false;
-                    out.indent += INDENT_OBJECT;
-                    let mut first_obj = true;
-                    for o in list.iter() {
-                        if !first_obj {
-                            out.print(" , ");
-                        }
-                        first_obj = false;
-                        out.print(&(self.node_str)(o));
-                    }
-                    out.indent -= INDENT_OBJECT;
-                }
-                for o in complexes {
-                    self.write_predicate(out, p, width, first);
-                    first = false;
-                    out.indent += INDENT_OBJECT;
-                    self.write_nested(out, o);
-                    out.indent -= INDENT_OBJECT;
-                }
-            }
-        }
-    }
-
-    let w = W { graph, dialect, sep, pred_str: &pred_str, node_str: &node_str };
-
-    let mut wrote_any = false;
-    for &si in &order {
-        let subject = &graph.subjects[si];
-        // A blank node written inline under its referencing triple is not a
-        // top-level cluster.
-        if matches!(subject, JNode::Bnode(_)) {
-            continue;
-        }
-        // One blank line between clusters: the previous cluster's ` .` line
-        // already ended with a newline.
-        if wrote_any {
-            out.buf.push('\n');
-            out.col = 0;
-        }
-        wrote_any = true;
-        let cluster = &graph.clusters[subject];
-        let s = node_str(subject);
-        out.indent = 0;
-        out.at_line_start = false;
-        out.print(&s);
-        if out.col > LONG_SUBJECT {
-            out.println();
-        } else {
-            out.gap(GAP_P_O);
-        }
-        out.indent = INDENT_PREDICATE;
-        out.pad_to(0);
-        w.write_pol(&mut out, subject, cluster);
-        out.indent = 0;
-        out.print(" .");
-        out.println();
-    }
-    Some(out.buf.into_bytes())
+    Some(writer.write())
 }
