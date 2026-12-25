@@ -1,0 +1,6 @@
+--reasoner
+elk
+tiny-edit.obo
+--no-subsets
+--allow-equivalent-pairs
+--simple

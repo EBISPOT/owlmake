@@ -1,0 +1,16 @@
+format-version: 1.2
+data-version: releases/2020-01-02
+remark: A tiny ontology
+ontology: tiny
+property_value: IAO:0000232 "header" xsd:string
+property_value: IAO:0000999 "only in the header" xsd:string
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(DataProperty(<http://purl.obolibrary.org/obo/OTHER_0000009>))\nDeclaration(Datatype(<http://purl.obolibrary.org/obo/OTHER_0000007>))\n############################\n#   Data Properties\n############################\n\n# Data Property: <http://purl.obolibrary.org/obo/OTHER_0000009> (<http://purl.obolibrary.org/obo/OTHER_0000009>)\n\nDataPropertyRange(<http://purl.obolibrary.org/obo/OTHER_0000009> <http://purl.obolibrary.org/obo/OTHER_0000007>)\n\n\n\n)
+
+[Term]
+id: TINY:0000001
+name: one
+
+[Term]
+id: TINY:0000002
+name: two
+

@@ -75,6 +75,7 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
             fields.remove("targets");
             fields.remove("parameters");
             fields.remove("default_targets");
+            fields.remove("exported");
             fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
             fields.insert("pattern targets".to_string(), serde_json::to_value(patterns)?);
         }
@@ -189,6 +190,24 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
                 targets: plan_of(i).default_targets.clone(),
             })
             .collect();
+        // So is what the build exports.
+        let export_depends: Vec<usize> = (0..names.len())
+            .filter(|p| {
+                (0..combinations).any(|i| along(i, *p).iter().any(|j| plan_of(i).exported != plan_of(*j).exported))
+            })
+            .collect();
+        let exports: Vec<crate::plan::ExportCase> = (1..combinations)
+            .filter(|i| (0..names.len()).all(|p| export_depends.contains(&p) || at(*i, p) == 0))
+            .filter_map(|i| {
+                let of = BranchOf::Parameters(
+                    export_depends.iter().map(|p| (names[*p].clone(), cases[*p][at(i, *p)].clone())).collect(),
+                );
+                crate::plan::ExportCase::between(of, &plan.exported, &plan_of(i).exported)
+            })
+            .collect();
+        if !exports.is_empty() && plan.exported_cases.iter().any(|e| e.of.switch().is_some()) {
+            held.extend(export_depends.iter().copied());
+        }
         // A goal told apart by a switch is recorded under the defaults of
         // every parameter, so one a parameter tells apart as well is held.
         if !goals.is_empty() && plan.default_target_cases.iter().any(|g| g.switch().is_some()) {
@@ -233,6 +252,9 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
         }
         let mut deciding: std::collections::BTreeSet<String> =
             goals.iter().flat_map(|g| g.cases().into_iter().flatten().map(|(name, _)| name.clone())).collect();
+        deciding.extend(exports.iter().flat_map(|e| e.of.cases().into_iter().flatten().map(|(name, _)| name.clone())));
+        plan.exported_cases.retain(|e| e.of.switch().is_some());
+        plan.exported_cases.extend(exports);
         plan.default_target_cases.retain(|g| g.switch().is_some());
         plan.default_target_cases.extend(goals);
         for (target, of_target) in branches {
@@ -265,6 +287,11 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
                     crate::plan::Given::of(&cases)
                 })
                 .collect();
+            // One every case assigns is read before that, and is both.
+            if depends.is_empty() {
+                continue;
+            }
+            plan.assigned.remove(&name);
             deciding.extend(depends.iter().map(|p| names[*p].clone()));
             if let Some(parameter) = plan.parameters.get_mut(&name) {
                 parameter.assigned_given = given;
@@ -323,8 +350,11 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
     use crate::plan::{Branch, BranchOf, GoalCase};
     let assigned = plan.assigned.clone();
     let catalog = plan.catalog_file.clone();
-    // Whether `value` is what the configuration itself gives `name`.
+    let parameters = plan.parameters.clone();
+    // Whether `value` is what the configuration itself gives `name`: also where
+    // it reads the variable before it assigns it, if it does.
     let own = |name: &str, value: &str| match assigned.get(name) {
+        _ if parameters.get(name).is_some_and(|p| p.fixed && p.default.trim() != value.trim()) => false,
         Some(Some(own)) if own.trim() == value.trim() => true,
         Some(Some(own)) if name == crate::plan::LAUNCHER => {
             crate::plan::same_launcher(own, value, catalog.as_deref())
@@ -362,6 +392,7 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
     let mut unplanned: Vec<Values> = Vec::new();
     let mut branches: Vec<(String, Branch)> = Vec::new();
     let mut goals: Vec<GoalCase> = Vec::new();
+    let mut exports: Vec<crate::plan::ExportCase> = Vec::new();
     let mut at = 0;
     while at < queue.len() {
         let (values, named) = queue[at].clone();
@@ -381,12 +412,13 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
                     Some(alt_plan) => recipe_assignment_branches(plan, alt_plan, &of)?,
                     None => None,
                 };
-                let (Some(alt_plan), Some((differ, goal))) = (alt_plan, differ) else {
+                let (Some(alt_plan), Some((differ, goal, exported))) = (alt_plan, differ) else {
                     unplanned.push(values);
                     continue;
                 };
                 branches.extend(differ);
                 goals.extend(goal);
+                exports.extend(exported);
                 planned.push((values.clone(), alt_plan, Vec::new()));
                 planned.len() - 1
             }
@@ -419,6 +451,7 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
         }
     }
     plan.default_target_cases.extend(goals);
+    plan.exported_cases.extend(exports);
     let mut declared: Vec<Values> = planned.into_iter().map(|(values, _, _)| values).collect();
     declared.sort();
     plan.recipe_assignments = declared;
@@ -439,7 +472,7 @@ fn plan_given(repo: &OdkRepo, only: &[String], values: &Values) -> Option<Plan> 
 /// How the build under one set of values a recipe gives (`of`) differs from
 /// the build `plan` describes, given `alt`, the configuration planned under
 /// them: a branch for each target that comes out differently, and what a bare
-/// build makes where that differs. `None` where something besides the
+/// build makes and what is exported where those differ. `None` where something besides the
 /// targets differs, or a target that differs also differs by a switch or a
 /// parameter, so that one branch cannot say how it is built.
 #[allow(clippy::type_complexity)]
@@ -447,17 +480,21 @@ fn recipe_assignment_branches(
     plan: &Plan,
     alt: &Plan,
     of: &crate::plan::BranchOf,
-) -> Result<Option<(Vec<(String, crate::plan::Branch)>, Option<crate::plan::GoalCase>)>> {
+) -> Result<Option<(Vec<(String, crate::plan::Branch)>, Option<crate::plan::GoalCase>, Option<crate::plan::ExportCase>)>> {
     use crate::plan::Branch;
     // What a plan says besides its targets, its default goal and the values
-    // of the variables the configuration assigns.
+    // of the variables the configuration assigns, the ones given here as
+    // parameters among them: one the build reads before it assigns it.
     let rest = |plan: &Plan| -> Result<serde_json::Value> {
         let mut value = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan))?;
         let artefacts: Vec<&str> = plan.artefacts.iter().map(|a| a.target.as_str()).collect();
         if let Some(fields) = value.as_object_mut() {
-            for key in ["targets", "assigned", "recipe_assignments", "default_targets"] {
+            for key in ["targets", "assigned", "recipe_assignments", "default_targets", "exported"] {
                 fields.remove(key);
             }
+            let mut parameters = plan.parameters.clone();
+            parameters.retain(|name, _| !of.assigned().is_some_and(|given| given.contains_key(name)));
+            fields.insert("parameters".to_string(), serde_json::to_value(parameters)?);
             fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
         }
         Ok(value)
@@ -512,7 +549,8 @@ fn recipe_assignment_branches(
     }
     let goal = (alt.default_targets != plan.default_targets)
         .then(|| crate::plan::GoalCase { of: of.clone(), targets: alt.default_targets.clone() });
-    Ok(Some((out, goal)))
+    let exports = crate::plan::ExportCase::between(of.clone(), &plan.exported, &alt.exported);
+    Ok(Some((out, goal, exports)))
 }
 
 /// The arguments of every make a step of `plan` starts, in the order the
@@ -784,6 +822,10 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             }
         }
     }
+    // A run's value can be handed to one an exported variable's is made of.
+    for text in make.exported_text() {
+        handed.extend(marked(&text).map(str::to_string));
+    }
     // So was one a function, or a name made of the value, took up.
     stated.extend(make.parameters().into_iter().filter(|(_, p)| p.fixed).map(|(name, _)| name));
     Some(tested.into_iter().chain(handed.difference(&stated).cloned()).collect())
@@ -821,15 +863,17 @@ fn as_its_shell_runs_it(op: &crate::build::recipe::FileOp) -> bool {
     )
 }
 
-/// Whether the command line `cmd` runs owlmake's ontology command, or its
-/// `owltools` — bare or by a path, after any assignments ahead of it.
+/// Whether the command line `cmd` runs owlmake's ontology command, its
+/// `owltools` or its `ontology-release-runner` — bare or by a path, after any
+/// assignments ahead of it.
 fn runs_ontology_tools(cmd: &str, robot_prefix: &str) -> bool {
     is_robot_line(cmd, robot_prefix)
         || cmd.split(['|', ';', '&']).any(|seg| {
             let toks = robot::tokenize(seg);
             toks.iter()
                 .find(|t| !robot::is_env_assignment(t))
-                .is_some_and(|t| t == "owltools" || t.ends_with("/owltools"))
+                .and_then(|t| t.rsplit('/').next())
+                .is_some_and(|program| crate::build::recipe::SERVED_BY_PATH.iter().any(|(served, _)| *served == program))
         })
 }
 
@@ -877,12 +921,12 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let mut imports = Vec::new();
     if let Some(g) = ig {
         for p in &g.products {
-            let source = if p.mirror_type.as_deref() == Some("no_mirror") {
-                // The configuration says there is no mirror to fetch, so there is
-                // no address either: a `mirror/<id>.owl` is a file of the
-                // repository, where there is one.
-                "<custom mirror script>".to_string()
-            } else if p.mirror_type.as_deref() == Some("custom") {
+            // The standard build has no rule for the mirror of a `no_mirror` product
+            // that says nothing of where to fetch it from.
+            let no_mirror = p.mirror_type.as_deref() == Some("no_mirror")
+                && p.mirror_from.is_none()
+                && !p.use_base;
+            let source = if no_mirror || p.mirror_type.as_deref() == Some("custom") {
                 // A custom mirror usually has no single URL, but where its recipe
                 // reads one directly the plan must name it — see
                 // `mirror_input_iri`.
@@ -916,11 +960,13 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 continue;
             }
             // A name in the list of imports is no rule. A module the configuration
-            // has none for is a file of the repository, as a mirror is, and what
-            // the plan records is the mirror alone, where there is a rule for it.
-            // Under a merged import the merged module is what is built, and the
-            // products say what it is drawn from.
-            if !use_base_merging && make.rule_for(&output).is_none() {
+            // has none for is a file of the repository, as a mirror is, and one
+            // whose rule makes nothing of the mirror is a target like any other:
+            // RO's `imports/other_import.owl`, which its rule prints a line about
+            // and touches. What the plan records of either here is the mirror
+            // alone, where there is a rule for it. Under a merged import the merged
+            // module is what is built, and the products say what it is drawn from.
+            if !use_base_merging && !cut_from_its_mirror(repo, &p.id, &output) {
                 let steps = mirror_steps(repo, &p.id);
                 if !steps.is_empty() {
                     imports.push(mirror_only(repo, &p.id, source, steps));
@@ -1178,6 +1224,13 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let default_targets = default_targets(repo, make, &artefacts, &prerequisites, &files);
     let default_target_cases =
         switch_goals(make, &under_other_values, &only_there, &artefacts, &prerequisites, &default_targets, &files);
+    let exported = make.exported();
+    let exported_cases = under_other_values
+        .iter()
+        .filter(|half| half.described)
+        .map(|half| Ok(crate::plan::ExportCase::between(half.this_value(), &exported, &half.exported()?)))
+        .filter_map(Result::transpose)
+        .collect::<Result<Vec<_>>>()?;
     // The targets whose rule stands under a switch in its other half, with the
     // switch.
     let undescribed: Vec<String> = under_other_values
@@ -1260,16 +1313,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     for a in artefacts.iter_mut().chain(&mut prerequisites).filter(|a| !make.joined_rules(&a.target).is_empty()) {
         a.own_rule = own_rule_beside(repo, make, &robot_prefix, &a.target, &stated_patterns);
     }
-    for a in artefacts.iter_mut().chain(&mut prerequisites).filter(|a| a.own_rule.is_none() && !a.missing_rule) {
-        // What the repository's file states of a target it says itself.
-        if make.stated.contains(&a.target) {
-            continue;
-        }
-        let by_a_pattern = !make.rules.contains_key(&a.target) && make.rule_for(&a.target).is_some();
-        if by_a_pattern != crate::plan::stems::made_as_stated(&stated_patterns, a)?.is_some() {
-            a.by_pattern = Some(by_a_pattern);
-        }
-    }
+    say_what_steps_do_not(make, artefacts.iter_mut().chain(&mut prerequisites), &stated_patterns)?;
 
     // The switches that cover a pattern target, and whether the build keeps
     // what it makes on the way to something else, are found as for the targets
@@ -1295,9 +1339,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         },
         // Every variable a conditional consulted, with the value that selected
         // the branch whose rules are recorded above.
-        gating_flags: make.cond_vars.clone(),
+        gating_flags: make.engine_switches().into_iter().chain(make.cond_vars.clone()).collect(),
         assigned: Default::default(),
         recipe_assignments: Vec::new(),
+        exported,
+        exported_cases,
         default_targets,
         default_target_cases,
         phony: {
@@ -2055,6 +2101,67 @@ fn own_rule_beside(
     Some(crate::plan::OwnRule { first_only: !told, ..own })
 }
 
+/// Whether a pattern rule of `make` is what makes `target`, alone or beside a rule
+/// of the target's own that has no recipe.
+fn made_by_a_pattern(make: &MakeModel, target: &str) -> bool {
+    make.rule_for(target).is_some_and(|(_, stem)| stem.is_some())
+}
+
+/// Say of each of `targets`, and of each branch of one, whether a pattern target of
+/// `patterns` makes it, where the steps would tell it wrong
+/// ([`ArtefactPlan::by_pattern`]): as the plan is written, or in a run that gives a
+/// switch its other value, which may have other pattern targets. Of one with no
+/// steps there is nothing to say: no pattern target makes a name by none.
+fn say_what_steps_do_not<'a>(
+    make: &MakeModel,
+    targets: impl Iterator<Item = &'a mut ArtefactPlan>,
+    patterns: &[ArtefactPlan],
+) -> Result<()> {
+    use crate::plan::{stems::made_as_stated, BranchOf};
+    let mut values: Vec<&BranchOf> = Vec::new();
+    for of in patterns.iter().flat_map(|p| &p.branches).map(|b| &b.of).filter(|of| of.switch().is_some()) {
+        if !values.contains(&of) {
+            values.push(of);
+        }
+    }
+    let under = |of: &BranchOf| -> Vec<ArtefactPlan> {
+        let taken = |p: &ArtefactPlan| {
+            let mut there = p.clone();
+            if let Some(branch) = p.branches.iter().find(|b| b.of == *of) {
+                there.take(branch.clone());
+            }
+            there
+        };
+        patterns.iter().map(taken).collect()
+    };
+    let there: Vec<(&BranchOf, Vec<ArtefactPlan>)> = values.into_iter().map(|of| (of, under(of))).collect();
+    for a in targets {
+        // What the repository's file states of a target it says itself.
+        if make.stated.contains(&a.target) {
+            continue;
+        }
+        if a.own_rule.is_none() && !a.missing_rule {
+            let by_a_pattern = made_by_a_pattern(make, &a.target);
+            let mut wrong = by_a_pattern != made_as_stated(patterns, a)?.is_some();
+            for (_, patterns) in there.iter().filter(|(of, _)| !a.branches.iter().any(|b| b.of == **of)) {
+                wrong |= by_a_pattern != made_as_stated(patterns, a)?.is_some();
+            }
+            a.by_pattern = (wrong && !a.steps.is_empty()).then_some(by_a_pattern);
+        }
+        for i in 0..a.branches.len() {
+            let branch = a.branches[i].clone();
+            let Some(by_a_pattern) = branch.by_pattern else { continue };
+            let patterns = there.iter().find(|(of, _)| **of == branch.of).map_or(patterns, |(_, patterns)| patterns);
+            let mut as_built = a.clone();
+            as_built.take(branch);
+            if as_built.steps.is_empty() || by_a_pattern == made_as_stated(patterns, &as_built)?.is_some() {
+                a.branches[i].by_pattern = None;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// [`plan_rule`], by `by` — a rule and the stem it matches `target` with —
 /// where it is given, and otherwise by the rule the configuration has for
 /// `target`.
@@ -2192,12 +2299,11 @@ fn plan_rule_read(
         at += lines;
     }
     // A recorded recipe says HOW to build this target; WHETHER to build it is the
-    // executor's decision, taken from the run's modes. So the ODK build-mode flags
-    // are true here by construction — if the flag that gates this target were off,
-    // owlmake would not be building it — and freezing them into a condition writes
-    // one run's switches into a plan meant to be portable: planned under `MIR=false`,
-    // MONDO's recipes would record the permanently-dead `[ false = true ]`, with
-    // every fetch beneath it unreachable however the plan was later invoked.
+    // executor's decision, taken from the run's modes. So a switch a conditional
+    // tests is on here by construction: if the switch that gates this target were
+    // off, owlmake would not be building it. One no conditional tests is a
+    // variable of the recipe, which the step refers to and the run gives its
+    // value: MONDO's recipes hold `[ {param:IMP} = true ]`.
     // What the recipe's FIRST invocation opens its pipeline with, which is what
     // the pipeline actually reads. A rule's first prerequisite is a dependency
     // edge; only a recipe that spells `$<` also makes it the input.
@@ -2519,7 +2625,7 @@ fn not_stated(repo: &OdkRepo, make: &MakeModel, robot_prefix: &str, planned: &Ar
     let read = |name: &String| planned.own_variables.contains_key(name);
     for (name, variable) in &own {
         let line = format!("the line `{shown}: … {name} = …`");
-        if variable.how.exported {
+        if variable.how.exported || make.exports(name) {
             why.push(format!("{line} puts `{name}` in the environment of its recipe (`export`)"));
         }
         if variable.how.yields && read(name) {
@@ -3205,8 +3311,15 @@ fn refresh_groups(
                 None => names_no_file(p.trim()),
             })
     });
-    let mirrors_default =
-        if build_fetches_mirrors { Freshness::Rebuild } else { Freshness::Keep };
+    // Nor does one whose recipes test a switch the configuration leaves off
+    // (`MIR = false`): they run, and fetch nothing until a run turns it on.
+    let engine_switches = make.engine_switches();
+    let left_off = |flag: &str| engine_switches.get(flag).is_some_and(|value| !crate::plan::is_on(value));
+    let mirrors_default = if build_fetches_mirrors && !left_off("MIR") && !left_off("IMP") {
+        Freshness::Rebuild
+    } else {
+        Freshness::Keep
+    };
 
     // The import modules are extracted FROM the mirrors, so an ordinary build
     // rebuilds them exactly when it re-fetches those: ECTO's Makefile defaults
@@ -3218,7 +3331,7 @@ fn refresh_groups(
     // Recording `keep` unconditionally made a bare build re-fetch every mirror
     // and then publish a release from the committed import anyway: fresh inputs
     // on disk, none of them in the artefacts.
-    let imports_default = if build_fetches_mirrors && !import_targets.is_empty() {
+    let imports_default = if build_fetches_mirrors && !import_targets.is_empty() && !left_off("IMP") {
         Freshness::Rebuild
     } else {
         Freshness::Keep
@@ -3238,6 +3351,18 @@ fn refresh_groups(
     })
     .collect();
     join_switch_groups(make, artefacts, prerequisites, guarded_there, &mut groups);
+    // The pattern engine's own switch, where the recipes of the pattern
+    // products test it and no conditional does: it covers what the engine makes.
+    if let (Some(value), Some(dir)) = (engine_switches.get("PAT"), pattern_pipeline_dir(make)) {
+        if !groups.iter().any(|g| g.flag == "PAT") {
+            groups.push(RefreshGroup {
+                name: switch_group_name("PAT"),
+                flag: "PAT".to_string(),
+                targets: vec![format!("{dir}/definitions.owl")],
+                default: if crate::plan::is_on(value) { Freshness::Rebuild } else { Freshness::Keep },
+            });
+        }
+    }
     groups
 }
 
@@ -3362,7 +3487,10 @@ fn attach_branches(
             };
             // The same text for both may stand for what another command prints.
             let alt_plan = half.refused(alt_plan, &[]);
-            if built_alike(&alt_plan, a) && alt_plan.missing_rule == a.missing_rule {
+            // A rule of the target's own and a pattern rule with the same recipe build
+            // it alike, and are not the same where what it needs is not there.
+            let same_kind = stem.is_some() == made_by_a_pattern(alt, &a.target);
+            if built_alike(&alt_plan, a) && alt_plan.missing_rule == a.missing_rule && same_kind {
                 continue;
             }
             // Nor is there a branch of a name that a pattern rule both values have
@@ -3464,7 +3592,9 @@ fn targets_only_there(
             let target = half.as_stated(target, robot_prefix);
             let mut stated =
                 plan_rule(repo, make, robot_prefix, &target.target, false).unwrap_or_else(|| with_no_rule(&target.target));
-            if stated.missing_rule || !built_alike(&stated, &target) || stated.intermediate != target.intermediate {
+            let same_kind = made_by_a_pattern(make, &target.target) == made_by_a_pattern(alt, &target.target);
+            let alike = built_alike(&stated, &target) && stated.intermediate == target.intermediate && same_kind;
+            if stated.missing_rule || !alike {
                 stated.branches.push(half.branch_of(&target));
             }
             let guards = alt.rule_for(&target.target).map(|(rule, _)| rule.guards.clone()).unwrap_or_default();
@@ -3574,10 +3704,46 @@ impl OtherHalf {
         }
     }
 
-    /// The branch that makes a target as this half does, which `target` says.
+    /// The run this half is what a build is under.
+    fn this_value(&self) -> crate::plan::BranchOf {
+        crate::plan::BranchOf::Switch { flag: self.flag.clone(), value: self.value.clone() }
+    }
+
+    /// The branch that makes a target as this half does, which `target` says. It
+    /// says whether a pattern rule makes it here, until it is known whether its
+    /// steps say so themselves ([`say_what_steps_do_not`]).
     fn branch_of(&self, target: &ArtefactPlan) -> crate::plan::Branch {
-        let of = crate::plan::BranchOf::Switch { flag: self.flag.clone(), value: self.value.clone() };
-        crate::plan::Branch::of(of, target)
+        let make = &self.repo.make;
+        let of_one_name = !target.target.contains(crate::plan::stems::MARK);
+        let told = of_one_name && !target.missing_rule && !make.stated.contains(&target.target);
+        let by_pattern = told.then(|| made_by_a_pattern(make, &target.target));
+        crate::plan::Branch { by_pattern, ..crate::plan::Branch::of(self.this_value(), target) }
+    }
+
+    /// What this half exports to the commands of its steps. The plan is refused
+    /// for a value no plan states, and for one made of what a command prints that
+    /// a build of this half alone runs once, as it starts.
+    fn exported(&self) -> Result<std::collections::BTreeMap<String, crate::plan::Exported>> {
+        let make = &self.repo.make;
+        let asked = make.uncarried.take();
+        let exported = make.exported();
+        let texts = |e: &crate::plan::Exported| {
+            let commands = e.commands().iter().map(|c| c.command.clone());
+            commands.chain([e.value().to_string()]).collect::<Vec<_>>()
+        };
+        for text in exported.values().flat_map(texts) {
+            let taken = crate::plan::step::capture_refs(&text);
+            for (_, command) in self.captures.iter().filter(|(name, _)| taken.contains(&name.as_str())) {
+                make.refuse(format!(
+                    "what `{command}` prints in a variable that `{}={}` exports, a command run once, as a build \
+                     starts, under that value alone",
+                    self.flag, self.value
+                ));
+            }
+        }
+        let refused = refuse_uncarried(make);
+        make.uncarried.borrow_mut().extend(asked);
+        refused.map(|()| exported)
     }
 
     /// The target the plan states as `target`, whose rule in this half stands
@@ -3663,7 +3829,7 @@ fn switch_goals(
 ) -> Vec<crate::plan::GoalCase> {
     let mut goals = Vec::new();
     for half in under_other_values {
-        let of = crate::plan::BranchOf::Switch { flag: half.flag.clone(), value: half.value.clone() };
+        let of = half.this_value();
         // The targets as that value has them.
         let there = |targets: &[ArtefactPlan]| -> Vec<ArtefactPlan> {
             let taken = |a: &ArtefactPlan| {
@@ -3758,6 +3924,13 @@ fn join_switch_groups(
         groups.push(RefreshGroup { name: switch_group_name(flag), flag: flag.clone(), targets, default });
     }
 }
+
+/// The switches that say whether owlmake's import engine runs: for the modules,
+/// and for the mirrors they are cut from.
+const IMPORT_SWITCHES: [&str; 2] = ["IMP", "MIR"];
+
+/// The switch that says whether owlmake's pattern engine runs.
+const PATTERN_SWITCHES: [&str; 1] = ["PAT"];
 
 /// What a switch's group is CALLED. The abbreviations are the build
 /// configuration's; the group name is what a person types, so the three whose
@@ -4030,6 +4203,7 @@ fn dosdp_merge_steps(
         // The opening merge reads `$^`, the products this step generates: one
         // name stands for them in it, and goes with it.
         let mut autos = Autos::default();
+        m.with_switches_on(&PATTERN_SWITCHES, &mut autos);
         autos.set("^", "products.ofn");
         autos.set("@", &definitions);
         let mut steps: Vec<Step> = Vec::new();
@@ -4101,13 +4275,15 @@ fn dosdp_generate_options(
     rules: &[&super::makefile::Rule],
 ) -> DosdpGenerateOptions {
     let mut out = DosdpGenerateOptions::default();
+    let mut autos = Autos::default();
+    make.with_switches_on(&PATTERN_SWITCHES, &mut autos);
     let mut rules: Vec<&super::makefile::Rule> = rules.to_vec();
     // Deterministic: `rules` may come from a HashMap, and two rules could both
     // invoke the generator.
     rules.sort_by(|a, b| a.targets.cmp(&b.targets));
     for rule in rules {
         for line in &rule.recipe {
-            let expanded = make.engine_words(line, &Autos::default(), "the pattern products");
+            let expanded = make.engine_words(line, &autos, "the pattern products");
             if !expanded.contains(" generate") || !expanded.contains("dosdp") {
                 continue;
             }
@@ -4772,6 +4948,8 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // …and no conditionals either, so no switch can be assigned at all.
         gating_flags: std::collections::BTreeMap::new(),
         assigned: Default::default(),
+        exported: Default::default(),
+        exported_cases: Vec::new(),
         recipe_assignments: Vec::new(),
         default_targets: artefacts.iter().map(|a| a.target.clone()).collect(),
         default_target_cases: Vec::new(),
@@ -4875,6 +5053,7 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
     for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
         let mut autos = bound_for(repo, rule, stem.as_ref(), &target);
+        repo.make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
         for line in &rule.recipe {
             // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
             if let Some((name, value)) = parse_eval_assignment(line.trim(), &repo.make, &autos) {
@@ -4970,16 +5149,13 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
         // file that never exists — so the test would silently fail and the mirror
         // would never be updated.
         let mut autos = bound_for(repo, rule, stem.as_ref(), &target);
-        // Inside a mirror recipe the ODK build-mode flags are TRUE by construction.
-        // These steps are recorded as `imports[].mirror_steps`, and the executor
-        // reaches them only from `build_imports_fresh` — i.e. `--imports fresh`.
-        // Their position in the plan already says "this is what refreshing a mirror
-        // does", so the recipe's own `if [ $(MIR) = true ] && [ $(IMP) = true ]`
-        // guard is asking a question the plan has answered. Expanding it with
-        // whatever flags happened to be set while PLANNING would bake one run's
-        // switches into a plan meant to be portable: generated under `MIR=false` it
-        // would freeze to `[ false = true ]`, and every fetch beneath it would be
-        // unreachable however the plan was later invoked.
+        // Inside a mirror recipe the import switches are on. These steps are
+        // recorded as `imports[].mirror_steps`, and the executor reaches them only
+        // where the mirrors are fetched again. Their position in the plan already
+        // says "this is what refreshing a mirror does", so the recipe's own
+        // `if [ $(MIR) = true ] && [ $(IMP) = true ]` guard is asking a question
+        // the plan has answered.
+        repo.make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
         let as_lines = runs_as_lines(&repo.make, &rule.recipe, &autos, &target, &robot_prefix);
         for line in &rule.recipe {
             // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
@@ -5070,6 +5246,26 @@ fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> V
         out.push(mirror_only(repo, id, source, steps));
     }
     out
+}
+
+/// Whether the module `module` of the import `id` is made from its mirror: the
+/// rule for it names the mirror, or a file whose rule does (EFO's
+/// `imports/hp_import.owl`, by way of `imports/hp_bot.owl`).
+fn cut_from_its_mirror(repo: &OdkRepo, id: &str, module: &str) -> bool {
+    let mirror = format!("{}/{id}.owl", mirror_dir(&repo.make));
+    let phony = format!("mirror-{id}");
+    let mut seen = std::collections::HashSet::new();
+    let mut next = vec![module.to_string()];
+    while let Some(target) = next.pop() {
+        if crate::build::same_path(&target, &mirror) || target == phony {
+            return true;
+        }
+        if let Some((rule, stem)) = repo.make.rule_for(&target) {
+            let needs = expanded_prereqs(repo, rule, stem.as_ref(), &target);
+            next.extend(needs.into_iter().filter(|need| seen.insert(need.clone())));
+        }
+    }
+    false
 }
 
 /// A mirror the build makes by `steps` and makes into no module
@@ -5547,7 +5743,11 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
             }
         };
         let prereqs = named(&rule.prereqs);
-        chain.push((rule.recipe.clone(), Autos::of_rule(&cur, &prereqs, &named(&rule.order_only), stem.as_ref().or(rule.stem.as_ref()))));
+        let mut autos = Autos::of_rule(&cur, &prereqs, &named(&rule.order_only), stem.as_ref().or(rule.stem.as_ref()));
+        // This chain builds an import module, so the switches that gate importing
+        // are settled before it is reached.
+        make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
+        chain.push((rule.recipe.clone(), autos));
         match prereqs.first() {
             Some(inp)
                 if inp.starts_with("imports/")
@@ -5572,8 +5772,6 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
     // The recipes of the chain are one pipeline, so they run one way.
     let as_lines = chain.iter().any(|link| runs_as_lines(make, &link.0, &link.1, &target, &robot_prefix));
     for (recipe, mut autos) in chain {
-        // Same reasoning as `plan_rule`: this chain builds an import module, so the
-        // flags that gate importing are settled before it is reached.
         for line in &recipe {
             // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
             if let Some((name, value)) = parse_eval_assignment(line.trim(), make, &autos) {
@@ -6242,6 +6440,7 @@ mod recipe_only_tests {
             named(&[])
         );
         assert_eq!(told("HEAP = 20G\nout.owl: in.owl\n\tOWLTOOLS_MEMORY=$(HEAP) owltools $< -o $@\n"), named(&[]));
+        assert_eq!(told("KIND = elk\noort: in.owl\n\tontology-release-runner --reasoner $(KIND) $< --outdir $@\n"), named(&[]));
         // Whatever names the program a line runs, the line runs it.
         assert_eq!(
             told("QELK = --silence-elk\nOWLTOOLS = owltools --use-catalog\nout.txt: in.owl\n\t$(OWLTOOLS) $< $(QELK) -u > $@\n"),

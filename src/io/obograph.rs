@@ -258,7 +258,7 @@ const DATA_PROPERTY: NodeType = ("PROPERTY", "DATA");
 const ANNOTATION_PROPERTY: NodeType = ("PROPERTY", "ANNOTATION");
 
 /// The synonym-scope predicates, mapped to their obographs short name.
-fn synonym_pred(iri: &str) -> Option<&'static str> {
+pub(crate) fn synonym_pred(iri: &str) -> Option<&'static str> {
     match iri.strip_prefix(OIO) {
         Some("hasExactSynonym") => Some("hasExactSynonym"),
         Some("hasRelatedSynonym") => Some("hasRelatedSynonym"),
@@ -376,7 +376,7 @@ fn push_once(ids: &mut Vec<String>, id: &str) {
 
 /// The id an individual's node takes: its IRI, or the node id of an anonymous
 /// individual (`_:genid…`).
-fn individual_id(i: &Individual<RcStr>) -> String {
+pub(crate) fn individual_id(i: &Individual<RcStr>) -> String {
     match i {
         Individual::Named(n) => n.0.as_ref().to_string(),
         Individual::Anonymous(a) => anonymous_id(a.0.as_ref()),
@@ -393,7 +393,7 @@ fn anonymous_id(label: &str) -> String {
 
 /// An annotation value as a property value's `val`: an IRI, a literal's lexical
 /// form, or an anonymous individual's node id.
-fn value_text(av: &AnnotationValue<RcStr>) -> String {
+pub(crate) fn value_text(av: &AnnotationValue<RcStr>) -> String {
     match av {
         AnnotationValue::IRI(i) => i.as_ref().to_string(),
         AnnotationValue::Literal(l) => literal_text(l),
@@ -410,7 +410,7 @@ fn value_text(av: &AnnotationValue<RcStr>) -> String {
 /// has no rendering of its own, and is its class name and hash:
 /// `uk.ac.manchester.cs.owl.owlapi.OWLLiteralImplString@a9dbfce3` for "slim".
 /// Any other value is its [`value_rendering`].
-fn value_object_text(av: &AnnotationValue<RcStr>, plain_typed: bool) -> String {
+pub(crate) fn value_object_text(av: &AnnotationValue<RcStr>, plain_typed: bool) -> String {
     if let AnnotationValue::Literal(l) = av {
         let held_as_string = match l {
             Literal::Datatype { datatype_iri, .. } => datatype_iri.as_ref() == XSD_STRING_IRI,
@@ -465,7 +465,7 @@ fn value_rendering(av: &AnnotationValue<RcStr>, plain_typed: bool) -> String {
 
 /// Whether an annotation marks what it annotates deprecated: `owl:deprecated`
 /// with the boolean `true`. Any other value is a property value like any other.
-fn is_deprecation(a: &Annotation<RcStr>) -> bool {
+pub(crate) fn is_deprecation(a: &Annotation<RcStr>) -> bool {
     a.ap.0.as_ref() == OWL_DEPRECATED
         && matches!(&a.av, AnnotationValue::Literal(Literal::Datatype { literal, datatype_iri })
             if datatype_iri.as_ref() == XSD_BOOLEAN && literal.eq_ignore_ascii_case("true"))
@@ -788,7 +788,7 @@ fn generate_graph(model: &Model) -> Graph {
 /// The order of the graphs of an imports closure: by ontology id, as its text
 /// `OntologyID(OntologyIRI(<iri>) VersionIRI(<version>))` sorts, an anonymous
 /// ontology first.
-fn graph_order_key(model: &Model) -> (bool, Vec<u16>) {
+pub(crate) fn graph_order_key(model: &Model) -> (bool, Vec<u16>) {
     let id = model.ont.iter().find_map(|ac| match &ac.component {
         Component::OntologyID(id) => id.iri.as_ref().map(|iri| (iri, id.viri.as_ref())),
         _ => None,
@@ -843,7 +843,7 @@ pub fn save_closure<W: Write>(model: &Model, imports: &[Model], writer: &mut W) 
 // a character outside the Basic Multilingual Plane as its two UTF-16 surrogates
 // (`\uD83D\uDE00`).
 // ---------------------------------------------------------------------------
-struct JacksonFormatter {
+pub(crate) struct JacksonFormatter {
     depth: usize,
     has_value: bool,
 }
@@ -1020,7 +1020,7 @@ fn assert_label(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>, subj: &str, prop
     ));
 }
 
-fn literal_text(lit: &Literal<RcStr>) -> String {
+pub(crate) fn literal_text(lit: &Literal<RcStr>) -> String {
     match lit {
         Literal::Simple { literal }
         | Literal::Language { literal, .. }

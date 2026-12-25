@@ -1114,7 +1114,8 @@ fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
                     continue;
                 };
                 // `.PHONY`, `.PRECIOUS` and the like say something of other names.
-                let special = name.strip_prefix('.').is_some_and(|n| n.chars().all(|c| c.is_ascii_uppercase()));
+                let special =
+                    name.strip_prefix('.').is_some_and(|n| n.chars().all(|c| c.is_ascii_uppercase() || c == '_'));
                 if !std::mem::take(&mut skip) && !special {
                     let needs = !needs.trim_matches([':', ' ']).is_empty();
                     rule = Some((name.to_string(), pattern, needs, false, false));
@@ -1181,13 +1182,15 @@ fn differences_from_make(dir: &Path, given: &[&str]) -> Vec<String> {
 /// `owlmake.yaml` shows no target that both lack, and none that both add; GNU
 /// Make is neither. Over every fixture there is and each repository
 /// `OM_ORACLE_REPOS` names, with the switches as the configuration sets them
-/// and with each one the plan declares turned off.
+/// and with each one the plan declares turned off, but for one a fixture says is
+/// refused that way (`refused-args`, which `tests/plan_time.rs` holds it to).
 #[test]
 fn a_plan_has_the_targets_gnu_make_has() {
-    let compare = |name: &str, dir: &Path| -> Vec<String> {
+    let compare = |name: &str, dir: &Path, refused: &str| -> Vec<String> {
         let plan = OdkRepo::load(dir).and_then(|repo| repo.plan(&[])).unwrap_or_else(|e| panic!("{name}: {e:#}"));
         let flags = plan.refresh_groups.iter().filter(|g| !g.flag.is_empty()).map(|g| format!("{}=false", g.flag));
-        let off: Vec<String> = flags.collect();
+        let off: Vec<String> =
+            flags.filter(|off| !refused.lines().any(|line| line.split(" :: ").next() == Some(off))).collect();
         [Vec::new(), off.iter().map(String::as_str).collect()]
             .iter()
             .flat_map(|given| {
@@ -1227,7 +1230,8 @@ fn a_plan_has_the_targets_gnu_make_has() {
                         copy_without_history(&tree, &root);
                         (root, dir)
                     };
-                    let found = compare(&named(at), &dir);
+                    let refused = std::fs::read_to_string(at.join("refused-args")).unwrap_or_default();
+                    let found = compare(&named(at), &dir, &refused);
                     let _ = std::fs::remove_dir_all(&root);
                     failed.lock().unwrap().extend(found);
                 }
