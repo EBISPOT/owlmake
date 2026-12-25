@@ -1503,10 +1503,15 @@ pub fn compute(model: &Model, debug_lo: u64, debug_hi: u64) -> Genids {
         let keep_ap = |i: &String| bodied(i) || (undeclared("ap", i) && !builtin(i));
         let keep_class = |i: &String| bodied(i) || (undeclared("class", i) && !builtin(i));
         ann_props.extend(sig.annotation_properties.iter().filter(|i| keep_ap(i)).cloned());
-        obj_props.extend(sig.object_properties.iter().filter(|i| undeclared("op", i) && !builtin(i)).cloned());
-        data_props.extend(sig.data_properties.iter().filter(|i| undeclared("dp", i) && !builtin(i)).cloned());
+        // A property or an individual that an imported ontology has is walked for
+        // the axioms this one states about it: RO's edit file states chains of
+        // properties its components declare.
+        let stated = |i: &String| bodied(i) || by_entity.contains_key(i);
+        let keep = |kind: &str, i: &String| (undeclared(kind, i) || stated(i)) && !builtin(i);
+        obj_props.extend(sig.object_properties.iter().filter(|i| keep("op", i)).cloned());
+        data_props.extend(sig.data_properties.iter().filter(|i| keep("dp", i)).cloned());
         classes.extend(sig.classes.iter().filter(|i| keep_class(i)).cloned());
-        individuals.extend(sig.individuals.iter().filter(|i| undeclared("ni", i) && !builtin(i)).cloned());
+        individuals.extend(sig.individuals.iter().filter(|i| keep("ni", i)).cloned());
         datatypes.extend(
             sig.datatypes
                 .iter()

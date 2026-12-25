@@ -13305,3 +13305,35 @@ fn a_recipes_merge_reads_the_files_of_its_pattern() {
     }
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// An ontology that imports another writes a block for each entity it states an
+/// axiom of, a property it states only chains of among them. The block of an
+/// entity only the import declares does not say what kind it is, whatever kind
+/// that is, and its nodes are numbered where it stands.
+#[test]
+fn a_block_of_an_entity_only_an_import_declares_does_not_name_its_kind() {
+    let catalog = robot_fixture("imported-entities-catalog.xml");
+    let args = ["--catalog", catalog.to_str().unwrap()];
+    assert_eq!(
+        convert_fixture("imported-entities.ofn", "imported-entities.owl", &args),
+        fixture_text("imported-entities.robot.owl")
+    );
+}
+
+/// The declarations OWL/XML writes for what a document only names come in the order
+/// of a hash table, which holds ninety-six entities in 128 places and no more.
+#[test]
+fn declarations_of_undeclared_entities_come_in_the_order_of_a_table_filled_to_its_load() {
+    assert_eq!(
+        convert_fixture("undeclared-at-full-load.ofn", "undeclared-at-full-load.owx", &[]),
+        fixture_text("undeclared-at-full-load.robot.owx")
+    );
+}
+
+/// An OBO file names its ontology without the OBO base, wherever in the IRI the
+/// base stands, and an annotation property that has no frame may have two
+/// comments: neither is written.
+#[test]
+fn an_obo_file_names_its_ontology_without_the_obo_base_and_checks_only_frames() {
+    assert_eq!(convert_fixture("obo-names.ofn", "obo-names.obo", &[]), fixture_text("obo-names.robot.obo"));
+}
