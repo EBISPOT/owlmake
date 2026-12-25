@@ -4,3 +4,7 @@ $(TMPDIR)/ro-properties.txt: mirror-ro
 
 .PHONY: downloads
 downloads: mirror-ro
+
+# A mirror made from its download in a way of its own.
+$(MIRRORDIR)/go.owl: mirror-go
+	$(ROBOT) remove -i $(TMPDIR)/mirror-go.owl --select imports -o $@

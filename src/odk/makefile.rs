@@ -6,6 +6,7 @@
 //! win, which is the position `include <id>.Makefile` at the end of the standard
 //! Makefile gives it.
 
+use crate::plan::{around_the_percent, is_pattern, outside_dates, percent_replaced};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -160,8 +161,11 @@ impl Rule {
             };
             // The text stands for the first `%` of a name, and for each in what a
             // second expansion reads.
-            let times = |name: &String| if name.contains('$') { usize::MAX } else { 1 };
-            let named = |names: &[String]| names.iter().map(|name| name.replacen('%', &text, times(name))).collect();
+            let one = |name: &String| match name.contains('$') {
+                true => name.replace('%', &text),
+                false => percent_replaced(name, &text),
+            };
+            let named = |names: &[String]| names.iter().map(one).collect();
             Rule {
                 targets: vec![target.clone()],
                 prereqs: named(&self.prereqs),
@@ -451,6 +455,8 @@ pub struct MakeModel {
     /// assigns further on is left to the run where it was read first, and has the
     /// assigned value after.
     read_unassigned: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// The names `mirror-<id>` whose mirror a plan file states as made from them.
+    pub mirrors_made_of: std::collections::HashSet<String>,
     /// The names `mirror-<id>` other rules need ([`MakeModel::mirrors_others_need`]),
     /// found when they are first asked for.
     mirrors_others_need: std::cell::OnceCell<std::collections::HashSet<String>>,
@@ -1011,7 +1017,7 @@ impl MakeModel {
                     pattern
                 });
                 // A name with a `%` or a reference in it is no file's yet.
-                let of_the_files = |name: &str| match name.contains(['%', '$']) {
+                let of_the_files = |name: &str| match is_pattern(name) || name.contains('$') {
                     true => name.to_string(),
                     false => self.files_named(name, &targets.join(" ")),
                 };
@@ -1059,7 +1065,7 @@ impl MakeModel {
         if rule.targets.iter().any(|t| t == ".PHONY") {
             self.phony.extend(rule.prereqs.iter().cloned());
         }
-        if rule.targets.iter().any(|t| t.contains('%')) {
+        if rule.targets.iter().any(|t| is_pattern(t)) {
             // A pattern rule defined again, with the same prerequisites, takes
             // the place of the one before it. One with others is a second rule
             // for the same names.
@@ -1475,8 +1481,11 @@ impl MakeModel {
     /// them: the shortest stem first, and of stems of one length the rule that
     /// is defined first. A pattern with no `/` fits a name in any folder by its
     /// last part. One that is `%` alone, with one colon, is for the names no other
-    /// pattern fits.
+    /// pattern fits. A phony name is no file, and no pattern rule is for it.
     pub(super) fn pattern_rules_for(&self, name: &str) -> Vec<(&Rule, Stem)> {
+        if self.phony.contains(name) {
+            return Vec::new();
+        }
         let mut fits: Vec<(&Rule, &String, Stem)> = self
             .pattern_rules
             .iter()
@@ -1514,7 +1523,7 @@ impl MakeModel {
             let explicit = self.rules.iter().filter(|(target, _)| !declares_about_targets(target));
             let by_pattern = self.pattern_rules.iter().flat_map(|rule| rule.targets.iter().map(move |t| (t, rule)));
             for (target, rule) in explicit.chain(by_pattern) {
-                let of_a_pattern = target.contains('%');
+                let of_a_pattern = is_pattern(target);
                 let mut autos = Autos::default();
                 autos.set("@", target);
                 for need in rule.prereqs.iter().chain(&rule.order_only) {
@@ -1528,11 +1537,11 @@ impl MakeModel {
                     for need in need.split_whitespace().filter(|need| need.starts_with("mirror-")) {
                         for name in &names {
                             // The stem a pattern has where its prerequisite is the name.
-                            let stem = match of_a_pattern && need.contains('%') {
+                            let stem = match of_a_pattern && is_pattern(need) {
                                 true => match_pattern(need, name),
                                 false => (need == *name).then(String::new),
                             };
-                            if stem.is_some_and(|stem| !is_its_own(&target.replacen('%', &stem, 1), name)) {
+                            if stem.is_some_and(|stem| !is_its_own(&percent_replaced(target, &stem), name)) {
                                 needed.insert(name.to_string());
                             }
                         }
@@ -1634,7 +1643,7 @@ impl MakeModel {
     /// the same pattern needs no file that it does not need too.
     pub(super) fn never_used(&self, nth: usize, pattern: &str) -> bool {
         let needs = |rule: &Rule| -> std::collections::BTreeSet<String> {
-            let of_the_name = |p: &&String| p.contains('%') || !self.is_named_under_every_switch(p);
+            let of_the_name = |p: &&String| is_pattern(p) || !self.is_named_under_every_switch(p);
             rule.prereqs.iter().chain(&rule.order_only).filter(of_the_name).cloned().collect()
         };
         let wanted = needs(&self.pattern_rules[nth]);
@@ -1853,7 +1862,7 @@ impl MakeModel {
         self.pattern_rules.iter().filter(|r| !r.recipe.is_empty()).any(|r| {
             r.targets.iter().filter(|t| t.as_str() != "%" || r.double_colon).any(|t| {
                 Stem::of(t, "%", file).is_some_and(|stem| {
-                    r.prereqs.iter().filter(|p| p.contains('%')).all(|p| there(&stem.names(p, "%")))
+                    r.prereqs.iter().filter(|p| is_pattern(p)).all(|p| there(&stem.names(p, "%")))
                 })
             })
         })
@@ -1982,7 +1991,7 @@ impl MakeModel {
         parts(&written)?;
         let why = || super::gate::Structural::function(inner);
         let (name, from, to) = parts(&self.settle(expanded, &why))?;
-        let (from, to) = if from.contains('%') { (from, to) } else { (format!("%{from}"), format!("%{to}")) };
+        let (from, to) = if is_pattern(&from) { (from, to) } else { (format!("%{from}"), format!("%{to}")) };
         let of = self.settle(&self.named_value(&name, autos, depth), &why);
         if [&from, &to, &of].iter().any(|text| text.contains(crate::plan::stems::MARK))
             && reads_the_stem("patsubst", &[&from, &to, &of])
@@ -2124,7 +2133,7 @@ impl MakeModel {
     /// `call` is the reference that asks for it.
     fn words_renamed(&self, call: &str, pattern: &str, to: &str, text: &str) -> String {
         let renamed = |word: &str| match fit(pattern, word) {
-            Fit::Matches(stem) if pattern.contains('%') => self.made_for_one(call, word, to.replacen('%', &stem, 1)),
+            Fit::Matches(stem) if is_pattern(pattern) => self.made_for_one(call, word, percent_replaced(to, &stem)),
             Fit::Matches(_) => self.made_for_one(call, word, to.to_string()),
             Fit::No => word.to_string(),
             Fit::Undecided => {
@@ -2440,7 +2449,7 @@ impl MakeModel {
                                 },
                             );
                             match named {
-                                Some(name) if !keep_if_match && !p.contains('%') && !listing::holds_stand_in(p) => {
+                                Some(name) if !keep_if_match && !is_pattern(p) && !listing::holds_stand_in(p) => {
                                     word = listing::leaving_out(&word, &name);
                                 }
                                 _ => self.refuse_of_listing(&call, "whether a name is kept depends on the name"),
@@ -3134,9 +3143,9 @@ fn unquoted_semicolon(text: &str) -> Option<usize> {
 /// The target pattern of a static pattern rule, whose colon `needs` holds, and
 /// what follows it: `%.out` and `%.in` for `b.out: %.out: %.in`.
 fn static_pattern(needs: &str) -> Option<(String, String)> {
-    let (pattern, rest) = needs.split_once(':')?;
-    let pattern = pattern.trim();
-    let one = pattern.contains('%') && !pattern.contains(char::is_whitespace);
+    let colon = outside_dates(needs, ':')?;
+    let (pattern, rest) = (needs[..colon].trim(), &needs[colon + 1..]);
+    let one = is_pattern(pattern) && !pattern.contains(char::is_whitespace);
     one.then(|| (crate::plan::plain_name(pattern).to_string(), rest.to_string()))
 }
 
@@ -3255,7 +3264,7 @@ fn fit(pat: &str, word: &str) -> Fit {
         return if pat == word { Fit::Matches(String::new()) } else { Fit::Undecided };
     }
     let (head, tail) = listing::literal_ends(word);
-    let Some((pre, suf)) = pat.split_once('%') else {
+    let Some((pre, suf)) = around_the_percent(pat) else {
         let could_be = pat.len() >= head.len() + tail.len() && pat.starts_with(head) && pat.ends_with(tail);
         return if could_be { Fit::Undecided } else { Fit::No };
     };
@@ -3307,7 +3316,7 @@ fn reads_the_stem(name: &str, args: &[&str]) -> bool {
             pattern.contains(MARK)
                 || text.split_whitespace().filter(|w| w.contains(MARK)).any(|word| {
                     let Some((before, after)) = word.split_once(MARK) else { return true };
-                    match pattern.split_once('%') {
+                    match around_the_percent(pattern) {
                         Some((opens, closes)) => {
                             after.contains(MARK) || opens.len() > before.len() || closes.len() > after.len()
                         }
@@ -3323,7 +3332,7 @@ fn reads_the_stem(name: &str, args: &[&str]) -> bool {
 
 /// Match a `%` pattern against a word, returning the stem if it matches.
 pub(crate) fn match_pattern(pat: &str, word: &str) -> Option<String> {
-    match pat.split_once('%') {
+    match around_the_percent(pat) {
         Some((pre, suf)) => {
             if word.len() >= pre.len() + suf.len()
                 && word.starts_with(pre)
@@ -5857,7 +5866,7 @@ impl MakeModel {
         for of in targets.split_whitespace().map(|name| crate::plan::plain_name(name).to_string()).collect::<Vec<_>>() {
             // What is read now is read with what the lines before gave this target
             // by name: those for a pattern, and one's own, are the recipe's.
-            let so_far = match of.contains('%') {
+            let so_far = match is_pattern(&of) {
                 true => Default::default(),
                 false => self.as_lines_give(self.target_variables.iter().filter(|line| line.of == of)),
             };
@@ -5888,12 +5897,12 @@ impl MakeModel {
         if self.target_variables.is_empty() {
             return Default::default();
         }
-        let fits = |line: &&TargetVariable| match line.of.contains('%') {
+        let fits = |line: &&TargetVariable| match is_pattern(&line.of) {
             true => self.fits_a_variables_pattern(&line.of, target),
             false => line.of == target,
         };
         let mut lines: Vec<&TargetVariable> = self.target_variables.iter().filter(fits).collect();
-        lines.sort_by_key(|line| if line.of.contains('%') { line.of.len() } else { usize::MAX });
+        lines.sort_by_key(|line| if is_pattern(&line.of) { line.of.len() } else { usize::MAX });
         self.as_lines_give(lines.into_iter())
     }
 
@@ -5930,7 +5939,7 @@ impl MakeModel {
     /// target is no one target for all ([`MakeModel::stem_uses`]).
     fn fits_a_variables_pattern(&self, pattern: &str, target: &str) -> bool {
         use crate::plan::stems::MARK;
-        let (Some((before, after)), Some((opens, closes))) = (pattern.split_once('%'), target.split_once(MARK)) else {
+        let (Some((before, after)), Some((opens, closes))) = (around_the_percent(pattern), target.split_once(MARK)) else {
             return match_pattern(pattern, target).is_some();
         };
         let fits = opens.starts_with(before) && closes.ends_with(after);
@@ -5993,7 +6002,7 @@ impl MakeModel {
 
     /// The targets a line gives a variable by name.
     pub fn given_variables(&self) -> impl Iterator<Item = &String> {
-        self.target_variables.iter().map(|line| &line.of).filter(|of| !of.contains('%'))
+        self.target_variables.iter().map(|line| &line.of).filter(|of| !is_pattern(of))
     }
 
     /// `value`, a variable's, where a command line can spell it: `None` for one

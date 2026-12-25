@@ -961,6 +961,53 @@ fn a_mirror_only_a_pattern_rule_makes_goes_when_the_build_is_done() {
     }
 }
 
+/// `mirror-<id>` runs its own recipe, and `mirror/<id>.owl` is made from what that leaves
+/// when it is asked for: by a rule of the repository's own and by the standard one. The
+/// files are GNU Make 4.3's.
+#[test]
+fn a_mirror_name_asked_for_puts_no_mirror_in_place() {
+    let download = "all: a\nmirror-n: a\n\tmkdir -p tmp\n\techo ran >> log\n\tcp a tmp/mirror-n.owl\n.PHONY: all mirror-n\n";
+    let own = "mirror/n.owl: mirror-n\n\tmkdir -p mirror\n\tcp tmp/mirror-n.owl $@\n";
+    let standard = "TMPDIR = tmp\nmirror/%.owl: mirror-%\n\tmkdir -p mirror\n\tif cmp -s $(TMPDIR)/mirror-$*.owl $@; then echo same; \
+                    else cp $(TMPDIR)/mirror-$*.owl $@; fi\n.PRECIOUS: mirror/%.owl\n";
+    let (a, log, copy, mirror) = (("a", "a"), ("log", "ran\n"), ("tmp/mirror-n.owl", "a"), ("mirror/n.owl", "a"));
+    for (kind, rule) in [("own", own), ("standard", standard)] {
+        for (args, left) in [
+            (&["mirror-n"][..], &[a, log, copy][..]),
+            (&["mirror/n.owl"], &[a, log, mirror, copy]),
+            (&["mirror-n", "mirror/n.owl"], &[a, log, mirror, copy]),
+        ] {
+            let left: Vec<(String, String)> = left.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect();
+            let name = format!("{kind}-{}", args.len());
+            for (how, there) in
+                ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(&name, &format!("{download}{rule}"), &[a], args))
+            {
+                assert_eq!(there, left, "{kind}, {args:?}, {how}");
+            }
+        }
+    }
+}
+
+/// A mirror that a pattern rule makes from files, with `mirror-<id>` only made before it, is
+/// a file on the way to another: it goes once that is made, and is not made again while
+/// what needs it is newer than the files. The files are GNU Make 4.3's.
+#[test]
+fn a_mirror_made_from_files_is_a_file_like_any_other() {
+    let rules = "all: n.txt\n%.txt: mirror/%.owl\n\tcp $< $@\nmirror/%.owl: %.src | mirror-%\n\tmkdir -p mirror\n\tcp $< $@\n\
+                 mirror-n:\n\techo ran >> log\n.PHONY: all mirror-n\n";
+    let (src, made, old) = (("n.src", "new"), ("n.txt", "new"), ("n.txt", "old"));
+    for (name, files, left) in [
+        ("mirror-of-files", &[src][..], &[("log", "ran\n"), src, made][..]),
+        ("mirror-of-older-files", &[src, old], &[("log", "ran\n"), src, old]),
+        ("mirror-of-newer-files", &[old, src], &[("log", "ran\n"), src, made]),
+    ] {
+        let left: Vec<(String, String)> = left.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect();
+        for (how, there) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, rules, files, &["all"])) {
+            assert_eq!(there, left, "{name}, {how}");
+        }
+    }
+}
+
 /// The test of a recipe's `if` is its shell's to run where an ontology command follows,
 /// so a run gives its variable another value: in a rule of any name, and in the one that
 /// fetches a mirror and that another target needs.
@@ -1024,6 +1071,30 @@ fn a_mirror_name_another_target_needs_runs_for_it() {
     ] {
         let left: Vec<(String, String)> = left.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect();
         for (how, there) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, &makefile, &files, args)) {
+            assert_eq!(there, left, "{name}, {how}");
+        }
+    }
+}
+
+/// No pattern rule is for a phony name, and nothing is to be done for one that has no
+/// rule: as a goal, as a prerequisite and as the default goal's only one. The files are
+/// GNU Make 4.3's.
+#[test]
+fn no_pattern_rule_is_for_a_phony_name() {
+    let rules = "get-%: n.src\n\tcp n.src $@.txt\n.PHONY: get-n\n";
+    for (name, first, args, made) in [
+        ("only-one", "all: get-n\n", &[][..], &[][..]),
+        ("beside-another", "all: get-n get-k\n", &["all"], &["get-k.txt"]),
+        ("asked-for", "all: n.src\n", &["get-n"], &[]),
+        ("needed-by-a-file", "all: out\nout: get-n\n\tcp n.src $@\n", &["all"], &["out"]),
+        ("needs-of-its-own", "all: get-n\nget-n: a\na:\n\tcp n.src $@\n", &["all"], &["a"]),
+        ("needed-by-a-pattern-rule", "all: n.out\n%.out: get-%\n\tcp n.src $@\n", &["all"], &["n.out"]),
+    ] {
+        let mut left: Vec<(String, String)> = made.iter().chain(&["n.src"]).map(|file| (file.to_string(), "n".to_string())).collect();
+        left.sort();
+        for (how, there) in
+            ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, &format!("{first}{rules}"), &[("n.src", "n")], args))
+        {
             assert_eq!(there, left, "{name}, {how}");
         }
     }
@@ -1105,6 +1176,55 @@ fn a_function_of_a_date_is_one_of_the_time_the_build_runs() {
         let _ = std::fs::remove_file(dir.join("Makefile"));
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The `%` of a date's format is none of a pattern's, wherever the date stands in a name.
+/// `CLOCK=` names the time here, as no option of GNU Make does; the files are the ones
+/// GNU Make 4.3 leaves for the day it runs on.
+#[test]
+fn the_percent_of_a_dates_format_is_none_of_a_patterns() {
+    let cases = [
+        ("alone", "r-$(D).txt: a\n\techo \"$@ $^\" > $@\nall: r-$(D).txt\n", "r-20200102.txt a", &["all", "r-20200102.txt"][..]),
+        (
+            "before-the-pattern",
+            "$(D)-%.txt: %.in\n\techo \"$@ $^\" > $@\nall: $(D)-x.txt\n",
+            "20200102-x.txt x.in",
+            &["20200102-x.txt", "20200102-{stem}.txt", "all"],
+        ),
+        (
+            "of-a-pattern-rule",
+            "%.txt: r-$(D).in %.in\n\techo \"$@ $^\" > $@\nr-%.in: a\n\tcp a $@\nall: x.txt\n",
+            "x.txt r-20200102.in x.in",
+            &["all", "r-20200102.in", "r-{stem}.in", "x.txt", "{stem}.txt"],
+        ),
+        (
+            "static",
+            "x-$(D).txt: %-$(D).txt: %.in\n\techo \"$@ $^\" > $@\nall: x-$(D).txt\n",
+            "x-20200102.txt x.in",
+            &["all", "x-20200102.txt"],
+        ),
+    ];
+    let clock = "CLOCK=2020-01-02T03:04";
+    for (name, rules, made, targets) in cases {
+        let makefile = format!(".DEFAULT_GOAL = all\nD = $(shell date +%Y%m%d)\n{rules}");
+        let file = made.split(' ').next().unwrap();
+        let mut left: Vec<(String, String)> =
+            vec![("a".into(), "a".into()), ("x.in".into(), "x".into()), (file.into(), format!("{made}\n"))];
+        left.sort();
+        for (how, there) in ["with the Makefile", "from the plan alone"]
+            .iter()
+            .zip(left_of_dated_files(name, &makefile, &[("a", "a"), ("x.in", "x")], &["all", clock]))
+        {
+            assert_eq!(there, left, "{name}, {how}");
+        }
+        let dir = workdir(name);
+        for (file, text) in [("Makefile", makefile.as_str()), ("a", "a"), ("x.in", "x")] {
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        let listed = std::process::Command::new(BIN).args(["make", "--list-targets", clock]).current_dir(&dir).output().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(String::from_utf8_lossy(&listed.stdout).lines().collect::<Vec<_>>(), targets, "{name}");
+    }
 }
 
 /// A prerequisite with a wildcard that names no file is a file of that name, as it is

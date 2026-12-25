@@ -406,6 +406,7 @@ fn configuration_under(
                     make.rules.insert(t.target.clone(), rule);
                 }
             }
+            make.mirrors_made_of = spec.imports.iter().filter_map(crate::spec::ImportSpec::mirror_made_of).collect();
         }
     }
     make.name_prerequisites_as_ruled();
@@ -807,7 +808,7 @@ impl OdkRepo {
         if !rule.recipe.is_empty() {
             return None;
         }
-        let stated = |pattern: &String| pattern.replacen('%', STEM, 1);
+        let stated = |pattern: &String| crate::plan::percent_replaced(pattern, STEM);
         let needs: Vec<String> = rule.prereqs.iter().map(stated).collect();
         self.own_targets().iter().find(|t| {
             holds_stem(&t.target)
@@ -923,13 +924,17 @@ impl OdkRepo {
             true => short,
             false => spec,
         };
-        if mirrors_others_need.is_empty() {
+        // That a target needs `mirror-<id>` is what makes a target of that name, and
+        // the import's mirror one made from it: the target that needs it says so. An
+        // import that states a mirror made from the name says it of the name alone.
+        let made_of: std::collections::HashSet<String> =
+            spec.imports.iter().filter_map(crate::spec::ImportSpec::mirror_made_of).collect();
+        let is_said = |name: &String| mirrors_others_need.contains(name) || made_of.contains(name);
+        if mirrors_others_need.is_empty() && made_of.is_empty() {
             return Ok(spec);
         }
-        // That a target needs `mirror-<id>` is what makes a target of that name, and
-        // the import's mirror one made from it: the target that needs it says so.
         let mut short = spec.clone();
-        short.targets.retain(|t| !mirrors_others_need.contains(&t.target));
+        short.targets.retain(|t| !is_said(&t.target));
         short.imports.retain(|i| !mirrors_others_need.contains(&format!("mirror-{}", i.id)));
         match resolve(&short).is_ok_and(|plan| builtin::comparable(&plan) == whole) {
             true => Ok(short),

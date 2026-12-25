@@ -648,6 +648,43 @@ const CLOCK_REF_OPEN: &str = "{clock:";
 /// The format of a day: `2026-10-07`.
 const DAY_FORMAT: &str = "%Y-%m-%d";
 
+/// Where `sought` stands in `text`, a name or a pattern, the first time it is none of
+/// the format of a date the run computes (`{clock:%Y%m%d}`).
+pub(crate) fn outside_dates(text: &str, sought: char) -> Option<usize> {
+    let first = text.find(sought)?;
+    if !text[..first + sought.len_utf8()].contains(CLOCK_REF_OPEN) {
+        return Some(first);
+    }
+    let mut at = 0;
+    while let Some(next) = text[at..].find([sought, '{']) {
+        at += next;
+        match text[at..].strip_prefix(CLOCK_REF_OPEN).and_then(|format| format.find('}')) {
+            Some(closes) => at += CLOCK_REF_OPEN.len() + closes + 1,
+            None if text[at..].starts_with(sought) => return Some(at),
+            None => at += 1,
+        }
+    }
+    None
+}
+
+/// Whether `text` holds the `%` of a pattern.
+pub(crate) fn is_pattern(text: &str) -> bool {
+    outside_dates(text, '%').is_some()
+}
+
+/// What stands before the `%` of `pattern`, and what after it.
+pub(crate) fn around_the_percent(pattern: &str) -> Option<(&str, &str)> {
+    outside_dates(pattern, '%').map(|at| (&pattern[..at], &pattern[at + 1..]))
+}
+
+/// `pattern` with `with` in the place of its `%`.
+pub(crate) fn percent_replaced(pattern: &str, with: &str) -> String {
+    match around_the_percent(pattern) {
+        Some((before, after)) => format!("{before}{with}{after}"),
+        None => pattern.to_string(),
+    }
+}
+
 /// The time a run builds at: the time `CLOCK=` names, a day (`2026-10-07`,
 /// at midnight) or a day and a time (`2026-10-07T03:41`), in the local time
 /// zone; the time the run starts when it names none.
