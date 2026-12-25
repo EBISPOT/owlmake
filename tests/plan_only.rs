@@ -2182,66 +2182,6 @@ fn a_mirror_is_made_from_the_file_its_command_names() {
     }
 }
 
-/// **The acceptance test applied to a module that has no mirror.**
-///
-/// The configuration says there is none (`mirror_type: no_mirror`) and the
-/// repository writes the module by a rule that reads none, as RO keeps its
-/// `imports/other_import.owl`. The rule is run when the module is not there or
-/// is asked for again, nothing is fetched, and the mirror is no target.
-#[test]
-fn a_module_without_a_mirror_is_made_by_its_rule_alone() {
-    let root = scratch("no_mirror");
-    let ont = root.join("src/ontology");
-    write(
-        &ont.join("nm-odk.yaml"),
-        "id: nm\nimport_group:\n  products:\n    - {id: own, module_type: custom, mirror_type: no_mirror}\n",
-    );
-    write(&ont.join("nm-edit.ofn"), "Ontology(<http://example.org/nm.owl>)\n");
-    write(
-        &ont.join("Makefile"),
-        "ONT = nm\n\
-         SRC = nm-edit.ofn\n\
-         ROBOT = robot\n\
-         OBOBASE = http://127.0.0.1:9\n\
-         MIR = true\n\
-         IMP = true\n\
-         \n\
-         ifeq ($(IMP),true)\n\
-         imports/own_import.owl:\n\
-         \techo made >> log.txt && touch $@\n\
-         endif\n",
-    );
-    let om = |args: &[&str]| {
-        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
-        (out.status.success(), String::from_utf8_lossy(&out.stderr).to_string())
-    };
-    let (planned, log) = om(&["--plan-only", "--regenerate"]);
-    assert!(planned, "{log}");
-    for file in ["Makefile", "nm-odk.yaml"] {
-        std::fs::rename(ont.join(file), root.join(format!("{file}.stash"))).unwrap();
-    }
-    let module = "imports/own_import.owl";
-    write(&ont.join(module), "");
-    for (there, args, made) in [
-        (true, &[module][..], ""),
-        (true, &[module, "MIR=true", "IMP=true"][..], ""),
-        (true, &["-B", module, "MIR=true", "IMP=true"][..], "made\n"),
-        (false, &[module, "MIR=true", "IMP=true"][..], "made\n"),
-    ] {
-        let _ = std::fs::remove_file(ont.join("log.txt"));
-        if !there {
-            std::fs::remove_file(ont.join(module)).unwrap();
-        }
-        let (built, log) = om(args);
-        assert!(built, "`om make {}` failed:\n{log}", args.join(" "));
-        assert_eq!(std::fs::read_to_string(ont.join("log.txt")).unwrap_or_default(), made, "`om make {}`", args.join(" "));
-        assert!(ont.join(module).exists(), "`om make {}`", args.join(" "));
-    }
-    let (built, log) = om(&["mirror/own.owl"]);
-    assert!(!built && log.contains("no rule to make target `mirror/own.owl`"), "{log}");
-    let _ = std::fs::remove_dir_all(&root);
-}
-
 /// **The acceptance test applied to what is made from the mirrors.**
 ///
 /// A run that fetches the mirrors again merges them again only where one of them
@@ -3415,7 +3355,7 @@ fn a_rebuild_of_the_imports_makes_what_make_makes_in_its_sequence() {
 /// for one goal: what GNU make makes where it is installed, or `None` where it
 /// stops or is not there.
 fn made_by_gnu_make(ont: &Path, goal: &str) -> Option<Vec<String>> {
-    let out = Command::new("make").args(["-n", goal, "-C"]).arg(ont).output().ok()?;
+    let out = Command::new("make").arg("-n").args(goal.split(' ')).arg("-C").arg(ont).output().ok()?;
     let name = |line: &str| -> Option<String> {
         let command = line.strip_suffix(" >> log.txt")?;
         if let Some(name) = command.strip_prefix("echo ") {
@@ -3680,7 +3620,8 @@ enum Came {
 /// What comes of `goal` under GNU make in `ont`, where it is installed: what its
 /// recipes would log, or the rule it lacks.
 fn came_of_make(ont: &Path, goal: &str) -> Option<Came> {
-    let out = Command::new("make").args(["-n", goal, "-C"]).arg(ont).env("LC_ALL", "C").output().ok()?;
+    let goals = goal.split(' ');
+    let out = Command::new("make").arg("-n").args(goals).arg("-C").arg(ont).env("LC_ALL", "C").output().ok()?;
     let said = String::from_utf8_lossy(&out.stderr).to_string();
     Some(match said.split_once("No rule to make target '") {
         Some((_, rest)) => {
@@ -3695,7 +3636,7 @@ fn came_of_make(ont: &Path, goal: &str) -> Option<Came> {
 /// What comes of `om make goal` in `ont`, by the log the recipes keep, and what
 /// it said.
 fn came_of_om(ont: &Path, goal: &str) -> (Came, String) {
-    let out = bin().args(["make", goal, "-C"]).arg(ont).output().unwrap();
+    let out = bin().arg("make").args(goal.split(' ')).arg("-C").arg(ont).output().unwrap();
     let said = String::from_utf8_lossy(&out.stderr).to_string();
     let came = match said.split_once("no rule to make target `") {
         Some((_, rest)) => {
@@ -3711,6 +3652,126 @@ fn came_of_om(ont: &Path, goal: &str) -> (Came, String) {
         }
     };
     (came, said)
+}
+
+/// An import module whose rule names no mirror is made by that rule and nothing
+/// is fetched for it: RO's `other`, `mirror_type: no_mirror`, whose rule prints a
+/// line and touches the module (#419). It is so where a file of the mirror's name
+/// happens to be there, which is not read. The mirror itself is a target where the
+/// build has a rule for it (`kept`), and none where it has not (`other`).
+#[test]
+fn a_module_whose_rule_names_no_mirror_is_made_by_that_rule() {
+    let root = scratch("module_without_a_mirror");
+    let ont = root.join("src/ontology");
+    let ontology = |id: &str| {
+        format!("Ontology(<http://example.org/{id}.owl>\nDeclaration(Class(<http://example.org/{id}/1>))\n)\n")
+    };
+    let laid_out = |plan: Option<&str>, module: bool, mirror: bool| {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &ont.join("Makefile"),
+            "ONT = x\n\
+             MIR = true\n\
+             IMP = true\n\
+             IMPORTS = other kept\n\
+             \n\
+             all: all_imports\n\
+             \n\
+             .PHONY: all_imports mirror-kept\n\
+             all_imports: $(patsubst %, imports/%_import.owl, $(IMPORTS))\n\
+             \n\
+             ifeq ($(MIR),true)\n\
+             mirror-kept:\n\
+             \tmkdir -p tmp && cp kept.ofn tmp/mirror-kept.owl\n\
+             \n\
+             mirror/kept.owl: mirror-kept\n\
+             \tmkdir -p mirror && cp tmp/mirror-kept.owl $@\n\
+             \n\
+             endif\n\
+             \n\
+             ifeq ($(IMP),true)\n\
+             imports/%_import.owl:\n\
+             \t@echo \"$@ is manually maintained.\" && touch $@\n\
+             \techo $@ >> log.txt\n\
+             \n\
+             imports/other_import.owl:\n\
+             \t@echo \"$@ is manually maintained.\" && touch $@\n\
+             \techo $@ >> log.txt\n\
+             endif\n",
+        );
+        write(
+            &ont.join("x-odk.yaml"),
+            "id: x\nimport_group:\n  products:\n    - id: other\n      module_type: custom\n      \
+             mirror_type: no_mirror\n    - id: kept\n      module_type: custom\n",
+        );
+        write(&ont.join("x-edit.ofn"), &ontology("x"));
+        write(&ont.join("kept.ofn"), &ontology("kept"));
+        if module {
+            write(&ont.join("imports/other_import.owl"), &ontology("committed"));
+            write(&ont.join("imports/kept_import.owl"), &ontology("committed"));
+        } else {
+            std::fs::create_dir_all(ont.join("imports")).unwrap();
+        }
+        if mirror {
+            write(&ont.join("mirror/other.owl"), &ontology("mirror"));
+        }
+        if let Some(plan) = plan {
+            write(&root.join("owlmake.yaml"), plan);
+        }
+    };
+    let (other, kept) = ("imports/other_import.owl", "imports/kept_import.owl");
+    let made = |names: &[&str]| Came::Made(names.iter().map(|n| n.to_string()).collect());
+    let none = |name: &str| Came::NoRule(name.to_string(), None);
+    // Whether the modules are there, whether `mirror/other.owl` is, the goal, and
+    // what comes of it.
+    let cases = [
+        (true, false, other, made(&[])),
+        (true, false, "-B imports/other_import.owl", made(&[other])),
+        (true, true, "-B imports/other_import.owl", made(&[other])),
+        (false, false, other, made(&[other])),
+        (true, false, "all_imports", made(&[])),
+        (true, false, "-B all_imports", made(&[other, kept])),
+        (false, true, "all_imports", made(&[other, kept])),
+        (true, false, "-B imports/other_import.owl IMP=false", made(&[])),
+        (true, false, "mirror/other.owl", none("mirror/other.owl")),
+        (true, false, "mirror-other", none("mirror-other")),
+        (true, true, "mirror/other.owl", made(&[])),
+        (true, false, "mirror/kept.owl", made(&[])),
+    ];
+    for (module, mirror, goal, expected) in &cases {
+        laid_out(None, *module, *mirror);
+        if let Some(came) = came_of_make(&ont, goal) {
+            assert_eq!(&came, expected, "GNU make has something else for `{goal}`");
+        }
+    }
+    laid_out(None, true, false);
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(!plan.contains("purl.obolibrary.org/obo/other.owl"), "an address was made up for `other`:\n{plan}");
+    for how in ["with the Makefile", "from the file alone"] {
+        for (module, mirror, goal, expected) in &cases {
+            laid_out(Some(&plan), *module, *mirror);
+            if how != "with the Makefile" {
+                std::fs::remove_file(ont.join("Makefile")).unwrap();
+                std::fs::remove_file(ont.join("x-odk.yaml")).unwrap();
+            }
+            let (came, said) = came_of_om(&ont, goal);
+            assert_eq!(&came, expected, "{how}, modules there: {module}, mirror there: {mirror}: `om make {goal}`\n{said}");
+            // The recipe touches the module: it is as it was, or empty.
+            for (name, is_made) in [(other, "other"), (kept, "kept")] {
+                let holds = std::fs::read_to_string(ont.join(name)).ok();
+                let expected = match (module, expected) {
+                    (true, _) => Some(ontology("committed")),
+                    (false, Came::Made(names)) if names.iter().any(|n| n == name) => Some(String::new()),
+                    _ => None,
+                };
+                assert_eq!(holds, expected, "{how}: `om make {goal}` left another module of `{is_made}`\n{said}");
+            }
+            assert_eq!(ont.join("mirror/kept.owl").exists(), *goal == "mirror/kept.owl", "{how}: `om make {goal}`\n{said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Naming a file that is there and that no rule makes is no error: there is

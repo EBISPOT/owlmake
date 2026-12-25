@@ -946,6 +946,7 @@ impl BranchSpec {
             side_effect_only: self.side_effect_only,
             stdout_file: self.stdout_file,
             intermediate: self.intermediate,
+            by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
@@ -967,6 +968,7 @@ impl BranchSpec {
             side_effect_only: b.side_effect_only,
             stdout_file: b.stdout_file.clone(),
             intermediate: b.intermediate,
+            by_pattern: b.by_pattern,
             always: b.always,
             terminal: b.terminal,
             own_variables: b.own_variables.clone(),
@@ -1014,7 +1016,9 @@ pub struct BranchSpec {
     pub stdout_file: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `always`, `terminal` and `own_variables`.
+    /// As the entry's own `by_pattern`, `always`, `terminal` and `own_variables`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_pattern: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub always: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -6402,9 +6406,9 @@ mod format_floor_tests {
         // plan itself, so the floor stays.
         //
         // A target says whether a pattern target makes it where its steps would
-        // tell it wrong (`by_pattern`). A target accepts no field it does not
-        // know, so an older build refuses a file that states it, and the floor
-        // stays.
+        // tell it wrong (`by_pattern`), and so does a branch of one. Neither
+        // accepts a field it does not know, so an older build refuses a file that
+        // states it, and the floor stays.
         //
         // `may-fail` is said of a command a `;` ends as well as of `cmd || true`:
         // the step is as it was and its description says so. An older build runs
@@ -6451,7 +6455,7 @@ mod format_floor_tests {
         // An entry of `recipe_assignments` may name a parameter that is `fixed`.
         // An older build reads the entry and refuses, by name, a run that gives the
         // parameter a value, as it does without the entry, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "0c9668df84fa51be";
+        const PLAN_SCHEMA_DIGEST: &str = "2755d6599a28405d";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6544,6 +6548,7 @@ mod round_trip_tests {
                         steps: vec![Step::File(crate::build::recipe::FileOp::Touch {
                             paths: vec!["tiny.owl".into()],
                         })],
+                        by_pattern: Some(false),
                         always: true,
                         own_variables: [("V".to_string(), Some("kept".to_string()))].into_iter().collect(),
                         ..crate::plan::Branch::of(
@@ -6700,6 +6705,12 @@ mod round_trip_tests {
             (back.artefacts[0].branches[0].always, &back.artefacts[0].branches[0].own_variables),
             (true, &plan.artefacts[0].branches[0].own_variables),
             "what a branch says of its target's making was dropped"
+        );
+        assert_eq!(
+            back.artefacts[0].branches[0].by_pattern,
+            Some(false),
+            "by_pattern was dropped of a branch: a target that has a rule of its own under a switch would then \
+             stand where what that rule needs is not there"
         );
         assert_eq!(
             back.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),

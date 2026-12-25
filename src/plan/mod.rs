@@ -365,6 +365,9 @@ pub struct Branch {
     pub side_effect_only: bool,
     pub stdout_file: Option<String>,
     pub intermediate: bool,
+    /// As [`ArtefactPlan::by_pattern`], of the target as this branch builds it and the
+    /// pattern targets there are in the run that selects it.
+    pub by_pattern: Option<bool>,
     pub always: bool,
     pub terminal: bool,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
@@ -383,6 +386,7 @@ impl Branch {
             side_effect_only: plan.side_effect_only,
             stdout_file: plan.stdout_file.clone(),
             intermediate: plan.intermediate,
+            by_pattern: plan.by_pattern,
             always: plan.always,
             terminal: plan.terminal,
             own_variables: plan.own_variables.clone(),
@@ -458,8 +462,8 @@ impl ArtefactPlan {
         self.always = branch.always;
         self.terminal = branch.terminal;
         self.own_variables = branch.own_variables;
-        // A branch says the whole of what the target needs. Whether a pattern
-        // target makes it is asked of the needs the branch gives it.
+        self.by_pattern = branch.by_pattern;
+        // A branch says the whole of what the target needs.
         self.own_rule = None;
     }
 }
