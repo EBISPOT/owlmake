@@ -630,7 +630,25 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         }
         v
     };
-    let full_plan = spec::bind_switches(full_plan, &switches);
+    // A target that opens the edit file reads the import modules it declares. One
+    // that is not on disk is made first. One that is there is read as it stands,
+    // however old it is: no rule names it as something the target is made from,
+    // so it is not the target's to bring up to date, and EFO's
+    // `allocate-definitive-ids`, which needs the edit file and nothing else,
+    // rewrites it without fetching a mirror.
+    //
+    // Asked for by the group's name, the imports are rebuilt wherever a target of
+    // the run reads them; `IMP=true` and `MIR=true` only make the groups' rules
+    // exist, and a target that names no module rebuilds none under them.
+    let rebuild_what_is_read = args.rebuild.iter().any(|g| g == "imports" || g == "mirrors")
+        || matches!(flag_imports, Some(ImportsMode::Fresh));
+    let to_make = |module: &str| rebuild_what_is_read || !repo.dir.join(module).exists();
+    let as_this_run_builds = |plan: Plan| -> Plan {
+        let mut plan = spec::bind_switches(plan, &switches);
+        crate::odk::planner::closure_module_needs(&repo.dir, &mut plan, &to_make);
+        plan
+    };
+    let full_plan = as_this_run_builds(full_plan);
 
     if args.list_targets || args.list_files {
         let mut names: Vec<String> = full_plan
@@ -722,10 +740,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         let plan = if selection.is_empty() || (artefacts.is_empty() && !kinds.is_empty()) {
             full_plan
         } else {
-            spec::bind_switches(
-                bind_run_inputs(&repo, repo.plan(&artefacts)?, &make_vars)?,
-                &switches,
-            )
+            as_this_run_builds(bind_run_inputs(&repo, repo.plan(&artefacts)?, &make_vars)?)
         };
         println!("{plan}");
         for (t, kind) in &kinds {
@@ -935,10 +950,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         let r = if whole_release {
             build_plan(&repo, &full_plan, &batch_opts, publish)
         } else {
-            let plan = spec::bind_switches(
-                bind_run_inputs(&repo, repo.plan(&batch)?, &make_vars)?,
-                &switches,
-            );
+            let plan = as_this_run_builds(bind_run_inputs(&repo, repo.plan(&batch)?, &make_vars)?);
             build_plan(&repo, &plan, &batch_opts, publish)
         };
         // Under `-k` an artefact failure is reported and the targets AFTER the

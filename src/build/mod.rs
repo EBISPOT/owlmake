@@ -617,10 +617,7 @@ fn is_newer_than_all(target: &Path, prereqs: &[PathBuf]) -> bool {
 /// The import whose mirror this path is, if any — `<MIRRORDIR>/<id>.owl` for one
 /// of the plan's import products.
 fn mirror_import_for<'p>(repo: &Repo<'p>, path: &str) -> Option<&'p crate::plan::ImportPlan> {
-    let dir = {
-        let d = repo.var("MIRRORDIR");
-        if d.is_empty() { "mirror".to_string() } else { d.to_string() }
-    };
+    let dir = mirror_dir_name(repo);
     // Compared as PATHS, with a leading `./` normalized away — `components()`
     // alone keeps that one. The recorded `$(MIRRORDIR)` is the configuration's
     // own spelling — EFO writes `./mirror` — while a rule's prerequisite says
@@ -847,7 +844,7 @@ pub fn refresh_imports(
                 .with_context(|| format!("running what `{target}` builds ahead of the imports"))?;
         }
     }
-    refresh_imports_planned(&r, plan, exclude_large)
+    refresh_imports_planned(&r, plan, exclude_large, false)
 }
 
 /// The make a refresh target's recipe starts to build `all_imports`: what it
@@ -904,13 +901,46 @@ pub fn build_pattern_product(repo: &OdkRepo, plan: &Plan, target: &str, opts: &E
     Ok(built)
 }
 
-/// Rebuild every individual import module from its recorded pipeline.
+/// Bring every individual import module up to date by its recorded pipeline
+/// ([`build_named_module`]).
 pub fn build_all_imports(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
-    // As `refresh_imports`: naming `all_imports` is asking for the modules —
-    // unless the same command line pinned them, which outranks the request.
+    // Naming `all_imports` is asking for the modules, so a group the plan keeps
+    // by default is looked at — unless the same command line pinned it, which
+    // outranks the request.
     let mut r = Repo::of_with(repo, plan, opts);
     r.refresh_imports = !opts.imports_pinned;
     build_all_imports_planned(&r, plan)
+}
+
+/// Bring the import module `name`, which the run asked for by name or through
+/// `all_imports`, up to date.
+///
+/// A run that fetches the mirrors again, or asks for the group to be rebuilt,
+/// makes the module again: what it is made from is only new once it is fetched.
+/// Any other run makes it as it makes any file target: where it is absent, or
+/// older than what it is made from ([`ensure_import_module`]). A run that pins the
+/// imports makes nothing.
+fn build_named_module(
+    repo: &Repo,
+    imp: &crate::plan::ImportPlan,
+    name: &str,
+    seen: &mut std::collections::HashSet<String>,
+) -> Result<()> {
+    if repo.imports_pinned || !(repo.refresh_mirrors || repo.rebuild_imports) {
+        if !ensure_import_module(repo, imp, name, seen)? && !memo_has(repo, name) {
+            status!("make: `{name}` is up to date");
+        }
+        return Ok(());
+    }
+    if !seen.insert(name.to_string()) || memo_has(repo, name) {
+        return Ok(());
+    }
+    let catalog = load_catalog_planned(repo);
+    let work = made_work_dir(&repo.output_dir)?;
+    build_one_import(repo, repo.plan, imp, &catalog, &work)
+        .with_context(|| format!("rebuilding import module `{}`", imp.id))?;
+    repo.built.lock().unwrap().insert(name.to_string());
+    Ok(())
 }
 
 /// Refresh ONE mirror, named either as its file (`mirror/<id>.owl`) or as the
@@ -927,12 +957,13 @@ pub fn refresh_one_mirror(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpts
     ensure_mirror(&r, imp, r.refresh_mirrors).map(|_| ())
 }
 
-/// Build one import module by its product's recorded pipeline — `om make
-/// imports/<id>_import.owl`. The plan may also carry the replayed rule for the
-/// same file; the product's steps are the plan's statement of how the module is
-/// built, so they are what runs (see `refresh_imports_planned`).
+/// Bring one import module up to date by its product's recorded pipeline — `om
+/// make imports/<id>_import.owl` ([`build_named_module`]). The plan may also carry
+/// the replayed rule for the same file; the product's steps are the plan's
+/// statement of how the module is built, so they are what runs (see
+/// `refresh_imports_planned`).
 pub fn build_import_module(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpts) -> Result<()> {
-    let r = Repo::of_with(repo, plan, opts);
+    let mut r = Repo::of_with(repo, plan, opts);
     let Some(imp) = plan.imports.iter().find(|i| i.id == id) else {
         bail!("no import `{id}` in the plan");
     };
@@ -943,12 +974,8 @@ pub fn build_import_module(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpt
         status!("make: `{}` pinned (IMP=false)", imp.output);
         return Ok(());
     }
-    let catalog = load_catalog_planned(&r);
-    let work = made_work_dir(&r.output_dir)?;
-    build_one_import(&r, plan, imp, &catalog, &work)
-        .with_context(|| format!("rebuilding import module `{}`", imp.id))?;
-    r.built.lock().unwrap().insert(imp.output.clone());
-    Ok(())
+    r.refresh_imports = true;
+    build_named_module(&r, imp, &imp.output, &mut Default::default())
 }
 
 /// Run a target the plan defines. A target the plan does not define is an error:
@@ -1603,7 +1630,7 @@ fn prepare_imports(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
 fn rebuild_imports_from_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     // A repo whose own rules build the import chain: replay them.
     if has_import_rules(repo) {
-        return refresh_imports_planned(repo, plan, false);
+        return refresh_imports_planned(repo, plan, false, false);
     }
 
     let recorded = plan.imports.iter().any(|i| !i.steps.is_empty());
@@ -1654,8 +1681,10 @@ fn rebuild_imports_from_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Resul
 /// `refresh-imports` (and `refresh-imports-excluding-large`): rebuild the import
 /// modules from upstream. owlmake mirrors and extracts in-process, so nothing but
 /// a repo's own scripts ever leaves the process. `exclude_large` skips the
-/// products the plan flags as large.
-fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool) -> Result<()> {
+/// products the plan flags as large. `named` is a run that asked for
+/// `all_imports`, which brings each module up to date ([`build_named_module`])
+/// where every other caller asked for the modules to be made again.
+fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool, named: bool) -> Result<()> {
     // The repo's own import chain (`all_imports` → `imports/*_import.owl` →
     // `mirror/merged.owl` → `mirror-<id>`) is replayed from the plan, which
     // recorded each module's real pipeline at ingest (`ImportPlan::steps`). The
@@ -1692,7 +1721,9 @@ fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool) -> Res
             // the rebuilt module came out byte-identical, because this loop
             // replayed the recorded rule and never ran the product's steps.
             if let Some(imp) = import_module_for(plan, sub) {
-                if seen.insert(sub.clone()) && !memo_has(repo, sub) {
+                if named {
+                    build_named_module(repo, imp, sub, &mut seen)?;
+                } else if seen.insert(sub.clone()) && !memo_has(repo, sub) {
                     build_one_import(repo, plan, imp, &catalog, &work)
                         .with_context(|| format!("rebuilding import module `{}`", imp.id))?;
                     repo.built.lock().unwrap().insert(sub.clone());
@@ -2231,7 +2262,7 @@ fn build_all_imports_planned(repo: &Repo, plan: &Plan) -> Result<()> {
     // extracts a BOT module and then filters it, and synthesizing that instead
     // yields a different module under the source ontology's IRI.
     if has_import_rules(repo) {
-        return refresh_imports_planned(repo, plan, false);
+        return refresh_imports_planned(repo, plan, false, true);
     }
     if plan.imports.is_empty() {
         status!("make: no import products configured");
@@ -2244,8 +2275,6 @@ fn build_all_imports_planned(repo: &Repo, plan: &Plan) -> Result<()> {
     if plan.merged_import.is_some() {
         return build_imports_fresh(repo, plan, false, repo.refresh_mirrors);
     }
-    let catalog = load_catalog_planned(repo);
-    let work = made_work_dir(&repo.dir)?;
     // With a MERGED import configured, it is the only product — the same rule
     // `refresh_imports` applies. HPO says so directly (`IMPORT_ROOTS =
     // $(IMPORTDIR)/merged_import`), and its `all_imports` resolves to exactly one
@@ -2268,9 +2297,9 @@ fn build_all_imports_planned(repo: &Repo, plan: &Plan) -> Result<()> {
         }
         return Ok(());
     }
+    let mut seen = std::collections::HashSet::new();
     for imp in plan.imports.iter().filter(|i| !i.is_mirror_only()) {
-        build_one_import(repo, plan, imp, &catalog, &work)
-            .with_context(|| format!("building import module `{}`", imp.id))?;
+        build_named_module(repo, imp, &imp.output, &mut seen)?;
     }
     Ok(())
 }
@@ -2379,6 +2408,35 @@ fn assumed_new(repo: &Repo, name: &str) -> bool {
     repo.assume_new.iter().any(|w| same_target(w, name, &dir_rel))
 }
 
+/// The mirror among `needs`, what a file on disk is made from, that this run has
+/// no way to make: it is not there, no rule of the build makes it, and the run
+/// was not asked to fetch it. A file made from such a mirror cannot be made
+/// again, so it stands. EFO's `get_mirrors.sh` fetches thirteen mirrors and no
+/// target runs it: a checkout holds the modules cut from them and none of the
+/// mirrors, and a build reads those modules rather than cut new ones from
+/// whatever upstream publishes that day.
+fn mirror_nothing_makes(repo: &Repo, needs: &[String]) -> Option<String> {
+    if repo.refresh_mirrors || repo.rebuild_imports {
+        return None;
+    }
+    needs
+        .iter()
+        .find(|n| {
+            mirror_import_for(repo, n).is_some_and(|imp| imp.mirror_steps.is_empty())
+                && repo.target(n).is_none()
+                && !repo.dir.join(n).exists()
+        })
+        .cloned()
+}
+
+/// Say that `target` stands because `mirror` is missing ([`mirror_nothing_makes`]).
+fn report_standing(target: &str, mirror: &str) {
+    status!(
+        "make: `{target}` stands: it is made from `{mirror}`, which is not there and which no rule of the \
+         build makes (`--rebuild mirrors` fetches it)"
+    );
+}
+
 /// Whether an import module on disk is older than one of its pipeline's
 /// inputs — what its rule is made from ([`module_made_from`]), and the term
 /// files its steps read — or an input is not there yet, which the module's own
@@ -2467,6 +2525,18 @@ fn ensure_import_module(
         }
     };
     let present = repo.dir.join(name).exists() || repo.root.join(&imp.output).exists();
+    if present && repo.refresh_imports {
+        // A module with no rule of its own is made from its mirror all the same.
+        let made_from = match repo.target(name) {
+            Some(_) => module_made_from(repo, imp, name),
+            None => vec![format!("{}/{}.owl", mirror_dir_name(repo), imp.id)],
+        };
+        if let Some(mirror) = mirror_nothing_makes(repo, &made_from) {
+            report_standing(name, &mirror);
+            held.succeed();
+            return Ok(false);
+        }
+    }
     // A module the run keeps only because that is the group's default is still
     // the product of its own rule where the build has a rule for its mirror
     // too: it is rebuilt when what it is made from is newer than it, as any
@@ -2478,7 +2548,17 @@ fn ensure_import_module(
         !repo.refresh_imports && !repo.imports_pinned && !imp.mirror_steps.is_empty();
     // What the module's rule names is brought up to date before the module is
     // looked at, where it is looked at: a module that stands whatever its age
-    // is made from nothing this run.
+    // is made from nothing this run. Its mirror is the first of these where a
+    // rule makes it: a pin moved to another release leaves the mirror on disk
+    // out of date, and the module with it.
+    if present
+        && (repo.refresh_imports || follows_its_rule)
+        && !imp.mirror_steps.is_empty()
+        && !repo.refresh_mirrors
+        && !repo.mirrors_pinned
+    {
+        ensure_mirror(repo, imp, false).with_context(|| format!("building import module `{}`", imp.id))?;
+    }
     if !present || repo.refresh_imports || follows_its_rule {
         import_rule_prerequisites(repo, imp, name, seen)?;
     }
@@ -2650,6 +2730,15 @@ fn visit_target_recipe(
             "make: `{target}` is kept by default ({pin}) but absent — building it this once",
             pin = pin
         );
+    }
+
+    // A file made from a mirror this run cannot make stands, before anything
+    // else it is made from is looked at.
+    if repo.dir.join(target).is_file() {
+        if let Some(mirror) = mirror_nothing_makes(repo, &a.needs) {
+            report_standing(target, &mirror);
+            return Ok(());
+        }
     }
 
     // An AGGREGATE target — prerequisites plus nothing but bookkeeping (EFO's
@@ -4659,8 +4748,13 @@ fn inject_editsig_seed(steps: &[Step], editsig: &str) -> Vec<Step> {
 /// The directory mirrors live in — the plan's `$(MIRRORDIR)` when the repo sets
 /// one, the conventional `mirror/` otherwise.
 fn mirror_dir(repo: &Repo) -> PathBuf {
+    repo.dir.join(mirror_dir_name(repo))
+}
+
+/// The mirror directory as the build configuration names it.
+fn mirror_dir_name<'r>(repo: &'r Repo) -> &'r str {
     let d = repo.var("MIRRORDIR");
-    repo.dir.join(if d.is_empty() { "mirror" } else { d })
+    if d.is_empty() { "mirror" } else { d }
 }
 
 /// Produce `mirror/<id>.owl` for one import, and return its path.

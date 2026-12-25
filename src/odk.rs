@@ -1178,7 +1178,7 @@ fn resolve(symbolic: &crate::plan::Plan, dir: &Path, root: &Path) -> Result<crat
     listing::expand(&mut document, Some(dir))?;
     listing::holds_none(&document)?;
     let spec: OwlmakeSpec = serde_json::from_value(document)?;
-    let mut plan = spec.into_stated_plan(dir);
+    let mut plan = spec.into_plan(dir);
     plan.component_gaps = symbolic.component_gaps.clone();
     Ok(plan)
 }

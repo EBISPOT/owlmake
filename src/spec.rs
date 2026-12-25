@@ -1830,20 +1830,11 @@ impl OwlmakeSpec {
     /// would report gaps for term files a repo's own rules build once that
     /// information is no longer there. The parameter is a `&Path` so that cannot
     /// happen.
+    ///
+    /// Every target needs what this spec says it needs and no more: what the
+    /// edit file's import closure adds is a fact about the checkout, for the run
+    /// to add (`odk::planner::closure_module_needs`).
     pub fn into_plan(self, dir: &Path) -> Plan {
-        let mut plan = self.into_stated_plan(dir);
-        // The import modules a consumer of the edit file reads through its
-        // closure are its prerequisites; settled here, where every resolution
-        // of a plan ends.
-        crate::odk::planner::closure_module_needs(dir, &mut plan);
-        plan
-    }
-
-    /// [`into_plan`](Self::into_plan) with every target needing what this spec
-    /// says it needs and no more: what the edit file's import closure adds is a
-    /// fact about the checkout, for the resolution of a plan that is about to
-    /// run.
-    pub(crate) fn into_stated_plan(self, dir: &Path) -> Plan {
         let merged_cached =
             self.use_base_merging && dir.join("imports/merged_import.owl").exists();
         let imports: Vec<ImportPlan> = self
@@ -2324,7 +2315,7 @@ pub(crate) fn refer_to_version(plan: &Plan, file: &str, dir: &Path) -> Result<Op
     let mut referred: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while its version file was settled")?;
     referred.version = version;
-    Ok(Some(referred.into_stated_plan(dir)))
+    Ok(Some(referred.into_plan(dir)))
 }
 
 /// Select, for each target, the recipe this run's switches call for.
@@ -3997,7 +3988,7 @@ pub fn spell_one_way(plan: &Plan, dir: &Path) -> Result<Plan> {
     })?;
     let spelled: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while its paths were spelled")?;
-    Ok(spelled.into_stated_plan(dir))
+    Ok(spelled.into_plan(dir))
 }
 
 /// Rebase the paths of a whole document, leaving the standard-build options as

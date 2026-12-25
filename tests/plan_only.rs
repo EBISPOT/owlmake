@@ -2272,6 +2272,183 @@ fn a_rebuild_of_the_imports_makes_what_make_makes_in_its_sequence() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The files a run of `efo_imports_fixture` made, by the log its recipes keep,
+/// for one goal: what GNU make makes where it is installed, or `None` where it
+/// stops or is not there.
+fn made_by_gnu_make(ont: &Path, goal: &str) -> Option<Vec<String>> {
+    let out = Command::new("make").args(["-n", goal, "-C"]).arg(ont).output().ok()?;
+    let name = |line: &str| -> Option<String> {
+        let command = line.strip_suffix(" >> log.txt")?;
+        if let Some(name) = command.strip_prefix("echo ") {
+            return Some(name.to_string());
+        }
+        command.strip_prefix("sed -n '1s|.*|")?.split('|').next().map(str::to_string)
+    };
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).lines().filter_map(name).collect())
+}
+
+/// A target that opens the edit file reads the import modules that are on
+/// disk as they stand, however old they are: it is made from what its rule
+/// names, which is the edit file alone, so nothing rebuilds a module or fetches
+/// a mirror on its behalf (EFO's `allocate-definitive-ids`, #189). `comp.owl` is
+/// that target here, and `a`'s module is older than the lists its term list is
+/// made from, with no mirror on disk to make it again from.
+#[test]
+fn a_target_that_reads_the_edit_file_leaves_the_import_modules_on_disk_alone() {
+    let root = scratch("closure_reads");
+    let ont = root.join("src/ontology");
+    let module = "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+                  Ontology(<http://example.org/x/imports/a_import.owl>\n\
+                  Declaration(Class(<http://example.org/a/committed>))\n\
+                  )\n";
+    let laid_out = |plan: Option<&str>| {
+        efo_imports_fixture(&root, plan);
+        std::fs::remove_file(ont.join("mirror/a.owl")).unwrap();
+        write(&ont.join("imports/a_import.owl"), module);
+        dated(&root, std::time::SystemTime::now() - std::time::Duration::from_secs(3600));
+        write(&ont.join("iri_dependencies/a_terms.txt"), "http://example.org/a/1\n");
+    };
+    laid_out(None);
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    if let Some(made) = made_by_gnu_make(&ont, "comp.owl") {
+        assert_eq!(made, ["comp.owl"], "GNU make makes something else for `comp.owl` than the one target");
+    }
+    for how in ["with the Makefile", "from the file alone"] {
+        for jobs in ["1", "2"] {
+            laid_out(Some(&plan));
+            if how != "with the Makefile" {
+                std::fs::remove_file(ont.join("Makefile")).unwrap();
+            }
+            let out = bin().args(["make", "comp.owl", "-j", jobs, "-C"]).arg(&ont).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success(), "{how}, -j {jobs}: `om make comp.owl` failed:\n{said}");
+            let made = std::fs::read_to_string(ont.join("log.txt")).unwrap_or_default();
+            assert_eq!(made, "comp.owl\n", "{how}, -j {jobs}: `om make comp.owl` made more than its target:\n{said}");
+            assert_eq!(std::fs::read_to_string(ont.join("imports/a_import.owl")).unwrap(), module, "{how}");
+            assert!(!ont.join("mirror/a.owl").exists(), "{how}: `om make comp.owl` fetched a mirror");
+            let built = std::fs::read_to_string(ont.join("comp.owl")).unwrap();
+            assert!(built.contains("http://example.org/a/committed"), "{how}: the module on disk was not read:\n{built}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// An import module, named or reached through `all_imports`, is made again
+/// when it is out of date, as any file target is, and never from a mirror
+/// that is not on disk and that no rule of the build makes. EFO's
+/// `get_mirrors.sh` fetches thirteen such mirrors and no target runs it, so a
+/// checkout has their modules and not the mirrors: GNU make finds nothing to do
+/// for the modules, and they stand. A table made from such a mirror stands the
+/// same way. `--rebuild imports` is what asks for them.
+#[test]
+fn a_module_is_not_made_again_from_a_mirror_no_rule_fetches() {
+    let root = scratch("ruleless_mirror");
+    let ont = root.join("src/ontology");
+    let hour = std::time::Duration::from_secs(3600);
+    // What the tree holds of `b`: its mirror absent, older than the module or
+    // newer than it.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Mirror {
+        Absent,
+        Older,
+        Newer,
+    }
+    let laid_out = |plan: Option<&str>, mirror: Mirror| {
+        efo_imports_fixture(&root, plan);
+        // An address nothing answers at: a run that fetches the mirror fails.
+        write(&ont.join("get_mirrors.sh"), "#!/bin/bash\ncurl -L http://127.0.0.1:9/b.owl > mirror/b.owl\n");
+        write(&ont.join("qc/b_terms.txt"), "committed\n");
+        dated(&root, std::time::SystemTime::now() - hour);
+        let path = ont.join("mirror/b.owl");
+        match mirror {
+            Mirror::Absent => std::fs::remove_file(&path).unwrap(),
+            Mirror::Older => {}
+            // Written again as it was, and so newer than everything else.
+            Mirror::Newer => std::fs::write(&path, std::fs::read(&path).unwrap()).unwrap(),
+        }
+    };
+    laid_out(None, Mirror::Absent);
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+
+    const A: [&str; 3] = ["imports/a_terms.txt", "imports/a_bot.owl", "imports/a_import.owl"];
+    const B: [&str; 2] = ["imports/b_bot.owl", "imports/b_import.owl"];
+    let cases: [(&str, Mirror, Vec<&str>); 8] = [
+        ("imports/b_import.owl", Mirror::Absent, vec![]),
+        ("imports/b_import.owl", Mirror::Older, vec![]),
+        ("imports/b_import.owl", Mirror::Newer, B.to_vec()),
+        ("all_imports", Mirror::Absent, A.to_vec()),
+        ("all_imports", Mirror::Older, A.to_vec()),
+        ("all_imports", Mirror::Newer, [&B[..], &A[..]].concat()),
+        ("qc/b_terms.txt", Mirror::Absent, vec![]),
+        ("qc/b_terms.txt", Mirror::Newer, vec!["qc/b_terms.txt"]),
+    ];
+    for (goal, mirror, expected) in &cases {
+        laid_out(None, *mirror);
+        if let Some(made) = made_by_gnu_make(&ont, goal) {
+            assert_eq!(&made, expected, "GNU make makes something else for `{goal}` with the mirror {mirror:?}");
+        }
+        for how in ["with the Makefile", "from the file alone"] {
+            laid_out(Some(&plan), *mirror);
+            if how != "with the Makefile" {
+                std::fs::remove_file(ont.join("Makefile")).unwrap();
+            }
+            let out = bin().args(["make", goal, "-C"]).arg(&ont).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success(), "{how}, mirror {mirror:?}: `om make {goal}` failed:\n{said}");
+            let made = std::fs::read_to_string(ont.join("log.txt")).unwrap_or_default();
+            assert_eq!(&made.lines().collect::<Vec<_>>(), expected, "{how}, mirror {mirror:?}: `om make {goal}`\n{said}");
+        }
+    }
+
+    // Asked to rebuild the group, a module that is up to date is made again.
+    laid_out(Some(&plan), Mirror::Older);
+    let out = bin().args(["make", "imports/b_import.owl", "--rebuild", "imports", "-C"]).arg(&ont).output().unwrap();
+    assert!(out.status.success(), "`--rebuild imports` failed:\n{}", String::from_utf8_lossy(&out.stderr));
+    let made = std::fs::read_to_string(ont.join("log.txt")).unwrap_or_default();
+    assert_eq!(made.lines().collect::<Vec<_>>(), B, "`--rebuild imports` did not make the module again");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// An import module follows the release its mirror is pinned to: once the file
+/// that names the release holds another address, the mirror is fetched again
+/// and the module cut from it, whether the module is named or a target needs
+/// it, as GNU make does with each file older than what it is made from.
+#[test]
+fn a_module_follows_the_release_its_mirror_is_pinned_to() {
+    let root = scratch("moved_pin");
+    let ont = root.join("src/ontology");
+    let (port, _) = serve_mirrors();
+    pinned_mirror_fixture(&root, &format!("http://127.0.0.1:{port}/first.owl"));
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(out.status.success(), "`om make {}` failed:\n{said}", args.join(" "));
+        said
+    };
+    om(&["--plan-only", "--regenerate"]);
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+    om(&["pin.owl"]);
+    for (goal, release) in [("pin.owl", "second"), ("imports/up_import.owl", "third")] {
+        dated(&root, std::time::SystemTime::now() - std::time::Duration::from_secs(60));
+        write(&ont.join("up_version.txt"), &format!("http://127.0.0.1:{port}/{release}.owl\n"));
+        let said = om(&[goal]);
+        let module = std::fs::read_to_string(ont.join("imports/up_import.owl")).unwrap();
+        assert!(
+            module.contains(&format!("fetched from /{release}.owl")),
+            "`om make {goal}` kept the module of the release before:\n{module}\n{said}"
+        );
+        // Once it holds the pinned release it is up to date.
+        dated(&root, std::time::SystemTime::now() - std::time::Duration::from_secs(60));
+        let said = om(&["imports/up_import.owl"]);
+        assert!(said.contains("`imports/up_import.owl` is up to date"), "{said}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A table made from a mirror the build fetches by a rule follows that mirror,
 /// as make has it follow: once the mirror is newer than the table, the next
 /// build makes the table again, with the Makefile and from the file alone

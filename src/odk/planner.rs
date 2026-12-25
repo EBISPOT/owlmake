@@ -1496,13 +1496,18 @@ fn unrun_commands(value: &serde_json::Value, found: &mut std::collections::BTree
     }
 }
 
-/// An artefact that opens the edit file as an ontology reads its import
-/// closure, so the plan-built modules that closure names are prerequisites
-/// of it: the artefact is built after them, as after anything else it
-/// needs. A module whose own pipeline is seeded from such an artefact — the
-/// merged module, drawn from the merged edit file — is left out, since
-/// neither could then be built first; it is read as it stands.
-pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan) {
+/// Give each target that opens the edit file as an ontology the modules of its
+/// import closure that this run has to make before the target can read them:
+/// those the plan builds and `to_make` says are the run's to make, by the
+/// module's path. Any other is read as it stands.
+///
+/// A module whose own pipeline is seeded from such a target — the merged
+/// module, drawn from the merged edit file — is left out, since neither could
+/// then be built first; it is read as it stands.
+///
+/// What this adds is a fact about the checkout and the run, so it is worked out
+/// for a plan that is about to run and never written into one.
+pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan, to_make: &dyn Fn(&str) -> bool) {
     let dbg = std::env::var_os("OM_CLOSURE_DEBUG").is_some();
     let Some(edit) = plan.edit_file.clone() else {
         if dbg {
@@ -1540,11 +1545,12 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan) {
         .filter_map(|iri| crate::cmd::catalog_resolve(&catalog, iri))
         .filter_map(|p| Some((dir_rel(&p)?, p.display().to_string())))
         .filter(|(out, _)| plan.imports.iter().any(|i| !i.is_mirror_only() && i.output == *out))
+        .filter(|(out, _)| to_make(out))
         .collect();
     modules.sort_by_key(|(out, _)| plan.imports.iter().position(|i| i.output == *out));
     if modules.is_empty() {
         if dbg {
-            eprintln!("[closure-needs] no plan-built module in the closure");
+            eprintln!("[closure-needs] no module of the closure is this run's to make");
         }
         return;
     }
