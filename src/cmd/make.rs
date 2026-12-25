@@ -566,22 +566,24 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         .map(|g| matches!(g.default, crate::plan::Freshness::Rebuild))
         .unwrap_or(false);
     let flag_imports = options.imports.as_deref().map(parse_imports).transpose()?;
-    let imports_mode = match (make_vars.imports, make_vars.mir) {
-        (Some(m), _) => m,
-        // `--keep imports` says of the modules what `IMP=false` says, whatever
-        // is said of the mirrors beside it.
-        (None, _) if options.keeps("imports") => ImportsMode::Cached,
-        // `MIR=true` alone still implies the import path runs.
-        (None, Some(true)) => ImportsMode::Fresh,
-        (None, _) => match flag_imports {
-            Some(m) => m,
-            // `--rebuild mirrors` implies it for the reason `MIR=true` does: a
-            // re-fetched mirror is a new input to the module built from it.
-            None if options.rebuilds("imports") || options.rebuilds("mirrors") => ImportsMode::Fresh,
-            None if plan_rebuilds_imports => ImportsMode::Fresh,
-            None => ImportsMode::Cached,
-        },
+    // What the run says of `IMP` itself. `--keep imports` says of the modules
+    // what `IMP=false` says, whatever is said of the mirrors beside it, and
+    // `MIR=true` outranks `--imports`.
+    let said_of_imports = match make_vars.imports {
+        Some(m) => Some(m),
+        None if options.keeps("imports") => Some(ImportsMode::Cached),
+        None if make_vars.mir == Some(true) => None,
+        None => flag_imports.or(options.rebuilds("imports").then_some(ImportsMode::Fresh)),
     };
+    // `MIR=true` and `--rebuild mirrors` imply that the import path runs: a
+    // re-fetched mirror is a new input to the module built from it.
+    let imports_mode = said_of_imports.unwrap_or(
+        if make_vars.mir == Some(true) || options.rebuilds("mirrors") || plan_rebuilds_imports {
+            ImportsMode::Fresh
+        } else {
+            ImportsMode::Cached
+        },
+    );
     // `MIR=` is the assignment spelling, `--rebuild mirrors` / `--keep mirrors`
     // the group spelling. Both are resolved here and carried into `ExecOpts` — a
     // switch the plan declares has to reach the step it gates, not merely be
@@ -605,19 +607,22 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         .find(|g| g.name == "mirrors")
         .map(|g| matches!(g.default, crate::plan::Freshness::Rebuild))
         .unwrap_or(true);
-    let refresh_mirrors = match make_vars.mir {
-        Some(v) => v,
-        None if options.rebuilds("mirrors") => true,
-        None if options.keeps("mirrors") => false,
-        None => plan_refreshes_mirrors,
+    let said_of_mirrors = match make_vars.mir {
+        Some(v) => Some(v),
+        None if options.rebuilds("mirrors") => Some(true),
+        None if options.keeps("mirrors") => Some(false),
+        None => None,
     };
+    let refresh_mirrors = said_of_mirrors.unwrap_or(plan_refreshes_mirrors);
     // `PAT=` is the assignment spelling, `--rebuild patterns` / `--keep
     // patterns` the group spelling and `--patterns` the older one.
-    let patterns_mode = match make_vars.patterns {
-        Some(m) => m,
-        None if options.keeps("patterns") => PatternsMode::Cached,
-        None => PatternsMode::Regenerate,
+    let said_of_patterns = match make_vars.patterns {
+        Some(m) => Some(m),
+        None if options.keeps("patterns") => Some(PatternsMode::Cached),
+        None if options.rebuilds("patterns") => Some(PatternsMode::Regenerate),
+        None => None,
     };
+    let patterns_mode = said_of_patterns.unwrap_or(PatternsMode::Regenerate);
     // Which recipe each target takes, decided from those same switches.
     //
     // A target whose recipe differs by branch carries both, so a run that flips a
@@ -626,10 +631,28 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // — `--plan-only` prints what would run, and a phase builds it.
     let switches: Vec<(String, String)> = {
         let onoff = |on: bool| if on { "true".to_string() } else { "false".to_string() };
+        // A switch the run says nothing of has the value the plan is written
+        // under. That is not the same question as whether an ordinary build
+        // fetches the mirrors again or cuts the modules again, which the groups'
+        // defaults answer: a configuration that sets `MIR = true` has the rules
+        // of `MIR=true`, also where none of them fetches on every build.
+        let written_under = |flag: &str, otherwise: bool| {
+            full_plan.gating_flags.get(flag).map_or(otherwise, |value| crate::plan::is_on(value))
+        };
         let mut v = vec![
-            ("MIR".to_string(), onoff(refresh_mirrors)),
-            ("IMP".to_string(), onoff(matches!(imports_mode, ImportsMode::Fresh))),
-            ("PAT".to_string(), onoff(patterns_mode == PatternsMode::Regenerate)),
+            ("MIR".to_string(), onoff(said_of_mirrors.unwrap_or_else(|| written_under("MIR", refresh_mirrors)))),
+            (
+                "IMP".to_string(),
+                onoff(said_of_imports.map(|m| matches!(m, ImportsMode::Fresh)).unwrap_or_else(|| {
+                    written_under("IMP", matches!(imports_mode, ImportsMode::Fresh))
+                })),
+            ),
+            (
+                "PAT".to_string(),
+                onoff(said_of_patterns.map(|m| m == PatternsMode::Regenerate).unwrap_or_else(|| {
+                    written_under("PAT", true)
+                })),
+            ),
         ];
         // …and every switch of the repository's own, resolved the same way: the
         // assignment as the configuration spells it, then `--rebuild`/`--keep`,
@@ -828,7 +851,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         .iter()
         .filter(|g| !["mirrors", "imports"].contains(&g.name.as_str()))
         .filter(|g| {
-            switches.iter().any(|(f, v)| *f == g.flag && !crate::plan::is_on(v))
+            !g.targets.is_empty() && switches.iter().any(|(f, v)| *f == g.flag && !crate::plan::is_on(v))
         })
         .map(|g| g.name.clone())
         .collect();
