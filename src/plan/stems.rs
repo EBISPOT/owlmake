@@ -171,7 +171,8 @@ fn made_one_way(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
         Some(value.split_whitespace().map(str::to_string).collect())
     };
     let mut made = retext(&ArtefactPlan { stem_values: stated, ..pattern.clone() }, &read, &words)?;
-    made.input = made.input.filter(|input| *input != made.target);
+    // What it is made from is computed for some names and nothing for others.
+    made.input = made.input.filter(|input| !input.is_empty() && *input != made.target);
     if pattern.needs.contains(&made.target) && !is_refused(pattern) && names_in_steps(pattern, &made.target) {
         made.steps = vec![Step::Refused {
             message: format!(

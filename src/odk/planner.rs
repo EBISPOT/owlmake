@@ -2068,8 +2068,10 @@ fn otherwise_made(
         });
         looked_up.collect()
     };
-    // Reading the rule for a name asks for nothing of the build.
+    // Reading the rule for a name asks for nothing of the build, and what no plan states
+    // of it is no part of the plan.
     let (parameters, reads) = (make.params.borrow().clone(), make.variables_read());
+    let (uncarried, unknown) = (make.uncarried.borrow().clone(), make.unknown_functions.borrow().clone());
     make.named_after_a_text.replace(variables(planned));
     let said = |a: &ArtefactPlan| {
         let spec = crate::spec::ArtefactSpec::from_plan(a);
@@ -2090,6 +2092,8 @@ fn otherwise_made(
     make.named_after_a_text.take();
     *make.params.borrow_mut() = parameters;
     make.read_no_more_than(reads);
+    *make.uncarried.borrow_mut() = uncarried;
+    *make.unknown_functions.borrow_mut() = unknown;
     found
 }
 

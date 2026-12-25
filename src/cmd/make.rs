@@ -1311,15 +1311,14 @@ fn pattern_targets_of_the_run(plan: &mut Plan, run: &MakeVars) {
     });
     for (values, variable) in looked_up {
         let Some((before, after)) = variable.split_once(KEY) else { continue };
-        for (name, given) in variables_named_like(before, after).into_iter().chain(run.all.iter().cloned()) {
-            let of = |name: &str| Some(name.strip_prefix(before)?.strip_suffix(after)?.to_string());
-            if let Some(text) = of(&name).filter(|text| !text.is_empty()) {
-                let given_by_the_build = plan.assigned.contains_key(&name);
-                if !given_by_the_build {
-                    values.insert(text, given);
-                }
-            }
-        }
+        // What the command line gives stands over what the environment does.
+        let given = variables_named_like(before, after).into_iter().chain(run.all.iter().cloned());
+        let of_a_text = given.filter_map(|(name, value)| {
+            let text = name.strip_prefix(before)?.strip_suffix(after).filter(|text| !text.is_empty())?;
+            (!values.contains_key(text)).then(|| (text.to_string(), value))
+        });
+        let new: Vec<(String, String)> = of_a_text.collect();
+        values.extend(new);
     }
 }
 

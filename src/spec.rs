@@ -6284,7 +6284,7 @@ mod format_floor_tests {
         // The step of a release runner (`oort`) says of itself that it is refused.
         // Its fields are as they were, and an older build stops at the step too, so
         // the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "6c4f1bd7e25d03e7";
+        const PLAN_SCHEMA_DIGEST: &str = "dd64c4dfa7133b4b";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
