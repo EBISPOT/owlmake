@@ -165,16 +165,10 @@ pub struct Repo<'a> {
     pub jobs: usize,
     /// This run's `--assume-new` files (see [`ExecOpts::assume_new`]).
     pub assume_new: Vec<String>,
-    /// Where release artefacts are written — the repo root for an ODK layout.
-    ///
-    /// The ODK builds each artefact IN `src/ontology` and copies it to the root
-    /// at release time (`prepare_release_direct` is an `rsync -R`); owlmake
-    /// writes it to the output dir directly. So a target's own file may be in
-    /// either place, and a later phase that looks only in `dir` reads a built
-    /// artefact as missing and runs its recipe again. MONDO's `mondo_edges.tsv`
-    /// is where that showed: `all_artefacts` re-ran `kgx transform … mondo.json`
-    /// after the release phase, and `mondo.json` was no longer under
-    /// `src/ontology` to read.
+    /// Where release artefacts are written: the build directory, or the
+    /// directory a run names with `--output-dir`. An artefact written elsewhere
+    /// is left in the build directory as well ([`mirror_into_ontology_dir`]),
+    /// which is where the recipes that read it look.
     pub output_dir: PathBuf,
 }
 
@@ -213,35 +207,41 @@ impl<'a> Repo<'a> {
         }
     }
 
-    /// Where `target`'s own file is, if it exists.
+    /// Where `target`'s own file is, if it exists: at the path its recipe names,
+    /// from the build directory, or where this run writes its products
+    /// ([`Repo::output_paths`]).
     ///
-    /// Four spellings reach here for one file, and all four have to resolve or a
-    /// built artefact reads as missing. The plan names paths relative to the plan
-    /// FILE (`src/ontology/mondo_edges.tsv`) while a recipe names them relative to
-    /// the build directory (`mondo_edges.tsv`), and owlmake writes a release
-    /// artefact to the OUTPUT dir where the ODK leaves it in `src/ontology` — so
-    /// the plan-relative spelling joined onto the output dir gives
-    /// `<root>/src/ontology/…`, which is nowhere.
+    /// The repository root is no such place, though a release is published
+    /// there. ZFA commits `zfa.owl` at its root, a copy of the last release, and
+    /// `src/ontology/zfa.owl` is another file: one the build makes while it is
+    /// absent, whatever the root holds.
     fn target_file(&self, target: &str) -> Option<PathBuf> {
         std::iter::once(self.dir.join(target))
-            .chain(self.published_paths(target).into_iter().flatten())
+            .chain(self.output_paths(target).into_iter().flatten())
             .find(|p| p.exists())
     }
 
-    /// Where the build may keep `target` besides the path its recipes name: the
-    /// output directory, and the repository root a release is published to. A
-    /// published release artefact is a hard link there, so the file at one of
-    /// these paths may be the file at the recipe path under a second name.
-    fn published_paths(&self, target: &str) -> [Option<PathBuf>; 3] {
-        // `src/ontology/mondo_edges.tsv` → `mondo_edges.tsv`, so it can be looked
-        // for where the release actually put it.
+    /// Where this run writes the release artefact `target`: in the output
+    /// directory, which is the build directory unless the run names another. A
+    /// target may be named from the repository root as well as from the build
+    /// directory (`src/ontology/mondo_edges.tsv`, `mondo_edges.tsv`), and the
+    /// output directory holds it under the second name.
+    fn output_paths(&self, target: &str) -> [Option<PathBuf>; 2] {
         let stripped = self
             .dir
             .strip_prefix(&self.root)
             .ok()
             .and_then(|d| Path::new(target).strip_prefix(d).ok())
             .map(|p| self.output_dir.join(p));
-        [Some(self.output_dir.join(target)), stripped, Some(self.root.join(target))]
+        [Some(self.output_dir.join(target)), stripped]
+    }
+
+    /// Where the build may keep `target` besides the path its recipes name: the
+    /// output directory, and the repository root a release is published to. A
+    /// published release artefact is a hard link there, so the file at one of
+    /// these paths may be the file at the recipe path under a second name.
+    fn published_paths(&self, target: &str) -> impl Iterator<Item = PathBuf> {
+        self.output_paths(target).into_iter().flatten().chain([self.root.join(target)])
     }
 
     /// Whether `to` is a name the build publishes `target` under and `from`, the
@@ -251,7 +251,7 @@ impl<'a> Repo<'a> {
     fn published_as(&self, target: &str, from: &Path, to: &Path) -> bool {
         recipe::same_file(from, to)
             && !is_same_entry(from, to)
-            && self.published_paths(target).into_iter().flatten().any(|p| is_same_entry(&p, to))
+            && self.published_paths(target).any(|p| is_same_entry(&p, to))
     }
 
     /// The files the plan says `target`'s steps write beside its own
@@ -2466,7 +2466,10 @@ fn ensure_import_module(
             return Ok(false);
         }
     };
-    let present = repo.dir.join(name).exists() || repo.root.join(&imp.output).exists();
+    // Under the build directory, however the caller names it. A release puts a
+    // copy of each module it ships under the repository root, and that is
+    // another file ([`Repo::target_file`]).
+    let present = repo.dir.join(name).exists() || repo.dir.join(&imp.output).exists();
     // A module the run keeps only because that is the group's default is still
     // the product of its own rule where the build has a rule for its mirror
     // too: it is rebuilt when what it is made from is newer than it, as any
@@ -3689,11 +3692,9 @@ pub fn sweep_transients(repo: &crate::odk::OdkRepo, plan: &Plan, goals: &[String
         if goals.iter().any(|g| same_path(g, target)) {
             continue;
         }
-        for base in [&repo.root, &repo.dir] {
-            let p = base.join(target);
-            if p.is_file() {
-                let _ = std::fs::remove_file(&p);
-            }
+        let p = repo.dir.join(target);
+        if p.is_file() {
+            let _ = std::fs::remove_file(&p);
         }
     }
 }

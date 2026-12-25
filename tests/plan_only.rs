@@ -5014,3 +5014,96 @@ fn an_import_is_cut_from_a_mirror_the_repository_holds() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A file at the repository root is no target of the build directory, whatever
+/// its name. ZFA commits a copy of each release file at its root: with
+/// `src/ontology/zfa.owl` absent, a check that reads it has it made first, and
+/// the copy is left as it is. So for an import module a release published under
+/// the root, and for an intermediate the build removes when it is done: a file
+/// of that name at the root is not the one it made. With the Makefile and from
+/// the file alone.
+#[test]
+fn a_file_at_the_repository_root_is_not_the_target_of_the_build_directory() {
+    let root = scratch("root_copies");
+    let ont = root.join("src/ontology");
+    let makefile = "ONT = tiny\n\
+         ROBOT = robot\n\
+         IMPORTS = x\n\
+         \n\
+         all: $(ONT).owl\n\
+         \n\
+         $(ONT).owl: $(ONT)-special.owl imports/x_import.owl\n\
+         \t$(ROBOT) merge -i $< -i imports/x_import.owl -o $@\n\
+         \n\
+         $(ONT)-special.owl: tiny-edit.ofn\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         imports/%_import.owl: mirror/%.owl imports/%_terms.txt\n\
+         \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -o $@\n\
+         .PRECIOUS: imports/%_import.owl\n\
+         \n\
+         reports/check.txt: $(ONT).owl notes.tmp\n\
+         \tmkdir -p reports && cat notes.tmp > $@ && grep -c 'owl:Class rdf:about' $(ONT).owl >> $@\n\
+         \n\
+         notes.tmp:\n\
+         \techo classes > $@\n\
+         .INTERMEDIATE: notes.tmp\n";
+    write(&ont.join("Makefile"), makefile);
+    write(
+        &ont.join("tiny-edit.ofn"),
+        "Prefix(:=<http://example.org/tiny/>)\n\
+         Ontology(<http://example.org/tiny.owl>\n\
+         Declaration(Class(<http://example.org/tiny/TINY_0000001>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("mirror/x.owl"),
+        "Prefix(:=<http://example.org/x/>)\n\
+         Ontology(<http://example.org/x.owl>\n\
+         Declaration(Class(<http://example.org/x/X_1>))\n\
+         Declaration(Class(<http://example.org/x/X_2>))\n\
+         SubClassOf(<http://example.org/x/X_1> <http://example.org/x/X_2>)\n\
+         )\n",
+    );
+    write(&ont.join("imports/x_terms.txt"), "http://example.org/x/X_1\n");
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+
+    let made = ["tiny.owl", "tiny-special.owl", "imports/x_import.owl"];
+    let check = |what: &str| {
+        for name in made.iter().chain(&["reports/check.txt"]) {
+            let _ = std::fs::remove_file(ont.join(name));
+        }
+        // Written last, so that each is newer than everything it would be made from.
+        for name in made.iter().chain(&["notes.tmp"]) {
+            write(&root.join(name), "from an earlier release\n");
+        }
+        let out = om(&["reports/check.txt"]);
+        let log = err(&out);
+        assert!(out.status.success(), "{what}: the check failed:\n{log}");
+        assert_eq!(
+            std::fs::read_to_string(ont.join("reports/check.txt")).unwrap(),
+            "classes\n3\n",
+            "{what}: the check did not read the target this build makes:\n{log}"
+        );
+        for name in made {
+            assert!(ont.join(name).is_file(), "{what}: `{name}` was not made in the build directory:\n{log}");
+        }
+        assert!(!ont.join("notes.tmp").exists(), "{what}: the intermediate was kept:\n{log}");
+        for name in made.iter().chain(&["notes.tmp"]) {
+            assert_eq!(
+                std::fs::read_to_string(root.join(name)).unwrap_or_default(),
+                "from an earlier release\n",
+                "{what}: the build touched `{name}` at the repository root:\n{log}"
+            );
+        }
+    };
+    check("with the Makefile");
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    check("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
