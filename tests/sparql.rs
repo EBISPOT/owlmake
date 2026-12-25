@@ -74,6 +74,63 @@ fn bound(q: &Queryable, class: &str, expr: &str) -> String {
     table.tsv_rows[0][0].clone()
 }
 
+/// `GROUP_CONCAT` joins the text of whatever its argument yields: an IRI as
+/// itself, and a literal of any datatype by its lexical form, a language-tagged
+/// one without its tag. The result is a plain string. `DISTINCT` drops a term
+/// met twice, not two terms that are written alike. An error in one value
+/// leaves the aggregate unbound, and no value at all makes it empty. Each value
+/// is what ROBOT 1.9.10 (ODK v1.6.1) gives, the order inside a cell aside.
+#[test]
+fn group_concat_joins_the_text_of_any_argument() {
+    let ofn = r#"Prefix(:=<http://example.org/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Ontology(<http://example.org/concat>
+Declaration(AnnotationProperty(:p))
+AnnotationAssertion(rdfs:label :A "chat"@fr)
+AnnotationAssertion(rdfs:label :A "chien"@fr)
+AnnotationAssertion(:p :A "3"^^xsd:integer)
+AnnotationAssertion(:p :A "3")
+AnnotationAssertion(:p :A "x"@en)
+AnnotationAssertion(:p :A "true"^^xsd:boolean)
+AnnotationAssertion(:p :A "http://x.org/u"^^xsd:anyURI)
+AnnotationAssertion(:p :A :B)
+)"#;
+    let model = owlmake::io::load_from(std::io::Cursor::new(ofn), owlmake::io::Format::Functional).unwrap();
+    let q = Queryable::from_model(&model).unwrap();
+    let every = ["3", "3", "http://example.org/B", "http://x.org/u", "true", "x"];
+    for (argument, pattern, want) in [
+        ("?v", ":A :p ?v", &every[..]),
+        ("DISTINCT ?v", ":A :p ?v", &every),
+        ("IF(true, ?v, ?v)", ":A :p ?v", &every),
+        ("DISTINCT COALESCE(?v, 0)", ":A :p ?v", &every),
+        ("DISTINCT STR(?v)", ":A :p ?v", &every[1..]),
+        ("?v + 1", ":A :p ?v FILTER(isNumeric(?v))", &["4"]),
+        ("isIRI(?v)", ":A :p ?v FILTER(isIRI(?v))", &["true"]),
+        ("UCASE(?v)", ":A rdfs:label ?v", &["CHAT", "CHIEN"]),
+    ] {
+        let table = q
+            .query_table(&format!(
+                "PREFIX : <{NS}> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+                 SELECT (GROUP_CONCAT({argument}; separator=\"|\") AS ?g) WHERE {{ {pattern} }}"
+            ))
+            .unwrap();
+        let cell = &table.tsv_rows[0][0];
+        let text = cell.strip_prefix('"').and_then(|c| c.strip_suffix('"')).unwrap_or_else(|| panic!("{argument}: {cell}"));
+        let mut values: Vec<&str> = text.split('|').collect();
+        values.sort_unstable();
+        assert_eq!(values, want, "{argument}");
+    }
+    for (argument, pattern, want) in [("?v + 1", ":A :p ?v", ""), ("IF(true, ?v, ?v)", ":B :p ?v", r#""""#)] {
+        let table = q
+            .query_table(&format!(
+                "PREFIX : <{NS}> SELECT (GROUP_CONCAT({argument}) AS ?g) WHERE {{ {pattern} }}"
+            ))
+            .unwrap();
+        assert_eq!(table.tsv_rows, [[want]], "{argument}");
+    }
+}
+
 /// `REPLACE`'s replacement: `$` and digits is the group they number, taking
 /// each further digit only while the number is still a group, so `"$1level$2"`
 /// is group 1, `level`, group 2. `\` takes the next character as it is. A text

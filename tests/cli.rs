@@ -10272,6 +10272,199 @@ fn query_writes_a_constructed_graph_as_turtle_in_the_order_its_leading_path_is_w
     assert_eq!(got, want);
 }
 
+/// A local name or a prefix of one character is a name like any other: written
+/// after its prefix where the character may start a name (`:B`, `:1`, `:_`,
+/// `o:a`), and as a whole IRI where it may not (`<…/->`). The expected bytes are
+/// ROBOT 1.9.10's (ODK v1.6.1).
+#[test]
+fn query_writes_names_and_prefixes_of_one_character_as_turtle() {
+    let input = tmp("one-character-names.ttl");
+    std::fs::write(
+        &input,
+        "@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+<http://example.org/o> a owl:Ontology .
+:B a owl:Class ; rdfs:label \"X amount\" ; rdfs:seeAlso <http://example.org/_> , <http://example.org/1> , <http://example.org/-> , <http://example.org/é> , <http://example.org/.>, <http://example.org/a.>, <http://example.org/> , <http://example.org/ab> , <http://other.org/a>, <http://other.org/->  .
+:AB a owl:Class ; rdfs:label \"two\" .
+",
+    )
+    .unwrap();
+    let prologue = "PREFIX : <http://example.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX o: <http://other.org/>
+";
+    let prefixes = "@prefix :      <http://example.org/> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix o:     <http://other.org/> .
+";
+    for (name, query, graph) in [
+        (
+            "literal",
+            "CONSTRUCT { ?c :m ?l } WHERE { ?c rdfs:label ?l . FILTER(?c = :B) }",
+            ":B      :m      \"X amount\" .",
+        ),
+        (
+            "iris",
+            "CONSTRUCT { ?c rdfs:seeAlso ?l } WHERE { ?c rdfs:seeAlso ?l }",
+            ":B      rdfs:seeAlso  <http://example.org/.> , :1 , : , <http://example.org/-> , o:a , <http://other.org/-> , :ab , :_ , :é , <http://example.org/a.> .",
+        ),
+    ] {
+        let (rq, out) = (tmp(&format!("one-character-{name}.rq")), tmp(&format!("one-character-{name}.ttl")));
+        std::fs::write(&rq, format!("{prologue}{query}\n")).unwrap();
+        let run = bin().args(["query", "-i"]).arg(&input).arg("--query").arg(&rq).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), format!("{prefixes}\n{graph}\n"), "{name}");
+    }
+}
+
+/// A `GROUP BY` query with no `ORDER BY` writes its groups in the order the
+/// grouping hash table hands them back in: by the slot of the key's hash, and
+/// within a slot in the order the groups were first reached in, whatever the key
+/// is. The groups a `HAVING` leaves out count towards the table's size, and
+/// `DISTINCT`, `LIMIT` and `OFFSET` are of the rows in that order. The expected
+/// files are ROBOT 1.9.10's (ODK v1.6.1), the same three times over.
+#[test]
+fn query_writes_groups_in_the_order_the_grouping_table_holds_them() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-groups");
+    for name in [
+        "types",
+        "parents",
+        "joined",
+        "of-classes",
+        "filtered",
+        "having",
+        "limited",
+        "hidden-key",
+        "hidden-distinct",
+        "union",
+        "integers",
+        "decimals",
+        "dates",
+    ] {
+        let out = tmp(&format!("groups-{name}.tsv"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("groups.ofn"))
+            .arg("--query")
+            .arg(fixtures.join(format!("{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("{name}.robot.tsv"))).unwrap(),
+            "{name}"
+        );
+    }
+}
+
+/// A literal keeps the spelling and the datatype it has in the document, and two
+/// spellings of one number or time are two terms: two rows, two groups, two to
+/// `DISTINCT` and to `MINUS`, and in a `VALUES` or a subquery's join. An operator
+/// compares their value, and so does a triple pattern whose object is known, be it
+/// written in the query or bound by the pattern before it. The expected files are
+/// ROBOT 1.9.10's (ODK v1.6.1), the same three times over.
+#[test]
+fn query_keeps_the_spelling_of_a_number_and_matches_its_value() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-spellings");
+    for name in [
+        "rows",
+        "counts",
+        "distinct",
+        "grouped",
+        "sorted",
+        "handed-on",
+        "aggregated",
+        "compared",
+        "constant",
+        "constants",
+        "joined",
+        "joined-back",
+        "optional",
+        "not-exists",
+        "minus",
+        "values",
+        "subquery",
+    ] {
+        let out = tmp(&format!("spellings-{name}.tsv"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("spellings.ofn"))
+            .arg("--query")
+            .arg(fixtures.join(format!("{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("{name}.robot.tsv"))).unwrap(),
+            "{name}"
+        );
+    }
+}
+
+/// An update reads a number by its value however the document writes it, and
+/// writes every literal it leaves alone as it was, as ROBOT 1.9.10 does.
+#[test]
+fn an_update_reads_the_value_of_a_spelled_number() {
+    let (input, out) = (tmp("spelled-update.ofn"), tmp("spelled-update.out.ofn"));
+    std::fs::write(
+        &input,
+        r#"Prefix(:=<http://example.org/>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Ontology(<http://example.org/n.owl>
+Declaration(Class(:T))
+AnnotationAssertion(:r :T "007"^^xsd:integer)
+AnnotationAssertion(:r :T "1.50"^^xsd:decimal)
+AnnotationAssertion(:r :T "2"^^xsd:short)
+)"#,
+    )
+    .unwrap();
+    let update = tmp("spelled-update.ru");
+    std::fs::write(
+        &update,
+        "PREFIX : <http://example.org/> INSERT { ?s :next ?w } WHERE { ?s :r ?v FILTER(?v = 7) BIND(?v + 1 AS ?w) }",
+    )
+    .unwrap();
+    let run = bin().args(["query", "-i"]).arg(&input).arg("--update").arg(&update).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&out).unwrap();
+    for (property, value) in [
+        ("next", r#""8"^^xsd:integer"#),
+        ("r", r#""007"^^xsd:integer"#),
+        ("r", r#""1.50"^^xsd:decimal"#),
+        ("r", r#""2"^^xsd:short"#),
+    ] {
+        let axiom = format!("AnnotationAssertion(<http://example.org/{property}> <http://example.org/T> {value})");
+        assert!(text.contains(&axiom), "no {axiom} in\n{text}");
+    }
+}
+
+/// `arq` keeps the spelling of a number and compares its value, and its triple
+/// patterns match terms: `1` in one finds `1` alone. As Jena arq 4.9.0 does.
+#[test]
+fn arq_keeps_the_spelling_of_a_number_and_matches_the_term() {
+    let data = tmp("spelled-arq.nt");
+    let triple = |s: &str, v: &str| {
+        format!("<http://example.org/{s}> <http://example.org/{}> \"{v}\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n", s.to_lowercase())
+    };
+    std::fs::write(&data, format!("{}{}{}", triple("S", "01"), triple("S", "1"), triple("T", "001"))).unwrap();
+    for (pattern, want) in [
+        ("?s :s ?v", "\"01\"\n\"1\"\n"),
+        ("?s :s ?v FILTER(?v = 1)", "\"01\"\n\"1\"\n"),
+        ("?s :s 1 , ?v", "\"01\"\n\"1\"\n"),
+        ("?s :s ?v VALUES ?v { 1 001 }", "\"1\"\n"),
+    ] {
+        let query = format!("PREFIX : <http://example.org/> SELECT (STR(?v) AS ?text) WHERE {{ {pattern} }} ORDER BY ?text");
+        let run = bin().args(["arq", "--data"]).arg(&data).args(["-e", &query]).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(String::from_utf8_lossy(&run.stdout), format!("?text\n{want}"), "{pattern}");
+    }
+}
+
 /// Numbers sort by value among themselves and as written against a string, so
 /// over values of several kinds the comparison is no total order: `2` comes
 /// before `10`, `10` before `"1x"`, and `"1x"` before `2`. Such a query is
@@ -12607,6 +12800,37 @@ fn arq_reads_a_replacement_group_by_group() {
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(String::from_utf8_lossy(&run.stdout), "?s\n\"level of X in Y\"\n");
+}
+
+/// `arq` writes one cell for each variable in every row, empty where the row
+/// leaves the variable unbound, so a value stays under its own heading. The
+/// expected bytes are Jena arq 4.9.0's.
+#[test]
+fn arq_writes_an_empty_cell_for_an_unbound_variable() {
+    let (data, rq) = (tmp("arq-unbound.ttl"), tmp("arq-unbound.rq"));
+    std::fs::write(&data, "@prefix : <http://example.org/> .\n:A :label \"a\" .\n:L :label \"l\" ; :n \"n\" .\n").unwrap();
+    for (query, want) in [
+        (
+            "SELECT ?c ?x ?l WHERE { ?c :label ?l OPTIONAL { ?c :n ?x } } ORDER BY ?c",
+            "?c\t?x\t?l\n<http://example.org/A>\t\t\"a\"\n<http://example.org/L>\t\"n\"\t\"l\"\n",
+        ),
+        (
+            "SELECT ?never ?c ?x WHERE { ?c :label ?l OPTIONAL { ?c :n ?x } } ORDER BY ?c",
+            "?never\t?c\t?x\n\t<http://example.org/A>\t\n\t<http://example.org/L>\t\"n\"\n",
+        ),
+    ] {
+        std::fs::write(&rq, format!("PREFIX : <http://example.org/> {query}\n")).unwrap();
+        let run = bin()
+            .args(["arq", "--data"])
+            .arg(&data)
+            .arg("--query")
+            .arg(&rq)
+            .args(["--results", "tsv"])
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(String::from_utf8_lossy(&run.stdout), want, "{query}");
+    }
 }
 
 /// `gzip`, `gunzip` and `zcat` take their options combined in one word, and
