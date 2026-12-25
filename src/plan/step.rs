@@ -749,10 +749,9 @@ pub enum Step {
     /// it on. Without them it could only be executed by replaying the recipe line,
     /// and the plan would not be self-sufficient.
     OwlmakeCli { name: String, args: Vec<String> },
-    /// A recipe line with no observable effect (`echo`, `cd`, the move of a
-    /// `.tmp` onto the target that the pipeline's closing write already
-    /// performed). Internal to ingest: the executor skips these, so the planner
-    /// drops them and they never reach a plan.
+    /// A recipe line with no observable effect: a comment, or a command that only
+    /// prints (`pwd`, a bare `ls`). Internal to ingest: the executor skips these,
+    /// so the planner drops them and they never reach a plan.
     Inert(String),
     /// A native file-system operation (cp/mv/rm/mkdir/touch), decomposed out of
     /// the recipe so it runs declaratively without a shell.

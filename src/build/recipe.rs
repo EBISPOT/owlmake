@@ -550,31 +550,6 @@ impl FileOp {
         }
     }
 
-    /// Whether the operation changes the filesystem in a way later steps depend
-    /// on, so it must run even inside the in-memory model pipeline, which cannot
-    /// reproduce it by writing its model at the end. `Copy`/`Move` are excluded
-    /// because one onto the rule's target is output bookkeeping — a rule's closing
-    /// `mv $@.tmp $@` says where the target goes, which the model write already
-    /// handles. One to any other file runs where it stands all the same.
-    ///
-    /// `Remove`/`Mkdir`/`Touch` belong here: steps are the only execution path,
-    /// so skipping them leaks every intermediate a rule cleans up — EFO's mondo
-    /// import would leave its `*.hgnc.tsv`/`*.hgnc.txt` behind.
-    pub fn is_side_effect(&self) -> bool {
-        matches!(
-            self,
-            FileOp::Concat { .. }
-                | FileOp::Sort { .. }
-                | FileOp::Print { .. }
-                | FileOp::Fetch { .. }
-                | FileOp::BabelonMerge { .. }
-                | FileOp::BabelonPrepare { .. }
-                | FileOp::Remove { .. }
-                | FileOp::Mkdir { .. }
-                | FileOp::Touch { .. }
-        )
-    }
-
     /// A short human-readable label for the plan view.
     pub fn label(&self) -> String {
         match self {
@@ -2018,6 +1993,23 @@ fn replace_command_word(s: &str, word: &str, repl: &str) -> String {
 /// whole answer is its exit status. It reads no file's content and writes none.
 pub(crate) fn is_status_test(command: &str) -> bool {
     matches!(command.trim().trim_start_matches(['@', '+']).split_whitespace().next(), Some("test" | "["))
+}
+
+/// Whether a command line is one command that prints what is in the files it
+/// names and writes to none of them, so each is as it was once it has run.
+pub(crate) fn only_shows(command: &str) -> bool {
+    let line = command.trim().trim_start_matches(['@', '+']);
+    let Some(robot::SimpleCommand { words, redirections }) = robot::SimpleCommand::read(line) else { return false };
+    let Some((word, args)) = words.split_first() else { return false };
+    redirections.is_empty()
+        && !has_shell_expansion(line)
+        && match word.as_str() {
+            "cat" | "head" | "tail" | "cut" => true,
+            "sort" => !args.iter().any(|a| a.starts_with("-o") || a.starts_with("--o")),
+            // A second operand is the file `uniq` writes.
+            "uniq" => args.iter().filter(|a| !a.starts_with('-')).count() < 2,
+            _ => false,
+        }
 }
 
 /// Whether a command line contains a top-level single `|` (a pipeline).

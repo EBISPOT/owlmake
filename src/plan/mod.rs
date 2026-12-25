@@ -963,8 +963,8 @@ impl Plan {
     /// independently in eight places with eight different predicates — which is
     /// why fixing it at one site kept failing to reach the others. Two defects
     /// came straight out of that: a `.PHONY` target materialised as a real 580 KB
-    /// file by a write path that never asked, and a target reporting success while
-    /// producing nothing because a different path waived the post-condition.
+    /// file by a write path that never asked, and a target that made nothing
+    /// without a word because a different path took it for a phony one.
     ///
     /// BOTH sources are needed and neither alone is right:
     ///
@@ -975,17 +975,17 @@ impl Plan {
     ///   writes `reports/report-base-$*.tsv` and nothing named after the target is
     ///   ever created, yet it appears in no `.PHONY` line.
     /// * so shape decides the rest: a name with no directory component and no
-    ///   extension cannot be a filename. Anything that does look like a path must
-    ///   appear, because a rule that silently produced nothing is a real failure.
+    ///   extension cannot be a filename. Anything that does look like a path is
+    ///   one, and a build that made no such file says so.
     ///
     /// Replacing the shape test with the phony list would trade one silent wrong
     /// answer for another — ECTO did exactly that and broke `sparql_test`, which
-    /// is phony in every practical sense and declared `.PHONY` nowhere, so the
-    /// guard demanded a file it never writes. EFO declares only three `.PHONY`
+    /// is phony in every practical sense and declared `.PHONY` nowhere, so it was
+    /// taken for a file it never writes. EFO declares only three `.PHONY`
     /// targets out of a 139-target surface; the list is only ever as complete as
     /// the build configuration bothered to be.
     ///
-    /// This answers only whether a MISSING file is a failure. It is deliberately
+    /// This answers only whether a MISSING file is worth a word. It is deliberately
     /// not the test for whether to WRITE one: a bare name can still be a real file
     /// target whose recipe ends `-o $@`, and skipping that write destroys output.
     /// See the declared-phony-only check in `run_artefact`.
