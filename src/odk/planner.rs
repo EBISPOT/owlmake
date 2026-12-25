@@ -2198,6 +2198,11 @@ fn plan_rule_by(
         // A command in an `if` opens its own input ([`robot::parse_command`]):
         // the first file such a command opens is the recipe's input, and is read
         // where the command stands.
+        //
+        // A command its shell runs opens what the shell makes of its words, so a
+        // word the shell expands (a command substitution, a variable, a file name
+        // pattern) is no file the plan can state.
+        let owlmakes_own = read.iter().any(works_on_an_ontology);
         let in_an_if = robot::opens_with_an_if(&expanded);
         if !shell_line && !saw_robot_line {
             let first = read.iter().find(|s| works_on_an_ontology(s));
@@ -2209,6 +2214,7 @@ fn plan_rule_by(
             } else if is_robot_line(&expanded, robot_prefix) {
                 saw_robot_line = true;
                 recipe_input = first_robot_input(&expanded, robot_prefix)
+                    .filter(|file| owlmakes_own || !crate::build::recipe::has_shell_expansion(file))
                     .map(|file| super::makefile::first_prerequisite(&file, target));
             }
         }
@@ -2239,9 +2245,10 @@ fn plan_rule_by(
         //    — uPheno's bridge, OBA's PATO construct, EFO's legal_diseases — names
         //    its input explicitly.
         //
-        // A recipe whose commands run as the lines they are opens none, and a robot
-        // invocation that follows another command of its line has its boundary
-        // where it stands, after what that command wrote.
+        // A recipe whose commands run as the lines they are opens none, and neither
+        // does a line its shell runs: the command it starts reads its input itself.
+        // A robot invocation that follows another command of its line has its
+        // boundary where it stands, after what that command wrote.
         //
         // A line that opens over a REMOTE ontology is a boundary on ANY line,
         // including the first: an IRI cannot become the rule's `$<`, which is
@@ -2250,7 +2257,7 @@ fn plan_rule_by(
         // over `a.owl`, and `<b>` is one more input merged into it.
         if !shell_line
             && !as_lines
-            && !line_steps.is_empty()
+            && owlmakes_own
             && is_robot_line(&expanded, robot_prefix)
             && opens_its_input(&line_steps) != Some(true)
         {
