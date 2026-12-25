@@ -6,6 +6,7 @@
 //! name: standard input's `@context`, one `prefix,base` line per entry, in the
 //! order the file has them, under that header.
 
+use anyhow::{bail, Result};
 use std::io::Read;
 
 /// A value as Python prints it inside an f-string, which is what the helper
@@ -35,18 +36,29 @@ fn printed(v: &serde_json::Value, nested: bool) -> String {
 pub fn main(_argv: &[String]) -> i32 {
     let mut text = String::new();
     let read = std::io::stdin().read_to_string(&mut text).is_ok();
-    let Some(context) = read.then(|| serde_json::from_str::<serde_json::Value>(&text).ok()).flatten() else {
-        eprintln!("Cannot read context file");
-        return 1;
+    match table(if read { &text } else { "" }) {
+        Ok(out) => {
+            print!("{out}");
+            0
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
+/// The prefix table of `context`, the text of a JSON-LD context file.
+pub(super) fn table(context: &str) -> Result<String> {
+    let Ok(context) = serde_json::from_str::<serde_json::Value>(context) else {
+        bail!("Cannot read context file");
     };
     let Some(entries) = context.get("@context") else {
-        eprintln!("No @context in supposed context file");
-        return 1;
+        bail!("No @context in supposed context file");
     };
     let mut out = String::from("prefix,base\n");
     for (prefix, base) in entries.as_object().into_iter().flatten() {
         out.push_str(&format!("{prefix},{}\n", printed(base, false)));
     }
-    print!("{out}");
-    0
+    Ok(out)
 }

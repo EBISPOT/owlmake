@@ -54,14 +54,51 @@ pub fn run(a: &Args) -> Result<()> {
 /// Stream-parse one file as RDF/XML, draining every quad. Errors carry the
 /// parser's message verbatim — that is the diagnostic value of the check.
 pub fn check(path: &Path) -> Result<()> {
+    check_by(path, file_url(path))
+}
+
+/// [`check`], for a file that is to be the same document wherever it is read
+/// from: a relative IRI in one that states no base of its own fails it.
+pub(super) fn check_absolute(path: &Path) -> Result<()> {
+    check_by(path, None)
+}
+
+fn check_by(path: &Path, base: Option<String>) -> Result<()> {
     let file = std::fs::File::open(path)
         .with_context(|| format!("check-rdfxml: opening {}", path.display()))?;
     let reader = std::io::BufReader::new(file);
-    parse_rdfxml(reader, path)
+    parse_rdfxml(reader, path, base)
         .with_context(|| format!("check-rdfxml: {} is not valid RDF/XML", path.display()))
 }
 
-fn parse_rdfxml(reader: impl BufRead, path: &Path) -> Result<()> {
+/// Check that a file is a whole XML document: that it has a root element, and
+/// that each element it opens is closed. The RDF/XML parser takes what stands
+/// before the end of a file that stops part-way for the document.
+pub(super) fn check_whole(path: &Path) -> Result<()> {
+    let whole = || -> Result<()> {
+        let mut xml = quick_xml::Reader::from_file(path)?;
+        let (mut buffer, mut open, mut elements) = (Vec::new(), 0usize, 0usize);
+        loop {
+            use quick_xml::events::Event;
+            match xml.read_event_into(&mut buffer)? {
+                Event::Start(_) => {
+                    open += 1;
+                    elements += 1;
+                }
+                Event::Empty(_) => elements += 1,
+                Event::End(_) => open -= 1,
+                Event::Eof if elements == 0 => bail!("it has no element"),
+                Event::Eof if open > 0 => bail!("it stops with {open} element(s) open"),
+                Event::Eof => return Ok(()),
+                _ => {}
+            }
+            buffer.clear();
+        }
+    };
+    whole().with_context(|| format!("check-rdfxml: {} is not a whole XML document", path.display()))
+}
+
+fn parse_rdfxml(reader: impl BufRead, path: &Path, base: Option<String>) -> Result<()> {
     // A base IRI is what a parser handed a document URL would have: RDF/XML may
     // carry relative IRIs (`rdf:about="#foo"`), and without a base those are a
     // parse error rather than the resolvable references they are on disk. The file's
@@ -69,7 +106,7 @@ fn parse_rdfxml(reader: impl BufRead, path: &Path) -> Result<()> {
     // the file from disk would accept.
     // A path that cannot be made into an IRI (non-UTF-8, say) just means no base —
     // a file with only absolute IRIs still parses.
-    let parser = file_url(path)
+    let parser = base
         .and_then(|base| RdfParser::from_format(RdfFormat::RdfXml).with_base_iri(base).ok())
         .unwrap_or_else(|| RdfParser::from_format(RdfFormat::RdfXml));
     let mut quads = 0u64;
