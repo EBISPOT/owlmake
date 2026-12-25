@@ -786,27 +786,36 @@ pub enum Step {
     /// environment, and saying so in the plan is the difference between a build
     /// that fails with "command not found" and one you can preflight.
     Shell { command: String, requires: Vec<String> },
-    /// A shell command that runs ONLY IF the preceding step failed — the
-    /// right-hand side of `||`.
+    /// A list of commands, and the command that runs ONLY IF one of them fails:
+    /// the shell's `LIST || command`.
     ///
-    /// Recorded because recipes lean on it for their error paths and the separator
-    /// is not recoverable downstream. A profile check is written
-    /// `validate-profile … || { cat <report> && exit 1; }`: split into two
-    /// UNCONDITIONAL steps the `exit 1` runs on every build, so HPO and OBA report
-    /// a check as broken even when the report it writes shows it passed. `&&` and
-    /// `;` need no variant: sequential steps that abort on failure already mean the
-    /// same thing.
-    Fallback { command: String, requires: Vec<String> },
+    /// `steps` is what stands before the `||`, in order, and the first of them
+    /// that fails ends the list. `command` then runs in the list's place, and
+    /// its own exit status is the outcome: `|| { cat $@ && exit 1; }` still
+    /// fails, and `|| touch $@` does not. The recipes' error paths are written
+    /// so — a profile check is `validate-profile … || { cat <report> && exit 1; }`.
+    ///
+    /// `&&` and `||` bind alike and group from the left, so in `a && b || c` a
+    /// failing `a` runs `c`, and in `a || b || c` the list before the second `||`
+    /// is a step of this kind itself. What stands before the list — an earlier
+    /// line of the recipe, a command a `;` ends — is no part of it, and a
+    /// failure there ends the recipe.
+    ///
+    /// The list is held as [`Step::MayFail`] holds one: each ontology command in
+    /// it opens its own input and writes the files it names, the target among
+    /// them, and a list that fails leaves the pipeline's model as it was.
+    ///
+    /// `requires` names what `command` needs, as [`Step::Shell`]'s does.
+    OrElse { steps: Vec<Step>, command: String, requires: Vec<String> },
     /// One command whose FAILURE is not an error — the shell's `cmd || true` —
     /// as the steps it is made of, in order. The commands of `a && b || true`
     /// are one here: `|| true` follows the whole list `a && b`.
     ///
     /// The tolerance belongs to the ONE command, not to what precedes it. A
-    /// recipe's steps are the concatenation of all its lines, so a tolerance
-    /// expressed as a trailing [`Step::Fallback`] would reach back over every
-    /// earlier line: EFO's mondo import extracts, writes a temp copy, and only
-    /// then runs a tolerated query, and a failed extract has to stop the build
-    /// rather than yield an empty import.
+    /// recipe's steps are the concatenation of all its lines, so which of them
+    /// are the command is stated: EFO's mondo import extracts, writes a temp
+    /// copy, and only then runs a tolerated query, and a failed extract has to
+    /// stop the build rather than yield an empty import.
     ///
     /// And it belongs to the command WHOLE. `merge -i a.owl -i b.owl -o $@` is a
     /// merge and a write of the target: when the merge fails, the command stops
@@ -840,7 +849,9 @@ pub enum Step {
 
 impl Step {
     /// The steps `steps` are made of, with each command the recipe lets fail
-    /// ([`Step::MayFail`]) standing as the steps it holds.
+    /// ([`Step::MayFail`]) standing as the steps it holds, and each list with an
+    /// `||` ([`Step::OrElse`]) as the steps it holds and then itself, for the
+    /// command after the `||`.
     ///
     /// Tolerating failure says nothing about WHAT a command does, so everything
     /// that asks what the steps are — which files they write, which term files
@@ -849,15 +860,30 @@ impl Step {
         steps.iter().flat_map(|s| -> Box<dyn Iterator<Item = &Step> + '_> {
             match s {
                 Step::MayFail(cmd) => Box::new(Step::flattened(cmd)),
+                Step::OrElse { steps, .. } => Box::new(Step::flattened(steps).chain(std::iter::once(s))),
                 other => Box::new(std::iter::once(other)),
             }
         })
     }
 
+    /// Whether the step opens the file `is_file` names as an ontology command's
+    /// input, or may: a new invocation over it, on its own, in a command the
+    /// recipe lets fail or in either body of a branch.
+    pub fn opens(&self, is_file: &dyn Fn(&str) -> bool) -> bool {
+        match self {
+            Step::Boundary { input: Some(input) } => is_file(input),
+            Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(|s| s.opens(is_file)),
+            Step::Branch { then_steps, else_steps, .. } => {
+                then_steps.iter().chain(else_steps).any(|s| s.opens(is_file))
+            }
+            _ => false,
+        }
+    }
+
     /// Human-readable gaps contributed by this step (empty when fully covered).
     pub fn gaps(&self) -> Vec<String> {
         match self {
-            Step::Op(_) | Step::Inert(_) | Step::Shell { .. } | Step::Fallback { .. } | Step::Oort(_) => vec![],
+            Step::Op(_) | Step::Inert(_) | Step::Shell { .. } | Step::Oort(_) => vec![],
             // A boundary is bookkeeping about where one invocation ends, not work.
             Step::Boundary { .. } => vec![],
             Step::File(_) | Step::Jq(_) | Step::Sssom(_) | Step::OwlmakeCli { .. } => vec![],
@@ -867,7 +893,7 @@ impl Step {
             // A refusal is the command's own failure, run when the step is.
             Step::Refused { .. } => vec![],
             Step::Capture { .. } => vec![],
-            Step::MayFail(cmd) => cmd.iter().flat_map(|s| s.gaps()).collect(),
+            Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().flat_map(|s| s.gaps()).collect(),
 
             // A branch is covered exactly when both of its bodies are.
             Step::Branch { then_steps, else_steps, .. } => then_steps
@@ -887,7 +913,9 @@ impl Step {
             Step::Partial { gaps, .. } => gaps.clone(),
             Step::UnsupportedSubcommand(name) => vec![format!("unsupported ontology subcommand `{name}`")],
             Step::UnsupportedOptions { command, options } => unsupported_options(command, options),
-            Step::MayFail(cmd) => cmd.iter().flat_map(|s| s.unrunnable_gaps()).collect(),
+            Step::MayFail(steps) | Step::OrElse { steps, .. } => {
+                steps.iter().flat_map(|s| s.unrunnable_gaps()).collect()
+            }
             Step::Branch { then_steps, else_steps, .. } => then_steps
                 .iter()
                 .chain(else_steps)
@@ -916,8 +944,9 @@ impl Step {
             Step::Jq(args) => format!("jq {}", args.join(" ")),
             Step::Sssom(args) => format!("sssom {}", args.iter().skip(1).cloned().collect::<Vec<_>>().join(" ")),
             Step::Inert(c) => format!("sh: {} (no effect)", first_word(c)),
-            Step::Fallback { command, requires } => {
-                let mut d = format!("|| {command}");
+            Step::OrElse { steps, command, requires } => {
+                let list: Vec<String> = steps.iter().map(|s| s.label()).collect();
+                let mut d = format!("{} || {command}", list.join(", "));
                 if !requires.is_empty() {
                     d.push_str(&format!(" (requires {})", requires.join(", ")));
                 }
