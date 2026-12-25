@@ -5260,6 +5260,46 @@ imports:
         std::fs::remove_dir_all(&base).ok();
     }
 
+    /// A file states of an import's `product` what the repository says of it,
+    /// and none of the fields it says nothing in; read back, it is the same
+    /// product.
+    #[test]
+    fn an_import_product_states_only_what_it_says() {
+        let base = std::env::temp_dir().join(format!("owlmake-product-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let import = |id: &str, product: serde_json::Value| {
+            serde_json::json!({
+                "id": id,
+                "source": format!("http://purl.obolibrary.org/obo/{id}.owl"),
+                "output": format!("imports/{id}_import.owl"),
+                "steps": [{ "op": "convert", "format": "ofn" }],
+                "product": product
+            })
+        };
+        let spec: OwlmakeSpec = serde_json::from_value(serde_json::json!({
+            "min_owlmake_version": PLAN_FORMAT_MIN_VERSION,
+            "emulate_odk_version": crate::odk::builtin::BEHAVIOUR_SET,
+            "id": "tiny",
+            "imports": [
+                import("cl", serde_json::json!({ "id": "cl", "mirror_type": "custom" })),
+                import("go", serde_json::json!({ "id": "go", "base_iris": ["http://purl.obolibrary.org/obo/GO"], "is_large": true })),
+            ],
+        }))
+        .unwrap();
+        let path = base.join("owlmake.yaml");
+        save(&spec, &path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("  product: {id: cl, mirror_type: custom}\n"), "{text}");
+        for unsaid in ["mirror_from", "make_base", "use_base"] {
+            assert!(!text.contains(unsaid), "`{unsaid}` says nothing of either import:\n{text}");
+        }
+        let back = load(&path).unwrap();
+        let products = |spec: &OwlmakeSpec| spec.imports.iter().map(|i| i.product.clone().unwrap()).collect::<Vec<_>>();
+        assert_eq!(products(&back), products(&spec));
+
+        std::fs::remove_dir_all(&base).ok();
+    }
+
     #[test]
     fn free_text_is_written_as_it_runs() {
         let base =
@@ -5746,7 +5786,11 @@ mod format_floor_tests {
         // build makes included, and no longer the lists that one is made from.
         // Only the description changes, and an older build reads the field as
         // this one does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a1e6003ffdf3c213";
+        //
+        // An import's `product` leaves out a field that says nothing: no
+        // source of its own, no base, not a large import. Each was optional
+        // already with that default, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "23a59c403a997c9c";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

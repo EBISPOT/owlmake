@@ -10,7 +10,9 @@
 //! inverse. `read` is the first thing done to a file and `state` the last
 //! thing done before one is written, so nothing between them meets the form.
 //! The names are the file's own words: nothing is read from a directory here,
-//! which is what tells this from a pattern ([`crate::plan::listing`]).
+//! which is what tells this from a pattern ([`crate::plan::listing`]). An
+//! element made for a name may hold one: a report on each release runs every
+//! query a folder holds, and states the folder's pattern once for all of them.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -85,7 +87,7 @@ pub fn state(elements: &mut Vec<Value>, named_by: &str) {
                 .get(named_by)
                 .and_then(Value::as_str)
                 .is_some_and(crate::plan::stems::holds_stem);
-            let plain = element.get(named_by).is_some_and(Value::is_string) && !states_a_form(element) && !pattern;
+            let plain = element.get(named_by).is_some_and(Value::is_string) && !states_names(element) && !pattern;
             plain.then(|| shape(element))
         })
         .collect();
@@ -157,13 +159,14 @@ pub fn state(elements: &mut Vec<Value>, named_by: &str) {
     }
 }
 
-/// Whether `value` holds a form a file states in place of an element or a
-/// text: such an element is left as it is.
-fn states_a_form(value: &Value) -> bool {
+/// Whether `value` holds [`NAME`], or names stated with the element made for
+/// one: such an element is left as it is, since reading it back would put a
+/// name there. A pattern is neither.
+fn states_names(value: &Value) -> bool {
     match value {
-        Value::String(text) => text.contains("{each:"),
-        Value::Array(items) => items.iter().any(states_a_form),
-        Value::Object(map) => map.contains_key("each") || map.values().any(states_a_form),
+        Value::String(text) => text.contains(NAME),
+        Value::Array(items) => items.iter().any(states_names),
+        Value::Object(map) => stated(value).is_some() || map.values().any(states_names),
         _ => false,
     }
 }
@@ -474,18 +477,39 @@ mod tests {
         );
     }
 
+    /// MONDO's `all_reports_sparqlqc_%` runs the queries of one folder over each
+    /// of seven releases.
     #[test]
-    fn an_element_that_states_a_pattern_is_left_alone() {
-        let pattern = |name: &str| {
-            json!({ "target": format!("tmp/{name}.txt"), "needs": [{ "each": "data/*.tsv", "as": "{each:path}" }] })
+    fn elements_that_state_one_pattern_are_stated_once() {
+        let checked = |name: &str| {
+            json!({
+                "target": format!("all_reports_{name}"),
+                "needs": [{ "each": "data/*.tsv", "as": "{each:path}" }],
+                "steps": [{
+                    "op": "query",
+                    "selects": [{
+                        "each": "qc/qc-*.sparql",
+                        "as": { "query": "{each:path}", "output": format!("reports/{name}-{{each:stem}}.tsv") }
+                    }]
+                }]
+            })
         };
-        let written = vec![pattern("a"), pattern("b")];
+        let written = vec![checked("2017"), checked("2018"), checked("mondo-owl")];
+        let mut stated = written.clone();
+        state(&mut stated, "target");
+        assert_eq!(stated, vec![json!({ "each": ["2017", "2018", "mondo-owl"], "as": checked("{each:name}") })]);
+        // Reading gives the names back and leaves each pattern for its own reader.
+        let mut read_back = Value::Array(stated);
+        read(&mut read_back);
+        assert_eq!(read_back, Value::Array(written));
+    }
+
+    #[test]
+    fn an_element_that_holds_the_text_of_a_name_is_left_alone() {
+        let holds = |name: &str| json!({ "target": format!("tmp/{name}.txt"), "command": "echo {each:name}" });
+        let written = vec![holds("a"), holds("b")];
         let mut stated = written.clone();
         state(&mut stated, "target");
         assert_eq!(stated, written);
-        // …and a pattern is not names: reading leaves it for its own reader.
-        let mut read_back = Value::Array(written.clone());
-        read(&mut read_back);
-        assert_eq!(read_back, Value::Array(written));
     }
 }
