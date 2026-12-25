@@ -2449,6 +2449,131 @@ fn a_module_follows_the_release_its_mirror_is_pinned_to() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// MONDO's `p1` in small, laid out afresh at `root`: a target that asks for a
+/// chain only pattern rules make, from a table (`data/acute.tsv`) the repository
+/// does not hold. `kept/acute.txt` is made by such a rule too, and is committed,
+/// and `own.owl` has a rule of its own that needs a file nothing makes.
+fn pattern_chain_fixture(root: &Path, plan: Option<&str>) {
+    let _ = std::fs::remove_dir_all(root);
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("Makefile"),
+        "all: p1 p2 kept/acute.txt own.owl\n\
+         \n\
+         p1: merge-acute\n\
+         \n\
+         p2: merge-known\n\
+         \n\
+         merge-%: data/%.owl tmp/remove_%.ru\n\
+         \tcat $^ > merged-$*.txt\n\
+         \n\
+         data/%.owl: data/%.tsv\n\
+         \tcp $< $@\n\
+         \n\
+         data/%_terms.txt: data/%.tsv\n\
+         \tsort $< > $@\n\
+         \n\
+         tmp/remove_%.ru: data/%_terms.txt\n\
+         \tmkdir -p tmp && sed 's/^/remove /' $< > $@\n\
+         \n\
+         kept/%.txt: data/%.tsv\n\
+         \tcp $< $@\n\
+         \n\
+         own.owl: absent.tsv\n\
+         \tcp $< $@\n",
+    );
+    write(&ont.join("data/known.tsv"), "known\n");
+    write(&ont.join("kept/acute.txt"), "committed\n");
+    write(&ont.join("x-edit.ofn"), "Ontology(<http://example.org/x-edit.owl>)\n");
+    if let Some(plan) = plan {
+        write(&root.join("owlmake.yaml"), plan);
+        std::fs::remove_file(ont.join("Makefile")).unwrap();
+    }
+}
+
+/// A target only a pattern rule makes is a target while there is something to
+/// make it from, as it is for GNU make (#137). While the file its chain begins
+/// with is not there and nothing makes it, `--list-targets` does not name the
+/// target, asking for it fails by its own name, and a committed file of its name
+/// stands. The plan states the target all the same, so the file a curator adds
+/// is all that is needed, from the plan alone.
+#[test]
+fn a_target_a_pattern_rule_makes_from_nothing_is_no_target_until_the_file_is_there() {
+    let root = scratch("pattern_chain");
+    let ont = root.join("src/ontology");
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        let said = format!("{}{}", String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout));
+        (out.status.success(), said)
+    };
+    let listed = || -> Vec<String> {
+        let out = bin().args(["make", "--list-targets", "-C"]).arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).lines().filter(|l| !l.contains("{stem}")).map(str::to_string).collect()
+    };
+    const CHAIN: [&str; 4] = ["data/acute.owl", "data/acute_terms.txt", "merge-acute", "tmp/remove_acute.ru"];
+
+    // The plan is the same whether or not the table is there.
+    pattern_chain_fixture(&root, None);
+    assert!(om(&["--plan-only", "--regenerate"]).0, "the build did not plan");
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    pattern_chain_fixture(&root, None);
+    write(&ont.join("data/acute.tsv"), "acute\n");
+    assert!(om(&["--plan-only", "--regenerate"]).0, "the build did not plan");
+    assert_eq!(plan, std::fs::read_to_string(root.join("owlmake.yaml")).unwrap(), "the plan depends on a table");
+    for name in CHAIN {
+        assert!(plan.contains(name), "the plan does not state `{name}`:\n{plan}");
+    }
+
+    // What GNU make says there is no rule for, where it is installed: nothing
+    // `--list-targets` names, and every target of the chain.
+    let make_has = |name: &str| -> Option<bool> {
+        let out = Command::new("make").args(["-n", name, "-C"]).arg(&ont).output().ok()?;
+        Some(!String::from_utf8_lossy(&out.stderr).contains(&format!("No rule to make target '{name}'.")))
+    };
+    pattern_chain_fixture(&root, None);
+    let names = listed();
+    for name in &names {
+        assert_ne!(make_has(name), Some(false), "`{name}` is listed, and make has no rule for it");
+    }
+    for name in CHAIN {
+        assert_ne!(make_has(name), Some(true), "make has a rule for `{name}`");
+        assert!(!names.iter().any(|n| n == name), "`{name}` is listed, and nothing makes it: {names:?}");
+    }
+    for name in ["p1", "p2", "merge-known", "tmp/remove_known.ru", "kept/acute.txt", "own.owl"] {
+        assert!(names.iter().any(|n| n == name), "`{name}` is not listed: {names:?}");
+    }
+
+    // Asked for, it is not there to make; asked for by another, that one is named.
+    pattern_chain_fixture(&root, Some(&plan));
+    for name in CHAIN {
+        let (ok, said) = om(&[name]);
+        assert!(!ok && said.contains(&format!("no rule to make target `{name}`:")), "`om make {name}`:\n{said}");
+        assert!(said.contains("data/acute.tsv"), "`om make {name}` does not say what is missing:\n{said}");
+    }
+    let (ok, said) = om(&["p1"]);
+    assert!(!ok && said.contains("no rule to make target `merge-acute`, needed by `p1`"), "`om make p1`:\n{said}");
+    // One with a rule of its own is named by what it needs.
+    let (ok, said) = om(&["own.owl"]);
+    assert!(!ok && said.contains("no rule to make target `absent.tsv`, needed by `own.owl`"), "{said}");
+    // A committed file stands.
+    let (ok, said) = om(&["kept/acute.txt"]);
+    assert!(ok && said.contains("`kept/acute.txt` stands"), "`om make kept/acute.txt`:\n{said}");
+    assert_eq!(std::fs::read_to_string(ont.join("kept/acute.txt")).unwrap(), "committed\n");
+
+    // The table is added: the plan alone has the targets, and makes them.
+    write(&ont.join("data/acute.tsv"), "acute\n");
+    let names = listed();
+    for name in CHAIN {
+        assert!(names.iter().any(|n| n == name), "`{name}` is not listed with its table there: {names:?}");
+    }
+    let (ok, said) = om(&["p1", "kept/acute.txt"]);
+    assert!(ok, "`om make p1` failed with the table there:\n{said}");
+    assert_eq!(std::fs::read_to_string(ont.join("merged-acute.txt")).unwrap(), "acute\nremove acute\n");
+    assert_eq!(std::fs::read_to_string(ont.join("kept/acute.txt")).unwrap(), "acute\n");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A table made from a mirror the build fetches by a rule follows that mirror,
 /// as make has it follow: once the mirror is newer than the table, the next
 /// build makes the table again, with the Makefile and from the file alone

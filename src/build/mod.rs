@@ -176,6 +176,9 @@ pub struct Repo<'a> {
     /// after the release phase, and `mondo.json` was no longer under
     /// `src/ontology` to read.
     pub output_dir: PathBuf,
+    /// Which of the plan's targets its pattern targets make, worked out when the
+    /// first target is looked at ([`Repo::missing_for`]).
+    pattern_made: std::sync::OnceLock<crate::plan::stems::PatternMade>,
 }
 
 impl<'a> Repo<'a> {
@@ -210,7 +213,38 @@ impl<'a> Repo<'a> {
             jobs: opts.jobs.max(1),
             assume_new: opts.assume_new.clone(),
             output_dir: opts.output_dir.clone(),
+            pattern_made: Default::default(),
         }
+    }
+
+    /// The file for want of which the build has no rule for `target` as the tree
+    /// stands now ([`PatternMade::missing_for`]): asked when the target's turn
+    /// comes, so that a file an earlier target of the run wrote is there.
+    ///
+    /// [`PatternMade::missing_for`]: crate::plan::stems::PatternMade::missing_for
+    fn missing_for(&self, target: &str) -> Result<Option<String>> {
+        let made = match self.pattern_made.get() {
+            Some(made) => made,
+            None => {
+                let made = crate::plan::stems::PatternMade::of(self.plan)?;
+                self.pattern_made.get_or_init(|| made)
+            }
+        };
+        Ok(made.missing_for(target, &|file| self.target_file(file).is_some() || assumed_new(self, file)))
+    }
+
+    /// Whether the build has a rule for `target` as the tree stands now. Without
+    /// one, a file on disk stands and is said to, and one that is not there is
+    /// an error ([`NoRule`]).
+    fn has_rule(&self, target: &str) -> Result<bool> {
+        let Some(missing) = self.missing_for(target)? else { return Ok(true) };
+        if self.target_file(target).is_none() {
+            return Err(NoRule { target: target.to_string(), needed_by: None, missing }.into());
+        }
+        status!(
+            "make: `{target}` stands: it would be made from `{missing}`, which is not there and which nothing makes"
+        );
+        Ok(false)
     }
 
     /// Where `target`'s own file is, if it exists.
@@ -347,6 +381,39 @@ impl<'a> Repo<'a> {
             .chain(self.plan.artefacts.iter())
             .find(|a| a.target == name && !a.missing_rule)
     }
+}
+
+/// No rule makes a target, since the pattern target that makes it begins with a
+/// file that is not there and that nothing makes.
+#[derive(Debug)]
+struct NoRule {
+    target: String,
+    /// The target that asked for it, where one did.
+    needed_by: Option<String>,
+    missing: String,
+}
+
+impl std::fmt::Display for NoRule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "no rule to make target `{}`", self.target)?;
+        if let Some(by) = &self.needed_by {
+            write!(f, ", needed by `{by}`")?;
+        }
+        write!(f, ": it would be made from `{}`, which is not there and which nothing makes", self.missing)
+    }
+}
+
+impl std::error::Error for NoRule {}
+
+/// `built`, what came of building a prerequisite of `target`: where no rule makes
+/// the prerequisite, the error says what needed it.
+fn needed_by(target: &str, built: Result<()>) -> Result<()> {
+    built.map_err(|mut e| {
+        if let Some(no_rule) = e.downcast_mut::<NoRule>() {
+            no_rule.needed_by.get_or_insert_with(|| target.to_string());
+        }
+        e
+    })
 }
 
 /// A target that exists only while the mirrors are being refreshed — so with them
@@ -1275,14 +1342,9 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         // built once the artefacts ahead of it in the plan exist.
         let prereqs = (|| -> Result<()> {
             for need in &a.needs {
-                ensure_prerequisite(
-                    repo,
-                    need,
-                    &prereq_index,
-                    &prereq_done,
-                    &catalog,
-                    &tmp,
-                    opts,
+                needed_by(
+                    &a.target,
+                    ensure_prerequisite(repo, need, &prereq_index, &prereq_done, &catalog, &tmp, opts),
                 )?;
             }
             Ok(())
@@ -2732,6 +2794,11 @@ fn visit_target_recipe(
         );
     }
 
+    // A target the build has no rule for is looked at no further.
+    if !repo.has_rule(target)? {
+        return Ok(());
+    }
+
     // A file made from a mirror this run cannot make stands, before anything
     // else it is made from is looked at.
     if repo.dir.join(target).is_file() {
@@ -2811,7 +2878,7 @@ fn visit_target_recipe(
                 return Ok(());
             }
             let mut seen = std::collections::HashSet::new();
-            let r = run_target_recipe_inner(repo, pre, &mut seen);
+            let r = needed_by(target, run_target_recipe_inner(repo, pre, &mut seen));
             if aggregate {
                 match &r {
                     Ok(()) => status!("[PASS] {pre}"),
@@ -2833,7 +2900,7 @@ fn visit_target_recipe(
     } else {
         for pre in to_build {
             if !aggregate {
-                run_target_recipe_inner(repo, pre, seen)?;
+                needed_by(target, run_target_recipe_inner(repo, pre, seen))?;
                 continue;
             }
             // Already visited via another path: it ran, and reporting it twice
@@ -2842,7 +2909,7 @@ fn visit_target_recipe(
                 status!("[ ok ] {pre} (already run)");
                 continue;
             }
-            match run_target_recipe_inner(repo, pre, seen) {
+            match needed_by(target, run_target_recipe_inner(repo, pre, seen)) {
                 Ok(()) => status!("[PASS] {pre}"),
                 Err(e) => {
                     status!("[FAIL] {pre}: {e:#}");
@@ -6668,6 +6735,9 @@ fn ensure_prerequisite(
         // Not a generated file (a committed source, or a target with no recipe).
         return Ok(());
     };
+    if !repo.has_rule(target)? {
+        return Ok(());
+    }
     // Every prerequisite is brought up to date FIRST, and only then are mtimes
     // compared. Testing the target before its prerequisites exist reads a rule that
     // has not run as a rule that need not run.
@@ -6688,7 +6758,7 @@ fn ensure_prerequisite(
             unmade_intermediates.push(need);
             continue;
         }
-        ensure_prerequisite(repo, need, by_target, done, catalog, work, opts)?;
+        needed_by(target, ensure_prerequisite(repo, need, by_target, done, catalog, work, opts))?;
     }
     // A file another target's steps write is made when that target is, and it
     // was just brought up to date.
