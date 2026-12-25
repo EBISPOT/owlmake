@@ -372,6 +372,11 @@ pub fn merge_equivalent_sets(
     out.cross_shared = renamed.cross_shared;
     out.shared_occurrences = renamed.shared_occurrences;
     out.owl_shared_owners = renamed.owl_shared_owners;
+    // The sets are merged over the ontology and what its imports lent it, and
+    // the result holds both.
+    if renamed.closure_lent {
+        out.drop_imports();
+    }
     Ok(out)
 }
 

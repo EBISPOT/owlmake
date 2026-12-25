@@ -1,0 +1,42 @@
+format-version: 1.2
+data-version: releases/2020-01-02
+ontology: tiny
+
+[Term]
+id: TINY:0000001
+name: a
+
+[Term]
+id: TINY:0000002
+name: b
+is_a: TINY:0000001
+
+[Term]
+id: TINY:0000003
+name: c
+is_a: TINY:0000002
+is_a: TINY:0000001
+relationship: part_of TINY:0000004
+relationship: part_of TINY:0000005
+
+[Term]
+id: TINY:0000004
+name: d
+
+[Term]
+id: TINY:0000005
+name: e
+is_a: TINY:0000004
+
+[Term]
+id: TINY:0000006
+name: f
+is_a: TINY:0000003
+relationship: part_of TINY:0000004
+
+[Typedef]
+id: part_of
+name: part of
+xref: BFO:0000050
+is_transitive: true
+

@@ -447,12 +447,6 @@ fn gather(model: &Model) -> Vec<Fact> {
             _ => {}
         }
     }
-    f.qualifiers.clear();
-    if !ontology.is_empty() {
-        for import in &model.inlined_imports {
-            f.push(&ontology, "import", "", import.clone(), "", "iri");
-        }
-    }
     let mut out = f.out;
     out.sort();
     out.dedup();

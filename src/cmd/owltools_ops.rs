@@ -66,7 +66,9 @@ pub fn run_subset(args: SubsetArgs) -> Result<()> {
 /// positional; the ops run in order; the output section begins at `-o`
 /// (`-f FMT` then the file).
 pub fn owltools_main(args: &[String]) -> i32 {
-    match owltools_run(args) {
+    // What it reads is read in the profile it saves in: see
+    // `Model::owlapi_456`.
+    match crate::io::obo::reading_456(|| owltools_run(args)) {
         Ok(code) => code,
         Err(e) => {
             eprintln!("owltools: {e:#}");
@@ -1024,19 +1026,26 @@ fn class_sig(ce: &CE<Str>) -> HashSet<String> {
 /// `--remove-axiom-annotations`: replace every annotated axiom with its
 /// annotation-free version. Ontology annotations and annotation-assertion
 /// *values* are untouched; only the annotations attached to an axiom are cleared.
-pub fn remove_axiom_annotations(model: Model) -> Model {
+///
+/// An axiom an import lent is the import's, and is left as it is.
+pub fn remove_axiom_annotations(mut model: Model) -> Model {
     let comps: Vec<AnnotatedComponent<Str>> = model
         .ont
         .iter()
         .map(|ac| {
             let mut ac = ac.clone();
-            if !ac.ann.is_empty() {
+            if !model.imported_components.contains(&ac) {
                 ac.ann = Default::default();
             }
             ac
         })
         .collect();
-    rebuild(model, comps)
+    // The closure stays lent: what is rebuilt is the root that imports it.
+    let closure_lent = std::mem::take(&mut model.closure_lent);
+    let imports_closure = model.imports_closure.take();
+    let imported_components = std::mem::take(&mut model.imported_components);
+    let import_sources = std::mem::take(&mut model.import_sources);
+    Model { closure_lent, imports_closure, imported_components, import_sources, ..rebuild(model, comps) }
 }
 
 /// Object-property IRIs used in a component's signature (not annotation
@@ -1177,7 +1186,8 @@ pub fn make_subset_by_properties(model: Model, prop_tokens: &[String]) -> Model 
 }
 
 /// Rebuild a [`Model`] from a component vector, preserving the prefix map and
-/// serialization metadata of `base`.
+/// serialization metadata of `base`. Components picked from an ontology and what
+/// its imports lent it are complete without the imports, and the result has none.
 fn rebuild(base: Model, comps: Vec<AnnotatedComponent<Str>>) -> Model {
     use horned_owl::model::MutableOntology;
     use horned_owl::ontology::set::SetOntology;
@@ -1189,6 +1199,8 @@ fn rebuild(base: Model, comps: Vec<AnnotatedComponent<Str>>) -> Model {
     m.banner_labels = base.banner_labels;
     m.import_order = base.import_order;
     m.idspaces = base.idspaces;
+    m.closure_lent = base.closure_lent;
+    m.detach_import_closure();
     m
 }
 
@@ -1948,7 +1960,7 @@ fn export_parents(
 /// annotation's hash, and within a bucket the order the ontology hands the
 /// entity's annotation assertions over, which is bucket order by axiom hash
 /// over every annotation of that subject.
-fn owltools_labels(model: &Model) -> HashMap<String, String> {
+pub(crate) fn owltools_labels(model: &Model) -> HashMap<String, String> {
     const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
     let mut cands: HashMap<String, Vec<(i32, i32, Option<String>)>> = HashMap::new();
     let mut subject_ann_count: HashMap<String, usize> = HashMap::new();

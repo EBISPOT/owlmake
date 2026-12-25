@@ -1,0 +1,16 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Ontology(<http://purl.obolibrary.org/obo/tiny.owl>
+<http://purl.obolibrary.org/obo/tiny/releases/2020-01-02/tiny.owl>
+Declaration(Class(:TINY_0000001))
+Declaration(Class(:TINY_0000002))
+Declaration(NamedIndividual(:TINY_0000003))
+DisjointClasses(:TINY_0000001 :TINY_0000002)
+ClassAssertion(:TINY_0000001 :TINY_0000003)
+ClassAssertion(:TINY_0000002 :TINY_0000003)
+)
