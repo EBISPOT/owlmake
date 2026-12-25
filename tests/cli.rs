@@ -5254,9 +5254,10 @@ fn an_rdf_document_takes_the_kinds_of_entities_from_its_imports() {
 /// domain, a range, a sub-property axiom. One that cannot be is left as it is,
 /// and so is every axiom of a property declared as two things, or as none, and
 /// what annotates an axiom or the ontology. It holds of what an import says of a
-/// property that only its importer declares. An ontology corrected so declares
-/// what it alone names, and not what its imports do. As ROBOT 1.9.11 converts
-/// and merges `declared-properties`.
+/// property that only its importer declares. An ontology with such an axiom,
+/// corrected or not, declares what it names itself and leaves what only its
+/// imports name to them. As ROBOT 1.9.11 converts and merges
+/// `declared-properties`.
 #[test]
 fn an_axiom_fits_the_kind_its_property_is_declared_as() {
     assert_fixture_writes(
@@ -5266,6 +5267,8 @@ fn an_axiom_fits_the_kind_its_property_is_declared_as() {
             ("convert", "root.ofn", "root.convert.robot.owl"),
             ("convert", "root.ofn", "root.convert.robot.owx"),
             ("merge", "root.ofn", "root.merge.robot.ofn"),
+            ("convert", "uncorrectable.ofn", "uncorrectable.convert.robot.ofn"),
+            ("convert", "uncorrectable.ofn", "uncorrectable.convert.robot.owx"),
             ("convert", "alone.ofn", "alone.convert.robot.ofn"),
             ("convert", "alone.ofn", "alone.convert.robot.ttl"),
         ],
