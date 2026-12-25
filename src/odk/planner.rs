@@ -318,7 +318,10 @@ type Values = std::collections::BTreeMap<String, String>;
 
 /// Record how each target is built under the values the build's own recipes
 /// give variables the configuration assigns, when a recipe starts a make
-/// (`$(MAKE) check TSV=data.tsv`).
+/// (`$(MAKE) check TSV=data.tsv`), and variables it reads and leaves to its
+/// caller where part of the plan's shape is decided by the value
+/// ([`crate::plan::Parameter::fixed`]). A value a recipe gives any other
+/// parameter is a run's like any, and the steps that read it are handed it.
 ///
 /// That make reads the configuration with those values in place of what it
 /// assigns, as it does for any command line, and with what the make that ran
@@ -348,11 +351,14 @@ type Values = std::collections::BTreeMap<String, String>;
 /// refused by name, as it is for any value the configuration does not give.
 fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> Result<()> {
     use crate::plan::{Branch, BranchOf, GoalCase};
-    let assigned = plan.assigned.clone();
+    let mut assigned = plan.assigned.clone();
+    for (name, parameter) in plan.parameters.iter().filter(|(_, p)| p.fixed) {
+        assigned.entry(name.clone()).or_insert_with(|| Some(parameter.default.clone()));
+    }
     let catalog = plan.catalog_file.clone();
     let parameters = plan.parameters.clone();
-    // Whether `value` is what the configuration itself gives `name`: also where
-    // it reads the variable before it assigns it, if it does.
+    // Whether `value` is what the plan is written under for `name`: also where
+    // the configuration reads the variable before it assigns it, if it does.
     let own = |name: &str, value: &str| match assigned.get(name) {
         _ if parameters.get(name).is_some_and(|p| p.fixed && p.default.trim() != value.trim()) => false,
         Some(Some(own)) if own.trim() == value.trim() => true,
@@ -362,8 +368,8 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
         _ => false,
     };
     // What a make started with `args` by a make given `under` is given of
-    // the variables the configuration assigns, where it differs from what
-    // they are assigned, and the goals it names.
+    // those variables, where it differs from what the plan is written under,
+    // and the goals it names.
     let started = |args: &[String], under: &Values| -> (Values, Vec<String>) {
         let mut values = under.clone();
         for (name, value) in args.iter().filter_map(|a| command_line_assignment(a)) {
@@ -483,8 +489,8 @@ fn recipe_assignment_branches(
 ) -> Result<Option<(Vec<(String, crate::plan::Branch)>, Option<crate::plan::GoalCase>, Option<crate::plan::ExportCase>)>> {
     use crate::plan::Branch;
     // What a plan says besides its targets, its default goal and the values
-    // of the variables the configuration assigns, the ones given here as
-    // parameters among them: one the build reads before it assigns it.
+    // of the variables the configuration assigns. One given here is no parameter
+    // of the build under the set, which has its value.
     let rest = |plan: &Plan| -> Result<serde_json::Value> {
         let mut value = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan))?;
         let artefacts: Vec<&str> = plan.artefacts.iter().map(|a| a.target.as_str()).collect();
@@ -771,9 +777,12 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
         let target = rule.targets.first().map(String::as_str).unwrap_or_default();
         let _own = make.reading_for(target);
         // A line is read as the rule's recipe reads it: with what it needs.
-        let mut autos = Autos::of_rule(target, &Needed::of(&rule.prereqs, target), &rule.order_only, rule.stem.as_ref());
+        let autos = Autos::of_rule(target, &Needed::of(&rule.prereqs, target), &rule.order_only, rule.stem.as_ref());
         for line in &rule.recipe {
             let words = make.line_words(line, &autos, target);
+            // What a line of the recipe assigns at once (`$(eval X := $(NAME))`)
+            // holds the value as the line was read.
+            stated.extend(autos.read_by_assignments());
             if !words.contains(MARK) {
                 continue;
             }
@@ -1265,32 +1274,9 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     drop(unknown);
 
+    make.settle_what_recipes_assign();
+    make.refuse_a_recipe_ignored_for_some();
     refuse_uncarried(make)?;
-
-    // `$(eval)` is the one function whose whole effect is a SIDE effect, so the
-    // empty expansion above cannot speak for it. In a recipe it is resolved at
-    // ingest (`parse_eval_assignment`), which is where ODK uses it — `$(eval
-    // TERM_ID := $(TERM_appendicular))` ahead of each of UBERON's fourteen
-    // `$(SUBSETCMD)` subsets. In a VARIABLE DEFINITION nothing resolves it: the
-    // variables it would define are never defined, and every later reference to
-    // them expands to nothing. That is exactly the silent-shortfall this refuses.
-    // A simply expanded variable's value is text that no reference expands.
-    let eval_vars: Vec<&str> = make
-        .vars
-        .iter()
-        .filter(|(_, v)| !v.simple && (v.value.contains("$(eval") || v.value.contains("${eval")))
-        .map(|(k, _)| k.as_str())
-        .collect();
-    if !eval_vars.is_empty() {
-        let mut names: Vec<&str> = eval_vars;
-        names.sort_unstable();
-        anyhow::bail!(
-            "`$(eval)` in the definition of {} — owlmake resolves an `$(eval)` \
-             assignment in a RECIPE, but not one that defines variables at parse \
-             time, so whatever it defines would silently be empty",
-            names.join(", ")
-        );
-    }
 
     // The paths the plan produces WITHOUT a rule of its own, recorded because
     // nothing downstream can work them out. A rule naming `mirror/cl.owl` or
@@ -2344,14 +2330,6 @@ fn plan_rule_read(
         if let Some(needs) = begins.get(&at) {
             autos.set_needs(needs);
         }
-        // A recipe-time `$(eval VAR := VALUE)` assignment produces no command. It
-        // is resolved HERE, at ingest, so the recorded step carries the real command
-        // line and execution needs no make — UBERON's `$(SUBSETCMD)` targets set
-        // `TERM_ID` this way before each invocation.
-        if let Some((name, value)) = parse_eval_assignment(line.trim(), make, &autos) {
-            autos.set(&name, &value);
-            continue;
-        }
         // The line as its commands are read: each command it holds for the
         // build to run stands as one word, and is written into the steps as
         // what the plan says of it once the line is read.
@@ -2366,6 +2344,13 @@ fn plan_rule_read(
             },
             &|line| is_robot_line(line, robot_prefix),
         );
+        // A line that assigns a variable and does no more (`$(eval VAR := VALUE)`)
+        // runs no command. The value is in the lines after it, so the recorded step
+        // carries the real command line and execution needs no make — UBERON's
+        // `$(SUBSETCMD)` targets set `TERM_ID` this way before each invocation.
+        if parked.is_blank() {
+            continue;
+        }
         make.name_the_files_read(&mut parked, &read, &steps, false);
         let expanded = parked.line.clone();
         // A line whose shell runs a command between backticks runs it when the
@@ -2836,10 +2821,11 @@ fn default_targets(
         // makes one of them writes those as well.
         let made_with = |t: &str| -> Vec<String> {
             let Some(r) = make.rules.get(t) else { return Vec::new() };
+            let autos = Autos::of_a_recipe();
             let named: HashSet<String> = r
                 .recipe
                 .iter()
-                .flat_map(|l| make.line_words(l, &Autos::default(), t).split_whitespace().map(str::to_string).collect::<Vec<_>>())
+                .flat_map(|l| make.line_words(l, &autos, t).split_whitespace().map(str::to_string).collect::<Vec<_>>())
                 .collect();
             r.targets.iter().filter(|o| o.as_str() != t && named.contains(o.as_str())).cloned().collect()
         };
@@ -4010,8 +3996,9 @@ fn cached_pattern_seed_query(repo: &OdkRepo) -> Option<String> {
     let seed_terms = format!("{tmpdir}/all_pattern_terms.txt");
     let rule = alt.rules.get(&seed_terms)?;
     // `$(ROBOT) query --use-graphs true -f csv -i $< --query $(SPARQLDIR)/terms.sparql $@`
+    let autos = Autos::of_a_recipe();
     for line in &rule.recipe {
-        let expanded = alt.line_words(line, &Autos::default(), &seed_terms);
+        let expanded = alt.line_words(line, &autos, &seed_terms);
         let toks: Vec<&str> = expanded.split_whitespace().collect();
         if let Some(i) = toks.iter().position(|t| *t == "--query" || *t == "-q") {
             if let Some(q) = toks.get(i + 1) {
@@ -4213,7 +4200,7 @@ fn dosdp_merge_steps(
         };
         // The opening merge reads `$^`, the products this step generates: one
         // name stands for them in it, and goes with it.
-        let mut autos = Autos::default();
+        let mut autos = Autos::of_a_recipe();
         m.with_switches_on(&PATTERN_SWITCHES, &mut autos);
         autos.set("^", "products.ofn");
         autos.set("@", &definitions);
@@ -4286,13 +4273,13 @@ fn dosdp_generate_options(
     rules: &[&super::makefile::Rule],
 ) -> DosdpGenerateOptions {
     let mut out = DosdpGenerateOptions::default();
-    let mut autos = Autos::default();
-    make.with_switches_on(&PATTERN_SWITCHES, &mut autos);
     let mut rules: Vec<&super::makefile::Rule> = rules.to_vec();
     // Deterministic: `rules` may come from a HashMap, and two rules could both
     // invoke the generator.
     rules.sort_by(|a, b| a.targets.cmp(&b.targets));
     for rule in rules {
+        let mut autos = Autos::of_a_recipe();
+        make.with_switches_on(&PATTERN_SWITCHES, &mut autos);
         for line in &rule.recipe {
             let expanded = make.engine_words(line, &autos, "the pattern products");
             if !expanded.contains(" generate") || !expanded.contains("dosdp") {
@@ -4494,7 +4481,10 @@ pub(crate) fn native_pattern_targets(
     let pattern_owl = format!("{patterndir}/pattern.owl");
     let built_by_dosdp = match make.rules.get(&pattern_owl) {
         None => true,
-        Some(r) => r.recipe.iter().any(|l| make.line_words(l, &Autos::default(), &pattern_owl).contains("dosdp-tools")),
+        Some(r) => {
+            let autos = Autos::of_a_recipe();
+            r.recipe.iter().any(|l| make.line_words(l, &autos, &pattern_owl).contains("dosdp-tools"))
+        }
     };
     if built_by_dosdp {
         add(pattern_owl);
@@ -4738,6 +4728,8 @@ fn plan_prerequisites(
         .keys()
         // And each a pattern rule makes that a line gives a variable by name.
         .chain(make.given_variables().filter(|t| !make.rules.contains_key(*t)))
+        // Or that `.IGNORE` names.
+        .chain(make.ignored_names().filter(|t| !make.rules.contains_key(*t)))
         .filter(|t| !super::makefile::declares_about_targets(t))
         .collect();
     others.sort();
@@ -4855,7 +4847,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
     artefacts.push(ArtefactPlan {
         target: full_target.clone(),
         input: Some(edit.clone()),
-        needs: vec![],
+        needs: vec![edit.clone()],
         order_only: vec![],
         steps: vec![
             Step::Op(merge()),
@@ -4889,7 +4881,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
     artefacts.push(ArtefactPlan {
         target: base_target.clone(),
         input: Some(edit.clone()),
-        needs: vec![],
+        needs: vec![edit.clone()],
         order_only: vec![],
         steps: vec![
             Step::Op(merge()),
@@ -4926,7 +4918,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         artefacts.push(ArtefactPlan {
             target: target.clone(),
             input: Some(full_target.clone()),
-        needs: vec![],
+        needs: vec![full_target.clone()],
         order_only: vec![],
         steps: vec![Step::Op(Op::Convert { format: Some(fmt.clone()), clean_obo: None, output: None, check: None })],
             gaps: vec![],
@@ -5070,11 +5062,6 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
         let mut autos = bound_for(repo, rule, stem.as_ref(), &target);
         repo.make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
         for line in &rule.recipe {
-            // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
-            if let Some((name, value)) = parse_eval_assignment(line.trim(), &repo.make, &autos) {
-                autos.set(&name, &value);
-                continue;
-            }
             let expanded =
                 repo.make.fixed_line_words(line, &autos, &target, &format!("the mirror of `{id}`"));
             let toks: Vec<&str> = expanded.split_whitespace().collect();
@@ -5200,14 +5187,6 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
         repo.make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
         let as_lines = runs_as_lines(&repo.make, &rule.recipe, &autos, &target, &robot_prefix);
         for line in &rule.recipe {
-            // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
-            if let Some((name, value)) = parse_eval_assignment(line.trim(), &repo.make, &autos) {
-                autos.set(&name, &value);
-                continue;
-            }
-            if repo.make.line_words(line, &autos, &target).trim().is_empty() {
-                continue;
-            }
             // Parse into OPS, like every other recipe: MONDO's mirror rules are a
             // `curl`, a `robot convert`, a `robot remove --axioms external` and an
             // `mv`, inside an `if [ $(MIR) = true ]` guard — all of which owlmake
@@ -5562,13 +5541,9 @@ fn runs_as_lines(
     target: &str,
     robot_prefix: &str,
 ) -> bool {
-    let mut autos = autos.clone();
+    let autos = autos.apart();
     let (mut ontology_lines, mut printed_lines) = (0, 0);
     for line in recipe {
-        if let Some((name, value)) = parse_eval_assignment(line.trim(), make, &autos) {
-            autos.set(&name, &value);
-            continue;
-        }
         let line = make.line_words(line, &autos, target);
         if !is_robot_line(&line, robot_prefix) {
             continue;
@@ -5831,11 +5806,6 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
     let as_lines = chain.iter().any(|link| runs_as_lines(make, &link.0, &link.1, &target, &robot_prefix));
     for (recipe, mut autos) in chain {
         for line in &recipe {
-            // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
-            if let Some((name, value)) = parse_eval_assignment(line.trim(), make, &autos) {
-                autos.set(&name, &value);
-                continue;
-            }
             let (mut parked, mut line_steps) = make.recipe_line(
                 line,
                 &autos,
@@ -5843,6 +5813,9 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 &|line| opening(line, steps_of_line(line, &robot_prefix, as_lines), &steps),
                 &|_| true,
             );
+            if parked.is_blank() {
+                continue;
+            }
             make.name_the_files_read(&mut parked, &line_steps, &steps, false);
             if parked.runs_backticks() && parked.backticks_only_read() {
                 line_steps = vec![robot::whole_line(&parked.line)];
@@ -6295,41 +6268,6 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
         a.language_annotations.extend(b.language_annotations);
         a.typed_annotations.extend(b.typed_annotations);
     }
-}
-
-/// Parse a recipe line that is a single `$(eval VAR <op> VALUE)` (or `${…}`)
-/// assignment, returning the variable name and its expanded value. Returns `None`
-/// for any line that is not such an assignment. Only the simple-variable
-/// assignment form `eval` is used for in ODK recipes is handled; the value is
-/// expanded immediately (`:=`/`=` are treated alike here, which suffices because
-/// the value is consumed right away by the next recipe line). A command in the
-/// value is not run: it is held, as on any recipe line, and every later use of
-/// the variable refers to the one capture it becomes.
-pub(super) fn parse_eval_assignment(
-    line: &str,
-    make: &super::makefile::MakeModel,
-    autos: &Autos,
-) -> Option<(String, String)> {
-    let body = line.strip_prefix("$(eval").or_else(|| line.strip_prefix("${eval"))?;
-    // Strip the single trailing close bracket of the eval call and surrounding
-    // whitespace; any inner `$(...)` keeps its own balanced brackets.
-    let body = body.trim();
-    let body = body.strip_suffix(')').or_else(|| body.strip_suffix('}'))?.trim();
-    // Split on the assignment operator (`:=`, `::=`, `?=`, `+=`, or `=`).
-    let (name, val) = ["::=", ":=", "?=", "+=", "="].iter().find_map(|op| {
-        body.split_once(*op).map(|(n, v)| (n.trim(), v.trim()))
-    })?;
-    if name.is_empty() || name.contains(char::is_whitespace) {
-        return None;
-    }
-    // A value that is a file's text as one line is read by the step that uses
-    // it, when it runs: running the command now would read the file as it is
-    // while the configuration is read — absent, when a rule of the build makes
-    // it.
-    if let Some(file) = make.eval_one_line_read(val, autos) {
-        return Some((name.to_string(), crate::build::recipe::one_line_ref(&file)));
-    }
-    Some((name.to_string(), make.expand_eval_value(val, autos).trim().to_string()))
 }
 
 /// `steps`, parsed from the recipe line `line` — unless the line uses a file's

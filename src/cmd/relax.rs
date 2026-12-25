@@ -200,7 +200,7 @@ pub fn step(
     piped: Option<crate::model::Model>,
     args: &Args,
 ) -> anyhow::Result<Option<crate::model::Model>> {
-    let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
+    let mut model = crate::cmd::take_or_load_no_imports(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
     let mut model = relax_with(model, &args.options());
     crate::cmd::maybe_save(&mut model, args.output.as_deref(), args.format.as_deref())?;

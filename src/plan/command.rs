@@ -758,10 +758,10 @@ pub(crate) fn word(text: &str) -> String {
 /// The test of a branch, as a shell writes it.
 fn test(condition: &Condition) -> String {
     match condition {
-        Condition::FileExists(f) => format!("[ -f {f} ]"),
-        Condition::FileNonEmpty(f) => format!("[ -s {f} ]"),
-        Condition::FileMissing(f) => format!("[ ! -f {f} ]"),
-        Condition::DirExists(f) => format!("[ -d {f} ]"),
+        Condition::FileExists(f) => format!("[ -f {} ]", word(f)),
+        Condition::FileNonEmpty(f) => format!("[ -s {} ]", word(f)),
+        Condition::FileMissing(f) => format!("[ ! -f {} ]", word(f)),
+        Condition::DirExists(f) => format!("[ -d {} ]", word(f)),
         Condition::Shell(text) => text.clone(),
     }
 }
@@ -795,8 +795,12 @@ fn file_operation(op: &FileOp) -> String {
         FileOp::Mkdir { paths, parents } => with("mkdir", &[("-p", *parents)], &[paths]),
         FileOp::Touch { paths } => with("touch", &[], &[paths]),
         FileOp::Concat { src, dst, append } => into_file(with("cat", &[], &[src]), dst, *append),
-        FileOp::Sort { input, output, unique } => {
-            with("sort", &[("-u", *unique)], &[input.as_slice(), &["-o".to_string(), output.clone()]])
+        FileOp::Sort { input, output, unique, reads_first } => {
+            let sort = |more: &[String]| with("sort", &[("-u", *unique)], &[input.as_slice(), more]);
+            match reads_first {
+                true => sort(&["-o".to_string(), output.clone()]),
+                false => into_file(sort(&[]), output, false),
+            }
         }
         FileOp::Print { message, dst, append, newline } => {
             let words = if message.is_empty() { Vec::new() } else { vec![message.clone()] };
@@ -992,6 +996,7 @@ mod tests {
             "robot convert -i a.owl -o b.owl || { cat b.owl && exit 1; }",
             "if [ -f a ]; then cp a b; if [ -s b ]; then echo some; else echo none; fi; else robot merge -i b.owl -o c.owl; fi",
             "if [ \"$X\" = y ]; then sed -i s/a/b/ c; fi",
+            "if [ ! -f 'late one.in' ]; then cp a b; fi",
             "for i in a b; do echo $i; done",
             "ontology-release-runner a.owl --outdir oort --simple --reasoner elk",
         ] {
