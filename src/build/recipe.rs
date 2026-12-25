@@ -1307,7 +1307,8 @@ fn run_sub(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(String
         return run_shell(sub, dir, exe, robot_prefix, env);
     };
     if robot::is_robot(argv, robot_prefix) {
-        let args = robot::robot_subcommand_args(argv, robot_prefix);
+        let mut args = vec!["robot".to_string()];
+        args.extend(robot::robot_subcommand_args(argv, robot_prefix));
         return run_tool(exe, &args, sub, dir, &redir, env);
     }
     if is_jq(head) {
@@ -1608,7 +1609,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
          for a in \"$@\"; do\n\
          \x20 n=$((n + 1))\n\
          \x20 if [ \"$value\" = jar ]; then\n\
-         \x20   case \"$a\" in robot.jar|*/robot.jar) shift \"$n\"; exec {exe} \"$@\";; esac\n\
+         \x20   case \"$a\" in robot.jar|*/robot.jar) shift \"$n\"; exec {exe} robot \"$@\";; esac\n\
          \x20   break\n\
          \x20 fi\n\
          \x20 if [ -n \"$value\" ]; then value=; continue; fi\n\
@@ -1616,7 +1617,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
          \x20   -jar) value=jar;;\n\
          \x20   -cp|-classpath|--class-path|-p|--module-path|--upgrade-module-path|--add-modules) value=path;;\n\
          \x20   -*) ;;\n\
-         \x20   org.obolibrary.robot.CommandLineInterface) shift \"$n\"; exec {exe} \"$@\";;\n\
+         \x20   org.obolibrary.robot.CommandLineInterface) shift \"$n\"; exec {exe} robot \"$@\";;\n\
          \x20   owltools.cli.CommandLineInterface) shift \"$n\"; exec {exe} owltools \"$@\";;\n\
          \x20   *) break;;\n\
          \x20 esac\n\
@@ -1651,7 +1652,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
         // A recipe's fetches, which owlmake makes itself.
         ("curl", format!("#!/bin/sh\nexec {exe} curl \"$@\"\n")),
         ("wget", format!("#!/bin/sh\nexec {exe} wget \"$@\"\n")),
-        ("robot", format!("#!/bin/sh\nexec {exe} \"$@\"\n")),
+        ("robot", format!("#!/bin/sh\nexec {exe} robot \"$@\"\n")),
         ("jq", format!("#!/bin/sh\nexec {exe} jq \"$@\"\n")),
         // A command-line SPARQL runner: MONDO's `mirror-ncbigene` is the only
         // recipe that calls one, and owlmake answers it with its own engine so
@@ -1719,14 +1720,13 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
 }
 
 /// The programs that are owlmake's own under any path, by file name, each
-/// with what this binary is given ahead of the program's arguments to be it:
-/// nothing for the ontology command, whose commands are this binary's.
+/// with what this binary is given ahead of the program's arguments to be it.
 ///
 /// A program of one of these names is owlmake's wherever a step names one:
 /// bare or by a path, as a command word, in an assignment ahead of a command,
 /// and in an assignment of the run that the processes of a step have in
 /// their environment.
-const SERVED_BY_PATH: [(&str, &str); 2] = [("robot", ""), ("owltools", " owltools")];
+const SERVED_BY_PATH: [(&str, &str); 2] = [("robot", " robot"), ("owltools", " owltools")];
 
 /// The program of [`SERVED_BY_PATH`] that `word` names by a path, where the
 /// path is no directory of `dir`: such a word names a program, and the
@@ -1829,14 +1829,14 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
             // A multi-token launcher is specific enough to substitute as a
             // substring — but only its LAUNCHER part. The launcher routinely
             // carries options: MONDO's is `robot --catalog catalog-v001.xml`, and
-            // replacing the whole prefix with `<exe>` would drop the catalog, so a
+            // replacing the whole prefix with `<exe> robot` would drop the catalog, so a
             // shelled recipe would resolve `owl:imports` by downloading the
             // published file instead of reading the committed one. (`java -jar
             // robot.jar` has no such tail, so it is unaffected.)
             //
             // Keep every token after the launcher. The launcher is the last token
             // before the first option, so `java -jar robot.jar --catalog x` maps to
-            // `<exe> --catalog x` and `robot --catalog x` to the same.
+            // `<exe> robot --catalog x` and `robot --catalog x` to the same.
             if out.contains(robot_prefix) {
                 let toks: Vec<&str> = robot_prefix.split_whitespace().collect();
                 // The tail is the longest suffix beginning with a `--long` option.
@@ -1845,15 +1845,15 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
                 // `--catalog x` and leaves a JVM launcher alone.
                 let start = toks.iter().position(|t| t.starts_with("--"));
                 let repl = match start {
-                    Some(i) if i > 0 => format!("{exe} {}", toks[i..].join(" ")),
-                    _ => exe.clone(),
+                    Some(i) if i > 0 => format!("{exe} robot {}", toks[i..].join(" ")),
+                    _ => format!("{exe} robot"),
                 };
                 out = out.replace(robot_prefix, &repl);
             }
         } else {
             // A bare launcher word (`robot`) — only at command position, so a
             // filename like `robot.owl` is left untouched.
-            out = replace_command_word(&out, robot_prefix, &exe);
+            out = replace_command_word(&out, robot_prefix, &format!("{exe} robot"));
         }
     }
     // A program owlmake serves under any path, bare or by one.
@@ -2617,7 +2617,7 @@ mod tests {
     fn rewrite_substitutes_robot_prefix() {
         let exe = Path::new("/opt/owlmake");
         let r = rewrite_tools("java -jar robot.jar merge -i a -o b", exe, "java -jar robot.jar");
-        assert_eq!(r, "/opt/owlmake merge -i a -o b");
+        assert_eq!(r, "/opt/owlmake robot merge -i a -o b");
     }
 
     #[test]
@@ -2625,7 +2625,7 @@ mod tests {
         let exe = Path::new("/opt/owlmake");
         // The launcher word at the start is rewritten…
         let r = rewrite_tools("robot merge -i robot.owl -o out.owl", exe, "robot");
-        assert_eq!(r, "/opt/owlmake merge -i robot.owl -o out.owl");
+        assert_eq!(r, "/opt/owlmake robot merge -i robot.owl -o out.owl");
         // …but a filename containing the word is left intact.
         assert!(r.contains("robot.owl"));
     }
@@ -2653,10 +2653,10 @@ mod tests {
     fn a_command_called_robot_or_owltools_is_this_binary_under_any_path() {
         let exe = Path::new("/opt/owlmake");
         for (line, launcher, expected) in [
-            ("../../bin/robot merge -i a.owl -o b.owl", "robot", "/opt/owlmake merge -i a.owl -o b.owl"),
-            ("../../bin/robot merge -i a.owl -o b.owl", "../../bin/robot", "/opt/owlmake merge -i a.owl -o b.owl"),
-            ("cd x && /tools/robot convert -i robot.owl -o tmp/robot", "robot", "cd x && /opt/owlmake convert -i robot.owl -o tmp/robot"),
-            ("X=1 ./robot --version | cat", "robot", "X=1 /opt/owlmake --version | cat"),
+            ("../../bin/robot merge -i a.owl -o b.owl", "robot", "/opt/owlmake robot merge -i a.owl -o b.owl"),
+            ("../../bin/robot merge -i a.owl -o b.owl", "../../bin/robot", "/opt/owlmake robot merge -i a.owl -o b.owl"),
+            ("cd x && /tools/robot convert -i robot.owl -o tmp/robot", "robot", "cd x && /opt/owlmake robot convert -i robot.owl -o tmp/robot"),
+            ("X=1 ./robot --version | cat", "robot", "X=1 /opt/owlmake robot --version | cat"),
             ("ROBOT=../../bin/robot python3 x.py", "../../bin/robot", "ROBOT=../../bin/robot python3 x.py"),
             ("ROBOT=robot python3 x.py", "robot", "ROBOT=robot python3 x.py"),
             ("cp ../../bin/robot backup/robot", "robot", "cp ../../bin/robot backup/robot"),

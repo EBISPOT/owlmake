@@ -544,6 +544,36 @@ pub fn axiom_hash(
     })
 }
 
+/// The hash of any axiom, one about annotations included.
+pub(crate) fn any_axiom_hash(ac: &horned_owl::model::AnnotatedComponent<RcStr>, order: NaturalOrder) -> i32 {
+    use horned_owl::model::{AnnotationSubject, Component as C};
+    let property = |iri: &str| tag(P_ANNOTATION_PROPERTY_ENTITY, &[iri_hash(iri)]);
+    match &ac.component {
+        C::AnnotationAssertion(ax) => {
+            let subject = match &ax.subject {
+                AnnotationSubject::IRI(iri) => iri_hash(iri.as_ref()),
+                AnnotationSubject::AnonymousIndividual(a) => {
+                    java_string_hash(&crate::io::entities::node_id(a.0.as_ref()))
+                }
+            };
+            let parts = [
+                subject,
+                property(ax.ann.ap.0.as_ref()),
+                annotation_value_hash(&ax.ann.av),
+                axiom_annotations_hash(&ac.ann, order),
+            ];
+            tag(P_ANNOTATION_ASSERTION, &parts)
+        }
+        // These three hash without their annotations.
+        C::AnnotationPropertyDomain(ax) => tag(5641, &[property(ax.ap.0.as_ref()), iri_hash(ax.iri.as_ref())]),
+        C::AnnotationPropertyRange(ax) => tag(5701, &[property(ax.ap.0.as_ref()), iri_hash(ax.iri.as_ref())]),
+        C::SubAnnotationPropertyOf(ax) => {
+            tag(5801, &[property(ax.sub.0.as_ref()), property(ax.sup.0.as_ref())])
+        }
+        logical => axiom_hash(logical, &ac.ann, order).unwrap_or_default(),
+    }
+}
+
 /// `OWLEquivalentClassesAxiom.hashCode()`: the prime tag over the sorted
 /// distinct member list hash and the annotation hash.
 pub fn equivalent_classes_hash(

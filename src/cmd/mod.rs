@@ -739,6 +739,28 @@ pub(crate) fn for_each_import(
     Ok(())
 }
 
+/// The ontology `model` holds without what its imports lent it, and each ontology
+/// of its imports closure, read again from where the closure was read from.
+pub(crate) fn closure_documents(model: &Model) -> Result<(Model, Vec<(crate::model::ImportSource, Model)>)> {
+    let mut root = model.clone();
+    if root.import_sources.is_empty() {
+        return Ok((root, Vec::new()));
+    }
+    restore_root_for_save(&mut root);
+    let imports = model
+        .import_sources
+        .iter()
+        .map(|source| {
+            let imported = match &source.path {
+                Some(path) => crate::io::load_import(path)?,
+                None => crate::io::load_iri(&source.iri, None)?,
+            };
+            Ok((source.clone(), imported))
+        })
+        .collect::<Result<_>>()?;
+    Ok((root, imports))
+}
+
 /// Lend `model` the content of an ontology it imports, read from `source`,
 /// recording what was lent so that a save of the root can take it back out.
 pub(crate) fn lend_import(model: &mut Model, source: crate::model::ImportSource, imported: &Model) {

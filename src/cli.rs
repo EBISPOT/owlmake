@@ -309,9 +309,12 @@ impl std::error::Error for BuildFailed {
 /// It mirrors a normal CLI run: the standalone sub-CLIs (`jq`, `sssom`, the
 /// bundled `sed`/`grep`/`comm`, `dosdp`) are intercepted first and return their
 /// own exit code; everything else flows through the command-chaining harness.
-/// Errors from the chain are printed to stderr (as the binary would), except
-/// one the command has already reported on the console ([`crate::cmd::Reported`]),
-/// and mapped to an exit code: [`BUILD_FAILED`] where the command that failed is
+/// Errors from the chain are printed to stderr (as the binary would), or to
+/// stdout where the ontology command is called by its name, `robot`: a recipe
+/// that keeps what such a command prints (`robot … > $@ || true`) keeps its
+/// message. One the command has already reported on the console
+/// ([`crate::cmd::Reported`]) is not printed again. Each is mapped to an exit
+/// code: [`BUILD_FAILED`] where the command that failed is
 /// a build, 1 for any other. Unlike a bare binary, nothing here calls
 /// `process::exit`, so an embedding host (Python) keeps control.
 pub fn run_argv(mut argv: Vec<String>) -> i32 {
@@ -334,7 +337,8 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
     }
     // A leading `robot` token is accepted and dropped, so an existing invocation
     // spelled `owlmake robot reason …` behaves exactly like `owlmake reason …`.
-    if argv.first().map(String::as_str) == Some("robot") {
+    let as_robot = argv.first().map(String::as_str) == Some("robot");
+    if as_robot {
         let rest = &argv[1..];
         if rest.is_empty() || is_help_token(rest.first()) {
             print_robot_help();
@@ -476,10 +480,12 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
                 Ok(failed) => (BUILD_FAILED, failed.0),
                 Err(e) => (1, e),
             };
-            // Match the binary's anyhow error rendering on stderr. A failure the
-            // command has already reported on the console is not reported again.
             if !e.chain().any(|c| c.is::<crate::cmd::Reported>()) {
-                eprintln!("Error: {e:?}");
+                if as_robot {
+                    println!("{e:?}");
+                } else {
+                    eprintln!("Error: {e:?}");
+                }
             }
             status
         }
