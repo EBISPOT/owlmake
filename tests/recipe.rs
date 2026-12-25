@@ -740,6 +740,43 @@ c42.owl: a.owl
     }
 }
 
+/// A comment at the end of an ontology command is no part of it: what it says
+/// is neither an argument nor a command, and a target only it names is not
+/// written. As GNU Make 4.3 builds each goal with ROBOT 1.9.10 (odklite v1.6.1):
+/// the files it leaves.
+#[test]
+fn a_comment_after_an_ontology_command_is_no_part_of_it() {
+    let makefile = "\
+c1.owl: a.owl
+\trobot convert -i a.owl -o $@ # && mv $@ moved1.owl
+c2.owl: a.owl
+\trobot convert -i a.owl -o other2.owl # -o $@
+c3.owl: a.owl
+\trobot convert -i a.owl -o $@ || true # it may fail
+";
+    for (goal, leaves) in [("c1.owl", "c1.owl"), ("c2.owl", "other2.owl"), ("c3.owl", "c3.owl")] {
+        let dir = workdir(&format!("comment-{goal}"));
+        std::fs::write(dir.join("a.owl"), A_OWL).unwrap();
+        let (ok, err) = make_from_makefile(&dir, makefile, &[goal]);
+        assert!(ok, "`{goal}`: {err}");
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".owl") && n != "a.owl")
+            .collect();
+        left.sort();
+        assert_eq!(left, [leaves], "`{goal}`: {err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The command line of a step a plan states is read the same way.
+    let dir = workdir("comment-in-a-step");
+    std::fs::write(dir.join("a.txt"), "a\n").unwrap();
+    run("cp a.txt b.txt # && mv a.txt c.txt", &dir);
+    assert!(dir.join("a.txt").is_file() && dir.join("b.txt").is_file() && !dir.join("c.txt").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A release artefact the build has published at the repository root is one
 /// file under two names, where make has two files. A recipe that copies it from
 /// the ontology directory to the root (`cp`, `rsync -R`) therefore copies it

@@ -1216,7 +1216,7 @@ pub fn run_line(
     robot_prefix: &str,
     env: &[(String, String)],
 ) -> Result<()> {
-    let line = &serve_image_assets(line, dir);
+    let line = &serve_image_assets(robot::before_comment(line), dir);
     // Strip the per-line recipe prefixes: `@` (silent), `+` (always run), and a
     // leading `-` (ignore errors).
     let mut l = line.trim();

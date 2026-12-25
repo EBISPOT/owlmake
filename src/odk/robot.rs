@@ -400,13 +400,12 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     // strand an `if` from its `then`/`fi`. Decompose it into a structured
     // [`Step::Branch`] (recursively, for nested `if`s) instead.
     let whole = cmd.trim().trim_start_matches(['@', '+']).trim();
-    // A recipe line that is nothing but a shell comment. make passes it to the
-    // shell, where it is a no-op — EFO has three, tab-indented section headers
-    // sitting inside `trait_reports`' recipe. Recording it as a `shell` step would
-    // make the plan claim work it does not do AND list `#` as a tool the machine
-    // must provide. Nothing in a plan should be inert.
-    if whole.is_empty() || whole.starts_with('#') {
-        return vec![Step::Inert(whole.to_string())];
+    // A recipe line that is nothing but a shell comment is empty once its comment
+    // is off ([`before_comment`]). It does nothing — EFO has three, tab-indented
+    // section headers sitting inside `trait_reports`' recipe — and nothing in a
+    // plan should be inert.
+    if whole.is_empty() {
+        return vec![Step::Inert(String::new())];
     }
     // A line whose parts share the shell they run in stays one command, run by
     // one shell (see [`shares_shell_state`]).
@@ -2837,6 +2836,75 @@ fn shell_word(chars: &[char], mut i: usize, strict: bool) -> Option<(String, boo
     Some((word, plain, i))
 }
 
+/// The part of a shell line ahead of its comment. A `#` that opens a word —
+/// after a blank or an operator, outside quotes and substitutions — makes the
+/// rest of the line a comment, which the shell reads nothing of: in `convert
+/// -o a.ofn # && mv a.ofn b.ofn` there is no `mv`. A `#` anywhere else is a
+/// character of its word (`http://x.org/a#b`, `"# QC"`, `$#`).
+///
+/// The prefixes make takes off a recipe line (`@`, `+`, `-`) open no word, so
+/// `@# note` is all comment. A text of several lines is given back as it is: a
+/// line of it that starts with `#` may be the text of a here-document.
+pub(crate) fn before_comment(line: &str) -> &str {
+    if line.contains('\n') {
+        return line;
+    }
+    let bytes = line.as_bytes();
+    let mut i = line.len() - line.trim_start_matches([' ', '\t', '@', '+', '-']).len();
+    let mut opens_word = true;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'#' if opens_word => return &line[..i],
+            b' ' | b'\t' | b';' | b'&' | b'|' | b'(' | b')' | b'<' | b'>' => {
+                opens_word = true;
+                i += 1;
+            }
+            _ => {
+                opens_word = false;
+                i = past_character(bytes, i);
+            }
+        }
+    }
+    line
+}
+
+/// Where the text after `bytes[i]` starts, when a shell reads what opens there
+/// whole: a quoted string, a `$(…)`, `${…}` or backquoted substitution, with
+/// the quotes and substitutions inside it, and a backslash with the character
+/// it escapes. Any other character stands for itself.
+fn past_character(bytes: &[u8], i: usize) -> usize {
+    let (mut at, close) = match (bytes[i], bytes.get(i + 1)) {
+        (b'\\', _) => return i + 2,
+        (b'\'', _) => {
+            let quoted = bytes[i + 1..].iter().position(|&b| b == b'\'');
+            return quoted.map_or(bytes.len(), |n| i + n + 2);
+        }
+        (b'"', _) => (i + 1, b'"'),
+        (b'`', _) => (i + 1, b'`'),
+        (b'$', Some(b'(')) => (i + 2, b')'),
+        (b'$', Some(b'{')) => (i + 2, b'}'),
+        _ => return i + 1,
+    };
+    let mut parentheses = 0;
+    while at < bytes.len() {
+        at = match bytes[at] {
+            b if b == close && parentheses == 0 => return at + 1,
+            // An apostrophe in double quotes quotes nothing.
+            b'\'' if close == b'"' => at + 1,
+            b'(' if close == b')' => {
+                parentheses += 1;
+                at + 1
+            }
+            b')' if close == b')' => {
+                parentheses -= 1;
+                at + 1
+            }
+            _ => past_character(bytes, at),
+        };
+    }
+    bytes.len()
+}
+
 /// Quote-aware whitespace tokenizer.
 pub(crate) fn tokenize(s: &str) -> Vec<String> {
     tokenize_quoted(s).into_iter().map(|(t, _)| t).collect()
@@ -3052,6 +3120,39 @@ mod tests {
             let args = given.unwrap_or_else(|| panic!("{line}: {steps:?}"));
             assert!(args.iter().any(|a| a.starts_with("reports/")), "{line}: {args:?}");
             assert!(!steps.iter().any(|s| matches!(s, Step::Op(Op::Write { .. }))), "{line}: {steps:?}");
+        }
+    }
+
+    /// A `#` that opens a word, outside quotes and substitutions, makes the rest
+    /// of a line a comment; any other is a character of its word.
+    #[test]
+    fn a_line_ends_where_its_comment_starts() {
+        for (line, read) in [
+            ("convert -o a.ofn # && mv a.ofn b.ofn", "convert -o a.ofn "),
+            ("echo a > f #glued", "echo a > f "),
+            ("echo a;# after an operator", "echo a;"),
+            ("(echo a)# after a group", "(echo a)"),
+            ("echo $(cat f)# in a word # out of one", "echo $(cat f)# in a word "),
+            ("# the whole line", ""),
+            ("@# the whole line", "@"),
+            ("  -@ # the whole line", "  -@ "),
+            ("echo \"it's\" # don't", "echo \"it's\" "),
+            ("echo \"$(cat \"a # b\")\" # c", "echo \"$(cat \"a # b\")\" "),
+            ("echo é # à", "echo é "),
+        ] {
+            assert_eq!(before_comment(line), read, "{line}");
+        }
+        for line in [
+            "robot annotate -O http://x.org/a#b -o a.ofn",
+            "echo '# a' \"# b\" \\# c",
+            "echo $# ${#x} ${x# y} $((1 # 2))",
+            "echo $(grep -v '#' f | sed 's/ # .*//') `cut -d # f`",
+            "echo \"a `echo \\\" # b` c\"",
+            "cat > f <<EOF\n# a heading\nEOF",
+            "echo 'never closed # b",
+            "echo a\\",
+        ] {
+            assert_eq!(before_comment(line), line);
         }
     }
 
