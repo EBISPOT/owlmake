@@ -280,7 +280,7 @@ impl<'a> Lines<'a, '_> {
                 self.line(format!("{text}; fi"), step);
             }
             Step::Refused { message } => self.line(format!("# fails: {message}"), step),
-            Step::UnsupportedSubcommand(_) | Step::UnsupportedOptions { .. } | Step::Oort(_) => {
+            Step::UnsupportedSubcommand(_) | Step::UnsupportedOptions { .. } => {
                 self.line(format!("# {}", step.label()), step);
             }
             // What a capture prints stands where the steps take it.
@@ -993,6 +993,7 @@ mod tests {
             "if [ -f a ]; then cp a b; if [ -s b ]; then echo some; else echo none; fi; else robot merge -i b.owl -o c.owl; fi",
             "if [ \"$X\" = y ]; then sed -i s/a/b/ c; fi",
             "for i in a b; do echo $i; done",
+            "ontology-release-runner a.owl --outdir oort --simple --reasoner elk",
         ] {
             let said = said(line);
             assert_eq!(read(&said), read(&[line.to_string()]), "{line}\n{}", said.join("\n"));

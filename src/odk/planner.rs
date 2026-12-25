@@ -863,15 +863,17 @@ fn as_its_shell_runs_it(op: &crate::build::recipe::FileOp) -> bool {
     )
 }
 
-/// Whether the command line `cmd` runs owlmake's ontology command, or its
-/// `owltools` — bare or by a path, after any assignments ahead of it.
+/// Whether the command line `cmd` runs owlmake's ontology command, its
+/// `owltools` or its `ontology-release-runner` — bare or by a path, after any
+/// assignments ahead of it.
 fn runs_ontology_tools(cmd: &str, robot_prefix: &str) -> bool {
     is_robot_line(cmd, robot_prefix)
         || cmd.split(['|', ';', '&']).any(|seg| {
             let toks = robot::tokenize(seg);
             toks.iter()
                 .find(|t| !robot::is_env_assignment(t))
-                .is_some_and(|t| t == "owltools" || t.ends_with("/owltools"))
+                .and_then(|t| t.rsplit('/').next())
+                .is_some_and(|program| crate::build::recipe::SERVED_BY_PATH.iter().any(|(served, _)| *served == program))
         })
 }
 
@@ -6465,6 +6467,7 @@ mod recipe_only_tests {
             named(&[])
         );
         assert_eq!(told("HEAP = 20G\nout.owl: in.owl\n\tOWLTOOLS_MEMORY=$(HEAP) owltools $< -o $@\n"), named(&[]));
+        assert_eq!(told("KIND = elk\noort: in.owl\n\tontology-release-runner --reasoner $(KIND) $< --outdir $@\n"), named(&[]));
         // Whatever names the program a line runs, the line runs it.
         assert_eq!(
             told("QELK = --silence-elk\nOWLTOOLS = owltools --use-catalog\nout.txt: in.owl\n\t$(OWLTOOLS) $< $(QELK) -u > $@\n"),

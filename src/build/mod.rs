@@ -272,9 +272,11 @@ impl<'a> Repo<'a> {
 
     /// When `target` was last made: the time of its own file, or of the oldest
     /// of the files its steps write where they write several. `None` while any
-    /// of them is missing.
+    /// of them is missing. A target that is a directory was made at the
+    /// directory's own time, which a file added to it or taken out moves and a
+    /// change to a file in it does not.
     fn made_at(&self, target: &str) -> Option<std::time::SystemTime> {
-        let own = self.target_file(target).filter(|p| self.is_file(p))?;
+        let own = self.target_file(target)?;
         let mut oldest = self.modified(&own)?;
         for file in self.made_with(target) {
             oldest = oldest.min(self.modified(&file)?);

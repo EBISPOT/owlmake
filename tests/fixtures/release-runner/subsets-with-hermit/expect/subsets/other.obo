@@ -1,0 +1,28 @@
+format-version: 1.2
+subsetdef: other "Another"
+subsetdef: slim "A slim"
+ontology: tiny/subsets/other
+
+[Term]
+id: TINY:0000003
+name: c
+subset: other
+subset: slim
+
+[Term]
+id: TINY:0000006
+name: f
+subset: other
+subset: slim
+
+[Typedef]
+id: near
+name: near
+transitive_over: part_of ! part of
+
+[Typedef]
+id: part_of
+name: part of
+xref: BFO:0000050
+is_transitive: true
+

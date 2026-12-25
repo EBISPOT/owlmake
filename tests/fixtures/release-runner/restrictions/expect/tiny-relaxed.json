@@ -1,0 +1,52 @@
+{
+  "graphs" : [ {
+    "nodes" : [ ],
+    "edges" : [ {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000002",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000006"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000003",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000006"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000001",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000005"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000001",
+      "pred" : "http://purl.obolibrary.org/obo/RO_0000001",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000003"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000007",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000004"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000001",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000002"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000007",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000005"
+    } ],
+    "id" : "http://purl.obolibrary.org/obo/tiny.owl",
+    "meta" : {
+      "subsets" : [ ],
+      "xrefs" : [ ],
+      "basicPropertyValues" : [ ],
+      "version" : "http://purl.obolibrary.org/obo/tiny/releases/2020-01-02/tiny.owl"
+    },
+    "equivalentNodesSets" : [ ],
+    "logicalDefinitionAxioms" : [ ],
+    "domainRangeAxioms" : [ {
+      "predicateId" : "http://purl.obolibrary.org/obo/RO_0000002",
+      "allValuesFromEdges" : [ {
+        "sub" : "http://purl.obolibrary.org/obo/TINY_0000001",
+        "pred" : "http://purl.obolibrary.org/obo/RO_0000002",
+        "obj" : "http://purl.obolibrary.org/obo/TINY_0000004"
+      } ]
+    } ],
+    "propertyChainAxioms" : [ ]
+  } ]
+}

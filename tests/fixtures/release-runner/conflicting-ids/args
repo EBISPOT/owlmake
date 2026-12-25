@@ -1,0 +1,5 @@
+--reasoner
+elk
+tiny-edit.owl
+--no-subsets
+--simple
