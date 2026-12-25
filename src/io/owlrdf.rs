@@ -234,6 +234,16 @@ fn render_ann(prop_iri: &str, av: &AnnotationValue<RcStr>, prefixes: &[(String, 
 /// collapsing it onto `plain_datatype()` would order it as though it had come
 /// from an OFN/RDF-XML read.
 pub(crate) fn literal_key(l: &Literal<RcStr>) -> (String, String, String) {
+    owned(literal_slots(l))
+}
+
+/// A key's parts as strings of their own.
+fn owned((a, b, c): (&str, &str, &str)) -> (String, String, String) {
+    (a.to_string(), b.to_string(), c.to_string())
+}
+
+/// [`literal_key`], borrowed from the literal.
+fn literal_slots(l: &Literal<RcStr>) -> (&str, &str, &str) {
     match l {
         Literal::Language { literal, lang } => literal_parts_key(literal, lang, RDF_PLAIN_LITERAL),
         Literal::Datatype { literal, datatype_iri } => literal_parts_key(literal, "", datatype_iri.as_ref()),
@@ -243,11 +253,11 @@ pub(crate) fn literal_key(l: &Literal<RcStr>) -> (String, String, String) {
 
 /// [`literal_key`] of a literal given by its lexical value, language and the
 /// datatype it keys as.
-fn literal_parts_key(lexical: &str, lang: &str, datatype: &str) -> (String, String, String) {
+fn literal_parts_key<'a>(lexical: &'a str, lang: &'a str, datatype: &'a str) -> (&'a str, &'a str, &'a str) {
     if inline_anon() {
-        (lexical.to_string(), lang.to_string(), datatype.to_string())
+        (lexical, lang, datatype)
     } else {
-        (datatype.to_string(), lexical.to_string(), lang.to_string())
+        (datatype, lexical, lang)
     }
 }
 
@@ -256,17 +266,17 @@ fn literal_parts_key(lexical: &str, lang: &str, datatype: &str) -> (String, Stri
 /// object node — an IRI value (rank 0, compared on its own namespace/remainder)
 /// before a literal (rank 1, by lexical value then language tag, so a plain
 /// literal precedes a language-tagged one of the same text).
-pub(crate) type AnnKey = (String, String, u8, String, String, String);
-pub(crate) fn ann_key(prop_iri: &str, av: &AnnotationValue<RcStr>) -> AnnKey {
+pub(crate) type AnnKey<'a> = (&'a str, &'a str, u8, &'a str, &'a str, &'a str);
+pub(crate) fn ann_key<'a>(prop_iri: &'a str, av: &'a AnnotationValue<RcStr>) -> AnnKey<'a> {
     let (pns, prem) = iri_key(prop_iri);
     // Literals take `literal_key`'s order.
     let (rank, va, vb, lang) = match av {
         AnnotationValue::IRI(i) => {
             let (n, r) = iri_key(i.as_ref());
-            (0u8, n.to_string(), r.to_string(), String::new())
+            (0u8, n, r, "")
         }
         AnnotationValue::Literal(l) => {
-            let (a, b, c) = literal_key(l);
+            let (a, b, c) = literal_slots(l);
             (1, a, b, c)
         }
         // An anonymous individual keys by its node id. The id is not written —
@@ -275,10 +285,18 @@ pub(crate) fn ann_key(prop_iri: &str, av: &AnnotationValue<RcStr>) -> AnnKey {
         // would let the de-duplication collapse a mapping set's 51,582
         // `sssom:mappings` values into one.
         AnnotationValue::AnonymousIndividual(a) => {
-            (2, a.0.as_ref().to_string(), String::new(), String::new())
+            (2, a.0.as_ref(), "", "")
         }
     };
-    (pns.to_string(), prem.to_string(), rank, va, vb, lang)
+    (pns, prem, rank, va, vb, lang)
+}
+
+/// Two annotations, as `(property IRI, value)`, in the order of [`ann_key`].
+pub(crate) fn cmp_ann(
+    a: &(String, AnnotationValue<RcStr>),
+    b: &(String, AnnotationValue<RcStr>),
+) -> std::cmp::Ordering {
+    ann_key(&a.0, &a.1).cmp(&ann_key(&b.0, &b.1))
 }
 
 /// The namespace of an IRI: the portion up to and including the last `#`, else
@@ -2418,7 +2436,7 @@ fn annotation_nodes(
         let Some(id) = ids.next() else { return };
         let mut own: Vec<(String, AnnotationValue<RcStr>)> =
             a.ann.iter().map(|x| (x.ap.0.as_ref().to_string(), x.av.clone())).collect();
-        own.sort_by_key(|x| ann_key(&x.0, &x.1));
+        own.sort_by(cmp_ann);
         let mut node = format!(
             "    <owl:Annotation>\n{source}        <owl:annotatedProperty rdf:resource=\"{}\"/>\n{}",
             esc_attr(a.ap.0.as_ref()),
@@ -2760,7 +2778,7 @@ impl Chain<'_> {
         s.push_str(&format!("        <owl:annotatedProperty rdf:resource=\"{}\"/>\n", self.pred));
         s.push_str(&slot("annotatedTarget", i + 1));
         let mut ns: Vec<&(String, AnnotationValue<RcStr>)> = self.anns.iter().collect();
-        ns.sort_by_key(|a| ann_key(&a.0, &a.1));
+        ns.sort_by(|a, b| cmp_ann(a, b));
         for (p, av) in ns {
             s.push_str(&render_ann(p, av, prefixes));
         }
@@ -2951,7 +2969,7 @@ fn inverse_source_reif(
     s.push_str(&format!("        <owl:annotatedProperty rdf:resource=\"{pred}\"/>\n"));
     s.push_str(target);
     let mut ns: Vec<&(String, AnnotationValue<RcStr>)> = anns.iter().collect();
-    ns.sort_by_key(|a| ann_key(&a.0, &a.1));
+    ns.sort_by(|a, b| cmp_ann(a, b));
     for (p, av) in ns {
         s.push_str(&render_ann(p, av, prefixes));
     }
@@ -3486,7 +3504,7 @@ fn sorted_ce(v: Option<&Vec<CE<RcStr>>>) -> Vec<&CE<RcStr>> {
 /// the order that ranks two axioms differing only in their annotations.
 fn ann_order(anns: &[(String, AnnotationValue<RcStr>)]) -> Vec<(String, AnnotationValue<RcStr>)> {
     let mut v = anns.to_vec();
-    v.sort_by_key(|(p, av)| ann_key(p, av));
+    v.sort_by(cmp_ann);
     v
 }
 
@@ -3916,7 +3934,7 @@ fn render_all_disjoint(members: &[CE<RcStr>], g: &Genids, anns: &str) -> String 
 /// An axiom's annotations, in the order they are written.
 fn sorted_anns(ac: &AnnotatedComponent<RcStr>) -> Vec<(String, AnnotationValue<RcStr>)> {
     let mut anns = ax_anns(ac);
-    anns.sort_by_key(|a| ann_key(&a.0, &a.1));
+    anns.sort_by(cmp_ann);
     anns
 }
 
@@ -4026,7 +4044,7 @@ fn render_all_different(members: &[String], anns: &str) -> String {
 /// Comparison key for an axiom's nested-annotation list: each nested annotation's
 /// `ann_key`, sorted, so two same-(property, value) assertions order by their
 /// reified annotations (e.g. two defs differing only in hasDbXref).
-fn nested_key(nested: &[(String, AnnotationValue<RcStr>)]) -> Vec<AnnKey> {
+fn nested_key(nested: &[(String, AnnotationValue<RcStr>)]) -> Vec<AnnKey<'_>> {
     let mut v: Vec<AnnKey> = nested.iter().map(|(p, a)| ann_key(p, a)).collect();
     v.sort();
     v
@@ -4043,18 +4061,21 @@ fn annotation_body(
     let mut body = String::new();
     let mut after = String::new();
     if let Some(anns) = anns {
-        let mut sorted = anns.clone();
-        sorted.sort_by(|a, b| {
-            ann_key(&a.0, &a.1)
-                .cmp(&ann_key(&b.0, &b.1))
-                .then_with(|| nested_key(&a.2).cmp(&nested_key(&b.2)))
-        });
         // A frame with a plain/`xsd:string` twin writes its assertions in its own
         // order (see [`crate::io::frame_twins`]), and a triple two of them state
         // stands where the first of them does.
-        if let Some(order) = frame_order {
-            sorted = order.clone();
-        }
+        let sorted: Vec<&Ann> = match frame_order {
+            Some(order) => order.iter().collect(),
+            None => {
+                let mut sorted: Vec<&Ann> = anns.iter().collect();
+                sorted.sort_by(|a, b| {
+                    ann_key(&a.0, &a.1)
+                        .cmp(&ann_key(&b.0, &b.1))
+                        .then_with(|| nested_key(&a.2).cmp(&nested_key(&b.2)))
+                });
+                sorted
+            }
+        };
         // The plain annotation triple is emitted once per distinct (property,
         // value) — RDF triples are a set — even when several axioms assert it with
         // different reified annotations, and even when the axioms differ in a way
@@ -4076,18 +4097,22 @@ fn annotation_body(
         // mapping set's 51,582 `sssom:mappings` values collapse into one.
         let lines: Vec<String> =
             sorted.iter().map(|(p, av, _)| render_ann(p, av, prefixes)).collect();
-        let keys: Vec<String> = sorted
+        let keys: Vec<(&str, &str)> = sorted
             .iter()
             .zip(&lines)
             .map(|((_, av, _), line)| match av {
-                AnnotationValue::AnonymousIndividual(a) => format!("{line}\u{1}{}", a.0.as_ref()),
-                _ => line.clone(),
+                AnnotationValue::AnonymousIndividual(a) => (line.as_str(), a.0.as_ref()),
+                _ => (line.as_str(), ""),
             })
             .collect();
         let reified: Vec<bool> = sorted.iter().map(|(_, _, nested)| !nested.is_empty()).collect();
+        let mut distinct: rustc_hash::FxHashSet<&(&str, &str)> = Default::default();
+        let twinned = !keys.iter().all(|key| distinct.insert(key));
         for (i, line) in lines.iter().enumerate() {
             let twins = || (0..lines.len()).filter(|&j| j != i && keys[j] == keys[i]);
-            let keep = if frame_order.is_some() {
+            let keep = if !twinned {
+                true
+            } else if frame_order.is_some() {
                 !twins().any(|j| j < i)
             } else if reified[i] {
                 // The first reified copy speaks for all.
@@ -7106,9 +7131,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         }
                         Some(l) if *l == anon => (format!("{}{v}", char::MAX), String::new(), String::new()),
                         Some(attrs) => match (between(attrs, "rdf:datatype=\"", "\""), between(attrs, "xml:lang=\"", "\"")) {
-                            (Some(dt), _) => literal_parts_key(v, "", &crate::io::unescape_attr(dt)),
-                            (None, Some(lang)) => literal_parts_key(v, lang, RDF_PLAIN_LITERAL),
-                            (None, None) => literal_parts_key(v, "", plain_datatype()),
+                            (Some(dt), _) => owned(literal_parts_key(v, "", &crate::io::unescape_attr(dt))),
+                            (None, Some(lang)) => owned(literal_parts_key(v, lang, RDF_PLAIN_LITERAL)),
+                            (None, None) => owned(literal_parts_key(v, "", plain_datatype())),
                         },
                     }
                 };
@@ -7143,7 +7168,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 let mut reifs = reifs.clone();
                 let ann_list = |anns: &[(String, AnnotationValue<RcStr>)]| {
                     let mut v = anns.to_vec();
-                    v.sort_by_key(|x| ann_key(&x.0, &x.1));
+                    v.sort_by(cmp_ann);
                     v
                 };
                 reifs.sort_by(|a, b| {

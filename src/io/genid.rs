@@ -309,7 +309,7 @@ pub(crate) fn cmp_annotated_axiom(a: &AnnotatedComponent<RcStr>, b: &AnnotatedCo
         let list = |anns: &std::collections::BTreeSet<Annotation<RcStr>>| {
             let mut v: Vec<(String, AnnotationValue<RcStr>)> =
                 anns.iter().map(|x| (x.ap.0.as_ref().to_string(), x.av.clone())).collect();
-            v.sort_by_key(|x| crate::io::owlrdf::ann_key(&x.0, &x.1));
+            v.sort_by(crate::io::owlrdf::cmp_ann);
             v
         };
         crate::io::owlrdf::cmp_ann_list(&list(&a.ann), &list(&b.ann))
