@@ -1167,7 +1167,7 @@ impl Build<'_> {
             order_only: self.names(order_only, &|| super::gate::Structural::prerequisites(targets)),
             recipe: recipe.iter().map(|l| l.to_string()).collect(),
             guards: guards.iter().map(|g| g.to_string()).collect(),
-            grouped: false,
+            ..Default::default()
         };
         self.m.add_rule(rule);
     }
@@ -1189,7 +1189,11 @@ impl Build<'_> {
         let value = self.m.expand(&format!("$({name})")).trim().to_string();
         self.m.switch_vars.insert(name.to_string());
         self.m.cond_vars.entry(name.to_string()).or_insert_with(|| value.clone());
-        crate::plan::is_on(&value)
+        let on = crate::plan::is_on(&value);
+        if !on {
+            self.m.other_halves.insert(name.to_string());
+        }
+        on
     }
 }
 

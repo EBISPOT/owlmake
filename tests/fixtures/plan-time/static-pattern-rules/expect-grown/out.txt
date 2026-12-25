@@ -1,0 +1,12 @@
+a made from in/a.in
+a
+b made from in/b.in
+b
+c made from in/c.in
+c
+[one.out] [one.in] [one.in more-one.txt too.txt added.txt] [one]
+[sub/two.out] [sub/two.in] [sub/two.in more-sub/two.txt] [sub/two]
+[odd] [] [] [odd]
+kept
+own 1
+own 2
