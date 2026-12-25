@@ -200,16 +200,16 @@ pub struct Model {
     /// `rdf:nodeID` vs inline is decided by blank-node IDENTITY in the source, not
     /// by structural equality: reading `reasoned.owl` gives ONE expression object
     /// referenced by two axioms, which re-emits as one node — while the same axioms
-    /// written as OFN text parse to two distinct objects and get two nodes. owlmake
-    /// passes an OFN cache between build steps and OFN cannot express that identity,
-    /// so this field carries it across.
+    /// written as OFN text parse to two distinct objects and get two nodes. A build
+    /// hands the model to a command it runs as an OFN file, which cannot express that
+    /// identity, so this field carries it across.
     pub shared_anon: std::collections::HashMap<String, std::collections::HashSet<u64>>,
     /// Which anonymous expressions shared ONE blank node in the RDF/XML write
     /// this model most recently went through.
     ///
     /// OFN cannot express that two anonymous expressions were one node, and the
     /// `rdf:nodeID`-vs-inline choice depends on exactly that, so the fact has to
-    /// travel from an RDF/XML write to the OFN cache written right after it. Carried
+    /// travel from an RDF/XML write to an OFN file handed on right after it. Carried
     /// on the model it describes, it travels exactly as far as the model does —
     /// through a thread-local it would couple one write's output to whether an
     /// earlier write happened to run on the same thread, so the same plan could

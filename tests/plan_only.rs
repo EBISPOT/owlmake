@@ -3489,14 +3489,14 @@ fn ruleless_mirrors_fixture(root: &Path, plan: Option<&str>, there: &[&str]) {
     }
 }
 
-/// Every file under `dir` with what it holds, but owlmake's own working files.
+/// Every file under `dir` with what it holds.
 fn files_under(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     let mut out = std::collections::BTreeMap::new();
     for entry in std::fs::read_dir(dir).unwrap().flatten() {
         let path = entry.path();
         if !path.is_dir() {
             out.insert(path.clone(), std::fs::read(&path).unwrap());
-        } else if entry.file_name() != ".owlmake-odk-tmp" {
+        } else {
             out.extend(files_under(&path));
         }
     }
