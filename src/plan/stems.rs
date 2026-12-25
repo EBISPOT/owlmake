@@ -313,6 +313,10 @@ fn replace(plan: &mut Plan, mut target: ArtefactPlan, own: &OwnRule, dir: &Path)
         target.gaps.extend(super::gaps::prerequisite_gaps(dir, &own.needs, &there, &HashSet::new(), &[]));
     }
     if let Some(stated) = plan.artefacts.iter_mut().chain(&mut plan.prerequisites).find(|a| a.target == target.target) {
+        // What another run builds it by has the needs of its own rule already.
+        if stated.own_rule.is_some() {
+            target.branches = std::mem::take(&mut stated.branches);
+        }
         *stated = ArtefactPlan { intermediate: stated.intermediate, ..target };
     }
 }
@@ -825,6 +829,16 @@ mod tests {
         assert_eq!(chosen(&stated, &["extra", "dir"]), is("", "extra dir", 0));
         // What its own rule names and nothing makes is missing all the same.
         assert_eq!(chosen(&stated, &["dir"]), is("", "extra dir", 1));
+        // What a run with a switch turned builds it by stays with it.
+        let of = crate::plan::BranchOf::Switch { flag: "MIR".into(), value: "false".into() };
+        let branches = vec![crate::plan::Branch::of(of, &target("a.res", &["extra"], "kept"))];
+        for files in [&["extra", "dir"][..], &["a.two", "extra", "dir"][..]] {
+            let dir = empty_dir("beside-switch");
+            files.iter().for_each(|f| std::fs::write(dir.join(f), "").unwrap());
+            let mut p = plan(patterns.clone(), vec![ArtefactPlan { branches: branches.clone(), ..stated.clone() }]);
+            choose_for_the_files(&mut p, &dir).unwrap();
+            assert_eq!(p.prerequisites[0].branches.len(), 1, "{files:?}");
+        }
         // One the plan cannot state for a target with needs of its own is refused.
         let first_only = OwnRule { first_only: true, ..own.clone() };
         let stated = ArtefactPlan { own_rule: Some(first_only), ..stated };

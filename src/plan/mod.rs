@@ -313,6 +313,8 @@ impl ArtefactPlan {
         self.side_effect_only = branch.side_effect_only;
         self.stdout_file = branch.stdout_file;
         self.intermediate = branch.intermediate;
+        // A branch says the whole of what the target needs.
+        self.own_rule = None;
     }
 }
 
