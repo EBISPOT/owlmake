@@ -6006,6 +6006,23 @@ fn opens_on_input(steps: &[Step], input: &str) -> bool {
     }
 }
 
+/// Whether the first of a recipe's ontology commands works on the target's
+/// input `input`, which is then an ontology whatever its name says: `robot
+/// convert -i terms.src` reads the ontology `terms.src` holds. A command that
+/// opens a file of its own, makes its ontology of a table or stands in a branch
+/// says nothing of the input.
+fn works_on_the_input(steps: &[Step], input: &str) -> bool {
+    let first = steps.iter().find(|s| works_on_model(s) && !matches!(s, Step::Op(Op::Prefixes { .. })));
+    match first {
+        Some(Step::Op(Op::Merge { inputs, .. }) | Step::Partial { op: Op::Merge { inputs, .. }, .. }) => {
+            inputs.first().is_some_and(|i| i == input)
+        }
+        Some(Step::Op(op) | Step::Partial { op, .. }) => !opens_an_ontology(op),
+        Some(Step::MayFail(cmd)) => works_on_the_input(cmd, input),
+        _ => false,
+    }
+}
+
 fn run_artefact(
     repo: &Repo,
     a: &crate::plan::ArtefactPlan,
@@ -6089,10 +6106,12 @@ fn run_artefact_steps(
     // and `build/efo-base.owl` a 995-byte header, both logged `✓ done`. A
     // release that ships a well-formed empty product is worse than one that
     // stops, and `make` does not build a target whose prerequisite failed.
+    let is_an_ontology =
+        |i: &str| crate::io::Format::from_path(Path::new(i)).is_ok() || works_on_the_input(&a.steps, i);
     let mut first_command_fails = false;
     if input_path.is_none() {
         if let Some(i) = input {
-            let names_ontology = crate::io::Format::from_path(Path::new(i)).is_ok();
+            let names_ontology = is_an_ontology(i);
             // …unless the input IS the target, which is not a prerequisite at all
             // but a file this recipe's own earlier step writes (`wget … -O $@` /
             // `git show … > $@`, then `merge -i $@`). Nothing has built it yet
@@ -6146,6 +6165,11 @@ fn run_artefact_steps(
             }
         }
     }
+    // The file read is the input itself or a copy of it in a format of
+    // owlmake's own, whose name says so.
+    let input_is_ontology = input_path.as_deref().is_some_and(|p| {
+        crate::io::Format::from_path(p).is_ok() || a.input.as_deref().is_some_and(is_an_ontology)
+    });
     let after_first;
     let a = if first_command_fails {
         after_first = crate::plan::ArtefactPlan { steps: a.steps[1..].to_vec(), ..a.clone() };
@@ -6153,8 +6177,6 @@ fn run_artefact_steps(
     } else {
         a
     };
-    let input_is_ontology =
-        input_path.as_deref().is_some_and(|p| crate::io::Format::from_path(p).is_ok());
     let target_is_ontology = crate::io::Format::from_path(Path::new(&a.target)).is_ok();
     // Whether this rule has an ontology of its own to serialize at the end.
     //
