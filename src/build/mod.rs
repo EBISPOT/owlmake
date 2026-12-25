@@ -920,19 +920,35 @@ pub fn refresh_imports(
 ) -> Result<()> {
     // `refresh-imports` IS the request to rebuild the modules, whatever
     // `--imports` says — the same reason `refresh_imports_planned` treats the
-    // mirrors as refreshed by definition here. Without this the `IMP=false`
-    // pinning below would skip the very target that was asked for, and the run
-    // would report success having rebuilt nothing.
+    // mirrors as refreshed by definition here.
     let mut r = started(repo, plan, opts)?;
     r.refresh_imports = !opts.imports_pinned;
     // The target's recipe is a make of its own: it assigns the switches the
     // imports are rebuilt under, and may name goals ahead of `all_imports`.
     if let Some((given, ahead)) = refresh_make(&r, target) {
+        // What the recipe assigns a switch outranks what this run says of it, as
+        // the command line of any make a recipe starts outranks what it is handed
+        // down: the standard recipe says `IMP=true MIR=true`, so the mirrors are
+        // fetched and the modules made also in a run given `MIR=false`. A switch
+        // the recipe does not assign is as this run says.
+        let assigned = |switch: &str| {
+            given
+                .iter()
+                .rev()
+                .find_map(|a| a.strip_prefix(switch)?.strip_prefix('='))
+                .map(crate::plan::is_on)
+        };
+        if let Some(on) = assigned("IMP") {
+            (r.refresh_imports, r.imports_pinned) = (on, !on);
+        }
+        if let Some(on) = assigned("MIR") {
+            (r.refresh_mirrors, r.mirrors_pinned) = (on, !on);
+        }
         // The patterns are as that make is told: the standard recipe says
         // `PAT=false`, so the seed's pattern terms are read out of the
         // definitions as they stand and nothing is generated on the way.
-        if let Some(value) = given.iter().rev().find_map(|a| a.strip_prefix("PAT=")) {
-            r.regenerate_patterns = crate::plan::is_on(value);
+        if let Some(on) = assigned("PAT") {
+            r.regenerate_patterns = on;
         }
         // The goals ahead of the imports come first: the standard
         // `refresh-imports` is `clean`, then `all_imports`. The import modules
@@ -941,9 +957,9 @@ pub fn refresh_imports(
         // the preprocessed edit file, and with it the pattern modules — is out
         // of date for the builds that follow.
         //
-        // A run that pins the mirrors or the modules keeps the files it pinned:
-        // the pin outranks the recipe here as it does for the rebuild itself.
-        if !ahead.is_empty() && !opts.mirrors_pinned && !opts.imports_pinned {
+        // Where the mirrors or the modules are pinned the files there are stand,
+        // and nothing is cleaned away.
+        if !ahead.is_empty() && !r.mirrors_pinned && !r.imports_pinned {
             let mut argv = vec!["make".to_string()];
             argv.extend(given);
             argv.extend(ahead);
@@ -1897,9 +1913,8 @@ fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool, named:
             if imp.steps.is_empty() {
                 continue;
             }
-            // Re-mirrored by definition — unless the same command line pinned the
-            // mirrors (`MIR=false`), which outranks the request exactly as a
-            // pinned import does above.
+            // Re-mirrored by definition, unless the mirrors are pinned: the
+            // recipe says `MIR=false`, or leaves the switch to a run that does.
             ensure_mirror(repo, imp, !repo.mirrors_pinned)?;
             build_one_import(repo, plan, imp, &catalog, &work)
                 .with_context(|| format!("rebuilding import module `{}`", imp.id))?;

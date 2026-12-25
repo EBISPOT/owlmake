@@ -938,7 +938,7 @@ fn an_edited_import_pipeline_is_what_a_rebuild_runs() {
          all_imports: $(IMPORTS_OWL)\n\
          \n\
          refresh-imports:\n\
-         \t$(MAKE) IMP=true MIR=true PAT=false IMP_LARGE=true all_imports -B\n\
+         \t$(MAKE) IMP=true PAT=false IMP_LARGE=true all_imports -B\n\
          \n\
          imports/%_terms.txt: iri_dependencies/%_terms.txt\n\
          \tcat $^ | sort | uniq > $@\n\
@@ -1029,8 +1029,7 @@ fn an_edited_import_pipeline_is_what_a_rebuild_runs() {
     );
     std::fs::write(&plan_file, kept).unwrap();
     // `refresh-imports` re-mirrors by definition, and the fixture's mirror is a
-    // local file — so it is asked for the way ODK's `no_mirror_refresh_imports`
-    // asks: with the mirrors pinned.
+    // local file — so the run pins the mirrors, a switch the recipe leaves to it.
     for what in [
         vec!["imports/x_import.owl"],
         vec!["all_imports"],
@@ -1362,6 +1361,69 @@ fn the_imports_are_refreshed_without_their_mirrors() {
         }
         let _ = std::fs::remove_dir_all(&root);
     }
+}
+
+/// `refresh-imports` fetches the mirrors and makes the modules whatever the run
+/// says of `MIR` and `IMP`: its recipe is a make that is given `IMP=true MIR=true`,
+/// and the command line of a make outranks what the one that started it was
+/// given. So does the first goal it names, `clean`.
+#[test]
+fn a_refresh_target_is_under_the_switches_its_recipe_gives() {
+    let root = scratch("refresh_switches");
+    let ont = root.join("src/ontology");
+    let (port, asked) = serve_mirrors();
+    write(
+        &root.join("owlmake.yaml"),
+        &format!(
+            "emulate_odk_version: 1.6.1\n\
+             id: tiny\n\
+             uribase: http://example.org\n\
+             edit_format: ofn\n\
+             release_artefacts:\n- full\n\
+             export_formats:\n- owl\n\
+             import_group:\n  products:\n  - id: up\n\
+             \x20   mirror_from: http://127.0.0.1:{port}/up.owl\n"
+        ),
+    );
+    write(
+        &ont.join("tiny-edit.ofn"),
+        "Ontology(<http://example.org/tiny.owl>\n\
+         Declaration(Class(<http://example.org/tiny/TINY_0000001>))\n\
+         )\n",
+    );
+    write(
+        &root.join("src/sparql/terms.sparql"),
+        "SELECT DISTINCT ?term WHERE { { ?s ?p ?term . } UNION { ?term ?p2 ?o . } FILTER(isIRI(?term)) }\n",
+    );
+    write(&ont.join("imports/up_terms.txt"), "http://example.org/up/UP_0000001\n");
+    let (mirror, module, left) =
+        (ont.join("mirror/up.owl"), ont.join("imports/up_import.owl"), ont.join("tmp/left.txt"));
+    for (target, given) in [
+        ("refresh-imports", &[][..]),
+        ("refresh-imports", &["MIR=false"]),
+        ("refresh-imports", &["IMP=false"]),
+        ("refresh-imports", &["IMP=false", "MIR=false", "PAT=false"]),
+        ("refresh-imports-excluding-large", &["MIR=false"]),
+    ] {
+        write(&mirror, "Ontology(<http://example.org/on_disk.owl>)\n");
+        write(&module, "Ontology(<http://example.org/stale.owl>)\n");
+        write(&left, "an earlier build's\n");
+        asked.lock().unwrap().clear();
+        let out = bin().args(["make", target]).args(given).arg("-C").arg(&root).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(out.status.success(), "`om make {target}` {given:?} failed:\n{said}");
+        assert_eq!(*asked.lock().unwrap(), ["/up.owl"], "what `om make {target}` {given:?} fetched:\n{said}");
+        for made in [&mirror, &module] {
+            let text = std::fs::read_to_string(made).unwrap_or_default();
+            assert!(
+                text.contains("fetched from /up.owl"),
+                "`om make {target}` {given:?} left {} as it was:\n{text}\n{said}",
+                made.display()
+            );
+        }
+        assert!(!left.exists(), "`om make {target}` {given:?} did not clean first:\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// An import module holds what its recipe asks for, and nothing the edit file
