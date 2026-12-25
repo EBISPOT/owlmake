@@ -39,7 +39,7 @@ pub fn refers_to(text: &str, name: &str) -> bool {
     })
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Rule {
     pub targets: Vec<String>,
     /// Normal prerequisites — what `$^` expands to, and whose first element is
@@ -300,10 +300,6 @@ pub struct MakeModel {
     /// The boolean words the conditionals compare each switch with, by its
     /// name: `true` for `ifeq ($(BRI),true)`, `yes` for `ifneq ($(X),yes)`.
     switch_words: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
-    /// The switches a rule stands under in a half of a conditional this
-    /// resolution does not take. Another value of one of these may have a rule
-    /// for a target this resolution has none for.
-    pub other_halves: std::collections::BTreeSet<String>,
     /// The variables an assignment inside a conditional on a switch gives a
     /// value, in either half: the switch may give each another value, so the plan
     /// is written under the one it has ([`MakeModel::recipe_only_candidates`]).
@@ -411,6 +407,11 @@ pub struct MakeModel {
     /// The variables an assignment marked `override` gives a value: no
     /// command line gives them another.
     overriding: std::collections::HashSet<String>,
+    /// See [`MakeModel::read_under`].
+    read_under: std::collections::BTreeMap<String, String>,
+    /// See [`MakeModel::held_by_its_steps`]. `None` where what a step holds to its
+    /// default is held for the whole build.
+    held_by_its_steps: Option<std::cell::RefCell<std::collections::BTreeMap<String, String>>>,
     /// The variables a reading found no assignment of: one the configuration
     /// assigns further on is left to the run where it was read first, and has the
     /// assigned value after.
@@ -420,6 +421,10 @@ pub struct MakeModel {
     exports: std::collections::BTreeMap<String, bool>,
     /// Whether it exports every variable it says nothing of: a bare `export`.
     exports_all: bool,
+    /// What stands inside the conditionals that test each variable, in either half
+    /// of one: the variables a line there names or assigns, and those a conditional
+    /// there tests ([`MakeModel::note_what_conditionals_hold`]).
+    pub(super) inside_conditionals: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     /// The variables of the environment the recipes of the targets a
     /// configuration keeps for managing itself read ([`SELF_MANAGEMENT`]).
     read_to_manage: std::collections::BTreeSet<String>,
@@ -738,8 +743,37 @@ impl MakeModel {
         self.ingest(text)
     }
 
+    /// Note what the conditionals of `lines` hold ([`MakeModel::inside_conditionals`]):
+    /// each line, whichever half of a conditional it is in and whether or not that
+    /// is the half this resolution takes.
+    fn note_what_conditionals_hold(&mut self, lines: &[String]) {
+        let mut open: Vec<Vec<String>> = Vec::new();
+        for line in lines {
+            let directive = (!line.starts_with('\t')).then(|| parse_conditional(strip_comment(line).trim())).flatten();
+            let mut names: Vec<String> = references(line).map(str::to_string).collect();
+            names.extend(parse_assignment(line).map(|(name, _, _)| name.to_string()));
+            if let Some(Directive::If(k) | Directive::ElseIf(k)) = &directive {
+                names.extend(Self::cond_var_names(k));
+            }
+            // One whose name is computed may be any.
+            if line.contains("$($(") || line.contains("${$") {
+                names.push(ANY_VARIABLE.to_string());
+            }
+            for tested in open.iter().flatten() {
+                self.inside_conditionals.entry(tested.clone()).or_default().extend(names.iter().cloned());
+            }
+            match directive {
+                Some(Directive::If(k)) => open.push(Self::cond_var_names(&k)),
+                Some(Directive::ElseIf(k)) => open.last_mut().into_iter().for_each(|f| f.extend(Self::cond_var_names(&k))),
+                Some(Directive::Endif) => drop(open.pop()),
+                Some(Directive::Else) | None => {}
+            }
+        }
+    }
+
     fn ingest(&mut self, text: &str) -> Result<()> {
         let logical = join_continuations(text);
+        self.note_what_conditionals_hold(&logical);
         // Makefile conditional directives (`ifeq`/`ifneq`/`ifdef`/`ifndef` …
         // `else` … `endif`) evaluated against the variable table as it stands at
         // that point in the file. ODK relies on this:
@@ -822,10 +856,6 @@ impl MakeModel {
                 continue;
             }
             if !active {
-                if rule_colon(&line).is_some() && parse_assignment(&line).is_none() {
-                    let untaken = cond.iter().filter(|c| !c.active).flat_map(|c| &c.flags);
-                    self.other_halves.extend(untaken.cloned());
-                }
                 continue;
             }
             // include directives are resolved by the caller (override overlay);
@@ -3137,6 +3167,10 @@ pub(crate) fn match_pattern(pat: &str, word: &str) -> Option<String> {
 const HELD_SEP: char = '\u{4}';
 
 /// What a value read for no target holds where it names the one being built.
+/// Among the names of variables, one that may be any
+/// ([`MakeModel::inside_conditionals`]).
+pub(super) const ANY_VARIABLE: &str = "*";
+
 const NO_TARGET: char = '\u{f8ff}';
 
 /// What kind of command an expansion holds.
@@ -5765,6 +5799,10 @@ impl MakeModel {
             return String::new();
         }
         let default = self.parameter_default(name, &|| super::gate::Structural::plan_value(&format!("$({name})")));
+        if let Some(held) = &self.held_by_its_steps {
+            held.borrow_mut().insert(name.to_string(), default.clone());
+            return default;
+        }
         let mut params = self.params.borrow_mut();
         let parameter = params.entry(name.to_string()).or_default();
         parameter.default = default.clone();
@@ -5819,6 +5857,27 @@ impl MakeModel {
             .collect()
     }
 
+    /// Keep which parameters the rules of this resolution were read under
+    /// ([`MakeModel::read_under`]), before they are shared with another.
+    pub(super) fn note_what_it_was_read_under(&mut self) {
+        let held = self.params.borrow().iter().filter(|(_, p)| p.fixed).map(|(n, p)| (n.clone(), p.default.clone())).collect();
+        self.read_under = held;
+    }
+
+    /// The parameters that decided something of this resolution while its rules
+    /// were read — a prerequisite, a target's name, which half of a conditional it
+    /// takes — each with the default it had.
+    pub(super) fn read_under(&self) -> &std::collections::BTreeMap<String, String> {
+        &self.read_under
+    }
+
+    /// The parameters that decided something of a step of this resolution, one the
+    /// configuration is read under the other value of a switch for: each with the
+    /// default it had. They are held in the runs of that value alone.
+    pub(super) fn held_by_its_steps(&self) -> std::collections::BTreeMap<String, String> {
+        self.held_by_its_steps.as_ref().map(|held| held.borrow().clone()).unwrap_or_default()
+    }
+
     /// Hold the parameters of `first`, another resolution of the same
     /// configuration, as this one's own: what either reads from here on is
     /// declared once, and a text a conditional of this one compares a
@@ -5826,6 +5885,7 @@ impl MakeModel {
     /// parameter this one read while its rules were read — one a rule's name
     /// is made of.
     pub(super) fn share_parameters(&mut self, first: &MakeModel, read_so_far: bool) {
+        self.held_by_its_steps = (!read_so_far).then(Default::default);
         if read_so_far {
             let mut params = first.params.borrow_mut();
             for (name, mine) in self.params.borrow().iter() {
@@ -5837,11 +5897,18 @@ impl MakeModel {
                 }
             }
         }
-        // A conditional on a parameter is one wherever it was read.
+        // A conditional on a parameter is one wherever it was read. A variable
+        // `first` assigns is a parameter only where this resolution leaves the
+        // assignment out, and is held to its default there.
         {
             let mut tests = first.tests.borrow_mut();
             for (name, texts) in self.tests.borrow().iter() {
-                tests.entry(name.clone()).or_default().extend(texts.iter().cloned());
+                match &self.held_by_its_steps {
+                    Some(held) if first.assigns(name) => {
+                        held.borrow_mut().insert(name.clone(), self.default_of(name));
+                    }
+                    _ => tests.entry(name.clone()).or_default().extend(texts.iter().cloned()),
+                }
             }
         }
         self.params = first.params.clone();
@@ -5997,7 +6064,7 @@ impl MakeModel {
     /// One only the recipe of a target kept for managing the configuration
     /// reads (`help: ; @echo "$$data"`) goes with that target, which no plan
     /// holds.
-    fn exported_names(&self) -> std::collections::BTreeSet<&str> {
+    pub(super) fn exported_names(&self) -> std::collections::BTreeSet<&str> {
         let all = self.exports_all || self.rules.contains_key(".EXPORT_ALL_VARIABLES");
         let recipes = || self.rules.values().chain(&self.pattern_rules).flat_map(|rule| &rule.recipe);
         self.vars

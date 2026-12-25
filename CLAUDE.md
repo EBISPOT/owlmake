@@ -187,6 +187,19 @@ import module, the pattern products — are read with their switches on, and the
 plan says under `gating_flags` which they test: whether the engine runs is what a
 run says of the switch.
 
+A run may give any switch either value, and several of them at once. Ingest reads
+the configuration under the other value of each switch, and under those of two or
+more together where they have a part in one thing: two variables of one
+prerequisite list, a conditional inside another. A branch, a goal and a case of
+what is exported name the switches they are for (`group`, or `groups` for several),
+and a run is built by the one that names the most of its own. What the variables of
+the configuration are under those values is stated as well (`switch_variables`), so
+a run is held to the value a variable has in the half it builds: with `X = false`
+and `extra.txt: $(EXTRA)` inside `ifeq ($(X),true)`, `X=true EXTRA=a.txt` is
+refused by the name of `EXTRA`. A switch nothing depends on, `IMP` in a repository
+that imports nothing, is no switch of the plan, and a run may name it with any
+value.
+
 A variable the configuration also reads where it does not assign it is both:
 MONDO's `OTHER_SRC` stands in a prerequisite list above its assignment, and
 uPheno assigns `DOSDP_OWL_FILES_DEFAULT` only where `PAT` is on. There it is a

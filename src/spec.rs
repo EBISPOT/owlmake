@@ -371,6 +371,12 @@ pub struct OwlmakeSpec {
     /// differs, `null` where it is not exported.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exported_cases: Vec<ExportCaseSpec>,
+    /// What the variables of the configuration are otherwise for a run of other
+    /// values of the rebuild switches (`group` and `value`, or `groups`): each it
+    /// assigns another value there (`assigned`), and each that decides the build
+    /// there and only there under the value it has (`fixed`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub switch_variables: Vec<SwitchVariablesSpec>,
     /// Build variables the executor reads at build time rather than at plan time
     /// — `SRC`, `OTHER_SRC`, `ROBOT`, `OBOBASE`, `ODK_VERSION_MAKEFILE`. They are
     /// recorded so a plan-only repo builds exactly what the plan was generated
@@ -900,44 +906,56 @@ fn recipe_values(stated: RecipeValuesSpec) -> std::collections::BTreeMap<String,
         .collect()
 }
 
-/// What selects a branch or a goal, from the fields a file states it with: the
-/// group and value of a switch, the values a recipe gives (`assigned`), or the
-/// cases of parameters (`given`).
-fn branch_of(
+/// The fields a file states what selects a branch or a goal with: the group and
+/// value of a switch, or those of several (`groups`), the values a recipe gives
+/// (`assigned`), or the cases of parameters (`given`).
+#[derive(Default)]
+struct Selects {
     group: Option<String>,
     value: Option<String>,
+    groups: std::collections::BTreeMap<String, String>,
     assigned: RecipeValuesSpec,
     given: Vec<GivenSpec>,
-) -> crate::plan::BranchOf {
-    use crate::plan::BranchOf;
-    match group {
-        Some(group) => BranchOf::Switch { flag: crate::odk::planner::switch_flag(&group), value: value.unwrap_or_default() },
-        None if !assigned.is_empty() => BranchOf::Assigned(recipe_values(assigned)),
-        None => BranchOf::Parameters(GivenSpec::cases(given)),
-    }
 }
 
-/// The fields a file states what selects a branch or a goal with: see
-/// [`branch_of`].
-#[allow(clippy::type_complexity)]
-fn branch_fields(
-    of: &crate::plan::BranchOf,
-) -> (Option<String>, Option<String>, RecipeValuesSpec, Vec<GivenSpec>) {
-    use crate::plan::BranchOf;
-    match of {
-        BranchOf::Switch { flag, value } => {
-            (Some(crate::odk::planner::switch_group_name(flag)), Some(value.clone()), Default::default(), Vec::new())
+impl Selects {
+    fn of(of: &crate::plan::BranchOf) -> Selects {
+        use crate::plan::BranchOf;
+        let group = |flag: &String| crate::plan::switch_group_name(flag);
+        match of {
+            BranchOf::Switches(values) if values.len() == 1 => {
+                let one = values.iter().next();
+                Selects { group: one.map(|(flag, _)| group(flag)), value: one.map(|(_, v)| v.clone()), ..Selects::default() }
+            }
+            BranchOf::Switches(values) => {
+                Selects { groups: values.iter().map(|(flag, v)| (group(flag), v.clone())).collect(), ..Selects::default() }
+            }
+            BranchOf::Assigned(values) => Selects { assigned: recipe_values_spec(values), ..Selects::default() },
+            BranchOf::Parameters(cases) => Selects { given: GivenSpec::of(cases), ..Selects::default() },
         }
-        BranchOf::Assigned(values) => (None, None, recipe_values_spec(values), Vec::new()),
-        BranchOf::Parameters(cases) => (None, None, Default::default(), GivenSpec::of(cases)),
+    }
+
+    fn into_branch_of(self) -> crate::plan::BranchOf {
+        use crate::plan::BranchOf;
+        let one = self.group.map(|group| (group, self.value.unwrap_or_default()));
+        let switches: std::collections::BTreeMap<String, String> = one
+            .into_iter()
+            .chain(self.groups)
+            .map(|(group, value)| (crate::plan::switch_flag(&group), value))
+            .collect();
+        match switches.is_empty() {
+            false => BranchOf::Switches(switches),
+            true if !self.assigned.is_empty() => BranchOf::Assigned(recipe_values(self.assigned)),
+            true => BranchOf::Parameters(GivenSpec::cases(self.given)),
+        }
     }
 }
 
 impl BranchSpec {
     fn into_branch(self) -> crate::plan::Branch {
-        let of = branch_of(self.group, self.value, self.assigned, self.given);
+        let Self { group, value, groups, assigned, given, .. } = self;
         crate::plan::Branch {
-            of,
+            of: Selects { group, value, groups, assigned, given }.into_branch_of(),
             input: self.input,
             needs: self.needs,
             order_only: self.order_only,
@@ -953,10 +971,11 @@ impl BranchSpec {
     }
 
     fn from_branch(b: &crate::plan::Branch) -> BranchSpec {
-        let (group, value, assigned, given) = branch_fields(&b.of);
+        let Selects { group, value, groups, assigned, given } = Selects::of(&b.of);
         BranchSpec {
             group,
             value,
+            groups,
             assigned,
             given,
             input: b.input.clone(),
@@ -989,6 +1008,10 @@ pub struct BranchSpec {
     /// The value of that group's switch which selects it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    /// Where the values of several switches select it together, each with its
+    /// group's name, in place of `group` and `value`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub groups: std::collections::BTreeMap<String, String>,
     /// The entry of `recipe_assignments` which selects it: a run that gives
     /// exactly these values builds the target this way.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -1037,6 +1060,10 @@ pub struct GoalCaseSpec {
     /// The value of that group's switch which selects them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    /// Where the values of several switches select them together, each with its
+    /// group's name, in place of `group` and `value`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub groups: std::collections::BTreeMap<String, String>,
     /// The entry of `recipe_assignments` which selects them.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub assigned: RecipeValuesSpec,
@@ -1049,12 +1076,13 @@ pub struct GoalCaseSpec {
 
 impl GoalCaseSpec {
     fn from_case(case: &crate::plan::GoalCase) -> GoalCaseSpec {
-        let (group, value, assigned, given) = branch_fields(&case.of);
-        GoalCaseSpec { group, value, assigned, given, targets: case.targets.clone() }
+        let Selects { group, value, groups, assigned, given } = Selects::of(&case.of);
+        GoalCaseSpec { group, value, groups, assigned, given, targets: case.targets.clone() }
     }
 
     fn into_case(self) -> crate::plan::GoalCase {
-        crate::plan::GoalCase { of: branch_of(self.group, self.value, self.assigned, self.given), targets: self.targets }
+        let Self { group, value, groups, assigned, given, targets } = self;
+        crate::plan::GoalCase { of: Selects { group, value, groups, assigned, given }.into_branch_of(), targets }
     }
 }
 
@@ -1070,6 +1098,10 @@ pub struct ExportCaseSpec {
     /// The value of that group's switch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    /// Where the values of several switches select this together, each with its
+    /// group's name, in place of `group` and `value`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub groups: std::collections::BTreeMap<String, String>,
     /// The entry of `recipe_assignments` which selects this.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub assigned: RecipeValuesSpec,
@@ -1081,15 +1113,60 @@ pub struct ExportCaseSpec {
 
 impl ExportCaseSpec {
     fn from_case(case: &crate::plan::ExportCase) -> ExportCaseSpec {
-        let (group, value, assigned, given) = branch_fields(&case.of);
-        ExportCaseSpec { group, value, assigned, given, exported: case.exported.clone() }
+        let Selects { group, value, groups, assigned, given } = Selects::of(&case.of);
+        ExportCaseSpec { group, value, groups, assigned, given, exported: case.exported.clone() }
     }
 
     fn into_case(self) -> crate::plan::ExportCase {
-        crate::plan::ExportCase {
-            of: branch_of(self.group, self.value, self.assigned, self.given),
-            exported: self.exported,
+        let Self { group, value, groups, assigned, given, exported } = self;
+        crate::plan::ExportCase { of: Selects { group, value, groups, assigned, given }.into_branch_of(), exported }
+    }
+}
+
+/// What the variables of the configuration are under other values of the
+/// switches. See [`crate::plan::SwitchVariables`].
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SwitchVariablesSpec {
+    /// The rebuild group whose switch selects these (`mirrors`, …), as `when`
+    /// spells it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// The value of that group's switch which selects these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// Where the values of several switches select these together, each with its
+    /// group's name, in place of `group` and `value`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub groups: std::collections::BTreeMap<String, String>,
+    /// Each variable the configuration assigns there that has another value than
+    /// `assigned` states, or none, with its value; `null` for one no command line
+    /// can spell.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub assigned: std::collections::BTreeMap<String, Option<String>>,
+    /// Each variable that decides part of the build there and that nothing assigns
+    /// but a default, with that default: a run that gives it another value there is
+    /// refused.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub fixed: std::collections::BTreeMap<String, String>,
+}
+
+impl SwitchVariablesSpec {
+    fn from_case(case: &crate::plan::SwitchVariables) -> SwitchVariablesSpec {
+        let Selects { group, value, groups, .. } = Selects::of(&case.of);
+        SwitchVariablesSpec {
+            group,
+            value,
+            groups,
+            assigned: case.assigned.clone(),
+            fixed: case.fixed.clone(),
         }
+    }
+
+    fn into_case(self) -> crate::plan::SwitchVariables {
+        let Self { group, value, groups, assigned, fixed } = self;
+        let of = Selects { group, value, groups, ..Selects::default() }.into_branch_of();
+        crate::plan::SwitchVariables { of, assigned, fixed }
     }
 }
 
@@ -1960,6 +2037,7 @@ impl OwlmakeSpec {
             recipe_assignments: plan.recipe_assignments.iter().map(recipe_values_spec).collect(),
             exported: plan.exported.iter().map(|(name, value)| (name.clone(), Some(value.clone()))).collect(),
             exported_cases: plan.exported_cases.iter().map(ExportCaseSpec::from_case).collect(),
+            switch_variables: plan.switch_variables.iter().map(SwitchVariablesSpec::from_case).collect(),
             // The FORMAT floor, not the generator's version. Stamping
             // `CARGO_PKG_VERSION` would make every plan claim a minimum it does
             // not have, so a plan generated by 0.9.3 would refuse to load on 0.9.2
@@ -2067,7 +2145,7 @@ impl OwlmakeSpec {
             crate::plan::gaps::component_gaps(dir, &crate::plan::components_of(&self.variables), &target);
 
         let emulate_odk_version = self.emulate_odk_version.as_deref().and_then(parse_version);
-        Plan {
+        let mut plan = Plan {
             default_targets: self.default_targets.unwrap_or_default(),
             default_target_cases: self.default_target_cases.into_iter().map(GoalCaseSpec::into_case).collect(),
             phony: self.phony,
@@ -2092,6 +2170,7 @@ impl OwlmakeSpec {
             recipe_assignments: self.recipe_assignments.into_iter().map(recipe_values).collect(),
             exported: self.exported.into_iter().filter_map(|(name, value)| Some((name, value?))).collect(),
             exported_cases: self.exported_cases.into_iter().map(ExportCaseSpec::into_case).collect(),
+            switch_variables: self.switch_variables.into_iter().map(SwitchVariablesSpec::into_case).collect(),
             id: self.id,
             version: self.version,
             version_file: self.version_file,
@@ -2109,7 +2188,9 @@ impl OwlmakeSpec {
             prerequisites,
             artefacts,
             pattern_targets,
-        }
+        };
+        plan.name_switches();
+        plan
     }
 
     /// Lay this file's statements over `plan`, the standard build resolved for
@@ -2174,6 +2255,9 @@ impl OwlmakeSpec {
         if !self.exported_cases.is_empty() {
             plan.exported_cases = self.exported_cases.iter().cloned().map(ExportCaseSpec::into_case).collect();
         }
+        if !self.switch_variables.is_empty() {
+            plan.switch_variables = self.switch_variables.iter().cloned().map(SwitchVariablesSpec::into_case).collect();
+        }
         for (name, value) in &self.variables {
             plan.variables.insert(name.clone(), value.clone());
         }
@@ -2225,6 +2309,7 @@ impl OwlmakeSpec {
         if self.merged_import_shard_bytes.is_some() {
             plan.merged_import_shard_bytes = self.merged_import_shard_bytes;
         }
+        plan.name_switches();
     }
 }
 
@@ -2570,22 +2655,20 @@ pub(crate) fn refer_to_version(plan: &Plan, file: &str, dir: &Path) -> Result<Op
 ///
 /// `switches` is every switch this run resolved, as `(flag, value)`.
 pub fn bind_switches(mut plan: Plan, switches: &[(String, String)]) -> Plan {
-    let chosen = |branches: &[crate::plan::Branch]| -> Option<crate::plan::Branch> {
-        branches
-            .iter()
-            .find(|b| {
-                b.switch().is_some_and(|(flag, value)| {
-                    switches.iter().any(|(f, v)| f == flag && crate::plan::is_on(v) == crate::plan::is_on(value))
-                })
-            })
-            .cloned()
+    use crate::plan::chosen_by_switches;
+    // A switch the run resolved no value of is one the plan is written under.
+    let written = plan.gating_flags.clone();
+    let on = |flag: &str| {
+        let value = switches.iter().find(|(f, _)| f == flag).map(|(_, v)| v).or_else(|| written.get(flag));
+        value.is_some_and(|value| crate::plan::is_on(value))
     };
     let mut taken: Vec<(String, String)> = Vec::new();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
-        let chosen = chosen(&a.branches);
-        a.branches.retain(|b| b.switch().is_none());
+        let chosen = chosen_by_switches(&a.branches, |b| &b.of, &on).cloned();
+        let stated = crate::plan::stated_under(&a.branches, &on);
+        taken.extend(stated.into_iter().map(|flag| (flag.to_string(), a.target.clone())));
+        a.branches.retain(|b| b.switches().is_none());
         let Some(b) = chosen else { continue };
-        taken.extend(b.switch().map(|(flag, _)| (flag.to_string(), a.target.clone())));
         a.take(b);
     }
     for (flag, target) in taken {
@@ -2612,25 +2695,13 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, String)]) -> Plan {
         g.targets.retain(|t| !with_a_rule.contains(t.as_str()));
     }
     // What is exported under the value this run gives a switch.
-    plan.take_exports(
-        |of| of.switch().is_some(),
-        |of| {
-            of.switch().is_some_and(|(flag, value)| {
-                switches.iter().any(|(f, v)| f == flag && crate::plan::is_on(v) == crate::plan::is_on(value))
-            })
-        },
-    );
+    plan.take_exports_of_switches(&on);
     // What a bare build makes under the value this run gives a switch.
     let (of_switches, of_cases): (Vec<_>, Vec<_>) =
-        std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.switch().is_some());
+        std::mem::take(&mut plan.default_target_cases).into_iter().partition(|g| g.switches().is_some());
     plan.default_target_cases = of_cases;
-    let goal = of_switches.into_iter().find(|g| {
-        g.switch().is_some_and(|(flag, value)| {
-            switches.iter().any(|(f, v)| f == flag && crate::plan::is_on(v) == crate::plan::is_on(value))
-        })
-    });
-    if let Some(goal) = goal {
-        plan.default_targets = goal.targets;
+    if let Some(goal) = chosen_by_switches(&of_switches, |g| &g.of, &on) {
+        plan.default_targets = goal.targets.clone();
     }
     plan
 }
@@ -4384,7 +4455,10 @@ fn relocate_document(value: &mut serde_json::Value, from: &Path, to: &Path) {
         // A variable's value is the text the build configuration gives it,
         // which a command line gives in the same words, and a process a step
         // starts reads in the directory the build runs in.
-        if matches!(key.as_str(), "assigned" | "recipe_assignments" | "exported" | "exported_cases") {
+        if matches!(
+            key.as_str(),
+            "assigned" | "recipe_assignments" | "exported" | "exported_cases" | "switch_variables"
+        ) {
             continue;
         }
         relocate(v, from, to);
@@ -4924,6 +4998,9 @@ impl OwlmakeSpec {
             .collect();
         if mine.exported_cases != base.exported_cases {
             self.exported_cases = mine.exported_cases.iter().map(ExportCaseSpec::from_case).collect();
+        }
+        if mine.switch_variables != base.switch_variables {
+            self.switch_variables = mine.switch_variables.iter().map(SwitchVariablesSpec::from_case).collect();
         }
         self.captures = mine
             .captures
@@ -5672,6 +5749,7 @@ imports:
             recipe_assignments: Vec::new(),
             exported: Default::default(),
             exported_cases: Vec::new(),
+            switch_variables: Vec::new(),
         };
 
         let path = base.join("owlmake.yaml");
@@ -6543,7 +6621,7 @@ mod round_trip_tests {
                         always: true,
                         own_variables: [("V".to_string(), Some("kept".to_string()))].into_iter().collect(),
                         ..crate::plan::Branch::of(
-                            crate::plan::BranchOf::Switch { flag: "BRI".into(), value: "false".into() },
+                            crate::plan::BranchOf::switch("BRI", "false"),
                             &ArtefactSpec::named("tiny.owl").into_plan(),
                         )
                     },
@@ -6577,7 +6655,7 @@ mod round_trip_tests {
             default_targets: vec!["tiny.owl".into(), "qc".into()],
             default_target_cases: vec![
                 crate::plan::GoalCase {
-                    of: crate::plan::BranchOf::Switch { flag: "BRI".into(), value: "false".into() },
+                    of: crate::plan::BranchOf::switch("BRI", "false"),
                     targets: vec!["tiny.owl".into()],
                 },
                 crate::plan::GoalCase {
@@ -6648,7 +6726,7 @@ mod round_trip_tests {
             .collect(),
             exported_cases: vec![
                 crate::plan::ExportCase {
-                    of: crate::plan::BranchOf::Switch { flag: "BRI".into(), value: "false".into() },
+                    of: crate::plan::BranchOf::switch("BRI", "false"),
                     exported: [("http_proxy".to_string(), None)].into_iter().collect(),
                 },
                 crate::plan::ExportCase {
@@ -6660,6 +6738,20 @@ mod round_trip_tests {
                         [("TSV".to_string(), "data.tsv".to_string())].into_iter().collect(),
                     ),
                     exported: [("TABLE".to_string(), Some(Exported::Text("data.tsv".into())))].into_iter().collect(),
+                },
+            ],
+            switch_variables: vec![
+                crate::plan::SwitchVariables {
+                    of: crate::plan::BranchOf::switch("BRI", "false"),
+                    assigned: [("TABLE".to_string(), Some("none.tsv".to_string())), ("STAMP".to_string(), None)].into(),
+                    fixed: Default::default(),
+                },
+                crate::plan::SwitchVariables {
+                    of: crate::plan::BranchOf::Switches(
+                        [("BRI".to_string(), "false".to_string()), ("MIR".to_string(), "false".to_string())].into(),
+                    ),
+                    assigned: Default::default(),
+                    fixed: [("EXTRA".to_string(), "a.txt".to_string())].into(),
                 },
             ],
         };
@@ -6755,6 +6847,10 @@ mod round_trip_tests {
         );
         assert_eq!(back.exported, plan.exported, "exported was dropped: no process a step starts would find it");
         assert_eq!(back.exported_cases, plan.exported_cases, "exported_cases was dropped");
+        assert_eq!(
+            back.switch_variables, plan.switch_variables,
+            "switch_variables was dropped: a run could give a variable a value its switches do not have it take"
+        );
     }
 
     /// Every option of a `remove` and a `filter` survives the spec, and each
@@ -6995,6 +7091,7 @@ mod round_trip_tests {
             recipe_assignments: Vec::new(),
             exported: Default::default(),
             exported_cases: Vec::new(),
+            switch_variables: Vec::new(),
         });
         let _: Plan = spec.into_plan(std::path::Path::new("/nonexistent"));
     }

@@ -491,13 +491,14 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // under `ifeq ($(BRI),true)` was decided when the plan was made, and the plan
     // holds one branch's rules; accepting a switch it cannot honour and building
     // the recorded branch anyway would be a build quietly doing something other
-    // than what was asked. A switch the plan DECLARES as a refresh group is a
-    // run input and is resolved below, whichever value it is given.
+    // than what was asked. A switch the plan describes both values of is a run
+    // input and is resolved below, whichever value it is given.
     //
     // Any other name was taken when the plan was bound for this run
     // ([`bind_assigned`]).
+    let can_vary = full_plan.switches();
     for (name, value) in &make_vars.all {
-        if full_plan.refresh_groups.iter().any(|g| &g.flag == name) {
+        if can_vary.contains(name.as_str()) {
             // One the plan is written with off is turned on by the word the
             // configuration compares it with, which its branches carry. Any
             // other leaves the configuration in the half it is in, however much
@@ -524,15 +525,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
              with `{name}={}`, and which rules exist depends on that.\n\
              The switches this plan can vary are: {}",
             if planned.is_empty() { "(unset)" } else { planned },
-            if full_plan.refresh_groups.is_empty() {
+            if can_vary.is_empty() {
                 "(none)".to_string()
             } else {
-                full_plan
-                    .refresh_groups
-                    .iter()
-                    .map(|g| g.name.clone())
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                can_vary.iter().map(|flag| format!("`{flag}`")).collect::<Vec<_>>().join(", ")
             },
         );
     }
@@ -571,7 +567,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     options.take_up(handed_down.options, |group| {
         let flag = match full_plan.refresh_groups.iter().find(|g| g.name == group) {
             Some(g) => g.flag.clone(),
-            None => crate::odk::planner::switch_flag(group),
+            None => crate::plan::switch_named(full_plan.gating_flags.keys(), group),
         };
         has_switch(&flag) && make_vars.all.iter().any(|(name, _)| *name == flag)
     });
@@ -713,6 +709,13 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 None => matches!(g.default, crate::plan::Freshness::Rebuild),
             };
             v.push((g.flag.clone(), onoff(on)));
+        }
+        // …and one that covers no target, and decides what a variable is or how
+        // a target is made.
+        for flag in full_plan.switches() {
+            if !v.iter().any(|(f, _)| f == flag) {
+                v.push((flag.to_string(), onoff(make_vars.turns_on(&full_plan.gating_flags, flag))));
+            }
         }
         v
     };
@@ -1285,7 +1288,7 @@ fn obtain_plan(
             }
         }
     };
-    crate::plan::stems::take_switched(&mut plan, &|plan, flag| run.turns_on(plan, flag));
+    crate::plan::stems::take_switched(&mut plan, &|plan, flag| run.turns_on(&plan.gating_flags, flag));
     add_pattern_goals(&repo, &mut plan, goals)?;
     let plan = bind_run_inputs(&repo, plan, run)?;
     Ok((repo, plan))
@@ -1332,7 +1335,10 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
 /// ([`crate::plan::stems::choose_for_the_files`]): the pattern targets are bound
 /// here as the targets they make are.
 fn bind_run_inputs(repo: &OdkRepo, mut plan: Plan, run: &MakeVars) -> Result<Plan> {
-    crate::plan::stems::take_switched(&mut plan, &|plan, flag| run.turns_on(plan, flag));
+    crate::plan::stems::take_switched(&mut plan, &|plan, flag| run.turns_on(&plan.gating_flags, flag));
+    // A variable is what the configuration makes it under this run's switches.
+    let written = plan.gating_flags.clone();
+    plan.take_variables(&|flag| run.turns_on(&written, flag));
     let values = run_parameters(&plan, &run.all)?;
     // Which recipe a target has is settled by the case of each value before
     // the value itself is given to the steps of that recipe.
@@ -1739,7 +1745,15 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
         // What a command line gives a variable the build also assigns is held to
         // both of its values where the plan is bound to them ([`bind_assigned`]).
         let named_over_an_assignment = from == "the command line" && plan.assigned.contains_key(name);
-        if parameter.fixed && !named_over_an_assignment {
+        // One that is also a switch may be given its other value: the plan states
+        // what is built under that, wherever the configuration reads it.
+        let its_other_half = from == "the command line"
+            && plan.switches().contains(name.as_str())
+            && plan
+                .gating_flags
+                .get(name)
+                .is_some_and(|written| crate::plan::is_on(written) != crate::plan::is_on(&value));
+        if parameter.fixed && !named_over_an_assignment && !its_other_half {
             if value.trim() != parameter.default.trim() {
                 bail!(
                     "`{name}={value}`, from {from}, asks for a build this plan does not describe: the plan \
@@ -2051,13 +2065,13 @@ struct MakeVars {
 }
 
 impl MakeVars {
-    /// Whether this run has the switch `flag` of `plan` on: as it assigns it,
+    /// Whether this run has the switch `flag` on: as it assigns it,
     /// else as an option says of the group, else as the plan is written.
-    fn turns_on(&self, plan: &Plan, flag: &str) -> bool {
-        let group = crate::odk::planner::switch_group_name(flag);
+    fn turns_on(&self, written: &std::collections::BTreeMap<String, String>, flag: &str) -> bool {
+        let group = crate::plan::switch_group_name(flag);
         let assigned = || self.all.iter().rev().find(|(name, _)| name == flag).map(|(_, v)| crate::plan::is_on(v));
         let named = || self.groups.iter().find(|(name, _)| *name == group).map(|(_, on)| *on);
-        let written = || plan.gating_flags.get(flag).is_some_and(|v| crate::plan::is_on(v));
+        let written = || written.get(flag).is_some_and(|v| crate::plan::is_on(v));
         assigned().or_else(named).unwrap_or_else(written)
     }
 }

@@ -166,8 +166,10 @@ pub struct OwnRule {
 /// What selects a [`Branch`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BranchOf {
-    /// One value of a rebuild switch (`BRI`, `false`).
-    Switch { flag: String, value: String },
+    /// Values of rebuild switches, by the name of each (`BRI`, `false`): one
+    /// switch, or several where what is built under them together is not what
+    /// it is under each of them. See [`chosen_by_switches`].
+    Switches(std::collections::BTreeMap<String, String>),
     /// One case of each parameter the target depends on: every one of them,
     /// those at the case of their default included, so that exactly one
     /// branch, or none, answers to a run.
@@ -286,7 +288,35 @@ impl ExportCase {
     }
 }
 
+/// What the variables of the build configuration are for a run other than the
+/// default one ([`Plan::switch_variables`]): under other values of the switches.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SwitchVariables {
+    /// The values of the switches a run gives that select these.
+    pub of: BranchOf,
+    /// Each variable the configuration assigns there and the build reads, where
+    /// its value is another than [`Plan::assigned`] states, or it is not assigned
+    /// otherwise. The build is written under the value stated here.
+    pub assigned: std::collections::BTreeMap<String, Option<String>>,
+    /// Each variable that decides part of the build there and that a run could
+    /// give a value, none being assigned but a default: it is held to that
+    /// default, which this gives, as [`Parameter::fixed`] says of one in every run.
+    /// One that is read there before it is assigned is stated under both.
+    pub fixed: std::collections::BTreeMap<String, String>,
+}
+
 impl Plan {
+    /// Export what the `cases` a run is under say in place of what the plan
+    /// exports otherwise.
+    fn export_as(&mut self, cases: Vec<ExportCase>) {
+        for (name, value) in cases.into_iter().flat_map(|case| case.exported) {
+            match value {
+                Some(value) => self.exported.insert(name, value),
+                None => self.exported.remove(&name),
+            };
+        }
+    }
+
     /// Export what the cases that `selects` a run by say in place of what the
     /// plan exports otherwise, and drop every case `of_its_kind` with them.
     pub fn take_exports(
@@ -297,21 +327,38 @@ impl Plan {
         let (cases, others): (Vec<_>, Vec<_>) =
             std::mem::take(&mut self.exported_cases).into_iter().partition(|case| of_its_kind(&case.of));
         self.exported_cases = others;
-        for case in cases.into_iter().filter(|case| selects(&case.of)) {
-            for (name, value) in case.exported {
-                match value {
-                    Some(value) => self.exported.insert(name, value),
-                    None => self.exported.remove(&name),
-                };
+        self.export_as(cases.into_iter().filter(|case| selects(&case.of)).collect());
+    }
+
+    /// Export what the build exports in a run that turns on the switches `on`
+    /// says, and drop every case a switch selects.
+    pub fn take_exports_of_switches(&mut self, on: &dyn Fn(&str) -> bool) {
+        let (cases, others): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.exported_cases).into_iter().partition(|case| case.of.switches().is_some());
+        self.exported_cases = others;
+        let selected = answering(&cases, |case| &case.of, on).into_iter().cloned().collect();
+        self.export_as(selected);
+    }
+
+    /// Take the variables of the configuration as they are in a run that turns
+    /// on the switches `on` says ([`Plan::switch_variables`]).
+    pub fn take_variables(&mut self, on: &dyn Fn(&str) -> bool) {
+        let cases = std::mem::take(&mut self.switch_variables);
+        for case in answering(&cases, |case| &case.of, on) {
+            for (name, default) in &case.fixed {
+                self.assigned.remove(name);
+                let parameter = self.parameters.entry(name.clone()).or_default();
+                (parameter.fixed, parameter.default) = (true, default.clone());
             }
+            self.assigned.extend(case.assigned.iter().map(|(name, value)| (name.clone(), value.clone())));
         }
     }
 }
 
 impl GoalCase {
-    /// The switch this goal is one value of.
-    pub fn switch(&self) -> Option<(&str, &str)> {
-        self.of.switch()
+    /// The values of switches that select this goal.
+    pub fn switches(&self) -> Option<&std::collections::BTreeMap<String, String>> {
+        self.of.switches()
     }
 
     /// The parameter cases this goal answers to.
@@ -320,13 +367,115 @@ impl GoalCase {
     }
 }
 
+/// What a switch's group is CALLED. The abbreviations are the build
+/// configuration's; the group name is what a person types, so the three whose
+/// meaning is established are spelled out and anything else keeps its own name,
+/// lowercased. (`MIR` and `IMP` never reach here — their groups are built above,
+/// from more than the guards alone.)
+///
+/// A name in this table is not a promise that the group EXISTS. A switch earns a
+/// group by gating a rule, and `IMP_LARGE` is the case where none is earned:
+/// UBERON assigns it and passes it to sub-makes, but no conditional consults it
+/// and no recipe expands it, so there is nothing in that repository for a group
+/// to cover and none is recorded. `IMP_LARGE=false` there reaches recipe
+/// environments and changes nothing owlmake does — which is what it changes for
+/// the reference build too, whose meaning lives in the NAME of
+/// `refresh-imports-excluding-large` and reaches owlmake that way. A repository
+/// that does gate rules on it gets a `large-imports` group like any other switch.
+pub fn switch_group_name(flag: &str) -> String {
+    match flag {
+        "MIR" => "mirrors".to_string(),
+        "IMP" => "imports".to_string(),
+        "PAT" => "patterns".to_string(),
+        "BRI" => "bridges".to_string(),
+        "COMP" => "components".to_string(),
+        "IMP_LARGE" => "large-imports".to_string(),
+        other => other.to_ascii_lowercase(),
+    }
+}
+
+/// The switch a group answers to: the inverse of [`switch_group_name`], which is
+/// how a file's `when` — written as group names — reaches the rule model as the
+/// guard its own conditional was.
+pub fn switch_flag(group: &str) -> String {
+    match group {
+        "mirrors" => "MIR".to_string(),
+        "imports" => "IMP".to_string(),
+        "patterns" => "PAT".to_string(),
+        "bridges" => "BRI".to_string(),
+        "components" => "COMP".to_string(),
+        "large-imports" => "IMP_LARGE".to_string(),
+        other => other.to_ascii_uppercase(),
+    }
+}
+
+/// The switch of the build the group name `group` means: the one of `known` that
+/// is called that, else the variable [`switch_flag`] makes of the name.
+pub fn switch_named<'a>(known: impl IntoIterator<Item = &'a String>, group: &str) -> String {
+    let flag = switch_flag(group);
+    let mut called: Vec<&String> = known.into_iter().filter(|name| switch_group_name(name) == group).collect();
+    called.sort_by_key(|name| **name != flag);
+    called.first().map_or(flag, |name| (*name).clone())
+}
+
+/// The one of `cases` that a run is built by, for the switches it turns on
+/// (`on`): of those whose every switch has the value it names (`of`), the one
+/// that names the most.
+///
+/// What is built under two switches together is stated as such wherever it is
+/// not what the case of one of them says, so no two that name as many answer
+/// to one run.
+pub fn chosen_by_switches<'a, T>(
+    cases: &'a [T],
+    of: impl Fn(&T) -> &BranchOf,
+    on: &dyn Fn(&str) -> bool,
+) -> Option<&'a T> {
+    let named = |case: &T| of(case).switches().map_or(0, |switches| switches.len());
+    // The first of those that name the most.
+    cases.iter().filter(|case| of(case).answers(on)).rev().max_by_key(|case| named(case))
+}
+
+/// The switches a branch of `branches` says how the target is built under the value
+/// of, in a run that turns on the switches `on` says. None of them keeps the
+/// target's file, whichever of the branches the run is built by.
+pub fn stated_under<'a>(branches: &'a [Branch], on: &dyn Fn(&str) -> bool) -> std::collections::BTreeSet<&'a str> {
+    let answering = branches.iter().filter(|branch| branch.of.answers(on));
+    answering.filter_map(Branch::switches).flat_map(|switches| switches.keys().map(String::as_str)).collect()
+}
+
+/// Those of `cases` that a run which turns the switches on that `on` says is
+/// under, without any that says less of the run than another of them does.
+pub fn answering<'a, T>(
+    cases: &'a [T],
+    of: impl Fn(&T) -> &BranchOf,
+    on: &dyn Fn(&str) -> bool,
+) -> Vec<&'a T> {
+    let answer: Vec<&T> = cases.iter().filter(|case| of(case).answers(on)).collect();
+    let within = |a: &BranchOf, b: &BranchOf| match (a.switches(), b.switches()) {
+        (Some(a), Some(b)) => a.len() < b.len() && a.iter().all(|(flag, value)| b.get(flag) == Some(value)),
+        _ => false,
+    };
+    answer.iter().copied().filter(|case| !answer.iter().any(|other| within(of(case), of(other)))).collect()
+}
+
 impl BranchOf {
-    /// The switch this is one value of.
-    pub fn switch(&self) -> Option<(&str, &str)> {
+    /// One value of one switch.
+    pub fn switch(flag: &str, value: &str) -> BranchOf {
+        BranchOf::Switches([(flag.to_string(), value.to_string())].into())
+    }
+
+    /// The values of switches this is.
+    pub fn switches(&self) -> Option<&std::collections::BTreeMap<String, String>> {
         match self {
-            BranchOf::Switch { flag, value } => Some((flag, value)),
+            BranchOf::Switches(values) => Some(values),
             _ => None,
         }
+    }
+
+    /// Whether this is values of switches that a run has, where `on` says which
+    /// switches it turns on.
+    pub fn answers(&self, on: &dyn Fn(&str) -> bool) -> bool {
+        self.switches().is_some_and(|values| values.iter().all(|(flag, value)| on(flag) == is_on(value)))
     }
 
     /// The parameter cases this answers to.
@@ -389,9 +538,9 @@ impl Branch {
         }
     }
 
-    /// The switch this branch is one value of.
-    pub fn switch(&self) -> Option<(&str, &str)> {
-        self.of.switch()
+    /// The values of switches that select this branch.
+    pub fn switches(&self) -> Option<&std::collections::BTreeMap<String, String>> {
+        self.of.switches()
     }
 
     /// The parameter cases this branch answers to.
@@ -1185,6 +1334,11 @@ pub struct Plan {
     /// What is exported otherwise under the other value of a switch, under
     /// other cases of parameters, or under values a recipe gives.
     pub exported_cases: Vec<ExportCase>,
+    /// What the variables of the configuration are otherwise under other values of
+    /// the switches. A run is held to these as it is to
+    /// [`assigned`](Self::assigned): it gives a variable the value stated for its
+    /// switches, or is refused.
+    pub switch_variables: Vec<SwitchVariables>,
     /// Targets declared `.PHONY` by the repo: they name no file and are always
     /// out of date. Carried so execution can apply the up-to-date rule to real
     /// file targets without ever treating a phony aggregate as satisfied.
@@ -1209,16 +1363,51 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// The values of the switch `flag` the plan has a branch of a target, or of
-    /// what a bare build makes, for.
-    pub fn switch_values(&self, flag: &str) -> std::collections::BTreeSet<&str> {
+    /// The values of switches the plan states a case for: a branch of a target, of
+    /// what a bare build makes, of what is exported, or of what the variables are.
+    fn switch_cases(&self) -> impl Iterator<Item = (&String, &String)> {
         let targets = self.artefacts.iter().chain(&self.prerequisites).chain(&self.pattern_targets);
         targets
-            .flat_map(|a| a.branches.iter().filter_map(Branch::switch))
-            .chain(self.default_target_cases.iter().filter_map(GoalCase::switch))
-            .filter(|(name, _)| *name == flag)
-            .map(|(_, value)| value)
-            .collect()
+            .flat_map(|a| a.branches.iter().map(|branch| &branch.of))
+            .chain(self.default_target_cases.iter().map(|case| &case.of))
+            .chain(self.exported_cases.iter().map(|case| &case.of))
+            .chain(self.switch_variables.iter().map(|case| &case.of))
+            .filter_map(BranchOf::switches)
+            .flatten()
+    }
+
+    /// The values of the switch `flag` the plan states a case for.
+    pub fn switch_values(&self, flag: &str) -> std::collections::BTreeSet<&str> {
+        self.switch_cases().filter(|(name, _)| *name == flag).map(|(_, value)| value.as_str()).collect()
+    }
+
+    /// The switches a run may give either value, by their variables: each that
+    /// covers a group of targets, and each the plan states a case for.
+    pub fn switches(&self) -> std::collections::BTreeSet<&str> {
+        let groups = self.refresh_groups.iter().map(|group| group.flag.as_str()).filter(|flag| !flag.is_empty());
+        groups.chain(self.switch_cases().map(|(flag, _)| flag.as_str())).collect()
+    }
+
+    /// Call each switch a case names by the variable of the configuration it is.
+    ///
+    /// A file names a switch as a person types it, in lower case, and most
+    /// variables are written in capitals. One that is not is told by
+    /// `gating_flags`, which holds each under its own name.
+    pub fn name_switches(&mut self) {
+        let known: Vec<String> = self.gating_flags.keys().cloned().collect();
+        let targets = self.artefacts.iter_mut().chain(&mut self.prerequisites).chain(&mut self.pattern_targets);
+        let cases = targets
+            .flat_map(|a| a.branches.iter_mut().map(|branch| &mut branch.of))
+            .chain(self.default_target_cases.iter_mut().map(|case| &mut case.of))
+            .chain(self.exported_cases.iter_mut().map(|case| &mut case.of))
+            .chain(self.switch_variables.iter_mut().map(|case| &mut case.of));
+        for case in cases {
+            let BranchOf::Switches(values) = case else { continue };
+            *values = std::mem::take(values)
+                .into_iter()
+                .map(|(flag, value)| (switch_named(&known, &switch_group_name(&flag)), value))
+                .collect();
+        }
     }
 
     /// Whether `target` names a file on disk, as opposed to being a phony name

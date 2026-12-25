@@ -770,16 +770,13 @@ fn a_target_a_switch_does_not_change_has_no_branch() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A switch the plan cannot honour is refused, not ignored.
+/// A switch nothing of the build depends on is given either value.
 ///
-/// `DEBUG` selects between two values of a variable, so it guards no target and
-/// there is nothing for a run to pin — the plan holds the rules of one branch and
-/// can offer no other. Accepting `DEBUG=true` and building the recorded branch
-/// anyway would be the build quietly doing something other than what it was
-/// asked, and after the build configuration is gone the plan is the only thing
-/// that knows `DEBUG` was ever a switch at all.
+/// `DEBUG` selects between two values of a variable that no rule reads, so the
+/// build is the same under both. The plan was written after reading the
+/// configuration under each, and a run that gives either is built.
 #[test]
-fn a_switch_the_plan_cannot_vary_is_refused() {
+fn a_switch_nothing_depends_on_is_given_either_value() {
     let root = scratch("switches");
     fixture(&root);
     let ont = root.join("src/ontology");
@@ -790,22 +787,11 @@ fn a_switch_the_plan_cannot_vary_is_refused() {
     std::fs::rename(ont.join("Makefile"), stash.join("Makefile")).unwrap();
     std::fs::rename(ont.join("tiny.Makefile"), stash.join("tiny.Makefile")).unwrap();
 
-    let refused = bin().args(["make", "tiny.owl", "DEBUG=true", "-C"]).arg(&ont).output().unwrap();
-    assert!(
-        !refused.status.success(),
-        "`DEBUG=true` was accepted, and the build ran the branch the plan happens to hold"
-    );
-    let said = String::from_utf8_lossy(&refused.stderr).to_string()
-        + &String::from_utf8_lossy(&refused.stdout);
-    assert!(said.contains("DEBUG"), "the refusal must name the switch:\n{said}");
-
-    // The value the plan WAS resolved under is not a change, so it still builds.
-    let agreed = bin().args(["make", "tiny.owl", "DEBUG=false", "-C"]).arg(&ont).output().unwrap();
-    assert!(
-        agreed.status.success(),
-        "`DEBUG=false` is the value the plan describes and must be a no-op:\n{}",
-        String::from_utf8_lossy(&agreed.stderr)
-    );
+    for given in ["DEBUG=true", "DEBUG=false"] {
+        let built = bin().args(["make", "tiny.owl", given, "-C"]).arg(&ont).output().unwrap();
+        assert!(built.status.success(), "`{given}`:\n{}", String::from_utf8_lossy(&built.stderr));
+        std::fs::remove_file(ont.join("tiny.owl")).unwrap();
+    }
 
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);

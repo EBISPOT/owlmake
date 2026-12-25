@@ -80,6 +80,11 @@ impl Stem {
     /// stands for: `%` in a rule, [`STEM`] in a plan. The text is what is left
     /// once the text around the word is taken off each end, and is never empty.
     pub fn of(pattern: &str, any: &str, name: &str) -> Option<Stem> {
+        // Asked of every pattern for every name, and most end another way.
+        let last = |text: &str| text.bytes().next_back();
+        if last(pattern) != last(any) && last(pattern) != last(name) {
+            return None;
+        }
         let (opens, closes) = pattern.split_once(any)?;
         let within = if pattern.contains('/') { 0 } else { name.rfind('/').map_or(0, |slash| slash + 1) };
         let (folder, last) = name.split_at(within);
@@ -241,10 +246,8 @@ pub fn add_targets_for(plan: &mut Plan, goal: &str, goals: &[String], dir: &Path
 pub fn take_switched(plan: &mut Plan, on: &dyn Fn(&Plan, &str) -> bool) {
     let mut targets = std::mem::take(&mut plan.pattern_targets);
     for target in targets.iter_mut().filter(|t| t.missing_rule) {
-        let gives = |b: &super::Branch| {
-            !b.missing_rule && b.switch().is_some_and(|(flag, value)| on(plan, flag) == super::is_on(value))
-        };
-        if let Some(branch) = target.branches.iter().find(|b| gives(b)).cloned() {
+        let chosen = super::chosen_by_switches(&target.branches, |b| &b.of, &|flag| on(plan, flag));
+        if let Some(branch) = chosen.filter(|b| !b.missing_rule).cloned() {
             target.take(branch);
         }
     }
@@ -1081,7 +1084,7 @@ mod tests {
         // What its own rule names and nothing makes is missing all the same.
         assert_eq!(chosen(&stated, &["dir"]), is("", "extra dir", 1));
         // What a run with a switch turned builds it by stays with it.
-        let of = crate::plan::BranchOf::Switch { flag: "MIR".into(), value: "false".into() };
+        let of = crate::plan::BranchOf::switch("MIR", "false");
         let branches = vec![crate::plan::Branch::of(of, &target("a.res", &["extra"], "kept"))];
         for files in [&["extra", "dir"][..], &["a.two", "extra", "dir"][..]] {
             let dir = empty_dir("beside-switch");
