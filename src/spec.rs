@@ -662,6 +662,13 @@ pub struct ArtefactSpec {
     /// prerequisite.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub made_by: Option<String>,
+    /// What the target needs by a rule of its own, which gives it no steps, where
+    /// a pattern target makes it: `needs` lists these after what the pattern
+    /// target needs for its name. A run makes the target by the pattern target
+    /// the files there are call for, and where there is none for them it runs
+    /// nothing and needs these alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_rule: Option<crate::plan::OwnRule>,
     /// The target is an intermediate of a pattern-rule chain: nothing in the
     /// build configuration spells its concrete name. When it is missing and the
     /// target that needs it is otherwise up to date, the chain does not run and
@@ -673,9 +680,9 @@ pub struct ArtefactSpec {
     /// the target is not built and the committed file stands.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub branches: Vec<BranchSpec>,
-    /// This entry ADDS its `needs` to the standard target of the same name, whose
-    /// steps stand. Without it an entry is the whole of how the target is built,
-    /// steps or none.
+    /// This entry ADDS its `needs` to the standard target of the same name, or to
+    /// what a pattern target makes for the name, whose steps stand. Without it an
+    /// entry is the whole of how the target is built, steps or none.
     ///
     /// Where the name holds `{stem}`, the entry is one more target for the names
     /// of that pattern, with `needs` and `steps` of its own: a run uses it for a
@@ -764,6 +771,7 @@ impl ArtefactSpec {
             side_effect_only: false,
             stdout_file: None,
             made_by: None,
+            own_rule: None,
             branches: Vec::new(),
         })
     }
@@ -783,6 +791,7 @@ impl ArtefactSpec {
             side_effect_only: self.side_effect_only,
             stdout_file: self.stdout_file,
             made_by: self.made_by,
+            own_rule: self.own_rule,
             intermediate: self.intermediate,
             branches: self.branches.into_iter().map(BranchSpec::into_branch).collect(),
         }
@@ -799,6 +808,7 @@ impl ArtefactSpec {
             side_effect_only: a.side_effect_only,
             stdout_file: a.stdout_file.clone(),
             made_by: a.made_by.clone(),
+            own_rule: a.own_rule.clone(),
             intermediate: a.intermediate,
             branches: a.branches.iter().map(BranchSpec::from_branch).collect(),
             extends: false,
@@ -4347,6 +4357,16 @@ impl OwlmakeSpec {
             }
         }
         for t in &self.targets {
+            let own = t.own_rule.iter().flat_map(|own| own.needs.iter().chain(&own.order_only));
+            if let Some(need) = own.into_iter().find(|n| !t.needs.contains(n)) {
+                bail!(
+                    "target `{}` lists `{need}` under its `own_rule`, which says which of its `needs` a rule \
+                     of its own gives it, and does not list it under `needs`",
+                    t.target
+                );
+            }
+        }
+        for t in &self.targets {
             let Some(maker) = &t.made_by else { continue };
             if !t.steps.is_empty() {
                 bail!(
@@ -4477,11 +4497,28 @@ impl OwlmakeSpec {
                     };
                     let joined = normal(&own).starts_with(&normal(theirs))
                         && own.order_only.starts_with(&theirs.order_only);
-                    if joined && same(&own, &grown) {
+                    let additions = crate::plan::OwnRule {
+                        needs: added(&own.needs, &theirs.needs),
+                        order_only: added(&own.order_only, &theirs.order_only),
+                        first_only: own.own_rule.as_ref().is_some_and(|own| own.first_only),
+                    };
+                    // Prerequisites added to a target a pattern target makes are
+                    // a rule of the target's own.
+                    let told = own.own_rule == theirs.own_rule || own.own_rule.as_ref() == Some(&additions);
+                    if own.own_rule.as_ref() == Some(&additions) {
+                        // They are all there is of the target under a switch that
+                        // takes the pattern target away.
+                        let alone = |b: &BranchSpec| {
+                            b.steps.is_empty() && b.needs == additions.needs && b.order_only == additions.order_only
+                        };
+                        grown.branches.extend(own.branches.iter().filter(|b| alone(b)).cloned());
+                    }
+                    grown.own_rule = own.own_rule.clone();
+                    if joined && told && same(&own, &grown) {
                         own = ArtefactSpec {
                             extends: true,
-                            needs: added(&own.needs, &theirs.needs),
-                            order_only: added(&own.order_only, &theirs.order_only),
+                            needs: additions.needs,
+                            order_only: additions.order_only,
                             ..ArtefactSpec::named(&t.target)
                         };
                     }
@@ -4792,6 +4829,7 @@ mod tests {
             side_effect_only: false,
             stdout_file: None,
             made_by: None,
+            own_rule: None,
             intermediate: false,
             branches: vec![],
         };
@@ -5184,6 +5222,7 @@ imports:
             side_effect_only: false,
             stdout_file: None,
             made_by: None,
+            own_rule: None,
             intermediate: false,
             branches: vec![],
         };
@@ -5204,6 +5243,7 @@ imports:
             side_effect_only: false,
             stdout_file: None,
             made_by: None,
+            own_rule: None,
             intermediate: false,
             branches: vec![],
         };
@@ -5939,7 +5979,14 @@ mod format_floor_tests {
         // target for the names of that pattern, beside the standard one. The
         // field is as it was and its description says so. An older build refuses
         // such an entry by name, so the floor stays put.
-        const PLAN_SCHEMA_DIGEST: &str = "3d20f4dd46bcd899";
+        //
+        // A target a pattern target makes says what a rule of its own gives it to
+        // need (`own_rule`), and an entry that `extends` may add to what a pattern
+        // target makes. A target accepts no field it does not know, so an older
+        // build refuses a file that states the first. It reads the second as a
+        // target with nothing to run, which is how it reads the rule in the
+        // Makefile too, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "e937d41799f4e76e";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -5998,6 +6045,11 @@ mod round_trip_tests {
                 side_effect_only: false,
                 stdout_file: None,
                 made_by: None,
+                own_rule: Some(crate::plan::OwnRule {
+                    needs: vec!["extra.txt".into(), "tmp".into()],
+                    order_only: vec!["tmp".into()],
+                    first_only: true,
+                }),
                 intermediate: false,
                 branches: vec![],
             }],
@@ -6012,6 +6064,7 @@ mod round_trip_tests {
                 side_effect_only: false,
                 stdout_file: None,
                 made_by: None,
+                own_rule: None,
                 intermediate: false,
                 branches: vec![
                     crate::plan::Branch {
@@ -6115,6 +6168,11 @@ mod round_trip_tests {
         assert_eq!(back.artefacts[0].target, "tiny.owl");
         assert_eq!(back.prerequisites.len(), 1, "the prerequisite was not read back as one");
         assert_eq!(back.prerequisites[0].target, "tmp/seed.txt");
+        assert_eq!(
+            back.prerequisites[0].own_rule, plan.prerequisites[0].own_rule,
+            "own_rule was dropped: a target no pattern target can make would then fail, though its \
+             own rule gives it nothing to run"
+        );
         assert_eq!(
             back.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),
             plan.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),

@@ -69,6 +69,31 @@ pub struct Rule {
     pub grouped: bool,
 }
 
+impl Rule {
+    /// This pattern rule for the target `stem` stands for, with what `own`, the
+    /// target's own rule, gives it to need after what the pattern rule does. A
+    /// name both give stands where the pattern rule gives it, and is order-only
+    /// only where each says so.
+    fn with_own(&self, own: &Rule, stem: &Stem) -> Rule {
+        let gives = |list: &[String], name: &String| list.iter().any(|p| stem.names(p, "%") == *name);
+        let (needed_too, order_only): (Vec<String>, Vec<String>) =
+            self.order_only.iter().cloned().partition(|p| own.prereqs.contains(&stem.names(p, "%")));
+        let mut rule = Rule { order_only, ..self.clone() };
+        rule.prereqs.extend(needed_too);
+        for name in &own.prereqs {
+            if !gives(&rule.prereqs, name) {
+                rule.prereqs.push(name.clone());
+            }
+        }
+        for name in &own.order_only {
+            if !gives(&rule.prereqs, name) && !gives(&rule.order_only, name) {
+                rule.order_only.push(name.clone());
+            }
+        }
+        rule
+    }
+}
+
 /// A variable of the build configuration: the text it holds, and how a
 /// reference to it reads that text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +118,19 @@ impl Variable {
     pub fn simple(value: impl Into<String>) -> Variable {
         Variable { value: value.into(), simple: true }
     }
+}
+
+/// One way a pattern rule makes a target whose own rules give it prerequisites
+/// and no recipe ([`MakeModel::join_pattern_rules`]).
+#[derive(Debug)]
+pub struct Joined {
+    /// The pattern rule, with the prerequisites the target's own rules give it
+    /// after its own.
+    pub rule: Rule,
+    /// What the rule's `%` stands for in the target's name.
+    pub stem: Stem,
+    /// Which of [`MakeModel::pattern_rules`] it is.
+    pub by: usize,
 }
 
 #[derive(Debug, Default)]
@@ -162,6 +200,13 @@ pub struct MakeModel {
     pub made_by: HashMap<String, String>,
     /// Pattern rules in declaration order; last matching wins.
     pub pattern_rules: Vec<Rule>,
+    /// The targets with a rule of their own that gives them prerequisites and no
+    /// recipe, and pattern rules that give one: the ways each is made, in the
+    /// order they are tried ([`MakeModel::join_pattern_rules`]).
+    joined: HashMap<String, Vec<Joined>>,
+    /// The targets a plan file states as the whole of how each is made, steps or
+    /// none: no pattern rule makes one that has no steps.
+    pub stated: std::collections::HashSet<String>,
     /// Directory the Makefile lives in (`src/ontology`). Its relative paths are
     /// written against this directory, so a `$(wildcard …)` lists from here and
     /// a listing the plan's shape depends on is read from here, wherever
@@ -1112,12 +1157,16 @@ impl MakeModel {
 
     /// The rule that makes a target, with what the `%` of a pattern rule stands
     /// for in its name: an explicit rule first, then the first of the pattern
-    /// rules its name fits ([`MakeModel::pattern_rules_for`]).
+    /// rules its name fits ([`MakeModel::pattern_rules_for`]). An explicit rule
+    /// that gives prerequisites and no recipe adds them to the first pattern rule
+    /// that gives one ([`MakeModel::joined_rules`]).
     pub fn rule_for<'a>(&'a self, target: &str) -> Option<(&'a Rule, Option<Stem>)> {
-        if let Some(r) = self.rules.get(target) {
-            return Some((r, None));
+        let ruled = self.ruled_name(target);
+        let name = ruled.as_deref().unwrap_or(target);
+        if let Some(first) = self.joined_rules(name).first() {
+            return Some((&first.rule, Some(first.stem.clone())));
         }
-        if let Some(r) = self.ruled_name(target).and_then(|name| self.rules.get(&name)) {
+        if let Some(r) = self.rules.get(name) {
             return Some((r, None));
         }
         self.pattern_rules_for(target).into_iter().next().map(|(rule, stem)| (rule, Some(stem)))
@@ -1135,6 +1184,66 @@ impl MakeModel {
             .collect();
         fits.sort_by_key(|(_, stem)| stem.whole().len());
         fits
+    }
+
+    /// The ways a pattern rule makes `target`, whose own rules give it
+    /// prerequisites and no recipe, in the order they are tried. None for any
+    /// other target.
+    pub(super) fn joined_rules(&self, target: &str) -> &[Joined] {
+        self.joined.get(target).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// The pattern rules that make `name`, each with the rule to plan it by and
+    /// what its `%` stands for: that rule itself, or, where the name has a rule of
+    /// its own that gives no recipe, the two joined.
+    pub(super) fn made_by_patterns(&self, name: &str) -> Vec<(&Rule, &Rule, Stem)> {
+        if self.rules.contains_key(name) {
+            return self
+                .joined_rules(name)
+                .iter()
+                .map(|way| (&self.pattern_rules[way.by], &way.rule, way.stem.clone()))
+                .collect();
+        }
+        self.pattern_rules_for(name).into_iter().map(|(rule, stem)| (rule, rule, stem)).collect()
+    }
+
+    /// Settle which targets a pattern rule makes though they have a rule of their
+    /// own: one whose rules give it prerequisites and no recipe is made by a
+    /// pattern rule its name fits, whose recipe then has those prerequisites after
+    /// the pattern rule's own. A phony name is no file and no pattern rule is for
+    /// it, a rule whose recipe is empty (`target: ;`) has one, and a target a plan
+    /// file states whole is made as the file says.
+    ///
+    /// Asked once, when every rule has been read.
+    pub(super) fn join_pattern_rules(&mut self) {
+        let states = |rule: &Rule| rule.targets.iter().any(|t| self.stated.contains(t));
+        let mut joined = HashMap::new();
+        for (target, own) in &self.rules {
+            if !own.recipe.is_empty()
+                || self.phony.contains(target)
+                || self.stated.contains(target)
+                || self.made_by.contains_key(target)
+                || declares_about_targets(target)
+            {
+                continue;
+            }
+            let mut ways: Vec<Joined> = Vec::new();
+            for (rule, stem) in self.pattern_rules_for(target) {
+                let Some(by) = self.pattern_rules.iter().position(|r| std::ptr::eq(r, rule)) else { continue };
+                let fits = |t: &&String| Stem::of(t, "%", target).as_ref() == Some(&stem);
+                let Some(pattern) = rule.targets.iter().find(fits) else { continue };
+                // A pattern that is `%` alone is for the names no other fits.
+                let last = pattern == "%" && !ways.is_empty();
+                if (rule.recipe.is_empty() && !states(rule)) || last || self.never_used(by, pattern) {
+                    continue;
+                }
+                ways.push(Joined { rule: rule.with_own(own, &stem), stem, by });
+            }
+            if !ways.is_empty() {
+                joined.insert(target.clone(), ways);
+            }
+        }
+        self.joined = joined;
     }
 
     /// Whether no rule is for `name` but pattern rules for names in no folder,

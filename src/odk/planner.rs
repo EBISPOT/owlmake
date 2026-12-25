@@ -1036,6 +1036,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     side_effect_only: false,
                     stdout_file: None,
                     made_by: None,
+                    own_rule: None,
                     intermediate: false,
                     branches: vec![],
                 });
@@ -1228,6 +1229,12 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         v
     };
 
+    let stated_patterns: Vec<ArtefactPlan> =
+        pattern_targets.iter().map(crate::plan::stems::spelled_target).collect::<Result<_>>()?;
+    for a in artefacts.iter_mut().chain(&mut prerequisites).filter(|a| !make.joined_rules(&a.target).is_empty()) {
+        a.own_rule = own_rule_beside(repo, make, &robot_prefix, &a.target, &stated_patterns);
+    }
+
     // The switches that cover a pattern target, and whether the build keeps
     // what it makes on the way to something else, are found as for the targets
     // made from it.
@@ -1268,10 +1275,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             .filter(|t| !goals.contains(*t))
             .map(|t| crate::plan::stems::spelled(t))
             .collect(),
-        pattern_targets: pattern_targets
-            .iter()
-            .map(crate::plan::stems::spelled_target)
-            .collect::<Result<_>>()?,
+        pattern_targets: stated_patterns,
         captures: make.plan_captures(),
         parameters: make.parameters(),
         // `$(SRC)` when the Makefile sets it, else the ODK `<id>-edit.*`
@@ -1969,6 +1973,46 @@ fn pattern_targets(
     out
 }
 
+/// What the rule the configuration has for `target` itself gives it to need.
+fn own_rule_of(repo: &OdkRepo, make: &super::makefile::MakeModel, target: &str) -> crate::plan::OwnRule {
+    let Some(rule) = make.rules.get(target) else { return crate::plan::OwnRule::default() };
+    let normal = expanded_prereqs_opt(repo, rule, None, target, false);
+    let needs = expanded_prereqs(repo, rule, None, target);
+    let order_only = needs.iter().filter(|n| !normal.contains(n)).cloned().collect();
+    crate::plan::OwnRule { needs, order_only, first_only: false }
+}
+
+/// What the plan says of the rule of its own a target has beside the pattern
+/// target that makes it ([`ArtefactPlan::own_rule`]). `None` for a target no
+/// pattern rule makes, or that has no rule of its own. `among` is the plan's
+/// pattern targets: where a pattern rule tried after the first would make the
+/// target otherwise than one of those and the prerequisites say, as one whose
+/// recipe names every prerequisite (`$^`) does, the target is the first's alone.
+fn own_rule_beside(
+    repo: &OdkRepo,
+    make: &super::makefile::MakeModel,
+    robot_prefix: &str,
+    target: &str,
+    among: &[ArtefactPlan],
+) -> Option<crate::plan::OwnRule> {
+    let ways = make.joined_rules(target);
+    let own = (!ways.is_empty()).then(|| own_rule_of(repo, make, target))?;
+    let makers = crate::plan::stems::fits(among, target);
+    let refused_before = make.uncarried.borrow().clone();
+    let unknown_before = make.unknown_functions.borrow().clone();
+    let as_stated = |(way, (i, stem)): (&super::makefile::Joined, &(usize, Stem))| {
+        let by = Some((&way.rule, Some(way.stem.clone())));
+        let planned = plan_rule_by(repo, make, robot_prefix, target, false, by);
+        let made = crate::plan::stems::made_for(&among[*i], stem).ok().map(|made| made.joined_to(&own));
+        let alike = |(planned, made): (ArtefactPlan, ArtefactPlan)| planned.input == made.input && built_alike(&planned, &made);
+        !crate::plan::stems::is_refused(&among[*i]) && planned.zip(made).is_some_and(alike)
+    };
+    let told = ways.len() == 1 || (ways.len() == makers.len() && ways.iter().zip(&makers).skip(1).all(as_stated));
+    *make.uncarried.borrow_mut() = refused_before;
+    *make.unknown_functions.borrow_mut() = unknown_before;
+    Some(crate::plan::OwnRule { first_only: !told, ..own })
+}
+
 /// [`plan_rule`], by `by` — a rule and the stem it matches `target` with —
 /// where it is given, and otherwise by the rule the configuration has for
 /// `target`.
@@ -1994,8 +2038,13 @@ fn plan_rule_by(
     // A name of the shape of a pattern target the repository records is that
     // target made for the name's text.
     if let Some(stem) = stem.as_ref() {
-        if let Some(own) = repo.own_pattern_target(rule) {
-            return crate::plan::stems::made_for(&own.clone().into_plan(), stem).ok();
+        let joined = make.joined_rules(target).iter().find(|way| std::ptr::eq(&way.rule, rule));
+        if let Some(own) = repo.own_pattern_target(joined.map_or(rule, |way| &make.pattern_rules[way.by])) {
+            let made = crate::plan::stems::made_for(&own.clone().into_plan(), stem).ok()?;
+            return Some(match joined {
+                Some(_) => made.joined_to(&own_rule_of(repo, make, target)),
+                None => made,
+            });
         }
     }
     // A target a grouped rule makes beside its first is that first target's to
@@ -2013,6 +2062,7 @@ fn plan_rule_by(
             side_effect_only: false,
             stdout_file: None,
             made_by: Some(lead.clone()),
+            own_rule: None,
             branches: Vec::new(),
             intermediate: false,
         });
@@ -2294,6 +2344,7 @@ fn plan_rule_by(
         side_effect_only,
         stdout_file,
         made_by: None,
+        own_rule: None,
         // Filled in once every target is known, by `attach_branches`.
         branches: Vec::new(),
         // A pattern-rule instantiation whose concrete name the configuration
@@ -2358,7 +2409,7 @@ fn default_targets(
     // `all` would hide that ordering and emit the artefacts first.
     for _ in 0..8 {
         match make.rules.get(&goal) {
-            Some(r) if r.recipe.is_empty() && r.prereqs.len() == 1 => {
+            Some(r) if r.recipe.is_empty() && r.prereqs.len() == 1 && make.joined_rules(&goal).is_empty() => {
                 let next = r.prereqs[0].clone();
                 if make.rules.contains_key(&next) {
                     goal = next;
@@ -3842,18 +3893,22 @@ fn plan_prerequisites(
             }
             return;
         }
-        let (rule, stem) = match make.rule_for(target) {
-            Some((rule, None)) => (rule, None),
+        // The rule that plans the target, and the pattern rule in use where one is.
+        let (rule, stem, pattern) = match make.rule_for(target) {
+            Some((rule, None)) => (rule, None, None),
             // A pattern rule is not used again to make what it needs, so a file a
             // rule reads from another folder (`x-%: cache/x-%`) is no target of
             // the same rule.
-            Some(_) => match make.pattern_rules_for(target).into_iter().find(|(r, _)| !using.iter().any(|u| std::ptr::eq(*u, *r))) {
-                Some((rule, stem)) => (rule, Some(stem)),
-                None => {
-                    files.insert(target.to_string());
-                    return;
+            Some(_) => {
+                let unused = |(pattern, _, _): &(&super::makefile::Rule, _, _)| !using.iter().any(|u| std::ptr::eq(*u, *pattern));
+                match make.made_by_patterns(target).into_iter().find(unused) {
+                    Some((pattern, rule, stem)) => (rule, Some(stem), Some(pattern)),
+                    None => {
+                        files.insert(target.to_string());
+                        return;
+                    }
                 }
-            },
+            }
             None => return,
         };
         *budget -= 1;
@@ -3864,8 +3919,8 @@ fn plan_prerequisites(
         let stated = stem.is_none() && repo.own_targets().iter().any(|t| t.target == target && !t.extends);
         // The pattern rules in use while what `target` needs is planned: those on
         // the way to it, or the ones that may have made it what its file states.
-        let in_use: Vec<&super::makefile::Rule> = match &stem {
-            Some(_) => using.iter().copied().chain([rule]).collect(),
+        let in_use: Vec<&super::makefile::Rule> = match pattern {
+            Some(pattern) => using.iter().copied().chain([pattern]).collect(),
             None if stated => make.pattern_rules_for(target).into_iter().map(|(rule, _)| rule).collect(),
             None => Vec::new(),
         };
@@ -4063,7 +4118,7 @@ fn component_build_gaps(make: &super::makefile::MakeModel, robot_prefix: &str, f
         }
         for p in prereqs {
             // A pattern rule does not make what it needs itself.
-            let made = make.rule_for(&p).is_some_and(|(r, _)| !std::ptr::eq(r, rule));
+            let made = make.rule_for(&p).is_some_and(|(r, _)| r.targets != rule.targets || r.recipe != rule.recipe);
             if seen.len() < 500 && !seen.contains(&p) && made {
                 seen.insert(p.clone());
                 queue.push_back(p);
@@ -4289,6 +4344,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         side_effect_only: false,
         stdout_file: None,
         made_by: None,
+        own_rule: None,
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
         branches: Vec::new(),
@@ -4317,6 +4373,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         side_effect_only: false,
         stdout_file: None,
         made_by: None,
+        own_rule: None,
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
         branches: Vec::new(),
@@ -4339,6 +4396,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         side_effect_only: false,
             stdout_file: None,
             made_by: None,
+            own_rule: None,
             intermediate: false,
             branches: Vec::new(),
         });

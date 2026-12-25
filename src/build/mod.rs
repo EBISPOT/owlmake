@@ -9599,6 +9599,7 @@ mod aggregate_tests {
             side_effect_only: false,
             stdout_file: None,
             made_by: None,
+            own_rule: None,
             intermediate: false,
             branches: vec![],
         }
@@ -9737,6 +9738,7 @@ mod sequence_tests {
             side_effect_only: false,
             stdout_file: None,
             made_by: None,
+            own_rule: None,
             branches: Vec::new(),
         }
     }

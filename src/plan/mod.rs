@@ -89,6 +89,16 @@ pub struct ArtefactPlan {
     /// build it is to build that one, whose steps are out of date while any
     /// file made with it is missing or older than a prerequisite.
     pub made_by: Option<String>,
+    /// The rule of its own the target has beside the pattern target that makes
+    /// it: one that gives it prerequisites and no recipe
+    /// (`made/a.txt: extra.txt` beside `made/%.txt: src/%.txt`).
+    ///
+    /// The target is stated as the first pattern target its name fits makes it,
+    /// with these after what that one needs. Which pattern target it is made by,
+    /// if by any, follows from the files there are, so a run settles it
+    /// ([`stems::choose_for_the_files`]); what this says of the target is true
+    /// whichever it is, and is all there is to it where there is none.
+    pub own_rule: Option<OwnRule>,
     /// What this target is built by where a run does not take the recipe
     /// above: under the other value of a switch, under another case of a
     /// parameter a conditional tests, or under values a recipe of the build
@@ -108,6 +118,24 @@ pub struct ArtefactPlan {
     /// different recipe for others. For a parameter, or for values a recipe
     /// gives, it means the target is the same whatever the run gives.
     pub branches: Vec<Branch>,
+}
+
+/// The prerequisites a rule that has no recipe gives its target
+/// ([`ArtefactPlan::own_rule`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OwnRule {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
+    /// Which of `needs` are order-only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order_only: Vec<String>,
+    /// Another pattern target the name fits would not make the target as it makes
+    /// other names, with these among what it needs: its steps name everything its
+    /// target needs. The target is made by the one it is stated by, or by none,
+    /// and a run whose files call for another is refused.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first_only: bool,
 }
 
 /// What selects a [`Branch`].
@@ -252,6 +280,27 @@ impl Branch {
 }
 
 impl ArtefactPlan {
+    /// This target, as a pattern target makes it, with what `own`, the rule of
+    /// its own, gives it to need after what it needs already. A name both give
+    /// stands once, and is order-only only where each says so.
+    pub fn joined_to(mut self, own: &OwnRule) -> ArtefactPlan {
+        let (order_only, mut needs): (Vec<String>, Vec<String>) =
+            self.needs.into_iter().partition(|n| self.order_only.contains(n));
+        let of_own = |n: &String| own.needs.contains(n) && !own.order_only.contains(n);
+        let (needed_too, mut order_only): (Vec<String>, Vec<String>) = order_only.into_iter().partition(of_own);
+        needs.extend(needed_too);
+        for n in &own.needs {
+            if !needs.contains(n) && !order_only.contains(n) {
+                if own.order_only.contains(n) { &mut order_only } else { &mut needs }.push(n.clone());
+            }
+        }
+        self.input = self.input.or_else(|| needs.first().cloned());
+        self.needs = needs.into_iter().chain(order_only.iter().cloned()).collect();
+        self.order_only = order_only;
+        self.own_rule = Some(own.clone());
+        self
+    }
+
     /// Build this target as `branch` says, in place of what it said itself.
     /// The branches it carried stay: another binding may select among them.
     pub fn take(&mut self, branch: Branch) {
