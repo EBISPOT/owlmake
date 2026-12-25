@@ -864,14 +864,6 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             v.trim().to_string()
         }
     };
-    let reasoner = {
-        let v = make.expand("$(REASONER)");
-        if v.trim().is_empty() {
-            repo.yaml.reasoner.clone().unwrap_or_else(|| "ELK".into())
-        } else {
-            v.trim().to_string()
-        }
-    };
 
     // --- Imports -----------------------------------------------------------
     let ig = repo.yaml.import_group.as_ref();
@@ -946,8 +938,6 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     imports.extend(own);
     let merged_import = use_base_merging.then(|| "imports/merged_import.owl".to_string());
 
-    let components: Vec<String> = declared_components(repo);
-
     // --- Release artefacts -------------------------------------------------
     // Candidate targets: each release artefact `<id>-<art>.owl`, the primary
     // `<id>.owl`, and the configured export formats of the primary — the
@@ -993,21 +983,6 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // A pattern-rule target (`tmp/collected-%.owl`) is a template, never a concrete
     // release artefact — drop any that slipped in.
     targets.retain(|t| !t.contains('%'));
-
-    // Components are normally shipped pre-built and merged as-is. But some repos
-    // (e.g. uPheno) *build* their components through custom Makefile rules that
-    // call tooling owlmake can't reproduce (`python3 …`). When a component is not
-    // present on disk and has such a rule, surface those steps as real gaps —
-    // otherwise the plan would silently "pass" over a build it cannot perform.
-    let mut component_gaps: Vec<String> = Vec::new();
-    for c in &components {
-        if repo.dir.join(c).exists() {
-            continue; // shipped pre-built — nothing to build
-        }
-        for gap in component_build_gaps(make, &robot_prefix, c.as_str()) {
-            component_gaps.push(format!("component {c}: {gap}"));
-        }
-    }
 
     let mut artefacts = Vec::new();
     for target in targets {
@@ -1334,9 +1309,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         pattern_targets: stated_patterns,
         captures: make.plan_captures(),
         parameters: make.parameters(),
-        // `$(SRC)` when the Makefile sets it, else the ODK `<id>-edit.*`
-        // convention applied ONCE, here — not by the executor probing extensions
-        // in order at build time.
+        // `$(SRC)` when the configuration sets it, else the file its rules
+        // read under an edit file's name.
         edit_file: {
             // One file: a `$(SRC)` that lists the files of a pattern names no edit file.
             let src = make.expand("$(SRC)").trim().to_string();
@@ -1345,7 +1319,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             } else if repo.own_build() {
                 None
             } else {
-                crate::odk::find_edit_file(&repo.dir)
+                edit_file_in_use(artefacts.iter().chain(&with_patterns))
             }
         },
         // The catalog the rules read, as the configuration names it (`CATALOG`,
@@ -1383,12 +1357,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         // The DEFAULT release version. Every other string that needs it holds
         // `{version}`, a reference to this field, so the run can supply a
         // different date without the plan being regenerated. A configuration
-        // that reads its version out of a file is settled below, once the plan
-        // can say which file that is.
+        // that reads its version out of a file states none: that is settled
+        // below, once the plan can say which file that is.
         version: make.version_default.clone(),
         version_file: None,
-        ontology_iri: format!("{ontbase}.owl"),
-        reasoner,
+        ontology_iri: if merged_import.is_some() { format!("{ontbase}.owl") } else { String::new() },
         use_base_merging,
         exclude_iri_patterns,
         slme_individuals,
@@ -1398,17 +1371,17 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         merged_import_shards: None,
             merged_import_shard_bytes: None,
         variables: exec_variables(repo),
-        component_gaps,
+        component_gaps: Vec::new(),
         prerequisites,
         artefacts,
     };
     // The file the release version is read out of, where the configuration reads
     // it from one: the file its `VERSION` is, or — for a configuration that
     // names no `VERSION` — the file whose contents the build stamps as its
-    // version. That file's CURRENT contents are the default version and the
-    // file itself is `version_file`, which a run re-reads; and every reference
-    // to what it holds is a reference to the version, so a run that names a
-    // version of its own stamps that one throughout. Path fields are
+    // version. The plan names it as `version_file`, which a run reads, and
+    // states no version beside it; and every reference to what the file holds
+    // is a reference to the version, so a run that names a version of its own
+    // stamps that one throughout. Path fields are
     // `repo.dir`-relative, as `edit_file` and `catalog_file` are, so the file
     // is carried as the configuration names it.
     let version_file = make.version_file.clone().or_else(|| crate::spec::stamped_version_file(&plan));
@@ -1416,9 +1389,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         if let Some(referred) = crate::spec::refer_to_version(&plan, &file, &repo.dir)? {
             plan = referred;
         }
-        if let Some(version) = read_version_file(&repo.dir, &file) {
-            plan.version = version;
-        }
+        plan.version = String::new();
         plan.version_file = Some(file);
     }
     read_own_catalog(&mut plan);
@@ -2909,37 +2880,28 @@ fn default_targets(
     out
 }
 
-/// The components the repo declares, as paths RELATIVE TO THE ONTOLOGY DIRECTORY.
-///
-/// An ODK yaml and a `$(COMPONENTS)` variable both name a component by bare
-/// filename (`subclasses.owl`), while the file itself lives in `components/` —
-/// and the rule that builds it is `components/%.owl`. Recording the bare name
-/// would put a path in the plan that does not exist, which is exactly the plan
-/// naming something it cannot read.
-///
-/// Declared-first matters, and discovery only supplements: a repo whose
-/// component sits somewhere other than `components/` would have it silently
-/// dropped, because answering by `read_dir` says "what is on disk", not "what did
-/// the repo ask for".
+/// The edit ontology of a configuration that names none (`SRC`): the file its
+/// `targets` are made from, and none of them makes, whose name says it is one —
+/// `<id>-edit.obo` before `.owl` before `.ofn`. What no target is made from no
+/// rule reads, whatever files the repository holds.
+fn edit_file_in_use<'a>(targets: impl Iterator<Item = &'a ArtefactPlan> + Clone) -> Option<String> {
+    let rank = |name: &str| ["-edit.obo", "-edit.owl", "-edit.ofn"].iter().position(|end| name.ends_with(end));
+    targets
+        .clone()
+        .flat_map(|a| a.input.iter().chain(&a.needs))
+        .filter(|need| !need.contains('/') && !targets.clone().any(|a| a.target == **need))
+        .filter_map(|need| Some((rank(need)?, need)))
+        .min()
+        .map(|(_, need)| need.clone())
+}
+
+/// The components the configuration declares, as paths relative to the ontology
+/// directory. It names a component by its bare file name (`subclasses.owl`), and
+/// the file lives in `components/`, which is where the rule that makes it puts
+/// it, whether or not it is there yet.
 fn declared_components(repo: &OdkRepo) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let declared: Vec<String> = repo
-        .yaml
-        .components
-        .as_ref()
-        .map(|c| c.products.iter().map(|p| p.filename.clone()).collect())
-        .unwrap_or_default();
-    for c in &declared {
-        let nested = format!("components/{c}");
-        // An undeclared-on-disk component still enters the plan under the path
-        // its rule would build, so `component_gaps` can report what is missing.
-        out.push(if repo.dir.join(c).exists() && !repo.dir.join(&nested).exists() {
-            c.clone()
-        } else {
-            nested
-        });
-    }
-    out
+    let products = repo.yaml.components.iter().flat_map(|c| &c.products);
+    products.map(|p| format!("components/{}", p.filename)).collect()
 }
 
 /// The artefact-format generation this repo's own build resolves to, as the repo
@@ -4586,89 +4548,12 @@ fn plan_prerequisites(
     (out, goals, files)
 }
 
-/// Inspect the Makefile rule that builds a declared `component` (and its
-/// transitive prerequisites) for recipe steps owlmake can't reproduce, returning
-/// distinct gap descriptions. The ODK yaml lists a bare filename, but the rule
-/// target is usually `$(COMPONENTSDIR)/<filename>`; we try the common forms. The
-/// walk is bounded so a pathological dependency graph can't blow up.
-fn component_build_gaps(make: &super::makefile::MakeModel, robot_prefix: &str, filename: &str) -> Vec<String> {
-    use std::collections::{HashSet, VecDeque};
-    let compdir = make.expand("$(COMPONENTSDIR)");
-    let compdir = compdir.trim();
-    let candidates = [
-        filename.to_string(),
-        format!("components/{filename}"),
-        if compdir.is_empty() { String::new() } else { format!("{compdir}/{filename}") },
-    ];
-    let Some(start) = candidates
-        .iter()
-        .find(|t| !t.is_empty() && make.rule_for(t.as_str()).is_some())
-        .cloned()
-    else {
-        return Vec::new();
-    };
-
-    let mut seen: HashSet<String> = HashSet::new();
-    seen.insert(start.clone());
-    let mut queue: VecDeque<String> = VecDeque::new();
-    queue.push_back(start);
-    let mut gaps: Vec<String> = Vec::new();
-    let mut budget = 2000usize;
-    while let Some(target) = queue.pop_front() {
-        let Some((rule, stem)) = make.rule_for(&target) else { continue };
-        let _own = make.reading_for(&target);
-        let named = |list: &[String]| -> Vec<String> {
-            match &stem {
-                Some(s) => list.iter().map(|p| s.names(p, "%")).collect(),
-                None => list.to_vec(),
-            }
-        };
-        let prereqs = named(&rule.prereqs);
-        let mut autos = Autos::of_rule(&target, &prereqs, &named(&rule.order_only), stem.as_ref().or(rule.stem.as_ref()));
-        // As in `plan_rule`: an import module's own recipe runs only when owlmake
-        // has already decided to build imports, so its `$(IMP)`/`$(MIR)` guard is
-        // answered by that decision, not by the plan.
-        for line in &rule.recipe {
-            if budget == 0 {
-                break;
-            }
-            budget -= 1;
-            // Same `$(eval VAR := VALUE)` handling as `plan_rule`: consume the
-            // assignment rather than expanding it. Expanding it instead reports
-            // `eval` as an unimplemented function and refuses the whole plan —
-            // UBERON's fourteen `$(SUBSETCMD)` subsets set `TERM_ID` this way.
-            if let Some((name, value)) = parse_eval_assignment(line.trim(), make, &autos) {
-                autos.set(&name, &value);
-                continue;
-            }
-            let expanded = make.line_words(line, &autos, &target);
-            for step in reading_files_when_run(recorded_steps(&expanded, robot_prefix), &expanded) {
-                for g in step.gaps() {
-                    if !gaps.contains(&g) {
-                        gaps.push(g);
-                    }
-                }
-            }
-        }
-        for p in prereqs {
-            // A pattern rule does not make what it needs itself.
-            let made = make.rule_for(&p).is_some_and(|(r, _)| r.targets != rule.targets || r.recipe != rule.recipe);
-            if seen.len() < 500 && !seen.contains(&p) && made {
-                seen.insert(p.clone());
-                queue.push_back(p);
-            }
-        }
-    }
-    gaps
-}
-
 /// Build the conventional release plan for a repo that ships only an edit
 /// ontology (no Makefile/config): the primary `<id>.owl` is `merge → reason →
 /// relax → reduce → annotate`, and `<id>-base.owl` is `merge → reason →
-/// remove-external → annotate`, plus the configured exports. Declared imports of
-/// the edit that cannot be resolved (no catalog entry / local module) are
-/// surfaced as gaps rather than silently dropped, so a thin "release" is flagged,
-/// not faked.
+/// remove-external → annotate`, plus the configured exports. An import the edit
+/// file declares is read where the catalog says it is, and one that is found
+/// nowhere fails the build, so a release is never made without it.
 fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
     use super::robot::{AnnotateSpec, Op, SelectionSpec};
 
@@ -4703,8 +4588,6 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             components.push(d.output.clone());
         }
     }
-
-    let imports = edit_only_imports(repo, &edit);
 
     let reason = || Op::Reason {
         reasoner: Some(reasoner.clone()),
@@ -4893,12 +4776,14 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // A repo that ships only an edit ontology names no version, so it
         // releases under the date of the build unless the run says otherwise.
         version: crate::plan::VERSION_TODAY.to_string(),
-        ontology_iri: format!("{ontbase}.owl"),
-        reasoner,
+        ontology_iri: String::new(),
         use_base_merging: false,
         exclude_iri_patterns: vec![],
         slme_individuals: None,
-        imports,
+        // The edit file declares what it imports, and the catalog the plan names
+        // says where each is: both are the curator's to edit, and the build
+        // reads them when it opens the edit file.
+        imports: Vec::new(),
         merged_import: None,
         merged_import_iri: None,
         merged_import_shards: None,
@@ -5539,89 +5424,6 @@ pub(crate) fn exec_variables(repo: &OdkRepo) -> std::collections::BTreeMap<Strin
     out
 }
 
-/// Declared imports of the edit ontology, each with whether it resolves to a
-/// local module (via `catalog-v001.xml` or a conventional path). Unresolved ones
-/// carry a gap so the release is honestly flagged as incomplete.
-fn edit_only_imports(repo: &OdkRepo, edit: &str) -> Vec<ImportPlan> {
-    let text = std::fs::read_to_string(repo.dir.join(edit)).unwrap_or_default();
-    let mut iris: Vec<String> = Vec::new();
-    for line in text.lines() {
-        let l = line.trim();
-        if let Some(rest) = l.strip_prefix("import:") {
-            // OBO header `import: <IRI>`
-            let iri = rest.trim().split_whitespace().next().unwrap_or("").to_string();
-            if !iri.is_empty() {
-                iris.push(iri);
-            }
-        } else if let Some(rest) = l.strip_prefix("Import(") {
-            // OWL functional `Import(<IRI>)`
-            let iri = rest.trim_start_matches('<').trim_end_matches(')').trim_end_matches('>');
-            if !iri.is_empty() {
-                iris.push(iri.to_string());
-            }
-        } else if l.contains("owl:imports") {
-            // RDF/XML `<owl:imports rdf:resource="IRI"/>`
-            if let Some(p) = l.find("rdf:resource=\"") {
-                let rest = &l[p + 14..];
-                if let Some(end) = rest.find('"') {
-                    iris.push(rest[..end].to_string());
-                }
-            }
-        }
-    }
-    iris.sort();
-    iris.dedup();
-
-    let catalog = crate::build::load_catalog(&repo.dir);
-    iris.into_iter()
-        .map(|iri| {
-            let resolved = resolve_import(&iri, &catalog, &repo.dir);
-            let short = iri.rsplit('/').next().unwrap_or(&iri).to_string();
-            let gaps = if resolved.is_some() {
-                vec![]
-            } else {
-                vec!["declared import is not resolvable (no catalog entry or local module); the release would be missing it".to_string()]
-            };
-            // A declared `owl:imports` is resolved to an existing local module and
-            // merged as-is — there is no mirror→module pipeline to run.
-            ImportPlan {
-                id: short,
-                source: iri,
-                output: resolved.clone().unwrap_or_default(),
-                steps: Vec::new(),
-                cached: resolved.is_some(),
-                gaps,
-                product: None,
-                mirror_steps: Vec::new(),
-                mirror_inputs: Vec::new(),
-            }
-        })
-        .collect()
-}
-
-/// Resolve an import IRI to a local module path: via the catalog, or a
-/// conventional location (the IRI's trailing `imports/<x>` or basename under the
-/// ontology dir). Returns the repo-relative path string when found on disk.
-fn resolve_import(
-    iri: &str,
-    catalog: &std::collections::BTreeMap<String, std::path::PathBuf>,
-    dir: &std::path::Path,
-) -> Option<String> {
-    if let Some(p) = catalog.get(iri) {
-        if p.exists() {
-            return p.strip_prefix(dir).ok().map(|r| r.display().to_string());
-        }
-    }
-    // Fallback: trailing `imports/<file>` of the IRI, then the bare basename.
-    let base = iri.rsplit('/').next().unwrap_or("");
-    for cand in [format!("imports/{base}"), base.to_string()] {
-        if !cand.is_empty() && dir.join(&cand).exists() {
-            return Some(cand);
-        }
-    }
-    None
-}
-
 /// Build the mirror→module pipeline for one import product.
 ///
 /// Walks the Makefile rule chain `imports/<id>_import.owl ← … ← mirror/<id>.owl`,
@@ -5970,9 +5772,7 @@ fn puts_file(step: &Step, is_file: &dyn Fn(&str) -> bool) -> bool {
     use crate::build::recipe::FileOp;
     match step {
         Step::File(FileOp::Copy { dst, .. } | FileOp::Move { dst, .. } | FileOp::Fetch { dst, .. }) => is_file(dst),
-        Step::Op(robot::Op::Query { selects, constructs, .. }) => {
-            selects.iter().chain(constructs).any(|(_, out)| is_file(out))
-        }
+        Step::Op(op @ robot::Op::Query { .. }) => op.query_outputs().iter().any(|out| is_file(out)),
         Step::Shell { .. } => writes_file(step, is_file),
         Step::OrElse { steps, command, .. } => {
             steps.iter().any(|s| puts_file(s, is_file)) || puts_file(&robot::answering_step(command), is_file)
@@ -6247,17 +6047,6 @@ pub(super) fn expanded_prereqs_opt(
             named
         }
     }
-}
-
-/// The release version a repo's version file holds right now, trimmed.
-///
-/// `rel` is `repo.dir`-relative, the convention every path field in the plan
-/// follows. An unreadable or empty file yields `None`, which leaves the recorded
-/// default in place rather than stamping a release with an empty version.
-fn read_version_file(dir: &std::path::Path, rel: &str) -> Option<String> {
-    let text = std::fs::read_to_string(dir.join(rel)).ok()?;
-    let v = text.trim().to_string();
-    (!v.is_empty()).then_some(v)
 }
 
 /// The ID policy `mint` draws definitive IDs from where its command names none:

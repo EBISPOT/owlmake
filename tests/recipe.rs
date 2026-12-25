@@ -1562,8 +1562,6 @@ fn make_own_plan_under(root: &Path, fields: &str, targets: &str, goals: &[&str],
         format!(
             "id: ex\n\
              version: '2026-10-05'\n\
-             reasoner: elk\n\
-             ontology_iri: http://example.org/ex.owl\n\
              use_builtin_rules: false\n\
              {fields}targets:\n{targets}"
         ),
@@ -1762,7 +1760,7 @@ fn a_release_makes_again_what_needs_a_phony_target() {
     let said = build(
         &dir,
         &format!(
-            "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+            "id: ex\nversion: '2026-10-05'\n\
              use_builtin_rules: false\nphony: [.FORCE]\ntargets:\n- target: .FORCE\n\
              - target: forced.txt\n  artefact: true\n  needs: [.FORCE]\n{}\
              - target: kept.txt\n  artefact: true\n  needs: [.FORCE]\n  order_only: [.FORCE]\n{}",
@@ -2023,7 +2021,7 @@ fn a_write_part_way_through_a_chain_goes_on_with_the_ontology() {
     .unwrap();
     std::fs::write(
         root.join("owlmake.yaml"),
-        "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+        "id: ex\nversion: '2026-10-05'\n\
          use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n\
          \x20 - target: onwards.ofn\n    input: closure-declarations.ofn\n\
          \x20   needs: [closure-declarations.ofn, closure-declarations-child.ofn]\n    steps:\n\
@@ -2098,7 +2096,7 @@ fn a_planned_write_declares_as_the_ontology_stands() {
     std::fs::write(
         root.join("owlmake.yaml"),
         format!(
-            "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+            "id: ex\nversion: '2026-10-05'\n\
              use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n{targets}"
         ),
     )
@@ -2161,7 +2159,7 @@ fn a_planned_template_merges_as_robot_merges() {
     std::fs::write(
         root.join("owlmake.yaml"),
         format!(
-            "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+            "id: ex\nversion: '2026-10-05'\n\
              use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n{targets}"
         ),
     )
@@ -2224,7 +2222,7 @@ fn a_planned_mireot_extracts_as_robot_extracts() {
     std::fs::write(
         root.join("owlmake.yaml"),
         format!(
-            "id: ex\nversion: '2026-10-10'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+            "id: ex\nversion: '2026-10-10'\n\
              use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n{targets}"
         ),
     )
@@ -2381,7 +2379,7 @@ fn a_planned_merge_attributes_what_it_merges() {
     std::fs::write(
         root.join("owlmake.yaml"),
         format!(
-            "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+            "id: ex\nversion: '2026-10-05'\n\
              use_builtin_rules: false\ncatalog_file: merge-prov-catalog.xml\ntargets:\n{}{}",
             merge("defined-by.ofn", "        annotate_defined_by: true\n"),
             merge("kept.ofn", "        collapse_import_closure: false\n        include_annotations: true\n"),
@@ -2439,7 +2437,7 @@ fn a_build_resolves_every_import_of_a_closure_or_fails() {
     .unwrap();
     std::fs::write(
         root.join("owlmake.yaml"),
-        "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+        "id: ex\nversion: '2026-10-05'\n\
          use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n\
          \x20 - target: out.ofn\n    input: edit.ofn\n    needs: [edit.ofn]\n    steps:\n\
          \x20     - op: convert\n",
@@ -2503,7 +2501,7 @@ fn a_planned_json_conversion_writes_a_graph_for_each_ontology_of_the_closure() {
     .unwrap();
     std::fs::write(
         root.join("owlmake.yaml"),
-        "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+        "id: ex\nversion: '2026-10-05'\n\
          use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n\
          \x20 - target: out.json\n    input: edit.ofn\n    needs: [edit.ofn]\n    steps:\n\
          \x20     - op: convert\n",
@@ -2558,7 +2556,7 @@ fn a_planned_union_query_reads_imports_through_the_plan_alone() {
     .unwrap();
     std::fs::write(
         root.join("owlmake.yaml"),
-        "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+        "id: ex\nversion: '2026-10-05'\n\
          use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n\
          \x20 - target: classes.csv\n    input: edit.ofn\n    needs: [edit.ofn, classes.rq]\n    steps:\n\
          \x20     - op: query\n        use_graphs: true\n        selects:\n\
@@ -2610,7 +2608,7 @@ fn a_planned_query_reads_its_input_with_its_imports_closure() {
     .unwrap();
     std::fs::write(
         root.join("owlmake.yaml"),
-        "id: ex\nversion: '2026-10-05'\nreasoner: elk\nontology_iri: http://example.org/ex.owl\n\
+        "id: ex\nversion: '2026-10-05'\n\
          use_builtin_rules: false\ncatalog_file: catalog-v001.xml\ntargets:\n\
          \x20 - target: properties.csv\n    input: edit.ofn\n    needs: [edit.ofn, properties.rq]\n    steps:\n\
          \x20     - op: query\n        selects:\n\
