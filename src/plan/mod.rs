@@ -368,9 +368,10 @@ pub struct Branch {
     /// The rule of its own the target has under this branch beside the pattern
     /// target that makes it there ([`ArtefactPlan::own_rule`]).
     pub own_rule: Option<OwnRule>,
-    /// Whether a pattern target makes it there ([`ArtefactPlan::by_pattern`]).
-    pub by_pattern: Option<bool>,
     pub intermediate: bool,
+    /// As [`ArtefactPlan::by_pattern`], of the target as this branch builds it and the
+    /// pattern targets there are in the run that selects it.
+    pub by_pattern: Option<bool>,
     pub always: bool,
     pub terminal: bool,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
@@ -389,8 +390,8 @@ impl Branch {
             side_effect_only: plan.side_effect_only,
             stdout_file: plan.stdout_file.clone(),
             own_rule: plan.own_rule.clone(),
-            by_pattern: plan.by_pattern,
             intermediate: plan.intermediate,
+            by_pattern: plan.by_pattern,
             always: plan.always,
             terminal: plan.terminal,
             own_variables: plan.own_variables.clone(),

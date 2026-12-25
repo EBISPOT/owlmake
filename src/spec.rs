@@ -954,8 +954,8 @@ impl BranchSpec {
             side_effect_only: self.side_effect_only,
             stdout_file: self.stdout_file,
             own_rule: self.own_rule,
-            by_pattern: self.by_pattern,
             intermediate: self.intermediate,
+            by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
@@ -977,8 +977,8 @@ impl BranchSpec {
             side_effect_only: b.side_effect_only,
             stdout_file: b.stdout_file.clone(),
             own_rule: b.own_rule.clone(),
-            by_pattern: b.by_pattern,
             intermediate: b.intermediate,
+            by_pattern: b.by_pattern,
             always: b.always,
             terminal: b.terminal,
             own_variables: b.own_variables.clone(),
@@ -1024,14 +1024,14 @@ pub struct BranchSpec {
     pub side_effect_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stdout_file: Option<String>,
-    /// As the entry's own `own_rule` and `by_pattern`.
+    /// As the entry's own `own_rule`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_rule: Option<crate::plan::OwnRule>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub by_pattern: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `always`, `terminal` and `own_variables`.
+    /// As the entry's own `by_pattern`, `always`, `terminal` and `own_variables`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_pattern: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub always: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -6427,9 +6427,9 @@ mod format_floor_tests {
         // plan itself, so the floor stays.
         //
         // A target says whether a pattern target makes it where its steps would
-        // tell it wrong (`by_pattern`). A target accepts no field it does not
-        // know, so an older build refuses a file that states it, and the floor
-        // stays.
+        // tell it wrong (`by_pattern`), and so does a branch of one. Neither
+        // accepts a field it does not know, so an older build refuses a file that
+        // states it, and the floor stays.
         //
         // `may-fail` is said of a command a `;` ends as well as of `cmd || true`:
         // the step is as it was and its description says so. An older build runs
@@ -6485,11 +6485,10 @@ mod format_floor_tests {
         // made from (`mirror_order_only`). An import takes no key an older build does
         // not know, so that build refuses the file, and the floor stays.
         //
-        // A branch may say which of its needs a rule of the target's own gives, and
-        // whether a pattern target makes it (`own_rule`, `by_pattern`), as a target
-        // does. A branch takes no key an older build does not know, so that build
-        // refuses the file, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "58ba8d0a5d54f478";
+        // A branch may say which of its needs a rule of the target's own gives
+        // (`own_rule`), as a target does. A branch takes no key an older build does not
+        // know, so that build refuses the file, and the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "c82427d263defcaf";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6582,6 +6581,7 @@ mod round_trip_tests {
                         steps: vec![Step::File(crate::build::recipe::FileOp::Touch {
                             paths: vec!["tiny.owl".into()],
                         })],
+                        by_pattern: Some(false),
                         always: true,
                         own_variables: [("V".to_string(), Some("kept".to_string()))].into_iter().collect(),
                         ..crate::plan::Branch::of(
@@ -6738,6 +6738,12 @@ mod round_trip_tests {
             (back.artefacts[0].branches[0].always, &back.artefacts[0].branches[0].own_variables),
             (true, &plan.artefacts[0].branches[0].own_variables),
             "what a branch says of its target's making was dropped"
+        );
+        assert_eq!(
+            back.artefacts[0].branches[0].by_pattern,
+            Some(false),
+            "by_pattern was dropped of a branch: a target that has a rule of its own under a switch would then \
+             stand where what that rule needs is not there"
         );
         assert_eq!(
             back.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),

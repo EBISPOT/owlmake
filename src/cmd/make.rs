@@ -247,7 +247,12 @@ enum Kind {
     /// and it has to be there when its turn comes, whether the repository holds it
     /// or a recipe before it wrote it.
     Source,
-    /// No matching artefact, special target, or plan rule.
+    /// What the target named here needs, which is no target and was not there when
+    /// the run began. A recipe before it may write it, so it is looked for when its
+    /// turn comes.
+    File { needed_by: String },
+    /// No matching artefact, special target, or plan rule: a file, where there is
+    /// one when its turn comes.
     Unknown,
 }
 
@@ -837,33 +842,30 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         full_plan.artefacts.iter().chain(&full_plan.prerequisites).any(|a| a.target == t && a.missing_rule)
             && repo.dir.join(t).exists()
     };
-    // Classify and validate every selector up front so a typo or an unsupported
-    // target fails clearly rather than as a confusing empty plan. A name nothing
-    // makes is a file that is there when its turn comes, or an error: the recipe of a
-    // goal before it may write it (`om make a.out log.txt`).
+    // A goal that is neither a target nor a file fails when its turn comes: what
+    // is named before it is built, as is what comes after it under `-k`. One
+    // owlmake does not run is refused before anything is.
     let is_file = |t: &String| files_are_goals && targets.contains(t) && repo.dir.join(t).exists();
-    let in_its_turn = |at: usize, t: &String| files_are_goals && targets.contains(t) && (at > 0 || keep_going);
     let kinds: Vec<(String, Kind)> = selection
         .iter()
-        .enumerate()
-        .map(|(at, g)| match g {
+        .map(|g| match g {
             Goal::Target(t) => match classify(&full_plan, t) {
                 Kind::Unknown if defaulted || is_file(t) || stands(t) => (t.clone(), Kind::Source),
-                Kind::Unknown if in_its_turn(at, t) => {
-                    status!("make: no rule makes `{t}`: it has to be there once the goals before it are made");
-                    (t.clone(), Kind::Source)
-                }
                 kind => (t.clone(), kind),
             },
             Goal::StepsOf(t, after) => (t.clone(), Kind::Steps { after: after.clone() }),
+            Goal::File(t, by) => (t.clone(), Kind::File { needed_by: by.clone() }),
         })
         .collect();
     for (t, kind) in &kinds {
         match kind {
-            Kind::Unknown => bail!(
-                "no rule to make target `{t}`\navailable targets: {}",
+            // There is no plan of what nothing makes.
+            Kind::Unknown if args.plan_only => bail!(
+                "{}\navailable targets: {}",
+                build::without_a_rule(t, None),
                 known_targets(&repo, &full_plan)?
             ),
+            Kind::File { needed_by } if args.plan_only => return Err(build::without_a_rule(t, Some(needed_by))),
             Kind::Unsupported(why) => {
                 bail!("`{t}` is an ODK-infrastructure target owlmake does not run ({why})")
             }
@@ -996,10 +998,18 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 Ok(())
             }
             Kind::Source if defaulted => bail!("no rule to make target `{t}`, needed by the default build"),
-            Kind::Source => {
-                bail!("no rule to make target `{t}`\navailable targets: {}", known_targets(repo, plan)?)
+            Kind::Source => Err(build::without_a_rule(t, None)),
+            // It may be there by now, where an earlier goal wrote it.
+            Kind::File { needed_by } => match repo.dir.join(t).exists() {
+                true => Ok(()),
+                false => Err(build::without_a_rule(t, Some(needed_by))),
+            },
+            Kind::Unknown if is_file(&t.to_string()) => {
+                status!("make: nothing to be done for `{t}`");
+                Ok(())
             }
-            Kind::Unsupported(_) | Kind::Unknown => unreachable!(),
+            Kind::Unknown => Err(build::without_a_rule(t, None)),
+            Kind::Unsupported(_) => unreachable!(),
         }
     };
 
@@ -1025,6 +1035,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // caller lists its goals in is part of what it asked for.
     let mut artefact_err: Option<anyhow::Error> = None;
     let mut defaulted_built = false;
+    // The goals that are neither targets nor files, each with what is said of it.
+    let mut no_targets: Vec<(&String, String)> = Vec::new();
     // A default goal that names every artefact is built as the release, from the
     // whole plan. One that names part of it is built as those targets are when
     // named.
@@ -1051,6 +1063,12 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             }
             if let Err(e) = run_one(t, kind, &repo, &full_plan) {
                 status!("make: [FAIL] {t}: {e:#}");
+                if matches!(kind, Kind::Unknown) && no_targets.is_empty() {
+                    status!("make: available targets: {}", known_targets(&repo, &full_plan)?);
+                }
+                if matches!(kind, Kind::Unknown | Kind::File { .. }) {
+                    no_targets.push((t, format!("{e:#}")));
+                }
                 failures.push(t.to_string());
                 // A check that fails says nothing of whether the release can be
                 // built. A target there is no rule for does: the build is not
@@ -1117,9 +1135,11 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         if let Some(e) = &artefact_err {
             parts.push(format!("{e:#}"));
         }
+        failures.retain(|t| !no_targets.iter().any(|(none, _)| *none == t));
         if !failures.is_empty() {
             parts.push(format!("{} target(s) failed: {}", failures.len(), failures.join(", ")));
         }
+        parts.extend(no_targets.into_iter().map(|(_, said)| said));
         bail!("{}", parts.join("; "));
     }
     Ok(None)
@@ -2307,6 +2327,8 @@ enum Goal {
     /// The steps of a target whose prerequisites stand ahead of them, with what
     /// the target needs as it was spliced.
     StepsOf(String, Vec<String>),
+    /// What the second needs, which is neither a target nor a file as yet.
+    File(String, String),
 }
 
 /// Add the goal `t` to the selection `out` as the run builds it.
@@ -2328,7 +2350,7 @@ enum Goal {
 ///
 /// `needed_by` names the target `t` is a prerequisite of. A prerequisite with
 /// no rule is a file that target reads: it is made of nothing and has only to
-/// be there.
+/// be there when its turn comes.
 fn splice(
     repo: &OdkRepo,
     plan: &Plan,
@@ -2403,7 +2425,8 @@ fn splice(
             if repo.dir.join(t).exists() {
                 return Ok(());
             }
-            bail!("no rule to make target `{t}`, needed by `{by}`");
+            add(out, Goal::File(t.to_string(), by.to_string()));
+            return Ok(());
         }
     }
     add(out, Goal::Target(t.to_string()));
