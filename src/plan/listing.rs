@@ -297,6 +297,12 @@ pub fn read_again(text: &str, fresh: &mut dyn FnMut() -> usize) -> String {
     })
 }
 
+/// `text` with nothing in it to say which readings of its patterns it holds:
+/// the same for two texts that stand for the same names.
+pub fn of_any_reading(text: &str) -> String {
+    remarked(text, &mut |mark| mark.reading = 0)
+}
+
 /// `text` with every stand-in standing for the first of its names alone.
 pub fn first_of(text: &str) -> String {
     remarked(text, &mut |mark| {

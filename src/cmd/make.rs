@@ -242,6 +242,10 @@ enum Kind {
     /// A repo-scaffolding or housekeeping target owlmake deliberately does not
     /// run; the payload says why.
     Unsupported(&'static str),
+    /// A source file the plan's default build names: nothing makes it, and it
+    /// has to be there when its turn comes, whether the repository holds it or a
+    /// recipe before it wrote it.
+    Source,
     /// No matching artefact, special target, or plan rule.
     Unknown,
 }
@@ -456,6 +460,9 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // Read from the plan, so a plan-only repo produces the same bytes as the repo
     // it came from.
     crate::build::set_robot_behaviours(&full_plan);
+    // The proxies a download goes through are the ones a process a step starts
+    // would find: this run's assignments of them, ahead of the environment's.
+    crate::io::net::set_run_assignments(&make_vars.env);
 
     // A switch this plan cannot vary is REFUSED, not ignored. Which rules exist
     // under `ifeq ($(BRI),true)` was decided when the plan was made, and the plan
@@ -727,7 +734,10 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let kinds: Vec<(String, Kind)> = selection
         .iter()
         .map(|g| match g {
-            Goal::Target(t) => (t.clone(), classify(&full_plan, t)),
+            Goal::Target(t) => match classify(&full_plan, t) {
+                Kind::Unknown if defaulted => (t.clone(), Kind::Source),
+                kind => (t.clone(), kind),
+            },
             Goal::StepsOf(t, after) => (t.clone(), Kind::Steps { after: after.clone() }),
         })
         .collect();
@@ -755,7 +765,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         println!("{plan}");
         for (t, kind) in &kinds {
             match kind {
-                Kind::Artefact | Kind::Release => {}
+                Kind::Artefact | Kind::Release | Kind::Source => {}
                 Kind::Steps { .. } => status!("make: `{t}` would run its own steps once what it needs is made"),
                 _ => status!("make: `{t}` would run as a non-artefact target"),
             }
@@ -884,6 +894,8 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             Kind::ImportModule(id) => build::build_import_module(repo, plan, id, &run_opts),
             Kind::Recipe => build::run_target_recipe(repo, plan, t, &run_opts),
             Kind::Steps { .. } => build::run_target_steps(repo, plan, t, &run_opts),
+            Kind::Source if repo.dir.join(t).exists() => Ok(()),
+            Kind::Source => bail!("no rule to make target `{t}`, needed by the default build"),
             Kind::Unsupported(_) | Kind::Unknown => unreachable!(),
         }
     };
@@ -2043,18 +2055,16 @@ fn build_plan(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts, publish: bool) -> Re
 
 /// Publish the built release products to the repository root: a release is
 /// published from the root, not from `src/ontology`, so each product gains a
-/// second name there and keeps the one it was built under. Only on-release-path
-/// artefacts are published; intermediates (`tmp/`, `imports/`, …) are not.
+/// second name there and keeps the one it was built under. What a product is made
+/// from is no artefact and is not published, wherever it is.
 fn publish_release(repo: &OdkRepo, plan: &Plan, output_dir: &Path) -> Result<()> {
     let mut n = 0;
     for a in &plan.artefacts {
         if a.missing_rule {
             continue;
         }
-        // Only top-level release products are published to the repo root.
-        // On-path intermediates live in subdirs (`tmp/<id>-preprocess.owl`,
-        // `components/…`, `imports/…`) — they aren't release artefacts, and their
-        // destination dir wouldn't exist under the root, so skip anything with a `/`.
+        // An artefact in a folder of the build directory (`subsets/…`,
+        // `reports/…`) stays there: the root has no folder for it.
         if a.target.contains('/') {
             continue;
         }
@@ -2227,8 +2237,8 @@ fn splice(
                         bail!("`{t}` has nothing to release:\n  {}", gaps.join("\n  "));
                     }
                 }
-                for a in plan.artefacts.iter().filter(|a| !a.missing_rule) {
-                    add(out, Goal::Target(a.target.clone()));
+                for a in release_as_made(plan, &plan.default_targets) {
+                    add(out, Goal::Target(a));
                 }
                 return Ok(());
             }
@@ -2257,18 +2267,29 @@ fn release_entry<'a>(plan: &'a Plan, t: &str) -> Option<&'a crate::plan::Artefac
 /// entry needs, in the plan's order, with every grouping target (one with
 /// prerequisites and no steps) through which it reaches the files the release
 /// publishes opened into its members, and the release artefacts — every one,
-/// built together by the release pipeline — where the first published file is
-/// reached. So the checks and reports grouped with the artefacts run where they
-/// stand, and the import modules are left to the release pipeline.
+/// built together by the release pipeline, in the order the needs reach them —
+/// where the first published file is reached. So the checks and reports grouped
+/// with the artefacts run where they stand, and the import modules are left to
+/// the release pipeline.
 fn release_selection(plan: &Plan, needs: &[String]) -> Vec<String> {
     let mut out = Vec::new();
-    open_release_needs(plan, needs, &mut out, &mut std::collections::HashSet::new());
+    open_release_needs(plan, needs, &release_as_made(plan, needs), &mut out, &mut std::collections::HashSet::new());
     out
+}
+
+/// The release artefacts the plan has a rule for, in the order a build of `goals`
+/// makes them ([`crate::plan::artefacts_as_made`]).
+fn release_as_made(plan: &Plan, goals: &[String]) -> Vec<String> {
+    let needs_of = |t: &str| plan_entry(plan, t).map(|a| a.needs.clone()).unwrap_or_default();
+    let mut release = crate::plan::artefacts_as_made(&plan.artefacts, goals, &needs_of);
+    release.retain(|t| plan_target(plan, t));
+    release
 }
 
 fn open_release_needs(
     plan: &Plan,
     needs: &[String],
+    release: &[String],
     out: &mut Vec<String>,
     seen: &mut std::collections::HashSet<String>,
 ) {
@@ -2277,16 +2298,16 @@ fn open_release_needs(
             continue;
         }
         if published(plan, n) {
-            for a in plan.artefacts.iter().filter(|a| !a.missing_rule) {
-                if !out.contains(&a.target) {
-                    out.push(a.target.clone());
+            for a in release {
+                if !out.contains(a) {
+                    out.push(a.clone());
                 }
             }
         } else if crate::build::import_module_for(plan, n).is_some() {
             // The release pipeline builds the import modules, kept or rebuilt as
             // the run's import mode says.
         } else if let Some(members) = grouped(plan, n).filter(|_| reaches_published(plan, n)) {
-            open_release_needs(plan, members, out, seen);
+            open_release_needs(plan, members, release, out, seen);
         } else if !out.contains(n) {
             out.push(n.clone());
         }

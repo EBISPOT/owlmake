@@ -159,6 +159,70 @@ fn a_lines_redirections_are_applied_as_the_shell_applies_them() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `robot … 2> FILE` makes FILE and writes there what the command says on
+/// standard error: nothing when it has nothing to say, whatever progress it
+/// would show a terminal, and otherwise its errors, with no time of day. What
+/// the recipe builds is what it builds without the redirection, byte for byte,
+/// whether it is one command or several and whichever of them is redirected.
+/// Built from the plan alone, with the Makefile gone.
+#[test]
+fn an_ontology_command_writes_its_errors_to_the_file_it_is_given() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/hermit_faithfulness/bfo.owl");
+    let build = |name: &str, target: &str, recipe: &str| {
+        let dir = workdir(name);
+        std::fs::copy(&source, dir.join("in.owl")).unwrap();
+        std::fs::write(dir.join("classes.rq"), "SELECT ?c WHERE { ?c a <http://www.w3.org/2002/07/owl#Class> }\n").unwrap();
+        make_from_makefile(&dir, &format!("{target}: in.owl\n{recipe}"), &["--regenerate", "--plan-only"]);
+        std::fs::remove_file(dir.join("Makefile")).unwrap();
+        let out = std::process::Command::new(BIN).args(["make", target]).current_dir(&dir).output().unwrap();
+        (dir, out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    // (the target, its recipe, how many error files the recipe makes)
+    let cases = [
+        ("one.owl", "\trobot convert -i in.owl -o $@ 2> 1.log\n", 1),
+        ("appended.owl", "\trobot convert -i in.owl -o $@ 2>> 1.log\n", 1),
+        ("printed.txt", "\trobot convert -i in.owl -o printed.owl > $@ 2> 1.log\n", 1),
+        ("staged.owl", "\trobot convert -i in.owl -o $@.tmp.owl 2> 1.log && mv $@.tmp.owl $@\n", 1),
+        ("last.obo", "\trobot annotate -i in.owl --annotation rdfs:comment hi -o t.owl\n\trobot remove -i t.owl --select individuals -o $@ 2> 1.log\n", 1),
+        ("last.ttl", "\trobot annotate -i in.owl --annotation rdfs:comment hi -o t.owl && robot convert -i t.owl -o $@ 2> 1.log\n", 1),
+        ("first.ttl", "\trobot annotate -i in.owl --annotation rdfs:comment hi -o t.owl 2> 1.log\n\trobot convert -i t.owl -o $@\n", 1),
+        ("both.json", "\trobot convert -i in.owl -o t.ttl 2> 1.log && robot convert -i t.ttl -o $@ 2> 2.log\n", 2),
+        ("branch.owl", "\tif [ -f in.owl ]; then robot convert -i in.owl -o $@ 2> 1.log; fi\n", 1),
+    ];
+    for (i, (target, recipe, logs)) in cases.into_iter().enumerate() {
+        let (dir, ok, err) = build(&format!("errors-{i}"), target, recipe);
+        assert!(ok, "`{recipe}`:\n{err}");
+        for log in 1..=logs {
+            let said = std::fs::read_to_string(dir.join(format!("{log}.log")));
+            assert_eq!(said.ok().as_deref(), Some(""), "`{recipe}`: {log}.log\n{err}");
+        }
+        let plain = regex::Regex::new(r" 2>>? \d\.log").unwrap().replace_all(recipe, "").into_owned();
+        let (plain_dir, ok, err) = build(&format!("errors-{i}-plain"), target, &plain);
+        assert!(ok, "`{plain}`:\n{err}");
+        assert!(
+            std::fs::read(dir.join(target)).unwrap() == std::fs::read(plain_dir.join(target)).unwrap(),
+            "`{recipe}` builds {target} differently from the recipe without the redirection"
+        );
+        for d in [dir, plain_dir] {
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    let log = |dir: &Path| std::fs::read_to_string(dir.join("1.log")).unwrap_or_default();
+    let (dir, ok, err) = build("errors-failed", "out.owl", "\trobot convert -i nosuch.owl -o $@ 2> 1.log\n");
+    assert!(!ok && log(&dir).contains("nosuch.owl"), "the error is not in the file: {:?}\n{err}", log(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+    let recipe = "\trobot verify -i in.owl --queries classes.rq --output-dir . 2> 1.log || true\n\techo done > $@\n";
+    let (dir, ok, err) = build("errors-verify", "out.txt", recipe);
+    assert!(ok, "{err}");
+    assert!(
+        log(&dir).contains("http://purl.obolibrary.org/obo/BFO_0000001") && !log(&dir).starts_with('['),
+        "the file does not hold the violations, or holds the time of day: {:?}\n{err}",
+        log(&dir)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A line's parts share one shell, as make runs them: a `cd` reaches every
 /// part after it, and so do a variable set or exported, and the status `$?`
 /// reads.
@@ -1040,6 +1104,127 @@ fn a_target_written_again_after_its_copy_holds_the_last_write() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An `owltools` command that opens a recipe reads the rule's `$<`, and writes
+/// the file its `-o` names for the `mv` after it to take, whatever a robot
+/// command goes on to do with the target: the standard subset rule of an ODK 1.5
+/// release.
+#[test]
+fn an_owltools_command_writes_the_file_the_move_after_it_takes() {
+    let dir = workdir("owltools-then-move");
+    std::fs::write(
+        dir.join("x.ofn"),
+        "Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n\
+         Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)\n\
+         Ontology(<http://example.org/x.owl>\n\
+         Declaration(Class(obo:X_1))\nDeclaration(Class(obo:X_2))\n\
+         AnnotationAssertion(oio:inSubset obo:X_1 <http://purl.obolibrary.org/obo/x#slim>)\n)\n",
+    )
+    .unwrap();
+    let makefile = "slim.owl: x.ofn\n\
+         \towltools $< --extract-ontology-subset --fill-gaps --subset slim -o $@.tmp.owl && mv $@.tmp.owl $@ && \
+         robot annotate --input $@ --ontology-iri http://example.org/slim.owl -o $@.tmp.owl && mv $@.tmp.owl $@\n";
+    let check = |how: &str| {
+        let built = std::fs::read_to_string(dir.join("slim.owl")).unwrap_or_else(|e| panic!("{how}: no slim.owl: {e}"));
+        assert!(built.contains("obo/X_1\"") && !built.contains("obo/X_2\""), "{how}: not the subset:\n{built}");
+        assert!(built.contains("<owl:Ontology rdf:about=\"http://example.org/slim.owl\""), "{how}: not annotated:\n{built}");
+        assert!(!dir.join("slim.owl.tmp.owl").exists(), "{how}: the staging file is left behind");
+    };
+    let (ok, err) = make_from_makefile(&dir, makefile, &["-B", "slim.owl"]);
+    assert!(ok, "the build from the Makefile failed:\n{err}");
+    check("from the Makefile");
+
+    let planned = std::process::Command::new(BIN)
+        .args(["make", "--regenerate", "--plan-only"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    std::fs::remove_file(dir.join("slim.owl")).unwrap();
+    let out = std::process::Command::new(BIN)
+        .args(["make", "slim.owl"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(out.status.success(), "the build from the plan alone failed:\n{}", String::from_utf8_lossy(&out.stderr));
+    check("from the plan alone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A line that only reads a file, or goes to a directory, stops the recipe where
+/// that is not there, as it stops make: the target is not made, and the build
+/// fails, from the Makefile and from the plan alone.
+#[test]
+fn a_line_that_only_reads_stops_the_recipe_where_it_fails() {
+    let dir = workdir("reading-lines");
+    let lines = [
+        ("cat", "cat missing.txt"),
+        ("sort", "sort missing.txt"),
+        ("head", "head -1 missing.txt"),
+        ("tail", "tail -1 missing.txt"),
+        ("cut", "cut -f1 missing.txt"),
+        ("uniq", "uniq missing.txt"),
+        ("cd", "cd missing-dir"),
+        ("not", "! grep -q made here.txt"),
+        ("cp", "cp here.txt"),
+    ];
+    std::fs::write(dir.join("here.txt"), "made here\n").unwrap();
+    let rules: String = lines.iter().map(|(name, line)| format!("{name}.txt:\n\t{line}\n\techo made > $@\n\n")).collect();
+    let readable = "read.txt:\n\tcat here.txt\n\tcd .\n\techo made > $@\n";
+    let makefile = format!("all: {}read.txt\n\n{rules}{readable}", lines.map(|(n, _)| format!("{n}.txt ")).concat());
+    let check = |how: &str, target: &str| {
+        let out = std::process::Command::new(BIN).args(["make", target]).current_dir(&dir).output().expect("running om");
+        let made = dir.join(target).exists();
+        let _ = std::fs::remove_file(dir.join(target));
+        let wanted = target == "read.txt";
+        assert_eq!((out.status.success(), made), (wanted, wanted), "{how}: {target}\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    let targets = || lines.iter().map(|(name, _)| format!("{name}.txt")).chain(["read.txt".to_string()]);
+    targets().for_each(|t| check("from the Makefile", &t));
+
+    let planned = std::process::Command::new(BIN)
+        .args(["make", "--regenerate", "--plan-only"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    targets().for_each(|t| check("from the plan alone", &t));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A command that only shows the target leaves the ontology as the command before
+/// it made it, and not as a reading of the file it was shown would have it: an
+/// OBO document written unchecked holds both names of a class, and a reading of
+/// it one.
+#[test]
+fn a_target_a_command_shows_is_written_as_its_ontology_stands() {
+    let root = workdir("shown-target");
+    std::fs::write(
+        root.join("named.ofn"),
+        "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://purl.obolibrary.org/obo/named.owl>\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/X_1>))\n\
+         AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_1> \"one\")\n\
+         AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_1> \"other\")\n)\n",
+    )
+    .unwrap();
+    let build = |after: &str| {
+        let targets = format!(
+            "  - target: shown.obo\n    input: named.ofn\n    needs: [named.ofn]\n    steps:\n\
+             \x20     - op: convert\n        format: obo\n        check: false\n{after}"
+        );
+        let (ok, err) = make_own_plan(&root, &targets, &["shown.obo"]);
+        assert!(ok, "the build failed:\n{err}");
+        std::fs::read_to_string(root.join("shown.obo")).unwrap()
+    };
+    let written = build("");
+    assert!(written.contains("name: one\n") && written.contains("name: other\n"), "{written}");
+    assert_eq!(build("      - op: shell\n        command: cat shown.obo\n"), written);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A class with an annotated definition, and an individual asserted to be one.
 const EMULATED_SOURCE: &str = "Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n\
     Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
@@ -1233,6 +1418,59 @@ fn a_failed_command_is_reported_by_its_exit_status_or_its_signal() {
         assert!(!err.contains(unsaid), "{unsaid:?} in:\n{err}");
     }
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A build that fails exits 2, whatever it fails at, as GNU Make 4.3 does for
+/// each of these; a recipe that starts a make reads that status. It is so from
+/// the plan alone, and under the name of a target that is a command of its own.
+/// An ontology command that fails exits 1.
+#[test]
+fn a_build_that_fails_exits_2() {
+    let makefile = "x.txt:\n\tfalse\n\n\
+                    seven:\n\texit 7\n\n\
+                    nested:\n\t$(MAKE) x.txt\n\n\
+                    told:\n\t$(MAKE) x.txt; echo $$? > told.txt\n\n\
+                    ok:\n\ttrue\n\n\
+                    two: x.txt ok\n\n\
+                    test: x.txt\n\n\
+                    lacks: absent.txt\n\ttrue\n\n\
+                    .PHONY: seven nested told ok two test lacks\n";
+    let runs: [(&[&str], i32); 13] = [
+        (&["make", "x.txt"], 2),
+        (&["make"], 2),
+        (&[], 2),
+        (&["make", "seven"], 2),
+        (&["make", "nested"], 2),
+        (&["make", "lacks"], 2),
+        (&["make", "no-such-target"], 2),
+        (&["make", "-k", "two"], 2),
+        (&["make", "-j2", "two"], 2),
+        (&["make", "-C", "no-such-directory"], 2),
+        (&["test"], 2),
+        (&["make", "ok"], 0),
+        (&["convert", "-i", "absent.owl", "-o", "out.owl"], 1),
+    ];
+    for plan_alone in [false, true] {
+        let dir = workdir(&format!("build-status-{plan_alone}"));
+        std::fs::write(dir.join("Makefile"), makefile).unwrap();
+        let om = |args: &[&str]| {
+            let out = std::process::Command::new(BIN).args(args).current_dir(&dir).output().expect("running om");
+            (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+        };
+        if plan_alone {
+            let (status, said) = om(&["make", "--plan-only", "--regenerate"]);
+            assert_eq!(status, Some(0), "writing the plan failed:\n{said}");
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        for (args, expected) in runs {
+            let (status, said) = om(args);
+            assert_eq!(status, Some(expected), "`om {}`, plan alone {plan_alone}:\n{said}", args.join(" "));
+        }
+        let (status, said) = om(&["make", "told"]);
+        assert_eq!(status, Some(0), "{said}");
+        assert_eq!(std::fs::read_to_string(dir.join("told.txt")).unwrap(), "2\n", "the status a recipe's make gave:\n{said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// A target that failed is reported failed by every path that reaches it in the
@@ -2357,11 +2595,12 @@ fn a_shell_step_changes_directory_for_the_rest_of_its_line() {
 
 /// …while a target a command edits in place, with an op after it that reads the
 /// model, is read back: the op sees the edit. One target is put on disk from the
-/// rule's input, the other by a command of its own.
+/// ontology an op before the command made, the other by a command of its own.
 #[test]
 fn a_target_edited_by_a_command_is_read_back_for_the_op_after_it() {
     let root = workdir("shell-edit");
     let targets = "  - target: edited.ofn\n    input: source.ofn\n    needs: [source.ofn]\n    steps:\n\
+         \x20     - op: annotate\n        ontology_iri: http://example.org/edited.ofn\n\
          \x20     - op: shell\n        command: \"sed -i 's/a thing/a widget/' edited.ofn\"\n\
          \x20     - op: annotate\n        version_iri: http://example.org/ex/v1/edited.ofn\n\
          \x20 - target: copied.ofn\n    steps:\n\
@@ -2519,6 +2758,37 @@ fn a_fetch_to_a_file_keeps_the_bytes_the_server_sent() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What a line does with a fetch that worked is what its shell does with it:
+/// the answer arrives whole, every byte of it, in the pipe or the file, and a
+/// file is truncated or appended to as the redirection says. Of a pipeline's
+/// commands only a fetch is waited for: the status of any other but the last
+/// counts for nothing.
+#[test]
+fn a_shell_line_is_given_what_its_fetch_got() {
+    let (port, gz, _) = serve_coded();
+    let dir = workdir("fetch_held");
+    let read = |rel: &str| std::fs::read(dir.join(rel)).unwrap();
+    let url = format!("http://127.0.0.1:{port}/gzip/up.owl.gz");
+    let document = CODED_DOCUMENT.as_bytes();
+    for (line, expected) in [
+        (format!("curl -s {url} | cat > f"), gz.clone()),
+        (format!("curl -s {url} | gunzip > f"), document.to_vec()),
+        (format!("curl -s {url} | gunzip | tee f > g"), document.to_vec()),
+        (format!("u={url}; curl -s $u > f"), gz.clone()),
+        (format!("u={url}; echo one > f; curl -s $u | gunzip >> f"), [b"one\n", document].concat()),
+        (format!("u={url}; echo one > f; curl -s $u >> f 2> log"), [b"one\n", &gz[..]].concat()),
+        (format!("wget -q -O - {url} 2>&1 | gunzip > f"), document.to_vec()),
+        (format!("for n in f g; do curl -s {url} | gunzip > $n; done"), document.to_vec()),
+        (format!("curl -s {url} | gunzip | while read -r l; do echo \"$l\"; done | head -n 1 > f"), document.split_inclusive(|b| *b == b'\n').next().unwrap().to_vec()),
+        (format!("curl -s {url} | gunzip | grep nosuch | sort > f"), Vec::new()),
+        ("grep nosuch g | sort > f".to_string(), Vec::new()),
+    ] {
+        run(&line, &dir);
+        assert!(read("f") == expected, "`{line}` wrote {:?}", String::from_utf8_lossy(&read("f")));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `wget --compression=auto` and `--compression=gzip` ask for gzip and write
 /// the document a gzip coding wraps, unless the answer is a gzip file in its own
 /// right: its media type is gzip, or the URL it came from, after redirects,
@@ -2565,6 +2835,46 @@ fn wget_compression_undoes_a_gzip_coding_unless_the_answer_is_a_gzip_file() {
         "wget asks for gzip with --compression=auto|gzip and for identity otherwise"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A fetch into a folder that is not there makes it only where its line says
+/// to: with `curl --create-dirs`, and for the folder a `wget -P` names. A
+/// `wget -O`, a `curl -o` and the shell's `>` fail, make no folder and ask the
+/// server for nothing. Each line does so as a step of the plan, with the
+/// Makefile gone, and as a command of a shell line. As GNU Make 4.3 runs them
+/// with wget 1.21.4 and curl 8.5.0.
+#[test]
+fn a_fetch_makes_a_missing_folder_only_where_its_line_says_to() {
+    let (port, _, asked) = serve_coded();
+    let url = format!("http://127.0.0.1:{port}/plain/up.owl");
+    // (the line, whether it succeeds; what it fetches is `new/sub/up.owl`)
+    let cases = [
+        (format!("wget -q {url} -O new/sub/up.owl"), false),
+        (format!("wget -q {url} {url} -O new/sub/up.owl"), false),
+        (format!("wget -q {url} -P new/sub"), true),
+        (format!("curl -sSL {url} -o new/sub/up.owl"), false),
+        (format!("curl -sSL {url} > new/sub/up.owl"), false),
+        (format!("curl -sSL {url} --create-dirs -o new/sub/up.owl"), true),
+        (format!("curl -sSL --create-dirs {url} -o new/sub/up.owl {url} -o new/two/up.owl"), true),
+    ];
+    for (i, (line, succeeds)) in cases.iter().enumerate() {
+        for recipe in [line.clone(), format!("if true; then {line}; fi")] {
+            let dir = workdir(&format!("fetch-folder-{i}"));
+            let makefile = format!("all: out.txt\n\nout.txt:\n\t{recipe}\n\techo done > $@\n");
+            make_from_makefile(&dir, &makefile, &["--regenerate", "--plan-only"]);
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+            asked.lock().unwrap().clear();
+            let out = std::process::Command::new(BIN).args(["make", "out.txt"]).current_dir(&dir).output().unwrap();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.success(), *succeeds, "`{recipe}`:\n{err}");
+            assert_eq!(dir.join("new/sub/up.owl").is_file(), *succeeds, "`{recipe}`:\n{err}");
+            assert_eq!(dir.join("new").exists(), *succeeds, "`{recipe}` made the folder:\n{err}");
+            if !succeeds {
+                assert_eq!(asked.lock().unwrap().clone(), Vec::<String>::new(), "`{recipe}` asked the server");
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
 }
 
 /// A plan's fetch steps do what they say with the Makefile gone: one keeps the

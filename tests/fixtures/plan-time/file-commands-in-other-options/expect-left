@@ -1,0 +1,6 @@
+Makefile
+in.txt
+made/in.txt
+made/sub/kept.txt
+out.txt
+sub/kept.txt

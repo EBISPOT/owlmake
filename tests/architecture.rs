@@ -373,6 +373,19 @@ fn no_new_environment_variables_decide_output() {
         // make runs under as its own command line. The command line of a run
         // is its input, and this is the same input one process further on.
         "MAKEFLAGS",
+        // How this machine reaches the network: the proxies a download goes
+        // through. An input of the run that decides the route to a server and
+        // never what is asked of it, so no plan holds one and ingest reads none
+        // (`a_plan_only_repo_fetches_through_the_runs_proxies`).
+        "http_proxy",
+        "https_proxy",
+        "HTTPS_PROXY",
+        "ftp_proxy",
+        "FTP_PROXY",
+        "all_proxy",
+        "ALL_PROXY",
+        "no_proxy",
+        "NO_PROXY",
         // process environment owlmake passes THROUGH rather than reads
         "PATH",
         "HOME",
@@ -413,6 +426,35 @@ fn no_new_environment_variables_decide_output() {
          If this one is purely diagnostic, add it to ALLOWED \
          with a comment saying so.\n{}",
         offenders.join("\n")
+    );
+}
+
+/// **One route.** Every HTTP request is sent by `io::net::send`, which finds the
+/// proxy each address is reached through. A client made anywhere else goes
+/// straight to the server, on a machine that may not be able to.
+#[test]
+fn every_http_request_is_sent_in_one_place() {
+    let src = src_root();
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let mut clients = Vec::new();
+    for file in &files {
+        let rel = file.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+        let text = std::fs::read_to_string(file).unwrap();
+        for (n, line) in text.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            let made = ["builder(", "agent(", "request(", "request_url(", "get(", "head(", "post(", "put(", "patch(", "delete("]
+                .iter()
+                .any(|call| code.contains(&format!("ureq::{call}")));
+            if made && rel != "io/net.rs" {
+                clients.push(format!("{rel}:{}: {}", n + 1, code.trim()));
+            }
+        }
+    }
+    assert!(
+        clients.is_empty(),
+        "an HTTP request is made outside `io::net::send`, where no proxy is looked for:\n  {}",
+        clients.join("\n  ")
     );
 }
 
@@ -807,12 +849,11 @@ fn ingest_starts_no_process() {
         );
     }
     // A directory read under ingest finds files by a convention of the
-    // standard build — the edit file, the ID ranges beside it, the component
-    // files, the mirror scripts, the workflow files — and is none of a
-    // configuration's listings. Each file has as many as it has: one more is a
-    // new way for a plan to take what a directory holds, and a plan takes that
-    // by stating the pattern.
-    const DIRECTORY_READS: [(&str, usize); 3] = [("odk.rs", 5), ("odk/planner.rs", 2), ("odk/workflows.rs", 2)];
+    // standard build — the configuration file, the edit file, the mirror
+    // scripts, the workflow files — and is none of a configuration's listings.
+    // Each file has as many as it has: one more is a new way for a plan to take
+    // what a directory holds, and a plan takes that by stating the pattern.
+    const DIRECTORY_READS: [(&str, usize); 2] = [("odk.rs", 5), ("odk/workflows.rs", 2)];
     for file in &files {
         let text = std::fs::read_to_string(file).unwrap();
         let reads =
@@ -846,7 +887,7 @@ fn ingest_starts_no_process() {
 /// as many as it has. One more is a reading to justify, and data is a path the
 /// plan names. Not all of today's are configuration: `robot.rs` reads the form
 /// of a query, and `planner.rs` the version file and whether a catalog, a
-/// component, a pattern directory or a product's term list is there.
+/// component or a product's term list is there.
 #[test]
 fn ingest_reads_of_the_tree_are_counted() {
     const READINGS: [&str; 11] = [
@@ -871,7 +912,7 @@ fn ingest_reads_of_the_tree_are_counted() {
         // The Makefile and what it includes; whether a pattern rule's
         // prerequisite is there to build from.
         ("odk/makefile.rs", 4),
-        ("odk/planner.rs", 21),
+        ("odk/planner.rs", 18),
         ("odk/robot.rs", 1),
         // `update_repo`, which writes the repository's files, reads them first.
         ("odk/update.rs", 6),

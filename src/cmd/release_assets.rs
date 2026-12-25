@@ -30,20 +30,22 @@ use serde_json::Value;
 struct Api {
     base: String,
     token: String,
-    agent: ureq::Agent,
 }
 
 impl Api {
-    fn request(&self, method: &str, url: &str) -> ureq::Request {
-        self.agent
-            .request(method, url)
-            .set("Authorization", &format!("token {}", self.token))
-            .set("Accept", "application/vnd.github+json")
-            .set("User-Agent", concat!("owlmake/", env!("CARGO_PKG_VERSION")))
-    }
-
-    fn read(what: &str, response: std::result::Result<ureq::Response, ureq::Error>) -> Result<Value> {
-        match response {
+    /// Send a `method` request of `url`, with a body and its media type where one
+    /// is given, and read the answer.
+    fn send(&self, what: &str, method: &str, url: &str, content: Option<(&str, &[u8])>) -> Result<Value> {
+        let token = format!("token {}", self.token);
+        let mut headers = vec![
+            ("Authorization", token.as_str()),
+            ("Accept", "application/vnd.github+json"),
+            ("User-Agent", concat!("owlmake/", env!("CARGO_PKG_VERSION"))),
+        ];
+        headers.extend(content.map(|(media_type, _)| ("Content-Type", media_type)));
+        let body = content.map(|(_, body)| body);
+        let wait = std::time::Duration::from_secs(600);
+        match crate::io::net::send(method, url, &headers, body, Some(wait), false).with_context(|| what.to_string())? {
             Ok(r) => {
                 let mut text = String::new();
                 r.into_reader().read_to_string(&mut text)?;
@@ -61,7 +63,7 @@ impl Api {
     }
 
     fn get(&self, what: &str, path: &str) -> Result<Value> {
-        Self::read(what, self.request("GET", &format!("{}{path}", self.base)).call())
+        self.send(what, "GET", &format!("{}{path}", self.base), None)
     }
 
     /// Every page of a listing.
@@ -80,7 +82,7 @@ impl Api {
     }
 
     fn delete(&self, what: &str, path: &str) -> Result<()> {
-        Self::read(what, self.request("DELETE", &format!("{}{path}", self.base)).call()).map(|_| ())
+        self.send(what, "DELETE", &format!("{}{path}", self.base), None).map(|_| ())
     }
 }
 
@@ -143,14 +145,7 @@ fn run(argv: &[String]) -> Result<()> {
             text.trim().to_string()
         }
     };
-    let api = Api {
-        base: api_url.trim_end_matches('/').to_string(),
-        token,
-        agent: ureq::builder()
-            .timeout_connect(std::time::Duration::from_secs(60))
-            .timeout_read(std::time::Duration::from_secs(600))
-            .build(),
-    };
+    let api = Api { base: api_url.trim_end_matches('/').to_string(), token };
     let releases = format!("/repos/{org}/{repo}/releases");
 
     if create {
@@ -174,11 +169,11 @@ fn run(argv: &[String]) -> Result<()> {
         let body = serde_json::json!({
             "tag_name": release, "name": release, "body": message, "draft": false, "prerelease": false,
         });
-        Api::read(
+        api.send(
             "creating the release",
-            api.request("POST", &format!("{}{releases}", api.base))
-                .set("Content-Type", "application/json")
-                .send_string(&body.to_string()),
+            "POST",
+            &format!("{}{releases}", api.base),
+            Some(("application/json", body.to_string().as_bytes())),
         )?;
     }
 
@@ -215,13 +210,11 @@ fn run(argv: &[String]) -> Result<()> {
         }
         println!("Uploading: {path}");
         let bytes = std::fs::read(file).with_context(|| format!("reading {path}"))?;
-        let uploaded = Api::read(
+        let uploaded = api.send(
             &format!("uploading {path}"),
-            api.request("POST", &upload_url)
-                .query("name", name)
-                .query("label", "")
-                .set("Content-Type", media_type(file))
-                .send_bytes(&bytes),
+            "POST",
+            &format!("{upload_url}?name={}&label=", crate::io::net::percent_encoded(name.as_bytes())),
+            Some((media_type(file), &bytes)),
         )?;
         println!("Uploaded: {} {} from {path}", uploaded["name"].as_str().unwrap_or_default(), uploaded["size"]);
     }

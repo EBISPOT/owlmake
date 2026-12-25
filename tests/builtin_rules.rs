@@ -531,6 +531,48 @@ fn a_file_states_the_pattern_a_target_of_its_own_takes_names_from() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Whether a repository holds a pattern yet decides nothing its file states:
+/// the file written without the pattern folder is the file written with it,
+/// for a file that keeps the standard build and for one that states every
+/// target, and a pattern the folder gains after the build files are gone is in
+/// the next plan.
+#[test]
+fn a_file_written_with_no_pattern_folder_takes_the_patterns_added_later() {
+    for (release, fixture) in [("odk-1.6.1", "own-listing"), ("odk-1.5.4", "spelled")] {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(release).join(fixture);
+        let root = repository_for(&fixture, "gains-patterns");
+        let written = || {
+            let spec = OdkRepo::spec_for(&root).expect("writing the file");
+            let file = root.join("owlmake.yaml");
+            owlmake::spec::save(&spec, &file).expect("saving owlmake.yaml");
+            std::fs::read_to_string(&file).unwrap()
+        };
+        let (patterns, aside) = (root.join("src/patterns"), root.join("patterns-aside"));
+        let with = written();
+        std::fs::rename(&patterns, &aside).unwrap();
+        let without = written();
+        assert_eq!(with, without, "{release}: the file depends on whether the pattern folder is there");
+
+        remove_build_files(&root);
+        let modules = |when: &str| -> Vec<String> {
+            let plan = OdkRepo::load(&root).expect("loading from owlmake.yaml alone").plan(&[]).expect("planning");
+            assert!(
+                plan.native_targets.iter().any(|t| t == "../patterns/definitions.owl"),
+                "{release}, {when}: the pattern definitions are no target of the plan"
+            );
+            plan.dosdp.expect("a pattern stage").patterns.into_iter().map(|p| p.data).collect()
+        };
+        assert!(modules("with no pattern folder").is_empty(), "{release}: a table with no pattern folder");
+        std::fs::rename(&aside, &patterns).unwrap();
+        assert_eq!(
+            modules("with the folder"),
+            ["../patterns/data/default/location.tsv", "../patterns/data/default/part.tsv"],
+            "{release}: the tables added after the file was written"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// A two-class repository that has only ever had an `owlmake.yaml` asking for
 /// the standard build, with `targets` as its own; `name` keeps each test's
 /// scratch tree apart.
@@ -1473,4 +1515,36 @@ fn a_release_built_with_jobs_is_the_same_bytes() {
         said.contains("[PASS] greeting") && said.contains("[PASS] farewell"),
         "an aggregate reports each member under -j:\n{said}"
     );
+}
+
+/// A bare build makes the release artefacts in the order GNU Make makes them:
+/// each fixture's `make-order` is every target `make all` remakes, in order
+/// (`scripts/gen_make_order.sh`), and the artefacts among them are built in that
+/// order, from the generated Makefile and from the file alone.
+#[test]
+fn a_release_is_built_in_the_order_make_builds_it() {
+    let recorded: Vec<_> = ["odk-1.6.1", "odk-1.5.4"]
+        .iter()
+        .flat_map(|release| fixtures_of(release))
+        .filter(|f| f.join("make-order").exists())
+        .collect();
+    assert_eq!(recorded.len(), 4, "{recorded:?}");
+    for fixture in recorded {
+        let makes = std::fs::read_to_string(fixture.join("make-order")).unwrap();
+        let root = repository_for(&fixture, "order");
+        let check = |how: &str| {
+            let plan = OdkRepo::load(&root).expect("loading").plan(&[]).expect("planning");
+            let sequence = owlmake::build::artefact_sequence(&plan, &plan.default_targets);
+            let expected: Vec<&str> = makes.lines().filter(|t| sequence.iter().any(|a| a == t)).collect();
+            assert!(expected.len() > 5, "{how}: {expected:?}");
+            assert_eq!(sequence, expected, "{}, {how}", fixture.display());
+        };
+        check("from the Makefile");
+        let repo = OdkRepo::load(&root).expect("loading");
+        let file = repo.plan_file(&repo.plan(&[]).expect("planning")).expect("the file");
+        owlmake::spec::save(&file, &root.join("owlmake.yaml")).expect("writing the file");
+        remove_build_files(&root);
+        check("from the file alone");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

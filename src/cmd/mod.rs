@@ -357,11 +357,12 @@ pub fn take_or_load_no_imports(
 /// a run" is defined.
 pub fn reset_invocation_options() {
     crate::io::set_run_options(crate::io::RunOptions::default());
+    crate::io::net::set_run_assignments(&[]);
     crate::build::set_emulation(None);
 }
 
 /// A failure a command has already reported on the console in its own words.
-/// The run exits 1 and prints nothing more for it; anything that reports errors
+/// The run fails and prints nothing more for it; anything that reports errors
 /// itself, such as a build step, still reads the message.
 #[derive(Debug)]
 pub struct Reported(pub String);
