@@ -1558,3 +1558,69 @@ fn datatypes_of(dr: &DR<RcStr>) -> Vec<String> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn violations_of(axioms: &str, profile: Profile) -> Vec<String> {
+        let document = format!(
+            "Prefix(:=<http://example.org/>)\nPrefix(owl:=<{OWL}>)\nPrefix(xsd:=<{XSD}>)\n\
+             Ontology(<http://example.org/o.owl>\n{axioms}\n)\n"
+        );
+        let model =
+            crate::io::load_from(std::io::Cursor::new(document.into_bytes()), crate::io::Format::Functional).unwrap();
+        violations(&model, &[], "Anonymous-3", profile)
+    }
+
+    /// A name of the XML datatypes is one letter or more, with digits, hyphens and
+    /// full stops after the first.
+    #[test]
+    fn an_xml_name_is_in_its_lexical_space() {
+        for (datatype, value, is) in [
+            ("NCName", "abc", true),
+            ("NCName", "a-b.1", true),
+            ("NCName", "é", true),
+            ("NCName", "1a", false),
+            ("NCName", "a:b", false),
+            ("NCName", "", false),
+            ("Name", "a:b", true),
+            ("Name", "-a", false),
+            ("token", "", true),
+            ("token", "a  b", false),
+            ("integer", "+07", true),
+            ("integer", "7\n", false),
+            ("dateTime", "2020-01-01T24:00:00", true),
+            ("dateTimeStamp", "2020-01-01T00:00:00", false),
+            ("anyURI", "any text", true),
+        ] {
+            assert_eq!(in_lexical_space(&format!("{XSD}{datatype}"), value), is, "{datatype} {value:?}");
+        }
+    }
+
+    /// RL takes every bounded unsigned integer.
+    #[test]
+    fn rl_takes_the_unsigned_integers() {
+        for datatype in ["unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte"] {
+            let axioms = format!("Declaration(DataProperty(:d))\nDataPropertyRange(:d xsd:{datatype})");
+            assert!(violations_of(&axioms, Profile::Rl).is_empty(), "{datatype}");
+        }
+    }
+
+    /// A range is imposed on a chain by the properties above the chain's own in
+    /// the hierarchy. To stand in a chain is not to be below the property above it.
+    #[test]
+    fn a_chain_member_takes_no_range_from_the_property_above_the_chain() {
+        let declared: String = ["p", "q", "r", "s"].map(|p| format!("Declaration(ObjectProperty(:{p}))\n")).concat();
+        let axioms = format!(
+            "{declared}Declaration(Class(:B))\n\
+             SubObjectPropertyOf(ObjectPropertyChain(:p :p) :q)\n\
+             SubObjectPropertyOf(ObjectPropertyChain(:q :s) :r)\n\
+             ObjectPropertyRange(:r :B)\nObjectPropertyRange(:s :B)"
+        );
+        assert_eq!(violations_of(&axioms, Profile::El), Vec::<String>::new());
+        let below = violations_of(&format!("{axioms}\nSubObjectPropertyOf(:q :r)"), Profile::El);
+        assert_eq!(below.len(), 1, "{below:?}");
+        assert!(below[0].starts_with("Last property in chain not in imposed data range for data range:"), "{below:?}");
+    }
+}

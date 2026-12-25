@@ -2732,7 +2732,7 @@ mod robot_prefix_tests {
             exe,
             "robot --catalog catalog-v001.xml",
         );
-        assert_eq!(got, "/opt/om --catalog catalog-v001.xml merge -i x.obo -o y.owl");
+        assert_eq!(got, "/opt/om robot --catalog catalog-v001.xml merge -i x.obo -o y.owl");
     }
 
     /// A command whose text is not ASCII is rewritten around that text and keeps
@@ -2748,7 +2748,7 @@ mod robot_prefix_tests {
         );
         assert_eq!(
             got,
-            "/opt/om convert -i à.owl && echo \"changes — please normalise\" | /opt/om jq ."
+            "/opt/om robot convert -i à.owl && echo \"changes — please normalise\" | /opt/om jq ."
         );
     }
 
@@ -2761,7 +2761,7 @@ mod robot_prefix_tests {
             exe,
             "java -jar robot.jar",
         );
-        assert_eq!(got, "/opt/om merge -i x.obo");
+        assert_eq!(got, "/opt/om robot merge -i x.obo");
     }
 }
 

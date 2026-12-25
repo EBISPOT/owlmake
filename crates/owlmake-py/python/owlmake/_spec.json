@@ -12914,7 +12914,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Verify/run one or more SPARQL query files (repeatable). Results go to --output-dir (one file per query) or stdout"
+          "help": "Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format"
         },
         {
           "id": "update",
@@ -13000,7 +13000,7 @@
             ""
           ],
           "hidden": false,
-          "help": "Result format: csv, tsv, json, txt, or an RDF syntax for CONSTRUCT. The default is EMPTY, meaning \"not given\": an absent `--format` means \"derive it\", from the OUTPUT file's extension and then from the query form (see [`resolve_result_format`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` \u2014 a typo whose `tmp/pre_seed.txt` is expected to come out as CSV"
+          "help": "Result format: csv, tsv, sxml or json for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. The default is EMPTY, meaning \"not given\": an absent `--format` means \"derive it\", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` \u2014 a typo whose `tmp/pre_seed.txt` is expected to come out as CSV"
         },
         {
           "id": "use_graphs",

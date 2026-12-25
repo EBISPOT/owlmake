@@ -157,10 +157,12 @@ fn a_lines_redirections_are_applied_as_the_shell_applies_them() {
 
 /// `robot … 2> FILE` makes FILE and writes there what the command says on
 /// standard error: nothing when it has nothing to say, whatever progress it
-/// would show a terminal, and otherwise its errors, with no time of day. What
-/// the recipe builds is what it builds without the redirection, byte for byte,
-/// whether it is one command or several and whichever of them is redirected.
-/// Built from the plan alone, with the Makefile gone.
+/// would show a terminal, and otherwise the violations it finds, with no time of
+/// day. What the recipe builds is what it builds without the redirection, byte
+/// for byte, whether it is one command or several and whichever of them is
+/// redirected. Why a command failed is said on standard output, by the command
+/// and by a script that calls it. Built from the plan alone, with the Makefile
+/// gone.
 #[test]
 fn an_ontology_command_writes_its_errors_to_the_file_it_is_given() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/hermit_faithfulness/bfo.owl");
@@ -206,8 +208,25 @@ fn an_ontology_command_writes_its_errors_to_the_file_it_is_given() {
 
     let log = |dir: &Path| std::fs::read_to_string(dir.join("1.log")).unwrap_or_default();
     let (dir, ok, err) = build("errors-failed", "out.owl", "\trobot convert -i nosuch.owl -o $@ 2> 1.log\n");
-    assert!(!ok && log(&dir).contains("nosuch.owl"), "the error is not in the file: {:?}\n{err}", log(&dir));
+    assert!(!ok && log(&dir).is_empty(), "the file holds the error: {:?}\n{err}", log(&dir));
     let _ = std::fs::remove_dir_all(&dir);
+    for (i, recipe) in [
+        "\trobot convert -i nosuch.owl -o x.owl > $@ || true\n",
+        "\tprintf '#!/bin/sh\\nrobot convert -i nosuch.owl -o x.owl\\n' > say.sh\n\tsh say.sh > $@ || true\n",
+        "\trobot query -i in.owl --format tsv --query things.rq x.tsv > $@ || true\n",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("errors-printed-{i}");
+        let construct = "CONSTRUCT { ?s a ?o } WHERE { ?s a ?o }";
+        let recipe = format!("\techo '{construct}' > things.rq\n{recipe}");
+        let (dir, ok, err) = build(&name, "out.txt", &recipe);
+        let printed = std::fs::read_to_string(dir.join("out.txt")).unwrap_or_default();
+        let why = if recipe.contains("--format tsv") { "No output format for Lang:TSV" } else { "nosuch.owl" };
+        assert!(ok && printed.contains(why), "`{recipe}` prints {printed:?}\n{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     let recipe = "\trobot verify -i in.owl --queries classes.rq --output-dir . 2> 1.log || true\n\techo done > $@\n";
     let (dir, ok, err) = build("errors-verify", "out.txt", recipe);
     assert!(ok, "{err}");

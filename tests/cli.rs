@@ -14053,3 +14053,139 @@ fn a_recipes_merge_reads_the_files_of_its_pattern() {
     }
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// A query's result is written in the format its name says, whichever option
+/// names it: a SELECT as a table, one of no solutions as an empty file; a
+/// CONSTRUCT and a DESCRIBE as triples, in Turtle's columns with blank nodes and
+/// lists written where they stand; and an ASK as `true` or `false` and nothing
+/// more. A name that is no format is a result's own. Each file is ROBOT 1.9.11's,
+/// and where it orders blank nodes anew on each run, one of its answers.
+#[test]
+fn a_query_result_is_written_in_the_format_it_names() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-results");
+    let dir = tmp("query-results");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut compared = 0;
+    for file in std::fs::read_dir(&fixtures).unwrap() {
+        let file = file.unwrap().path();
+        let name = file.file_name().unwrap().to_str().unwrap();
+        let Some((of, format)) = name.split_once(".robot.") else { continue };
+        let (document, query) = of.split_once('.').unwrap();
+        let document = fixtures.join(format!("{document}.ofn"));
+        let query_file = fixtures.join(format!("{query}.sparql"));
+        let want = std::fs::read_to_string(&file).unwrap();
+        // Named by the file it goes to, and by `--format`, under which the file
+        // is named for the query.
+        let run = bin().args(["query", "-i"]).arg(&document).arg("--query").arg(&query_file).arg(dir.join(name)).output().unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(dir.join(name)).unwrap(), want, "{name}");
+        let run = bin()
+            .args(["query", "--format", format, "--output-dir"])
+            .arg(&dir)
+            .arg("-i")
+            .arg(&document)
+            .arg("--queries")
+            .arg(&query_file)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(dir.join(format!("{query}.{format}"))).unwrap(), want, "{name} by --format");
+        compared += 1;
+    }
+    assert_eq!(compared, 18);
+
+    // A format that cannot hold the result fails, and says which it is.
+    let terms = fixtures.join("terms.ofn");
+    for (query, format, why) in [
+        ("things", "tsv", "No output format for Lang:TSV"),
+        ("things", "csv", "No output format for Lang:CSV"),
+        ("describe", "sxml", "No output format for Lang:SPARQL-Results-XML"),
+        ("labels", "ttl", "Not registered as a SPARQL result set output syntax: Lang:Turtle"),
+        ("labels", "nt", "Not registered as a SPARQL result set output syntax: Lang:N-Triples"),
+    ] {
+        let run = bin()
+            .args(["query", "--format", format, "-i"])
+            .arg(&terms)
+            .arg("--queries")
+            .arg(fixtures.join(format!("{query}.sparql")))
+            .args(["--output-dir", dir.join("refused").to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(!run.status.success(), "{query} as {format}");
+        assert!(String::from_utf8_lossy(&run.stderr).contains(why), "{}", String::from_utf8_lossy(&run.stderr));
+    }
+
+    // With no folder named, a result goes into the working directory.
+    let here = dir.join("here");
+    std::fs::create_dir_all(&here).unwrap();
+    let run = bin()
+        .current_dir(&here)
+        .args(["query", "-i"])
+        .arg(&terms)
+        .arg("--queries")
+        .arg(fixtures.join("labels.sparql"))
+        .arg(fixtures.join("things.sparql"))
+        .arg(fixtures.join("ask.sparql"))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    for (written, want) in [
+        ("labels.csv", "terms.labels.robot.csv"),
+        ("things.ttl", "terms.things.robot.ttl"),
+        ("ask.txt", "terms.ask.robot.txt"),
+    ] {
+        assert_eq!(std::fs::read(here.join(written)).unwrap(), std::fs::read(fixtures.join(want)).unwrap(), "{written}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A profile report names each violation, the axiom it is in and the ontology
+/// that states the axiom, an imported one among them, and ends the run with a
+/// failure; on standard output an empty line follows it. Each report is ROBOT
+/// 1.9.11's, line for line and in its order, but for `roles.ofn`, whose lines
+/// ROBOT puts in another order on each run.
+#[test]
+fn validate_profile_reports_each_violation_with_its_axiom() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/profiles");
+    let mut compared = 0;
+    for document in ["mixed-1", "mixed-2", "mixed-3", "mixed-4", "mixed-5", "facets", "roles", "importing", "unnamed"] {
+        for profile in ["DL", "EL", "QL", "RL", "Full"] {
+            let out = tmp(&format!("profile-{document}-{profile}.txt"));
+            let run = bin()
+                .args(["validate-profile", "--profile", profile, "-i"])
+                .arg(fixtures.join(document).with_extension("ofn"))
+                .arg("-o")
+                .arg(&out)
+                .output()
+                .unwrap();
+            let want = std::fs::read_to_string(fixtures.join(format!("{document}.{profile}.robot.txt"))).unwrap();
+            let in_profile = want.contains("[Ontology and imports closure in profile]");
+            assert_eq!(run.status.success(), in_profile, "{document} {profile}");
+            let sorted = |report: &str| {
+                let mut lines: Vec<String> = report.lines().map(str::to_string).collect();
+                lines.sort();
+                lines
+            };
+            let got = std::fs::read_to_string(&out).unwrap();
+            if document == "roles" {
+                assert_eq!(sorted(&got), sorted(&want), "{document} {profile}");
+            } else {
+                assert_eq!(got, want, "{document} {profile}");
+            }
+            let _ = std::fs::remove_file(&out);
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, 45);
+
+    let run = bin()
+        .args(["validate-profile", "--profile", "dl", "-i"])
+        .arg(fixtures.join("facets.ofn"))
+        .output()
+        .unwrap();
+    let want = std::fs::read_to_string(fixtures.join("facets.DL.robot.txt")).unwrap();
+    assert_eq!(String::from_utf8_lossy(&run.stdout), format!("{want}\n"));
+    assert!(String::from_utf8_lossy(&run.stderr)
+        .contains("PROFILE VIOLATION ERROR http://example.org/facets.owl violates profile DL"));
+}
