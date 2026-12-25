@@ -1515,8 +1515,17 @@ impl MakeModel {
             let by_pattern = self.pattern_rules.iter().flat_map(|rule| rule.targets.iter().map(move |t| (t, rule)));
             for (target, rule) in explicit.chain(by_pattern) {
                 let of_a_pattern = target.contains('%');
+                let mut autos = Autos::default();
+                autos.set("@", target);
                 for need in rule.prereqs.iter().chain(&rule.order_only) {
-                    for need in self.expand(need).split_whitespace().filter(|need| need.starts_with("mirror-")) {
+                    // What a second expansion gives a pattern rule is known for one of its
+                    // targets, and not for the rule.
+                    let need = match need.contains('$') {
+                        true if of_a_pattern => continue,
+                        true => self.expand_prerequisites(need, &autos, target),
+                        false => need.clone(),
+                    };
+                    for need in need.split_whitespace().filter(|need| need.starts_with("mirror-")) {
                         for name in &names {
                             // The stem a pattern has where its prerequisite is the name.
                             let stem = match of_a_pattern && need.contains('%') {
@@ -5609,6 +5618,30 @@ mod tests {
         let (rule, _) = m.rule_for("out.owl").unwrap();
         assert_eq!(rule.prereqs, vec!["in.owl", "extra.owl"]);
         assert_eq!(rule.order_only, vec!["tmp", "plugins"]);
+    }
+
+    /// The names `mirror-<id>` rules need are read from the prerequisites as they are
+    /// held. What a second expansion gives a pattern rule depends on the target, and
+    /// asking for the names reads no variable for it.
+    #[test]
+    fn asking_which_mirror_names_are_needed_reads_no_variable_of_a_pattern_rule() {
+        let dir = std::env::temp_dir().join(format!("owlmake_mirror_names_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let main = dir.join("Makefile");
+        std::fs::write(
+            &main,
+            ".SECONDEXPANSION:\nNAMES = mirror-ro\nPARTS_a_ALL = one two\nall: $$(NAMES)\nmirrors: mirror-go\n\
+             get-x.%: mirror-x.%\n%.out: $$(PARTS_$$*_ALL)\n\tcat $^ > $@\n\
+             mirror/%.owl: mirror-%\n\tcp tmp/$<.owl $@\nmirror-ro mirror-go mirror-cl mirror-x.y: src\n\tcp $< tmp/$@.owl\n\
+             mirror/cl.owl: mirror-cl\n.PHONY: mirror-ro mirror-go mirror-cl\n",
+        )
+        .unwrap();
+        let m = MakeModel::parse_file(&main).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut names: Vec<&String> = m.mirrors_others_need().iter().collect();
+        names.sort();
+        assert_eq!(names, ["mirror-go", "mirror-ro", "mirror-x.y"]);
+        assert_eq!(m.parameters().keys().collect::<Vec<_>>(), Vec::<&String>::new());
     }
 }
 
