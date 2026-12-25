@@ -11,6 +11,9 @@ shell.txt:
 	echo $(shell cat name.txt) $(NOW) $(WHEN) > $@
 	echo "$(shell cat plain.txt)" >> $@
 
+by-function.txt:
+	echo $(firstword $(shell cat plain.txt)) $(addprefix v,$(shell cat word.txt)) > $@
+
 piped.txt:
 	echo `cat name.txt` | tr a c > $@
 	echo `cat semicolon.in.txt` | cat >> $@

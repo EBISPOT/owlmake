@@ -63,12 +63,15 @@ impl Structural {
     }
 
     /// A function takes the output apart, and what it makes of it is part of
-    /// the plan: a list walked word by word, a pattern applied to each name.
+    /// the plan: a list walked word by word, a pattern applied to each name. One
+    /// that gives back a word as it was given, with or without text beside it,
+    /// makes a name of a name.
     pub(crate) fn function(call: &str) -> Structural {
+        let name = call.split_whitespace().next().unwrap_or_default();
         Structural {
             decides: format!("`$({})` computes names the plan states out of it", call.trim()),
             tests: false,
-            is_a_name: false,
+            is_a_name: matches!(name, "firstword" | "lastword" | "addprefix" | "addsuffix"),
         }
     }
 

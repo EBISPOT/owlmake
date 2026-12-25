@@ -4557,17 +4557,16 @@ fn steps_with_files(repo: &Repo, steps: &[Step]) -> Result<Option<Vec<Step>>> {
                 return Ok(None);
             }
             let bound = crate::plan::bind_files(text, &mut |file| crate::spec::read_as_text(&repo.dir, file))?;
-            // A command line takes the text as part of the line, to read as it
-            // reads the rest. Any other step takes it as the text of one word.
-            if position != crate::spec::StepText::ShellLine {
-                for file in crate::plan::file_refs(text) {
-                    if let Some(why) = no_plain_word(&crate::spec::read_as_text(&repo.dir, file)?, &bound) {
-                        bail!(
-                            "{} {why}, and the step that refers to it as `{}` takes one plain word there",
-                            repo.dir.join(file).display(),
-                            crate::plan::file_ref(file)
-                        );
-                    }
+            // The reference is to the one word the file holds. A command line reads
+            // it as it reads the rest of the line, and any other step as it stands.
+            for file in crate::plan::file_refs(text) {
+                let holds = crate::spec::read_as_text(&repo.dir, file)?;
+                if let Some(why) = no_plain_word(&holds, &bound, position == crate::spec::StepText::ShellLine) {
+                    bail!(
+                        "{} {why}, and the step that refers to it as `{}` takes one plain word there",
+                        repo.dir.join(file).display(),
+                        crate::plan::file_ref(file)
+                    );
                 }
             }
             Ok(Some(bound))
@@ -4585,18 +4584,19 @@ fn steps_with_files(repo: &Repo, steps: &[Step]) -> Result<Option<Vec<Step>>> {
     Ok(Some(read(repo, steps)))
 }
 
-/// Why a shell that reads `text`, which a command between unquoted backticks
-/// prints, as part of the word `word` does not take it as it is, where it does not.
-/// It makes several words of one that holds a blank and file names of a pattern,
-/// except in an address: no file has such a name.
-fn no_plain_word(text: &str, word: &str) -> Option<String> {
+/// Why `text`, which stands in the word `word`, is no single word that is taken as
+/// it is, where it is none. A shell makes several words of one that holds a blank,
+/// and file names of a pattern, except in an address: no file has such a name. In
+/// the text of a command line (`in_a_line`) the pattern is the shell's to read.
+fn no_plain_word(text: &str, word: &str, in_a_line: bool) -> Option<String> {
     if text.is_empty() {
         return Some("holds nothing".to_string());
     }
     if text.contains(char::is_whitespace) {
         return Some(format!("holds several words (`{text}`)"));
     }
-    (text.contains(['*', '?', '[']) && !word.contains("://")).then(|| format!("holds a pattern of file names (`{text}`)"))
+    (!in_a_line && text.contains(['*', '?', '[']) && !word.contains("://"))
+        .then(|| format!("holds a pattern of file names (`{text}`)"))
 }
 
 /// Whether a chained command hands on the ontology it was given as it was.

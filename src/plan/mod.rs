@@ -590,10 +590,10 @@ pub fn bind_clock(text: &str, at: &jiff::Zoned) -> anyhow::Result<String> {
 /// ([`bind_files`]), so moving the pin changes what the next build fetches
 /// without the plan changing.
 ///
-/// A step takes one plain word there, and fails where the file holds anything
-/// else, or is not there. What a recipe reads any other way — in the text of a
-/// command line, or from a file its own steps write — is a command of the line's
-/// shell or a capture, as every other command is.
+/// The reference is to the one plain word the file holds, and a step fails where
+/// the file holds anything else, or is not there. What a recipe reads any other
+/// way — as the words of a command line, or from a file its own steps write — is a
+/// command of the line's shell or a capture, as every other command is.
 ///
 /// The release version is the one thing a file holds that the plan refers to
 /// otherwise: it is a run input a caller may name, so references to
