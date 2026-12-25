@@ -276,15 +276,15 @@ pub fn first_made(patterns: &[ArtefactPlan], name: &str) -> Result<Option<(Artef
 
 /// Hold `name`, which a plan file states by its name alone, as the target the
 /// first pattern target it fits makes: `intermediate` where the file says so.
-/// With `add`, a name nothing in the plan asks for becomes a target too. A name
-/// no pattern target makes is left as it is.
-pub fn hold_named(plan: &mut Plan, name: &str, intermediate: bool, add_it: bool) -> Result<()> {
+/// With `whole`, for a plan of the whole build, a name nothing in it asks for
+/// becomes a target too. A name no pattern target makes is left as it is.
+pub fn hold_named(plan: &mut Plan, name: &str, intermediate: bool, whole: bool) -> Result<()> {
     let Some((made, from)) = first_made(&plan.pattern_targets, name)? else { return Ok(()) };
     if let Some(held) = plan.prerequisites.iter_mut().find(|a| a.target == name) {
         held.intermediate = intermediate;
         return Ok(());
     }
-    if add_it && !plan.artefacts.iter().any(|a| a.target == name) {
+    if whole && !plan.artefacts.iter().any(|a| a.target == name) {
         add(plan, made, from, intermediate);
         plan.prerequisites.sort_by(|a, b| a.target.cmp(&b.target));
         plan.transient_targets.sort();

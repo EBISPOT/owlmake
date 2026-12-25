@@ -920,13 +920,13 @@ impl OdkRepo {
             true => short,
             false => spec,
         };
-        // A target one of the file's pattern targets makes is stated by its name,
-        // and the rule once, by the pattern target. Any that comes out otherwise
-        // that way is stated whole.
-        let patterns = resolve(&stated)?.pattern_targets;
+        // A target a pattern target of the build makes is stated by its name, and
+        // the rule once, by the pattern target. Any that comes out otherwise that
+        // way is stated whole.
+        let made_from = resolve(&stated)?;
         let mut whole_ones: std::collections::HashSet<String> = Default::default();
         loop {
-            let (named, count) = stated.naming_what_patterns_make(&patterns, &whole_ones)?;
+            let (named, count) = stated.naming_what_patterns_make(&made_from, &whole_ones)?;
             if count == 0 {
                 return Ok(stated);
             }

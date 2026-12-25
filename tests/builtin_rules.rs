@@ -1960,3 +1960,92 @@ fn a_release_is_built_in_the_order_make_builds_it() {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+/// A target that a pattern target of the build makes for its name is stated by
+/// the name alone, and the rule once, by the pattern target. The file alone
+/// resolves to the plan the Makefile gives, and builds what make builds: a name
+/// the Makefile spells is kept, and an intermediate is removed. A target with a
+/// rule of its own is stated whole, though it does what the pattern rule does, and
+/// so is one with a prerequisite of its own.
+#[test]
+fn a_target_a_pattern_target_makes_is_stated_by_its_name_alone() {
+    bundled_tools_as_om();
+    let root = std::env::temp_dir().join(format!("owlmake_builtin_{}_named_alone", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let ont = root.join("src/ontology");
+    std::fs::create_dir_all(ont.join("in")).unwrap();
+    std::fs::write(
+        ont.join("Makefile"),
+        "all: report.txt out/a.txt out/b.txt out/c.txt\n\
+         \n\
+         report.txt: tmp/a.list tmp/b.list tmp/own.list\n\
+         \tcat $^ > $@\n\
+         \n\
+         tmp/%.list: in/%.txt\n\
+         \tmkdir -p tmp && sort $< > $@\n\
+         \n\
+         tmp/own.list: in/own.txt\n\
+         \tmkdir -p tmp && sort $< > $@\n\
+         \n\
+         out/%.txt: tmp/%.upper\n\
+         \tmkdir -p out && cp $< $@\n\
+         \n\
+         out/c.txt: in/own.txt\n\
+         \n\
+         tmp/%.upper: in/%.txt\n\
+         \tmkdir -p tmp && tr a-z A-Z < $< > $@\n",
+    )
+    .unwrap();
+    std::fs::write(ont.join("x-edit.ofn"), "Ontology(<http://example.org/x-edit.owl>)\n").unwrap();
+    for name in ["a", "b", "c", "own"] {
+        std::fs::write(ont.join(format!("in/{name}.txt")), format!("z{name}\ny{name}\n")).unwrap();
+    }
+    let repo = OdkRepo::load(&root).expect("loading the Makefile");
+    let before = resolved(&repo);
+    let file = root.join("owlmake.yaml");
+    let spec = OdkRepo::spec_for(&root).expect("writing the file");
+    owlmake::spec::save(&spec, &file).expect("saving owlmake.yaml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    // `out/c.txt` needs a file more than its pattern rule gives it, so it is
+    // stated whole and spells `tmp/c.upper`, which stays an intermediate.
+    let mut alone: Vec<(&str, bool)> =
+        spec.targets.iter().filter(|t| t.is_named_alone()).map(|t| (t.target.as_str(), t.intermediate)).collect();
+    alone.sort();
+    let named = [
+        ("out/a.txt", false),
+        ("out/b.txt", false),
+        ("tmp/a.list", false),
+        ("tmp/a.upper", true),
+        ("tmp/b.list", false),
+        ("tmp/b.upper", true),
+        ("tmp/c.upper", true),
+    ];
+    assert_eq!(alone, named, "the file:\n{text}");
+
+    std::fs::remove_file(ont.join("Makefile")).unwrap();
+    let after = resolved(&OdkRepo::load(&root).expect("loading from owlmake.yaml alone"));
+    let found = differences(&before, &after, ("with its Makefile", "from owlmake.yaml alone"));
+    assert!(found.is_empty(), "{found:?}\n{text}");
+    let (out, said) = om_in(&root, &["make"]);
+    assert!(out.status.success(), "{said}");
+    let read = |name: &str| std::fs::read_to_string(ont.join(name)).unwrap_or_default();
+    assert_eq!(read("report.txt"), "ya\nza\nyb\nzb\nyown\nzown\n");
+    assert_eq!(read("out/a.txt"), "ZA\nYA\n");
+    assert!(ont.join("tmp/a.list").exists(), "a target the Makefile names was removed:\n{said}");
+    for intermediate in ["tmp/a.upper", "tmp/c.upper"] {
+        assert!(!ont.join(intermediate).exists(), "`{intermediate}` was kept:\n{said}");
+    }
+
+    // A name no pattern target makes, and a name with more said of it than that.
+    for (entry, named) in [
+        ("- {target: src/ontology/tmp/a.lsit, extends: true}\n", "tmp/a.lsit"),
+        ("- {target: src/ontology/tmp/c.list, extends: true, stdout_file: c.txt}\n", "tmp/c.list"),
+        ("- {target: src/ontology/tmp/c.list, extends: true, when: [imports]}\n", "tmp/c.list"),
+    ] {
+        let at = text.find("targets:\n").unwrap() + "targets:\n".len();
+        std::fs::write(&file, format!("{}{entry}{}", &text[..at], &text[at..])).unwrap();
+        let (out, said) = om_in(&root, &["make", "--list-targets"]);
+        assert!(!out.status.success() && said.contains(&format!("`{named}`")), "{entry} is not refused:\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
