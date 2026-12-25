@@ -640,6 +640,38 @@ fn a_circular_prerequisite_is_dropped_as_make_drops_it() {
     }
 }
 
+/// A missing `.INTERMEDIATE` file is no reason to make again what needs it, unless a
+/// file behind it is to be made: one that is missing, or older than what it is made
+/// from, is newer than the target once it is made. As GNU Make 4.3 does, with the
+/// files of each case dated as given, in hours before now.
+#[test]
+fn a_change_behind_a_missing_declared_intermediate_makes_its_target_again() {
+    let makefile = ".INTERMEDIATE: mid\n\
+                    top: mid\n\tcat $< > $@\n\
+                    mid: part\n\tcat $< > $@\n\
+                    part: src\n\tcat $< > $@\n";
+    let cases: [(&str, &[(&str, u64)], bool); 4] = [
+        ("nothing is newer", &[("src", 3), ("part", 2), ("top", 1)], false),
+        ("the file it is made from is missing", &[("src", 3), ("top", 1)], true),
+        ("that file is older than its source", &[("part", 3), ("src", 2), ("top", 1)], true),
+        ("that file is newer", &[("src", 3), ("top", 2), ("part", 1)], true),
+    ];
+    for (case, files, remade) in cases {
+        let dir = workdir("behind-an-intermediate");
+        for (file, hours) in files {
+            let path = dir.join(file);
+            std::fs::write(&path, format!("committed {file}\n")).unwrap();
+            let at = std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600);
+            std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(at).unwrap();
+        }
+        let (ok, said) = make_from_makefile(&dir, makefile, &["top"]);
+        assert!(ok, "{case}:\n{said}");
+        let top = std::fs::read_to_string(dir.join("top")).unwrap();
+        assert_eq!(top != "committed top\n", remade, "{case}: `top` holds {top:?}\n{said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A target whose build fails is not built again in that run, and nothing that
 /// needs it is built either: the file of its name on disk is not this run's,
 /// however much newer than what needs it. As GNU Make 4.3 builds `all` here, with

@@ -2669,6 +2669,84 @@ fn a_module_follows_the_release_its_mirror_is_pinned_to() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A module that needs a directory order-only (`imports/x_import.owl: … | tmp`)
+/// needs it to be there and is not out of date because it is newer: everything a
+/// build writes to `tmp` makes it so. What its rule is made from does date it.
+#[test]
+fn a_module_is_not_made_again_for_a_newer_directory_it_needs_order_only() {
+    let root = scratch("order_only_module");
+    let ont = root.join("src/ontology");
+    let laid_out = |plan: Option<&str>| {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &ont.join("Makefile"),
+            "ONT = x\n\
+             ROBOT = robot\n\
+             IMPORTS = x\n\
+             \n\
+             all: imports/x_import.owl\n\
+             \n\
+             mirror/x.owl: x.ofn | tmp\n\
+             \t$(ROBOT) merge -i $< -o $@\n\
+             \techo $@ >> log.txt\n\
+             \n\
+             imports/%_import.owl: mirror/%.owl imports/%_terms.txt | tmp\n\
+             \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -o $@\n\
+             \techo $@ >> log.txt\n\
+             \n\
+             tmp:\n\
+             \tmkdir -p $@\n",
+        );
+        let ontology = "Ontology(<http://example.org/x.owl>\nDeclaration(Class(<http://example.org/x/1>))\n)\n";
+        for file in ["x.ofn", "x-edit.ofn", "mirror/x.owl", "imports/x_import.owl"] {
+            write(&ont.join(file), ontology);
+        }
+        write(&ont.join("imports/x_terms.txt"), "http://example.org/x/1\n");
+        dated(&root, std::time::SystemTime::now() - std::time::Duration::from_secs(3600));
+        if let Some(plan) = plan {
+            write(&root.join("owlmake.yaml"), plan);
+        }
+    };
+    laid_out(None);
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+
+    const MODULE: &str = "imports/x_import.owl";
+    let newer_directory = || std::fs::create_dir_all(ont.join("tmp")).unwrap();
+    let newer_terms = || {
+        newer_directory();
+        write(&ont.join("imports/x_terms.txt"), "http://example.org/x/1\n");
+    };
+    let cases: [(&str, &dyn Fn(), &[&str]); 3] = [
+        ("no directory", &|| (), &[]),
+        ("a newer directory", &newer_directory, &[]),
+        ("a newer directory and newer terms", &newer_terms, &[MODULE]),
+    ];
+    for (change, make_it, expected) in cases {
+        laid_out(None);
+        make_it();
+        if let Some(made) = made_by_gnu_make(&ont, MODULE) {
+            assert_eq!(made, expected, "GNU make makes something else after {change}");
+        }
+        for (how, alone) in [("with the Makefile", false), ("from the file alone", true)] {
+            for given in [&[][..], &["IMP=true"][..]] {
+                laid_out(Some(&plan));
+                make_it();
+                if alone {
+                    std::fs::remove_file(ont.join("Makefile")).unwrap();
+                }
+                let out = bin().args(["make", MODULE]).args(given).arg("-C").arg(&ont).output().unwrap();
+                let said = String::from_utf8_lossy(&out.stderr);
+                assert!(out.status.success(), "{how} {given:?}, after {change}:\n{said}");
+                let kept = std::fs::metadata(ont.join(MODULE)).unwrap().modified().unwrap().elapsed().unwrap().as_secs() > 1800;
+                assert_eq!(kept, expected.is_empty(), "{how} {given:?}, after {change}:\n{said}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// MONDO's `p1` in small, laid out afresh at `root`: a target that asks for a
 /// chain only pattern rules make, from a table (`data/acute.tsv`) the repository
 /// does not hold. `kept/acute.txt` is made by such a rule too, and is committed,
