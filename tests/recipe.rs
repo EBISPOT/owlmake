@@ -529,6 +529,57 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A merge reads each input once for each time the command names it. The input
+/// the recipe opens on is the one reading the pipeline made of it: an IRI at the
+/// start of the first line or of a later one brings its anonymous individuals
+/// once. A document named twice, or named beside an ontology that imports it,
+/// brings them twice, and so does one named again after another command has
+/// worked on it. After a template it is read whole. As ROBOT 1.9.11 runs the
+/// same commands.
+#[test]
+fn a_merge_reads_an_input_once_for_each_time_it_is_named() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11");
+    let dir = workdir("merge-mentions");
+    for name in ["merge-mentions-a.owl", "merge-mentions-b.owl", "merge-mentions.tsv"] {
+        std::fs::copy(fixtures.join(name), dir.join(name)).unwrap();
+    }
+    std::fs::copy(fixtures.join("merge-mentions-catalog.xml"), dir.join("catalog-v001.xml")).unwrap();
+    let iri = |name: &str| format!("http://example.org/merge-mentions/{name}.owl");
+    let file = "merge-mentions-b.owl";
+    let commands = [
+        ("iri", format!("robot merge -I {} -o $@", iri("b"))),
+        ("iri-twice", format!("robot merge -I {0} -I {0} -o $@", iri("b"))),
+        ("file-twice", format!("robot merge -i {file} -i {file} -o $@")),
+        ("imported", format!("robot merge -I {} -i {file} -o $@", iri("a"))),
+        ("after-remove", format!("robot merge -i {file} remove --term http://example.org/B merge -i {file} -o $@")),
+        ("after-template", format!("robot template --template merge-mentions.tsv merge -i {file} -o $@")),
+    ];
+    let mut makefile = String::from("all:");
+    let mut rules = String::new();
+    let mut targets = Vec::new();
+    for (name, command) in &commands {
+        for (at, recipe) in [
+            ("first", format!("\t{command}\n")),
+            ("later", format!("\trobot convert -i {file} -o before.ofn\n\t{command}\n")),
+        ] {
+            let target = format!("{name}-{at}.ofn");
+            makefile += &format!(" {target}");
+            rules += &format!("\n{target}:\n{recipe}");
+            targets.push((target, format!("merge-mentions.{name}.robot.ofn")));
+        }
+    }
+    let (built, said) = make_from_makefile(&dir, &format!("{makefile}\n{rules}"), &["all"]);
+    assert!(built, "{said}");
+    for (target, robot) in &targets {
+        assert_eq!(
+            std::fs::read_to_string(dir.join(target)).unwrap(),
+            std::fs::read_to_string(fixtures.join(robot)).unwrap(),
+            "{target}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `om make <args>` in `dir`, given `secs` seconds to finish: whether the build
 /// succeeded and what it said, or `None` where it was still running then and
 /// was stopped. A build that never ends fails a test instead of holding it up.

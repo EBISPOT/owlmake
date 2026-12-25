@@ -3931,8 +3931,9 @@ fn build_import_module_steps(
     let mut model = crate::io::load(&src_path)?;
 
     // Drop globally-excluded IRIs (the plan's `exclude_iri_patterns`, e.g.
-    // `<…/GOCHE_*>`).
+    // `<…/GOCHE_*>`). The module's steps read the source without them.
     model = drop_excluded(model, plan)?;
+    model.read_from = Some(crate::model::ReadFrom::File(src_path.clone()));
 
     // The commands whose output the module's steps take run now, the mirror
     // being there to read.
@@ -4876,14 +4877,14 @@ fn run_steps(
                 crate::io::reset_anon_counter();
                 match input.as_deref() {
                     Some(first) if first.starts_with("http://") || first.starts_with("https://") => {
-                        model = crate::cmd::load_iri_via_catalog(first, None, catalog)?;
+                        model = open_iri(first, catalog)?;
                         pipe = None;
                     }
                     Some(first) => {
                         let p = step_input(repo, first, work, "invocation input")?.with_context(|| {
                             format!("invocation input `{first}` does not exist and cannot be built")
                         })?;
-                        model = crate::io::load(&p)?;
+                        model = open_file(&p)?;
                         pipe = Some(p);
                     }
                     // An invocation that names no input of its own starts from
@@ -5347,7 +5348,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     // `if [ -f tmp/download.owl ]; then robot convert -i tmp/download.owl …; fi`.
     let reads_no_ontology =
         matches!(opening, Some(Step::Op(Op::Template { merge: false, .. }))) || !model_read_by(rest);
-    let from_file = |p: PathBuf| crate::io::load(&p).map(|model| (model, Some(p)));
+    let from_file = |p: PathBuf| open_file(&p).map(|model| (model, Some(p)));
     // The ontology the pipeline starts from, and the file it was read from
     // where it was read from one.
     let (model, src) = match fetched {
@@ -5355,19 +5356,23 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
         Some(p) => from_file(p)?,
         // A recipe that fetches nothing may still NAME its input:
         // `mirror-hgnc` opens `merge -i mirror/hgnc_gene.nt`, one of the
-        // `mirror_inputs` `ensure_mirror` brought up to date. Read it, and
-        // let `pipeline_input` stop the `merge` re-reading the same file.
+        // `mirror_inputs` `ensure_mirror` brought up to date, or an IRI. Read
+        // it: the `merge` knows it for the reading its first input names.
         None => {
             if let Some(Step::Op(crate::plan::step::Op::Merge { inputs, .. })) = opening {
                 let Some(first) = inputs.first() else {
                     bail!("import `{}`: its mirror recipe merges nothing", imp.id)
                 };
-                let rel = first.strip_prefix("src/ontology/").unwrap_or(first);
-                let p = repo.dir.join(rel);
-                if !p.exists() {
-                    bail!("import `{}`: its mirror recipe reads {rel}, which nothing made", imp.id);
+                if first.starts_with("http://") || first.starts_with("https://") {
+                    (open_iri(first, &catalog)?, None)
+                } else {
+                    let rel = first.strip_prefix("src/ontology/").unwrap_or(first);
+                    let p = repo.dir.join(rel);
+                    if !p.exists() {
+                        bail!("import `{}`: its mirror recipe reads {rel}, which nothing made", imp.id);
+                    }
+                    from_file(p)?
                 }
-                from_file(p)?
             } else if imp.source == "<custom mirror script>" {
                 bail!(
                     "import `{}`: its mirror steps fetch nothing and it has no source IRI, \
@@ -5381,7 +5386,9 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
                 // The recipe reads the IRI as the ontology it names (`convert
                 // -I`), and it is read here as that command reads one: the IRI's
                 // name decides whether what it answers with is a gzip file.
-                (crate::io::load_iri(&imp.source, None)?, None)
+                let mut model = crate::io::load_iri(&imp.source, None)?;
+                model.read_from = Some(crate::model::ReadFrom::Iri(imp.source.clone()));
+                (model, None)
             }
         }
     };
@@ -6378,6 +6385,7 @@ fn run_artefact_steps(
             && !step_writes_target(&a.steps, &a.target)
             && target_written_at(&a.target, &a.steps).is_none()
             && !a.steps.iter().any(|s| matches!(s, Step::File(op) if copied_onto(repo, op, &a.target).is_some()));
+        model.read_from = threaded_from.clone().map(crate::model::ReadFrom::File);
         let mut model = run_steps(
             repo,
             &a.steps,
@@ -6451,6 +6459,7 @@ fn run_artefact_steps(
         // the same documents.
         prime_banner_docs(repo, &mut m, catalog, &a.target, &a.steps)?;
         threaded_from = a.input.as_deref().and_then(|t| resolve_repo_file(repo, t, work)).or(Some(input));
+        m.read_from = threaded_from.clone().map(crate::model::ReadFrom::File);
         m
     };
 
@@ -6552,14 +6561,14 @@ fn run_artefact_steps(
                     // run-time failure on whichever repo has a recipe of that
                     // shape — `--input-iri` on an artefact's own pipeline.
                     Some(first) if first.starts_with("http://") || first.starts_with("https://") => {
-                        model = crate::cmd::load_iri_via_catalog(first, None, catalog)?;
+                        model = open_iri(first, catalog)?;
                         threaded_from = None;
                     }
                     Some(first) => {
                         let p = resolve_repo_file(repo, first, work).with_context(|| {
                             format!("invocation input `{first}` of `{}` does not exist", a.target)
                         })?;
-                        model = crate::io::load(&p)?;
+                        model = open_file(&p)?;
                         threaded_from = Some(p);
                     }
                     None => {
@@ -7898,6 +7907,20 @@ fn write_part_way(
     .with_context(|| format!("writing {}", out.display()))
 }
 
+/// Read the file a pipeline opens on.
+fn open_file(path: &Path) -> Result<crate::model::Model> {
+    let mut model = crate::io::load(path)?;
+    model.read_from = Some(crate::model::ReadFrom::File(path.to_path_buf()));
+    Ok(model)
+}
+
+/// Read the IRI a pipeline opens on, where the plan's catalog finds it.
+fn open_iri(iri: &str, catalog: &BTreeMap<String, PathBuf>) -> Result<crate::model::Model> {
+    let mut model = crate::cmd::load_iri_via_catalog(iri, None, catalog)?;
+    model.read_from = Some(crate::model::ReadFrom::Iri(iri.to_string()));
+    Ok(model)
+}
+
 /// Run `op` on `model`. The prefixes a command reads its CURIEs with, and the
 /// ones what it writes declares, are the command line's, not the document's: an
 /// op that builds a document afresh hands them on as they were, and only a
@@ -7929,6 +7952,7 @@ fn apply_op(
     }
     let mut out = run_op(repo, op, model, catalog, work, closure, pipeline_input)?;
     out.unopened = false;
+    out.read_from = None;
     out.context = context;
     out.added_prefixes = added;
     Ok(out)
@@ -7952,9 +7976,7 @@ fn run_op(
     catalog: &BTreeMap<String, PathBuf>,
     work: &Path,
     closure: Option<&crate::model::Model>,
-    // The file the threaded model was loaded from, if any. `merge -i $<` names
-    // the SAME file the pipeline already read, and it must be read once — see
-    // `Op::Merge` below.
+    // The file the threaded model was loaded from, if any.
     pipeline_input: Option<&Path>,
 ) -> Result<crate::model::Model> {
     let mut model = model;
@@ -7976,19 +7998,7 @@ fn run_op(
                 *annotate_defined_by,
                 *annotate_derived_from,
             );
-            let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
-            // The pipeline input is ALREADY this model. `merge -i $<` is one read of
-            // one file; owlmake loads `$<` to start the chain and then reaches this
-            // op with `$<` still listed as an input, so merging it again would read
-            // it twice. The axioms and prefixes survive that (both go into sets),
-            // but an RDF/XML or Turtle parse numbers its anonymous individuals from
-            // the run's counter, so a second read would add a second copy of each
-            // under new ids. Compared canonically: the chain resolves `$<` through `resolve_input`
-            // (which may hand back an OFN cache) and this op through
-            // `resolve_repo_file`, so the two spellings of one file need not match.
-            let mut threaded = pipeline_input.and_then(|p| p.canonicalize().ok());
-            // Each input in turn, as a file to read or an IRI to fetch, with
-            // whether the model is that input.
+            // Each input in turn, as a file to read or an IRI to fetch.
             let mut sources: Vec<(Option<PathBuf>, &String)> = Vec::new();
             for inp in inputs {
                 // `-I/--input-iri`: the input is fetched, not opened. It reaches
@@ -8016,55 +8026,80 @@ fn run_op(
                 let files = crate::cmd::merge::expand_glob(pattern, &repo.dir)?;
                 sources.extend(files.into_iter().map(|file| (Some(file), pattern)));
             }
-            // With no ontology to merge into, the first input is the one the
-            // others are merged into.
-            if model.unopened {
-                model = match sources.first() {
-                    Some((Some(p), _)) => {
-                        threaded = p.canonicalize().ok();
-                        crate::io::load(p)?
-                    }
-                    Some((None, iri)) => crate::cmd::load_iri_via_catalog(iri, None, catalog)?,
-                    None => bail!("MISSING INPUT ERROR at least one --input is required"),
-                };
+            let read = |(path, inp): &(Option<PathBuf>, &String)| match path {
+                Some(p) => crate::io::load(p),
+                None => crate::cmd::load_iri_via_catalog(inp, None, catalog),
+            };
+            // One input may BE this model: the pipeline read it to open the
+            // command, and no command has worked on it since. `merge -i $<` is one
+            // read of one file. Every other mention is a read of its own, so an
+            // ontology named twice brings its anonymous individuals twice, each
+            // time numbered afresh. Files are compared canonically: the pipeline
+            // resolves `$<` through `resolve_input` (which may hand back an OFN
+            // cache) and this op through `resolve_repo_file`, so the two spellings
+            // of one file need not match.
+            let opened = match model.read_from.take() {
+                // With no ontology to merge into, the first input is the one the
+                // others are merged into.
+                _ if model.unopened => {
+                    let Some(first) = sources.first() else {
+                        bail!("MISSING INPUT ERROR at least one --input is required")
+                    };
+                    model = read(first)?;
+                    Some(0)
+                }
+                Some(crate::model::ReadFrom::File(from)) => from.canonicalize().ok().and_then(|from| {
+                    sources.iter().position(|(p, _)| p.as_ref().is_some_and(|p| p.canonicalize().is_ok_and(|p| p == from)))
+                }),
+                Some(crate::model::ReadFrom::Iri(from)) => {
+                    sources.iter().position(|(p, inp)| p.is_none() && **inp == from)
+                }
+                None => None,
+            };
+            if let Some(opened) = opened {
+                sources.remove(opened);
             }
-            let is_threaded = |p: &Path| {
-                threaded.is_some() && p.canonicalize().ok() == threaded
+            // A *stamp* — an empty marker a rule `touch`es whose real outputs are
+            // written elsewhere (UBERON's `collected-%.owl` merges `$^`, which
+            // includes the 0-byte `tmp/bridges`) — holds no ontology to read.
+            sources.retain(|(p, _)| !p.as_deref().is_some_and(crate::io::is_empty_ontology_file));
+            // The files `doc` imports, at every depth.
+            let closure_of = |doc: &crate::model::Model| {
+                import_closure_of_model(doc, &repo.dir, catalog, &mut std::collections::HashSet::new())
             };
             let plain = opts.collapse_import_closure
                 && !opts.include_annotations
                 && !opts.annotate_defined_by
                 && !opts.annotate_derived_from;
             let mut merged = if plain {
-                // Merge each explicit `--input` file's own axioms into the model.
-                for (path, inp) in &sources {
-                    match path {
-                        None => {
-                            let other = crate::cmd::load_iri_via_catalog(inp, None, catalog)?;
-                            crate::cmd::merge::merge_into(&mut model, &other, &opts);
+                // Each input's own axioms, and those of every ontology it imports,
+                // go into the model; then the import declarations go.
+                //
+                // Inputs may import one ontology between them. Reading it again
+                // adds nothing but its anonymous individuals, so one without any is
+                // read once.
+                let mut settled: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+                let mut merge_closure = |model: &mut crate::model::Model, files: Vec<PathBuf>| -> Result<()> {
+                    for f in files {
+                        if settled.contains(&f) || crate::io::is_empty_ontology_file(&f) {
+                            continue;
                         }
-                        Some(p) if is_threaded(p) => {
-                            seen.insert(p.clone());
-                        }
-                        Some(p) => {
-                            if seen.insert(p.clone()) {
-                                merge_file_into(&mut model, p)?;
-                            }
-                        }
-                    }
-                }
-                // Resolve every input's import closure plus the model's own
-                // `owl:imports`, merge them verbatim, then drop the import
-                // declarations.
-                for (path, _) in &sources {
-                    if let Some(p) = path {
-                        for f in import_closure(p, &repo.dir, catalog, &mut seen)? {
-                            merge_file_into_as(&mut model, &f, MergeRole::Import)?;
+                        let import = crate::io::load_import(&f)?;
+                        merge_loaded_into_as(model, &import, MergeRole::Import)?;
+                        if import.ont.iter().all(|ac| crate::io::genid::referenced_anonymous(ac).is_empty()) {
+                            settled.insert(f);
                         }
                     }
-                }
-                for f in import_closure_of_model(&model, &repo.dir, catalog, &mut seen)? {
-                    merge_file_into_as(&mut model, &f, MergeRole::Import)?;
+                    Ok(())
+                };
+                let files = closure_of(&model)?;
+                merge_closure(&mut model, files)?;
+                for source in &sources {
+                    let other = read(source)?;
+                    let files = closure_of(&other)?;
+                    crate::cmd::merge::merge_into(&mut model, &other, &opts);
+                    drop(other);
+                    merge_closure(&mut model, files)?;
                 }
                 drop_imports(model)
             } else {
@@ -8072,8 +8107,7 @@ fn run_op(
                 // model's own closure is read too, as the merge attributes and
                 // collapses them input by input.
                 let read_closure = |doc: &crate::model::Model| -> Result<Vec<(crate::model::ImportSource, crate::model::Model)>> {
-                    let mut seen = std::collections::HashSet::new();
-                    import_closure_of_model(doc, &repo.dir, catalog, &mut seen)?
+                    closure_of(doc)?
                         .into_iter()
                         .map(|f| {
                             let m = crate::io::load_import(&f)?;
@@ -8082,27 +8116,14 @@ fn run_op(
                         })
                         .collect()
                 };
+                let imports = read_closure(&model)?;
+                let target = crate::cmd::merge::Input::new(model, imports, opened.is_some());
                 let mut rest = Vec::new();
-                let mut read_here = false;
-                for (path, inp) in &sources {
-                    let doc = match path {
-                        None => crate::cmd::load_iri_via_catalog(inp, None, catalog)?,
-                        Some(p) if is_threaded(p) => {
-                            read_here = true;
-                            continue;
-                        }
-                        Some(p) => {
-                            if !seen.insert(p.clone()) || crate::io::is_empty_ontology_file(p) {
-                                continue;
-                            }
-                            crate::io::load(p)?
-                        }
-                    };
+                for source in &sources {
+                    let doc = read(source)?;
                     let imports = read_closure(&doc)?;
                     rest.push(crate::cmd::merge::Input::new(doc, imports, true));
                 }
-                let imports = read_closure(&model)?;
-                let target = crate::cmd::merge::Input::new(model, imports, read_here);
                 crate::cmd::merge::merge_inputs(target, rest, &opts)?.0
             };
             merged.mark_root_changed();

@@ -190,6 +190,11 @@ pub struct Model {
     /// Whether this stands for no ontology at all: what a pipeline that names
     /// no input starts from, until one is read or made ([`Model::unopened`]).
     pub unopened: bool,
+    /// Where a pipeline read this ontology from, until a command works on it: a
+    /// `merge` whose inputs name that document names the one reading of it that
+    /// was made. Every other mention is a reading of its own, and so is one a
+    /// later command makes.
+    pub read_from: Option<ReadFrom>,
     /// Whether an OBO write of this model refuses a frame that carries a
     /// single-valued tag twice. On by default; `convert --check false` turns it
     /// off for the document it writes.
@@ -452,6 +457,13 @@ pub struct Model {
     pub obo_drop_untranslatable: bool,
 }
 
+/// Where a document was read from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadFrom {
+    File(std::path::PathBuf),
+    Iri(String),
+}
+
 impl Model {
     /// The natural order of this document's objects, in which its sets are
     /// stored: how its untyped literals key is [`Model::plain_literals_typed`].
@@ -467,6 +479,7 @@ impl Model {
             banner_labels: std::collections::HashMap::new(),
             banner_docs: Vec::new(),
             unopened: false,
+            read_from: None,
             obo_structure_check: true,
             shared_anon: std::collections::HashMap::new(),
             rdf_shared_anon: std::collections::HashMap::new(),
@@ -513,6 +526,7 @@ impl Model {
             banner_labels: std::collections::HashMap::new(),
             banner_docs: Vec::new(),
             unopened: false,
+            read_from: None,
             obo_structure_check: true,
             shared_anon: std::collections::HashMap::new(),
             rdf_shared_anon: std::collections::HashMap::new(),
@@ -697,6 +711,7 @@ impl Clone for Model {
         m.banner_labels = self.banner_labels.clone();
         m.banner_docs = self.banner_docs.clone();
         m.unopened = self.unopened;
+        m.read_from = self.read_from.clone();
         m.obo_structure_check = self.obo_structure_check;
         m.shared_anon = self.shared_anon.clone();
         m.rdf_shared_anon = self.rdf_shared_anon.clone();

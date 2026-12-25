@@ -700,33 +700,11 @@ impl MergedAxioms {
 pub fn merge_into(merged: &mut Model, other: &Model, opts: &MergeOptions) {
     let mut present = MergedAxioms::of(merged);
 
-    // A merge keeps the PRIMARY's identity — but where there is no primary
-    // identity to keep, the first input merged in supplies it. `merge -i a -i b`
-    // is still a's ontology; a merge that starts from nothing is the ontology it
-    // merged.
-    //
-    // A rule whose recipe names its own inputs has no `$<` to open from, so the
-    // pipeline starts empty: ECTO's `tmp/ecto-base-release.owl` is
-    // `merge -I <the published base> remove … -o $@`, and dropping the secondary's
-    // identity there left the artefact with no `owl:Ontology` at all and an
-    // `xml:base` of the OWL namespace.
-    // Its header comes with it: the identity, and the ontology annotations that
-    // belong to that identity — title, licence, `versionInfo`. Keeping the IRI and
-    // dropping the annotations would describe the ontology it merged under a
-    // header stripped of everything the ontology says about itself.
-    let primary_has_identity =
-        merged.ont.iter().any(|c| matches!(c.component, Component::OntologyID(_)));
-    if !primary_has_identity {
-        for component in other.ont.iter() {
-            if matches!(component.component, Component::OntologyID(_) | Component::DocIRI(_)) {
-                merged.ont.insert(component.clone());
-            }
-        }
-    }
-    // The other's ontology annotations are added as the ontology adds
-    // annotations, in the order the other's readers see them: with its header,
-    // and otherwise under --include-annotations.
-    if !primary_has_identity || opts.include_annotations {
+    // A merge keeps the primary's header: its identity, or none where the
+    // primary has none, as one a template made without an IRI. The other's
+    // ontology annotations are added under `--include-annotations`, as the
+    // ontology adds annotations, in the order the other's readers see them.
+    if opts.include_annotations {
         crate::owlapi_annotations::add(&mut merged.ont, crate::owlapi_annotations::held_by(&other.ont));
     }
 

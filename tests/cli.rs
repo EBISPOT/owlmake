@@ -3969,6 +3969,103 @@ fn fixture_text(name: &str) -> String {
     std::fs::read_to_string(robot_fixture(name)).unwrap()
 }
 
+/// An option of one value given twice is its first value, and nothing is asked
+/// of the second: `--trim false --trim bogus` reads `false`, where the other
+/// order fails on `bogus`. So it is for a method, a reasoner, a list of axiom
+/// generators, an IRI and the prefix file a CURIE is read with, though a write
+/// declares the prefixes of every file. As ROBOT 1.9.11 does.
+#[test]
+fn an_option_given_twice_is_its_first_value() {
+    let src = robot_fixture("option-twice.ofn");
+    let src = src.to_str().unwrap();
+    let context = |n: u8| robot_fixture(&format!("option-twice-{n}.json")).to_str().unwrap().to_string();
+    let (first, second) = (context(1), context(2));
+    let x = |name: &str| format!("http://example.org/x#{name}");
+    let (b, w) = (x("B"), x("W"));
+    for (name, args) in [
+        ("method", vec!["extract", "--method", "MIREOT", "--method", "BOT", "--lower-term", &w]),
+        (
+            "reason",
+            vec![
+                "reason", "--reasoner", "elk", "--reasoner", "hermit", "--axiom-generators", "EquivalentClass",
+                "--axiom-generators", "SubClass",
+            ],
+        ),
+        (
+            "annotate",
+            vec![
+                "annotate", "--add-prefixes", &first, "--add-prefixes", &second, "--annotation", "zz:q", "v",
+                "--ontology-iri", "http://a.org/1", "--ontology-iri=http://a.org/2",
+            ],
+        ),
+        ("switch", vec!["filter", "--term", &b, "--trim", "false", "-r", "bogus"]),
+    ] {
+        let out = tmp(&format!("option-twice-{name}.ofn"));
+        let run = bin().args(&args).args(["-i", src, "-o"]).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            fixture_text(&format!("option-twice.{name}.robot.ofn")),
+            "{args:?}"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+    for args in [
+        vec!["filter", "--term", &b, "--trim", "bogus", "--trim", "false"],
+        vec!["extract", "--method", "BOT", "--method", "MIREOT", "--lower-term", &w],
+        // One command works on one ontology, and `convert` writes one file.
+        vec!["relax", "-i", src],
+        vec!["convert", "-o", "option-twice-never.owl"],
+    ] {
+        let out = tmp("option-twice-none.ofn");
+        let run = bin().args(&args).args(["-i", src, "-o"]).arg(&out).output().unwrap();
+        assert!(!run.status.success(), "{args:?} succeeded");
+        assert!(!out.exists(), "{args:?} wrote its output");
+    }
+    assert!(!std::path::Path::new("option-twice-never.owl").exists());
+}
+
+/// Each `--output` a command is given is a file its ontology is written to, in
+/// the format its own name says, and the next command goes on with the ontology.
+/// A command that writes a report writes one, at the first. As ROBOT 1.9.11 does,
+/// on a command line and in a recipe.
+#[test]
+fn a_command_writes_every_output_it_is_given() {
+    let dir = tmp("option-twice-outputs");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["option-twice.ofn", "option-twice-other.ofn"] {
+        std::fs::copy(robot_fixture(name), dir.join(name)).unwrap();
+    }
+    let holds = |file: &str, robot: &str| {
+        assert_eq!(std::fs::read_to_string(dir.join(file)).unwrap(), fixture_text(robot), "{file}");
+        std::fs::remove_file(dir.join(file)).unwrap();
+    };
+    let line = "merge -i option-twice.ofn -o one.ofn -o two.owl annotate --ontology-iri http://a.org/1 -o three.ofn";
+    let written = || {
+        holds("one.ofn", "option-twice.outputs.robot.ofn");
+        holds("two.owl", "option-twice.outputs.robot.owl");
+        holds("three.ofn", "option-twice.after-outputs.robot.ofn");
+    };
+    let run = bin().args(line.split(' ')).current_dir(&dir).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    written();
+    std::fs::write(dir.join("Makefile"), format!("three.ofn: option-twice.ofn\n\trobot {line}\n")).unwrap();
+    let run = bin().args(["make", "three.ofn"]).current_dir(&dir).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    written();
+    let run = bin()
+        .args(["diff", "--left", "option-twice.ofn", "--right", "option-twice-other.ofn", "--output", "diff.txt"])
+        .args(["--output", "again.txt"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    holds("diff.txt", "option-twice.diff.robot.txt");
+    assert!(!dir.join("again.txt").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Runs `cmd` to completion, failing the test once it has run for a minute.
 /// Its output goes to files, so a full pipe cannot stall it.
 fn output_within_a_minute(mut cmd: Command, tag: &str) -> std::process::Output {

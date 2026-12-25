@@ -134,8 +134,9 @@ impl CommonArgs {
 
     /// Bind this command line's prefixes into `context`, the one a CURIE it is
     /// given is read with: a `--prefixes` file in place of the built-in map, or
-    /// none under `--noprefixes`, then each `--add-prefixes` file, `--prefix` and
-    /// `--add-prefix`, in that order.
+    /// none under `--noprefixes`, then the first `--add-prefixes` file, and each
+    /// `--prefix` and `--add-prefix`, in that order. A CURIE is read with one
+    /// `--add-prefixes` file; what a command writes declares the prefixes of all.
     pub fn bind(&self, context: &mut crate::context::Context) -> Result<()> {
         if let Some(file) = &self.prefixes {
             *context = crate::context::Context::without_builtin();
@@ -146,7 +147,7 @@ impl CommonArgs {
         } else if self.noprefixes {
             *context = crate::context::Context::without_builtin();
         }
-        for file in &self.add_prefixes {
+        if let Some(file) = self.add_prefixes.first() {
             let only = CommonArgs { add_prefixes: vec![file.clone()], ..Default::default() };
             for (name, ns) in only.given_prefixes()? {
                 context.bind(&name, &ns);

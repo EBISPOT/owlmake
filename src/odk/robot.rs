@@ -1304,9 +1304,6 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         }
         steps.push(step);
         steps.extend(subtractions);
-        let find = |a: &str, b: &str| -> Option<String> {
-            opts.iter().find(|(k, _)| k == a || k == b).and_then(|(_, v)| v.first().cloned())
-        };
         let unread_value = |keys: &[&str]| -> Option<String> {
             opts.iter()
                 .zip(&read)
@@ -1320,12 +1317,12 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         if ontology_iri.is_some() || version_iri.is_some() {
             steps.push(Step::Op(Op::Annotate(AnnotateSpec { ontology_iri, version_iri, ..Default::default() })));
         }
-        // `-o` writes the file where the command stands, and the chain goes on
+        // Each `-o` writes a file where the command stands, and the chain goes on
         // with the model. (The rule's final `-o $@` is dropped by the caller —
         // the pipeline's closing write already is that write.)
         if !models_own_output {
-            if let Some(out) = find("--output", "-o") {
-                steps.push(Step::Op(Op::Write { path: out }));
+            for (_, values) in opts.iter().filter(|(option, _)| option == "--output" || option == "-o") {
+                steps.extend(values.first().map(|path| Step::Op(Op::Write { path: path.clone() })));
             }
         }
     }
@@ -1712,7 +1709,8 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 lenient("--preserve-annotated-axioms", false, false);
                 lenient("--exclude-duplicate-axioms", true, false)
             },
-            axiom_generators: { let mut g = all("--axiom-generators"); g.extend(all("-A")); g },
+            // The generators are one value, a list, and the first one given is read.
+            axiom_generators: val2("--axiom-generators", "-A").into_iter().collect(),
             properties: all("--properties"),
         }),
         "relax" => Step::Op(Op::Relax {
@@ -1784,6 +1782,9 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 annotate_defined_by,
                 annotate_derived_from,
             }))
+        }
+        "convert" if all2("--output", "-o").len() > 1 => {
+            Step::Refused { message: "OUTPUT ERROR only one output file is allowed".into() }
         }
         "convert" => match val2("--output", "-o") {
             None => Step::Refused { message: crate::cmd::convert::NO_OUTPUT.into() },

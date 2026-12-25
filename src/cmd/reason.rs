@@ -55,8 +55,8 @@ pub struct Args {
     pub annotate_inferred_axioms: Option<bool>,
 
     /// Inference types to assert: `SubClass`, `EquivalentClass`,
-    /// `ClassAssertion`, `PropertyAssertion`. Repeatable / comma-separated.
-    /// Default: `SubClass`.
+    /// `ClassAssertion`, `PropertyAssertion`, separated by spaces or commas. The
+    /// first list given is the one read. Default: `SubClass`.
     #[arg(short = 'A', long, value_delimiter = ',')]
     pub axiom_generators: Vec<String>,
 
