@@ -7392,8 +7392,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // variable as a bare typed `rdf:Description` in first-appearance order across
     // the rules, then the rules themselves.
     // A document that names no node by id still orders its rules by theirs.
-    let numbered =
-        model.owlapi_456.then(|| crate::io::genid::compute(model, 0, 0).rule_ids);
+    let numbered = model.owlapi_456.then(|| {
+        crate::io::genid::compute(model, &crate::io::frame_twins::assertion_orders(model), 0, 0).rule_ids
+    });
     let rule_ids = numbered.as_ref().unwrap_or(&genid_pass.rule_ids);
     write_rules(model, prefixes, rule_ids, &genid_pass.nested, &mut stated_nested, w)?;
 
