@@ -5,8 +5,26 @@
      xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
      xmlns:xml="http://www.w3.org/XML/1998/namespace"
      xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
-     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:oboInOwl="http://www.geneontology.org/formats/oboInOwl#">
     <owl:Ontology rdf:about="http://purl.obolibrary.org/obo/tiny.owl"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://www.geneontology.org/formats/oboInOwl#id -->
+
+    <owl:AnnotationProperty rdf:about="http://www.geneontology.org/formats/oboInOwl#id"/>
     
 
 
@@ -24,9 +42,17 @@
     <!-- http://purl.obolibrary.org/obo/TINY_0000001 -->
 
     <owl:Class rdf:about="http://purl.obolibrary.org/obo/TINY_0000001">
-        <rdfs:comment xml:lang="en">english</rdfs:comment>
         <rdfs:comment>plain</rdfs:comment>
         <rdfs:label rdf:datatype="http://www.w3.org/2001/XMLSchema#string">typed</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/TINY_0000002 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/TINY_0000002">
+        <oboInOwl:id>TINY:other</oboInOwl:id>
+        <rdfs:comment xml:lang="en">english</rdfs:comment>
     </owl:Class>
 </rdf:RDF>
 

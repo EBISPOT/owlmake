@@ -2575,7 +2575,7 @@ const DATA_FIELDS: [&str; 9] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 101] = [
+const STATED_FIELDS: [&str; 100] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -2639,7 +2639,6 @@ const STATED_FIELDS: [&str; 101] = [
     "old",
     "ont_id",
     "options",
-    "outdir",
     "output",
     "output_not_translated",
     "output_source_changed",
