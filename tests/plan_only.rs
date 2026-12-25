@@ -6796,7 +6796,7 @@ fn an_import_is_cut_from_a_mirror_the_repository_holds() {
         }
     };
     let release = |how: &str| {
-        for args in [vec!["tiny.owl"], vec!["tiny.owl", "--rebuild", "mirrors"]] {
+        for args in [vec!["tiny.owl"], vec!["tiny.owl", "MIR=true"]] {
             clear();
             let out = om(&args);
             let log = err(&out);
@@ -6809,6 +6809,9 @@ fn an_import_is_cut_from_a_mirror_the_repository_holds() {
             assert!(std::fs::read_to_string(ont.join("tiny.owl")).unwrap().contains("X_1"), "{how}, {args:?}:\n{log}");
             assert_eq!(std::fs::read_to_string(ont.join("upstream/x.owl")).unwrap(), mirror, "{how}, {args:?}");
         }
+        // The plan has no mirror to make, so there is no such group to rebuild.
+        let out = om(&["tiny.owl", "--rebuild", "mirrors"]);
+        assert!(!out.status.success() && err(&out).contains("declares no `mirrors` group"), "{how}:\n{}", err(&out));
         clear();
         std::fs::rename(ont.join("upstream/x.owl"), root.join("x.stash")).unwrap();
         let out = om(&["tiny.owl"]);
