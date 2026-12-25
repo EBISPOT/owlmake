@@ -410,6 +410,10 @@ pub struct ImportPlan {
     /// from `mondo_mirror_version.txt`, the address of the release it fetches,
     /// so a build after that file is edited fetches the release it now names.
     pub mirror_inputs: Vec<String>,
+    /// The targets the mirror's rule needs made before it and is not made from:
+    /// its order-only prerequisites that another rule makes, the folder its steps
+    /// write in among them (`mirror-ro: | tmp`). None of them dates the mirror.
+    pub mirror_order_only: Vec<String>,
 }
 
 impl ImportPlan {

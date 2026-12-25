@@ -5430,12 +5430,13 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
 /// older than one of them. OBA's `mirror/swisslipids.owl` merges five
 /// `tmp/sl_*.ttl`, each the answer to a query file a rule writes from the
 /// import's term list, so a new term reaches the mirror through both rules.
-/// A file no rule makes is a source, read as it stands.
+/// A file no rule makes is a source, read as it stands. What the rule needs made
+/// before it and is not made from is brought up to date after those.
 fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()> {
     if imp.mirror_steps.is_empty() {
         return Ok(());
     }
-    for input in &imp.mirror_inputs {
+    for input in imp.mirror_inputs.iter().chain(&imp.mirror_order_only) {
         let rel = mirror_input_path(input);
         if repo.target(&rel).is_some() {
             let mut seen = std::collections::HashSet::new();

@@ -436,6 +436,11 @@ pub struct ImportSpec {
     /// file's place, and is run before the mirror steps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirror_inputs: Vec<String>,
+    /// The targets made before the mirror steps run that the mirror is not made
+    /// from, such as the folder they write in. None of them is a reason to make the
+    /// mirror again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mirror_order_only: Vec<String>,
 }
 
 /// One SPARQL `--query`/`--select`/`--construct` invocation: the query file and
@@ -741,6 +746,7 @@ impl ImportSpec {
             product: i.product.clone(),
             mirror_steps: i.mirror_steps.iter().map(StepSpec::from_step).collect(),
             mirror_inputs: i.mirror_inputs.clone(),
+            mirror_order_only: i.mirror_order_only.clone(),
         }
     }
 
@@ -765,6 +771,7 @@ impl ImportSpec {
             product: self.product,
             mirror_steps: self.mirror_steps.into_iter().map(StepSpec::into_step).collect(),
             mirror_inputs: self.mirror_inputs,
+            mirror_order_only: self.mirror_order_only,
         };
         let (cached, gaps) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
         plan.cached = cached;
@@ -6172,7 +6179,11 @@ mod format_floor_tests {
         // An `each:` may say that its pattern is a prerequisite as a rule writes it
         // (`required`). An `each:` takes no key an older build does not know, so that
         // build refuses the file, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "06e803d5f641e757";
+        //
+        // An import may say what is made before its mirror that the mirror is not
+        // made from (`mirror_order_only`). An import takes no key an older build does
+        // not know, so that build refuses the file, and the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "822110cfca9b856a";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

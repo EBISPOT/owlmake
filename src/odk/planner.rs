@@ -940,6 +940,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 product: Some(p.clone()),
                 mirror_steps: mirror_steps(repo, &p.id),
                 mirror_inputs: mirror_inputs(repo, &p.id),
+                mirror_order_only: mirror_order_only(repo, &p.id),
             });
         }
     }
@@ -4895,8 +4896,9 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
 ///
 /// The phony `mirror-<id>` prerequisite of `mirror/<id>.owl` is the recipe
 /// itself, not an input, so of the prerequisites a rule makes only those that
-/// look like paths are kept, and any other phony one with a recipe, which
-/// writes what the mirror is made from (`mirror/envo.owl: download-mirror-envo`).
+/// look like paths or whose recipe makes a file are kept, and any other phony one
+/// with a recipe, which writes what the mirror is made from (`mirror/envo.owl:
+/// download-mirror-envo`).
 /// A prerequisite no rule makes is a file of the repository whether or not it
 /// is there when the plan is written: the build reads it, and whether it is
 /// there is a question for the build.
@@ -4909,9 +4911,26 @@ fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
             if p.starts_with("mirror-") {
                 continue;
             }
-            let made = p.contains('/') && repo.make.rule_for(&p).is_some() || makes_no_file(repo, &p);
-            let held = repo.make.rule_for(&p).is_none();
+            let rule = repo.make.rule_for(&p).map(|(rule, _)| rule);
+            let made = rule.is_some_and(|rule| p.contains('/') || !rule.recipe.is_empty());
+            let held = rule.is_none();
             if (made || held) && !out.contains(&p) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// What a rule makes that a mirror's rule needs made before it and is not made
+/// from — see `ImportPlan::mirror_order_only`.
+fn mirror_order_only(repo: &OdkRepo, id: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
+        let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
+        let normal = expanded_prereqs_opt(repo, rule, stem.as_ref(), &target, false);
+        for p in order_only_of(&expanded_prereqs(repo, rule, stem.as_ref(), &target), &normal) {
+            if repo.make.rule_for(&p).is_some() && !out.contains(&p) {
                 out.push(p);
             }
         }
@@ -5077,6 +5096,7 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
         product: None,
         mirror_steps: steps,
         mirror_inputs: mirror_inputs(repo, id),
+        mirror_order_only: mirror_order_only(repo, id),
     }
 }
 
