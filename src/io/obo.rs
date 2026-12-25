@@ -3832,6 +3832,24 @@ fn pv_literal_token(val: &str, owlapi_456: bool) -> String {
     }
 }
 
+/// The token an id is as the value of a `property_value:`. A document written
+/// under the OWL API 4.5.6 profile quotes one with a space in it or no `:`, as
+/// it quotes a literal.
+fn pv_id_token(id: &str, owlapi_456: bool) -> String {
+    if owlapi_456 {
+        pv_literal_token(id, true)
+    } else {
+        id.to_string()
+    }
+}
+
+thread_local! {
+    /// [`Model::owlapi_456`](crate::model::Model::owlapi_456) of the document
+    /// being written, for the escapes: that profile leaves a `}` in a value and
+    /// a `[` in a list of xrefs as they are.
+    static FEWER_ESCAPES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// A frame may carry at most one of its single-valued tags: a term with two
 /// definitions cannot be written as OBO, nor a [Typedef] (each frame is paired
 /// with whether it is one) with two domains. The document is refused before a
@@ -3906,6 +3924,7 @@ fn check_frame_structure<'a>(
 }
 
 pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
+    FEWER_ESCAPES.set(model.owlapi_456);
     if let Some(ac) = model.ont.iter().find(|ac| relates_through_an_inverse(&ac.component)) {
         anyhow::bail!(
             "the ontology cannot be saved in OBO format: {} relates its class through an inverse \
@@ -4326,7 +4345,11 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
                 .iter()
                 .chain(individuals.iter())
                 .map(|s| (s, false))
-                .chain(obj_props.iter().chain(ann_props.iter()).map(|s| (s, true))),
+                .chain(obj_props.iter().map(|s| (s, true)))
+                // An annotation property has a frame only as a metadata tag.
+                .chain(
+                    typedefs.iter().filter(|(_, _, k)| *k == Stanza2::AnnotationProperty).map(|(_, iri, _)| (iri, true)),
+                ),
         )?;
     }
     // The trailing space is deliberate: `idspace:` has an optional third
@@ -4549,7 +4572,7 @@ fn header_annotation_clause(
         let (val, is_iri, dt) = ann_value_ctx(ctx, &ann.av);
         let text = match &ann.av {
             AnnotationValue::AnonymousIndividual(_) => None,
-            _ if is_iri => Some(format!("{pred} {val}{rendered}")),
+            _ if is_iri => Some(format!("{pred} {}{rendered}", pv_id_token(&val, owlapi_456))),
             // A literal `property_value` must carry a datatype — a bare quoted
             // value is misread as an IRI. Default to xsd:string.
             _ => Some(format!(
@@ -5035,7 +5058,8 @@ fn record_ac(
                                 // superclass. Inside a conjunction every conjunct
                                 // is a PLAIN `relationship:` clause:
                                 //   C ⊑ (∃R.Y ⊓ ∀R.Z)  →  `R Y` and `R Z`, unqualified.
-                                if !in_inter {
+                                // Nor is one flagged under the 4.5.6 profile.
+                                if !in_inter && !ctx.owlapi_456 {
                                     q.push(("all_only".to_string(), "true".to_string()));
                                 }
                                 e.relationships.push((
@@ -5221,6 +5245,11 @@ fn record_ac(
                     let e = typedef_frame(obj_props, data, sup.0.as_ref());
                     let hash = crate::owlapi_hash::axiom_hash(comp, axanns, ctx.order).unwrap_or_default();
                     e.chains.push((toks, axanns.clone(), hash));
+                }
+                // Under the 4.5.6 profile a property has a frame for each chain
+                // that implies it, also for one of no spelling.
+                (SOPE::ObjectPropertyChain(_), OPE::ObjectProperty(sup)) if ctx.owlapi_456 => {
+                    typedef_frame(obj_props, data, sup.0.as_ref());
                 }
                 _ => {}
             }
@@ -5959,8 +5988,12 @@ fn ann_pieces(
                 // (`source`, `notes`, `created_by` …), else a plain CURIE — never an
                 // `oboInOwl:shorthand` (so `editor_note` → `IAO:0000116`,
                 // `dc-contributor` → `terms:contributor`).
+                // Under the OWL API 4.5.6 profile a property with neither is
+                // named by its whole IRI.
                 let key = if let Some(tag) = qualifier_key_tag(p) {
                     tag.to_string()
+                } else if ctx.owlapi_456 && !p.starts_with(OIO) {
+                    p.to_string()
                 } else if p == RDFS_SEEALSO {
                     "seeAlso".to_string()
                 } else if let Some(local) = p.strip_prefix(OIO) {
@@ -7031,7 +7064,7 @@ fn write_stanza<W: Write>(
         let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
         let quals = quals_with_xrefs(&dbxrefs, &quals);
         let line = if is_iri {
-            format!("{pred} {val}{}", render_quals(&quals))
+            format!("{pred} {}{}", pv_id_token(val, ctx.owlapi_456), render_quals(&quals))
         } else {
             let dt_tok = dt.clone().unwrap_or_else(|| "xsd:string".into());
             format!(
@@ -7516,10 +7549,12 @@ fn escape_unquoted(s: &str) -> String {
     // header line, never inside a clause value — RO:0002120's macro-expansion
     // comment carries an indented multi-line body with real tabs. Newlines still
     // escape, since a bare one would end the clause.
-    s.replace('\\', "\\\\")
-        .replace('{', "\\{")
-        .replace('}', "\\}")
-        .replace('\n', "\\n")
+    let s = s.replace('\\', "\\\\").replace('{', "\\{").replace('\n', "\\n");
+    if FEWER_ESCAPES.get() {
+        s
+    } else {
+        s.replace('}', "\\}")
+    }
 }
 
 /// Escaping for an unquoted value other than a `comment:` (`name:`,
@@ -7587,6 +7622,7 @@ fn escape_xref(s: &str, in_list: bool) -> String {
                 out.push('\\');
                 out.push(c);
             }
+            '[' if in_list && FEWER_ESCAPES.get() => out.push(c),
             '[' | ']' if in_list => {
                 out.push('\\');
                 out.push(c);

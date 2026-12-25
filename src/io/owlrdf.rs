@@ -5922,9 +5922,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // Built-in datatypes are the one exclusion: every plain literal carries
     // `xsd:string`, so the signature always contains it, yet released artefacts
     // have no Datatypes section at all — built-ins are never rendered.
-    // The annotation properties this document DECLARES, before the signature is
-    // unioned in below — the element choice needs to tell a declared built-in
-    // (which has a real `rdf:type` triple) from an undeclared one (which does not).
     // The root-block members whose type the document must state where their
     // host's graph names them.
     let declared_entities = crate::io::entities::declared(model);
@@ -5935,12 +5932,20 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         .map(|(m, k, _)| (*k, m.clone()))
         .collect();
     let missing_type = |k: Kind, iri: &str| typed_roots.contains(&(k, iri.to_string()));
-    let declared_aps: std::collections::HashSet<String> = ann_props.iter().cloned().collect();
-    // Likewise for classes: one this document does not declare, whose type triple
-    // the import closure therefore supplies, is rendered as an untyped
-    // `rdf:Description` (see the Classes section). EFO's edit file carries its 60
-    // externally-declared CHEBI/GO/MONDO/CL/OBI classes exactly that way.
-    let declared_classes: std::collections::HashSet<String> = classes.iter().cloned().collect();
+    // The element of an entity's block names its kind where the ontology declares
+    // it or has to state its type itself. A block of an entity that is built in,
+    // or that an ontology it imports has, says nothing of the kind and is an
+    // `rdf:Description`: EFO's edit file holds axioms about classes of CHEBI, GO
+    // and MONDO that its imports declare, and RO's the axioms of properties that
+    // its components do.
+    let entity_element = |kind: Kind, iri: &str| {
+        let declared = declared_entities.contains(&(kind, iri.to_string()));
+        if declared || crate::io::entities::missing_type(model, &declared_entities, kind, iri) {
+            type_element(kind)
+        } else {
+            "rdf:Description"
+        }
+    };
     // A PUNNED IRI's annotation assertions never attach to a typed block: they are
     // picked up in the trailing `Annotations` section instead — the same place an
     // IRI that is no entity at all is rendered. GSSO puns `GSSO_000699` as both a
@@ -6169,16 +6174,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             prefixes,
         );
         let after = place_defs(&roots, Some(&defs));
-        // An undeclared BUILT-IN property has no `rdf:type` triple in the graph —
-        // one is never synthesised for a built-in — so its block is an untyped
-        // `rdf:Description`, not `owl:AnnotationProperty`.
-        let elem = if crate::io::entities::is_builtin(crate::io::entities::Kind::AnnotationProperty, iri)
-            && !declared_aps.contains(iri.as_str())
-        {
-            "rdf:Description"
-        } else {
-            "owl:AnnotationProperty"
-        };
+        let elem = entity_element(Kind::AnnotationProperty, iri);
         write_entity(w, iri, elem, iri, &body, &after)?;
         write_root_blocks(w, iri, &root_blocks, &roots, &missing_type)?;
     }
@@ -6222,7 +6218,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             prefixes,
         );
         let after = place_defs(&format!("{defs_after}{roots}"), Some(&defs));
-        write_entity(w, iri, "rdfs:Datatype", iri, &body, &after)?;
+        write_entity(w, iri, entity_element(Kind::Datatype, iri), iri, &body, &after)?;
         write_root_blocks(w, iri, &root_blocks, &roots, &missing_type)?;
     }
     // A datatype's block uses the `rdfs:Datatype` element, not an `owl:` one; it
@@ -6394,7 +6390,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         root_defs.extend(chain_defs.get(iri).into_iter().flatten().cloned());
         root_defs.extend(inv_defs.get(iri).into_iter().flatten().cloned());
         let after = place_defs(&format!("{defs}{anon_roots}"), Some(&root_defs));
-        write_entity(w, iri, "owl:ObjectProperty", iri, &body, &after)?;
+        write_entity(w, iri, entity_element(Kind::ObjectProperty, iri), iri, &body, &after)?;
         write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
     }
 
@@ -6471,7 +6467,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 prefixes,
             );
             let after = place_defs(&format!("{dr_defs}{anon_roots}"), Some(&root_defs));
-            write_entity(w, iri, "owl:DatatypeProperty", iri, &body, &after)?;
+            write_entity(w, iri, entity_element(Kind::DataProperty, iri), iri, &body, &after)?;
             write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
         }
     }
@@ -6933,26 +6929,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         root_defs.extend(chain_defs.get(iri).into_iter().flatten().cloned());
         let after = place_defs_after(&anon_defs, &format!("{list_defs}{reifs}"), Some(&root_defs));
         let anon_roots = reifs;
-        // Element choice, as for annotation properties above: the
-        // `rdf:type owl:Class` triple is written only when nothing else supplies
-        // it, and an imported ontology that has the class in signature does supply
-        // it. So a class this document references and annotates but does not
-        // declare renders as an untyped
-        // `rdf:Description` — which is how EFO's edit file holds the CHEBI/GO/MONDO
-        // classes it hangs axioms on, and what `mint` must write back.
-        let elem = if crate::io::entities::is_builtin(crate::io::entities::Kind::Class, iri)
-            && !declared_classes.contains(iri)
-        {
-            // A built-in class carries no synthesised type triple, so its block is
-            // an untyped `rdf:Description` — the shape `owl:Nothing` renders in.
-            "rdf:Description"
-        } else if declared_classes.contains(iri)
-            || !model.imports_have(&format!("class\u{0}{iri}"))
-        {
-            "owl:Class"
-        } else {
-            "rdf:Description"
-        };
+        let elem = entity_element(Kind::Class, iri);
         write_entity(w, iri, elem, iri, &body, &after)?;
         write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
     }
@@ -7668,6 +7645,14 @@ fn write_rules<W: Write>(
     // out rotated: RO's twenty-five rules take genid868…genid1060, and the nine
     // from genid1000 on lead. `rule_ids` is the numbering pass's answer for the
     // same order this list is in, so the two zip positionally.
+    // A document that numbers no node writes them in `owlapi_rule_key` order.
+    let in_order: Vec<u64>;
+    let rule_ids = if model.owlapi_456 {
+        in_order = (0..rules.len() as u64).collect();
+        &in_order
+    } else {
+        rule_ids
+    };
     if rule_ids.len() != rules.len() {
         bail!(
             "internal: the numbering pass counted {} SWRL rule(s) and the writer has {}",

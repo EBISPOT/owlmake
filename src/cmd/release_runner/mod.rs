@@ -56,6 +56,9 @@ const OWL_DEPRECATED: &str = "http://www.w3.org/2002/07/owl#deprecated";
 
 /// The command line, given to this binary as `ontology-release-runner …`.
 pub fn main(args: &[String]) -> i32 {
+    // An OBO file of a release has frames for classes and properties alone, and
+    // what it states of an individual stands among its `owl-axioms`.
+    crate::io::obo::set_instance_frames(false);
     match Options::parse(args).and_then(|o| run(&o)) {
         Ok(()) => 0,
         Err(e) => {
@@ -283,7 +286,6 @@ impl<'o> Release<'o> {
             let mut obo = ontology.clone();
             obo.new_document_format();
             obo.owlapi_456 = true;
-            obo.obo_drop_untranslatable = true;
             crate::io::save_as(&mut obo, &self.out.staged(&format!("{file}.obo"))?, Format::Obo)?;
         }
         if self.options.writes("json") {
@@ -348,10 +350,31 @@ fn read(options: &Options) -> Result<(Model, Vec<Model>)> {
         set_anon_counter(first + imported);
         root = read_root()?;
     }
+    order_rule_atoms(&mut root);
     for (source, imported) in documents.into_iter().zip(&imports) {
         root.imports_closure.get_or_insert_with(Default::default).add(source, imported);
     }
     Ok((root, imports))
+}
+
+/// Put the atoms of each rule's body and head in the order a release writes
+/// them: that of a hash table they are read into.
+fn order_rule_atoms(model: &mut Model) {
+    use horned_owl::model::{Atom, Rule};
+    let order = model.natural_order();
+    let ordered = |atoms: &[Atom<Str>]| -> Vec<Atom<Str>> {
+        let hashes: Vec<i32> = atoms.iter().map(|a| crate::owlapi_hash::swrl_atom_hash(a, order)).collect();
+        crate::owlapi_hash::hashset_order(&hashes).into_iter().map(|i| atoms[i].clone()).collect()
+    };
+    let rules: Vec<Axiom> =
+        model.ont.iter().filter(|ac| matches!(ac.component, Component::Rule(_))).cloned().collect();
+    for ac in rules {
+        model.ont.remove(&ac);
+        if let Component::Rule(rule) = &ac.component {
+            let rule = Rule { body: ordered(&rule.body), head: ordered(&rule.head) };
+            model.ont.insert(AnnotatedComponent { component: Component::Rule(rule), ann: ac.ann });
+        }
+    }
 }
 
 /// The id of the ontology `iri`: `wbbt` for `…/obo/wbbt.owl` and for
