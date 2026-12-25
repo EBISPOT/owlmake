@@ -1,0 +1,5 @@
+NEW, INFERRED	SubClassOf(TINY:0000004 'fore limb' TINY:0000002 'limb')
+NEW, INFERRED	SubClassOf(TINY:0000005 'arm' TINY:0000004 'fore limb')
+NEW, TRANSLATED	SubClassOf(TINY:0000004 'fore limb' ObjectSomeValuesFrom(BFO:0000050 'part of' TINY:0000003 'fore part'))
+REDUNDANT	SubClassOf(TINY:0000005 'arm' TINY:0000001 'body')
+REDUNDANT	SubClassOf(TINY:0000005 'arm' TINY:0000002 'limb')

@@ -1,0 +1,2 @@
+inner hello b
+b.txt

@@ -247,7 +247,12 @@ enum Kind {
     /// and it has to be there when its turn comes, whether the repository holds it
     /// or a recipe before it wrote it.
     Source,
-    /// No matching artefact, special target, or plan rule.
+    /// What the target named here needs, which is no target and was not there when
+    /// the run began. A recipe before it may write it, so it is looked for when its
+    /// turn comes.
+    File { needed_by: String },
+    /// No matching artefact, special target, or plan rule: a file, where there is
+    /// one when its turn comes.
     Unknown,
 }
 
@@ -295,8 +300,8 @@ fn pattern_product_targets(plan: &Plan) -> Vec<String> {
 /// `mirror-<id>`, or `<mirrordir>/<id>.owl` under whichever directory the plan's
 /// `mirrors` group puts them in. The merged mirror is NOT one of these — it has a
 /// rule of its own and runs as an ordinary recipe. Neither is a mirror nothing in
-/// the build makes, which is a file, nor the `mirror-<id>` of a mirror that no
-/// phony fetches: the plan's `native_targets` hold each one that it has steps for.
+/// the build makes, which is a file, nor a `mirror-<id>` the build does not
+/// define: the plan's `native_targets` hold each one it does.
 fn mirror_target_id(plan: &Plan, target: &str) -> Option<String> {
     let name = std::path::Path::new(target).file_name()?.to_str()?;
     let (id, phony) = match name.strip_prefix("mirror-") {
@@ -307,8 +312,7 @@ fn mirror_target_id(plan: &Plan, target: &str) -> Option<String> {
         return None;
     }
     let made = |i: &crate::plan::ImportPlan| {
-        !i.has_no_mirror_rule()
-            && (!phony || i.mirror_steps.is_empty() || plan.native_targets.iter().any(|t| t == target))
+        !i.has_no_mirror_rule() && (!phony || plan.native_targets.iter().any(|t| t == target))
     };
     plan.imports.iter().any(|i| i.id == id && made(i)).then_some(id)
 }
@@ -602,14 +606,20 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         .map(|g| matches!(g.default, crate::plan::Freshness::Rebuild))
         .unwrap_or(false);
     let flag_imports = options.imports.as_deref().map(parse_imports).transpose()?;
+    // A switch the configuration leaves off is off for a run that says nothing
+    // of it, as it is for one that says so.
+    let left_off = |flag: &str| full_plan.gating_flags.get(flag).is_some_and(|value| !crate::plan::is_on(value));
+    let (imports_left_off, mirrors_left_off, patterns_left_off) = (left_off("IMP"), left_off("MIR"), left_off("PAT"));
     // What the run says of `IMP` itself. `--keep imports` says of the modules
     // what `IMP=false` says, whatever is said of the mirrors beside it, and
     // `MIR=true` outranks `--imports`.
     let said_of_imports = match make_vars.imports {
         Some(m) => Some(m),
         None if options.keeps("imports") => Some(ImportsMode::Cached),
+        None if options.rebuilds("imports") => Some(flag_imports.unwrap_or(ImportsMode::Fresh)),
+        None if imports_left_off => Some(flag_imports.unwrap_or(ImportsMode::Cached)),
         None if make_vars.mir == Some(true) => None,
-        None => flag_imports.or(options.rebuilds("imports").then_some(ImportsMode::Fresh)),
+        None => flag_imports,
     };
     // `MIR=true` and `--rebuild mirrors` imply that the import path runs: a
     // re-fetched mirror is a new input to the module built from it.
@@ -646,7 +656,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let said_of_mirrors = match make_vars.mir {
         Some(v) => Some(v),
         None if options.rebuilds("mirrors") => Some(true),
-        None if options.keeps("mirrors") => Some(false),
+        None if options.keeps("mirrors") || mirrors_left_off => Some(false),
         None => None,
     };
     let refresh_mirrors = said_of_mirrors.unwrap_or(plan_refreshes_mirrors);
@@ -656,6 +666,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         Some(m) => Some(m),
         None if options.keeps("patterns") => Some(PatternsMode::Cached),
         None if options.rebuilds("patterns") => Some(PatternsMode::Regenerate),
+        None if patterns_left_off => Some(PatternsMode::Cached),
         None => None,
     };
     let patterns_mode = said_of_patterns.unwrap_or(PatternsMode::Regenerate);
@@ -722,11 +733,16 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let rebuild_what_is_read = args.rebuild.iter().any(|g| g == "imports" || g == "mirrors")
         || matches!(flag_imports, Some(ImportsMode::Fresh));
     // `IMP=false` / `--keep imports` is the caller pinning the imports group for
-    // THIS run. It has to travel with the other run inputs, because the entry
-    // points that mean "rebuild the imports" would otherwise overrule it.
-    let imports_pinned =
-        matches!(make_vars.imports, Some(ImportsMode::Cached)) || options.keep.iter().any(|g| g == "imports");
-    let mirrors_pinned = make_vars.mir == Some(false) || options.keep.iter().any(|g| g == "mirrors");
+    // THIS run, and a switch the configuration leaves off pins its group in every
+    // run that does not turn it on. It has to travel with the other run inputs,
+    // because the entry points that mean "rebuild the imports" would otherwise
+    // overrule it.
+    let imports_pinned = matches!(make_vars.imports, Some(ImportsMode::Cached))
+        || options.keep.iter().any(|g| g == "imports")
+        || (imports_left_off && matches!(imports_mode, ImportsMode::Cached));
+    let mirrors_pinned = make_vars.mir == Some(false)
+        || options.keep.iter().any(|g| g == "mirrors")
+        || (mirrors_left_off && !refresh_mirrors);
     // Every OTHER group the plan declares — `patterns`, and the ones a repository
     // invented, like UBERON's `bridges` — that this run KEEPS. `mirrors` and
     // `imports` are above; they steer the import machinery as well as the pins,
@@ -825,9 +841,9 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         full_plan.artefacts.iter().chain(&full_plan.prerequisites).any(|a| a.target == t && a.missing_rule)
             && repo.dir.join(t).exists()
     };
-    // Classify and validate every selector up front so a typo or an unsupported
-    // target fails clearly rather than as a confusing empty plan. A name nothing
-    // makes is a file that is there, or an error.
+    // A goal that is neither a target nor a file fails when its turn comes: what
+    // is named before it is built, as is what comes after it under `-k`. One
+    // owlmake does not run is refused before anything is.
     let is_file = |t: &String| files_are_goals && targets.contains(t) && repo.dir.join(t).exists();
     let kinds: Vec<(String, Kind)> = selection
         .iter()
@@ -837,14 +853,18 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 kind => (t.clone(), kind),
             },
             Goal::StepsOf(t, after) => (t.clone(), Kind::Steps { after: after.clone() }),
+            Goal::File(t, by) => (t.clone(), Kind::File { needed_by: by.clone() }),
         })
         .collect();
     for (t, kind) in &kinds {
         match kind {
-            Kind::Unknown => bail!(
-                "no rule to make target `{t}`\navailable targets: {}",
+            // There is no plan of what nothing makes.
+            Kind::Unknown if args.plan_only => bail!(
+                "{}\navailable targets: {}",
+                build::without_a_rule(t, None),
                 known_targets(&repo, &full_plan)?
             ),
+            Kind::File { needed_by } if args.plan_only => return Err(build::without_a_rule(t, Some(needed_by))),
             Kind::Unsupported(why) => {
                 bail!("`{t}` is an ODK-infrastructure target owlmake does not run ({why})")
             }
@@ -917,7 +937,21 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     }
 
     let output_dir = args.output_dir.clone().unwrap_or_else(|| repo.dir.clone());
-    let _unused_work_dirs = crate::build::UnusedWorkDirs::under(&[&output_dir, &repo.dir]);
+    // A directory the run would write nothing in is one the caller waits for in
+    // vain, so the run is refused before it makes anything. A goal that nothing
+    // makes is an error of its own, named when its turn comes.
+    if args.output_dir.is_some()
+        && !kinds.iter().any(|(_, kind)| matches!(kind, Kind::Artefact | Kind::Unknown))
+        && !build::is_same_entry(&output_dir, &repo.dir)
+    {
+        bail!(
+            "`--output-dir {}` is where a run writes the release targets it makes, and {}: nothing would be written \
+             there. Every other target is written where its own steps write it",
+            output_dir.display(),
+            if full_plan.artefacts.is_empty() { "this build has none" } else { "this run makes none" }
+        );
+    }
+    let _run_dirs = crate::build::RunDirs::begin(&[&output_dir, &repo.dir]);
 
     // One selection, run in three phases so the repo's declared order is kept
     // while the release artefacts still share a single merge/reason pipeline:
@@ -976,8 +1010,19 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 }
                 Ok(())
             }
-            Kind::Source => bail!("no rule to make target `{t}`, needed by the default build"),
-            Kind::Unsupported(_) | Kind::Unknown => unreachable!(),
+            Kind::Source if defaulted => bail!("no rule to make target `{t}`, needed by the default build"),
+            Kind::Source => Err(build::without_a_rule(t, None)),
+            // It may be there by now, where an earlier goal wrote it.
+            Kind::File { needed_by } => match repo.dir.join(t).exists() {
+                true => Ok(()),
+                false => Err(build::without_a_rule(t, Some(needed_by))),
+            },
+            Kind::Unknown if is_file(&t.to_string()) => {
+                status!("make: nothing to be done for `{t}`");
+                Ok(())
+            }
+            Kind::Unknown => Err(build::without_a_rule(t, None)),
+            Kind::Unsupported(_) => unreachable!(),
         }
     };
 
@@ -1003,6 +1048,8 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     // caller lists its goals in is part of what it asked for.
     let mut artefact_err: Option<anyhow::Error> = None;
     let mut defaulted_built = false;
+    // The goals that are neither targets nor files, each with what is said of it.
+    let mut no_targets: Vec<(&String, String)> = Vec::new();
     // A default goal that names every artefact is built as the release, from the
     // whole plan. One that names part of it is built as those targets are when
     // named.
@@ -1029,6 +1076,12 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             }
             if let Err(e) = run_one(t, kind, &repo, &full_plan) {
                 status!("make: [FAIL] {t}: {e:#}");
+                if matches!(kind, Kind::Unknown) && no_targets.is_empty() {
+                    status!("make: available targets: {}", known_targets(&repo, &full_plan)?);
+                }
+                if matches!(kind, Kind::Unknown | Kind::File { .. }) {
+                    no_targets.push((t, format!("{e:#}")));
+                }
                 failures.push(t.to_string());
                 // A check that fails says nothing of whether the release can be
                 // built. A target there is no rule for does: the build is not
@@ -1086,18 +1139,20 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         }
     }
     // Whatever this run wrote on its way to something else and does not keep —
-    // excluding the targets the caller actually asked for, which are goals rather
-    // than intermediates however the plan classifies them.
-    let goals: Vec<String> = kinds.iter().map(|(t, _)| t.clone()).collect();
+    // excluding the targets the caller named, which are goals rather than
+    // intermediates however the plan classifies them. What a goal needs is none:
+    // `all: out.txt` keeps no `out.txt` the build says it removes.
     build::sweep_transients(&repo, &full_plan, &goals, &there_before);
     if !failures.is_empty() || artefact_err.is_some() {
         let mut parts: Vec<String> = Vec::new();
         if let Some(e) = &artefact_err {
             parts.push(format!("{e:#}"));
         }
+        failures.retain(|t| !no_targets.iter().any(|(none, _)| *none == t));
         if !failures.is_empty() {
             parts.push(format!("{} target(s) failed: {}", failures.len(), failures.join(", ")));
         }
+        parts.extend(no_targets.into_iter().map(|(_, said)| said));
         bail!("{}", parts.join("; "));
     }
     Ok(None)
@@ -1600,10 +1655,9 @@ fn brief(v: &serde_json::Value) -> String {
 }
 
 /// The names a run may always assign: the release version and the day and
-/// time it stamps, and the rebuild switches of the standard build, which a
-/// plan with no such group takes as asking for what it already does.
+/// time it stamps.
 fn is_run_input(name: &str) -> bool {
-    matches!(name, "TODAY" | "VERSION" | "CLOCK") || crate::odk::makefile::MakeModel::WORKFLOW_FLAGS.contains(&name)
+    matches!(name, "TODAY" | "VERSION" | "CLOCK")
 }
 
 /// What a run gives the variables the configuration assigns, where it differs
@@ -1620,11 +1674,12 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
     }
     let mut out = std::collections::BTreeMap::new();
     for (name, value) in last {
-        if is_run_input(name) || plan.parameters.contains_key(name) {
+        if is_run_input(name) {
             continue;
         }
         let Some(planned) = plan.assigned.get(name) else { continue };
         let same = match planned {
+            _ if read_first_otherwise(plan, name, value) => false,
             Some(planned) if planned.trim() == value.trim() => true,
             Some(planned) if name == crate::plan::LAUNCHER => {
                 crate::plan::same_launcher(planned, value, plan.catalog_file.as_deref())
@@ -1636,6 +1691,12 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         }
     }
     out
+}
+
+/// Whether the configuration reads `name` where it does not assign it, and part of
+/// the plan was decided there under something other than `value`.
+fn read_first_otherwise(plan: &Plan, name: &str, value: &str) -> bool {
+    plan.parameters.get(name).is_some_and(|parameter| parameter.fixed && parameter.default.trim() != value.trim())
 }
 
 /// `plan` as a run builds it under what the run gives the variables the
@@ -1678,11 +1739,27 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
         .or_else(|| differing.iter().next())
         .map(|(n, v)| (n.as_str(), v.as_str()))
         .expect("a differing value");
-    let written = match plan.assigned.get(name).cloned().flatten() {
-        Some(planned) if planned.is_empty() => "no value".to_string(),
-        Some(planned) => format!("the value `{planned}`"),
-        None => "a value it works out as it runs".to_string(),
-    };
+    let value_of = |value: &str| if value.is_empty() { "no value".to_string() } else { format!("the value `{value}`") };
+    // A variable read where it is not assigned — before its assignment, or under
+    // a switch that leaves the assignment out — has two values, and a command
+    // line gives it one.
+    if let Some(parameter) = plan.parameters.get(name).filter(|parameter| parameter.fixed) {
+        let assigned = plan.assigned.get(name).cloned().flatten();
+        if assigned.as_deref().map(str::trim) != Some(parameter.default.trim()) {
+            bail!(
+                "`{name}={value}` asks for a build this plan does not describe: the build reads `{name}` where it \
+                 does not assign it, and there it has {}, and where it does, and there it has {}. The plan is written \
+                 under both, and a command line gives the one value in both places.",
+                value_of(&parameter.default),
+                assigned.as_deref().map_or("a value it works out as it runs".to_string(), value_of),
+            );
+        }
+    }
+    let written = plan
+        .assigned
+        .get(name)
+        .and_then(|value| value.as_deref())
+        .map_or("a value it works out as it runs".to_string(), value_of);
     let others = given_by_recipes(name);
     let besides = match (others.is_empty(), others.contains(&value.to_string())) {
         (true, _) => String::new(),
@@ -1730,7 +1807,10 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
             false => parameter_in_environment(name).map(|v| (v, "the environment")),
         };
         let (value, from) = named.or_else(in_environment).unwrap_or_else(|| (parameter.default.clone(), "the plan"));
-        if parameter.fixed {
+        // What a command line gives a variable the build also assigns is held to
+        // both of its values where the plan is bound to them ([`bind_assigned`]).
+        let named_over_an_assignment = from == "the command line" && plan.assigned.contains_key(name);
+        if parameter.fixed && !named_over_an_assignment {
             if value.trim() != parameter.default.trim() {
                 bail!(
                     "`{name}={value}`, from {from}, asks for a build this plan does not describe: the plan \
@@ -2298,6 +2378,8 @@ enum Goal {
     /// The steps of a target whose prerequisites stand ahead of them, with what
     /// the target needs as it was spliced.
     StepsOf(String, Vec<String>),
+    /// What the second needs, which is neither a target nor a file as yet.
+    File(String, String),
 }
 
 /// Add the goal `t` to the selection `out` as the run builds it.
@@ -2319,7 +2401,7 @@ enum Goal {
 ///
 /// `needed_by` names the target `t` is a prerequisite of. A prerequisite with
 /// no rule is a file that target reads: it is made of nothing and has only to
-/// be there.
+/// be there when its turn comes.
 fn splice(
     repo: &OdkRepo,
     plan: &Plan,
@@ -2394,7 +2476,8 @@ fn splice(
             if repo.dir.join(t).exists() {
                 return Ok(());
             }
-            bail!("no rule to make target `{t}`, needed by `{by}`");
+            add(out, Goal::File(t.to_string(), by.to_string()));
+            return Ok(());
         }
     }
     add(out, Goal::Target(t.to_string()));

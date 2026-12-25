@@ -1,0 +1,8 @@
+extensions/
+staging/
+subsets/
+tiny-metadata.txt
+tiny.json
+tiny.obo
+tiny.owl
+tiny.owx

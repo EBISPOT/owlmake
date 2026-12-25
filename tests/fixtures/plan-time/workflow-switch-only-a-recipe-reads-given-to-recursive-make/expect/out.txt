@@ -1,0 +1,4 @@
+pat=false imp=true env=false
+not both
+pat=true imp=true env=
+both

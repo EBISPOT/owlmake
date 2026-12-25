@@ -1,0 +1,3 @@
+k
+one
+[k.in src/one.txt] [k.in]

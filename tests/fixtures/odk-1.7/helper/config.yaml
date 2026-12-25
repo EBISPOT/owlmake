@@ -1,0 +1,49 @@
+id: hlp
+title: "Every recipe that calls odk-helper"
+github_org: example
+repo: hlp
+git_main_branch: main
+use_templates: true
+use_dosdps: true
+use_mappings: true
+use_context: true
+extra_rdfxml_checks: true
+release_artefacts: [base, full]
+export_formats: [owl, db]
+import_group:
+  products:
+    - id: ro
+      use_variant: base
+      use_gzipped: true
+    - id: go
+      make_base: true
+    - id: obi
+      is_large: true
+    - id: pato
+      mirror_from: http://example.org/pato.owl
+    - id: chebi
+      mirror_type: custom
+    - id: bspo
+      mirror_type: no_mirror
+components:
+  products:
+    - filename: fetched.owl
+      source: http://example.org/fetched.owl
+    - filename: fetched-base.owl
+      source: http://example.org/fetched-base.owl
+      make_base: true
+      base_iris: ["http://example.org/F_"]
+    - filename: rows.owl
+      use_template: true
+      templates: [rows.tsv]
+sssom_mappingset_group:
+  products:
+    - id: held
+      maintenance: manual
+    - id: fetched
+      maintenance: mirror
+      mirror_from: http://example.org/fetched.sssom.tsv
+robot:
+  report:
+    custom_profile: true
+    report_on: [edit]

@@ -1,0 +1,97 @@
+{
+  "graphs" : [ {
+    "nodes" : [ {
+      "id" : "http://purl.obolibrary.org/obo/BFO_0000050",
+      "meta" : {
+        "xrefs" : [ {
+          "val" : "BFO:0000050"
+        } ],
+        "basicPropertyValues" : [ {
+          "pred" : "http://www.geneontology.org/formats/oboInOwl#shorthand",
+          "val" : "part_of"
+        } ]
+      },
+      "type" : "PROPERTY",
+      "lbl" : "part of"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#shorthand",
+      "type" : "PROPERTY",
+      "lbl" : "shorthand"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion",
+      "type" : "PROPERTY",
+      "lbl" : "has_obo_format_version"
+    }, {
+      "id" : "http://www.geneontology.org/formats/oboInOwl#hasDbXref",
+      "type" : "PROPERTY",
+      "lbl" : "database_cross_reference"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000002",
+      "type" : "CLASS",
+      "lbl" : "b"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000001",
+      "type" : "CLASS",
+      "lbl" : "a"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000004",
+      "type" : "CLASS",
+      "lbl" : "d"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000003",
+      "type" : "CLASS",
+      "lbl" : "c"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000006",
+      "type" : "CLASS",
+      "lbl" : "f"
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/TINY_0000005",
+      "type" : "CLASS",
+      "lbl" : "e"
+    } ],
+    "edges" : [ {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000006",
+      "pred" : "http://purl.obolibrary.org/obo/BFO_0000050",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000004"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000003",
+      "pred" : "http://purl.obolibrary.org/obo/BFO_0000050",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000004"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000005",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000004"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000003",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000002"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000003",
+      "pred" : "http://purl.obolibrary.org/obo/BFO_0000050",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000005"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000006",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000003"
+    }, {
+      "sub" : "http://purl.obolibrary.org/obo/TINY_0000002",
+      "pred" : "is_a",
+      "obj" : "http://purl.obolibrary.org/obo/TINY_0000001"
+    } ],
+    "id" : "http://purl.obolibrary.org/obo/tiny.owl",
+    "meta" : {
+      "subsets" : [ ],
+      "xrefs" : [ ],
+      "basicPropertyValues" : [ {
+        "pred" : "http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion",
+        "val" : "1.2"
+      } ],
+      "version" : "http://purl.obolibrary.org/obo/tiny/releases/2020-01-02/tiny.owl"
+    },
+    "equivalentNodesSets" : [ ],
+    "logicalDefinitionAxioms" : [ ],
+    "domainRangeAxioms" : [ ],
+    "propertyChainAxioms" : [ ]
+  } ]
+}

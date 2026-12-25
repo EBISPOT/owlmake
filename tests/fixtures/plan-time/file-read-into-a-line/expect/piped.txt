@@ -1,0 +1,2 @@
+b c
+it's; a > b & c | d $HOME
