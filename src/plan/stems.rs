@@ -393,6 +393,12 @@ fn is_for_any_name(pattern: &ArtefactPlan) -> bool {
     pattern.target == STEM
 }
 
+/// Whether `target` needs each of `needs`, a listing among them being the listing it
+/// is whichever list reads it.
+fn needs_all_of(target: &ArtefactPlan, needs: &[String]) -> bool {
+    needs.iter().all(|n| target.needs.iter().any(|m| super::listing::same_prerequisite(m, n)))
+}
+
 /// Which of the pattern targets `patterns` makes `target` as it makes any name of
 /// its shape, with what it gives the target to need: the same steps, from the
 /// same input. `target` may need more than that.
@@ -407,7 +413,7 @@ pub(crate) fn made_as_stated(patterns: &[ArtefactPlan], target: &ArtefactPlan) -
     let own = text(target)?;
     for (i, stem) in fits(patterns, &target.target) {
         let made = made_for(&patterns[i], &stem)?;
-        if made.needs.iter().all(|n| target.needs.contains(n)) && text(&made)? == own {
+        if needs_all_of(target, &made.needs) && text(&made)? == own {
             return Ok(Some((i, made.needs)));
         }
     }
@@ -652,7 +658,7 @@ impl PatternMade {
             if needs.is_none() && (a.own_rule.is_some() || a.by_pattern == Some(true)) {
                 for (i, stem) in fits(&plan.pattern_targets, &a.target) {
                     let made = made_for(&plan.pattern_targets[i], &stem)?;
-                    if made.needs.iter().all(|n| a.needs.contains(n)) {
+                    if needs_all_of(a, &made.needs) {
                         // What the plan states for the name is the whole of what
                         // the pattern target gives it, which that may not say.
                         needs = Some((i, if a.own_rule.is_some() { made.needs } else { a.needs.clone() }));

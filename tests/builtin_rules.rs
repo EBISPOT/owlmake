@@ -531,6 +531,34 @@ fn a_file_states_the_pattern_a_target_of_its_own_takes_names_from() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// The files of a folder that a rule of the repository's own gives a standard
+/// target to need, with no recipe, are all the file says of that target: the
+/// pattern, and that it `extends` the standard one. A file that appears in the
+/// folder later is one of its prerequisites.
+#[test]
+fn a_file_states_a_listing_added_to_a_standard_target_as_what_it_adds() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/own-added-needs");
+    let root = repository_for(&fixture, "listed");
+    let spec = OdkRepo::spec_for(&root).expect("writing the file");
+    let file = root.join("owlmake.yaml");
+    owlmake::spec::save(&spec, &file).expect("saving owlmake.yaml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let said = "- target: src/ontology/subsets/slim.tsv\n  \
+                needs:\n  \
+                - {each: \"src/ontology/notes/*.txt\", as: \"{each:path}\"}\n  \
+                extends: true\n";
+    assert!(text.contains(said), "the file says other than what the rule adds:\n{text}");
+
+    std::fs::create_dir_all(root.join("src/ontology/notes")).unwrap();
+    std::fs::write(root.join("src/ontology/notes/later.txt"), "later\n").unwrap();
+    remove_build_files(&root);
+    let plan = OdkRepo::load(&root).expect("loading from owlmake.yaml alone").plan(&[]).expect("planning");
+    let mut targets = plan.artefacts.iter().chain(&plan.prerequisites);
+    let slim = targets.find(|t| t.target == "subsets/slim.tsv").expect("the target");
+    assert_eq!(slim.needs, ["subsets/slim.owl", "notes/later.txt"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Whether a repository holds a pattern yet decides nothing its file states:
 /// the file written without the pattern folder is the file written with it,
 /// for a file that keeps the standard build and for one that states every

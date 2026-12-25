@@ -290,22 +290,37 @@ impl Branch {
     }
 }
 
+impl OwnRule {
+    /// Whether this and `other` say the same of a target, each reading of a
+    /// pattern aside ([`listing::same_prerequisite`]).
+    pub fn says_what(&self, other: &OwnRule) -> bool {
+        let alike = |a: &[String], b: &[String]| {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| listing::same_prerequisite(a, b))
+        };
+        alike(&self.needs, &other.needs)
+            && alike(&self.order_only, &other.order_only)
+            && self.first_only == other.first_only
+    }
+}
+
 impl ArtefactPlan {
     /// This target, as a pattern target makes it, with what `own`, the rule of
     /// its own, gives it to need after what it needs already. A name both give
     /// stands once, and is order-only only where each says so.
     pub fn joined_to(mut self, own: &OwnRule) -> ArtefactPlan {
+        let among = |list: &[String], n: &str| list.iter().any(|m| listing::same_prerequisite(m, n));
         let (order_only, mut needs): (Vec<String>, Vec<String>) =
             self.needs.into_iter().partition(|n| self.order_only.contains(n));
-        let of_own = |n: &String| own.needs.contains(n) && !own.order_only.contains(n);
+        let of_own = |n: &String| among(&own.needs, n) && !among(&own.order_only, n);
         let (needed_too, mut order_only): (Vec<String>, Vec<String>) = order_only.into_iter().partition(of_own);
         needs.extend(needed_too);
         for n in &own.needs {
-            if !needs.contains(n) && !order_only.contains(n) {
-                if own.order_only.contains(n) { &mut order_only } else { &mut needs }.push(n.clone());
+            if !among(&needs, n) && !among(&order_only, n) {
+                if among(&own.order_only, n) { &mut order_only } else { &mut needs }.push(n.clone());
             }
         }
-        self.input = self.input.or_else(|| needs.first().cloned());
+        let first = needs.first().map(|first| listing::first_prerequisite(first, &self.target));
+        self.input = self.input.or(first);
         self.needs = needs.into_iter().chain(order_only.iter().cloned()).collect();
         self.order_only = order_only;
         self.own_rule = Some(own.clone());

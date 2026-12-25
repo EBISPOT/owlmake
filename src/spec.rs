@@ -1044,7 +1044,7 @@ impl MergeInput {
 }
 
 /// One step of an artefact's pipeline. Most variants are owlmake's own ops,
-/// applied to the model in memory; `shell`/`fallback` carry a command line run
+/// applied to the model in memory; `shell` carries a command line run
 /// outside the pipeline, and `unsupported-subcommand` records an ontology subcommand
 /// owlmake has no implementation for, so a coverage gap shows up in the plan
 /// rather than vanishing from it.
@@ -1578,9 +1578,12 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         requires: Vec<String>,
     },
-    /// A shell command run ONLY IF the preceding step failed — the right-hand
-    /// side of `||`. See [`crate::plan::step::Step::Fallback`].
-    Fallback {
+    /// A list of commands and what runs in its place where it fails — a
+    /// recipe's `LIST || command`. The `steps` of the list run in order, and the
+    /// first that fails ends it; `command` then runs, and only then, and its
+    /// exit status is the step's. See [`crate::plan::step::Step::OrElse`].
+    OrElse {
+        steps: Vec<StepSpec>,
         command: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         requires: Vec<String>,
@@ -2569,7 +2572,7 @@ impl PlanCapture {
 /// step is about to run.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum StepText {
-    /// A command line a shell reads: a `shell` or `fallback` step's command, a
+    /// A command line a shell reads: a `shell` or `or-else` step's command, a
     /// branch's condition. Text put into it is read by that shell as part of
     /// the line.
     ShellLine,
@@ -2597,7 +2600,7 @@ const DATA_FIELDS: [&str; 9] = [
 /// a reasoner. No build computes one.
 ///
 /// `command` is listed for the steps that name a command without being a
-/// shell's line; a `shell` or `fallback` step's command, and a branch's
+/// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
 const STATED_FIELDS: [&str; 101] = [
     "add_annotation",
@@ -2746,17 +2749,17 @@ fn rewrite_texts(
         serde_json::Value::Array(a) => a.iter_mut().try_for_each(|v| rewrite_texts(v, field, text, write))?,
         serde_json::Value::Object(o) => {
             let op = o.get("op").and_then(|v| v.as_str()).map(str::to_string);
-            let shell = matches!(op.as_deref(), Some("shell" | "fallback"));
+            let shell = matches!(op.as_deref(), Some("shell" | "or-else"));
             for (key, v) in o.iter_mut() {
                 let inner = match key.as_str() {
                     // The name of the operation is no text of the step.
                     "op" => continue,
                     "if" => StepText::ShellLine,
                     "command" if shell => StepText::ShellLine,
-                    // The steps of a branch, and of a command that may
-                    // fail, are steps in their own right.
+                    // The steps of a branch, of a command that may fail and
+                    // of a list before an `||` are steps in their own right.
                     "then" | "else" => StepText::Other,
-                    "steps" if op.as_deref() == Some("may-fail") => StepText::Other,
+                    "steps" if matches!(op.as_deref(), Some("may-fail" | "or-else")) => StepText::Other,
                     _ if text == StepText::ShellLine => StepText::ShellLine,
                     // An input that is an address names no file of the build.
                     "input" if v.as_str().is_some_and(is_address) => StepText::Data,
@@ -2815,9 +2818,11 @@ impl StepSpec {
             Step::Shell { command, requires } => {
                 StepSpec::Shell { command: command.clone(), requires: requires.clone() }
             }
-            Step::Fallback { command, requires } => {
-                StepSpec::Fallback { command: command.clone(), requires: requires.clone() }
-            }
+            Step::OrElse { steps, command, requires } => StepSpec::OrElse {
+                steps: steps.iter().map(StepSpec::from_step).collect(),
+                command: command.clone(),
+                requires: requires.clone(),
+            },
             Step::Jq(args) => StepSpec::Jq { args: args.clone() },
             Step::Sssom(args) => StepSpec::Sssom { args: args.clone() },
             Step::File(op) => StepSpec::from_file_op(op),
@@ -3443,7 +3448,9 @@ impl StepSpec {
                 Step::Op(Op::MergeEquivalentSets { set_prefix, label_prefix, definition_prefix })
             }
             StepSpec::Shell { command, requires } => Step::Shell { command, requires },
-            StepSpec::Fallback { command, requires } => Step::Fallback { command, requires },
+            StepSpec::OrElse { steps, command, requires } => {
+                Step::OrElse { steps: steps.into_iter().map(StepSpec::into_step).collect(), command, requires }
+            }
             StepSpec::MayFail { steps } => Step::MayFail(steps.into_iter().map(StepSpec::into_step).collect()),
             StepSpec::Jq { args } => Step::Jq(args),
             StepSpec::Sssom { args } => Step::Sssom(args),
@@ -4390,7 +4397,9 @@ impl OwlmakeSpec {
         }
         for t in &self.targets {
             let own = t.own_rule.iter().flat_map(|own| own.needs.iter().chain(&own.order_only));
-            if let Some(need) = own.into_iter().find(|n| !t.needs.contains(n)) {
+            let of_its_needs = |n: &String| t.needs.iter().any(|m| crate::plan::listing::same_prerequisite(m, n));
+            if let Some(need) = own.into_iter().find(|n| !of_its_needs(n)) {
+                let need = crate::plan::listing::shown(need);
                 bail!(
                     "target `{}` lists `{need}` under its `own_rule`, which says which of its `needs` a rule \
                      of its own gives it, and does not list it under `needs`",
@@ -4525,7 +4534,8 @@ impl OwlmakeSpec {
                         grown.input = own.input.clone();
                     }
                     let added = |all: &[String], had: &[String]| -> Vec<String> {
-                        all.iter().filter(|n| !had.contains(n)).cloned().collect()
+                        let had = |n: &String| had.iter().any(|h| crate::plan::listing::same_prerequisite(h, n));
+                        all.iter().filter(|n| !had(n)).cloned().collect()
                     };
                     let joined = normal(&own).starts_with(&normal(theirs))
                         && own.order_only.starts_with(&theirs.order_only);
@@ -4536,12 +4546,18 @@ impl OwlmakeSpec {
                     };
                     // Prerequisites added to a target a pattern target makes are
                     // a rule of the target's own.
-                    let told = own.own_rule == theirs.own_rule || own.own_rule.as_ref() == Some(&additions);
-                    if own.own_rule.as_ref() == Some(&additions) {
+                    let of_its_own = own.own_rule.as_ref().is_some_and(|own| own.says_what(&additions));
+                    let told = own.own_rule == theirs.own_rule || of_its_own;
+                    if of_its_own {
                         // They are all there is of the target under a switch that
                         // takes the pattern target away.
                         let alone = |b: &BranchSpec| {
-                            b.steps.is_empty() && b.needs == additions.needs && b.order_only == additions.order_only
+                            let states = crate::plan::OwnRule {
+                                needs: b.needs.clone(),
+                                order_only: b.order_only.clone(),
+                                first_only: additions.first_only,
+                            };
+                            b.steps.is_empty() && states.says_what(&additions)
                         };
                         grown.branches.extend(own.branches.iter().filter(|b| alone(b)).cloned());
                     }
@@ -6015,6 +6031,12 @@ mod format_floor_tests {
         // field is as it was and its description says so. An older build refuses
         // such an entry by name, so the floor stays put.
         //
+        // A recipe's `LIST || command` is one step, `or-else`, holding the steps
+        // of the list and the command. It takes the place of `fallback`, which
+        // stated the command alone and left which steps it answers for unsaid.
+        // An older build refuses an `or-else` step as an operation it does not
+        // know, loudly, and this one a `fallback`, so the floor stays.
+        //
         // A target a pattern target makes says what a rule of its own gives it to
         // need (`own_rule`), and an entry that `extends` may add to what a pattern
         // target makes. A target accepts no field it does not know, so an older
@@ -6037,7 +6059,7 @@ mod format_floor_tests {
         // tell it wrong (`by_pattern`). A target accepts no field it does not
         // know, so an older build refuses a file that states it, and the floor
         // stays.
-        const PLAN_SCHEMA_DIGEST: &str = "24c7dc26b8182829";
+        const PLAN_SCHEMA_DIGEST: &str = "f4e7c090a8bc0dd8";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
