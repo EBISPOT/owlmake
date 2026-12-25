@@ -552,8 +552,8 @@ def mirror(*, input: Optional[StrOrPath] = None, directory: Optional[StrOrPath] 
 
     Flags:
     input: (--input / -i)
-    directory: (--directory / -d) Directory to write mirrored imports into
-    output: (--output / -o) Output catalog path (XML catalog v001)
+    directory: (--directory / -d) Directory to write the ontology and its imports into
+    output: (--output / -o) Catalog to write (`catalog-v001.xml` in the directory if it is not given)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -589,8 +589,8 @@ def _chain_mirror(self, *, input: Optional[StrOrPath] = None, directory: Optiona
 
     Flags:
     input: (--input / -i)
-    directory: (--directory / -d) Directory to write mirrored imports into
-    output: (--output / -o) Output catalog path (XML catalog v001)
+    directory: (--directory / -d) Directory to write the ontology and its imports into
+    output: (--output / -o) Catalog to write (`catalog-v001.xml` in the directory if it is not given)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -720,9 +720,9 @@ def reason(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = N
     input: (--input / -i) Input ontology path
     output: (--output / -o) Output ontology path
     format: (--format / -f) Output format (overrides inference from the output extension)
-    reasoner: (--reasoner / -r) Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with; `structural`/`emr` likewise. `owlmake` is that same reasoner with sound union-elimination, which is more complete on disjunctions. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)
+    reasoner: (--reasoner / -r) Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with. `emr` is that reasoner over superclass expressions too: with the `SubClass` axioms it asserts each class's inferred `p some C` superclasses. `owlmake` is it with sound union-elimination, which is more complete on disjunctions. `structural` takes the hierarchy as it is asserted. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)
     annotate_inferred_axioms: (--annotate-inferred-axioms / -a) Annotate asserted inferred axioms with `is_inferred true` (`true` or `yes` in any case)
-    axiom_generators: (--axiom-generators / -A) Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`. Repeatable / comma-separated. Default: `SubClass`
+    axiom_generators: (--axiom-generators / -A) Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`, separated by spaces or commas. The first list given is the one read. Default: `SubClass`
     properties: (--properties) The object properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named object property in the signature
     include_indirect: (--include-indirect / -d) Assert all (indirect) subsumptions, not just the direct ones (`true` or `yes` in any case)
     equivalent_classes_allowed: (--equivalent-classes-allowed / -e) Equivalent-class policy: `all` (allow), `none` (error on any inferred equivalence) or `asserted-only` (error only on an inferred equivalence that is not already asserted). `true`/`false` alias `all`/`none`
@@ -789,9 +789,9 @@ def _chain_reason(self, *, input: Optional[StrOrPath] = None, output: Optional[S
     input: (--input / -i) Input ontology path
     output: (--output / -o) Output ontology path
     format: (--format / -f) Output format (overrides inference from the output extension)
-    reasoner: (--reasoner / -r) Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with; `structural`/`emr` likewise. `owlmake` is that same reasoner with sound union-elimination, which is more complete on disjunctions. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)
+    reasoner: (--reasoner / -r) Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with. `emr` is that reasoner over superclass expressions too: with the `SubClass` axioms it asserts each class's inferred `p some C` superclasses. `owlmake` is it with sound union-elimination, which is more complete on disjunctions. `structural` takes the hierarchy as it is asserted. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)
     annotate_inferred_axioms: (--annotate-inferred-axioms / -a) Annotate asserted inferred axioms with `is_inferred true` (`true` or `yes` in any case)
-    axiom_generators: (--axiom-generators / -A) Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`. Repeatable / comma-separated. Default: `SubClass`
+    axiom_generators: (--axiom-generators / -A) Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`, separated by spaces or commas. The first list given is the one read. Default: `SubClass`
     properties: (--properties) The object properties whose inferred assertions the `PropertyAssertion` generator asserts, as IRIs or CURIEs. Repeatable / comma-separated. Default: every named object property in the signature
     include_indirect: (--include-indirect / -d) Assert all (indirect) subsumptions, not just the direct ones (`true` or `yes` in any case)
     equivalent_classes_allowed: (--equivalent-classes-allowed / -e) Equivalent-class policy: `all` (allow), `none` (error on any inferred equivalence) or `asserted-only` (error only on an inferred equivalence that is not already asserted). `true`/`false` alias `all`/`none`
@@ -2124,7 +2124,7 @@ def extract(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = 
     copy_ontology_annotations: (--copy-ontology-annotations / -c) Copy the source ontology's ontology-level annotations into the module (`<bool>`, default false)
     annotate_with_source: (--annotate-with-source / -a) Annotate extracted terms with rdfs:isDefinedBy / oboInOwl:source = their source ontology IRI (`true` or `yes` in any case; default false)
     individuals: (--individuals / -n) Handle individuals: include|minimal|definitions|exclude
-    imports: (--imports / -M) Handle imports: include|exclude. owlmake operates on the already-merged input (it does not follow owl:imports during extract), so `include` is a no-op and `exclude` drops any owl:imports declarations
+    imports: (--imports / -M) Handle imports: `include` takes the module from the document and everything it imports, `exclude` from the document alone
     intermediates: (--intermediates / -N) Handle intermediate terms: all|minimal|none
     sources: (--sources / -s) Mapping file of term→source ontology IRI, one `TERM<tab/space>SOURCE_IRI` per line, used by --annotate-with-source
     force: (--force / -f) Extract even when the ontology names none of the terms (`true` or `yes` in any case; default false)
@@ -2195,7 +2195,7 @@ def _chain_extract(self, *, input: Optional[StrOrPath] = None, output: Optional[
     copy_ontology_annotations: (--copy-ontology-annotations / -c) Copy the source ontology's ontology-level annotations into the module (`<bool>`, default false)
     annotate_with_source: (--annotate-with-source / -a) Annotate extracted terms with rdfs:isDefinedBy / oboInOwl:source = their source ontology IRI (`true` or `yes` in any case; default false)
     individuals: (--individuals / -n) Handle individuals: include|minimal|definitions|exclude
-    imports: (--imports / -M) Handle imports: include|exclude. owlmake operates on the already-merged input (it does not follow owl:imports during extract), so `include` is a no-op and `exclude` drops any owl:imports declarations
+    imports: (--imports / -M) Handle imports: `include` takes the module from the document and everything it imports, `exclude` from the document alone
     intermediates: (--intermediates / -N) Handle intermediate terms: all|minimal|none
     sources: (--sources / -s) Mapping file of term→source ontology IRI, one `TERM<tab/space>SOURCE_IRI` per line, used by --annotate-with-source
     force: (--force / -f) Extract even when the ontology names none of the terms (`true` or `yes` in any case; default false)
@@ -3191,11 +3191,11 @@ def query(*, input: Optional[StrOrPath] = None, query: Optional[Sequence[Sequenc
     construct: (--construct / -c) Run a SPARQL CONSTRUCT query (REPEATABLE), writing each constructed RDF graph to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). The serialization format follows --format when it names an RDF syntax (ttl/turtle, nt/ntriples, rdfxml/owl, jsonld), else the OUTPUT extension, else Turtle
     select: (--select / -s) Run a SPARQL SELECT query (REPEATABLE), writing each result table to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). Equivalent to --query for a SELECT. EFO's `all_reports` and CL's `custom_reports` pass seven and five pairs
     query_pair: (--query-pair) Run one or more SPARQL queries `<FILE> <OUTPUT>` (repeatable). Each pair runs the query in FILE and writes its result table to OUTPUT in the chosen --format
-    queries: (--queries / -Q) Verify/run one or more SPARQL query files (repeatable). Results go to --output-dir (one file per query) or stdout
+    queries: (--queries / -Q) Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format
     update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output
     output: (--output / -o) Output file for a single query (defaults to stdout)
     output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries
-    format: (--format / -f) Result format: csv, tsv, json, txt, or an RDF syntax for CONSTRUCT. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`resolve_result_format`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
+    format: (--format / -f) Result format: csv, tsv, sxml or json for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
     use_graphs: (--use-graphs / -g) Load imports as named graphs and set the DEFAULT graph to the union of them all, so the query sees the root ontology plus its whole import closure; without the flag it sees only the root's own axioms. CL, UBERON and OBA all use `query -f tsv --use-graphs true` for their SPARQL exports
     tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates in memory
     keep_tdb_mappings: (--keep-tdb-mappings / -k) Keep the TDB directory. No-op (no TDB)
@@ -3256,11 +3256,11 @@ def _chain_query(self, *, input: Optional[StrOrPath] = None, query: Optional[Seq
     construct: (--construct / -c) Run a SPARQL CONSTRUCT query (REPEATABLE), writing each constructed RDF graph to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). The serialization format follows --format when it names an RDF syntax (ttl/turtle, nt/ntriples, rdfxml/owl, jsonld), else the OUTPUT extension, else Turtle
     select: (--select / -s) Run a SPARQL SELECT query (REPEATABLE), writing each result table to its OUTPUT (or, with a lone trailing FILE, to --output / stdout). Equivalent to --query for a SELECT. EFO's `all_reports` and CL's `custom_reports` pass seven and five pairs
     query_pair: (--query-pair) Run one or more SPARQL queries `<FILE> <OUTPUT>` (repeatable). Each pair runs the query in FILE and writes its result table to OUTPUT in the chosen --format
-    queries: (--queries / -Q) Verify/run one or more SPARQL query files (repeatable). Results go to --output-dir (one file per query) or stdout
+    queries: (--queries / -Q) Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format
     update: (--update / -u) Apply one or more SPARQL UPDATE files to the model before output (repeatable). The updated model is what gets passed along the chain and saved by --output
     output: (--output / -o) Output file for a single query (defaults to stdout)
     output_dir: (--output-dir / -O) Directory for query outputs. Used by --queries
-    format: (--format / -f) Result format: csv, tsv, json, txt, or an RDF syntax for CONSTRUCT. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`resolve_result_format`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
+    format: (--format / -f) Result format: csv, tsv, sxml or json for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. The default is EMPTY, meaning "not given": an absent `--format` means "derive it", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` — a typo whose `tmp/pre_seed.txt` is expected to come out as CSV
     use_graphs: (--use-graphs / -g) Load imports as named graphs and set the DEFAULT graph to the union of them all, so the query sees the root ontology plus its whole import closure; without the flag it sees only the root's own axioms. CL, UBERON and OBA all use `query -f tsv --use-graphs true` for their SPARQL exports
     tdb: (--tdb / -t) Load RDF onto disk via TDB. Accepted for compatibility; owlmake always evaluates in memory
     keep_tdb_mappings: (--keep-tdb-mappings / -k) Keep the TDB directory. No-op (no TDB)

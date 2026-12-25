@@ -132,12 +132,14 @@ thread_local! {
     /// `http://purl.obolibrary.org/obo/<ontology>#`, the ontology being the
     /// header's `ontology:` id as written, or `TEMP`.
     static DEFAULT_ID_SPACE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
-    /// The bare `[Typedef]` ids of the document being parsed that an `xref`
-    /// renames, with the IRI each names. OWL API resolves an unprefixed tag or
-    /// qualifier key through such a typedef (its relation-shorthand rule), so
-    /// UBERON's `{seeAlso="…"}` is `rdfs:seeAlso`, the xref of its `seeAlso`
-    /// typedef, not `oboInOwl:seeAlso`. Empty outside a read.
-    static TYPEDEF_XREF_IRIS: std::cell::RefCell<HashMap<String, String>> =
+    /// The unprefixed names the document being parsed gives its relations, in a
+    /// `[Typedef]`, a `relationship:`, an `intersection_of:` or a
+    /// `property_value:`, with the IRI each names. A tag or qualifier key of one of
+    /// these names is that relation: UBERON's `{seeAlso="…"}` is `rdfs:seeAlso`,
+    /// the xref of its `seeAlso` typedef, and CL's is `obo:cl#seeAlso`, as its
+    /// `property_value: seeAlso …` is; neither is `oboInOwl:seeAlso`. Empty
+    /// outside a read.
+    static RELATION_IRIS: std::cell::RefCell<HashMap<String, String>> =
         std::cell::RefCell::new(HashMap::new());
     /// Whether documents are read in the OWL API 4.5.6 profile ([`reading_456`]).
     static READS_456: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -291,10 +293,9 @@ const XSD_TERMS: &[&str] = &[
 /// `rdfs:label`, `comment` `rdfs:comment`, `is_obsolete` `owl:deprecated`, `def`
 /// `IAO:0000115`, `xref` `oboInOwl:hasDbXref` and so on through the OBO
 /// annotation vocabulary; an id with a prefix or a scheme expands as an id; a
-/// bare name that a `[Typedef]` with an `xref` declares is that xref's IRI
-/// (OWL API's `oboIdToIRI` with its typedef lookup); any other name is in the
-/// oboInOwl namespace. A name with a space names no property, and the read
-/// fails ([`load`] reports it).
+/// bare name the document gives a relation is that relation's IRI; any other
+/// name is in the oboInOwl namespace. A name with a space names no property, and
+/// the read fails ([`load`] reports it).
 fn tag_iri(tag: &str) -> String {
     if let Some(iri) = annotation_vocabulary(tag) {
         return iri.to_string();
@@ -309,7 +310,7 @@ fn tag_iri(tag: &str) -> String {
     }
     if tag.contains(':') {
         expand_curie(tag)
-    } else if let Some(iri) = TYPEDEF_XREF_IRIS.with(|t| t.borrow().get(tag).cloned()) {
+    } else if let Some(iri) = RELATION_IRIS.with(|t| t.borrow().get(tag).cloned()) {
         iri
     } else {
         format!("{OIO}{}", url_encode_local(tag))
@@ -803,7 +804,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     // `idspace: PREFIX NAMESPACE [description]` header lines: the document's own
     // CURIE bindings, consulted by `expand_curie` for the rest of the parse.
     TAG_PROPERTIES.with(|t| t.borrow_mut().clear());
-    TYPEDEF_XREF_IRIS.with(|t| t.borrow_mut().clear());
+    RELATION_IRIS.with(|t| t.borrow_mut().clear());
     READ_ERROR.with(|e| e.borrow_mut().take());
     IDSPACES.with(|m| {
         let mut m = m.borrow_mut();
@@ -949,9 +950,6 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
                     let xref = shorthand_xref(id, st);
                     let i = typedef_iri(id, xref.as_deref(), onto_ns.as_deref());
                     rel_map.insert(id.to_string(), i.clone());
-                    if xref.is_some() {
-                        TYPEDEF_XREF_IRIS.with(|t| t.borrow_mut().insert(id.to_string(), i.clone()));
-                    }
                     i
                 };
                 if st.get("is_metadata_tag") == Some("true") {
@@ -992,6 +990,17 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
             }
         }
     }
+
+    // Those names, and the predicates of the `property_value:` lines, are the
+    // relations a tag or qualifier key can name.
+    let mut relations = rel_map.clone();
+    if let Some(ns) = onto_ns.as_deref() {
+        let lines = header.all("property_value").chain(stanzas.iter().flat_map(|(_, st)| st.all("property_value")));
+        for name in lines.filter_map(|line| line.split_whitespace().next()).filter(|name| !name.contains(':')) {
+            relations.entry(name.to_string()).or_insert_with(|| format!("{ns}{name}"));
+        }
+    }
+    RELATION_IRIS.with(|t| *t.borrow_mut() = relations);
 
     // The header's annotations, each with the tag it is read from: a header
     // `property_value:`/`remark:` line is an ontology-level annotation, so the
@@ -1085,7 +1094,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
         }
     }
 
-    TYPEDEF_XREF_IRIS.with(|t| t.borrow_mut().clear());
+    RELATION_IRIS.with(|t| t.borrow_mut().clear());
     if let Some(e) = READ_ERROR.with(|e| e.borrow_mut().take()) {
         anyhow::bail!("could not read the OBO document: {e}");
     }
@@ -2923,21 +2932,23 @@ impl Ctx {
     /// different one.
     fn individual_id(&self, iri: &str) -> String {
         let id = self.curie(iri);
-        let expands_back = if id.starts_with("http://") || id.starts_with("https://") {
-            id == iri
-        } else {
-            match id.split_once(':') {
-                Some((prefix, local)) => match self.idspaces.iter().find(|(p, _)| p == prefix) {
-                    Some((_, ns)) => format!("{ns}{local}") == iri,
-                    None => expand_obo_id(&id) == iri,
-                },
-                None => expand_obo_id(&id) == iri,
-            }
-        };
-        if expands_back {
+        if self.expands_to(&id, iri) {
             id
         } else {
             iri.to_string()
+        }
+    }
+    /// Whether the reader expands `id` to `iri`.
+    fn expands_to(&self, id: &str, iri: &str) -> bool {
+        if id.starts_with("http://") || id.starts_with("https://") {
+            return id == iri;
+        }
+        let declared = id
+            .split_once(':')
+            .and_then(|(prefix, local)| Some((self.idspaces.iter().find(|(p, _)| p == prefix)?, local)));
+        match declared {
+            Some(((_, ns), local)) => iri.strip_prefix(ns.as_str()) == Some(local),
+            None => expand_obo_id(id) == iri,
         }
     }
     /// The IRI shortened against a namespace the DOCUMENT declares, or `None` when
@@ -4216,14 +4227,21 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
             }
         }
     }
-    // A clause target with no stanza of its own — an entity declared and
-    // labelled by an import — is commented from the closure's labels, while the
-    // document imports them. The document's own label wins where both exist.
+    // A clause target with no label here — an entity its import declares and
+    // labels — is commented from the labels of the closure, while the document
+    // imports it and its id says which entity it is. A cleaned document is
+    // written from its own frames and names nothing else. The ids are only
+    // compared, so they use none of the document's prefixes.
     let importing = model.ont.iter().any(|ac| matches!(ac.component, horned_owl::model::Component::Import(_)));
-    if importing {
-        for (iri, label) in &model.banner_labels {
-            labels.entry(ctx.id(iri)).or_insert_with(|| label.clone());
+    if importing && !model.obo_cleaned {
+        let used = ctx.used.borrow().clone();
+        for (iri, label) in crate::cmd::closure_labels(model) {
+            let id = ctx.id(&iri);
+            if ctx.expands_to(&id, &iri) {
+                labels.entry(id).or_insert(label);
+            }
         }
+        *ctx.used.borrow_mut() = used;
     }
 
     // The body is buffered because the header's `idspace:` lines can only be

@@ -106,10 +106,22 @@ const PREDECLARED: [(&str, &str); 55] = [
     ("xsd", "http://www.w3.org/2001/XMLSchema#"),
 ];
 
+/// How an IRI the grammar of RFC 3987 refuses is read.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Iris {
+    /// It fails the document.
+    Checked,
+    /// An absolute one is taken as it is written: `<http://x.org/a{b}>`. A
+    /// document read so numbers its unlabelled nodes with its anonymous
+    /// individuals, and states a `[ … ]` or a `( … )` as an object after what it
+    /// holds.
+    AsWritten,
+}
+
 /// Read the document `text` into `sink`, its relative IRIs resolved against
 /// `base`. Its unlabelled nodes are numbered from `*unlabelled`, which is
 /// left at the number after the last.
-pub(crate) fn read(text: &str, base: Option<&str>, unlabelled: &mut u64, sink: &mut impl Sink) -> Result<()> {
+pub(crate) fn read(text: &str, base: Option<&str>, iris: Iris, unlabelled: &mut u64, sink: &mut impl Sink) -> Result<()> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut parser = Parser {
         text,
@@ -122,6 +134,7 @@ pub(crate) fn read(text: &str, base: Option<&str>, unlabelled: &mut u64, sink: &
         predicate: None,
         unlabelled: *unlabelled,
         typed_lists: HashSet::new(),
+        iris,
         sink,
     };
     if let Some(base) = base {
@@ -138,6 +151,8 @@ enum Node {
     Iri(String),
     /// A blank node, by the identifier its name carries.
     Blank(String),
+    /// An unlabelled node numbered with the anonymous individuals.
+    Numbered(u64),
 }
 
 impl Node {
@@ -145,6 +160,7 @@ impl Node {
         match self {
             Node::Iri(iri) => iri.clone(),
             Node::Blank(id) => format!("_:genid-nodeid-{id}"),
+            Node::Numbered(n) => format!("_:genid{n}"),
         }
     }
 }
@@ -166,6 +182,7 @@ impl fmt::Display for Value {
         match self {
             Value::Node(Node::Iri(iri)) => write!(f, "{iri}"),
             Value::Node(Node::Blank(id)) => write!(f, "_:{id}"),
+            Value::Node(Node::Numbered(n)) => write!(f, "_:genid{n}"),
             Value::Literal { label, lang: Some(lang), .. } => write!(f, "\"{label}\"@{lang}"),
             Value::Literal { label, datatype: Some(d), .. } => write!(f, "\"{label}\"^^<{d}>"),
             Value::Literal { label, .. } => write!(f, "\"{label}\"^^<{XSD_STRING}>"),
@@ -180,6 +197,7 @@ struct Parser<'t, 's, S: Sink> {
     pushback: Vec<char>,
     line: usize,
     base: Option<Iri>,
+    iris: Iris,
     namespaces: HashMap<String, String>,
     subject: Option<Node>,
     predicate: Option<String>,
@@ -497,7 +515,9 @@ impl<S: Sink> Parser<'_, '_, S> {
             return Ok(nil);
         }
         let first = self.unlabelled_node();
-        self.state(Value::Node(first.clone()))?;
+        if self.iris == Iris::Checked {
+            self.state(Value::Node(first.clone()))?;
+        }
         let (subject, predicate) = (self.subject.take(), self.predicate.take());
         self.subject = Some(first.clone());
         self.predicate = Some(RDF_FIRST.to_string());
@@ -514,6 +534,9 @@ impl<S: Sink> Parser<'_, '_, S> {
         self.report(&cell, RDF_REST, Value::Node(Node::Iri(RDF_NIL.to_string())))?;
         self.subject = subject;
         self.predicate = predicate;
+        if self.iris == Iris::AsWritten {
+            self.state(Value::Node(first.clone()))?;
+        }
         Ok(first)
     }
 
@@ -522,7 +545,9 @@ impl<S: Sink> Parser<'_, '_, S> {
         let c = self.read();
         self.verify(c, "[")?;
         let node = self.unlabelled_node();
-        self.state(Value::Node(node.clone()))?;
+        if self.iris == Iris::Checked {
+            self.state(Value::Node(node.clone()))?;
+        }
         self.skip_wsc();
         let c = self.read();
         if c != Some(']') {
@@ -536,6 +561,9 @@ impl<S: Sink> Parser<'_, '_, S> {
             self.verify(c, "]")?;
             self.subject = subject;
             self.predicate = predicate;
+        }
+        if self.iris == Iris::AsWritten {
+            self.state(Value::Node(node.clone()))?;
         }
         Ok(node)
     }
@@ -606,7 +634,7 @@ impl<S: Sink> Parser<'_, '_, S> {
     }
 
     fn absolute(&self, iri: String) -> Result<String> {
-        if let Err(e) = Iri::parse(&iri) {
+        if let (Err(e), Iris::Checked) = (Iri::parse(&iri), self.iris) {
             return Err(self.fatal(e));
         }
         if !iri.contains(':') {
@@ -729,6 +757,9 @@ impl<S: Sink> Parser<'_, '_, S> {
     }
 
     fn unlabelled_node(&mut self) -> Node {
+        if self.iris == Iris::AsWritten {
+            return Node::Numbered(self.sink.next_id());
+        }
         let n = self.unlabelled;
         self.unlabelled += 1;
         Node::Blank(format!("{UNLABELLED}{n}"))
@@ -755,6 +786,10 @@ impl<S: Sink> Parser<'_, '_, S> {
                 self.verify(c, "^")?;
                 self.skip_wsc();
                 match self.value()? {
+                    // Where an untyped literal stays untyped, `xsd:string` types one.
+                    Value::Node(Node::Iri(datatype)) if datatype == XSD_STRING && self.iris == Iris::AsWritten => {
+                        Ok(Value::typed(label, XSD_STRING))
+                    }
                     Value::Node(Node::Iri(datatype)) if datatype == RDF_LANG_STRING || datatype == XSD_STRING => {
                         Ok(Value::Literal { label, lang: None, datatype: None })
                     }
@@ -1011,7 +1046,7 @@ mod tests {
     fn lines(text: &str) -> Vec<String> {
         let mut sink = Lines::default();
         let mut unlabelled = 1;
-        read(text, Some("file:/d/x.ttl"), &mut unlabelled, &mut sink).unwrap();
+        read(text, Some("file:/d/x.ttl"), Iris::Checked, &mut unlabelled, &mut sink).unwrap();
         sink.0.iter().map(|l| l.replace("http://www.w3.org/1999/02/22-rdf-syntax-ns#", "rdf:")).collect()
     }
 
@@ -1071,7 +1106,7 @@ mod tests {
     #[test]
     fn an_absolute_iri_with_a_refused_character_is_an_error() {
         let mut sink = Lines::default();
-        let error = read("<http://x.org/{a}> <p> <o> .", None, &mut 1, &mut sink).unwrap_err();
+        let error = read("<http://x.org/{a}> <p> <o> .", None, Iris::Checked, &mut 1, &mut sink).unwrap_err();
         assert_eq!(error.to_string(), "Unexpected character U+7B at index 13: http://x.org/{a} [line 1]");
     }
 }

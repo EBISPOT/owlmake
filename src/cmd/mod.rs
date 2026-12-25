@@ -126,6 +126,12 @@ impl CommonArgs {
         resolve_imports_auto(model, None, input)
     }
 
+    /// Where a command given these options finds the imports of the document at
+    /// `input`, as [`CommonArgs::apply_catalog`] resolves them.
+    fn imports_from(&self, input: Option<&Path>) -> crate::model::ImportsFrom {
+        crate::model::ImportsFrom { catalog: self.catalog.clone(), input: input.map(Path::to_path_buf) }
+    }
+
     /// The prefixes this command line supplies, in the order given: those of each
     /// `--prefixes`/`--add-prefixes` context file (both JSON-LD forms, a bare
     /// namespace string and `{"@id": …, "@prefix": true}`), then each
@@ -153,8 +159,9 @@ impl CommonArgs {
 
     /// Bind this command line's prefixes into `context`, the one a CURIE it is
     /// given is read with: a `--prefixes` file in place of the built-in map, or
-    /// none under `--noprefixes`, then each `--add-prefixes` file, `--prefix` and
-    /// `--add-prefix`, in that order.
+    /// none under `--noprefixes`, then the first `--add-prefixes` file, and each
+    /// `--prefix` and `--add-prefix`, in that order. A CURIE is read with one
+    /// `--add-prefixes` file; what a command writes declares the prefixes of all.
     pub fn bind(&self, context: &mut crate::context::Context) -> Result<()> {
         if let Some(file) = &self.prefixes {
             *context = crate::context::Context::without_builtin();
@@ -165,7 +172,7 @@ impl CommonArgs {
         } else if self.noprefixes {
             *context = crate::context::Context::without_builtin();
         }
-        for file in &self.add_prefixes {
+        if let Some(file) = self.add_prefixes.first() {
             let only = CommonArgs { add_prefixes: vec![file.clone()], ..Default::default() };
             for (name, ns) in only.given_prefixes()? {
                 context.bind(&name, &ns);
@@ -267,19 +274,51 @@ fn single_input(input: Option<&Path>, common: &CommonArgs) -> Result<(Model, Str
 }
 
 /// Resolve the working model for a command: use the model piped from the previous
-/// chain step if present, otherwise load `--input` (or `--input-iri`). Honors the
-/// global `--input-format` override. Errors when no source exists.
+/// chain step if present, with its imports closure ([`hold_imports`]), otherwise
+/// load `--input` (or `--input-iri`). Honors the global `--input-format` override.
+/// Errors when no source exists.
 pub fn take_or_load(piped: Option<Model>, input: Option<&Path>, common: &CommonArgs) -> Result<Model> {
     common.activate();
-    if let Some(model) = piped {
+    if let Some(mut model) = piped {
+        hold_imports(&mut model)?;
         return Ok(model);
     }
     let (mut model, src) = single_input(input, common)?;
+    model.imports_from = Some(common.imports_from(input));
     common.apply_catalog(&mut model, input)?;
     if crate::progress::verbosity() >= 1 {
         status!("loaded {}: {} axioms", src, model.ont.iter().count());
     }
     Ok(model)
+}
+
+/// The root ontology a command works on and each ontology of its imports closure,
+/// read on its own, in the order they are followed.
+pub(crate) fn take_or_load_documents(
+    piped: Option<Model>,
+    input: Option<&Path>,
+    common: &CommonArgs,
+) -> Result<merge::Input> {
+    common.activate();
+    let root = match piped {
+        Some(mut model) => {
+            set_imports_apart(&mut model);
+            model
+        }
+        None => {
+            let (mut model, _) = single_input(input, common)?;
+            model.imports_from = Some(common.imports_from(input));
+            model
+        }
+    };
+    let from = root.imports_from.clone().unwrap_or_default();
+    let (map, base) = import_resolution(from.catalog.as_deref(), from.input.as_deref())?;
+    let mut read = Vec::new();
+    for_each_import(imports_of(&root), &command_import_rule(&map, &base), |source, doc, _| {
+        read.push((source, doc));
+        Ok(())
+    })?;
+    Ok(merge::Input::new(root, read, true))
 }
 
 /// Read the entities of the imports closure of `model`, a document loaded
@@ -296,6 +335,7 @@ pub(crate) fn read_imports_closure(
     input: Option<&Path>,
     common: &CommonArgs,
 ) -> Result<()> {
+    model.imports_from = Some(common.imports_from(input));
     if model.imports_closure.is_some() {
         return Ok(());
     }
@@ -351,14 +391,16 @@ pub(crate) fn read_imports(
 /// closure. The document is still read with its imports closure
 /// ([`read_imports_closure`]): an import that resolves nowhere fails the load,
 /// and the closure decides what the root writes of an entity it only names. A
-/// piped model is used as the command before it left it.
+/// piped model is the root the command before left, its closure held apart
+/// ([`set_imports_apart`]).
 pub fn take_or_load_no_imports(
     piped: Option<Model>,
     input: Option<&Path>,
     common: &CommonArgs,
 ) -> Result<Model> {
     common.activate();
-    if let Some(model) = piped {
+    if let Some(mut model) = piped {
+        set_imports_apart(&mut model);
         return Ok(model);
     }
     let (mut model, _) = single_input(input, common)?;
@@ -551,7 +593,7 @@ pub fn maybe_save(model: &mut Model, output: Option<&Path>, format: Option<&str>
         // A command whose product IS the closure collapsed into one document
         // (`merge`, `extract`, `subset`) has called
         // `Model::detach_import_closure`: it has no closure and imports nothing.
-        restore_root_for_save(model);
+        set_imports_apart(model);
         let fmt = resolve_format(format, out)?;
         if crate::progress::verbosity() >= 1 {
             status!("saving {}: {} axioms", out.display(), model.ont.iter().count());
@@ -561,26 +603,62 @@ pub fn maybe_save(model: &mut Model, output: Option<&Path>, format: Option<&str>
     Ok(())
 }
 
-/// Undo the lending of the closure for a save that writes the ROOT ontology:
-/// the axioms the imports contributed come back out of the component set, and
-/// what the ontology says it imports stands for them again. Every save of a
-/// model whose closure is lent and that is NOT itself a collapse (`merge`,
-/// `extract`, `subset` call [`Model::detach_import_closure`] instead) goes
-/// through this — [`maybe_save`], and the owltools emulation's own `-o` save.
-pub(crate) fn restore_root_for_save(model: &mut Model) {
-    if !model.imported_components.is_empty() {
-        use horned_owl::model::MutableOntology;
-        let doomed: Vec<_> = model
-            .ont
-            .iter()
-            .filter(|ac| model.imported_components.contains(*ac))
-            .cloned()
-            .collect();
-        for ac in doomed {
-            model.ont.remove(&ac);
+/// Leave `model` the root ontology alone, its imports closure held apart from it
+/// ([`Model::imports_apart`]): the axioms the imports contributed come out of the
+/// component set, and what the ontology says it imports stands for them again.
+/// Every save of a model whose closure is lent and that is NOT itself a collapse
+/// (`merge`, `extract`, `subset` call [`Model::detach_import_closure`] instead)
+/// goes through this — [`maybe_save`], and the owltools emulation's own `-o`
+/// save — and so does a command that works on the root alone. A model with no
+/// closure lent to it is left as it is.
+pub(crate) fn set_imports_apart(model: &mut Model) {
+    use horned_owl::model::MutableOntology;
+    if !std::mem::take(&mut model.closure_lent) {
+        return;
+    }
+    let mut components: std::collections::HashSet<_> = std::mem::take(&mut model.imported_components)
+        .into_iter()
+        .filter(|ac| model.ont.remove(ac))
+        .collect();
+    components.extend(std::mem::take(&mut model.also_imported));
+    let sources = std::mem::take(&mut model.import_sources);
+    model.imports_apart = Some(crate::model::ImportsApart { sources, components });
+}
+
+/// Give `model`, which a command before in the chain left, its imports closure:
+/// the content [`set_imports_apart`] holds, or, for a document read without it or
+/// one that has come to import something else, the closure read from where the
+/// document's imports are found.
+pub(crate) fn hold_imports(model: &mut Model) -> Result<()> {
+    if model.closure_lent || take_imports_back(model) || imports_of(model).is_empty() {
+        return Ok(());
+    }
+    let Some(from) = model.imports_from.clone() else { return Ok(()) };
+    model.imports_closure = None;
+    model.banner_docs.retain(|doc| doc.root);
+    let common = CommonArgs { catalog: from.catalog, ..Default::default() };
+    common.apply_catalog(model, from.input.as_deref())
+}
+
+/// Give `model` the content of its imports closure that is held apart from it.
+/// False when it holds none, or no longer imports what the content stands for.
+pub(crate) fn take_imports_back(model: &mut Model) -> bool {
+    use horned_owl::model::MutableOntology;
+    let Some(apart) = model.imports_apart.take() else { return false };
+    let declared: std::collections::BTreeSet<String> = imports_of(model).into_iter().collect();
+    if declared != apart.sources.iter().filter(|s| s.direct).map(|s| s.iri.clone()).collect() {
+        return false;
+    }
+    for ac in apart.components {
+        if model.ont.insert(ac.clone()) {
+            model.imported_components.insert(ac);
+        } else {
+            model.also_imported.insert(ac);
         }
     }
-    model.closure_lent = false;
+    model.import_sources = apart.sources;
+    model.closure_lent = true;
+    true
 }
 
 /// Resolve `model`'s `owl:imports` through the XML `catalog` and lend `model` the
@@ -742,6 +820,28 @@ pub(crate) fn for_each_import(
     Ok(())
 }
 
+/// The ontology `model` holds without what its imports lent it, and each ontology
+/// of its imports closure, read again from where the closure was read from.
+pub(crate) fn closure_documents(model: &Model) -> Result<(Model, Vec<(crate::model::ImportSource, Model)>)> {
+    let mut root = model.clone();
+    if root.import_sources.is_empty() {
+        return Ok((root, Vec::new()));
+    }
+    set_imports_apart(&mut root);
+    let imports = model
+        .import_sources
+        .iter()
+        .map(|source| {
+            let imported = match &source.path {
+                Some(path) => crate::io::load_import(path)?,
+                None => crate::io::load_iri(&source.iri, None)?,
+            };
+            Ok((source.clone(), imported))
+        })
+        .collect::<Result<_>>()?;
+    Ok((root, imports))
+}
+
 /// Lend `model` the content of an ontology it imports, read from `source`,
 /// recording what was lent so that a save of the root can take it back out.
 pub(crate) fn lend_import(model: &mut Model, source: crate::model::ImportSource, imported: &Model) {
@@ -752,12 +852,10 @@ pub(crate) fn lend_import(model: &mut Model, source: crate::model::ImportSource,
     // business alone (it drops the secondary's identity and imports, and
     // gates its ontology annotations), and this cannot fall out of step with
     // it. An axiom the root asserts itself is not borrowed and stays.
-    let borrowed: Vec<_> = imported
-        .ont
-        .iter()
-        .filter(|c| !model.ont.i().contains(c))
-        .cloned()
-        .collect();
+    use horned_owl::model::HigherKinded;
+    let (stated, borrowed): (Vec<_>, Vec<_>) =
+        imported.ont.iter().cloned().partition(|c| model.ont.i().contains(c));
+    model.also_imported.extend(stated.into_iter().filter(|c| !c.is_meta() && !model.imported_components.contains(c)));
     // The closure's entities decide what the root, written among its
     // imports, states of an entity it only names. The save drops the
     // borrowed axioms again, which is exactly when this record is the only
@@ -874,12 +972,26 @@ pub(crate) fn fold_banner_docs(
         .filter(|d| !d.root)
         .filter(|d| d.iri.is_none() || seen.insert((d.iri.clone(), d.version.clone())))
         .collect();
-    let mut hashes: Vec<i32> = vec![crate::owlapi_hash::ontology_id_hash(root_iri, root_version)];
-    hashes.extend(others.iter().map(|d| crate::owlapi_hash::ontology_id_hash(d.iri.as_deref(), d.version.as_deref())));
-    let ordered = crate::owlapi_hash::ontology_set_order(&hashes)
-        .into_iter()
-        .map(|i| if i == 0 { root_labels } else { &*others[i - 1].labels });
+    // Two documents in one place of the set stand in the order they were opened.
+    let opened_before_root = docs.iter().position(|d| d.root).unwrap_or(0).min(others.len());
+    let mut opened: Vec<_> =
+        others.iter().map(|d| (d.iri.as_deref(), d.version.as_deref(), &*d.labels)).collect();
+    opened.insert(opened_before_root, (root_iri, root_version, root_labels));
+    let hashes: Vec<i32> =
+        opened.iter().map(|(iri, version, _)| crate::owlapi_hash::ontology_id_hash(*iri, *version)).collect();
+    let ordered = crate::owlapi_hash::ontology_set_order(&hashes).into_iter().map(|i| opened[i].2);
     fold_labels(ordered).into_iter().map(|(subj, label)| (subj, label.short_form())).collect()
+}
+
+/// The label each entity has among `model` and the documents opened with it, as
+/// they stand when `model` is written: folded over those documents, or the
+/// labels gathered for a model that holds none of them.
+pub(crate) fn closure_labels(model: &Model) -> std::collections::HashMap<String, String> {
+    if model.banner_docs.is_empty() {
+        return model.banner_labels.clone();
+    }
+    let (iri, version) = crate::build::model_ontology_id(model);
+    fold_banner_docs(&model.banner_docs, iri.as_deref(), version.as_deref(), &doc_labels(model))
 }
 
 /// Resolve the `owl:imports` closure with no catalog named on the command line.

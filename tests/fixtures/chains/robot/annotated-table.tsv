@@ -1,0 +1,4 @@
+ID	LABEL	SubClass Of
+http://e.org/imp#B	b	
+http://e.org/x#A	a	http://e.org/imp#p some b
+http://e.org/x#D	d	a|b

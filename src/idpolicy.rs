@@ -25,6 +25,7 @@ use horned_owl::model::{
 use horned_owl::vocab::Facet;
 
 use crate::io;
+use crate::io::entities::{self, Kind};
 use crate::model::Model;
 
 const IDDIGITS: &str = "http://purl.obolibrary.org/obo/IAO_0000596";
@@ -118,6 +119,29 @@ pub fn read(path: &Path, manchester: bool) -> Result<IdPolicy> {
     Ok(policy(&model, text.as_deref()))
 }
 
+/// Every entity `model` uses in a position only its kind can have and does not
+/// declare as that kind, one sentence for each. A named individual needs no
+/// declaration, and neither does an entity of the OWL, RDF, RDFS and XSD
+/// vocabularies.
+fn undeclared_entities(model: &Model) -> Vec<String> {
+    let declared = entities::declared(model);
+    let undeclared = entities::signature(model).into_iter().filter(|e| !declared.contains(e));
+    undeclared
+        .filter(|(_, iri)| !crate::profile::is_reserved(iri))
+        .filter_map(|(kind, iri)| {
+            let kind = match kind {
+                Kind::Class => "class",
+                Kind::ObjectProperty => "object property",
+                Kind::DataProperty => "data property",
+                Kind::AnnotationProperty => "annotation property",
+                Kind::Datatype => "datatype",
+                Kind::NamedIndividual => return None,
+            };
+            Some(format!("Use of undeclared {kind}: {iri}"))
+        })
+        .collect()
+}
+
 /// The policy `model` states. `text` is the document, where it is Manchester
 /// syntax.
 fn policy(model: &Model, text: Option<&str>) -> IdPolicy {
@@ -125,9 +149,7 @@ fn policy(model: &Model, text: Option<&str>) -> IdPolicy {
     let mut whole = |message: String| found.push(Finding { line: 0, message });
 
     if text.is_some() {
-        for reason in crate::profile::undeclared_entities(model) {
-            whole(reason);
-        }
+        undeclared_entities(model).into_iter().for_each(&mut whole);
     }
     let name = model.ont.iter().find_map(|ac| match &ac.component {
         Component::OntologyID(id) => id.iri.as_ref().map(|i| i.to_string()),

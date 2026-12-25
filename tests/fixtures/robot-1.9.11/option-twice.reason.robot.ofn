@@ -1,0 +1,55 @@
+Prefix(:=<http://example.org/x#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/x>
+Annotation(rdfs:comment "ont")
+
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:C))
+Declaration(Class(:W))
+Declaration(ObjectProperty(:p))
+Declaration(NamedIndividual(:i))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :A (a)
+
+AnnotationAssertion(rdfs:label :A "a")
+
+# Class: :B (b)
+
+AnnotationAssertion(rdfs:label :B "b")
+EquivalentClasses(:B ObjectIntersectionOf(:A ObjectSomeValuesFrom(:p :A)))
+SubClassOf(:B :A)
+
+# Class: :C (:C)
+
+SubClassOf(:C :B)
+
+# Class: :W (w)
+
+AnnotationAssertion(rdfs:label :W "w")
+SubClassOf(:W :C)
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: :i (:i)
+
+ClassAssertion(:C :i)
+
+
+)

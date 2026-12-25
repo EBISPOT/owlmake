@@ -1,0 +1,11 @@
+@prefix :      <http://example.org/> .
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+[ :has    :a ;
+  :says   "named by nothing"
+] .
+
+[ rdf:first :b ; rdf:rest ( :c ) ] .
+
+_:b0    :has    _:b0 ;
+        :says   "names itself" .
