@@ -297,16 +297,22 @@ fn pattern_product_targets(plan: &Plan) -> Vec<String> {
 }
 
 /// The import id `target` names, when it is one of that import's mirror targets:
-/// `mirror-<id>`, or `<mirrordir>/<id>.owl` under whichever directory the plan's
-/// `mirrors` group puts them in. The merged mirror is NOT one of these — it has a
-/// rule of its own and runs as an ordinary recipe. Neither is a mirror nothing in
-/// the build makes, which is a file, nor the `mirror-<id>` of a mirror that no
-/// phony fetches: the plan's `native_targets` hold each one that it has steps for.
+/// `mirror-<id>`, or `<id>.owl` in the directory the plan keeps its mirrors in
+/// ([`spec::mirror_dir`]). A file of that name in any other directory is another
+/// target: `components/hp.owl` is no mirror. The merged mirror is NOT one of these
+/// — it has a rule of its own and runs as an ordinary recipe. Neither is a mirror
+/// nothing in the build makes, which is a file, nor the `mirror-<id>` of a mirror
+/// that no phony fetches: the plan's `native_targets` hold each one that it has
+/// steps for.
 fn mirror_target_id(plan: &Plan, target: &str) -> Option<String> {
-    let name = std::path::Path::new(target).file_name()?.to_str()?;
-    let (id, phony) = match name.strip_prefix("mirror-") {
-        Some(rest) if target == name => (rest.to_string(), true),
-        _ => (name.strip_suffix(".owl")?.to_string(), false),
+    let target = crate::plan::plain_name(target);
+    let mirrors = crate::plan::plain_name(spec::mirror_dir(&plan.variables)).trim_end_matches('/');
+    let (id, phony) = match target.strip_prefix("mirror-").filter(|id| !id.contains('/')) {
+        Some(id) => (id.to_string(), true),
+        None => {
+            let file = target.strip_prefix(mirrors)?.strip_prefix('/')?;
+            (file.strip_suffix(".owl").filter(|id| !id.contains('/'))?.to_string(), false)
+        }
     };
     if id == "merged" {
         return None;

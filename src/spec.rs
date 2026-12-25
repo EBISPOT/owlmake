@@ -739,7 +739,7 @@ pub struct ArtefactSpec {
 
 /// The directory a plan keeps its mirrors in, from the ontology directory: its
 /// `MIRRORDIR`, or `mirror`.
-fn mirror_dir(variables: &std::collections::BTreeMap<String, String>) -> &str {
+pub(crate) fn mirror_dir(variables: &std::collections::BTreeMap<String, String>) -> &str {
     match variables.get("MIRRORDIR").map(|d| d.trim()) {
         Some(d) if !d.is_empty() => d,
         _ => "mirror",

@@ -589,14 +589,13 @@ impl Pin {
 }
 
 /// The import product whose module `target` names, when the plan records that
-/// product's own pipeline (`ImportPlan::steps`). The plan spells outputs
-/// repo-relative (`src/ontology/imports/x_import.owl`) while a caller names them
-/// from the ontology directory (`imports/x_import.owl`), so the match is on whole
-/// trailing path components, not on the file name alone — `mirror/x.owl` must not
-/// pass for `imports/x.owl`.
+/// product's own pipeline (`ImportPlan::steps`). Both are named from the ontology
+/// directory, and only the module's own path is the module: uPheno's
+/// `../patterns/imports/chebi_import.owl` is another file than its
+/// `imports/chebi_import.owl`, and has a rule of its own.
 pub fn import_module_for<'p>(plan: &'p Plan, target: &str) -> Option<&'p crate::plan::ImportPlan> {
-    let same = |a: &str| a == target || Path::new(a).ends_with(target) || Path::new(target).ends_with(a);
-    plan.imports.iter().find(|i| !i.steps.is_empty() && same(&i.output))
+    use crate::plan::plain_name;
+    plan.imports.iter().find(|i| !i.steps.is_empty() && plain_name(&i.output) == plain_name(target))
 }
 
 /// A target that is built only while the import modules are being rebuilt — the
@@ -886,10 +885,8 @@ fn made_from_a_mirror_with_a_rule(repo: &Repo, a: &ArtefactPlan) -> bool {
 /// over more than one data directory, and only the plan says which.
 fn is_native_pattern_product(repo: &Repo, p: &str) -> bool {
     let name = Path::new(p).file_name().and_then(|s| s.to_str()).unwrap_or("");
-    if matches!(
-        name,
-        "all_pattern_terms.txt" | "pattern_owl_seed.txt" | "pattern.owl" | "definitions.owl"
-    ) {
+    let product = matches!(name, "all_pattern_terms.txt" | "pattern_owl_seed.txt" | "pattern.owl" | "definitions.owl");
+    if product && repo.plan.native_targets.iter().any(|t| names_one_file(repo, t, p)) {
         return true;
     }
     let Some(dosdp) = repo.plan.dosdp.as_ref() else { return false };
