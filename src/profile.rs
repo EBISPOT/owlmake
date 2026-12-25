@@ -450,7 +450,6 @@ fn in_lexical_space(datatype: &str, value: &str) -> bool {
         })
         .collect()
     });
-    // `$` stands before a last line break too, which no form ends in.
     forms.get(datatype).is_none_or(|form| form.is_match(value))
 }
 

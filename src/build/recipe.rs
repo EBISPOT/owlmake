@@ -1547,39 +1547,27 @@ fn signal_name(number: i32) -> Option<&'static str> {
 // Bundled-tool shims (for tools reached *inside* an external script).
 // ---------------------------------------------------------------------------
 
-/// The directory of shims for `exe` under this run's emulation, made once for
-/// each binary and emulation: a script for each tool owlmake serves, under the
-/// tool's name, that starts `exe`. A step's shell has it first on its `PATH`
-/// ([`step_shell`]). That it cannot be made is an error: without it a script a
-/// step starts would reach whatever the machine has under those names.
+/// The directory of shims for `exe` under this run's emulation, made once in a
+/// run for each binary and emulation and removed when the run ends: a script for
+/// each tool owlmake serves, under the tool's name, that starts `exe`. A step's
+/// shell has it first on its `PATH` ([`step_shell`]). That it cannot be made is
+/// an error: without it a script a step starts would reach whatever the machine
+/// has under those names.
 fn shim_dir(exe: &Path) -> Result<PathBuf> {
-    type Key = (PathBuf, Vec<String>);
-    static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<Key, PathBuf>>> =
-        OnceLock::new();
-    let mut cache = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    let key = (exe.to_path_buf(), crate::build::emulation_args());
-    if let Some(d) = cache.get(&key) {
-        return Ok(d.clone());
-    }
-    let dir = install_shims(&key.0, &key.1)
-        .context("writing the directory owlmake serves its commands from, under the temporary directory")?;
-    cache.insert(key, dir.clone());
-    Ok(dir)
+    use std::hash::{Hash, Hasher};
+    let emulation = crate::build::emulation_args();
+    let mut kind = std::collections::hash_map::DefaultHasher::new();
+    (exe, &emulation).hash(&mut kind);
+    super::run_dirs::shims_dir(kind.finish(), |dir| install_shims(dir, exe, &emulation))
+        .context("writing the directory owlmake serves its commands from, under the temporary directory")
 }
 
 /// Write tiny `robot`/`jq`/`sssom`/`sed`/`grep`/`comm` shell scripts that re-exec
 /// `exe`'s matching subcommand (`robot <sub> …` maps to `owlmake <sub> …`, since
-/// owlmake's chaining harness carries those subcommand names), and return their
-/// directory. Each starts `exe` with `emulation` ahead of the subcommand, so a
-/// script a recipe runs writes as the build does.
-fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    exe.hash(&mut h);
-    emulation.hash(&mut h);
-    let dir = std::env::temp_dir()
-        .join(format!("owlmake-shims-{}-{:x}", std::process::id(), h.finish()));
-    std::fs::create_dir_all(&dir)?;
+/// owlmake's chaining harness carries those subcommand names) into `dir`. Each
+/// starts `exe` with `emulation` ahead of the subcommand, so a script a recipe
+/// runs writes as the build does.
+fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Result<()> {
     let exe = format!("{exe:?}{}", emulation.iter().map(|a| format!(" {a}")).collect::<String>());
     // The machine's program `name`: the first on the `PATH` after this
     // directory, given what the shim was given.
@@ -1716,7 +1704,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
         }
     }
-    Ok(dir)
+    Ok(())
 }
 
 /// The programs that are owlmake's own under any path, by file name, each
@@ -2279,7 +2267,9 @@ mod tests {
     /// nothing.
     #[test]
     fn every_shimmed_tool_is_bundled() {
-        let dir = install_shims(Path::new("/bin/true"), &["--shim-test".to_string()]).unwrap();
+        let dir = std::env::temp_dir().join(format!("owlmake_shims_served_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        install_shims(&dir, Path::new("/bin/true"), &["--shim-test".to_string()]).unwrap();
         let mut names: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())

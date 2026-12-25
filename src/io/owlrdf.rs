@@ -1462,17 +1462,6 @@ const RDF_PLAIN_LITERAL: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#Plai
 /// declared (named from the built-in owl/rdfs/rdf/xsd/dc/skos bindings or by
 /// `generate_prefix`) ∪ the structural `xml` namespace. Order: by prefix length,
 /// then lexicographically.
-///
-/// Exposed so the executor can stamp it back onto the model after writing: the
-/// next build step re-reads the file and picks the prefixes up from its
-/// `rdf:RDF` element, and om's in-memory OFN cache stands in for that read.
-/// Without it the generated prefixes (`doap`, `protege` — see
-/// `Model::imports_closure`) live only in the bytes on disk and every downstream
-/// artefact drops them.
-pub fn document_prefixes(model: &Model) -> Vec<(String, String)> {
-    owlapi_prefixes(model)
-}
-
 fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
     // namespace -> prefix, seeded with the built-in bindings.
     let mut ns2p: BTreeMap<String, String> = BTreeMap::new();
@@ -4345,7 +4334,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         crate::io::genid::compute(model, 0, 0)
     };
     // Publish which anonymous expressions ended up sharing ONE blank node, so the
-    // OFN cache written right after this can carry the fact to the next build step.
+    // OFN file handed on right after this can carry the fact to the next command.
     // Without it the identity is lost and the next RDF/XML write renumbers.
     if !model.owlapi_456 {
         model.rdf_shared_anon = genid_pass

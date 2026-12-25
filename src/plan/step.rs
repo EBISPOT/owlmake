@@ -692,6 +692,13 @@ pub fn capture_ref(name: &str) -> String {
     format!("{CAPTURE_REF_OPEN}{name}}}")
 }
 
+/// The marks around what stands in a recipe line's words, while a plan is
+/// written from it, for a value only a run knows: a parameter's, or what a
+/// command prints. A reader of the line that asks what a word is finds the
+/// mark and leaves the answer to the run; no plan holds one.
+pub(crate) const HELD_OPEN: char = '\u{2}';
+pub(crate) const HELD_CLOSE: char = '\u{3}';
+
 /// How a `{capture:NAME}` reference opens.
 pub const CAPTURE_REF_OPEN: &str = "{capture:";
 

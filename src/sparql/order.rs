@@ -450,7 +450,7 @@ impl Reader<'_> {
             }
             GraphPattern::Union { left, right } => {
                 let mark = self.mark();
-                let mut side = |reader: &mut Self, pattern: GraphPattern, number: i64| {
+                let side = |reader: &mut Self, pattern: GraphPattern, number: i64| {
                     let (inner, op) = reader.read(pattern)?;
                     let marked = GraphPattern::Extend {
                         inner: Box::new(inner),

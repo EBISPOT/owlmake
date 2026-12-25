@@ -2606,87 +2606,69 @@ fn a_recipe_that_names_its_own_input_does_not_also_read_the_first_prerequisite()
     assert_eq!(input, "src/ontology/components/a.ofn", "plan entry:\n{entry}");
 }
 
-/// An `.ofn` document is byte-clean wherever it is written: the state a cache
-/// carries about the document it stands in for lives in a companion beside it,
-/// never in the document's own bytes.
-///
-/// The companion is written only for owlmake's own cache, which is named for the
-/// target it stands in for — the cache for `x.owl` is `x.owl.ofn`. A `.ofn` a
-/// REPO names as a target has no such second extension and gets no companion,
-/// wherever it lives: uPheno's `$(SRCMERGED)` is `tmp/merged-upheno-edit.ofn`.
+/// An `.ofn` document a command writes is that one file: it holds its own content
+/// and nothing about the document it was made from, and nothing is written beside
+/// it, whatever its name.
 #[test]
-fn an_ofn_cache_keeps_its_state_in_a_companion() {
-    let dir = tmp("ofn_markers");
+fn an_ofn_document_is_the_only_file_written() {
+    let dir = tmp("ofn_alone");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("tmp")).unwrap();
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes/shared-nodes.owl");
+    let written: Vec<String> = ["merged-src.ofn", "src.owl.ofn"]
+        .iter()
+        .map(|name| {
+            let out = dir.join("tmp").join(name);
+            let run = bin().args(["convert", "-i"]).arg(&source).args(["-f", "ofn", "-o"]).arg(&out).output().unwrap();
+            assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+            std::fs::read_to_string(&out).unwrap()
+        })
+        .collect();
+    assert!(written[0].starts_with("Prefix("), "a document opens with its own content:\n{}", written[0]);
+    assert_eq!(written[0], written[1], "a document's name decides nothing of what it holds");
+    let mut left: Vec<_> = std::fs::read_dir(dir.join("tmp")).unwrap().flatten().map(|e| e.file_name()).collect();
+    left.sort();
+    assert_eq!(left, ["merged-src.ofn", "src.owl.ofn"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
 
-    // RDF/XML in, so there is an xmlns block for a marker to carry.
-    let src = dir.join("src.owl");
-    std::fs::write(
-        &src,
-        "<?xml version=\"1.0\"?>\n\
-         <rdf:RDF xmlns=\"http://www.w3.org/2002/07/owl#\"\n\
-              xmlns:owl=\"http://www.w3.org/2002/07/owl#\"\n\
-              xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"\n\
-              xmlns:rdfs=\"http://www.w3.org/2000/01/rdf-schema#\"\n\
-              xmlns:xsd=\"http://www.w3.org/2001/XMLSchema#\"\n\
-              xmlns:ex=\"http://example.org/\">\n\
-             <Ontology rdf:about=\"http://example.org/o\"/>\n\
-             <Class rdf:about=\"http://example.org/A\"/>\n\
-         </rdf:RDF>\n",
-    )
-    .unwrap();
-
-    let convert = |out: &std::path::Path| {
-        assert!(
-            bin().args(["convert", "-i"]).arg(&src).args(["-f", "ofn", "-o"]).arg(out)
-                .status().unwrap().success(),
-            "convert to {} should succeed",
-            out.display()
-        );
-        std::fs::read_to_string(out).unwrap()
+/// A functional-syntax document says nothing of which expressions were one blank
+/// node in the document it was made from, so a command that reads it writes each
+/// where it stands, whatever the file is called: as ROBOT 1.9.10 (ODK v1.6.1)
+/// writes `shared-nodes.owl` converted to `x.owl.ofn` and back.
+#[test]
+fn an_ofn_document_reads_back_as_what_it_says() {
+    let dir = tmp("ofn_shared_nodes");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes");
+    let convert = |from: &std::path::Path, format: &str, to: &std::path::Path| {
+        let run = bin()
+            .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1", "convert", "-i"])
+            .arg(from)
+            .args(["-f", format, "-o"])
+            .arg(to)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}: {}", to.display(), String::from_utf8_lossy(&run.stderr));
     };
-
-    // The repo's own target: its own content, and no companion at all.
-    let target = dir.join("tmp/merged-src.ofn");
-    let text = convert(&target);
-    assert!(
-        !text.starts_with('#'),
-        "a repo-named .ofn target must start with its own content:\n{}",
-        text.lines().next().unwrap_or("")
-    );
-    assert!(
-        !dir.join("tmp/.omcache/merged-src.ofn.omcache").exists(),
-        "a repo-named .ofn target is not a cache and gets no companion"
-    );
-
-    // owlmake's cache for `src.owl`: the document is just as clean, and the
-    // source's xmlns is carried beside it, keyed to the bytes it describes.
-    let cache = dir.join("tmp/src.owl.ofn");
-    let text = convert(&cache);
-    assert!(
-        !text.starts_with('#'),
-        "a cache document carries no markers of its own:\n{}",
-        text.lines().next().unwrap_or("")
-    );
-    let companion = std::fs::read_to_string(dir.join("tmp/.omcache/src.owl.ofn.omcache"))
-        .expect("the cache should have a companion");
-    assert!(
-        companion.contains("\n#rdfxmlns "),
-        "the companion should carry the source's xmlns:\n{companion}"
-    );
-    assert!(
-        companion.contains(&format!("#doc {}:", text.len())),
-        "the companion should name the bytes it describes:\n{companion}"
-    );
+    convert(&fixtures.join("shared-nodes.owl"), "ofn", &dir.join("x.owl.ofn"));
+    convert(&dir.join("x.owl.ofn"), "owl", &dir.join("out.owl"));
+    let written = std::fs::read_to_string(dir.join("out.owl")).unwrap();
+    let robot = std::fs::read_to_string(fixtures.join("shared-nodes.through-ofn.robot.owl")).unwrap();
+    for (i, (got, want)) in written.lines().zip(robot.lines()).enumerate() {
+        assert_eq!(got, want, "line {}", i + 1);
+    }
+    assert_eq!(written, robot);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The prefixes `--add-prefixes` adds are the document's own once it is
-/// written: a cache written with them, read back by a command of its own, has
+/// written: a file written with them, read back by a command of its own, has
 /// an OBO `idspace:` line for each and shortens with them, as ROBOT 1.9.8 does
 /// for the same commands (`tests/fixtures/add-prefixes-chain`).
 #[test]
-fn an_ofn_cache_reads_back_with_the_prefixes_added_when_it_was_written() {
+fn an_ofn_document_reads_back_with_the_prefixes_added_when_it_was_written() {
     let dir = tmp("ofn_added_prefixes");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("tmp")).unwrap();
@@ -2698,16 +2680,12 @@ fn an_ofn_cache_reads_back_with_the_prefixes_added_when_it_was_written() {
     let input = fixture.join("in.owl");
     let context = fixture.join("prefixes.jsonld");
     run(&["convert", "-i", input.to_str().unwrap(), "--add-prefixes", context.to_str().unwrap(), "-f", "ofn", "-o", "tmp/x.owl.ofn"]);
-    assert!(
-        dir.join("tmp/.omcache/x.owl.ofn.omcache").exists(),
-        "the cache should have a companion, or this test reads nothing of it"
-    );
     run(&["convert", "-i", "tmp/x.owl.ofn", "--check", "false", "-f", "obo", "-o", "x.obo"]);
 
     let obo = std::fs::read_to_string(dir.join("x.obo")).unwrap();
     assert!(
         obo.contains("idspace: OMIM https://omim.org/entry/") && obo.contains("skos:exactMatch OMIM:100100"),
-        "the cache declares `OMIM`, added when it was written, but read back it has no `idspace: OMIM` \
+        "the file declares `OMIM`, added when it was written, but read back it has no `idspace: OMIM` \
          line or does not shorten with it:\n{obo}"
     );
     assert_eq!(
