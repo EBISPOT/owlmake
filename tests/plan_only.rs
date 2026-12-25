@@ -1305,6 +1305,71 @@ fn the_merged_import_makes_a_seed_list_before_it_reads_it() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `no-mirror-refresh-imports` makes every import module again from the mirrors
+/// on disk: its recipe is a build of `all_imports` with `MIR=false`, where no rule
+/// for a mirror exists. So nothing is fetched, the mirrors stay as they are, and a
+/// module that is already current is made again. The same with a module for each
+/// product and with one merged module, whose mirror is the merged one.
+#[test]
+fn the_imports_are_refreshed_without_their_mirrors() {
+    for merging in [false, true] {
+        let root = scratch(if merging { "nomirror_merged" } else { "nomirror_each" });
+        let ont = root.join("src/ontology");
+        // Nothing listens on the port: a run that fetches a mirror fails.
+        write(
+            &root.join("owlmake.yaml"),
+            &format!(
+                "emulate_odk_version: 1.6.1\n\
+                 id: tiny\n\
+                 uribase: http://example.org\n\
+                 edit_format: ofn\n\
+                 release_artefacts:\n- full\n\
+                 export_formats:\n- owl\n\
+                 import_group:\n  use_base_merging: {merging}\n  products:\n  - id: x\n\
+                 \x20   mirror_from: http://127.0.0.1:9/x.owl\n"
+            ),
+        );
+        write(
+            &ont.join("tiny-edit.ofn"),
+            "Ontology(<http://example.org/tiny.owl>\n\
+             Declaration(Class(<http://example.org/tiny/TINY_0000001>))\n\
+             )\n",
+        );
+        write(
+            &root.join("src/sparql/terms.sparql"),
+            "SELECT DISTINCT ?term WHERE { { ?s ?p ?term . } UNION { ?term ?p2 ?o . } FILTER(isIRI(?term)) }\n",
+        );
+        let mirror = "Ontology(<http://example.org/x.owl>\n\
+             Declaration(Class(<http://example.org/x/X_1>))\n\
+             Declaration(Class(<http://example.org/x/X_2>))\n\
+             Declaration(Class(<http://example.org/x/X_3>))\n\
+             SubClassOf(<http://example.org/x/X_1> <http://example.org/x/X_2>)\n\
+             )\n";
+        let mirrors: &[&str] = if merging { &["mirror/x.owl", "mirror/merged.owl"] } else { &["mirror/x.owl"] };
+        for name in mirrors {
+            write(&ont.join(name), mirror);
+        }
+        write(&ont.join("imports/x_terms.txt"), "http://example.org/x/X_1\n");
+        let module = ont.join(if merging { "imports/merged_import.owl" } else { "imports/x_import.owl" });
+        // Newer than all it is made from, and not what is made from it.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        write(&module, "Ontology(<http://example.org/stale.owl>)\n");
+
+        let out = bin().args(["make", "no-mirror-refresh-imports", "-C"]).arg(&root).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(out.status.success(), "base merging {merging}: the imports were not refreshed:\n{said}");
+        let made = std::fs::read_to_string(&module).unwrap();
+        assert!(
+            made.contains("X_1") && made.contains("X_2") && !made.contains("X_3"),
+            "base merging {merging}: the module was not made again from its mirror:\n{made}\n{said}"
+        );
+        for name in mirrors {
+            assert_eq!(std::fs::read_to_string(ont.join(name)).unwrap(), mirror, "`{name}` was written:\n{said}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// Under base merging no product's module has a rule of its own, and each
 /// product is extracted over its term list, `imports/<id>_terms.txt`. The plan
 /// names the list whether or not the tree holds it, so the plan resolved

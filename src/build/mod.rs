@@ -1901,8 +1901,8 @@ fn refresh_imports_planned(repo: &Repo, plan: &Plan, exclude_large: bool, named:
                 continue;
             }
             // Re-mirrored by definition — unless the same command line pinned the
-            // mirrors (`MIR=false`, ODK's `no_mirror_refresh_imports`), which
-            // outranks the request exactly as a pinned import does above.
+            // mirrors (`MIR=false`), which outranks the request exactly as a
+            // pinned import does above.
             ensure_mirror(repo, imp, !repo.mirrors_pinned)?;
             build_one_import(repo, plan, imp, &catalog, &work)
                 .with_context(|| format!("rebuilding import module `{}`", imp.id))?;

@@ -221,7 +221,8 @@ enum Kind {
     /// selection ([`splice`]): run once those are made, and not where one of
     /// them failed. `after` is what the target needs, as it was spliced.
     Steps { after: Vec<String> },
-    /// `refresh-imports` family — rebuild import modules natively.
+    /// `refresh-imports` and `refresh-imports-excluding-large` — rebuild the
+    /// import modules natively, from mirrors fetched again.
     RefreshImports { exclude_large: bool },
     /// `all_imports` — rebuild every individual import module.
     AllImports,
@@ -383,9 +384,12 @@ fn classify(plan: &Plan, target: &str) -> Kind {
         }
         // The names that refresh and build the imports are targets of a build
         // that defines them.
-        "refresh_imports" | "no_mirror_refresh_imports" if spelled_target(plan, target) => {
-            Kind::RefreshImports { exclude_large: false }
-        }
+        //
+        // `no-mirror-refresh-imports` is not among them. Its recipe is a build of
+        // `all_imports` under `MIR=false`, with the files it treats as new or with
+        // `-B`, and that is what the target does: it runs as its recipe says, as
+        // `no-mirror-refresh-<id>` does for one module.
+        "refresh_imports" if spelled_target(plan, target) => Kind::RefreshImports { exclude_large: false },
         "refresh_imports_excluding_large" if spelled_target(plan, target) => Kind::RefreshImports { exclude_large: true },
         "all_imports" if spelled_target(plan, target) => Kind::AllImports,
         "patterns" | "dosdp" => Kind::Patterns,
