@@ -3430,6 +3430,86 @@ fn a_switch_the_configuration_never_tests_pins_nothing() {
     let _ = std::fs::remove_file(root.with_extension("Makefile.stash"));
 }
 
+/// **A target only `IMP` guards is kept by `IMP=false` where the imports come from a mirror.**
+///
+/// `imports.txt` is made from `mirror/source.txt`, so the `imports` group exists
+/// because of that import alone. `guarded.txt` is defined only inside
+/// `ifeq ($(IMP),true)` and is made from no mirror, so it is in no group unless the
+/// switch's own targets are added to the group it already has. Under `IMP=false`
+/// GNU Make has no rule for it and the committed file stands; the plan must keep it
+/// too, with the Makefile gone and from the plan alone.
+#[test]
+fn a_switch_guarded_target_is_kept_beside_mirror_made_imports() {
+    let root = scratch("imp_guarded_beside_mirror");
+    let stash = scratch("imp_guarded_beside_mirror_stash");
+    write(&root.join("source.txt"), "upstream\n");
+    write(&root.join("seed.txt"), "seed\n");
+    write(
+        &root.join("Makefile"),
+        "IMP = true\n\
+         MIR = true\n\
+         \n\
+         ifeq ($(MIR),true)\n\
+         mirror/source.txt: source.txt\n\
+         \tmkdir -p mirror && cp source.txt $@\n\
+         endif\n\
+         \n\
+         ifeq ($(IMP),true)\n\
+         imports.txt: mirror/source.txt seed.txt\n\
+         \tcat mirror/source.txt seed.txt > $@\n\
+         \n\
+         guarded.txt: source.txt\n\
+         \tcp source.txt $@\n\
+         endif\n\
+         \n\
+         all: imports.txt guarded.txt\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    let planned = om(&["--plan-only", "--regenerate"]);
+    assert!(planned.status.success(), "the build did not plan:\n{}", err(&planned));
+    std::fs::create_dir_all(&stash).unwrap();
+    std::fs::rename(root.join("Makefile"), stash.join("Makefile")).unwrap();
+
+    // The committed file is dated an hour ago and its source is written now, so a
+    // build that makes `guarded.txt` again changes it. Without this every run passes
+    // on a build with nothing to do.
+    let guarded = root.join("guarded.txt");
+    let make_stale = || {
+        write(&guarded, "committed\n");
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(&guarded).unwrap().set_modified(hour_ago).unwrap();
+        write(&root.join("source.txt"), "upstream\n");
+    };
+
+    make_stale();
+    let pinned = om(&["guarded.txt", "IMP=false"]);
+    assert!(pinned.status.success(), "`IMP=false` failed from the plan alone:\n{}", err(&pinned));
+    assert_eq!(
+        std::fs::read_to_string(&guarded).unwrap(),
+        "committed\n",
+        "`IMP=false` rebuilt `guarded.txt`, which only `IMP=true` makes: the imports group must \
+         hold the targets its switch guards, not only the ones a mirror makes:\n{}",
+        err(&pinned)
+    );
+
+    // The same target is made under `IMP=true`, so the file really was stale and it
+    // was the pin that kept it.
+    make_stale();
+    let refreshed = om(&["guarded.txt", "IMP=true"]);
+    assert!(refreshed.status.success(), "`IMP=true` failed from the plan alone:\n{}", err(&refreshed));
+    assert_eq!(
+        std::fs::read_to_string(&guarded).unwrap(),
+        "upstream\n",
+        "`IMP=true` did not make `guarded.txt` from its source, so the pinned run proved nothing:\n{}",
+        err(&refreshed)
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&stash);
+}
+
 /// The default goal is the first rule a configuration defines, so one that sits
 /// in a conditional on a switch is the goal under one value of the switch alone.
 /// Here `fetched.ofn: clean` is defined under `MIR=true` and the rule after it

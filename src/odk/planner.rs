@@ -2950,7 +2950,8 @@ fn refresh_groups(
         default,
     })
     .collect();
-    groups.extend(switch_groups(make, artefacts, prerequisites, &groups));
+    let extra = switch_groups(make, artefacts, prerequisites, &mut groups);
+    groups.extend(extra);
     groups
 }
 
@@ -3172,14 +3173,11 @@ fn switch_groups(
     make: &super::makefile::MakeModel,
     artefacts: &[ArtefactPlan],
     prerequisites: &[ArtefactPlan],
-    already: &[crate::plan::RefreshGroup],
+    groups: &mut [crate::plan::RefreshGroup],
 ) -> Vec<crate::plan::RefreshGroup> {
     use crate::plan::{Freshness, RefreshGroup};
     let mut out: Vec<RefreshGroup> = Vec::new();
     for flag in &make.switch_vars {
-        if already.iter().any(|g| &g.flag == flag) {
-            continue;
-        }
         let guarded = |a: &ArtefactPlan| {
             let name = a.target.strip_prefix("src/ontology/").unwrap_or(&a.target);
             make.rule_for(&a.target)
@@ -3192,6 +3190,19 @@ fn switch_groups(
             .filter(|a| guarded(a))
             .map(|a| a.target.clone())
             .collect();
+        // A group the switch already has (`imports`, built from mirrors) takes the
+        // targets its switch guards that it does not yet hold. Skipping it instead
+        // left a target guarded only by `ifeq ($(IMP),true)` out of the group, so
+        // `IMP=false` did not pin it and it was rebuilt from a mirror that is not
+        // there.
+        if let Some(group) = groups.iter_mut().find(|g| &g.flag == flag) {
+            for t in targets {
+                if !group.targets.contains(&t) {
+                    group.targets.push(t);
+                }
+            }
+            continue;
+        }
         if targets.is_empty() {
             continue;
         }
