@@ -1743,6 +1743,74 @@ fn pinned_mirror_fixture(root: &Path, address: &str) {
     );
 }
 
+/// A mirror whose rule is made from what another phony target downloads
+/// (`mirror/up.owl: download-mirror-up`) has the source that target's rule
+/// names, and not the address the configuration gives the import: here the
+/// configuration says one thing and the rule fetches another, as a rule that
+/// takes an import's `-base` product does. The plan names that target as what
+/// the mirror is made from and states no source of its own, and a build runs
+/// the target, makes the mirror from the file it wrote and asks the
+/// configured address for nothing.
+#[test]
+fn a_mirror_downloaded_by_a_target_of_another_name_is_made_from_what_that_target_writes() {
+    let root = scratch("mirror_download_target");
+    let ont = root.join("src/ontology");
+    let (port, asked) = serve_mirrors();
+    let configured = format!("http://127.0.0.1:{port}/configured.owl");
+    let upstream = "Prefix(:=<http://example.org/up/>)\n\
+                    Ontology(<http://example.org/up-base.owl>\n\
+                    Declaration(Class(<http://example.org/up/UP_0000001>))\n\
+                    )\n";
+    write(&root.join("upstream/up-base.owl"), upstream);
+    write(
+        &ont.join("dl-odk.yaml"),
+        &format!("id: dl\nimport_group:\n  products:\n    - id: up\n      mirror_from: {configured}\n"),
+    );
+    write(&ont.join("dl-edit.ofn"), "Ontology(<http://example.org/dl.owl>)\n");
+    write(&ont.join("imports/up_terms.txt"), "http://example.org/up/UP_0000001\n");
+    write(
+        &ont.join("Makefile"),
+        "ONT = dl\n\
+         SRC = dl-edit.ofn\n\
+         ROBOT = robot\n\
+         MIR = true\n\
+         \n\
+         ifeq ($(MIR),true)\n\
+         .PHONY: download-mirror-up\n\
+         download-mirror-up:\n\
+         \tmkdir -p tmp && cp ../../upstream/up-base.owl tmp/$@.owl\n\
+         \n\
+         mirror/up.owl: download-mirror-up\n\
+         \tmkdir -p mirror && cp tmp/download-mirror-up.owl $@\n\
+         endif\n\
+         \n\
+         imports/%_import.owl: mirror/%.owl imports/%_terms.txt\n\
+         \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -o $@\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let import = plan.split("\nimports:").nth(1).unwrap_or_default();
+    assert!(import.contains("mirror_inputs: [download-mirror-up]"), "the download is no part of the mirror:\n{plan}");
+    assert!(
+        !import.contains(&format!("\n  source: {configured}")),
+        "the plan states a source no rule downloads:\n{plan}"
+    );
+
+    for name in ["Makefile", "dl-odk.yaml"] {
+        std::fs::rename(ont.join(name), root.join(format!("{name}.stash"))).unwrap();
+    }
+    let out = om(&["mirror/up.owl"]);
+    assert!(out.status.success(), "the mirror was not made from the plan alone:\n{}", err(&out));
+    assert_eq!(std::fs::read_to_string(ont.join("mirror/up.owl")).unwrap(), upstream);
+    assert!(asked.lock().unwrap().is_empty(), "the configured address was asked for: {:?}", asked.lock().unwrap());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Serve `GET /<name>` on a local port, each a small ontology whose one class
 /// is labelled with the name it was asked for by, dated years ago as a release
 /// long published is, and record every path asked for. The port, and the
@@ -3425,6 +3493,89 @@ fn a_switch_the_configuration_never_tests_pins_nothing() {
     rebuilt("with the Makefile", "second\n");
     std::fs::rename(root.join("Makefile"), root.with_extension("Makefile.stash")).unwrap();
     rebuilt("from the file alone", "third\n");
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_file(root.with_extension("Makefile.stash"));
+}
+
+/// A switch no run mentions has the value its configuration sets, so the rules
+/// of that value are the build's, and a target one of them makes is an ordinary
+/// target: made again when a file it is made from is newer than it. `MIR` and
+/// `IMP` are on here, and none of the mirrors is fetched on every build; `BRI`
+/// is off. Each target on disk is older than the file it is made from, and each
+/// is made again by the rule of the value set, as GNU Make 4.3 makes it: by the
+/// half of its conditional that is taken, by the one rule of a conditional with
+/// no other half, and through a mirror whose own rule makes it from a file.
+/// The same from the file alone.
+#[test]
+fn an_out_of_date_target_of_a_switch_no_run_mentions_is_made_again() {
+    let root = scratch("switch_unmentioned");
+    write(
+        &root.join("Makefile"),
+        "MIR = true\n\
+         IMP = true\n\
+         BRI = false\n\
+         \n\
+         out.txt: both.txt one.txt imported.txt bridged.txt imports/x.txt\n\
+         \tcat $^ > $@\n\
+         \n\
+         ifeq ($(MIR),true)\n\
+         both.txt: source.txt\n\
+         \tsed 's/^/mirrored /' $< > $@\n\
+         one.txt: source.txt\n\
+         \tsed 's/^/fetched /' $< > $@\n\
+         mirror/x.txt: source.txt\n\
+         \tcp $< $@\n\
+         else\n\
+         both.txt: source.txt\n\
+         \tsed 's/^/unmirrored /' $< > $@\n\
+         endif\n\
+         \n\
+         ifeq ($(IMP),true)\n\
+         imported.txt: source.txt\n\
+         \tsed 's/^/imported /' $< > $@\n\
+         imports/x.txt: mirror/x.txt\n\
+         \tsed 's/^/module of /' $< > $@\n\
+         else\n\
+         imported.txt: source.txt\n\
+         \tsed 's/^/unimported /' $< > $@\n\
+         endif\n\
+         \n\
+         ifeq ($(BRI),true)\n\
+         bridged.txt: source.txt\n\
+         \tsed 's/^/bridged /' $< > $@\n\
+         else\n\
+         bridged.txt: source.txt\n\
+         \tsed 's/^/unbridged /' $< > $@\n\
+         endif\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let made = ["both.txt", "one.txt", "imported.txt", "bridged.txt", "mirror/x.txt", "imports/x.txt"];
+    write(&root.join("source.txt"), "nothing\n");
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+
+    let rebuilt = |what: &str, source: &str| {
+        for name in made {
+            write(&root.join(name), "old\n");
+            age(&root.join(name), 3600);
+        }
+        write(&root.join("source.txt"), source);
+        let out = om(&["out.txt"]);
+        assert!(out.status.success(), "{what}: the build failed:\n{}", err(&out));
+        assert_eq!(
+            std::fs::read_to_string(root.join("out.txt")).unwrap(),
+            format!("mirrored {source}fetched {source}imported {source}unbridged {source}module of {source}"),
+            "{what}: a target was left as it was, or made by the rule of a value nothing set:\n{}",
+            err(&out)
+        );
+        let _ = std::fs::remove_file(root.join("out.txt"));
+    };
+    rebuilt("with the Makefile", "first\n");
+    std::fs::rename(root.join("Makefile"), root.with_extension("Makefile.stash")).unwrap();
+    rebuilt("from the file alone", "second\n");
 
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_file(root.with_extension("Makefile.stash"));

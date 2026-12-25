@@ -892,6 +892,10 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 // `mirror_input_iri`.
                 mirror_input_iri(repo, &p.id)
                     .unwrap_or_else(|| "<custom mirror script>".to_string())
+            } else if downloaded_by_another_target(repo, &p.id) {
+                // The rule of that target says what is downloaded, and the
+                // address the configuration gives is not read for it.
+                "<custom mirror script>".to_string()
             } else if let Some(m) = &p.mirror_from {
                 m.clone()
             } else if p.use_base {
@@ -4492,9 +4496,11 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
 ///
 /// The phony `mirror-<id>` prerequisite of `mirror/<id>.owl` is the recipe
 /// itself, not an input, so of the prerequisites a rule makes only those that
-/// look like paths are kept. A prerequisite no rule makes is a file of the
-/// repository whether or not it is there when the plan is written: the build
-/// reads it, and whether it is there is a question for the build.
+/// look like paths are kept, and any other phony one with a recipe, which
+/// writes what the mirror is made from (`mirror/envo.owl: download-mirror-envo`).
+/// A prerequisite no rule makes is a file of the repository whether or not it
+/// is there when the plan is written: the build reads it, and whether it is
+/// there is a question for the build.
 fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
@@ -4508,7 +4514,7 @@ fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
             if p.is_empty() || p.starts_with("mirror-") {
                 continue;
             }
-            let made = p.contains('/') && repo.make.rule_for(&p).is_some();
+            let made = p.contains('/') && repo.make.rule_for(&p).is_some() || makes_no_file(repo, &p);
             let held = repo.make.rule_for(&p).is_none();
             if (made || held) && !out.contains(&p) {
                 out.push(p);
@@ -4516,6 +4522,21 @@ fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// Whether `name` is a phony target with a recipe: one that writes a file, if
+/// it writes any, under another name.
+fn makes_no_file(repo: &OdkRepo, name: &str) -> bool {
+    repo.make.phony.contains(name) && repo.make.rule_for(name).is_some_and(|(rule, _)| !rule.recipe.is_empty())
+}
+
+/// Whether a mirror's download is the recipe of a target other than the
+/// mirror's own `mirror-<id>`: the mirror is then made from what that target
+/// writes, and its own rule fetches nothing.
+fn downloaded_by_another_target(repo: &OdkRepo, id: &str) -> bool {
+    use crate::build::recipe::FileOp;
+    mirror_inputs(repo, id).iter().any(|input| makes_no_file(repo, input))
+        && !mirror_steps(repo, id).iter().any(|s| matches!(s, Step::File(FileOp::Fetch { .. })))
 }
 
 /// The steps of a custom mirror rule (`mirror-<id>` or `mirror/<id>.owl`), so a

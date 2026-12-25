@@ -3078,7 +3078,7 @@ struct SubjData {
     /// ties between two `subset:` clauses naming the same subset.
     subsets: Vec<(String, String, bool, BTreeSet<Annotation<RcStr>>)>,
     alt_ids: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
-    replaced_by: Vec<String>,
+    replaced_by: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
     consider: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
     created_by: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
     creation_date: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
@@ -3160,7 +3160,9 @@ struct SubjData {
     // and `is_metadata_tag`/`is_class_level` stated false), by tag: each is
     // written as the tag itself, not as a `property_value:`.
     bool_tags: BTreeMap<&'static str, bool>,
-    chains: Vec<(Vec<String>, BTreeSet<Annotation<RcStr>>)>, // holds_over_chain (links, axiom anns)
+    /// The property chains the property holds over: the links, and the axiom's
+    /// annotations and hash.
+    chains: Vec<(Vec<String>, BTreeSet<Annotation<RcStr>>, i32)>,
     sub_property_of: Vec<(String, BTreeSet<Annotation<RcStr>>)>,
     // An annotation property declared via a header `subsetdef:`/`synonymtypedef:`
     // (sub-property of oboInOwl:SubsetProperty / SynonymTypeProperty).
@@ -4542,7 +4544,7 @@ fn header_annotation_clause(
             return None;
         }
         let pred = ctx.id(prop);
-        let (dbxrefs, _, pieces) = ax_ann_pieces(ctx, quals);
+        let (dbxrefs, pieces) = ax_ann_pieces(ctx, quals);
         let rendered = render_quals(&quals_with_xrefs(&dbxrefs, &pieces));
         let (val, is_iri, dt) = ann_value_ctx(ctx, &ann.av);
         let text = match &ann.av {
@@ -4573,7 +4575,13 @@ fn header_annotation_clause(
     if tag == "date" {
         return HeaderDate::read(&val).map(|date| HeaderClause::new(tag, &date.sort_text(), None, date.obo()));
     }
-    let (dbxrefs, syn_type, mut pieces) = ax_ann_pieces(ctx, quals);
+    let (dbxrefs, syn_type, mut pieces) = match tag {
+        "EXACT" | "NARROW" | "BROAD" | "RELATED" | "synonym" => synonym_ann_pieces(ctx, quals),
+        _ => {
+            let (dbxrefs, pieces) = ax_ann_pieces(ctx, quals);
+            (dbxrefs, None, pieces)
+        }
+    };
     let bracket = |xrefs: &[DbXref]| {
         if xrefs.is_empty() {
             String::new()
@@ -4594,7 +4602,7 @@ fn header_annotation_clause(
             let scope = (tag != "synonym").then(|| tag.to_string());
             if let Some(scope) = &scope {
                 values.push(scope.clone());
-                values.extend(syn_type.map(|t| escape_name(&t.2)));
+                values.extend(syn_type.map(|t| escape_name(&t)));
             }
             let text = format!("{}{}{}", values.join(" "), bracket(&dbxrefs), render_quals(&quals_with_xrefs_hashset(&[], &pieces)));
             HeaderClause::new("synonym", &val, scope.as_ref(), text)
@@ -4625,27 +4633,23 @@ fn header_annotation_clause(
     Some(clause)
 }
 
-/// The `data-version:` header value: the version IRI relative to the ontology id
-/// — strip the OBO PURL base, then the leading
-/// `<ontology-id>/` and the trailing `/<ontology-id>.owl`. CL's
-/// `…/obo/cl/releases/2026-06-08/cl.owl` becomes `releases/2026-06-08`.
+/// The `data-version:` header value: the version IRI relative to the ontology
+/// id. An IRI under the OBO PURL base is read without the base. The id is the
+/// `ontology:` value, a name for an ontology under that base and the whole IRI
+/// for any other; the first `<id>/` in the version and every `/<id>.owl` go.
+/// CL's `…/obo/cl/releases/2026-06-08/cl.owl` becomes `releases/2026-06-08`, and
+/// `http://example.org/x/1.0` of `http://example.org/x` becomes `1.0`, while
+/// EFO's `http://www.ebi.ac.uk/efo/releases/v3.91.0/efo.owl` of
+/// `http://www.ebi.ac.uk/efo/efo.owl` holds neither and stands whole.
 fn data_version(ont_iri: Option<&str>, version_iri: Option<&str>) -> Option<String> {
-    let v = version_iri?;
-    let mut vs = v.strip_prefix(OBO_BASE).unwrap_or(v).to_string();
-    // Only OBO-library ontologies carry the `{id}/releases/…/{id}.owl` shape that
-    // is shortened against the ontology id; a non-OBO version IRI (EFO's
-    // `http://www.ebi.ac.uk/efo/releases/v3.91.0/efo.owl`) is kept verbatim rather
-    // than dropping the whole `data-version:` line.
-    if let Some(oid) = ont_iri
-        .and_then(|iri| iri.strip_prefix(OBO_BASE))
-        .and_then(|s| s.strip_suffix(".owl"))
-    {
-        if let Some(rest) = vs.strip_prefix(&format!("{oid}/")) {
-            vs = rest.to_string();
-        }
-        vs = vs.replace(&format!("/{oid}.owl"), "");
-    }
-    Some(vs)
+    let version = version_iri?;
+    let version = version.strip_prefix(OBO_BASE).unwrap_or(version);
+    let Some(iri) = ont_iri else { return Some(version.to_string()) };
+    let id = match iri.strip_prefix(OBO_BASE) {
+        Some(name) => name.strip_suffix(".owl").unwrap_or(name),
+        None => iri,
+    };
+    Some(version.replacen(&format!("{id}/"), "", 1).replace(&format!("/{id}.owl"), ""))
 }
 
 /// Fold the deprecated "terms merged" stubs into their target's `alt_id:`.
@@ -4679,7 +4683,7 @@ fn fold_alt_ids(
             && sd.obsolescence_reason.as_deref() == Some("IAO:0000227")
             && sd.replaced_by.len() == 1
         {
-            merged.push((expand_obo_id(&sd.replaced_by[0]), ctx.id(iri)));
+            merged.push((expand_obo_id(&sd.replaced_by[0].0), ctx.id(iri)));
             if sd.is_a.is_empty()
                 && sd.relationships.is_empty()
                 && sd.intersection_of.is_empty()
@@ -5215,7 +5219,8 @@ fn record_ac(
                         _ => None,
                     }).collect();
                     let e = typedef_frame(obj_props, data, sup.0.as_ref());
-                    e.chains.push((toks, axanns.clone()));
+                    let hash = crate::owlapi_hash::axiom_hash(comp, axanns, ctx.order).unwrap_or_default();
+                    e.chains.push((toks, axanns.clone(), hash));
                 }
                 _ => {}
             }
@@ -5331,6 +5336,11 @@ fn property_axiom_tag(c: &Component<RcStr>) -> Option<&'static str> {
         Component::AsymmetricObjectProperty(_) => "is_asymmetric",
         Component::FunctionalObjectProperty(_) => "is_functional",
         Component::InverseFunctionalObjectProperty(_) => "is_inverse_functional",
+        Component::SubObjectPropertyOf(sp)
+            if matches!(sp.sub, horned_owl::model::SubObjectPropertyExpression::ObjectPropertyChain(_)) =>
+        {
+            "holds_over_chain"
+        }
         _ => return None,
     })
 }
@@ -5561,7 +5571,7 @@ fn record_annotation(
                 e.deprecated_anns = axanns.clone();
             }
         }
-        IAO_REPLACED_BY_W => e.replaced_by.push(val),
+        IAO_REPLACED_BY_W => e.replaced_by.push((val, axanns.clone())),
         _ => match oio {
             Some("id") => e.id = Some(val),
             Some("hasExactSynonym") => e.synonyms.push(("EXACT".into(), val, val_lang.clone(), axanns.clone())),
@@ -5875,12 +5885,33 @@ fn qualifier_key_tag(p: &str) -> Option<&'static str> {
 }
 
 /// Decompose an axiom-annotation set into the OBO pieces a stanza line carries:
-/// the `[dbxref…]` list, an optional synonym-type id, and the residual
-/// `{key=value}` qualifiers.
-fn ax_ann_pieces(
+/// the `[dbxref…]` list and the `{key=value}` qualifiers. An
+/// `oboInOwl:hasSynonymType` is a qualifier like any other
+/// (`{has_synonym_type="…"}`); only a `synonym:` clause has a place of its own
+/// for it ([`synonym_ann_pieces`]).
+fn ax_ann_pieces(ctx: &Ctx, anns: &BTreeSet<Annotation<RcStr>>) -> (Vec<DbXref>, Vec<Qual>) {
+    let (dbxrefs, _, quals) = ann_pieces(ctx, anns, false);
+    (dbxrefs, quals)
+}
+
+/// [`ax_ann_pieces`] for a `synonym:` clause: the `[dbxref…]` list, the synonym
+/// type, and the other qualifiers. The type is the id of the last
+/// `oboInOwl:hasSynonymType` in the natural order. One given as a literal is the
+/// id of nothing: the clause has no type, whatever other type it is given.
+fn synonym_ann_pieces(
     ctx: &Ctx,
     anns: &BTreeSet<Annotation<RcStr>>,
-) -> (Vec<DbXref>, Option<Qual>, Vec<Qual>) {
+) -> (Vec<DbXref>, Option<String>, Vec<Qual>) {
+    ann_pieces(ctx, anns, true)
+}
+
+/// The pieces of [`ax_ann_pieces`] and [`synonym_ann_pieces`]: `synonym` says
+/// whether a synonym type is a token of the clause or a qualifier.
+fn ann_pieces(
+    ctx: &Ctx,
+    anns: &BTreeSet<Annotation<RcStr>>,
+    synonym: bool,
+) -> (Vec<DbXref>, Option<String>, Vec<Qual>) {
     // Each dbxref keeps its value-is-IRI flag: a `hasDbXref` whose value is an IRI
     // (`<https://doi.org/…>`) hashes as an IRI in the `{xref=…}` block order, a
     // literal (`"PMID:…"`) as a literal — CL:4033035's mixed pair depends on it.
@@ -5910,10 +5941,7 @@ fn ax_ann_pieces(
                 };
                 dbxrefs.push((raw, is_iri, val, rank));
             }
-            _ if p == format!("{OIO}hasSynonymType") => {
-                let (raw, dtf, langf, _) = av_lit_parts(&a.av);
-                syn_type = Some((p.to_string(), "has_synonym_type".to_string(), val, is_iri, dtf, langf, raw, rank));
-            }
+            _ if synonym && p == format!("{OIO}hasSynonymType") => syn_type = is_iri.then_some(val),
             // `oboInOwl:all_only` is an internal marker for an all-some
             // (`∀R.F ⊓ ∃R.F`) translation, not an OBO qualifier — it is never
             // written out as `{all_only="true"}`, so skip it.
@@ -6600,34 +6628,31 @@ fn label_comment_pred(
     }
 }
 
-/// Shorten every `<IRI>` inside an OBO macro template to its local name, as
-/// `expand_expression_to`/`expand_assertion_to` are written: the stored
-/// literal holds full IRIs (`<…/obo/BFO_0000051> some (…)`) but the OBO clause
-/// reads `BFO_0000051 some (…)`. Tokens already written bare (`part_of`) and all
-/// whitespace, including embedded newlines, are left exactly as they are.
+/// Shorten every `<http…>` inside an OBO macro template to what follows its
+/// last `/`, as an `expand_expression_to:` is written: the stored literal
+/// holds full IRIs (`<…/obo/BFO_0000051> some (…)`, `<…/2002/07/owl#Nothing>`)
+/// but the OBO clause reads `BFO_0000051 some (…)`, `owl#Nothing`. (An
+/// `expand_assertion_to:` is written as it is stored.) Blanks may stand before the `http`. An IRI of another scheme,
+/// a token already written bare (`part_of`) and all white space, embedded
+/// newlines included, are left exactly as they are.
 fn shorten_macro_iris(v: &str) -> String {
     let mut out = String::with_capacity(v.len());
     let mut rest = v;
     while let Some(open) = rest.find('<') {
         out.push_str(&rest[..open]);
         let after = &rest[open + 1..];
-        match after.find('>') {
-            Some(close) => {
-                let iri = &after[..close];
-                // Only OBO-PURL IRIs shorten to their bare local id;
-                // a non-OBO IRI (owl:Nothing) is kept in full `<…>` form.
-                if let Some(local) = iri.strip_prefix("http://purl.obolibrary.org/obo/") {
-                    out.push_str(local);
-                } else {
-                    out.push('<');
-                    out.push_str(iri);
-                    out.push('>');
-                }
-                rest = &after[close + 1..];
+        let iri = after
+            .find('>')
+            .map(|close| &after[..close])
+            .filter(|iri| iri.trim_start().starts_with("http") && !iri.trim_start().contains(['\n', '\r']));
+        match iri {
+            Some(iri) => {
+                out.push_str(&iri[iri.rfind('/').map_or(0, |slash| slash + 1)..].replace('<', ""));
+                rest = &after[iri.len() + 1..];
             }
             None => {
-                out.push_str(&rest[open..]);
-                return out;
+                out.push('<');
+                rest = after;
             }
         }
     }
@@ -6767,10 +6792,7 @@ fn write_stanza<W: Write>(
         // so an entity with two genuinely different labels writes two lines, and
         // GSSO:000413's three write three.
         write_sorted(writer, "name", items.into_iter().map(|(text, anns)| {
-            let (dbxrefs, syn_type, mut quals) = ax_ann_pieces(ctx, anns);
-            // On a `name:` clause, a `hasSynonymType` annotation is a qualifier
-            // `{has_synonym_type="…"}`, not the type token a synonym clause uses.
-            quals.extend(syn_type);
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let coll = axiom_annotations_hash(anns, ctx.order);
             // The literal's LANGUAGE TAG is part of the axiom hash, so it has to be
             // recovered here — `sd.name`/`sd.extra_names` carry only the text.
@@ -6825,7 +6847,7 @@ fn write_stanza<W: Write>(
             ditems.push((t, a));
         }
         write_sorted(writer, "def", ditems.into_iter().map(|(text, anns)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let coll = axiom_annotations_hash(anns, ctx.order);
             let bucket = aa_set_key(owlapi_aa_axiom_hash(iri, IAO_DEF, text, false, coll), aa_cap);
             (
@@ -6844,13 +6866,13 @@ fn write_stanza<W: Write>(
         items.sort_by(|a, b| fold(&a.0).cmp(&fold(&b.0)));
         items.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
         for (text, anns) in items {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs_hashset(&dbxrefs, &quals);
             writeln!(writer, "comment: {}{}", escape_unquoted(text), render_quals(&quals))?;
         }
     }
     write_sorted(writer, "subset", sd.subsets.iter().map(|(s, raw, is_iri, anns)| {
-        let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+        let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
         // Two `subset:` clauses naming the same subset tie on (tag, value), so
         // their order is the order the assertions were consumed — the
         // annotation-assertion bucket order `name:` and `xref:`
@@ -6865,8 +6887,8 @@ fn write_stanza<W: Write>(
         )
     }).collect())?;
     write_sorted_dedup(writer, "synonym", sd.synonyms.iter().filter(|(_, t, _, _)| !t.is_empty()).map(|(scope, text, lang, anns)| {
-        let (dbxrefs, syn_type, quals) = ax_ann_pieces(ctx, anns);
-        let type_tok = syn_type.map(|t| format!("{} ", t.2)).unwrap_or_default();
+        let (dbxrefs, syn_type, quals) = synonym_ann_pieces(ctx, anns);
+        let type_tok = syn_type.map(|t| format!("{t} ")).unwrap_or_default();
         // The sort key is the *unquoted* text: `"interstitial cell"` comes
         // before `"interstitial cell of Leydig"`, which comparing the rendered
         // (quoted) lines would reverse. Same-text/same-scope synonyms that differ
@@ -6934,7 +6956,7 @@ fn write_stanza<W: Write>(
     write_sorted(writer, "xref", merged_xrefs.iter().map(|(x, anns)| {
         let coll = axiom_annotations_hash(anns, ctx.order);
         let bucket = aa_set_key(owlapi_aa_axiom_hash(iri, &format!("{OIO}hasDbXref"), x, false, coll), aa_cap);
-        let (dbxrefs, _, mut quals) = ax_ann_pieces(ctx, anns);
+        let (dbxrefs, mut quals) = ax_ann_pieces(ctx, anns);
         // An xref value may carry a trailing quoted description in the OBO
         // `IDSPACE:LOCAL "description"` form — CHEBI stores the whole thing in one
         // `hasDbXref` literal (`Beilstein:147610 "Beilstein Registry Number"`). Split
@@ -7006,7 +7028,7 @@ fn write_stanza<W: Write>(
                     anns: &BTreeSet<Annotation<RcStr>>,
                     prop_iri: &str,
                     val_iri: &str| {
-        let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+        let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
         let quals = quals_with_xrefs(&dbxrefs, &quals);
         let line = if is_iri {
             format!("{pred} {val}{}", render_quals(&quals))
@@ -7088,7 +7110,7 @@ fn write_stanza<W: Write>(
         // there, not by rewriting the writer's rule.
         let is_a = &sd.is_a;
         write_sorted(writer, "is_a", is_a.iter().map(|(p, anns, gci, hash)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_relationship(&dbxrefs, &quals, gci);
             // The clause comparison keys only on the value (the parent id); the
             // `{gci_*}` qualifiers do not enter it, so same-parent clauses — plain and
@@ -7107,7 +7129,7 @@ fn write_stanza<W: Write>(
         let ii: Vec<&(Vec<String>, Vec<(String, String)>, BTreeSet<Annotation<RcStr>>)> =
             sd.intersection_of.iter().collect();
         write_sorted(writer, "intersection_of", ii.into_iter().map(|(toks, extra, anns)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             // The clause's own qualifiers in the order they were added, then the
             // axiom's annotations.
             let mut extra = extra.clone();
@@ -7129,12 +7151,12 @@ fn write_stanza<W: Write>(
             .collect();
         write_sorted(writer, "union_of", union_of)?;
         write_sorted(writer, "equivalent_to", sd.equivalent_to.iter().map(|(e, anns)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs(&dbxrefs, &quals);
             (fold(e), format!("{e}{}{}", render_quals(&quals), label_comment(labels, &[e])))
         }).chain(tag_value_clauses(ctx, labels, sd, "equivalent_to")).collect())?;
         write_sorted(writer, "disjoint_from", sd.disjoint_from.iter().map(|(dj, anns)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs(&dbxrefs, &quals);
             (fold(dj), format!("{dj}{}{}", render_quals(&quals), label_comment(labels, &[dj])))
         }).chain(tag_value_clauses(ctx, labels, sd, "disjoint_from")).collect())?;
@@ -7161,10 +7183,10 @@ fn write_stanza<W: Write>(
         // {cardinality="1"}`, UBERON:0000170).
         let rels = &all_rels;
         write_sorted(writer, "relationship", rels.iter().map(|(r, t, anns, gci, hash)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let mut quals = quals_relationship(&dbxrefs, &quals, gci);
             for (anns, extra) in sd.absorbed.get(&(r.clone(), t.clone(), *hash)).into_iter().flatten() {
-                let (dbxrefs, _, more) = ax_ann_pieces(ctx, anns);
+                let (dbxrefs, more) = ax_ann_pieces(ctx, anns);
                 absorb_quals(&mut quals, quals_relationship(&dbxrefs, &more, extra));
             }
             // The clause comparison keys only on the value (`rel target`); the
@@ -7189,7 +7211,7 @@ fn write_stanza<W: Write>(
         for (tag, clauses) in [("domain", &sd.domain), ("range", &sd.range)] {
             let cap = property_caps.get(tag).copied().unwrap_or(16);
             write_sorted(writer, tag, clauses.iter().map(|(v, anns, hash)| {
-                let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+                let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
                 let quals = quals_with_xrefs(&dbxrefs, &quals);
                 let bucket = owlapi_aa_bucket(*hash, cap);
                 (
@@ -7206,30 +7228,24 @@ fn write_stanza<W: Write>(
         // links have no OBO tag at all and belong in `owl-axioms:`; emitting one as
         // `holds_over_chain:` would invent a tag the format does not have and change
         // the axiom's meaning on re-read.
-        // One clause per distinct chain, merging the annotations of duplicate chain
-        // axioms (a bare and a `{RO:0002582=…}`-annotated twin) into a single
-        // qualifier block.
-        let mut merged_chains: Vec<(Vec<String>, BTreeSet<Annotation<RcStr>>)> = Vec::new();
-        for (links, anns) in &sd.chains {
-            if let Some((_, existing)) = merged_chains.iter_mut().find(|(l, _)| l == links) {
-                existing.extend(anns.iter().cloned());
-            } else {
-                merged_chains.push((links.clone(), anns.clone()));
-            }
-        }
+        // Each axiom is a clause, qualified by its annotations; axioms that differ
+        // in those alone come in the order of their axioms' set, by bucket.
+        let chain_cap = property_caps.get("holds_over_chain").copied().unwrap_or(16);
         let mut chains: Vec<(String, String)> = Vec::new();
         let mut transitive_over: Vec<(String, String)> = Vec::new();
-        for (chain, anns) in &merged_chains {
-            if chain.len() != 2 {
-                continue;
-            }
-            if chain[0] == self_ref || chain[0] == id {
-                let t = &chain[1];
-                transitive_over.push((fold(t), format!("{t}{}", label_comment(labels, &[t]))));
+        for (chain, anns, hash) in &sd.chains {
+            let [first, second] = chain.as_slice() else { continue };
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
+            let quals = render_quals(&quals_with_xrefs(&dbxrefs, &quals));
+            let bucket = owlapi_aa_bucket(*hash, chain_cap);
+            if *first == self_ref || *first == id {
+                transitive_over.push((
+                    format!("{}\u{0}{second}\u{1}{bucket:020}", fold(second)),
+                    format!("{second}{quals}{}", label_comment(labels, &[second])),
+                ));
             } else {
-                let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
-                let quals = quals_with_xrefs(&dbxrefs, &quals);
-                chains.push((fold(&chain.join(" ")), format!("{}{}", chain.join(" "), render_quals(&quals))));
+                let value = format!("{first} {second}");
+                chains.push((format!("{}\u{0}{value}\u{1}{bucket:020}", fold(&value)), format!("{value}{quals}")));
             }
         }
         chains.extend(tag_value_clauses(ctx, labels, sd, "holds_over_chain"));
@@ -7245,7 +7261,7 @@ fn write_stanza<W: Write>(
         write_sorted(writer, "is_functional", characteristic_lines(ctx, sd, "is_functional", property_caps))?;
         write_sorted(writer, "is_inverse_functional", characteristic_lines(ctx, sd, "is_inverse_functional", property_caps))?;
         write_sorted(writer, "is_a", sd.sub_property_of.iter().map(|(sp, anns)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs(&dbxrefs, &quals);
             (fold(sp), format!("{sp}{}{}", render_quals(&quals), label_comment(labels, &[sp])))
         }).chain(tag_value_clauses(ctx, labels, sd, "is_a")).collect())?;
@@ -7254,17 +7270,17 @@ fn write_stanza<W: Write>(
         // `equivalent_to:` and `disjoint_from:` follow `is_a:` in a [Typedef], from
         // EquivalentObjectProperties and DisjointObjectProperties.
         write_sorted(writer, "equivalent_to", sd.equivalent_to.iter().map(|(e, anns)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs(&dbxrefs, &quals);
             (fold(e), format!("{e}{}{}", render_quals(&quals), label_comment(labels, &[e])))
         }).chain(tag_value_clauses(ctx, labels, sd, "equivalent_to")).collect())?;
         write_sorted(writer, "disjoint_from", sd.disjoint_from.iter().map(|(dj, anns)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs(&dbxrefs, &quals);
             (fold(dj), format!("{dj}{}{}", render_quals(&quals), label_comment(labels, &[dj])))
         }).chain(tag_value_clauses(ctx, labels, sd, "disjoint_from")).collect())?;
         write_sorted(writer, "inverse_of", sd.inverse_of.iter().map(|(inv, anns)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs(&dbxrefs, &quals);
             (fold(inv), format!("{inv}{}{}", render_quals(&quals), label_comment(labels, &[inv])))
         }).chain(tag_value_clauses(ctx, labels, sd, "inverse_of")).collect())?;
@@ -7279,7 +7295,7 @@ fn write_stanza<W: Write>(
         // as `relationship:`, then `property_value:`. Each assertion is one clause,
         // its axiom annotations its qualifiers.
         write_sorted(writer, "instance_of", sd.instance_of.iter().map(|(class, anns)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_relationship(&dbxrefs, &quals, &[]);
             (
                 format!("{}\u{0}{class}", fold(class)),
@@ -7287,7 +7303,7 @@ fn write_stanza<W: Write>(
             )
         }).collect())?;
         write_sorted(writer, "relationship", sd.assertions.iter().map(|(r, t, anns)| {
-            let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_relationship(&dbxrefs, &quals, &[]);
             let value = format!("{r} {t}");
             (
@@ -7305,19 +7321,20 @@ fn write_stanza<W: Write>(
     }
 
     if sd.deprecated {
-        let (dbxrefs, _, quals) = ax_ann_pieces(ctx, &sd.deprecated_anns);
+        let (dbxrefs, quals) = ax_ann_pieces(ctx, &sd.deprecated_anns);
         let quals = quals_with_xrefs(&dbxrefs, &quals);
         writeln!(writer, "is_obsolete: true{}", render_quals(&quals))?;
     }
-    write_sorted(writer, "replaced_by", sd.replaced_by.iter().map(|r| (fold(r), r.clone())).collect())?;
-    write_sorted(writer, "consider", sd.consider.iter().map(|(c, anns)| {
-        let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
-        // `consider`'s `{source=…}` qualifiers route through the annotation hash set
-        // like xref/def/synonym (not the ascending property/value sort), so their
-        // block order is hash-bucket order, not alphabetical.
-        let quals = quals_with_xrefs_hashset(&dbxrefs, &quals);
-        (fold(c), format!("{c}{}", render_quals(&quals)))
-    }).collect())?;
+    for (tag, values) in [("replaced_by", &sd.replaced_by), ("consider", &sd.consider)] {
+        write_sorted(writer, tag, values.iter().map(|(v, anns)| {
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
+            // The `{source=…}` qualifiers of the two route through the annotation hash
+            // set like xref/def/synonym (not the ascending property/value sort), so
+            // their block order is hash-bucket order, not alphabetical.
+            let quals = quals_with_xrefs_hashset(&dbxrefs, &quals);
+            (fold(v), format!("{v}{}", render_quals(&quals)))
+        }).collect())?;
+    }
     // The clauses of a repeated tag sort by value, case-insensitively and then
     // case-sensitively, and clauses of one value stay in the order they were
     // added: a term with several `created_by:` annotations (EFO_0000001 has
@@ -7334,13 +7351,16 @@ fn write_stanza<W: Write>(
         let _ = sh; // shorthand is reconstructed from the id+xref; not re-emitted
     }
     if typedef {
+        // Their bracket list is always empty: an xref is a qualifier.
+        let qualifiers = |anns: &BTreeSet<Annotation<RcStr>>| {
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
+            render_quals(&quals_with_xrefs_hashset(&dbxrefs, &quals))
+        };
         for (v, anns) in &sd.expand_assertion_to {
-            let (dbxrefs, _, _) = ax_ann_pieces(ctx, anns);
-            writeln!(writer, "expand_assertion_to: \"{}\" {}", escape(&shorten_macro_iris(v)), render_bracket(&dbxrefs))?;
+            writeln!(writer, "expand_assertion_to: \"{}\" []{}", escape(v), qualifiers(anns))?;
         }
         for (v, anns) in &sd.expand_expression_to {
-            let (dbxrefs, _, _) = ax_ann_pieces(ctx, anns);
-            writeln!(writer, "expand_expression_to: \"{}\" {}", escape(&shorten_macro_iris(v)), render_bracket(&dbxrefs))?;
+            writeln!(writer, "expand_expression_to: \"{}\" []{}", escape(&shorten_macro_iris(v)), qualifiers(anns))?;
         }
     }
     // An annotation property has a [Typedef] only through its
@@ -7429,7 +7449,7 @@ fn characteristic_lines(
         Some(axioms) => axioms
             .iter()
             .map(|(anns, hash)| {
-                let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+                let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
                 let quals = quals_with_xrefs(&dbxrefs, &quals);
                 let bucket = owlapi_aa_bucket(*hash, cap);
                 (format!("true\u{1}{bucket:020}"), format!("true{}", render_quals(&quals)))
@@ -7512,7 +7532,7 @@ fn escape_name(s: &str) -> String {
 /// The `{…}` qualifier block of a clause written from an annotation assertion
 /// with axiom annotations `anns`.
 fn clause_quals(ctx: &Ctx, anns: &BTreeSet<Annotation<RcStr>>) -> String {
-    let (dbxrefs, _, quals) = ax_ann_pieces(ctx, anns);
+    let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
     render_quals(&quals_with_xrefs_hashset(&dbxrefs, &quals))
 }
 

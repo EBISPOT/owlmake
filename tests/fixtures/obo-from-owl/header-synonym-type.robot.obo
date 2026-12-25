@@ -1,0 +1,15 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+remark: a remark {has_synonym_type="st", comment="c"}
+ontology: x
+property_value: X:p "v" xsd:string {has_synonym_type="st"}
+
+[Term]
+id: X:1
+namespace: ns {has_synonym_type="st"}
+alt_id: X:9 {has_synonym_type="st"}
+synonym: "syn" EXACT []
+replaced_by: X:2 {has_synonym_type="st"}
+consider: X:3 {has_synonym_type="st"}
+created_by: me {has_synonym_type="st"}
+
