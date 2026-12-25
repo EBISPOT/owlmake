@@ -702,6 +702,46 @@ fn a_rule_that_repeats_a_pattern_rule_fails_for_want_of_what_it_needs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `%.y: a.y` makes `a.y` too, without itself, where something names `a.y`: a rule of
+/// the build, or the command line. Reached only through another pattern rule, it has
+/// no rule, and nor has what is made from it. As GNU Make 4.3 does, from the Makefile
+/// and from the plan alone.
+#[test]
+fn a_pattern_rule_that_needs_its_own_target_makes_it_only_where_it_is_named() {
+    let rules = "%.z: %.y\n\techo made-$@ > $@\n%.y: a.y\n\techo made-$@ > $@\n";
+    // What the first rule names, what is asked for, and the files that leaves or
+    // what is missing.
+    let cases: [(&str, &[&str], Result<&[&str], &str>); 6] = [
+        ("a.z", &["all"], Err("no rule to make target `a.z`")),
+        ("b.y", &["all"], Err("no rule to make target `b.y`")),
+        ("a.y", &["all"], Ok(&["a.y"])),
+        ("a.y b.y", &["all"], Ok(&["a.y", "b.y"])),
+        ("a.z", &["a.y"], Ok(&["a.y"])),
+        ("other.txt", &["a.y"], Ok(&["a.y"])),
+    ];
+    for (named, asked, made) in cases {
+        let dir = workdir("own-target");
+        std::fs::write(dir.join("Makefile"), format!("all: {named}\n{rules}")).unwrap();
+        std::fs::write(dir.join("other.txt"), "").unwrap();
+        let (ok, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+        assert!(ok, "{said}");
+        for how in ["with the Makefile", "from the plan alone"] {
+            let (ok, said) = make_within(&dir, asked, 30).expect("building");
+            let how = format!("`all: {named}`, asked for {asked:?}, {how}");
+            assert_eq!(ok, made.is_ok(), "{how}:\n{said}");
+            for file in ["a.y", "a.z", "b.y"] {
+                let there = std::fs::remove_file(dir.join(file)).is_ok();
+                assert_eq!(there, made.is_ok_and(|m| m.contains(&file)), "{how}: {file}\n{said}");
+            }
+            if let Err(missing) = made {
+                assert!(said.contains(missing), "{how}:\n{said}");
+            }
+            let _ = std::fs::remove_file(dir.join("Makefile"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A target whose build fails is not built again in that run, and nothing that
 /// needs it is built either: the file of its name on disk is not this run's,
 /// however much newer than what needs it. As GNU Make 4.3 builds `all` here, with

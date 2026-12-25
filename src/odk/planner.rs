@@ -2104,6 +2104,13 @@ fn plan_rule_by(
         .into_iter()
         .filter(|p| !prereqs.contains(p))
         .collect();
+    // A target that needs itself is made without: the dependency is dropped when the
+    // rule is used, so none of its lines reads the name as something it is made
+    // from. It stays among `needs`, where it says which names a pattern rule is for:
+    // `%.y: a.y` makes `a.y` only where `a.y` is there or named.
+    let prereq_input = prereqs.first().filter(|first| *first != target).map(|first| super::makefile::first_prerequisite(first, target));
+    let without_itself = |names: Vec<String>| -> Vec<String> { names.into_iter().filter(|n| n != target).collect() };
+    let (prereqs, order_only) = (without_itself(prereqs), without_itself(order_only));
     let mut autos = Autos::of_rule(target, &prereqs, &order_only, stem.as_ref());
     // A recorded recipe says HOW to build this target; WHETHER to build it is the
     // executor's decision, taken from the run's modes. So the ODK build-mode flags
@@ -2112,7 +2119,6 @@ fn plan_rule_by(
     // one run's switches into a plan meant to be portable: planned under `MIR=false`,
     // MONDO's recipes would record the permanently-dead `[ false = true ]`, with
     // every fetch beneath it unreachable however the plan was later invoked.
-    let prereq_input = prereqs.first().map(|first| super::makefile::first_prerequisite(first, target));
     // What the recipe's FIRST invocation opens its pipeline with, which is what
     // the pipeline actually reads. A rule's first prerequisite is a dependency
     // edge; only a recipe that spells `$<` also makes it the input.

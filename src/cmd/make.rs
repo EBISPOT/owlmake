@@ -712,7 +712,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let as_this_run_builds = |plan: Plan| -> Result<Plan> {
         let mut plan = spec::bind_switches(plan, &switches);
         let ruleless = crate::build::ruleless(&plan, mirrors_pinned, imports_pinned, &kept_groups(&plan));
-        crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir, ruleless)?;
+        crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir, ruleless, &goals)?;
         crate::odk::planner::closure_module_needs(&repo.dir, &mut plan, &to_make);
         Ok(plan)
     };
@@ -898,6 +898,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         keep_going,
         jobs: args.jobs,
         assume_new: args.assume_new.clone(),
+        asked_for: goals.clone(),
         goals: artefacts.clone(),
         rebuild_imports: options.rebuilds("imports"),
     };
@@ -1238,7 +1239,7 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
             continue;
         }
         if matches!(classify(plan, goal), Kind::Unknown) {
-            crate::plan::stems::add_targets_for(plan, goal, &repo.dir)?;
+            crate::plan::stems::add_targets_for(plan, goal, goals, &repo.dir)?;
         }
     }
     Ok(())
@@ -2158,7 +2159,7 @@ fn stated_targets<'a>(
     ruleless: std::collections::HashSet<String>,
 ) -> Result<Vec<&'a crate::plan::ArtefactPlan>> {
     let exists = |file: &str| repo.dir.join(file).exists();
-    let made = crate::plan::stems::PatternMade::of(plan, ruleless)?;
+    let made = crate::plan::stems::PatternMade::of(plan, ruleless, &[])?;
     Ok(plan
         .artefacts
         .iter()

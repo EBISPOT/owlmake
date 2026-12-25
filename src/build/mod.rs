@@ -160,6 +160,8 @@ pub struct Repo<'a> {
     /// needs; more builds every target whose prerequisites are done, in that
     /// same order of readiness, on that many threads.
     pub jobs: usize,
+    /// What the run was asked for by name (see [`ExecOpts::asked_for`]).
+    asked_for: Vec<String>,
     /// This run's `--assume-new` files (see [`ExecOpts::assume_new`]).
     pub assume_new: Vec<String>,
     /// Where release artefacts are written: the build directory, or the
@@ -202,6 +204,7 @@ impl<'a> Repo<'a> {
             claims: &repo.claims,
             jobs: opts.jobs.max(1),
             assume_new: opts.assume_new.clone(),
+            asked_for: opts.asked_for.clone(),
             output_dir: opts.output_dir.clone(),
             pattern_made: Default::default(),
         }
@@ -218,7 +221,7 @@ impl<'a> Repo<'a> {
             None => {
                 let kept: Vec<String> = self.kept_groups.iter().map(|g| g.name.clone()).collect();
                 let ruleless = ruleless(self.plan, self.mirrors_pinned, self.imports_pinned, &kept);
-                let made = crate::plan::stems::PatternMade::of(self.plan, ruleless)?;
+                let made = crate::plan::stems::PatternMade::of(self.plan, ruleless, &self.asked_for)?;
                 self.pattern_made.get_or_init(|| made)
             }
         };
@@ -905,6 +908,10 @@ pub struct ExecOpts {
     pub assume_new: Vec<String>,
     /// `-j`/`--jobs`: how many targets to build at once.
     pub jobs: usize,
+    /// What the run was asked for by name, artefacts and other targets, on its
+    /// command line: a pattern target may count on such a name
+    /// ([`crate::plan::stems::PatternMade::of`]).
+    pub asked_for: Vec<String>,
     /// `--rebuild imports`: the imports group's recipes run even where their
     /// outputs are present. Not implied by `IMP=true`, which only makes the
     /// group's rules exist.
