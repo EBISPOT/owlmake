@@ -1373,7 +1373,7 @@ pub fn set_emulation(emulation: Option<Emulation>) {
     let robot = emulation.map(|e| e.robot.unwrap_or(CURRENT_ROBOT));
     let post_1_9_9 = robot.map(|v| v >= ROBOT_1_9_9);
     let own_conventions = !emulation.is_some_and(|e| e.is_stated());
-    crate::io::obograph::set_nest_axiom_anns(post_1_9_9.unwrap_or(false));
+    crate::io::obograph::set_nest_axiom_anns(post_1_9_9.unwrap_or(true));
     crate::cmd::query::set_update_keeps_prefixes(post_1_9_9.unwrap_or(true));
     crate::sssom::converter::set_obo_epm(post_1_9_9.unwrap_or(true));
     crate::report::set_obo_context(robot);

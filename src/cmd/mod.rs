@@ -254,6 +254,15 @@ fn single_input(input: Option<&Path>, common: &CommonArgs) -> Result<(Model, Str
     Ok((model, path.display().to_string()))
 }
 
+/// Refuse an `--input` given to a command that has the ontology of the command
+/// before it in the chain.
+fn no_chained_input(input: Option<&Path>) -> Result<()> {
+    if input.is_some() {
+        bail!("CHAINED INPUT ERROR do not use an --input option for chained commands");
+    }
+    Ok(())
+}
+
 /// Resolve the working model for a command: use the model piped from the previous
 /// chain step if present, with its imports closure ([`hold_imports`]), otherwise
 /// load `--input` (or `--input-iri`). Honors the global `--input-format` override.
@@ -261,6 +270,7 @@ fn single_input(input: Option<&Path>, common: &CommonArgs) -> Result<(Model, Str
 pub fn take_or_load(piped: Option<Model>, input: Option<&Path>, common: &CommonArgs) -> Result<Model> {
     common.activate();
     if let Some(mut model) = piped {
+        no_chained_input(input)?;
         hold_imports(&mut model)?;
         return Ok(model);
     }
@@ -283,6 +293,7 @@ pub(crate) fn take_or_load_documents(
     common.activate();
     let root = match piped {
         Some(mut model) => {
+            no_chained_input(input)?;
             set_imports_apart(&mut model);
             model
         }
@@ -381,6 +392,7 @@ pub fn take_or_load_no_imports(
 ) -> Result<Model> {
     common.activate();
     if let Some(mut model) = piped {
+        no_chained_input(input)?;
         set_imports_apart(&mut model);
         return Ok(model);
     }

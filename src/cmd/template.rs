@@ -189,7 +189,7 @@ pub fn step(
         Ok(m)
     };
     let input = match piped {
-        Some(m) => Some(m),
+        Some(m) => Some(crate::cmd::take_or_load_no_imports(Some(m), args.input.as_deref(), &args.common)?),
         None => match args.input.as_deref() {
             Some(p) => match read_input(p) {
                 Ok(m) => Some(m),

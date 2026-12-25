@@ -14205,6 +14205,26 @@ fn extract_takes_the_axioms_that_are_not_local_to_the_terms() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// In a Manchester document a facet's value written without quotes is of the
+/// datatype it restricts, as it is written: `xsd:integer[<= 0099999]` keeps its
+/// zeros. Elsewhere such a number is an integer, and a decimal where it has more
+/// than 32 bits. The expected file is ROBOT 1.9.11's.
+#[test]
+fn a_facet_s_value_is_of_the_datatype_it_restricts() {
+    assert_eq!(convert_fixture("numbers.omn", "numbers.ofn", &[]), fixture_text("numbers.robot.ofn"));
+}
+
+/// OBO graphs JSON holds what an axiom's annotations say with the definition,
+/// cross-reference, synonym or property value the axiom states, for one that is
+/// also stated without any as for another. The expected file is ROBOT 1.9.11's.
+#[test]
+fn obo_graphs_json_holds_the_annotations_of_what_it_states() {
+    assert_eq!(
+        convert_fixture("annotated-twice.ofn", "annotated-twice.json", &[]),
+        fixture_text("annotated-twice.robot.json")
+    );
+}
+
 /// Every file in `dir` and below it, by its path from there.
 fn tree(dir: &std::path::Path) -> std::collections::BTreeMap<String, String> {
     fn walk(at: &std::path::Path, root: &std::path::Path, out: &mut std::collections::BTreeMap<String, String>) {

@@ -848,10 +848,12 @@ pub fn step(
     // the model before the store is loaded, so the single graph the query sees is
     // the root ontology unioned with everything it imports. Without the flag the
     // root document is loaded on its own and only its own axioms are visible.
+    // An on-disk dataset is made from its own `--input`, whatever the chain holds.
+    let input = args.input.as_deref().filter(|_| piped.is_none() || !(on_disk || create_tdb));
     let mut model = if use_graphs {
-        crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?
+        crate::cmd::take_or_load(piped, input, &args.common)?
     } else {
-        crate::cmd::take_or_load_no_imports(piped, args.input.as_deref(), &args.common)?
+        crate::cmd::take_or_load_no_imports(piped, input, &args.common)?
     };
     args.common.apply(&mut model)?;
 

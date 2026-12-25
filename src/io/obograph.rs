@@ -32,12 +32,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// ECTO's `ecto.json` carries the nested `meta`, while OBA's and MONDO's `.json`s
 /// do not and would gain two million spurious lines with it on. Ingest resolves
 /// which convention a repo builds under and records it as `Plan::emulate_robot_version`;
-/// execution sets this once from the plan.
+/// execution sets this once from the plan. A run no plan governs nests them: left
+/// out, what an axiom's annotations say is in the document nowhere.
 ///
 /// There is deliberately no environment override: an ambient variable that beat
 /// the plan-derived value would be an input deciding artefact bytes from outside
 /// the plan.
-static NEST_AXIOM_ANNS: AtomicBool = AtomicBool::new(false);
+static NEST_AXIOM_ANNS: AtomicBool = AtomicBool::new(true);
 
 /// Set whether nested axiom-annotation `meta` is emitted — see `NEST_AXIOM_ANNS`.
 pub fn set_nest_axiom_anns(on: bool) {
