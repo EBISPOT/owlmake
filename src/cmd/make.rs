@@ -641,14 +641,29 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         }
         v
     };
-    let full_plan = spec::bind_switches(full_plan, &switches);
+    // A target that opens the edit file reads the import modules it declares. One
+    // that is not on disk is made first. One that is there is read as it stands,
+    // however old it is: no rule names it as something the target is made from,
+    // so it is not the target's to bring up to date, and EFO's
+    // `allocate-definitive-ids`, which needs the edit file and nothing else,
+    // rewrites it without fetching a mirror.
+    //
+    // Asked for by the group's name, the imports are rebuilt wherever a target of
+    // the run reads them; `IMP=true` and `MIR=true` only make the groups' rules
+    // exist, and a target that names no module rebuilds none under them.
+    let rebuild_what_is_read = args.rebuild.iter().any(|g| g == "imports" || g == "mirrors")
+        || matches!(flag_imports, Some(ImportsMode::Fresh));
+    let to_make = |module: &str| rebuild_what_is_read || !repo.dir.join(module).exists();
+    let as_this_run_builds = |plan: Plan| -> Plan {
+        let mut plan = spec::bind_switches(plan, &switches);
+        crate::odk::planner::closure_module_needs(&repo.dir, &mut plan, &to_make);
+        plan
+    };
+    let full_plan = as_this_run_builds(full_plan);
 
     if args.list_targets || args.list_files {
-        let mut names: Vec<String> = full_plan
-            .artefacts
-            .iter()
-            .chain(full_plan.prerequisites.iter())
-            .filter(|a| !a.missing_rule)
+        let mut names: Vec<String> = stated_targets(&repo, &full_plan)?
+            .into_iter()
             .filter(|a| !args.list_files || full_plan.writes_target(a))
             .map(|a| a.target.clone())
             .chain(pattern_product_targets(&full_plan))
@@ -689,7 +704,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         if selection.is_empty() {
             bail!(
                 "this plan names no default targets and none were given\navailable targets: {}",
-                known_targets(&full_plan)
+                known_targets(&repo, &full_plan)?
             );
         }
     }
@@ -718,7 +733,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         match kind {
             Kind::Unknown => bail!(
                 "no rule to make target `{t}`\navailable targets: {}",
-                known_targets(&full_plan)
+                known_targets(&repo, &full_plan)?
             ),
             Kind::Unsupported(why) => {
                 bail!("`{t}` is an ODK-infrastructure target owlmake does not run ({why})")
@@ -733,10 +748,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         let plan = if selection.is_empty() || (artefacts.is_empty() && !kinds.is_empty()) {
             full_plan
         } else {
-            spec::bind_switches(
-                bind_run_inputs(&repo, repo.plan(&artefacts)?, &make_vars)?,
-                &switches,
-            )
+            as_this_run_builds(bind_run_inputs(&repo, repo.plan(&artefacts)?, &make_vars)?)
         };
         println!("{plan}");
         for (t, kind) in &kinds {
@@ -945,10 +957,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         let r = if whole_release {
             build_plan(&repo, &full_plan, &batch_opts, publish)
         } else {
-            let plan = spec::bind_switches(
-                bind_run_inputs(&repo, repo.plan(&batch)?, &make_vars)?,
-                &switches,
-            );
+            let plan = as_this_run_builds(bind_run_inputs(&repo, repo.plan(&batch)?, &make_vars)?);
             build_plan(&repo, &plan, &batch_opts, publish)
         };
         // Under `-k` an artefact failure is reported and the targets AFTER the
@@ -2067,12 +2076,9 @@ fn publish_release(repo: &OdkRepo, plan: &Plan, output_dir: &Path) -> Result<()>
     Ok(())
 }
 
-fn known_targets(plan: &Plan) -> String {
-    let mut names: Vec<String> = plan
-        .artefacts
-        .iter()
-        .chain(plan.prerequisites.iter())
-        .filter(|a| !a.missing_rule)
+fn known_targets(repo: &OdkRepo, plan: &Plan) -> Result<String> {
+    let mut names: Vec<String> = stated_targets(repo, plan)?
+        .into_iter()
         .map(|a| a.target.clone())
         .chain(pattern_product_targets(plan))
         .chain(plan.merged_import.clone())
@@ -2080,7 +2086,23 @@ fn known_targets(plan: &Plan) -> String {
         .collect();
     names.sort();
     names.dedup();
-    names.join(", ")
+    Ok(names.join(", "))
+}
+
+/// The targets the plan states and the build has a rule for as the tree stands,
+/// and those whose file is there already. A target its pattern target makes
+/// from a file that is not there and that nothing makes is none until the file
+/// is ([`crate::plan::stems::PatternMade`]).
+fn stated_targets<'a>(repo: &OdkRepo, plan: &'a Plan) -> Result<Vec<&'a crate::plan::ArtefactPlan>> {
+    let exists = |file: &str| repo.dir.join(file).exists();
+    let made = crate::plan::stems::PatternMade::of(plan)?;
+    Ok(plan
+        .artefacts
+        .iter()
+        .chain(plan.prerequisites.iter())
+        .filter(|a| !a.missing_rule)
+        .filter(|a| exists(&a.target) || made.missing_for(&a.target, &exists).is_none())
+        .collect())
 }
 
 /// Whether the plan defines `target` as something it can build.
