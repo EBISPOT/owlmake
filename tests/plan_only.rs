@@ -2944,6 +2944,95 @@ fn a_missing_intermediate_is_made_when_the_target_needing_it_is_made() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// What a missing intermediate is made from is brought up to date before the
+/// target that needs it is looked at, as GNU make brings it: with `a.mid`
+/// missing, a newer `raw.txt` makes `a.src` again, and `a.mid` and `a.out` after
+/// it. Where nothing behind the intermediate has changed, none of them is made;
+/// and a source a switch keeps (`GEN=false`) stands however new what it is made
+/// from is. The same holds of a target asked for by name, of one a release
+/// artefact needs, and of files behind two intermediates. With the Makefile and
+/// from the file alone.
+#[test]
+fn a_change_behind_a_missing_intermediate_makes_the_target_again() {
+    let root = scratch("behind_an_intermediate");
+    let makefile = "ONT = x\n\
+                    ROBOT = robot\n\
+                    GEN = true\n\
+                    \n\
+                    all: $(ONT).owl\n\
+                    \n\
+                    $(ONT).owl: source.ofn a.out\n\
+                    \t$(ROBOT) convert -i $< -o $@\n\
+                    \n\
+                    %.out: %.mid\n\
+                    \tcp $< $@\n\
+                    \n\
+                    %.mid: %.pre\n\
+                    \tcp $< $@\n\
+                    \n\
+                    %.pre: %.src\n\
+                    \tcp $< $@\n\
+                    \n\
+                    ifeq ($(GEN),true)\n\
+                    a.src: raw.txt\n\
+                    \tcp $< $@\n\
+                    endif\n";
+    let ontology = "Prefix(:=<http://example.org/x/>)\n\
+                    Ontology(<http://example.org/source.owl>\n\
+                    Declaration(Class(<http://example.org/x/X_0000001>))\n\
+                    )\n";
+    // Each file older than the one after it, and `raw.txt` the newest or the oldest.
+    let laid_out = |changed: bool, plan: Option<&str>| {
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root.join("Makefile"), makefile);
+        write(&root.join("raw.txt"), "new\n");
+        write(&root.join("a.src"), "old\n");
+        write(&root.join("a.out"), "old\n");
+        write(&root.join("source.ofn"), ontology);
+        write(&root.join("x.owl"), "committed\n");
+        if let Some(plan) = plan {
+            write(&root.join("owlmake.yaml"), plan);
+        }
+        let hours_ago = [("raw.txt", if changed { 0 } else { 9 }), ("source.ofn", 5), ("a.src", 4), ("a.out", 3), ("x.owl", 2)];
+        for (file, hours) in hours_ago {
+            let at = std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600);
+            let file = std::fs::OpenOptions::new().write(true).open(root.join(file)).unwrap();
+            file.set_times(std::fs::FileTimes::new().set_modified(at)).unwrap();
+        }
+    };
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
+
+    laid_out(true, None);
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = read("owlmake.yaml");
+    assert!(plan.contains("artefact: true"), "the plan releases nothing:\n{plan}");
+
+    for how in ["with the Makefile", "from the file alone"] {
+        for args in [&["a.out"][..], &["x.owl"], &[], &["a.out", "GEN=false"], &["x.owl", "GEN=false"]] {
+            for changed in [true, false] {
+                laid_out(changed, Some(&plan));
+                if how != "with the Makefile" {
+                    std::fs::remove_file(root.join("Makefile")).unwrap();
+                }
+                let out = om(args);
+                let told = format!("{how}, {args:?}, changed {changed}:\n{}", err(&out));
+                assert!(out.status.success(), "{told}");
+                let made = changed && !args.contains(&"GEN=false");
+                let expected = if made { "new\n" } else { "old\n" };
+                assert_eq!(read("a.src"), expected, "{told}");
+                assert_eq!(read("a.out"), expected, "{told}");
+                assert_eq!(read("x.owl") != "committed\n", made && args != ["a.out"], "{told}");
+                assert!(!root.join("a.mid").exists() && !root.join("a.pre").exists(), "an intermediate was left: {told}");
+            }
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// `ONT` names the ontology only where the Makefile reads it. Given to a
 /// Makefile that never reads it, on the command line or in the Makefile's own
 /// assignment, it changes nothing the plan does: the plan is the same file
