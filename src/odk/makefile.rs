@@ -702,6 +702,7 @@ impl MakeModel {
     /// The one way a rule enters a model, whether it was read from a file or
     /// built as data, so both mean the same thing.
     pub fn add_rule(&mut self, rule: Rule) {
+        let rule = self.named_as_ruled(rule);
         // `.PHONY: a b c` declares targets that name no file, so they are
         // always out of date. Recorded so the plan can carry the set and
         // execution can apply the staleness rule to the rest instead of
@@ -1119,12 +1120,39 @@ impl MakeModel {
         if !listing::holds_stand_in(name) || self.rules.contains_key(name) {
             return None;
         }
-        let plain = |text: &str| listing::remarked(text, &mut |mark| mark.reading = 0);
-        let wanted = plain(name);
+        let wanted = listing::of_any_reading(name);
         let mut found: Vec<&String> =
-            self.rules.keys().filter(|k| listing::holds_stand_in(k) && plain(k) == wanted).collect();
+            self.rules.keys().filter(|k| listing::holds_stand_in(k) && listing::of_any_reading(k) == wanted).collect();
         found.sort();
         found.first().map(|k| k.to_string())
+    }
+
+    /// `rule` with each target it makes from the names of a pattern named as
+    /// the rule the configuration already has for those targets names it: one
+    /// target a file, however many rules read the pattern to name it, so that
+    /// a later rule's recipe replaces the earlier one's and their
+    /// prerequisites join. A prerequisite made from the same reading as the
+    /// target goes with it.
+    fn named_as_ruled(&self, mut rule: Rule) -> Rule {
+        use crate::plan::listing;
+        let mut readings: Vec<(usize, usize)> = Vec::new();
+        for target in &rule.targets {
+            let Some(ruled) = self.ruled_name(target) else { continue };
+            for (mark, by) in listing::marks(target).iter().zip(listing::marks(&ruled)) {
+                readings.push((mark.reading, by.reading));
+            }
+        }
+        if readings.is_empty() {
+            return rule;
+        }
+        for word in rule.targets.iter_mut().chain(&mut rule.prereqs).chain(&mut rule.order_only) {
+            *word = listing::remarked(word, &mut |mark| {
+                if let Some((_, by)) = readings.iter().find(|(of, _)| *of == mark.reading) {
+                    mark.reading = *by;
+                }
+            });
+        }
+        rule
     }
 
     /// Name each prerequisite that stands for the targets of a rule over a
@@ -4108,30 +4136,6 @@ mod tests {
         ] {
             assert_eq!(super::super::planner::opening_robot_input(&line, "robot").as_deref(), Some(opens_with), "{line}");
         }
-    }
-
-    /// `mint` takes its ID policy from the single `*-idranges.owl` beside the
-    /// edit file, and the PLAN has to name it: when it did not, execution globbed
-    /// for one and globbed the wrong directory, so EFO's `allocate-definitive-ids`
-    /// died with "no *-idranges.owl file found in .". Two candidates is no answer
-    /// — minting from the wrong ID policy is worse than not minting.
-    #[test]
-    fn idranges_is_resolved_when_there_is_exactly_one() {
-        let dir = std::env::temp_dir().join(format!("owlmake_ir_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(super::super::planner::idranges_beside_edit_file(&dir), None);
-
-        std::fs::write(dir.join("efo-idranges.owl"), "").unwrap();
-        assert_eq!(
-            super::super::planner::idranges_beside_edit_file(&dir).as_deref(),
-            Some("efo-idranges.owl")
-        );
-
-        std::fs::write(dir.join("cl-idranges.owl"), "").unwrap();
-        assert_eq!(super::super::planner::idranges_beside_edit_file(&dir), None);
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A command that prints the time is a reference to the clock, in the format

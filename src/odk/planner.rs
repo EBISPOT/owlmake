@@ -1311,9 +1311,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         } else if repo.own_build() {
             None
         } else {
-            pattern_pipeline_dir(make).and_then(|dir| {
-                plan_dosdp(&repo.dir, &dir, Some(make), Some(repo), &ontbase, version)
-            })
+            pattern_pipeline_dir(make)
+                .map(|dir| plan_dosdp(&repo.dir, &dir, Some(make), Some(repo), &ontbase, version))
         },
         id,
         // The DEFAULT release version. Every other string that needs it holds
@@ -1618,6 +1617,14 @@ fn conventional_candidates(
     id: &str,
     candidates: &mut Vec<String>,
 ) {
+    // What a variable of the configuration lists. A repository's file states
+    // the value its rules gave a standard variable (`assigned`), and that is
+    // the list, as it is where those rules are read.
+    let listed = |variable: &str| -> Vec<String> {
+        let stated = repo.spec.as_ref().and_then(|s| s.assigned.get(variable)).cloned().flatten();
+        let value = stated.unwrap_or_else(|| make.expand(&format!("$({variable})")));
+        value.split_whitespace().map(str::to_string).collect()
+    };
     // A build with no ontology id has no products named after one: only a
     // `custom-<x>` artefact and the lists below name its release.
     let named = !id.is_empty();
@@ -1664,12 +1671,7 @@ fn conventional_candidates(
     // …every entry of `$(MAIN_FILES)`, which is not always
     // `$(MAIN_PRODUCTS) × $(FORMATS)`: MONDO appends `$(ONT)_nodes.tsv
     // $(ONT)_edges.tsv` (its kgx graph export) by hand.
-    for t in make
-        .expand("$(MAIN_FILES)")
-        .split_whitespace()
-        .map(str::to_string)
-        .collect::<Vec<_>>()
-    {
+    for t in listed("MAIN_FILES") {
         if !candidates.contains(&t) {
             candidates.push(t);
         }
@@ -1679,12 +1681,7 @@ fn conventional_candidates(
     // ODK "what gets released" lists, but they also carry `$(IMPORT_FILES)`, which
     // the planner handles through its own import machinery — so take the report
     // variable directly. It expands to nothing in a repo that does not define it.
-    for t in make
-        .expand("$(REPORT_FILES_RELEASE)")
-        .split_whitespace()
-        .map(str::to_string)
-        .collect::<Vec<_>>()
-    {
+    for t in listed("REPORT_FILES_RELEASE") {
         if !candidates.contains(&t) {
             candidates.push(t);
         }
@@ -1699,17 +1696,8 @@ fn conventional_candidates(
     // directly covers any repo's own list. `$(IMPORT_FILES)` is dropped — the
     // planner has its own import machinery for those.
     {
-        let imports: Vec<String> = make
-            .expand("$(IMPORT_FILES)")
-            .split_whitespace()
-            .map(str::to_string)
-            .collect();
-        for t in make
-            .expand("$(ASSETS)")
-            .split_whitespace()
-            .map(str::to_string)
-            .collect::<Vec<_>>()
-        {
+        let imports = listed("IMPORT_FILES");
+        for t in listed("ASSETS") {
             if !imports.contains(&t) && !candidates.contains(&t) {
                 candidates.push(t);
             }
@@ -1727,12 +1715,7 @@ fn conventional_candidates(
     // plan's own output — asking for `subsets/mondo-clingen.owl` alone would rewrite
     // `filtered.owl`, `reasoned.owl` and `mondo-base.owl` at sizes the release plan
     // never produces, clobbering three artefacts the plan had already built.
-    for t in make
-        .expand("$(SUBSET_FILES)")
-        .split_whitespace()
-        .map(str::to_string)
-        .collect::<Vec<_>>()
-    {
+    for t in listed("SUBSET_FILES") {
         if !candidates.contains(&t) {
             candidates.push(t);
         }
@@ -1772,7 +1755,7 @@ fn native_patterns(
     let mut out = if repo.own_build() {
         std::collections::HashSet::new()
     } else {
-        native_pattern_targets(make, &repo.dir)
+        native_pattern_targets(make)
     };
     out.extend(repo.spec.iter().flat_map(|s| s.native_targets.iter().cloned()));
     out
@@ -2193,17 +2176,14 @@ fn plan_rule_by(
             }
         };
         line_steps.iter_mut().for_each(robot::require_backtick_tools);
-        // A `mint` line that names no `--id-ranges` takes the single
-        // `*-idranges.owl` beside the edit file, which is how the recipe's ROBOT
-        // resolves it. Resolve it HERE so the plan NAMES the file: leaving it
-        // unset made execution glob for it, and it globbed the directory `om` was
-        // launched from rather than the ontology directory, so EFO's
-        // `allocate-definitive-ids` — which CI runs unattended on every merge to
-        // master — failed with "no *-idranges.owl file found in .".
+        // A `mint` line that names no `--id-ranges` draws from the single
+        // `*-idranges.owl` beside the edit file, and the plan states that
+        // pattern: which file it names is read when the plan is resolved, from
+        // the ontology directory whatever directory `om` is run from.
         for step in &mut line_steps {
             if let Step::Op(Op::Mint { id_ranges, .. }) = step {
-                if id_ranges.is_none() {
-                    *id_ranges = idranges_beside_edit_file(&repo.dir);
+                if id_ranges.is_empty() {
+                    id_ranges.push(crate::plan::Each::of(ID_RANGES, &[]).stand_in(make.next_reading()));
                 }
             }
         }
@@ -3309,7 +3289,9 @@ fn pattern_pipeline_dir(make: &super::makefile::MakeModel) -> Option<String> {
     make.rules.contains_key(&format!("{dir}/definitions.owl")).then(|| dir.to_string())
 }
 
-/// Enumerate the DOSDP pattern set, once, at plan time.
+/// The DOSDP pattern set, each template and each table stated as the pattern
+/// that names it: which files there are, and whether there are any, is read
+/// when the plan is resolved.
 ///
 /// `patterns` is what gets BUILT — a template paired with a data table, which is
 /// ODK's `DOSDP_PATTERN_NAMES_DEFAULT = $(patsubst %.tsv,%,$(notdir $(wildcard
@@ -3324,14 +3306,11 @@ fn plan_dosdp(
     repo: Option<&OdkRepo>,
     ontbase: &str,
     version: &str,
-) -> Option<crate::spec::DosdpSpec> {
+) -> crate::spec::DosdpSpec {
     use crate::spec::{DosdpPattern, DosdpSpec};
     let root = dir.join(pattern_dir);
     let tpl_dir = root.join("dosdp-patterns");
     let data_dir = root.join("data").join("default");
-    if !tpl_dir.is_dir() {
-        return None;
-    }
     let rel = |p: &std::path::Path| -> String {
         p.strip_prefix(dir).unwrap_or(p).to_string_lossy().replace('\\', "/")
     };
@@ -3380,13 +3359,13 @@ fn plan_dosdp(
     let output = rel(&root.join("definitions.owl"));
     let steps = dosdp_merge_steps(make, pattern_dir, ontbase, version);
 
-    Some(DosdpSpec {
+    DosdpSpec {
         output,
         cached_seed_query: repo.and_then(cached_pattern_seed_query),
         patterns,
         steps,
         templates,
-    })
+    }
 }
 
 /// The data directories `definitions.owl` is merged from, each paired with the
@@ -3718,17 +3697,13 @@ pub(crate) fn native_mirror_targets(
 /// (`../patterns/definitions.owl`).
 pub(crate) fn native_pattern_targets(
     make: &super::makefile::MakeModel,
-    ontology_dir: &std::path::Path,
 ) -> std::collections::HashSet<String> {
-    // A build with no pattern pipeline, or a repo with no pattern directory,
-    // claims none of its targets: every path the plan names is a file the build
-    // can produce, and `--list-targets` offers only what is buildable.
+    // A build with no pattern pipeline claims none of its targets. Whether the
+    // repository holds a pattern yet decides nothing here: the first one it
+    // gains is in the next build.
     let Some(patterndir) = pattern_pipeline_dir(make) else {
         return Default::default();
     };
-    if !ontology_dir.join(&patterndir).is_dir() {
-        return Default::default();
-    }
     let tmpdir = {
         let d = make.expand("$(TMPDIR)");
         let d = d.trim();
@@ -3797,7 +3772,11 @@ fn plan_prerequisites(
 ) -> (Vec<ArtefactPlan>, std::collections::HashSet<String>) {
     use std::collections::HashSet;
 
-    let is_artefact: HashSet<&str> = artefacts.iter().map(|a| a.target.as_str()).collect();
+    // A target made from each name of a pattern is one target, however many
+    // places read the pattern to name it, so what is planned is held by names
+    // that say nothing of the reading.
+    let is_artefact: HashSet<String> =
+        artefacts.iter().map(|a| crate::plan::listing::of_any_reading(&a.target)).collect();
     let mut planned: HashSet<String> = HashSet::new();
     let mut out: Vec<ArtefactPlan> = Vec::new();
     // The targets a recipe of nothing but recursive makes runs, each a goal of
@@ -3826,7 +3805,7 @@ fn plan_prerequisites(
         robot_prefix: &str,
         target: &str,
         depth: usize,
-        is_artefact: &HashSet<&str>,
+        is_artefact: &HashSet<String>,
         native: &HashSet<String>,
         planned: &mut HashSet<String>,
         out: &mut Vec<ArtefactPlan>,
@@ -3837,20 +3816,21 @@ fn plan_prerequisites(
         if native.contains(target) {
             return;
         }
-        if depth == 0 || *budget == 0 || planned.contains(target) || is_artefact.contains(target) {
+        let one = crate::plan::listing::of_any_reading(target);
+        if depth == 0 || *budget == 0 || planned.contains(&one) || is_artefact.contains(&one) {
             if std::env::var("OM_PLAN_DEBUG").is_ok() {
                 eprintln!(
                     "plan-skip:  {target}  depth0={} budget0={} already={} artefact={}",
                     depth == 0,
                     *budget == 0,
-                    planned.contains(target),
-                    is_artefact.contains(target)
+                    planned.contains(&one),
+                    is_artefact.contains(&one)
                 );
             }
             return;
         }
         *budget -= 1;
-        planned.insert(target.to_string());
+        planned.insert(one);
         let Some((rule, stem)) = make.rule_for(target) else { return };
         let prereqs = expanded_prereqs(repo, rule, stem.as_deref(), target);
         for pre in &prereqs {
@@ -3872,9 +3852,12 @@ fn plan_prerequisites(
         if let Some(p) = planned_ok {
             // A recipe of nothing but recursive makes needs what they build
             // (`plan_rule`), and each is a goal of the build that runs it.
-            for goal in p.needs.iter().filter(|n| !prereqs.contains(n)) {
+            // A target made from each name of a pattern is named as its own
+            // rule names it, however this one's needs read the pattern.
+            let ruled = |n: &String| make.ruled_name(n).unwrap_or_else(|| n.clone());
+            for goal in p.needs.iter().map(ruled).filter(|n| !prereqs.contains(n)) {
                 goals.insert(goal.clone());
-                visit(repo, make, robot_prefix, goal, depth - 1, is_artefact, native, planned, out, budget, goals);
+                visit(repo, make, robot_prefix, &goal, depth - 1, is_artefact, native, planned, out, budget, goals);
             }
             out.push(p);
         }
@@ -4161,38 +4144,25 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
     let ontbase = format!("http://purl.obolibrary.org/obo/{id}");
     let reasoner = repo.yaml.reasoner.clone().unwrap_or_else(|| "ELK".into());
 
-    // Components. The ODK yaml DECLARES them, so that list is authoritative;
-    // the `components/` directory scan only supplements it, for a repo that
-    // ships component files without listing them.
-    //
-    // Declared-first matters: a repo whose component sits somewhere other than
-    // `components/` would have it silently dropped, because discovery-by-`read_dir`
-    // answers "what is on disk", not "what did the repo ask for".
+    // Components. The ODK yaml DECLARES them, so that list comes first; the
+    // other ontology files of `components/` supplement it, for a repo that
+    // ships component files without listing them. The plan states the patterns
+    // that name those, less the declared ones, so a component file that is
+    // added is in the next build.
     let mut components: Vec<String> = declared_components(repo);
-    if let Ok(rd) = std::fs::read_dir(repo.dir.join("components")) {
-        let mut found: Vec<String> = Vec::new();
-        for e in rd.flatten() {
-            let n = e.file_name().to_string_lossy().to_string();
-            if n.ends_with(".owl") || n.ends_with(".ofn") || n.ends_with(".obo") {
-                found.push(format!("components/{n}"));
-            }
-        }
-        found.sort();
-        for f in found {
-            if !components.contains(&f) {
-                components.push(f);
-            }
-        }
+    for (n, ext) in ["obo", "ofn", "owl"].iter().enumerate() {
+        let mut each = crate::plan::Each::of(&format!("components/*.{ext}"), &[]);
+        each.except = components.iter().filter(|c| each.would_name(c)).cloned().collect();
+        components.push(each.stand_in(n + 1));
     }
 
     // A configuration that uses DOSDP patterns builds `definitions.owl` and
     // merges it into the release, as one of its sources; one that does not
     // generates nothing from a pattern directory it happens to hold.
-    let dosdp = if repo.yaml.use_dosdps {
-        plan_dosdp(&repo.dir, "../patterns", None, None, &ontbase, version)
-    } else {
-        None
-    };
+    let dosdp = repo
+        .yaml
+        .use_dosdps
+        .then(|| plan_dosdp(&repo.dir, "../patterns", None, None, &ontbase, version));
     if let Some(d) = &dosdp {
         if !d.patterns.is_empty() && !components.contains(&d.output) {
             components.push(d.output.clone());
@@ -5555,22 +5525,9 @@ fn read_version_file(dir: &std::path::Path, rel: &str) -> Option<String> {
     (!v.is_empty()).then_some(v)
 }
 
-/// The single `*-idranges.owl` beside the edit file, as a `repo.dir`-relative
-/// name — the ID policy `mint` draws definitive IDs from.
-///
-/// `None` when there is no such file, or more than one and so no single answer:
-/// the op then reaches execution unresolved and fails naming the problem, rather
-/// than picking one of several ID policies.
-pub(super) fn idranges_beside_edit_file(dir: &std::path::Path) -> Option<String> {
-    let mut found: Vec<String> = std::fs::read_dir(dir)
-        .ok()?
-        .filter_map(|e| e.ok())
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.ends_with("-idranges.owl"))
-        .collect();
-    found.sort();
-    (found.len() == 1).then(|| found.remove(0))
-}
+/// The ID policy `mint` draws definitive IDs from where its command names none:
+/// the one file of this name beside the edit file.
+const ID_RANGES: &str = "*-idranges.owl";
 
 #[cfg(test)]
 mod one_line_read_tests {

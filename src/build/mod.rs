@@ -8185,19 +8185,27 @@ fn run_op(
             } else if let Some(cl) = load_closure(repo, &model, catalog)? {
                 model.imports_closure = Some(crate::model::ImportsClosure::of(&cl));
             }
-            // The plan NAMES the ID-ranges file; execution never globs the ontology
-            // directory for `*-idranges.owl` when the op leaves it unset, which
-            // would be a filesystem probe deciding a build input. Ingest resolves
-            // it, and an op it cannot resolve is recorded as `Step::Unresolved` and
-            // blocks its target instead of reaching here.
-            let ranges = id_ranges.clone().map(|r| repo.dir.join(r));
+            // The plan NAMES the ID-range file, and execution never looks for
+            // one: a plan that names none, or several, does not say which IDs to
+            // draw.
+            let ranges = match id_ranges.as_slice() {
+                [one] => repo.dir.join(one),
+                [] => bail!(
+                    "mint: there is no ID-range file to draw from: the command names none with \
+                     `--id-ranges`, and no file beside the edit file is named `*-idranges.owl`"
+                ),
+                several => bail!(
+                    "mint: more than one ID-range file to draw from: {}; name one with `--id-ranges`",
+                    several.join(", ")
+                ),
+            };
             let args = cmd::mint::Args {
                 input: None,
                 output: None,
                 format: None,
                 temp_id_prefix: temp_id_prefix.clone(),
                 id_range_name: id_range_name.clone(),
-                id_ranges: ranges,
+                id_ranges: Some(ranges),
                 common: Default::default(),
             };
             cmd::mint::step(Some(model), &args)?

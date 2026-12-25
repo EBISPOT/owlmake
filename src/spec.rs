@@ -1301,8 +1301,12 @@ pub enum StepSpec {
     Mint {
         temp_id_prefix: String,
         id_range_name: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id_ranges: Option<String>,
+        /// The ID-range file the IDs are drawn from. A command that names none
+        /// draws from the one file named `*-idranges.owl` beside the edit file,
+        /// and the file states that pattern: a build where it names no file, or
+        /// more than one, fails.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        id_ranges: Vec<String>,
     },
     /// Inject subset / synonym-type subproperty declarations.
     Normalize {
@@ -4422,16 +4426,26 @@ impl OwlmakeSpec {
                     // The standard target as it stands, released.
                     own = ArtefactSpec { extends: true, ..ArtefactSpec::named(&t.target) };
                 }
-                // The standard target with prerequisites added: record the additions.
+                // The standard target with prerequisites added: record the
+                // additions. They join after its own, so a target that has
+                // them in another order, or is made from another first
+                // prerequisite, is stated whole.
                 Some(theirs) => {
+                    let normal = |t: &ArtefactSpec| -> Vec<String> {
+                        t.needs.iter().filter(|n| !t.order_only.contains(n)).cloned().collect()
+                    };
                     let mut grown = theirs.clone();
                     grown.needs = own.needs.clone();
                     grown.order_only = own.order_only.clone();
-                    grown.input = own.input.clone();
+                    if normal(theirs).is_empty() {
+                        grown.input = own.input.clone();
+                    }
                     let added = |all: &[String], had: &[String]| -> Vec<String> {
                         all.iter().filter(|n| !had.contains(n)).cloned().collect()
                     };
-                    if same(&own, &grown) && theirs.needs.iter().all(|n| own.needs.contains(n)) {
+                    let joined = normal(&own).starts_with(&normal(theirs))
+                        && own.order_only.starts_with(&theirs.order_only);
+                    if joined && same(&own, &grown) {
                         own = ArtefactSpec {
                             extends: true,
                             needs: added(&own.needs, &theirs.needs),
@@ -4485,10 +4499,13 @@ impl OwlmakeSpec {
             .filter(|(k, v)| base.parameters.get(*k) != Some(*v))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
+        // A pattern target stated here replaces the standard rule for its
+        // names, and what was said of that rule with it.
+        let states = |t: &String| crate::plan::stems::holds_stem(t) && self.targets.iter().any(|own| own.target == *t);
         self.transient_targets = mine
             .transient_targets
             .iter()
-            .filter(|t| !base.transient_targets.contains(t))
+            .filter(|t| !base.transient_targets.contains(t) || states(t))
             .cloned()
             .collect();
         self.variables = mine
@@ -5794,7 +5811,12 @@ mod format_floor_tests {
         //
         // A `fetch` says in its description that one that fails writes no file.
         // Nothing else of it changes, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "077f851d3d61f7b6";
+        //
+        // A mint step's `id_ranges` is a list, so that a command naming no
+        // ID-range file states the pattern the one file is found by, where the
+        // field was one path. An older build refuses the list and this one a
+        // path standing alone, each loudly, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "887800e0ab2c1efe";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

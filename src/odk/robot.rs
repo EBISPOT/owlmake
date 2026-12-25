@@ -1618,7 +1618,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             "mint" => Step::Op(Op::Mint {
                 temp_id_prefix: val("--temp-id-prefix").unwrap_or_default(),
                 id_range_name: val("--id-range-name").unwrap_or_default(),
-                id_ranges: val("--id-ranges"),
+                id_ranges: val("--id-ranges").into_iter().collect(),
             }),
             // owlmake has these as CLI commands but not as pipeline ops, so they
             // run from the recipe's command line. OBA releases
@@ -1886,10 +1886,10 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 let fmt_opt = val2("--format", "-f");
                 let listed: Vec<String> = take(&["--queries", "-Q"]).into_iter().flatten().cloned().collect();
                 for q in listed {
-                    // A query a listing names is read when it runs, and what
-                    // form it has decides the extension of the file it writes
-                    // unless the command gives the format. With the format
-                    // given, the pair is one any form of query runs as.
+                    // What form a query has decides the extension of the file it
+                    // writes unless the command gives the format. With the format
+                    // given, the pair is one any form of query runs as, and the
+                    // query is read when it runs.
                     let of_a_listing = crate::plan::listing::holds_stand_in(&q);
                     if of_a_listing && fmt_opt.is_none() {
                         refusal.borrow_mut().get_or_insert(format!(
@@ -1898,7 +1898,10 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                             crate::plan::listing::shown(&q)
                         ));
                     }
-                    let kind = if of_a_listing { QueryKind::Table } else { sparql_query_kind(&q) };
+                    let kind = match fmt_opt {
+                        None if !of_a_listing => sparql_query_kind(&q),
+                        _ => QueryKind::Table,
+                    };
                     let fmt = fmt_opt.clone().unwrap_or_else(|| kind.default_format().to_string());
                     let stem = Path::new(&q)
                         .file_stem()
@@ -3121,6 +3124,25 @@ mod tests {
             steps.iter().any(|s| matches!(s, Step::Refused { message } if message.contains("with no `--format`"))),
             "{steps:?}"
         );
+    }
+
+    /// With the format given, a query named outright is planned the same
+    /// whatever its file holds: paired with the file it writes, and read when
+    /// it runs.
+    #[test]
+    fn a_query_with_its_format_given_is_planned_whatever_its_file_holds() {
+        let file = std::env::temp_dir().join(format!("owlmake_form_{}.sparql", std::process::id()));
+        let line = format!("robot query -i x.owl -f ttl --queries {} --output-dir tmp/", file.display());
+        let planned = |holds: &str| {
+            std::fs::write(&file, holds).unwrap();
+            format!("{:?}", parse_command(&line, "robot"))
+        };
+        let select = planned("SELECT ?s WHERE { ?s ?p ?o }");
+        assert!(select.contains(&format!("tmp/owlmake_form_{}.ttl", std::process::id())), "{select}");
+        for holds in ["CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }", "ASK { ?s ?p ?o }", ""] {
+            assert_eq!(planned(holds), select, "planned otherwise for `{holds}`");
+        }
+        let _ = std::fs::remove_file(&file);
     }
 
     /// A command run from its own command line writes its own `--output`: the

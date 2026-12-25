@@ -175,7 +175,9 @@ pub enum Op {
     Mint {
         temp_id_prefix: String,
         id_range_name: String,
-        id_ranges: Option<String>,
+        /// The ID-range files there are to draw from. The command draws from
+        /// one: none, or more than one, fails it.
+        id_ranges: Vec<String>,
     },
     /// `collapse` — remove intermediate classes with fewer than `threshold`
     /// named subclasses, bridging the hierarchy across them. `threshold` is the
