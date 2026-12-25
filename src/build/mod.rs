@@ -3904,12 +3904,13 @@ fn remove_transient(repo: &Repo, path: &str) {
 /// Remove the transient targets this run BUILT, once every target that needed
 /// them is done.
 ///
-/// A run that did not remake one leaves it where it found it: the build removes
-/// what it wrote, not what was already there.
-pub fn sweep_transients(repo: &crate::odk::OdkRepo, plan: &Plan, goals: &[String]) {
+/// A file of that name that was there before the run (`there_before`) stays,
+/// whether the run made it again or left it as it was: the build removes what it
+/// put there, and the other may be a file the repository holds.
+pub fn sweep_transients(repo: &crate::odk::OdkRepo, plan: &Plan, goals: &[String], there_before: &[String]) {
     let built = repo.built.lock().unwrap();
     for target in &plan.transient_targets {
-        if !built.iter().any(|b| same_path(b, target)) {
+        if there_before.contains(target) || !built.iter().any(|b| same_path(b, target)) {
             continue;
         }
         // An intermediate the CALLER ASKED FOR is not an intermediate. GNU make
