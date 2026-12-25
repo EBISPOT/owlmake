@@ -8778,6 +8778,32 @@ fn a_string_literal_subset_or_synonym_type_is_written_as_robot_writes_it_in_json
     }
 }
 
+/// Where a property has several values they are written, and of several labels
+/// or definitions one is kept, in the order of their datatypes, and a Turtle
+/// document's untyped literals are `xsd:string`: after an `xsd:anyURI` and
+/// before an `xsd:token`. So it is for the ontology's annotations, a node's and
+/// an axiom's. The expected file is ROBOT 1.9.10's (ODK v1.6.1), the same twice.
+#[test]
+fn a_turtle_documents_untyped_literals_are_ordered_as_strings_in_json() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/json-from-owl");
+    let path = tmp("untyped-literal-order.json");
+    let run = bin()
+        .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1", "convert", "-i"])
+        .arg(fixtures.join("untyped-literal-order.ttl"))
+        .arg("-o")
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let written = std::fs::read_to_string(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+    let expected = std::fs::read_to_string(fixtures.join("untyped-literal-order.ttl.robot.json")).unwrap();
+    for (i, (got, want)) in written.lines().zip(expected.lines()).enumerate() {
+        assert_eq!(got, want, "line {}", i + 1);
+    }
+    assert_eq!(written, expected);
+}
+
 /// What no graph can hold is refused, as ROBOT 1.9.11 fails to convert it: an
 /// axiom annotated with an anonymous individual, an ontology annotation whose
 /// value is one, and a domain or range of an inverse property.
