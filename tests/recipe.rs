@@ -1008,6 +1008,37 @@ fn a_mirror_made_from_files_is_a_file_like_any_other() {
     }
 }
 
+/// The test of a recipe's `if` is its shell's to run where an ontology command follows,
+/// so a run gives its variable another value: in a rule of any name, and in the one that
+/// fetches a mirror and that another target needs.
+#[test]
+fn a_test_beside_an_ontology_command_is_answered_by_the_run() {
+    let recipe = "if [ $(MIR) = true ]; then cp a.ofn b.ofn && robot convert -i b.ofn -o c.ofn; fi";
+    let ontology = "Ontology(<http://x.org/a>)\n";
+    let kept = |name: &str| (name.to_string(), "kept".to_string());
+    for (name, rules) in [
+        ("any-name", format!("all: fetched\nfetched:\n\t{recipe}\n.PHONY: all fetched\n")),
+        (
+            "mirror-name",
+            format!(
+                "all: c.txt mirror/n.owl\nc.txt: mirror-n\n\techo made > $@\nmirror/n.owl: mirror-n\n\
+                 \tif [ $(MIR) = true ]; then cp c.ofn $@; fi\nmirror-n:\n\t{recipe}\n.PHONY: all mirror-n\n"
+            ),
+        ),
+    ] {
+        let makefile = format!("MIR = true\n{rules}");
+        let files = [("a.ofn", ontology), ("c.ofn", "kept"), ("mirror/n.owl", "kept")];
+        for (how, left) in
+            ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, &makefile, &files, &["all", "MIR=false"]))
+        {
+            assert!(left.contains(&kept("c.ofn")) && left.contains(&kept("mirror/n.owl")), "{name}, {how}: {left:?}");
+        }
+        for (how, left) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, &makefile, &files, &["all"])) {
+            assert!(!left.contains(&kept("c.ofn")), "{name}, {how}: {left:?}");
+        }
+    }
+}
+
 /// The recipe of a `mirror-<id>` runs for any target that needs the name, once in a
 /// build, and the mirror is made from what it leaves. The files are GNU Make 4.3's.
 #[test]

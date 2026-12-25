@@ -6406,8 +6406,8 @@ impl MakeModel {
 
     /// The recipe line `expanded` of `target` with each parameter that is a
     /// whole word of a step owlmake runs itself at its default: any such word
-    /// of an ontology command (`ontology` says whether a line is one), whose
-    /// steps only owlmake runs, and of another line the words its steps, as
+    /// of an ontology command (`ontology` says whether a line is one) but in a
+    /// test, whose steps only owlmake runs, and of another line the words its steps, as
     /// `read` makes them, take as they stand. A line its shell reads whole
     /// keeps every parameter.
     fn word_parameters_fixed(
@@ -6460,7 +6460,19 @@ impl MakeModel {
         };
         let mut fixed = vec![false; parked.held.len()];
         match steps {
-            None => (0..fixed.len()).for_each(|n| fixed[n] = word(n)),
+            None => {
+                // A test is its shell's to run, whatever the commands beside it are:
+                // `if [ $(MIR) = true ]; then curl … && robot …; fi`.
+                let in_a_test = |n: usize| {
+                    let words = parked_word(n);
+                    let of_the_word = parked.line.split(['|', ';', '&']).find(|command| command.contains(&words));
+                    of_the_word.is_some_and(|command| {
+                        let before = |word: &&str| !matches!(*word, "if" | "elif" | "then" | "else" | "!" | "while" | "until");
+                        command.split_whitespace().find(before).is_some_and(|first| matches!(first, "[" | "[[" | "test"))
+                    })
+                };
+                (0..fixed.len()).for_each(|n| fixed[n] = word(n) && !in_a_test(n));
+            }
             Some(steps) => {
                 // The address of a fetch is one word whatever a run gives it:
                 // an empty one is a fetch that fails, as its tool's would. Not
