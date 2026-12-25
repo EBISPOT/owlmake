@@ -4307,7 +4307,9 @@ fn model_read_by(steps: &[Step]) -> bool {
     for step in steps {
         match step {
             Step::Boundary { .. } => return false,
-            Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. } => return true,
+            Step::Op(_) | Step::Partial { .. } => return true,
+            Step::OwlmakeCli { name, .. } if is_sub_make(name) => {}
+            Step::OwlmakeCli { .. } => return true,
             Step::Branch { then_steps, else_steps, .. } => {
                 if model_read_by(then_steps) || model_read_by(else_steps) {
                     return true;
@@ -5642,11 +5644,18 @@ fn command_writes(cmd: &[Step], target: &str) -> bool {
 /// lets fail that holds one of them.
 fn works_on_model(step: &Step) -> bool {
     match step {
-        Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. } | Step::Boundary { .. } => true,
+        Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
+        Step::OwlmakeCli { name, .. } => !is_sub_make(name),
         Step::MayFail(cmd) => cmd.iter().any(works_on_model),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(works_on_model),
         _ => false,
     }
+}
+
+/// Whether the command `name` is a sub-make: it runs targets, and neither reads
+/// the ontology in memory nor leaves one.
+fn is_sub_make(name: &str) -> bool {
+    name == "make"
 }
 
 /// The paths this recipe's steps write by building something, as against by
@@ -5854,8 +5863,17 @@ fn run_artefact_steps(
     // prerequisite walk — a prerequisite built on the way in is a run of its own
     // and leaves the counter wherever its last parse did.
     crate::io::reset_anon_counter();
-    let threads_model =
-        a.steps.iter().any(|s| matches!(s, Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. }));
+    let threads_model = a.steps.iter().any(|s| match s {
+        Step::Op(_) | Step::Partial { .. } => true,
+        Step::OwlmakeCli { name, .. } => !is_sub_make(name),
+        _ => false,
+    });
+    // A recipe none of whose steps works on an ontology — file operations, shell
+    // lines, `jq` — opens none and builds none, so no write stands in for
+    // anything. Its files are data to its commands, whatever their names say they
+    // hold: `cp $< $@` is a byte copy of a file that is never parsed, and the
+    // `in.json` of `jq . $< > $@` is any JSON at all.
+    let needs_model = a.steps.iter().any(works_on_model);
     // A *source* op (`babelon convert`) reads a non-OWL input — `$<` is a TSV — and
     // builds the model itself, so `!input_is_ontology` must NOT divert it into the
     // branch below. That branch writes the target only when it does not already
@@ -5876,11 +5894,6 @@ fn run_artefact_steps(
             || !threads_model
             || step_writes_target(&a.steps, &a.target))
     {
-        // A rule with no ontology command in its recipe never looks at an ontology,
-        // so do not parse one: `release: … ; cp $^ $(RELEASEDIR)` names
-        // `build/efo.owl`, 349 MB of it, as its first prerequisite, and
-        // `sed 's/&nbsp;/ /' $< > $@` may be what makes a file parse at all.
-        let needs_model = a.steps.iter().any(works_on_model);
         let mut model = match &input_path {
             Some(p) if input_is_ontology && needs_model => crate::io::load(p)?,
             _ => crate::model::Model::new(),

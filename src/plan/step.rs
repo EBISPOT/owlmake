@@ -777,7 +777,8 @@ pub enum Step {
     /// same thing.
     Fallback { command: String, requires: Vec<String> },
     /// One command whose FAILURE is not an error — the shell's `cmd || true` —
-    /// as the steps it is made of, in order.
+    /// as the steps it is made of, in order. The commands of `a && b || true`
+    /// are one here: `|| true` follows the whole list `a && b`.
     ///
     /// The tolerance belongs to the ONE command, not to what precedes it. A
     /// recipe's steps are the concatenation of all its lines, so a tolerance

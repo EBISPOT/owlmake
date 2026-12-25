@@ -4730,8 +4730,9 @@ pub(super) fn first_robot_input(cmd: &str, robot_prefix: &str) -> Option<String>
 /// The steps a recipe line contributes to the plan.
 ///
 /// A plan describes what a build DOES, so a step that never runs has no business
-/// being in one. `Step::Inert` is exactly that: a comment, and a command that
-/// prints whatever the tree holds (`pwd`, a bare `ls`), which the executor skips.
+/// being in one. `Step::Inert` is exactly that: a line whose comment was all it
+/// held, and a command that prints whatever the tree holds (`pwd`, a bare `ls`),
+/// which the executor skips.
 ///
 /// Nothing that changes a file is dropped here, and nothing that can fail for
 /// want of one: `cat $<` and `cd $(DIR)` leave nothing behind, and the recipe
