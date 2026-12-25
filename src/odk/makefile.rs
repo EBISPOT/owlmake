@@ -375,13 +375,22 @@ pub struct MakeModel {
     /// caller ([`MakeModel::uncarried_reads`]).
     pub uncarried: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// Where the text a pattern rule's `%` stands for, read as
-    /// [`crate::plan::stems::MARK`], decided more than where it stands: the
-    /// name of a variable, or the value of a function that reads the text,
-    /// each written with the mark where the text stood. A plan states such a
-    /// rule once for every name only where the target made for a name is the
-    /// one stated with the name's text in place of the mark, so the planner
-    /// refuses a rule with any of these ([`MakeModel::stem_use`]).
+    /// [`crate::plan::stems::MARK`], decided something no plan computes from it
+    /// ([`MakeModel::stem_values`]), each written with the mark where the text
+    /// stood. A plan states a rule once for every name only where the target made
+    /// for a name is the one stated with the name's text, and what the target
+    /// computes from it, in their places, so the planner refuses a rule with any of
+    /// these ([`MakeModel::stem_use`]).
     pub stem_uses: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// What the pattern rule being read computes from that text, in the order it was
+    /// met: a function of it, or the value of a variable it is part of the name of.
+    /// The character of its number stands where each goes
+    /// ([`crate::plan::stem_values::mark`]).
+    pub stem_values: std::cell::RefCell<Vec<crate::plan::stem_values::StemValue>>,
+    /// Set while a rule is read for names of its shape to hold them to the pattern
+    /// target stated for all of them: a variable named after a text the configuration
+    /// gives none for is nothing then, as it is to that target.
+    pub named_after_a_text: std::cell::RefCell<Vec<String>>,
     /// How many times a pattern has been read so far: each reading is told
     /// from the others by its number ([`crate::plan::listing`]).
     readings: std::cell::Cell<usize>,
@@ -1809,10 +1818,10 @@ impl MakeModel {
         let (name, from, to) = parts(&self.settle(expanded, &why))?;
         let (from, to) = if from.contains('%') { (from, to) } else { (format!("%{from}"), format!("%{to}")) };
         let of = self.settle(&self.named_value(&name, autos, depth), &why);
-        if [&from, &to, &of].iter().any(|text| text.contains(crate::plan::stems::MARK))
-            && reads_the_stem("patsubst", &[&from, &to, &of])
-        {
-            self.stem_use(format!("is read by `$({expanded})`"));
+        match self.of_the_name("patsubst", &[&from, &to, &of]) {
+            OfTheName::AsText => {}
+            OfTheName::Value(value) => return Some(value),
+            OfTheName::Unstated => self.stem_use(format!("is read by `$({expanded})`")),
         }
         let made = self.words_renamed(inner, &from, &to, &of);
         Some(self.hold_computed(inner, made))
@@ -1830,7 +1839,10 @@ impl MakeModel {
             let made = if name.ends_with('D') { format!("$(patsubst %/,%,$(dir $({of})))") } else { format!("$(notdir $({of}))") };
             return self.expand_inner(&made, autos, depth + 1);
         }
-        if name.contains(crate::plan::stems::MARK) {
+        if crate::plan::stem_values::holds_mark(name) {
+            if let Some(value) = self.looked_up(name, autos, depth) {
+                return value;
+            }
             self.stem_use(format!("names the variable `$({name})`"));
         }
         if let Some(value) = self.own_value(name, autos, depth) {
@@ -1927,6 +1939,132 @@ impl MakeModel {
     /// ([`MakeModel::stem_uses`]).
     fn stem_use(&self, what: String) {
         self.stem_uses.borrow_mut().insert(what);
+    }
+
+    /// What stands for `value`, which the pattern rule being read computes: one it
+    /// computes twice is stated once.
+    fn stem_value(&self, value: crate::plan::stem_values::StemValue) -> String {
+        use crate::plan::stem_values::{mark, MOST};
+        let mut values = self.stem_values.borrow_mut();
+        let n = values.iter().position(|v| *v == value).unwrap_or_else(|| {
+            values.push(value);
+            values.len() - 1
+        });
+        if n >= MOST {
+            self.stem_use(format!("decides more than {MOST} texts"));
+            return String::new();
+        }
+        mark(n + 1).to_string()
+    }
+
+    /// Whether `text` holds a value computed from the name that may be no word, or
+    /// several.
+    fn holds_words_of_the_name(&self, text: &str) -> bool {
+        fn is_one(values: &[crate::plan::stem_values::StemValue], n: usize) -> bool {
+            values.get(n - 1).is_some_and(|value| value.is_one_word(&|m| m < n && is_one(values, m)))
+        }
+        crate::plan::stem_values::values_in(text).any(|n| !is_one(&self.stem_values.borrow(), n))
+    }
+
+    /// The first of `needs`, the prerequisites of a target, as `$<` gives it: the first
+    /// word of them where a value computed from the name says what they are.
+    pub(super) fn first_needed(&self, needs: &[String], target: &str) -> Option<String> {
+        let first = needs.first()?;
+        Some(match self.holds_words_of_the_name(first) {
+            true => self.stem_value(crate::plan::stem_values::StemValue::Words { of: needs.join(" "), from: 1, to: 1 }),
+            false => first_prerequisite(first, target),
+        })
+    }
+
+    /// What `$(name)` gives, `name` holding the text of a pattern target's name: what
+    /// the configuration says of each text it could be, where the text is one word of
+    /// the variable's name and says which. `None` where a plan cannot state that.
+    fn looked_up(&self, name: &str, autos: &Autos, depth: usize) -> Option<String> {
+        use crate::plan::stem_values::{holds_mark, is_mark, StemValue, KEY};
+        let at = name.find(is_mark)?;
+        let after = &name[at + name[at..].chars().next()?.len_utf8()..];
+        let (before, of) = (&name[..at], &name[at..name.len() - after.len()]);
+        if (before.is_empty() && after.is_empty()) || holds_mark(after) || self.holds_words_of_the_name(of) {
+            return None;
+        }
+        let fits = |name: &str| name.len() > before.len() + after.len() && name.starts_with(before) && name.ends_with(after);
+        // A value one target is given for itself is none of the build's.
+        if self.target_variables.iter().any(|line| fits(&line.name)) {
+            return None;
+        }
+        let mut named: Vec<&String> = self.vars.keys().filter(|name| fits(name)).collect();
+        named.sort();
+        let mut values = std::collections::BTreeMap::new();
+        for name in named {
+            let value = self.value_of_the_builds(name, autos, depth);
+            if holds_command(&value) || crate::plan::listing::holds_stand_in(&value) {
+                return None;
+            }
+            values.insert(name[before.len()..name.len() - after.len()].to_string(), value);
+        }
+        Some(self.stem_value(StemValue::LookUp { of: of.to_string(), values, variable: format!("{before}{KEY}{after}") }))
+    }
+
+    /// What `$(name …)` gives of `args`, its arguments expanded, where one holds the text
+    /// of a pattern target's name. A text with no value in it that may be several words
+    /// is as many words as it is written as, so a function of whole words gives it back
+    /// as it was given.
+    fn of_the_name(&self, name: &str, args: &[&str]) -> OfTheName {
+        use crate::plan::stem_values::{holds_mark, StemValue};
+        use OfTheName::*;
+        if !args.iter().any(|a| holds_mark(a)) {
+            return AsText;
+        }
+        let words_of_it = |text: &str| self.holds_words_of_the_name(text);
+        let words = |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_string).collect() };
+        let value = |value: StemValue| Value(self.stem_value(value));
+        // The names of a listing are not there to be computed with.
+        let listed = args.iter().any(|a| crate::plan::listing::holds_stand_in(a));
+        let stated = match (name, args) {
+            // A command runs when the build does, on the text as the build has it.
+            ("shell" | "eval", _) => AsText,
+            ("strip" | "firstword" | "lastword" | "words", [list]) if !words_of_it(list) => AsText,
+            ("strip", [list]) => value(StemValue::Keep { of: list.to_string(), patterns: vec!["%".into()] }),
+            ("firstword", [list]) => value(StemValue::Words { of: list.to_string(), from: 1, to: 1 }),
+            ("word", [n, list]) if !holds_mark(n) => match n.trim().parse() {
+                Ok(n) if words_of_it(list) => value(StemValue::Words { of: list.to_string(), from: n, to: n }),
+                _ => AsText,
+            },
+            ("wordlist", [from, to, list]) if !holds_mark(from) && !holds_mark(to) => {
+                match (from.trim().parse(), to.trim().parse()) {
+                    (Ok(from), Ok(to)) if words_of_it(list) => value(StemValue::Words { of: list.to_string(), from, to }),
+                    _ => AsText,
+                }
+            }
+            // Words keep their places only where there is one.
+            ("sort", [list]) if !words_of_it(list) && list.split_whitespace().count() < 2 => AsText,
+            ("addprefix" | "addsuffix", [affix, _]) if !words_of_it(affix) => AsText,
+            ("patsubst", [pattern, _, text]) if !words_of_it(text) && !the_stem_decides_what_fits(pattern, text) => AsText,
+            ("patsubst", [pattern, to, text]) => value(StemValue::Rename {
+                of: text.to_string(),
+                pattern: pattern.to_string(),
+                to: to.to_string(),
+            }),
+            ("subst", [text, with, of]) => {
+                value(StemValue::Replace { of: of.to_string(), text: text.to_string(), with: with.to_string() })
+            }
+            ("filter", [patterns, of]) => value(StemValue::Keep { of: of.to_string(), patterns: words(patterns) }),
+            ("filter-out", [patterns, of]) => value(StemValue::Drop { of: of.to_string(), patterns: words(patterns) }),
+            ("notdir", [of]) => value(StemValue::FileName { of: of.to_string() }),
+            ("basename", [of]) => value(StemValue::WithoutExtension { of: of.to_string() }),
+            ("dir", [of]) => {
+                let folder = self.stem_value(StemValue::Folder { of: of.to_string() });
+                match words_of_it(&folder) || of.split_whitespace().count() > 1 {
+                    false => Value(format!("{folder}/")),
+                    true => value(StemValue::Rename { of: folder, pattern: "%".into(), to: "%/".into() }),
+                }
+            }
+            _ => Unstated,
+        };
+        match stated {
+            Value(_) if listed => Unstated,
+            stated => stated,
+        }
     }
 
     /// The next reading of a pattern.
@@ -2077,8 +2215,10 @@ impl MakeModel {
         let a: Vec<&str> = expanded.iter().map(String::as_str).collect();
         // What a function of one argument is given.
         let eargs = a[0];
-        if a.iter().any(|a| a.contains(crate::plan::stems::MARK)) && reads_the_stem(name, &a) {
-            self.stem_use(format!("is given to `$({name} {})`", a.join(",").trim()));
+        match self.of_the_name(name, &a) {
+            OfTheName::AsText => {}
+            OfTheName::Value(value) => return value,
+            OfTheName::Unstated => self.stem_use(format!("is given to `$({name} {})`", a.join(",").trim())),
         }
         use crate::plan::listing;
         let call = format!("{name} {}", args.trim());
@@ -2262,7 +2402,11 @@ impl MakeModel {
                 if unsure {
                     self.refuse_of_listing(&call, "where a name's extension begins depends on the name");
                 }
-                eargs.split_whitespace().map(|w| match w.rfind('.') { Some(i) => &w[..i], None => w }).collect::<Vec<_>>().join(" ")
+                let without = |w: &str| {
+                    let last = w.rfind('/').map_or(0, |slash| slash + 1);
+                    w[..w[last..].rfind('.').map_or(w.len(), |dot| last + dot)].to_string()
+                };
+                eargs.split_whitespace().map(without).collect::<Vec<_>>().join(" ")
             }
             // Which files there are is read where the answer is used: a
             // listing the plan records, or one the build makes.
@@ -2987,40 +3131,35 @@ pub(crate) fn declares_about_targets(name: &str) -> bool {
     })
 }
 
-/// Whether `$(name ARGS)`, given `args` (expanded) of which one holds the text
-/// a pattern rule's `%` stands for, gives a value that depends on what that
-/// text holds and not only on where it stands. The text is one word with no
-/// blank in it, so a function of whole words gives it back as it was given.
-fn reads_the_stem(name: &str, args: &[&str]) -> bool {
-    use crate::plan::stems::MARK;
-    match name {
-        // A command runs when the build does, on the text as the build has it.
-        "shell" => false,
-        "strip" | "words" | "firstword" | "lastword" | "addprefix" | "addsuffix" | "join" | "if" | "or" | "and"
-        | "info" | "warning" | "error" | "eval" => false,
-        // Which word is taken is a number, which the text is not.
-        "word" | "wordlist" => args.iter().rev().skip(1).any(|a| a.contains(MARK)),
-        // Words keep their places only where there is one.
-        "sort" => args.first().is_some_and(|list| list.split_whitespace().count() > 1),
-        // A word is replaced or not by the text around the stem, as long as
-        // the pattern's own text reaches no further into the word than that.
-        "patsubst" => {
-            let (Some(pattern), Some(text)) = (args.first(), args.get(2)) else { return true };
-            pattern.contains(MARK)
-                || text.split_whitespace().filter(|w| w.contains(MARK)).any(|word| {
-                    let Some((before, after)) = word.split_once(MARK) else { return true };
-                    match pattern.split_once('%') {
-                        Some((opens, closes)) => {
-                            after.contains(MARK) || opens.len() > before.len() || closes.len() > after.len()
-                        }
-                        None => pattern.len() > before.len() + after.len()
-                            && pattern.starts_with(before)
-                            && pattern.ends_with(after),
-                    }
-                })
-        }
-        _ => true,
-    }
+/// Whether which words of `text` fit the `%` pattern `pattern`, or what its `%` stands
+/// for in one, depends on what the text of a pattern target's name holds and not only
+/// on where it stands. A word is told by the text around what it holds of the name, as
+/// long as the pattern's own text reaches no further into the word than that.
+fn the_stem_decides_what_fits(pattern: &str, text: &str) -> bool {
+    use crate::plan::stem_values::{holds_mark, is_mark};
+    holds_mark(pattern)
+        || text.split_whitespace().filter(|w| holds_mark(w)).any(|word| {
+            let (Some(from), Some(last)) = (word.find(is_mark), word.rfind(is_mark)) else { return true };
+            let before = &word[..from];
+            let after = &word[last + word[last..].chars().next().map_or(0, char::len_utf8)..];
+            match pattern.split_once('%') {
+                Some((opens, closes)) => opens.len() > before.len() || closes.len() > after.len(),
+                None => {
+                    pattern.len() > before.len() + after.len() && pattern.starts_with(before) && pattern.ends_with(after)
+                }
+            }
+        })
+}
+
+/// What a function gives where one of its arguments holds the text of a pattern
+/// target's name ([`MakeModel::of_the_name`]).
+enum OfTheName {
+    /// What it gives for any text, which stands where the function puts it.
+    AsText,
+    /// This, which the target computes from the text.
+    Value(String),
+    /// Nothing a plan can state.
+    Unstated,
 }
 
 /// Match a `%` pattern against a word, returning the stem if it matches.
@@ -5478,6 +5617,13 @@ impl MakeModel {
                 "`$({name})`, a variable make sets itself and the configuration does not: a plan has no \
                  value for it"
             ));
+            return String::new();
+        }
+        let of_a_text = |named: &String| {
+            let (before, after) = named.split_once(crate::plan::stem_values::KEY).unwrap_or((named, ""));
+            name.starts_with(before) && name.ends_with(after)
+        };
+        if self.named_after_a_text.borrow().iter().any(of_a_text) {
             return String::new();
         }
         // A name no command line can assign is no parameter, and the run's

@@ -1048,6 +1048,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     always: false,
                     terminal: false,
                     own_variables: Default::default(),
+                    stem_values: Vec::new(),
                     intermediate: false,
                     branches: vec![],
                 });
@@ -2170,6 +2171,7 @@ fn plan_rule_read(
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            stem_values: Vec::new(),
             branches: Vec::new(),
             intermediate: false,
         });
@@ -2504,6 +2506,7 @@ fn plan_rule_read(
         // Said of the pattern target, and of no name made from it.
         terminal: rule.double_colon && target.contains(crate::plan::stems::MARK),
         own_variables: make.own_variables_read(),
+        stem_values: Vec::new(),
     })
 }
 
@@ -4777,6 +4780,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         always: false,
         terminal: false,
         own_variables: Default::default(),
+        stem_values: Vec::new(),
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
         branches: Vec::new(),
@@ -4810,6 +4814,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         always: false,
         terminal: false,
         own_variables: Default::default(),
+        stem_values: Vec::new(),
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
         branches: Vec::new(),
@@ -4837,6 +4842,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            stem_values: Vec::new(),
             intermediate: false,
             branches: Vec::new(),
         });

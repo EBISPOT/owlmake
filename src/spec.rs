@@ -624,6 +624,14 @@ pub struct ArtefactSpec {
     /// an ontology only when a later step of the rule works on the model — so a
     /// `.json` data product is not parsed as OBO Graphs JSON.
     pub target: String,
+    /// Of a pattern target (`{stem}`): what its rule computes from the text its
+    /// name holds, numbered from 1 in the order they stand here. The rest of the
+    /// entry holds `{stem:1}` where the first of them goes, and an element of a list
+    /// that is one of these and nothing else is each word of it. Their texts are as
+    /// the build's commands write them: a path is one from the directory the build
+    /// runs in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stem_values: Vec<crate::plan::stem_values::StemValue>,
     /// The pipeline input: the file the first step reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
@@ -801,8 +809,71 @@ impl ArtefactSpec {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            stem_values: Vec::new(),
             branches: Vec::new(),
         })
+    }
+
+    /// Refuse a target whose `stem_values` say nothing or say it of no name: each is of
+    /// a target whose name holds `{stem}`, is made of those stated before it, and is
+    /// one the target refers to; and each the target refers to is stated.
+    fn stem_values_are_stated(&self) -> Result<()> {
+        use crate::plan::stem_values::{reference, references, StemValue, KEY, MOST};
+        let texts = |value: serde_json::Result<serde_json::Value>| -> Result<Vec<usize>> {
+            fn refer(value: &serde_json::Value, found: &mut Vec<usize>) {
+                match value {
+                    serde_json::Value::String(text) => found.extend(references(text)),
+                    serde_json::Value::Array(items) => items.iter().for_each(|v| refer(v, found)),
+                    serde_json::Value::Object(fields) => fields.values().for_each(|v| refer(v, found)),
+                    _ => {}
+                }
+            }
+            let mut found = Vec::new();
+            refer(&value.context("internal: a target did not serialize")?, &mut found);
+            Ok(found)
+        };
+        let whole = ArtefactSpec { stem_values: Vec::new(), branches: Vec::new(), ..self.clone() };
+        let ways = std::iter::once((&self.stem_values, texts(serde_json::to_value(whole)))).chain(self.branches.iter().map(|b| {
+            let without = BranchSpec { stem_values: Vec::new(), ..b.clone() };
+            (&b.stem_values, texts(serde_json::to_value(without)))
+        }));
+        for (values, by_the_target) in ways {
+            let mut referred = by_the_target?;
+            let refuse = |what: String| -> Result<()> { bail!("target `{}`: {what}", self.target) };
+            if !values.is_empty() && !crate::plan::stems::holds_stem(&self.target) {
+                return refuse(format!(
+                    "it states `stem_values`, which say what is computed from the text `{}` stands for in a name, \
+                     and its name holds none",
+                    crate::plan::stems::STEM
+                ));
+            }
+            if values.len() > MOST {
+                return refuse(format!("it states {} `stem_values`, and a target has at most {MOST}", values.len()));
+            }
+            for (n, value) in (1..).zip(values) {
+                let made_of: Vec<usize> = value.texts().iter().flat_map(|text| references(text)).collect();
+                if let Some(later) = made_of.iter().find(|m| **m >= n) {
+                    return refuse(format!("`{}` is made of `{}`, which is not stated before it", reference(n), reference(*later)));
+                }
+                referred.extend(made_of);
+                if let StemValue::LookUp { variable, .. } = value {
+                    if variable.matches(KEY).count() != 1 || variable == KEY {
+                        return refuse(format!(
+                            "the `variable` of `{}` names one variable for each text looked up, with `{KEY}` where the \
+                             text stands in the name, and is `{variable}`",
+                            reference(n)
+                        ));
+                    }
+                }
+            }
+            if let Some(n) = referred.iter().find(|n| !(1..=values.len()).contains(n)) {
+                return refuse(format!("it refers to `{}`, and states {} of its `stem_values`", reference(*n), values.len()));
+            }
+            if let Some(n) = (1..=values.len()).find(|n| !referred.contains(n)) {
+                return refuse(format!("nothing refers to `{}` of its `stem_values`", reference(n)));
+            }
+        }
+        Ok(())
     }
 
     /// The target as the planner and executor hold it.
@@ -825,6 +896,7 @@ impl ArtefactSpec {
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
+            stem_values: self.stem_values,
             intermediate: self.intermediate,
             branches: self.branches.into_iter().map(BranchSpec::into_branch).collect(),
         }
@@ -846,6 +918,7 @@ impl ArtefactSpec {
             always: a.always,
             terminal: a.terminal,
             own_variables: a.own_variables.clone(),
+            stem_values: a.stem_values.clone(),
             intermediate: a.intermediate,
             branches: a.branches.iter().map(BranchSpec::from_branch).collect(),
             extends: false,
@@ -941,6 +1014,7 @@ impl BranchSpec {
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
+            stem_values: self.stem_values,
         }
     }
 
@@ -962,6 +1036,7 @@ impl BranchSpec {
             always: b.always,
             terminal: b.terminal,
             own_variables: b.own_variables.clone(),
+            stem_values: b.stem_values.clone(),
         }
     }
 }
@@ -989,6 +1064,9 @@ pub struct BranchSpec {
     /// run whose values are of exactly these cases builds the target this way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<GivenSpec>,
+    /// As the entry's own, for the texts of this branch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stem_values: Vec<crate::plan::stem_values::StemValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -4026,6 +4104,7 @@ fn is_literal_key(key: &str) -> bool {
             | "add_annotation"
             | "add_annotation_iri"
             | "drop_axiom_annotations"
+            | "stem_values"
     )
 }
 
@@ -4041,9 +4120,12 @@ fn relocate(value: &mut serde_json::Value, from: &Path, to: &Path) {
     use crate::plan::listing::{FILE, STEM};
     match value {
         serde_json::Value::String(s) => {
-            // The last part of a listed name stands in a path as a name does.
-            let held = s.replace(FILE, HELD_FILE).replace(STEM, HELD_STEM);
-            *s = rebase_in_string(&held, from, to).replace(HELD_FILE, FILE).replace(HELD_STEM, STEM);
+            use crate::plan::stem_values::{held, reference, spelled_values};
+            // The last part of a listed name stands in a path as a name does, and so
+            // does what a pattern target computes from its name.
+            let text = held(&s.replace(FILE, HELD_FILE).replace(STEM, HELD_STEM));
+            let rebased = rebase_in_string(&text, from, to).replace(HELD_FILE, FILE).replace(HELD_STEM, STEM);
+            *s = spelled_values(&rebased, &reference);
         }
         serde_json::Value::Array(a) => {
             for v in a {
@@ -4439,6 +4521,7 @@ impl OwlmakeSpec {
                     crate::plan::stems::STEM
                 );
             }
+            t.stem_values_are_stated()?;
             let own = t.own_rule.iter().flat_map(|own| own.needs.iter().chain(&own.order_only));
             let of_its_needs = |n: &String| t.needs.iter().any(|m| crate::plan::listing::same_prerequisite(m, n));
             if let Some(need) = own.into_iter().find(|n| !of_its_needs(n)) {
@@ -4925,6 +5008,7 @@ mod tests {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            stem_values: Vec::new(),
             intermediate: false,
             branches: vec![],
         };
@@ -5322,6 +5406,7 @@ imports:
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            stem_values: Vec::new(),
             intermediate: false,
             branches: vec![],
         };
@@ -5347,6 +5432,7 @@ imports:
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            stem_values: Vec::new(),
             intermediate: false,
             branches: vec![],
         };
@@ -6208,6 +6294,7 @@ mod round_trip_tests {
                 always: false,
                 terminal: false,
                 own_variables: Default::default(),
+                stem_values: Vec::new(),
                 intermediate: false,
                 branches: vec![
                     crate::plan::Branch {

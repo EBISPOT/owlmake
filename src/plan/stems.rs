@@ -5,7 +5,8 @@
 //! `diffr-human-view.obo`, and every other name that opens with `diffr-`.
 //! What it needs and what its steps do hold the same word wherever they hold
 //! that text, so the target made for one name is the pattern target with that
-//! name's text in place of the word, in every text it has ([`made_for`]).
+//! name's text in place of the word, in every text it has ([`made_for`]). What it
+//! computes from that text it states beside them ([`super::stem_values`]).
 //!
 //! A pattern target whose name has no `/` is one for the names of its shape in
 //! every folder: `diffr-{stem}` is the target `reports/diffr-x` too. The folder
@@ -43,8 +44,9 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
+use super::stem_values::{self, StemValue};
 use super::step::Step;
-use super::{ArtefactPlan, OwnRule, Plan};
+use super::{ArtefactPlan, Branch, OwnRule, Plan};
 
 /// What a plan writes where the text a pattern target stands for goes.
 pub const STEM: &str = "{stem}";
@@ -60,9 +62,10 @@ pub fn holds_stem(text: &str) -> bool {
     text.contains(STEM)
 }
 
-/// `text` as a plan writes it: [`STEM`] where the planner held [`MARK`].
+/// `text` as a plan writes it: [`STEM`] where the planner held [`MARK`], and the
+/// reference to a value where it held that ([`stem_values::mark`]).
 pub fn spelled(text: &str) -> String {
-    text.replace(MARK, STEM)
+    stem_values::spelled_values(&text.replace(MARK, STEM), &stem_values::reference)
 }
 
 /// What a pattern stands for in a name of its shape.
@@ -113,22 +116,35 @@ impl Stem {
 }
 
 /// The target `pattern` makes for `stem`: every text of it with the stem's
-/// where [`STEM`] stands, and the folder in front of each name that holds it.
+/// where [`STEM`] stands, and the folder in front of each name that holds it; what it
+/// computes from the text ([`ArtefactPlan::stem_values`]) worked out, and put where the
+/// target refers to it. For the stem [`MARK`], which stands for any text, those stay
+/// stated.
 ///
 /// One of the names `pattern` needs for every name may be the target's own
 /// (`{stem}.y` that needs `a.y`, for `a.y`). A target is not made from itself, and
 /// the steps `pattern` states read that name, so there are none to state for it
 /// here: the plan states such a target itself where its build names it.
 pub fn made_for(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
+    let mut made = made_one_way(&ArtefactPlan { branches: Vec::new(), ..pattern.clone() }, stem)?;
+    for branch in &pattern.branches {
+        let mut there = ArtefactPlan { branches: Vec::new(), ..pattern.clone() };
+        there.take(branch.clone());
+        made.branches.push(Branch::of(branch.of.clone(), &made_one_way(&there, stem)?));
+    }
+    Ok(made)
+}
+
+/// [`made_for`], of a pattern target that has no branches.
+fn made_one_way(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
     let mut names: Vec<&str> = std::iter::once(&pattern.target)
         .chain(&pattern.needs)
-        .chain(pattern.branches.iter().flat_map(|branch| &branch.needs))
         .map(String::as_str)
         .filter(|name| holds_stem(name))
         .collect();
     // Where one name is part of another, the longer is the one that is meant.
     names.sort_by_key(|name| std::cmp::Reverse(name.len()));
-    let mut made = retext(pattern, &|text| {
+    let of_the_name = |text: &str| {
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(next) = rest.chars().next() {
@@ -141,7 +157,20 @@ pub fn made_for(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
             rest = &rest[read..];
         }
         out
-    })?;
+    };
+    let mut values: Vec<String> = Vec::new();
+    let mut stated: Vec<StemValue> = pattern.stem_values.clone();
+    if stem.text != MARK {
+        for value in stated.drain(..) {
+            values.push(value.read(&|text| stem_values::put_in(&of_the_name(text), &values)).worked_out());
+        }
+    }
+    let read = |text: &str| stem_values::put_in(&of_the_name(text), &values);
+    let words = |text: &str| {
+        let value = values.get(stem_values::sole_reference(text)?.checked_sub(1)?)?;
+        Some(value.split_whitespace().map(str::to_string).collect())
+    };
+    let mut made = retext(&ArtefactPlan { stem_values: stated, ..pattern.clone() }, &read, &words)?;
     made.input = made.input.filter(|input| *input != made.target);
     if pattern.needs.contains(&made.target) && !is_refused(pattern) && names_in_steps(pattern, &made.target) {
         made.steps = vec![Step::Refused {
@@ -155,7 +184,6 @@ pub fn made_for(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
     }
     // Which names a pattern target is used for is no fact about one of them.
     made.terminal = false;
-    made.branches.iter_mut().for_each(|branch| branch.terminal = false);
     Ok(made)
 }
 
@@ -170,35 +198,80 @@ fn names_in_steps(target: &ArtefactPlan, name: &str) -> bool {
     };
     let found = std::cell::Cell::new(false);
     let mut steps = serde_json::to_value(crate::spec::ArtefactSpec::from_plan(target).steps).unwrap_or_default();
-    read_in(&mut steps, &|text| {
+    let read = |text: &str| {
         found.set(found.get() || holds(text));
         String::new()
-    });
+    };
+    read_in(&mut steps, &read, &|_| None);
     found.get()
 }
 
 /// The pattern target the planner held as `planned`, with [`MARK`] where its
 /// text stands, as a plan writes it.
 pub fn spelled_target(planned: &ArtefactPlan) -> Result<ArtefactPlan> {
-    retext(planned, &spelled)
+    retext(planned, &spelled, &|_| None)
+}
+
+/// `planned`, a pattern target the planner made, with those of the values computed
+/// for it (`stem_values`) that it refers to, itself or through another, in the order
+/// they were computed.
+pub(crate) fn with_the_values_it_has(planned: ArtefactPlan, computed: Vec<StemValue>) -> Result<ArtefactPlan> {
+    let referred = std::cell::RefCell::new(std::collections::BTreeSet::new());
+    let find = |text: &str| {
+        referred.borrow_mut().extend(stem_values::values_in(text));
+        text.to_string()
+    };
+    retext(&planned, &find, &|_| None)?;
+    // Each is made of those before it.
+    for (n, value) in computed.iter().enumerate().rev() {
+        if referred.borrow().contains(&(n + 1)) {
+            value.read(&find);
+        }
+    }
+    let referred: Vec<usize> = referred.into_inner().into_iter().collect();
+    let numbered = |text: &str| {
+        stem_values::spelled_values(text, &|n| {
+            stem_values::mark(1 + referred.iter().position(|m| *m == n).expect("a value referred to")).to_string()
+        })
+    };
+    let stem_values = referred.iter().map(|n| computed[n - 1].read(&numbered)).collect();
+    Ok(ArtefactPlan { stem_values, ..retext(&planned, &numbered, &|_| None)? })
 }
 
 /// `target` with what `read` makes of every text it has, as a plan states it
-/// and reads it back.
-fn retext(target: &ArtefactPlan, read: &dyn Fn(&str) -> String) -> Result<ArtefactPlan> {
+/// and reads it back; an element of a list for which `words` gives some is those.
+fn retext(
+    target: &ArtefactPlan,
+    read: &dyn Fn(&str) -> String,
+    words: &dyn Fn(&str) -> Option<Vec<String>>,
+) -> Result<ArtefactPlan> {
     let mut value = serde_json::to_value(crate::spec::ArtefactSpec::from_plan(target))
         .context("internal: a pattern target did not serialize")?;
-    read_in(&mut value, read);
+    read_in(&mut value, read, words);
     let made: crate::spec::ArtefactSpec = serde_json::from_value(value)
         .with_context(|| format!("internal: a target made from `{}` did not read back", target.target))?;
     Ok(made.into_plan())
 }
 
-fn read_in(value: &mut serde_json::Value, read: &dyn Fn(&str) -> String) {
+fn read_in(
+    value: &mut serde_json::Value,
+    read: &dyn Fn(&str) -> String,
+    words: &dyn Fn(&str) -> Option<Vec<String>>,
+) {
+    use serde_json::Value;
     match value {
-        serde_json::Value::String(text) => *text = read(text),
-        serde_json::Value::Array(items) => items.iter_mut().for_each(|v| read_in(v, read)),
-        serde_json::Value::Object(fields) => fields.values_mut().for_each(|v| read_in(v, read)),
+        Value::String(text) => *text = read(text),
+        Value::Array(items) => {
+            let elements = std::mem::take(items).into_iter().flat_map(|mut item| match item.as_str().and_then(words) {
+                Some(words) => words.into_iter().map(Value::String).collect(),
+                None => {
+                    read_in(&mut item, read, words);
+                    vec![item]
+                }
+            });
+            *items = elements.collect();
+        }
+        Value::Object(fields) => fields.values_mut().for_each(|v| read_in(v, read, words)),
         _ => {}
     }
 }
