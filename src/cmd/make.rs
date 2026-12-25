@@ -448,6 +448,10 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         .chain(args.targets.iter().cloned())
         .collect();
     let (targets, mut make_vars) = partition_make_args(&given);
+    for said in [&options, &handed_down.options] {
+        let groups = said.rebuild.iter().map(|g| (g, true)).chain(said.keep.iter().map(|g| (g, false)));
+        make_vars.groups.extend(groups.map(|(group, on)| (group.clone(), on)));
+    }
     // The assignments are NOT written into owlmake's own environment. They belong
     // to the recipes that read them, so they are carried on `ExecOpts` and applied
     // per spawn — a process-global `set_var` would make this run's invocation
@@ -485,6 +489,19 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // ([`bind_assigned`]).
     for (name, value) in &make_vars.all {
         if full_plan.refresh_groups.iter().any(|g| &g.flag == name) {
+            // One the plan is written with off is turned on by the word the
+            // configuration compares it with, which its branches carry. Any
+            // other leaves the configuration in the half it is in, however much
+            // it says "on".
+            let words = full_plan.switch_values(name);
+            let off = full_plan.gating_flags.get(name).is_some_and(|planned| !crate::plan::is_on(planned));
+            if off && crate::plan::is_on(value) && !words.is_empty() && !words.contains(value.trim()) {
+                bail!(
+                    "`{name}={value}` asks for a build this plan does not describe: the build turns `{name}` on \
+                     with {}, and takes any other value as off.",
+                    words.iter().map(|w| format!("`{name}={w}`")).collect::<Vec<_>>().join(" or "),
+                );
+            }
             continue;
         }
         let Some(planned) = full_plan.gating_flags.get(name) else {
@@ -765,13 +782,20 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         spliced
     };
 
+    // A target the plan names and has no rule for under this run's switches is
+    // the file of its name, where there is one: `extra.txt`, with its only rule
+    // inside `ifeq ($(X),true)` and `X` off.
+    let stands = |t: &str| {
+        full_plan.artefacts.iter().chain(&full_plan.prerequisites).any(|a| a.target == t && a.missing_rule)
+            && repo.dir.join(t).exists()
+    };
     // Classify and validate every selector up front so a typo or an unsupported
     // target fails clearly rather than as a confusing empty plan.
     let kinds: Vec<(String, Kind)> = selection
         .iter()
         .map(|g| match g {
             Goal::Target(t) => match classify(&full_plan, t) {
-                Kind::Unknown if defaulted => (t.clone(), Kind::Source),
+                Kind::Unknown if defaulted || stands(t) => (t.clone(), Kind::Source),
                 kind => (t.clone(), kind),
             },
             Goal::StepsOf(t, after) => (t.clone(), Kind::Steps { after: after.clone() }),
@@ -898,6 +922,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         patterns_mode,
         refresh_mirrors,
         imports_pinned,
+        imports_off: switches.iter().any(|(flag, value)| flag == "IMP" && !crate::plan::is_on(value)),
         mirrors_pinned,
         kept_groups,
         output_dir: output_dir.clone(),
@@ -930,7 +955,12 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             Kind::ImportModule(id) => build::build_import_module(repo, plan, id, &run_opts),
             Kind::Recipe => build::run_target_recipe(repo, plan, t, &run_opts),
             Kind::Steps { .. } => build::run_target_steps(repo, plan, t, &run_opts),
-            Kind::Source if repo.dir.join(t).exists() => Ok(()),
+            Kind::Source if repo.dir.join(t).exists() => {
+                if !defaulted {
+                    status!("make: `{t}` stands: this run has no rule for it");
+                }
+                Ok(())
+            }
             Kind::Source => bail!("no rule to make target `{t}`, needed by the default build"),
             Kind::Unknown => {
                 status!("make: nothing to be done for `{t}`: it is there, and no rule makes it");
@@ -1232,6 +1262,7 @@ fn obtain_plan(
             }
         }
     };
+    crate::plan::stems::take_switched(&mut plan, &|plan, flag| run.turns_on(plan, flag));
     add_pattern_goals(&repo, &mut plan, goals)?;
     let plan = bind_run_inputs(&repo, plan, run)?;
     Ok((repo, plan))
@@ -1274,8 +1305,10 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
 /// value comes first, since its default may be the day or the time of the build.
 ///
 /// Which pattern target makes each target one makes is settled first, for the
-/// files there are, so each target is bound as it will be built.
+/// files there are and the switches the run gives, so each target is bound as it
+/// will be built.
 fn bind_run_inputs(repo: &OdkRepo, mut plan: Plan, run: &MakeVars) -> Result<Plan> {
+    crate::plan::stems::take_switched(&mut plan, &|plan, flag| run.turns_on(plan, flag));
     crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir)?;
     let values = run_parameters(&plan, &run.all)?;
     // Which recipe a target has is settled by the case of each value before
@@ -1979,6 +2012,22 @@ struct MakeVars {
     /// the plan: a switch it declares, a parameter it declares, or a name it
     /// declares nothing under, which is refused.
     all: Vec<(String, String)>,
+    /// The groups the options of the run name, each with whether they rebuild
+    /// it: `--rebuild` and `--keep`, and those of the make that started this one
+    /// after them.
+    groups: Vec<(String, bool)>,
+}
+
+impl MakeVars {
+    /// Whether this run has the switch `flag` of `plan` on: as it assigns it,
+    /// else as an option says of the group, else as the plan is written.
+    fn turns_on(&self, plan: &Plan, flag: &str) -> bool {
+        let group = crate::odk::planner::switch_group_name(flag);
+        let assigned = || self.all.iter().rev().find(|(name, _)| name == flag).map(|(_, v)| crate::plan::is_on(v));
+        let named = || self.groups.iter().find(|(name, _)| *name == group).map(|(_, on)| *on);
+        let written = || plan.gating_flags.get(flag).is_some_and(|v| crate::plan::is_on(v));
+        assigned().or_else(named).unwrap_or_else(written)
+    }
 }
 
 /// Split `VAR=value` tokens out of the positional arguments, returning the real
