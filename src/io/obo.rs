@@ -3657,6 +3657,30 @@ fn unspellable_datatype(av: &AnnotationValue<RcStr>) -> bool {
     }
 }
 
+/// The `oboInOwl:id`s that are not the id of the frame they are stated of,
+/// which the OWL API 4.5.6 profile keeps among the `owl-axioms:`.
+fn conflicting_ids<'a>(ctx: &Ctx, model: &'a Model) -> Vec<&'a horned_owl::model::AnnotatedComponent<RcStr>> {
+    let id = format!("{OIO}id");
+    let translated = translated_subjects(model);
+    model
+        .ont
+        .iter()
+        .filter(|ac| {
+            let Component::AnnotationAssertion(aa) = &ac.component else { return false };
+            let AnnotationSubject::IRI(subject) = &aa.subject else { return false };
+            let stated = match &aa.ann.av {
+                AnnotationValue::Literal(l) => l.literal().clone(),
+                AnnotationValue::IRI(i) => ctx.id(i),
+                AnnotationValue::AnonymousIndividual(_) => return false,
+            };
+            aa.ann.ap.0.as_ref() == id
+                && translated.contains(subject.as_ref())
+                && !stated.trim().is_empty()
+                && ctx.id(subject) != stated
+        })
+        .collect()
+}
+
 fn collect_untranslatable(
     model: &Model,
 ) -> Vec<&horned_owl::model::AnnotatedComponent<RcStr>> {
@@ -4489,8 +4513,11 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     // remainder away instead of parking it here, so the clause is omitted
     // entirely (see `Model::obo_drop_untranslatable`).
     {
-        let unt =
+        let mut unt =
             if model.obo_drop_untranslatable { Vec::new() } else { collect_untranslatable(model) };
+        if model.owlapi_456 && !model.obo_drop_untranslatable {
+            unt.extend(conflicting_ids(&ctx, model));
+        }
         if let Some(block) = crate::io::owlfunc::render_owl_axioms(&unt, model.plain_literals_typed)? {
             header.push(HeaderClause::new("owl-axioms", &block, None, escape_name(&block)));
         }

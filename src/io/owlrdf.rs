@@ -5983,7 +5983,8 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         .collect();
     let missing_type = |k: Kind, iri: &str| typed_roots.contains(&(k, iri.to_string()));
     // The element of an entity's block names its kind where the ontology declares
-    // it or has to state its type itself. A block of an entity that is built in,
+    // it or has to state its type itself (an individual's may name a built-in
+    // class it is an instance of instead). A block of an entity that is built in,
     // or that an ontology it imports has, says nothing of the kind and is an
     // `rdf:Description`: EFO's edit file holds axioms about classes of CHEBI, GO
     // and MONDO that its imports declare, and RO's the axioms of properties that
@@ -7015,14 +7016,17 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             // classes as children: OBI does both, one obsolete role typed
             // `owl:Thing` against the rest typed by OBI classes.
             // The declared type comes first, ahead of every asserted class.
+            let element = entity_element(Kind::NamedIndividual, iri);
             let mut types = sorted_res(&ind_types, iri);
             let elem = match types.iter().position(|t| builtin_ns(t) && t != OWL_NAMED_INDIVIDUAL) {
                 Some(i) => {
                     let t = types.remove(i);
-                    types.insert(0, OWL_NAMED_INDIVIDUAL.to_string());
+                    if element == type_element(Kind::NamedIndividual) {
+                        types.insert(0, OWL_NAMED_INDIVIDUAL.to_string());
+                    }
                     qname(&t, prefixes)
                 }
-                None => "owl:NamedIndividual".to_string(),
+                None => element.to_string(),
             };
             for t in types {
                 body.push_str(&format!(

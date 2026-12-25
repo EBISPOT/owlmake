@@ -7,7 +7,7 @@ use horned_owl::model::{Annotation, AnnotationSubject, Component};
 use super::render::Names;
 use crate::io::entities::Kind;
 use crate::model::{Model, Str};
-use crate::owlapi_hash::{hashset_order, java_string_hash};
+use crate::owlapi_hash::{axiom_hash, hashset_order, java_hashset_capacity, java_string_hash};
 
 const OWL_DEPRECATED: &str = "http://www.w3.org/2002/07/owl#deprecated";
 
@@ -71,6 +71,26 @@ fn axiom_type(c: &Component<Str>) -> Option<&'static str> {
 fn in_table_order(names: &[&'static str]) -> Vec<&'static str> {
     let hashes: Vec<i32> = names.iter().map(|n| java_string_hash(n)).collect();
     hashset_order(&hashes).into_iter().map(|i| names[i]).collect()
+}
+
+/// `names`, which are types of axioms of `root`, in the order of a hash table
+/// of every type `root` has an axiom of. Two in one bucket stand in the order
+/// the ontology's own table of axioms first gives an axiom of each.
+fn in_order_met(root: &Model, names: &[&'static str]) -> Vec<&'static str> {
+    let order = root.natural_order();
+    let axioms: Vec<_> = root.ont.iter().filter_map(|ac| Some((axiom_type(&ac.component)?, ac))).collect();
+    let bucket = |hash: i32, capacity: usize| (hash as u32 ^ (hash as u32 >> 16)) as usize & (capacity - 1);
+    let held = java_hashset_capacity(axioms.len());
+    let mut met: HashMap<&str, usize> = HashMap::new();
+    for (name, ac) in axioms {
+        let at = axiom_hash(&ac.component, &ac.ann, order).map_or(usize::MAX, |hash| bucket(hash, held));
+        let first = met.entry(name).or_insert(at);
+        *first = at.min(*first);
+    }
+    let types = java_hashset_capacity(met.len());
+    let mut names = names.to_vec();
+    names.sort_by_key(|name| (bucket(java_string_hash(name), types), met.get(name).copied()));
+    names
 }
 
 /// `n` with its share of `of` as a single-precision number: `88 (0.01300813)`.
@@ -174,7 +194,7 @@ pub(super) fn table(root: &Model, imports: &[Model], names: &Names) -> String {
             *uses.entry(name).or_default().entry(p).or_default() += 1;
         }
     }
-    let types = in_table_order(&uses.keys().copied().collect::<Vec<_>>());
+    let types = in_order_met(root, &uses.keys().copied().collect::<Vec<_>>());
     line("AXIOM_TYPE", &types.iter().map(|t| t.to_string()).collect::<Vec<_>>());
     let mut object_properties: Vec<String> = of_kind(&own, Kind::ObjectProperty).into_iter().collect();
     object_properties.sort_by(|a, b| crate::owlapi_hash::iri_cmp(a, b));

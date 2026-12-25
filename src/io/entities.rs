@@ -428,11 +428,7 @@ pub fn missing_declarations(model: &Model) -> Vec<(Kind, String)> {
         _ => {}
     }
     let illegal = illegal_punnings(&sig);
-    let mut cap = 16usize;
-    let want = ((sig.len() as f64) / 0.75) as usize + 1;
-    while cap < want {
-        cap <<= 1;
-    }
+    let cap = crate::owlapi_hash::java_hashset_capacity(sig.len());
     let bucket = |k: Kind, iri: &str| -> u32 {
         let h = k.hash(iri) as u32;
         (h ^ (h >> 16)) & (cap as u32 - 1)

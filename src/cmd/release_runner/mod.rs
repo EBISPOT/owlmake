@@ -324,16 +324,13 @@ impl<'o> Release<'o> {
 fn read(options: &Options) -> Result<(Model, Vec<Model>)> {
     use crate::io::{anon_counter, set_anon_counter};
     let input = options.input.as_str();
+    let fetched = ["http:", "https:"].iter().any(|scheme| input.starts_with(scheme));
+    let path = crate::io::file_iri_path(input).unwrap_or_else(|| input.into());
     let read_root = || {
         let none = Default::default();
-        crate::io::imports::through(&none, || {
-            if ["http:", "https:"].iter().any(|scheme| input.starts_with(scheme)) {
-                return crate::io::load_iri(input, None);
-            }
-            match crate::io::file_iri_path(input) {
-                Some(path) => crate::io::load(&path),
-                None => crate::io::load(Path::new(input)),
-            }
+        crate::io::imports::through(&none, || match fetched {
+            true => crate::io::load_iri(input, None),
+            false => crate::io::load(&path),
         })
     };
     let first = anon_counter();
@@ -359,7 +356,9 @@ fn read(options: &Options) -> Result<(Model, Vec<Model>)> {
         set_anon_counter(first + imported);
         root = read_root()?;
     }
-    order_rule_atoms(&mut root);
+    if !fetched && matches!(crate::io::format_of(&path)?, Format::Functional | Format::Obo) {
+        order_rule_atoms(&mut root);
+    }
     for (source, imported) in documents.into_iter().zip(&imports) {
         root.imports_closure.get_or_insert_with(Default::default).add(source, imported);
     }
@@ -367,7 +366,9 @@ fn read(options: &Options) -> Result<(Model, Vec<Model>)> {
 }
 
 /// Put the atoms of each rule's body and head in the order a release writes
-/// them: that of a hash table they are read into.
+/// them: that of the hash table a document in functional syntax is read with.
+/// The axioms an OBO document holds in functional syntax are read as one; the
+/// other formats keep the order the document has them in.
 fn order_rule_atoms(model: &mut Model) {
     use horned_owl::model::{Atom, Rule};
     let order = model.natural_order();
