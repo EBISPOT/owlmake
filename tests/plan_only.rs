@@ -3113,9 +3113,9 @@ fn a_listing_of_named_files_stops_its_recipe_when_one_is_missing() {
 
 /// A default goal that reaches every release product through a grouping
 /// target (`all: qc all_things`, `all_things: <the product>`) is the release:
-/// the plan lists the release ahead of the goal's other members, and a bare
-/// build runs the release plan, publishes it and runs the check. The same from
-/// the file alone.
+/// the plan lists the release where the goal reaches it, after the check, and a
+/// bare build runs the check, then the release plan, and publishes the release.
+/// The same from the file alone.
 #[test]
 fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
     let root = scratch("goal_reaches_release");
@@ -3154,9 +3154,9 @@ fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(
         plan.contains(
-            "default_targets: [src/ontology/slim.owl, qc, all_things]\n"
+            "default_targets: [qc, src/ontology/slim.owl, all_things]\n"
         ),
-        "the plan does not list the release ahead of the goal's other members:\n{plan}"
+        "the plan does not list the release where the goal reaches it:\n{plan}"
     );
 
     let bare = |what: &str| {
@@ -3170,6 +3170,10 @@ fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
         assert!(root.join("slim.owl").is_file(), "{what}: the release was not published:\n{log}");
         let checked = std::fs::read_to_string(ont.join("qc.log")).unwrap_or_default();
         assert_eq!(checked.lines().count(), 1, "{what}: the check did not run once:\n{log}");
+        assert!(
+            log.find("running target `qc`") < log.find("executing release plan"),
+            "{what}: the check did not run before the release:\n{log}"
+        );
     };
     bare("with the Makefile");
     std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
@@ -5256,6 +5260,70 @@ fn a_product_copied_out_of_a_release_directory_is_planned_from_its_source() {
             "`{name}` is not planned from the source ontology:\n{plan}"
         );
     }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `prepare_release` makes the release files in the order its prerequisites reach
+/// them, as `make` does: `slim.owl` and what is made from it as the list of
+/// release files has them, before `slim-base.owl`, and a report a check asks for
+/// where the check stands. With the Makefile and from the file alone.
+#[test]
+fn a_release_is_made_in_the_order_its_prerequisites_reach_it() {
+    let root = scratch("release_order");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("source.ofn"),
+        "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n",
+    );
+    write(
+        &ont.join("Makefile"),
+        "ONT = slim\n\
+         ROBOT = robot\n\
+         ASSETS = slim.obo slim.json slim.owl slim-base.owl reports/slim-base.txt\n\
+         \n\
+         prepare_release: checks $(ASSETS)\n\
+         \techo released > released.txt\n\
+         .PHONY: prepare_release checks\n\
+         \n\
+         checks: reports/slim-base.txt\n\
+         \techo checked\n\
+         \n\
+         slim.owl slim-base.owl: source.ofn\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         slim.obo slim.json: slim.owl\n\
+         \t$(ROBOT) convert --check false -i $< -o $@\n\
+         \n\
+         reports/slim-base.txt: slim-base.owl\n\
+         \tmkdir -p reports && grep -c SLIM_0000001 $< > $@\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+
+    // The order GNU Make 4.3 makes them in.
+    let made = ["slim-base.owl", "reports/slim-base.txt", "slim.owl", "slim.obo", "slim.json"];
+    let release = |how: &str| {
+        for name in made.iter().chain(&["released.txt"]) {
+            let _ = std::fs::remove_file(ont.join(name));
+        }
+        let out = om(&["prepare_release"]);
+        let log = err(&out);
+        assert!(out.status.success() && ont.join("released.txt").is_file(), "{how}: the release failed:\n{log}");
+        let order: Vec<&str> = log
+            .lines()
+            .filter_map(|l| l.split_once("] Building ")?.1.split_whitespace().next())
+            .collect();
+        assert_eq!(order, made, "{how}:\n{log}");
+    };
+    release("with the Makefile");
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    release("from the file alone");
 
     let _ = std::fs::remove_dir_all(&root);
 }

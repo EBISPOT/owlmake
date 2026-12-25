@@ -1474,3 +1474,35 @@ fn a_release_built_with_jobs_is_the_same_bytes() {
         "an aggregate reports each member under -j:\n{said}"
     );
 }
+
+/// A bare build makes the release artefacts in the order GNU Make makes them:
+/// each fixture's `make-order` is every target `make all` remakes, in order
+/// (`scripts/gen_make_order.sh`), and the artefacts among them are built in that
+/// order, from the generated Makefile and from the file alone.
+#[test]
+fn a_release_is_built_in_the_order_make_builds_it() {
+    let recorded: Vec<_> = ["odk-1.6.1", "odk-1.5.4"]
+        .iter()
+        .flat_map(|release| fixtures_of(release))
+        .filter(|f| f.join("make-order").exists())
+        .collect();
+    assert_eq!(recorded.len(), 4, "{recorded:?}");
+    for fixture in recorded {
+        let makes = std::fs::read_to_string(fixture.join("make-order")).unwrap();
+        let root = repository_for(&fixture, "order");
+        let check = |how: &str| {
+            let plan = OdkRepo::load(&root).expect("loading").plan(&[]).expect("planning");
+            let sequence = owlmake::build::artefact_sequence(&plan, &plan.default_targets);
+            let expected: Vec<&str> = makes.lines().filter(|t| sequence.iter().any(|a| a == t)).collect();
+            assert!(expected.len() > 5, "{how}: {expected:?}");
+            assert_eq!(sequence, expected, "{}, {how}", fixture.display());
+        };
+        check("from the Makefile");
+        let repo = OdkRepo::load(&root).expect("loading");
+        let file = repo.plan_file(&repo.plan(&[]).expect("planning")).expect("the file");
+        owlmake::spec::save(&file, &root.join("owlmake.yaml")).expect("writing the file");
+        remove_build_files(&root);
+        check("from the file alone");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

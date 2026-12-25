@@ -2107,8 +2107,8 @@ fn splice(
                         bail!("`{t}` has nothing to release:\n  {}", gaps.join("\n  "));
                     }
                 }
-                for a in plan.artefacts.iter().filter(|a| !a.missing_rule) {
-                    add(out, Goal::Target(a.target.clone()));
+                for a in release_as_made(plan, &plan.default_targets) {
+                    add(out, Goal::Target(a));
                 }
                 return Ok(());
             }
@@ -2137,18 +2137,29 @@ fn release_entry<'a>(plan: &'a Plan, t: &str) -> Option<&'a crate::plan::Artefac
 /// entry needs, in the plan's order, with every grouping target (one with
 /// prerequisites and no steps) through which it reaches the files the release
 /// publishes opened into its members, and the release artefacts — every one,
-/// built together by the release pipeline — where the first published file is
-/// reached. So the checks and reports grouped with the artefacts run where they
-/// stand, and the import modules are left to the release pipeline.
+/// built together by the release pipeline, in the order the needs reach them —
+/// where the first published file is reached. So the checks and reports grouped
+/// with the artefacts run where they stand, and the import modules are left to
+/// the release pipeline.
 fn release_selection(plan: &Plan, needs: &[String]) -> Vec<String> {
     let mut out = Vec::new();
-    open_release_needs(plan, needs, &mut out, &mut std::collections::HashSet::new());
+    open_release_needs(plan, needs, &release_as_made(plan, needs), &mut out, &mut std::collections::HashSet::new());
     out
+}
+
+/// The release artefacts the plan has a rule for, in the order a build of `goals`
+/// makes them ([`crate::plan::artefacts_as_made`]).
+fn release_as_made(plan: &Plan, goals: &[String]) -> Vec<String> {
+    let needs_of = |t: &str| plan_entry(plan, t).map(|a| a.needs.clone()).unwrap_or_default();
+    let mut release = crate::plan::artefacts_as_made(&plan.artefacts, goals, &needs_of);
+    release.retain(|t| plan_target(plan, t));
+    release
 }
 
 fn open_release_needs(
     plan: &Plan,
     needs: &[String],
+    release: &[String],
     out: &mut Vec<String>,
     seen: &mut std::collections::HashSet<String>,
 ) {
@@ -2157,16 +2168,16 @@ fn open_release_needs(
             continue;
         }
         if published(plan, n) {
-            for a in plan.artefacts.iter().filter(|a| !a.missing_rule) {
-                if !out.contains(&a.target) {
-                    out.push(a.target.clone());
+            for a in release {
+                if !out.contains(a) {
+                    out.push(a.clone());
                 }
             }
         } else if crate::build::import_module_for(plan, n).is_some() {
             // The release pipeline builds the import modules, kept or rebuilt as
             // the run's import mode says.
         } else if let Some(members) = grouped(plan, n).filter(|_| reaches_published(plan, n)) {
-            open_release_needs(plan, members, out, seen);
+            open_release_needs(plan, members, release, out, seen);
         } else if !out.contains(n) {
             out.push(n.clone());
         }

@@ -2412,18 +2412,21 @@ fn default_targets(
     // in the plan uses (`ArtefactPlan::needs`). A one-token difference would drop
     // members silently.
     let members = expanded_prereqs(repo, rule, None, &goal);
+    let planned = |t: &str| artefacts.iter().chain(prerequisites.iter()).find(|a| a.target == t && !a.missing_rule);
+    let needs_of = |t: &str| -> Vec<String> {
+        match planned(t) {
+            Some(a) => a.needs.clone(),
+            None => make
+                .rule_for(t)
+                .map(|(r, stem)| expanded_prereqs(repo, r, stem.as_deref(), t))
+                .unwrap_or_default(),
+        }
+    };
+    // The release in the order a build of the goal makes it.
+    let release = crate::plan::artefacts_as_made(artefacts, &members, &needs_of);
     // Whether the goal is the release. Only then does the release pipeline run,
     // so only then are the targets it covers left to it.
     let reaches_release = {
-        let needs_of = |t: &str| -> Vec<String> {
-            match artefacts.iter().chain(prerequisites.iter()).find(|a| a.target == t && !a.missing_rule) {
-                Some(a) => a.needs.clone(),
-                None => make
-                    .rule_for(t)
-                    .map(|(r, stem)| expanded_prereqs(repo, r, stem.as_deref(), t))
-                    .unwrap_or_default(),
-            }
-        };
         // The other targets of a rule that its recipe names: the recipe that
         // makes one of them writes those as well.
         let made_with = |t: &str| -> Vec<String> {
@@ -2445,15 +2448,45 @@ fn default_targets(
         }
         artefacts.iter().filter(|a| !a.missing_rule).all(|a| reached.contains(&a.target))
     };
-    let names_release = reaches_release
-        || members
+    let spells_release =
+        members.iter().any(|m| matches!(m.replace('-', "_").as_str(), "all_assets" | "release" | "all"));
+    let names_release = reaches_release || spells_release;
+    // Where the release stands in a goal that is the release and spells none of
+    // its names: at the first member that is an artefact, or that groups one with
+    // others (a target with no steps of its own). `all: qc all_things` checks
+    // first and then makes the release. Where every member that needs an artefact
+    // has steps of its own, at the first of those.
+    let stands_at = (names_release && !spells_release).then(|| {
+        let released = |t: &str| artefacts.iter().any(|a| a.target == t);
+        let reaches = |member: &str, through: &dyn Fn(&str) -> bool| -> bool {
+            let mut seen: HashSet<String> = HashSet::new();
+            let mut todo = vec![member.to_string()];
+            while let Some(t) = todo.pop() {
+                if released(&t) {
+                    return true;
+                }
+                if through(&t) && seen.insert(t.clone()) {
+                    todo.extend(needs_of(&t));
+                }
+            }
+            false
+        };
+        let groups = |t: &str| planned(t).is_some_and(|a| a.steps.is_empty());
+        members
             .iter()
-            .any(|m| matches!(m.replace('-', "_").as_str(), "all_assets" | "release" | "all"));
+            .position(|m| reaches(m, &groups))
+            .or_else(|| members.iter().position(|m| reaches(m, &|_| true)))
+            .unwrap_or(0)
+    });
 
     let mut out: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut pushed_release = false;
-    for m in members {
+    for (at, m) in members.into_iter().enumerate() {
+        if stands_at == Some(at) {
+            pushed_release = true;
+            out.extend(release.iter().filter(|r| seen.insert(r.to_string())).cloned());
+        }
         let norm = m.replace('-', "_");
         // `all_assets` IS the release set, so expand it IN PLACE rather than
         // dropping it. A goal's prerequisites run left to right —
@@ -2533,13 +2566,6 @@ fn default_targets(
         if seen.insert(m.clone()) {
             out.push(m);
         }
-    }
-    // A goal that is the release and spells none of its names still builds it,
-    // ahead of whatever else it names.
-    if names_release && !pushed_release {
-        let mut with_release = release.clone();
-        with_release.extend(out.into_iter().filter(|t| !release.contains(t)));
-        out = with_release;
     }
     // The GOAL'S OWN recipe runs last, after the work it names. The alias
     // walk above stops at the first rule that has a recipe, so on a Makefile whose
