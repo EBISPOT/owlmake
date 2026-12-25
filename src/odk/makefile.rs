@@ -4036,6 +4036,17 @@ mod tests {
             None
         );
         assert_eq!(super::super::planner::first_robot_input(&line, "robot"), None);
+        // A command reads its files before its IRIs, and the chain opens over
+        // what its first command to name an input reads.
+        for (line, opens_with) in [
+            (format!("robot merge -I {iri} -i a.owl -o out.owl"), "a.owl"),
+            (format!("robot unmerge --input-iri={iri} --input=a.owl -o out.owl"), "a.owl"),
+            (format!("robot merge -i a.owl -I {iri} -o out.owl"), "a.owl"),
+            (format!("robot merge -I {iri} -I http://x.org/b.owl -o out.owl"), iri),
+            (format!("robot merge -I {iri} merge -i a.owl -o out.owl"), iri),
+        ] {
+            assert_eq!(super::super::planner::opening_robot_input(&line, "robot").as_deref(), Some(opens_with), "{line}");
+        }
     }
 
     /// `mint` takes its ID policy from the single `*-idranges.owl` beside the

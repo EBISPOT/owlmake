@@ -2212,27 +2212,23 @@ fn plan_rule_by(
         //    given, so it is not a boundary either. Every case that motivated this
         //    — uPheno's bridge, OBA's PATO construct, EFO's legal_diseases — names
         //    its input explicitly.
-        if !shell_line && command_lines > 0 && !line_steps.is_empty() && is_robot_line(&expanded, robot_prefix) {
-            if let Some(opens_with) = first_robot_input(&expanded, robot_prefix) {
-                // Where the line opens over the names of a listing, it opens
-                // over the first of them and reads the others as its inputs.
-                let opens_with = super::makefile::first_prerequisite(&opens_with, target);
-                first_command(&mut line_steps).insert(0, Step::Boundary { input: Some(opens_with) });
-            }
-        }
+        //
         // A line that opens over a REMOTE ontology is a boundary on ANY line,
         // including the first: an IRI cannot become the rule's `$<`, which is
         // resolved to a path, so the boundary is how the plan names it. Only
-        // the input the line opens WITH counts: `merge -i a.owl -I <b>` opens
+        // the input the line opens WITH counts: `merge -I <b> -i a.owl` opens
         // over `a.owl`, and `<b>` is one more input merged into it.
         if !shell_line && !line_steps.is_empty() && is_robot_line(&expanded, robot_prefix) {
-            if let Some(iri) = first_robot_iri_input(&expanded, robot_prefix) {
-                let opens_with_iri = first_robot_input_of_any_kind(&expanded, robot_prefix)
-                    .is_some_and(|v| v == iri);
-                let opening = first_command(&mut line_steps);
-                if opens_with_iri && !matches!(opening.first(), Some(Step::Boundary { .. })) {
-                    opening.insert(0, Step::Boundary { input: Some(iri) });
-                }
+            let opens_with = match first_robot_iri_input(&expanded, robot_prefix) {
+                Some(iri) => Some(iri),
+                // Where the line opens over the names of a listing, it opens
+                // over the first of them and reads the others as its inputs.
+                None if command_lines > 0 => first_robot_input(&expanded, robot_prefix)
+                    .map(|file| super::makefile::first_prerequisite(&file, target)),
+                None => None,
+            };
+            if let Some(input) = opens_with {
+                first_command(&mut line_steps).insert(0, Step::Boundary { input: Some(input) });
             }
         }
         // Each command the line holds for the build to run, and each parameter
@@ -4613,7 +4609,8 @@ fn is_robot_line(cmd: &str, robot_prefix: &str) -> bool {
     })
 }
 
-/// The REMOTE ontology a robot line opens over (`--input-iri` / `-I`).
+/// The REMOTE ontology a robot line opens over (`--input-iri` / `-I`), where
+/// what it opens over is one ([`opening_robot_input`]).
 ///
 /// Kept apart from [`first_robot_input`] because the two answers are used
 /// differently: a file input becomes the rule's `$<` and is resolved to a path,
@@ -4623,50 +4620,45 @@ fn is_robot_line(cmd: &str, robot_prefix: &str) -> bool {
 /// has no other input, so the line's own IRI is the only thing that says what the
 /// pipeline opens over.
 pub(super) fn first_robot_iri_input(cmd: &str, robot_prefix: &str) -> Option<String> {
-    for seg in cmd.split(['|', ';', '&']) {
-        let toks = robot::tokenize(seg);
-        if toks.is_empty() || !robot::is_robot(&toks, robot_prefix) {
-            continue;
-        }
-        let mut it = toks.iter();
-        while let Some(t) = it.next() {
-            let v = match t.as_str() {
-                "-I" | "--input-iri" => it.next().cloned(),
-                _ => t.strip_prefix("--input-iri=").map(str::to_string),
-            };
-            let Some(v) = v else { continue };
-            if v.starts_with("http://") || v.starts_with("https://") {
-                return Some(v);
-            }
-        }
-    }
-    None
+    opening_robot_input(cmd, robot_prefix).filter(|v| v.starts_with("http://") || v.starts_with("https://"))
 }
 
-/// The first input of any kind — a file or an IRI — the first `robot`
-/// invocation on this recipe line names, in command-line order.
-pub(super) fn first_robot_input_of_any_kind(cmd: &str, robot_prefix: &str) -> Option<String> {
+/// The input, a file or an IRI, the first `robot` invocation on this recipe
+/// line opens its chain over: that of the chain's first command to name one. A
+/// command reads every `--input` before any `--input-iri`, whichever it is
+/// given first, so it opens over its first `--input`, or over its first
+/// `--input-iri` where it is given no `--input`.
+pub(super) fn opening_robot_input(cmd: &str, robot_prefix: &str) -> Option<String> {
     for seg in cmd.split(['|', ';', '&']) {
         let toks = robot::tokenize(seg);
         if toks.is_empty() || !robot::is_robot(&toks, robot_prefix) {
             continue;
         }
+        // The first `--input-iri` of the command being read.
+        let mut iri: Option<String> = None;
         let mut it = toks.iter();
         while let Some(t) = it.next() {
-            let v = match t.as_str() {
-                "-i" | "--input" | "-I" | "--input-iri" => it.next().cloned(),
-                _ => t
-                    .strip_prefix("--input=")
-                    .or_else(|| t.strip_prefix("--input-iri="))
-                    .map(str::to_string),
+            let (option, value) = match t.split_once('=') {
+                Some((option @ ("--input" | "--input-iri"), value)) => (option, Some(value.to_string())),
+                _ => (t.as_str(), None),
             };
-            if let Some(v) = v {
-                if !v.starts_with('-') {
-                    return Some(v);
+            match option {
+                "-i" | "--input" => {
+                    if let Some(file) = value.or_else(|| it.next().cloned()).filter(|v| !v.starts_with('-')) {
+                        return Some(file);
+                    }
                 }
+                "-I" | "--input-iri" => {
+                    let named = value.or_else(|| it.next().cloned()).filter(|v| !v.starts_with('-'));
+                    iri = iri.or(named);
+                }
+                // The next command: the one before it opens the chain if it
+                // names an input.
+                _ if iri.is_some() && robot::is_subcommand_token(t) => return iri,
+                _ => {}
             }
         }
-        return None;
+        return iri;
     }
     None
 }

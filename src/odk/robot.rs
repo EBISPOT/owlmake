@@ -483,7 +483,7 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
                 let skip = toks.iter().take_while(|t| is_env_assignment(t)).count();
                 if skip < toks.len() && is_robot(&toks[skip..], robot_prefix) {
                     if saw_robot_part {
-                        if let Some(input) = super::planner::first_robot_input(sub, robot_prefix) {
+                        if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
                             parsed.insert(0, Step::Boundary { input: Some(input) });
                         }
                     }
@@ -576,7 +576,7 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
                 let skip = words.iter().take_while(|t| is_env_assignment(t)).count();
                 let mut chain = parse_robot_chain(&words[skip..], robot_prefix);
                 if saw_robot_part && !chain.is_empty() {
-                    if let Some(input) = super::planner::first_robot_input(sub, robot_prefix) {
+                    if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
                         chain.insert(0, Step::Boundary { input: Some(input) });
                     }
                 }
@@ -1020,7 +1020,7 @@ pub(crate) fn is_robot(toks: &[String], robot_prefix: &str) -> bool {
 /// A token that begins a new subcommand in a `robot` command line: either a
 /// built-in subcommand or a `prefix:command` plugin invocation (e.g.
 /// `uberon:merge-species`).
-fn is_subcommand_token(t: &str) -> bool {
+pub(super) fn is_subcommand_token(t: &str) -> bool {
     SUBCOMMANDS.contains(&t) || is_plugin_cmd(t)
 }
 

@@ -2,8 +2,9 @@
 //! only what the base ontology asserts on its own.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use anyhow::Context;
 use clap::Args as ClapArgs;
 use horned_owl::model::{AnnotatedComponent, MutableOntology, RcStr};
 use horned_owl::ontology::set::SetOntology;
@@ -86,19 +87,22 @@ pub fn step(
     piped: Option<crate::model::Model>,
     args: &Args,
 ) -> anyhow::Result<Option<crate::model::Model>> {
-    // Determine the base and the ontologies to subtract. The first `-i` is the
-    // base and the rest are subtrahends; if a model is piped in, that is the base
-    // and all `-i` inputs are subtracted.
-    let mut subtrahends: Vec<PathBuf> = Vec::new();
-    let mut base = if let Some(piped) = piped {
-        subtrahends.extend(args.input.iter().cloned());
-        piped
-    } else {
-        let mut iter = args.input.iter();
-        let first = iter.next().cloned();
-        subtrahends.extend(iter.cloned());
-        crate::cmd::take_or_load(None, first.as_deref(), &args.common)?
+    // Every `--input` is read, then every `-I/--input-iri`. The first is the base
+    // and the rest are subtracted; if a model is piped in, that is the base and
+    // every one is subtracted.
+    let mut files = args.input.iter();
+    let mut iris = args.common.input_iri.iter();
+    let mut base = match piped {
+        Some(piped) => piped,
+        None => {
+            let file = files.next();
+            let input_iri = if file.is_none() { iris.next().cloned().into_iter().collect() } else { Vec::new() };
+            let common = crate::cmd::CommonArgs { input_iri, ..args.common.clone() };
+            crate::cmd::take_or_load(None, file.map(PathBuf::as_path), &common)?
+        }
     };
+    let mut subtrahends: Vec<PathBuf> = files.cloned().collect();
+    let iris: Vec<&String> = iris.collect();
     args.common.apply(&mut base)?;
 
     if let Some(p) = &args.second_input {
@@ -107,18 +111,30 @@ pub fn step(
     if let Some(pattern) = &args.inputs {
         subtrahends.extend(crate::cmd::merge::expand_glob(pattern)?);
     }
-    if subtrahends.is_empty() {
+    if subtrahends.is_empty() && iris.is_empty() {
         anyhow::bail!("unmerge: no ontology to subtract (give a second -i, --second-input, or --inputs)");
     }
 
+    // Read as every input is, with its imports closure: an import that resolves
+    // nowhere fails the load. Only the document's own axioms are subtracted.
     let mut to_remove: HashSet<AnnotatedComponent<RcStr>> = HashSet::new();
-    for path in &subtrahends {
-        // Read as every input is, with its imports closure: an import that
-        // resolves nowhere fails the load. Only the document's own axioms are
-        // subtracted.
-        let mut second = io::load(path)?;
-        crate::cmd::read_imports_closure(&mut second, Some(path), &args.common)?;
+    let mut subtrahend = |mut second: Model, path: Option<&Path>| -> anyhow::Result<()> {
+        crate::cmd::read_imports_closure(&mut second, path, &args.common)?;
         to_remove.extend(second.ont.iter().cloned());
+        Ok(())
+    };
+    for path in &subtrahends {
+        subtrahend(io::load(path)?, Some(path))?;
+    }
+    if !iris.is_empty() {
+        let catalog = match args.common.catalog.as_deref() {
+            Some(c) => crate::cmd::parse_catalog(c).with_context(|| format!("reading catalog {}", c.display()))?,
+            None => Default::default(),
+        };
+        for iri in iris {
+            let format = args.common.input_format.as_deref();
+            subtrahend(crate::cmd::load_iri_via_catalog(iri, format, &catalog)?, None)?;
+        }
     }
 
     let (mut result, removed) = subtract(base, &to_remove);

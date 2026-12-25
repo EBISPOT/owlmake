@@ -8925,6 +8925,38 @@ fn unmerge_keeps_the_ontologys_own_annotations_and_imports() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// `merge` and `unmerge` read every `--input` before any `--input-iri`, in
+/// whatever order the command line gives them, and a chain opens over what its
+/// first command reads. As ROBOT 1.9.10 (ODK v1.6.1) runs the same lines over
+/// `input-order-a.ofn`, given by its IRI, and `input-order-b.ofn`.
+#[test]
+fn an_input_file_is_read_before_an_input_iri() {
+    let dir = tmp("input-order");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["input-order-a.ofn", "input-order-b.ofn", "input-order-catalog.xml"] {
+        std::fs::copy(robot_fixture(name), dir.join(name)).unwrap();
+    }
+    let iri = "http://example.org/input-order/a.owl";
+    let cases: &[(&[&str], &str)] = &[
+        (&["merge", "-I", iri, "-i", "input-order-b.ofn"], "input-order.merge.robot.ofn"),
+        (&["unmerge", "-I", iri, "-i", "input-order-b.ofn"], "input-order.unmerge.robot.ofn"),
+        (&["merge", "-I", iri, "merge", "-i", "input-order-b.ofn"], "input-order.chain.robot.ofn"),
+    ];
+    for (line, robot) in cases {
+        let run = bin()
+            .current_dir(&dir)
+            .args(["--catalog", "input-order-catalog.xml"])
+            .args(*line)
+            .args(["-o", "out.ofn"])
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{line:?}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(dir.join("out.ofn")).unwrap(), fixture_text(robot), "{line:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A template's `LABEL` and `A` cells make their text an `xsd:string` literal,
 /// which sorts after a language-tagged literal of the same property whatever the
 /// two say. As ROBOT 1.9.11 builds `text-literals.tsv`.
