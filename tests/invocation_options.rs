@@ -83,7 +83,7 @@ fn an_invocation_runs_under_the_emulation_it_is_started_with() {
         let out = dir.join(out).display().to_string();
         ["convert", "-i", &inp.display().to_string(), "-o", &out].map(String::from).to_vec()
     };
-    let emulation = Emulation { robot: (1, 9, 10), odk: Some((1, 6, 1)) };
+    let emulation = Emulation { robot: Some((1, 9, 10)), odk: Some((1, 6, 1)) };
     owlmake::build::set_emulation(Some(emulation));
     let mut argv = owlmake::build::emulation_args();
     owlmake::build::set_emulation(None);

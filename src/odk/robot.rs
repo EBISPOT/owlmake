@@ -457,10 +457,11 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
     // -o NORM.norm && convert -i NORM.norm …`, whose input is not there until
     // the owltools command has run.
     // `split_shell_seq` records the separator that FOLLOWS each part, so the one
-    // that governs a part is its predecessor's. `&&` and `;`
-    // need nothing recorded — steps already run in order and abort on failure — but
-    // `||` inverts that, and dropping it would turn every error path into an
-    // unconditional step. See `Step::OrElse`.
+    // that governs a part is its predecessor's. `&&` needs nothing recorded —
+    // steps already run in order and abort on failure — but `||` inverts that, and
+    // dropping it would turn every error path into an unconditional step (see
+    // `Step::OrElse`), and past a `;` the shell goes on whatever came before it
+    // ([`going_on_past_each`]).
     let seq = split_shell_seq(cmd);
     if goes_on_to_an_answered_list(&seq) {
         return vec![shell_step(whole.to_string())];
@@ -468,12 +469,18 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
     // The list of commands joined by `&&` and `||` that a part belongs to:
     // where its parts start in `seq`, and its steps in `steps`.
     let (mut list, mut list_steps) = (0, 0);
+    // Where the steps of each list a `;` ends stop.
+    let mut ended: Vec<usize> = Vec::new();
     for (idx, (sub, _)) in seq.iter().enumerate() {
         let before = idx.checked_sub(1).and_then(|p| seq[p].1);
         let after_or = matches!(before, Some(ShellSep::Or));
         let opens_its_own = in_branch || answered_for(&seq[idx..]);
         if matches!(before, Some(ShellSep::Semi)) {
             (list, list_steps) = (idx, steps.len());
+            // A `;` with nothing after it ends the line's last list.
+            if seq[idx..].iter().any(|(rest, _)| !rest.trim().is_empty()) {
+                ended.push(steps.len());
+            }
         }
         // Make's per-recipe-line prefixes (`@` silent, `+` always-run) come off,
         // so e.g. `@echo`/`@rm` are recognised as the underlying command.
@@ -518,7 +525,10 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
             && matches!(seq.get(idx + 1), Some((next, _)) if next.trim() == "true" || next.trim() == ":");
         if tolerated {
             let mut command = steps.split_off(list_steps);
-            let mut parsed = parse_command(sub, robot_prefix);
+            let mut parsed = match keeps_what_it_says(sub, robot_prefix) {
+                true => vec![shell_step(sub.to_string())],
+                false => parse_command(sub, robot_prefix),
+            };
             // A list that also holds an `||` has steps that run on a failure.
             let in_order = seq[list..idx].iter().all(|(_, sep)| matches!(sep, Some(ShellSep::And)));
             if in_order && !parsed.is_empty() && command.iter().chain(&parsed).all(runs_without_a_shell) {
@@ -576,6 +586,7 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
             continue;
         };
         let redirected = !command.redirections.is_empty();
+        let printed_to = command.stdout_file().map(|(file, append)| (file.to_string(), append));
         if command.words.is_empty() {
             // Nothing but redirections, `> $@`: the files they open are the
             // whole of what the command does.
@@ -631,10 +642,17 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
                 let skip = words.iter().take_while(|t| is_env_assignment(t)).count();
                 let mut chain = parse_robot_chain(&words[skip..], robot_prefix);
                 // A file the line sends standard error to holds what the command
-                // says there — the rows of a failing `verify` — so the command
-                // runs as the line it is, in a process whose standard error is
-                // that file. One the plan cannot carry out is still named as such.
-                if errors_go_to_a_file(&command.redirections) && chain.iter().all(|s| s.gaps().is_empty()) {
+                // says there — the rows of a failing `verify` — and one it sends
+                // standard output to what the command prints, so the command runs
+                // as the line it is, in a process that writes to that file. One the
+                // plan cannot carry out is still named as such.
+                //
+                // Where the command is the whole line, the plan can say where its
+                // recipe's console output goes instead ([`chain_stdout_file`]).
+                let alone = seq.len() == 1 && !in_branch;
+                let kept = errors_go_to_a_file(&command.redirections)
+                    || printed_to.is_some_and(|(file, append)| file != "/dev/null" && (append || !alone));
+                if kept && chain.iter().all(|s| s.gaps().is_empty()) {
                     chain = vec![shell_step(sub.to_string())];
                 } else if (opens_its_own || steps.iter().any(may_write_a_file)) && !chain.is_empty() {
                     if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
@@ -716,7 +734,52 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
             steps.push(shell_step(sub.to_string()));
         }
     }
-    steps
+    if ended.is_empty() {
+        return steps;
+    }
+    let mut lists: Vec<Vec<Step>> = ended.iter().rev().map(|&at| steps.split_off(at)).collect();
+    lists.push(steps);
+    lists.reverse();
+    going_on_past_each(lists)
+}
+
+/// The steps of `lists`, the lists of commands a `;` parts: the shell goes on
+/// past one that fails, and what the line comes to is the last one's to say. So
+/// each but the last is a command the recipe lets fail ([`Step::MayFail`]).
+///
+/// A download that fails fails its target, whatever comes after it, so the steps
+/// of a list up to its last download are not among those that may fail.
+fn going_on_past_each(mut lists: Vec<Vec<Step>>) -> Vec<Step> {
+    let downloads = |s: &Step| {
+        Step::flattened(std::slice::from_ref(s)).any(|s| match s {
+            Step::File(FileOp::Fetch { .. }) => true,
+            Step::Shell { command, .. } => crate::build::held_fetch::fetches(command),
+            _ => false,
+        })
+    };
+    // A message to the console is all these do.
+    let only_says = |s: &Step| match s {
+        Step::Inert(_) | Step::File(FileOp::Print { dst: None, .. }) => true,
+        Step::Shell { command, .. } => {
+            !crate::build::recipe::has_pipe(command)
+                && SimpleCommand::read(command)
+                    .is_some_and(|c| c.redirections.is_empty() && c.words.first().is_some_and(|w| w == "echo"))
+        }
+        _ => false,
+    };
+    let last = lists.pop().unwrap_or_default();
+    let mut out = Vec::new();
+    for mut list in lists {
+        let may_fail = list.split_off(list.iter().rposition(downloads).map_or(0, |at| at + 1));
+        out.extend(list);
+        if matches!(may_fail.as_slice(), [Step::MayFail(_)]) || may_fail.iter().all(only_says) {
+            out.extend(may_fail);
+        } else {
+            out.push(Step::MayFail(may_fail));
+        }
+    }
+    out.extend(last);
+    out
 }
 
 /// The step that runs `command`, which answers for a list that failed
@@ -1332,61 +1395,6 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
     steps
 }
 
-/// The shape of a SPARQL query, which decides both the extension its result
-/// file takes when the command line gives no `--format` and whether the result
-/// is a graph to merge or a table.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum QueryKind {
-    /// `CONSTRUCT`/`DESCRIBE` — an RDF graph, written as Turtle.
-    Graph,
-    /// `SELECT` — a table, written as CSV.
-    Table,
-    /// `ASK` — a boolean, written as text.
-    Boolean,
-}
-
-impl QueryKind {
-    fn default_format(self) -> &'static str {
-        match self {
-            QueryKind::Graph => "ttl",
-            QueryKind::Table => "csv",
-            QueryKind::Boolean => "txt",
-        }
-    }
-
-    fn builds_graph(self) -> bool {
-        self == QueryKind::Graph
-    }
-}
-
-/// Read a query file and classify its form. Comment lines and the prologue
-/// (`PREFIX`/`BASE`) are skipped, so the first form word decides.
-///
-/// A file that cannot be read is reported as a `SELECT`, the same assumption the
-/// name would carry with no other evidence; the step itself then fails when it
-/// tries to read the query, which is what running the query file would do.
-fn sparql_query_kind(path: &str) -> QueryKind {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return QueryKind::Table;
-    };
-    for raw in text.lines() {
-        let line = raw.trim();
-        let line = line.split('#').next().unwrap_or("").trim();
-        if line.is_empty() {
-            continue;
-        }
-        let word = line.split_whitespace().next().unwrap_or("").to_ascii_uppercase();
-        match word.as_str() {
-            "PREFIX" | "BASE" => continue,
-            "CONSTRUCT" | "DESCRIBE" => return QueryKind::Graph,
-            "ASK" => return QueryKind::Boolean,
-            "SELECT" => return QueryKind::Table,
-            _ => continue,
-        }
-    }
-    QueryKind::Table
-}
-
 /// How many values option `opt` of a command ROBOT does not have takes — a
 /// plugin's, whose options only the plugin knows: one, the token after it,
 /// unless that is another option or names a command. `-O` always takes one.
@@ -1802,52 +1810,24 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                     .collect()
             };
             // `--queries Q…` names no output: each query's result goes to
-            // `<--output-dir>/<query basename>.<format>`, which is the file the
-            // NEXT step reads — MONDO's `tmp/mondo-tags-sparql.ttl` runs five tag
-            // queries into `tmp/` and then merges the five `.ttl`s. So the output
-            // name is resolved HERE and recorded as an ordinary (query, output)
-            // pair; left to run time the plan would name neither the queries nor
-            // the files they write.
-            let mut queries_selects: Vec<(String, String)> = Vec::new();
-            let mut queries_constructs: Vec<(String, String)> = Vec::new();
-            {
-                let out_dir = val2("--output-dir", "-O").unwrap_or_default();
-                let fmt_opt = val2("--format", "-f");
-                let listed: Vec<String> = take(&["--queries", "-Q"]).into_iter().flatten().cloned().collect();
-                for q in listed {
-                    // What form a query has decides the extension of the file it
-                    // writes unless the command gives the format. With the format
-                    // given, the pair is one any form of query runs as, and the
-                    // query is read when it runs.
-                    let of_a_listing = crate::plan::listing::holds_stand_in(&q);
-                    if of_a_listing && fmt_opt.is_none() {
-                        refusal.borrow_mut().get_or_insert(format!(
-                            "query: `--queries {}` with no `--format`: the extension of the file each query \
-                             writes depends on what the query file holds, and a plan names the file",
-                            crate::plan::listing::shown(&q)
-                        ));
-                    }
-                    let kind = match fmt_opt {
-                        None if !of_a_listing => sparql_query_kind(&q),
-                        _ => QueryKind::Table,
-                    };
-                    let fmt = fmt_opt.clone().unwrap_or_else(|| kind.default_format().to_string());
-                    let stem = Path::new(&q)
-                        .file_stem()
-                        .map(|s| s.to_string_lossy().to_string())
-                        .unwrap_or_default();
-                    let out = if out_dir.is_empty() {
-                        format!("{stem}.{fmt}")
-                    } else {
-                        format!("{}/{stem}.{fmt}", out_dir.trim_end_matches('/'))
-                    };
-                    if kind.builds_graph() {
-                        queries_constructs.push((q, out));
-                    } else {
-                        queries_selects.push((q, out));
-                    }
+            // `<--output-dir>/<query basename>.<format>`. With the format given
+            // that is the file the NEXT step reads — MONDO's
+            // `tmp/mondo-tags-sparql.ttl` runs five tag queries into `tmp/` and
+            // then merges the five `.ttl`s — so it is named here and recorded as
+            // an ordinary (query, output) pair, which any form of query runs as.
+            // With none, the form of the query gives it: that is what the query
+            // file holds when the step runs, and the plan names the query and the
+            // folder.
+            let format = val2("--format", "-f");
+            let output_dir = val2("--output-dir", "-O");
+            let listed: Vec<String> = take(&["--queries", "-Q"]).into_iter().flatten().cloned().collect();
+            let (named, queries): (Vec<(String, String)>, Vec<String>) = match &format {
+                Some(format) => {
+                    let result = |q: &String| crate::plan::step::query_result(q, output_dir.as_deref(), format);
+                    (listed.iter().map(|q| (q.clone(), result(q))).collect(), Vec::new())
                 }
-            }
+                None => (Vec::new(), listed),
+            };
             // The switches as the command reads them: with an update,
             // `--temporary-file` alone; otherwise `--create-tdb`, then unless
             // that is on `--tdb`, then `--keep-tdb-mappings` on disk (`--tdb` or
@@ -1877,15 +1857,13 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 updates: all2("--update", "-u"),
                 selects: {
                     let mut v = pairs(&["--query", "-q", "--select", "-s"]);
-                    v.extend(queries_selects);
+                    v.extend(named);
                     v
                 },
-                constructs: {
-                    let mut v = pairs(&["--construct", "-c"]);
-                    v.extend(queries_constructs);
-                    v
-                },
-                format: val2("--format", "-f"),
+                constructs: pairs(&["--construct", "-c"]),
+                output_dir: output_dir.filter(|_| !queries.is_empty()),
+                queries,
+                format,
                 use_graphs,
                 tdb,
             })
@@ -2130,7 +2108,15 @@ pub(crate) fn shares_shell_state(line: &str) -> bool {
         return true;
     }
     let scan = ShellScan::of(line);
+    // An `exit` in a group ends the shell as well, and with it what a `;` after
+    // the group would go on to: `a || { b; exit 1; }; c`.
+    let lists = split_shell_seq(line);
+    let ended = lists.iter().rposition(|(_, sep)| matches!(sep, Some(ShellSep::Semi)));
+    let exits = |(list, _): &(String, Option<ShellSep>)| ShellScan::of(list).commands.iter().any(|c| c == "exit");
     scan.background
+        || ended.is_some_and(|at| {
+            lists[at + 1..].iter().any(|(rest, _)| !rest.trim().is_empty()) && lists[..=at].iter().any(exits)
+        })
         || parts.len() > 1
             && (scan.reads_status
                 || scan.defines_function
@@ -2509,23 +2495,24 @@ fn parse_if_at(toks: &[IfTok], pos: &mut usize, robot_prefix: &str) -> Option<St
 /// Parse the statements of a branch body until its terminating `else`/`fi`,
 /// recursing into nested `if`s. Leaves `*pos` on the terminating keyword.
 fn parse_if_body(toks: &[IfTok], pos: &mut usize, robot_prefix: &str) -> Option<Vec<Step>> {
-    let mut steps = Vec::new();
+    // Each statement is a list a `;` ends.
+    let mut lists: Vec<Vec<Step>> = Vec::new();
     while let Some(tok) = toks.get(*pos) {
         match tok {
             IfTok::Else | IfTok::Fi => break,
-            IfTok::If => steps.push(parse_if_at(toks, pos, robot_prefix)?),
+            IfTok::If => lists.push(vec![parse_if_at(toks, pos, robot_prefix)?]),
             // The shell goes on past a command of the body that fails to a list
             // another command answers for ([`goes_on_to_an_answered_list`]).
-            IfTok::Stmt(s) if !steps.is_empty() && answered_for(&split_shell_seq(s)) => return None,
+            IfTok::Stmt(s) if !lists.is_empty() && answered_for(&split_shell_seq(s)) => return None,
             IfTok::Stmt(s) => {
-                steps.extend(parse_commands(s, robot_prefix, true));
+                lists.push(parse_commands(s, robot_prefix, true));
                 *pos += 1;
             }
             // A stray `then` inside a body is malformed.
             IfTok::Then => return None,
         }
     }
-    Some(steps)
+    Some(going_on_past_each(lists))
 }
 
 /// The file a recipe line sends its console output to (`$(ROBOT) … reason > $@`).
@@ -2535,15 +2522,18 @@ fn parse_if_body(toks: &[IfTok], pos: &mut usize, robot_prefix: &str) -> Option<
 /// the target, so it is carried separately; without it the rule claims to build a
 /// file none of its steps mentions.
 ///
-/// Only for a single, unpiped ontology command: any other shape is recorded as a
-/// shell step, where the redirect is part of the command line and the shell that
-/// replays it applies the redirect itself.
+/// Only for a single, unpiped ontology command that empties the file first: any
+/// other shape is recorded as a shell step, where the redirect is part of the
+/// command line and is applied when the command runs.
 pub(crate) fn chain_stdout_file(cmd: &str, robot_prefix: &str) -> Option<String> {
     if crate::build::recipe::has_pipe(cmd) || split_shell_seq(cmd).len() != 1 {
         return None;
     }
     let command = SimpleCommand::read_loosely(cmd.trim().trim_start_matches(['@', '+']).trim());
-    let (dst, _) = command.stdout_file()?;
+    let (dst, append) = command.stdout_file()?;
+    if append {
+        return None;
+    }
     let words = &command.words;
     if words.is_empty() || !is_robot(words, robot_prefix) || words.iter().any(|t| t.starts_with("sssom:")) {
         return None;
@@ -2559,22 +2549,30 @@ fn errors_go_to_a_file(redirections: &[Redirection]) -> bool {
         .any(|r| r.fd == 2 && matches!(r.op, RedirectOp::Write | RedirectOp::Append) && r.target != "/dev/null")
 }
 
-/// Whether a recipe's steps hold an ontology command that keeps its errors in
-/// a file, which runs as the line it is ([`parse_command`]).
-pub(crate) fn keep_errors(steps: &[Step], robot_prefix: &str) -> bool {
+/// Whether `part`, one command of a line, is an ontology command that has a file
+/// for what it says: its standard output, its errors, or both.
+fn keeps_what_it_says(part: &str, robot_prefix: &str) -> bool {
+    SimpleCommand::read(part.trim()).is_some_and(|command| {
+        let skip = command.words.iter().take_while(|t| is_env_assignment(t)).count();
+        let printed = command.stdout_file().is_some_and(|(file, _)| file != "/dev/null");
+        (printed || errors_go_to_a_file(&command.redirections))
+            && skip < command.words.len()
+            && is_robot(&command.words[skip..], robot_prefix)
+            && !command.words.iter().any(|t| t.starts_with("sssom:"))
+    })
+}
+
+/// Whether a recipe's steps hold an ontology command that keeps what it says in
+/// a file and runs as the line it is for that ([`parse_command`]).
+pub(crate) fn keep_what_they_say(steps: &[Step], robot_prefix: &str) -> bool {
     steps.iter().any(|s| match s {
-        Step::Shell { command, .. } => split_shell_seq(command).iter().any(|(part, _)| {
-            SimpleCommand::read(part.trim()).is_some_and(|command| {
-                let skip = command.words.iter().take_while(|t| is_env_assignment(t)).count();
-                errors_go_to_a_file(&command.redirections)
-                    && skip < command.words.len()
-                    && is_robot(&command.words[skip..], robot_prefix)
-            })
-        }),
-        Step::Branch { then_steps, else_steps, .. } => {
-            keep_errors(then_steps, robot_prefix) || keep_errors(else_steps, robot_prefix)
+        Step::Shell { command, .. } => {
+            split_shell_seq(command).iter().any(|(part, _)| keeps_what_it_says(part, robot_prefix))
         }
-        Step::OrElse { steps, .. } => keep_errors(steps, robot_prefix),
+        Step::Branch { then_steps, else_steps, .. } => {
+            keep_what_they_say(then_steps, robot_prefix) || keep_what_they_say(else_steps, robot_prefix)
+        }
+        Step::MayFail(steps) | Step::OrElse { steps, .. } => keep_what_they_say(steps, robot_prefix),
         _ => false,
     })
 }
@@ -3057,8 +3055,8 @@ mod tests {
 
     /// Queries a listing names are read when they run. With the format given,
     /// each is paired with the file it writes, whatever form the query has;
-    /// with none, the file's extension depends on the form, and the command
-    /// is refused.
+    /// with none, the file's extension depends on the form, and the step names
+    /// the query and the folder.
     #[test]
     fn listed_queries_are_paired_with_what_they_write_where_the_format_is_given() {
         let listed = crate::plan::listing::Each::of("q/*-tags.sparql", &[]).stand_in(0);
@@ -3082,26 +3080,41 @@ mod tests {
         );
         let steps = parse_command(&format!("robot query -i x.owl --queries {listed} --output-dir tmp/"), "robot");
         assert!(
-            steps.iter().any(|s| matches!(s, Step::Refused { message } if message.contains("with no `--format`"))),
+            steps.iter().any(|s| matches!(s, Step::Op(Op::Query { queries, output_dir, selects, constructs, .. })
+                if *queries == [listed.clone()]
+                    && output_dir.as_deref() == Some("tmp/")
+                    && selects.is_empty()
+                    && constructs.is_empty())),
             "{steps:?}"
         );
     }
 
-    /// With the format given, a query named outright is planned the same
-    /// whatever its file holds: paired with the file it writes, and read when
-    /// it runs.
+    /// A query file is planned the same whatever it holds, and where it is not
+    /// there: with the format given it is paired with the file it writes, and
+    /// with none the step names the query and the folder, and may write the
+    /// file of each form.
     #[test]
-    fn a_query_with_its_format_given_is_planned_whatever_its_file_holds() {
+    fn a_query_is_planned_whatever_its_file_holds() {
         let file = std::env::temp_dir().join(format!("owlmake_form_{}.sparql", std::process::id()));
-        let line = format!("robot query -i x.owl -f ttl --queries {} --output-dir tmp/", file.display());
-        let planned = |holds: &str| {
-            std::fs::write(&file, holds).unwrap();
-            format!("{:?}", parse_command(&line, "robot"))
-        };
-        let select = planned("SELECT ?s WHERE { ?s ?p ?o }");
-        assert!(select.contains(&format!("tmp/owlmake_form_{}.ttl", std::process::id())), "{select}");
-        for holds in ["CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }", "ASK { ?s ?p ?o }", ""] {
-            assert_eq!(planned(holds), select, "planned otherwise for `{holds}`");
+        let stem = file.file_stem().unwrap().to_string_lossy().into_owned();
+        for (format, written) in [
+            (" -f ttl", vec![format!("tmp/{stem}.ttl")]),
+            ("", ["csv", "txt", "ttl"].map(|ext| format!("tmp/{stem}.{ext}")).to_vec()),
+        ] {
+            let line = format!("robot query -i x.owl{format} --queries {} --output-dir tmp/", file.display());
+            let _ = std::fs::remove_file(&file);
+            let absent = parse_command(&line, "robot");
+            let outputs: Vec<String> =
+                absent.iter().filter_map(|s| if let Step::Op(op) = s { Some(op.query_outputs()) } else { None }).flatten().collect();
+            assert_eq!(outputs, written, "`{line}`: {absent:?}");
+            for holds in ["SELECT ?s WHERE { ?s ?p ?o }", "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }", "ASK { ?s ?p ?o }", ""] {
+                std::fs::write(&file, holds).unwrap();
+                assert_eq!(
+                    format!("{:?}", parse_command(&line, "robot")),
+                    format!("{absent:?}"),
+                    "`{line}` planned otherwise for `{holds}`"
+                );
+            }
         }
         let _ = std::fs::remove_file(&file);
     }
@@ -3158,6 +3171,29 @@ mod tests {
         assert_eq!(opened("robot convert -i x.obo -o y.obo"), [false]);
         let steps = parse_command("cp a.obo x.obo && robot convert -i x.obo -o y.obo || true", "robot");
         assert!(matches!(&steps[..], [Step::MayFail(list)] if matches!(&list[1], Step::Boundary { input: Some(i) } if i == "x.obo")), "{steps:?}");
+    }
+
+    /// The shell goes on past a command a `;` ends, so the plan says that it may
+    /// fail; one that only says something cannot. A download that fails fails its
+    /// target, so it and what comes before it in its list stay steps of their own.
+    #[test]
+    fn a_command_a_semicolon_ends_may_fail_unless_it_downloads() {
+        for (line, labels) in [
+            ("cp a b ; cp c d", &["cp a → b (may fail)", "cp c → d"] as &[&str]),
+            ("cp a b && cp c d ; cp e f", &["cp a → b, cp c → d (may fail)", "cp e → f"]),
+            ("cp a b ; true", &["cp a → b (may fail)"]),
+            ("cp a b ;", &["cp a → b"]),
+            ("cp a b || true ; cp c d", &["cp a → b (may fail)", "cp c → d"]),
+            ("echo start ; cp a b", &["echo start", "cp a → b"]),
+            ("curl -o x http://example.org/x ; cp a b", &["fetch http://example.org/x → x", "cp a → b"]),
+            (
+                "mkdir d && curl -o x http://example.org/x && cp x y ; cp a b",
+                &["mkdir d", "fetch http://example.org/x → x", "cp x → y (may fail)", "cp a → b"],
+            ),
+        ] {
+            let steps: Vec<String> = parse_command(line, "robot").iter().map(Step::label).collect();
+            assert_eq!(steps, labels, "{line}");
+        }
     }
 
     /// An ontology command in a branch, or in a list another command answers
@@ -3947,8 +3983,8 @@ mod tests {
     /// `&&` and `||` bind alike and group from the left, so an `|| true` lets
     /// the whole list before it fail: the commands of `a && b || true` are one
     /// that may fail, held as its steps where owlmake runs them all and as the
-    /// line where a shell runs any. A `;` ends a list, and so does an
-    /// `|| true`, past which what `&&` joins on always runs.
+    /// line where a shell runs any. A `;` ends a list and lets it fail, and so
+    /// does an `|| true`, past which what `&&` joins on always runs.
     #[test]
     fn an_or_true_lets_the_whole_list_before_it_fail() {
         fn shown(steps: &[Step]) -> Vec<String> {
@@ -3967,7 +4003,7 @@ mod tests {
             ("mkdir a && mkdir b && mkdir c || :", &["may fail: mkdir a, mkdir b, mkdir c"]),
             ("mkdir a && ./b.sh || true", &["sh: mkdir a && ./b.sh || true"]),
             ("./a.sh && mkdir b || true", &["sh: ./a.sh && mkdir b || true"]),
-            ("mkdir a ; mkdir b && mkdir c || true", &["mkdir a", "may fail: mkdir b, mkdir c"]),
+            ("mkdir a ; mkdir b && mkdir c || true", &["may fail: mkdir a", "may fail: mkdir b, mkdir c"]),
             ("mkdir a || true && mkdir b || true", &["may fail: mkdir a", "may fail: mkdir b"]),
             ("mkdir a && mkdir b || true && mkdir c", &["may fail: mkdir a, mkdir b", "mkdir c"]),
             ("mkdir a || mkdir b && mkdir c || true", &["sh: mkdir a || mkdir b && mkdir c || true"]),
@@ -3976,7 +4012,7 @@ mod tests {
             ("mkdir a && mkdir b || touch c", &["{mkdir a, mkdir b} || touch c"]),
             ("mkdir a || mkdir b && mkdir c", &["{mkdir a} || mkdir b", "mkdir c"]),
             ("mkdir a || mkdir b || touch c", &["{{mkdir a} || mkdir b} || touch c"]),
-            ("mkdir a || touch b ; mkdir c", &["{mkdir a} || touch b", "mkdir c"]),
+            ("mkdir a || touch b ; mkdir c", &["may fail: {mkdir a} || touch b", "mkdir c"]),
             ("mkdir a || true && mkdir b || touch c", &["may fail: mkdir a", "{mkdir b} || touch c"]),
             // Nothing before it can fail, so it never runs.
             ("true || touch c", &[]),
@@ -4439,7 +4475,7 @@ mod redirection_tests {
                 matches!(&step, Step::Shell { command, requires } if command == line && requires.is_empty()),
                 "{line}: {step:?}"
             );
-            assert!(keep_errors(&[step], "robot"), "{line}");
+            assert!(keep_what_they_say(&[step], "robot"), "{line}");
         }
         for line in [
             "robot convert -i a.owl -o b.owl 2>/dev/null",
@@ -4448,7 +4484,7 @@ mod redirection_tests {
         ] {
             let step = one_step(line);
             assert!(matches!(&step, Step::Op(Op::Convert { .. })), "{line}: {step:?}");
-            assert!(!keep_errors(&[step], "robot"), "{line}");
+            assert!(!keep_what_they_say(&[step], "robot"), "{line}");
         }
         let steps = parse_command("robot reason -i a.owl --include-indirect true -o b.owl 2> err.log", "robot");
         assert!(steps.iter().any(|s| matches!(s, Step::UnsupportedOptions { .. })), "{steps:?}");

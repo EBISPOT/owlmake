@@ -849,11 +849,11 @@ fn ingest_starts_no_process() {
         );
     }
     // A directory read under ingest finds files by a convention of the
-    // standard build — the configuration file, the edit file, the mirror
-    // scripts, the workflow files — and is none of a configuration's listings.
+    // standard build — the configuration file, the edit file, the workflow
+    // files — and is none of a configuration's listings.
     // Each file has as many as it has: one more is a new way for a plan to take
     // what a directory holds, and a plan takes that by stating the pattern.
-    const DIRECTORY_READS: [(&str, usize); 2] = [("odk.rs", 5), ("odk/workflows.rs", 2)];
+    const DIRECTORY_READS: [(&str, usize); 2] = [("odk.rs", 4), ("odk/workflows.rs", 2)];
     for file in &files {
         let text = std::fs::read_to_string(file).unwrap();
         let reads =
@@ -874,8 +874,8 @@ fn ingest_starts_no_process() {
 /// A plan that took it while it was written changes when a curator edits a
 /// list or adds a file, and a build from it does what the tree held that day.
 /// So ingest reads the configuration — the Makefile and what it includes, the
-/// configuration file, the repository's `owlmake.yaml`, the workflows and
-/// scripts that say how the repository is built, the configuration's digest
+/// configuration file, the repository's `owlmake.yaml`, the workflows and the
+/// wrapper that name the releases it is built with, the configuration's digest
 /// through the gate — and where the repository and its build files are, and a
 /// path the build reads is named in the plan and read by the build.
 ///
@@ -885,9 +885,7 @@ fn ingest_starts_no_process() {
 /// `File::open`, `io::load`, `load_catalog`) and of whether a path is there
 /// (`exists`, `is_file`, `is_dir`, `metadata`, `canonicalize`). Each file has
 /// as many as it has. One more is a reading to justify, and data is a path the
-/// plan names. Not all of today's are configuration: `robot.rs` reads the form
-/// of a query, and `planner.rs` the version file and whether a catalog, a
-/// component or a product's term list is there.
+/// plan names.
 #[test]
 fn ingest_reads_of_the_tree_are_counted() {
     const READINGS: [&str; 11] = [
@@ -903,17 +901,16 @@ fn ingest_reads_of_the_tree_are_counted() {
         "canonicalize(",
         "try_exists(",
     ];
-    const COUNTED: [(&str, usize); 7] = [
+    const COUNTED: [(&str, usize); 6] = [
         // Where the repository, its configuration and its plan file are; the
-        // configuration; the mirror scripts; a seeded ontology's IRI.
-        ("odk.rs", 24),
+        // configuration; a seeded ontology's IRI.
+        ("odk.rs", 23),
         // The configuration file's digest.
         ("odk/gate.rs", 1),
         // The Makefile and what it includes; whether a pattern rule's
         // prerequisite is there to build from.
         ("odk/makefile.rs", 4),
-        ("odk/planner.rs", 18),
-        ("odk/robot.rs", 1),
+        ("odk/planner.rs", 10),
         // `update_repo`, which writes the repository's files, reads them first.
         ("odk/update.rs", 6),
         // The workflows and the wrapper that name the releases a build runs.

@@ -20,10 +20,6 @@ use super::robot;
 use super::workflows::Version;
 use super::OdkRepo;
 
-/// The newest artefact-format generation owlmake's version-gated output
-/// behaviours know about, used when a repo pins none.
-const CURRENT_ROBOT: Version = (1, 9, 10);
-
 pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let plan = match repo.edit_file {
         Some(_) => build_edit_only(repo, only),
@@ -869,14 +865,6 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             v.trim().to_string()
         }
     };
-    let reasoner = {
-        let v = make.expand("$(REASONER)");
-        if v.trim().is_empty() {
-            repo.yaml.reasoner.clone().unwrap_or_else(|| "ELK".into())
-        } else {
-            v.trim().to_string()
-        }
-    };
 
     // --- Imports -----------------------------------------------------------
     let ig = repo.yaml.import_group.as_ref();
@@ -932,6 +920,18 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 imports.push(own.clone().into_plan(&repo.dir, &mirror_dir(make), merged_cached));
                 continue;
             }
+            // A name in the list of imports is no rule. A module the configuration
+            // has none for is a file of the repository, as a mirror is, and what
+            // the plan records is the mirror alone, where there is a rule for it.
+            // Under a merged import the merged module is what is built, and the
+            // products say what it is drawn from.
+            if !use_base_merging && make.rule_for(&output).is_none() {
+                let steps = mirror_steps(repo, &p.id);
+                if !steps.is_empty() {
+                    imports.push(mirror_only(repo, &p.id, source, steps));
+                }
+                continue;
+            }
             let mut steps = import_pipeline(repo, p, &obobase);
             // One that only `extends` appends its steps to that standard pipeline.
             if let Some(own) = repo.own_imports().iter().find(|i| i.id == p.id && i.extends) {
@@ -955,8 +955,6 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let own = own_mirrors(repo, &imports, merged_cached);
     imports.extend(own);
     let merged_import = use_base_merging.then(|| "imports/merged_import.owl".to_string());
-
-    let components: Vec<String> = declared_components(repo);
 
     // --- Release artefacts -------------------------------------------------
     // Candidate targets: each release artefact `<id>-<art>.owl`, the primary
@@ -1003,21 +1001,6 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // A pattern-rule target (`tmp/collected-%.owl`) is a template, never a concrete
     // release artefact — drop any that slipped in.
     targets.retain(|t| !t.contains('%'));
-
-    // Components are normally shipped pre-built and merged as-is. But some repos
-    // (e.g. uPheno) *build* their components through custom Makefile rules that
-    // call tooling owlmake can't reproduce (`python3 …`). When a component is not
-    // present on disk and has such a rule, surface those steps as real gaps —
-    // otherwise the plan would silently "pass" over a build it cannot perform.
-    let mut component_gaps: Vec<String> = Vec::new();
-    for c in &components {
-        if repo.dir.join(c).exists() {
-            continue; // shipped pre-built — nothing to build
-        }
-        for gap in component_build_gaps(make, &robot_prefix, c.as_str()) {
-            component_gaps.push(format!("component {c}: {gap}"));
-        }
-    }
 
     let mut artefacts = Vec::new();
     for target in targets {
@@ -1182,10 +1165,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         }
         let products: Vec<String> =
             imports.iter().filter(|i| !i.steps.is_empty()).map(|i| i.output.clone()).collect();
+        let recipes = crate::plan::gaps::Recipes::of(artefacts.iter().chain(prerequisites.iter()));
         for a in artefacts.iter_mut().chain(prerequisites.iter_mut()) {
-            a.gaps.extend(crate::plan::gaps::term_file_gaps(&repo.dir, &a.steps, &planned));
+            a.gaps.extend(crate::plan::gaps::term_file_gaps(&repo.dir, &a.steps, &planned, &recipes));
             a.gaps.extend(crate::plan::gaps::prerequisite_gaps(
-                &repo.dir, &a.needs, &planned, &phony, &products,
+                &repo.dir, &a.target, &a.needs, &planned, &phony, &products, &recipes,
             ));
         }
     }
@@ -1333,9 +1317,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         pattern_targets: stated_patterns,
         captures: make.plan_captures(),
         parameters: make.parameters(),
-        // `$(SRC)` when the Makefile sets it, else the ODK `<id>-edit.*`
-        // convention applied ONCE, here — not by the executor probing extensions
-        // in order at build time.
+        // `$(SRC)` when the configuration sets it, else the file its rules
+        // read under an edit file's name.
         edit_file: {
             // One file: a `$(SRC)` that lists the files of a pattern names no edit file.
             let src = make.expand("$(SRC)").trim().to_string();
@@ -1344,7 +1327,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             } else if repo.own_build() {
                 None
             } else {
-                crate::odk::find_edit_file(&repo.dir)
+                edit_file_in_use(artefacts.iter().chain(&with_patterns))
             }
         },
         // The catalog the rules read, as the configuration names it (`CATALOG`,
@@ -1382,12 +1365,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         // The DEFAULT release version. Every other string that needs it holds
         // `{version}`, a reference to this field, so the run can supply a
         // different date without the plan being regenerated. A configuration
-        // that reads its version out of a file is settled below, once the plan
-        // can say which file that is.
+        // that reads its version out of a file states none: that is settled
+        // below, once the plan can say which file that is.
         version: make.version_default.clone(),
         version_file: None,
-        ontology_iri: format!("{ontbase}.owl"),
-        reasoner,
+        ontology_iri: if merged_import.is_some() { format!("{ontbase}.owl") } else { String::new() },
         use_base_merging,
         exclude_iri_patterns,
         slme_individuals,
@@ -1397,17 +1379,17 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         merged_import_shards: None,
             merged_import_shard_bytes: None,
         variables: exec_variables(repo),
-        component_gaps,
+        component_gaps: Vec::new(),
         prerequisites,
         artefacts,
     };
     // The file the release version is read out of, where the configuration reads
     // it from one: the file its `VERSION` is, or — for a configuration that
     // names no `VERSION` — the file whose contents the build stamps as its
-    // version. That file's CURRENT contents are the default version and the
-    // file itself is `version_file`, which a run re-reads; and every reference
-    // to what it holds is a reference to the version, so a run that names a
-    // version of its own stamps that one throughout. Path fields are
+    // version. The plan names it as `version_file`, which a run reads, and
+    // states no version beside it; and every reference to what the file holds
+    // is a reference to the version, so a run that names a version of its own
+    // stamps that one throughout. Path fields are
     // `repo.dir`-relative, as `edit_file` and `catalog_file` are, so the file
     // is carried as the configuration names it.
     let version_file = make.version_file.clone().or_else(|| crate::spec::stamped_version_file(&plan));
@@ -1415,9 +1397,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         if let Some(referred) = crate::spec::refer_to_version(&plan, &file, &repo.dir)? {
             plan = referred;
         }
-        if let Some(version) = read_version_file(&repo.dir, &file) {
-            plan.version = version;
-        }
+        plan.version = String::new();
         plan.version_file = Some(file);
     }
     read_own_catalog(&mut plan);
@@ -1505,9 +1485,9 @@ fn unrun_commands(value: &serde_json::Value, found: &mut std::collections::BTree
 }
 
 /// Give each target that opens the edit file as an ontology the modules of its
-/// import closure that this run has to make before the target can read them:
-/// those the plan builds and `to_make` says are the run's to make, by the
-/// module's path. Any other is read as it stands.
+/// import closure that the plan builds, for a run that asked for the imports to
+/// be rebuilt: they are made again before the target reads them. No other run
+/// asks this, and a target of one needs what its rule names.
 ///
 /// A module whose own pipeline is seeded from such a target — the merged
 /// module, drawn from the merged edit file — is left out, since neither could
@@ -1515,7 +1495,7 @@ fn unrun_commands(value: &serde_json::Value, found: &mut std::collections::BTree
 ///
 /// What this adds is a fact about the checkout and the run, so it is worked out
 /// for a plan that is about to run and never written into one.
-pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan, to_make: &dyn Fn(&str) -> bool) {
+pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan) {
     let dbg = std::env::var_os("OM_CLOSURE_DEBUG").is_some();
     let Some(edit) = plan.edit_file.clone() else {
         if dbg {
@@ -1553,7 +1533,6 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan, to_make: &dyn Fn
         .filter_map(|iri| crate::cmd::catalog_resolve(&catalog, iri))
         .filter_map(|p| Some((dir_rel(&p)?, p.display().to_string())))
         .filter(|(out, _)| plan.imports.iter().any(|i| !i.is_mirror_only() && i.output == *out))
-        .filter(|(out, _)| to_make(out))
         .collect();
     modules.sort_by_key(|(out, _)| plan.imports.iter().position(|i| i.output == *out));
     if modules.is_empty() {
@@ -2307,6 +2286,11 @@ fn plan_rule_read(
         // A command in an `if` opens its own input ([`robot::parse_command`]):
         // the first file such a command opens is the recipe's input, and is read
         // where the command stands.
+        //
+        // A command its shell runs opens what the shell makes of its words, so a
+        // word the shell expands (a command substitution, a variable, a file name
+        // pattern) is no file the plan can state.
+        let owlmakes_own = read.iter().any(works_on_an_ontology);
         let in_an_if = robot::opens_with_an_if(&expanded);
         if !shell_line && !saw_robot_line {
             let first = read.iter().find(|s| works_on_an_ontology(s));
@@ -2318,6 +2302,7 @@ fn plan_rule_read(
             } else if is_robot_line(&expanded, robot_prefix) {
                 saw_robot_line = true;
                 recipe_input = first_robot_input(&expanded, robot_prefix)
+                    .filter(|file| owlmakes_own || !crate::build::recipe::has_shell_expansion(file))
                     .map(|file| first_prerequisite(&file, target));
             }
         }
@@ -2348,27 +2333,32 @@ fn plan_rule_read(
         //    — uPheno's bridge, OBA's PATO construct, EFO's legal_diseases — names
         //    its input explicitly.
         //
-        // A recipe whose commands run as the lines they are opens none, and a robot
-        // invocation that follows another command of its line has its boundary
-        // where it stands, after what that command wrote.
+        // A recipe whose commands run as the lines they are opens none, and neither
+        // does a line its shell runs: the command it starts reads its input itself.
+        // A robot invocation that follows another command of its line has its
+        // boundary where it stands, after what that command wrote.
         //
         // A line that opens over a REMOTE ontology is a boundary on ANY line,
         // including the first: an IRI cannot become the rule's `$<`, which is
         // resolved to a path, so the boundary is how the plan names it. Only
         // the input the line opens WITH counts: `merge -I <b> -i a.owl` opens
         // over `a.owl`, and `<b>` is one more input merged into it.
+        //
+        // So is a first line that opens over the target itself (`robot annotate
+        // -i $@ … -o $@`), which edits the file an earlier build or the
+        // repository left there: a target is no input of its own rule, and the
+        // boundary reads it as it stands when the line runs.
         if !shell_line
             && !as_lines
-            && !line_steps.is_empty()
+            && owlmakes_own
             && is_robot_line(&expanded, robot_prefix)
             && opens_its_input(&line_steps) != Some(true)
         {
-            let opens_with = match first_robot_iri_input(&expanded, robot_prefix) {
-                Some(iri) => Some(iri),
-                None if command_lines > 0 => first_robot_input(&expanded, robot_prefix)
-                    .map(|file| first_prerequisite(&file, target)),
-                None => None,
-            };
+            let opens_with = first_robot_iri_input(&expanded, robot_prefix).or_else(|| {
+                first_robot_input(&expanded, robot_prefix)
+                    .map(|file| first_prerequisite(&file, target))
+                    .filter(|file| command_lines > 0 || file == target)
+            });
             if let Some(input) = opens_with {
                 first_command(&mut line_steps).insert(0, Step::Boundary { input: Some(input) });
             }
@@ -2418,8 +2408,9 @@ fn plan_rule_read(
     if input.as_deref() == Some(target) {
         input = None;
     }
-    drop_target_write(&mut steps, target);
-    fold_output_bookkeeping(&mut steps, target);
+    let is_target = is_target_of(repo, target);
+    drop_target_write(&mut steps, &is_target);
+    fold_output_bookkeeping(&mut steps, target, &is_target);
     // A recipe that is nothing but recursive make is an aggregate wearing a
     // disguise: `feature_diff: make reports/a.txt -B; make reports/b.txt -B` says
     // "these two targets", and saying it as a dependency beats spawning owlmake
@@ -2909,37 +2900,51 @@ fn default_targets(
     out
 }
 
-/// The components the repo declares, as paths RELATIVE TO THE ONTOLOGY DIRECTORY.
-///
-/// An ODK yaml and a `$(COMPONENTS)` variable both name a component by bare
-/// filename (`subclasses.owl`), while the file itself lives in `components/` —
-/// and the rule that builds it is `components/%.owl`. Recording the bare name
-/// would put a path in the plan that does not exist, which is exactly the plan
-/// naming something it cannot read.
-///
-/// Declared-first matters, and discovery only supplements: a repo whose
-/// component sits somewhere other than `components/` would have it silently
-/// dropped, because answering by `read_dir` says "what is on disk", not "what did
-/// the repo ask for".
+/// The edit ontology of a configuration that names none (`SRC`): the file its
+/// `targets` are made from, and none of them makes, whose name says it is one —
+/// `<id>-edit.obo` before `.owl` before `.ofn`. What no target is made from no
+/// rule reads, whatever files the repository holds.
+fn edit_file_in_use<'a>(targets: impl Iterator<Item = &'a ArtefactPlan> + Clone) -> Option<String> {
+    let rank = |name: &str| ["-edit.obo", "-edit.owl", "-edit.ofn"].iter().position(|end| name.ends_with(end));
+    targets
+        .clone()
+        .flat_map(|a| a.input.iter().chain(&a.needs))
+        .filter(|need| !need.contains('/') && !targets.clone().any(|a| a.target == **need))
+        .filter_map(|need| Some((rank(need)?, need)))
+        .min()
+        .map(|(_, need)| need.clone())
+}
+
+/// The components the configuration declares, as paths relative to the ontology
+/// directory. It names a component by its bare file name (`subclasses.owl`), and
+/// the file lives in `components/`, which is where the rule that makes it puts
+/// it, whether or not it is there yet.
 fn declared_components(repo: &OdkRepo) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let declared: Vec<String> = repo
-        .yaml
-        .components
-        .as_ref()
-        .map(|c| c.products.iter().map(|p| p.filename.clone()).collect())
-        .unwrap_or_default();
-    for c in &declared {
-        let nested = format!("components/{c}");
-        // An undeclared-on-disk component still enters the plan under the path
-        // its rule would build, so `component_gaps` can report what is missing.
-        out.push(if repo.dir.join(c).exists() && !repo.dir.join(&nested).exists() {
-            c.clone()
-        } else {
-            nested
-        });
+    let products = repo.yaml.components.iter().flat_map(|c| &c.products);
+    products.map(|p| format!("components/{}", p.filename)).collect()
+}
+
+/// The ODK release the repo itself declares, if it declares one.
+///
+/// A repo built by the image states its release — in the Makefile's
+/// `ODK_VERSION_MAKEFILE`, in the wrapper script beside it, or as the `container:` of its
+/// workflows. A repo with a hand-written Makefile that launches its own tool
+/// states no release at all, and `None` is the honest answer: what it emulates is
+/// a tool version, recorded separately.
+fn odk_declared_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Option<Version> {
+    use super::workflows::odk_image_version;
+    let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
+    if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
+        return None;
     }
-    out
+    let declared = var("ODK_VERSION_MAKEFILE");
+    let declared = declared.trim().trim_start_matches('v');
+    let parts: Vec<u32> = declared.split('.').filter_map(|p| p.parse().ok()).collect();
+    match parts.as_slice() {
+        [maj, min, patch, ..] => Some((*maj, *min, *patch)),
+        [maj, min] => Some((*maj, *min, 0)),
+        _ => odk_image_version(&repo.root, &repo.dir),
+    }
 }
 
 /// The artefact-format generation this repo's own build resolves to, as the repo
@@ -2966,36 +2971,15 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
 /// `.github/workflows/`. EFO installs v1.9.7 there — the same generation its
 /// `ROBOT = ../../bin/robot` launcher points at — so `efo.json` carries no
 /// nested `meta`.
-/// The ODK release the repo itself declares, if it declares one.
 ///
-/// A repo built by the image states its release — in the Makefile's
-/// `ODK_VERSION_MAKEFILE`, in the wrapper script beside it, or as the `container:` of its
-/// workflows. A repo with a hand-written Makefile that launches its own tool
-/// states no release at all, and `None` is the honest answer: what it emulates is
-/// a tool version, recorded separately.
-fn odk_declared_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Option<Version> {
-    use super::workflows::odk_image_version;
-    let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
-    if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
-        return None;
-    }
-    let declared = var("ODK_VERSION_MAKEFILE");
-    let declared = declared.trim().trim_start_matches('v');
-    let parts: Vec<u32> = declared.split('.').filter_map(|p| p.parse().ok()).collect();
-    match parts.as_slice() {
-        [maj, min, patch, ..] => Some((*maj, *min, *patch)),
-        [maj, min] => Some((*maj, *min, 0)),
-        _ => odk_image_version(&repo.root, &repo.dir),
-    }
-}
-
-fn emulate_robot_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Version {
+/// A repo that says neither has none, and its outputs follow owlmake's own
+/// conventions.
+fn emulate_robot_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Option<Version> {
     use super::workflows::{ci_robot_version, odk_image_version, odk_robot_version};
     let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
     if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
         // Not ODK-generated: the repo's CI is the statement of which version runs.
-        // Absent one, assume the current generation.
-        return ci_robot_version(&repo.root).unwrap_or(CURRENT_ROBOT);
+        return ci_robot_version(&repo.root);
     }
     let declared = var("ODK_VERSION_MAKEFILE");
     let declared = declared.trim().trim_start_matches('v');
@@ -3003,12 +2987,11 @@ fn emulate_robot_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> V
     let odk = match parts.as_slice() {
         [maj, min, patch, ..] => Some((*maj, *min, *patch)),
         [maj, min] => Some((*maj, *min, 0)),
-        // The Makefile does not say. The repo still does, in `run.sh` and in the
-        // `container:` its workflows name — and if it says nothing anywhere, the
-        // ODK it would be built with today is the current one.
+        // The Makefile does not say. The repo still may, in `run.sh` and in the
+        // `container:` its workflows name.
         _ => odk_image_version(&repo.root, &repo.dir),
     };
-    odk.map_or(CURRENT_ROBOT, odk_robot_version)
+    odk.map(odk_robot_version)
 }
 
 /// Whether the repo's `$(ROBOT)` launcher carries one of the given global flags.
@@ -3026,8 +3009,7 @@ fn robot_global_flag(make: &super::makefile::MakeModel, names: &[&str]) -> bool 
 /// existed, let alone which targets it gated.
 ///
 /// A group with no targets is not recorded: a switch that gates nothing is inert
-/// plan content, and EFO is the case (its mirrors come from `get_mirrors.sh`, so
-/// it has no `mirrors` group at all).
+/// plan content.
 fn refresh_groups(
     make: &super::makefile::MakeModel,
     imports: &[ImportPlan],
@@ -3039,23 +3021,14 @@ fn refresh_groups(
     use crate::plan::{Freshness, RefreshGroup};
     let mirrordir = mirror_dir(make);
 
-    // Every import owlmake can actually re-fetch, at the path it fetches into.
-    //
-    // NOT `make.rule_for(...)`: a repo does not need a mirror RULE for owlmake to
-    // know where its mirrors come from. EFO has none — it fetches with a
-    // `get_mirrors.sh` beside the Makefile, which ingest reads
-    // (`crate::odk::scan_mirror_scripts`), and that is why the plan records
-    // `mondo <- .../mondo/mondo-base.owl` rather than a guessed PURL. Keying the
-    // group on make rules would throw that knowledge away and leave EFO with no
-    // `mirrors` group at all, refusing `--rebuild mirrors` on a repo whose
-    // mirrors owlmake can fetch perfectly well.
-    //
-    // Every import, however its mirror is obtained. A custom mirror is fetched by
-    // replaying the repo's own recipe rather than by a single GET, and `MIR` gates
-    // it exactly as it gates a URL one — so it belongs in the list that enumerates
-    // what the switch reaches. ECTO's `mirror/foodon.owl` is the case: eighteen
-    // imports, one of them custom, and `--rebuild mirrors` covers all eighteen.
-    // A mirror nothing in the build makes is a file, and no switch reaches it.
+    // The mirror of every import the build makes one for, at the path it is made
+    // at. A custom mirror is made by replaying the repo's own recipe rather than
+    // by a single GET, and `MIR` gates it exactly as it gates a URL one — so it
+    // belongs in the list that enumerates what the switch reaches. ECTO's
+    // `mirror/foodon.owl` is the case: eighteen imports, one of them custom, and
+    // `--rebuild mirrors` covers all eighteen. A mirror nothing in the build makes
+    // is a file, and no switch reaches it: of EFO's fourteen, the group holds the
+    // one its Makefile has a rule for.
     let mut mirrors: Vec<String> = imports
         .iter()
         .filter(|i| !i.has_no_mirror_rule())
@@ -3197,20 +3170,18 @@ fn refresh_groups(
     // The release depends on it, so `make all` re-fetches and `Rebuild` is what
     // the build does.
     //
-    // A mirror with no rule is never fetched by a build: EFO's come from a
-    // `get_mirrors.sh` that no target invokes, so `make all` builds from what is
-    // on disk. And a mirror whose rule is made from FILES is an ordinary file
-    // target, fetched when it is absent or older than one of them — EFO's
+    // A mirror whose rule is made from FILES is an ordinary file target, fetched
+    // when it is absent or older than one of them — EFO's
     // `mirror/mondo.owl: mondo_mirror_version.txt`, the one MONDO release its
-    // import is cut from. Neither is fetched again by a build that finds it in
-    // place, so for both the default is `Keep`; the files a rule is made from
-    // are recorded with the mirror (`ImportPlan::mirror_inputs`), and a mirror
-    // kept by default is still made again when one of them is newer than it.
+    // import is cut from. A build that finds it in place does not fetch it again,
+    // so the default is `Keep`; the files a rule is made from are recorded with
+    // the mirror (`ImportPlan::mirror_inputs`), and a mirror kept by default is
+    // still made again when one of them is newer than it.
     //
     // Recording the wrong one silently changes what a release CONTAINS, because
-    // the mirrors are its upstream input — a `Rebuild` default on EFO rebuilt
-    // every import module against whatever upstream had published that morning,
-    // where the build its rules describe used the mirrors on disk.
+    // the mirrors are its upstream input: under `Rebuild` a module is cut from
+    // whatever upstream has published that morning, where the build its rules
+    // describe uses the mirror on disk.
     //
     // A name is no file when the configuration declares it phony, or when it is
     // a bare word with a rule of its own (`mirror-ro`, a `FORCE`).
@@ -3244,8 +3215,8 @@ fn refresh_groups(
     // rebuilds them exactly when it re-fetches those: ECTO's Makefile defaults
     // `MIR = true` and `IMP = true`, so `make all` downloads the mirrors and the
     // merged module — older than what it is extracted from — is rebuilt against
-    // them. EFO downloads nothing, so its committed modules are up to date and
-    // stand.
+    // them. EFO downloads one mirror, and that only when its pin moves, so its
+    // modules are made again when they are older than what they are made from.
     //
     // Recording `keep` unconditionally made a bare build re-fetch every mirror
     // and then publish a release from the committed import anyway: fresh inputs
@@ -4272,9 +4243,14 @@ fn mirror_dir(make: &super::makefile::MakeModel) -> String {
 /// unrunnable from the plan.
 ///
 /// Only what the build has a way to make is here. A mirror nothing makes is a
-/// file ([`ImportPlan::has_no_mirror_rule`]), and `mirror-<id>` is a name only
-/// where the build defines it: a mirror fetched under another name (ECTO's
-/// `mirror/go.owl: download-mirror-go`) or by its own rule has none.
+/// file ([`ImportPlan::has_no_mirror_rule`]). And `mirror-<id>` names the phony
+/// that fetches a mirror, where there is one: a mirror whose own rule writes
+/// `mirror/<id>.owl`, from files (EFO's `mirror/mondo.owl:
+/// mondo_mirror_version.txt`) or from what a phony of another name downloaded
+/// (ECTO's `mirror/go.owl: download-mirror-go`), is asked for by its path alone.
+/// The plan tells the two apart by what the steps write, since the steps of a
+/// `mirror-<id>` leave a staged copy for the build to install; a name they do not
+/// tell of is one the file states (`native_targets`).
 pub(crate) fn native_mirror_targets(
     make: &super::makefile::MakeModel,
     imports: &[ImportPlan],
@@ -4282,11 +4258,14 @@ pub(crate) fn native_mirror_targets(
     let mirrordir = mirror_dir(make);
     let mut out = std::collections::HashSet::new();
     for i in imports.iter().filter(|i| !i.has_no_mirror_rule()) {
-        out.insert(format!("{mirrordir}/{}.owl", i.id));
-        let name = format!("mirror-{}", i.id);
-        if make.phony.contains(&name) || make.rule_for(&name).is_some() {
+        let (file, name) = (format!("{mirrordir}/{}.owl", i.id), format!("mirror-{}", i.id));
+        let is_file = |path: &str| crate::build::same_path(path, &file);
+        let staged = !i.mirror_steps.is_empty()
+            && !i.mirror_steps.iter().any(|s| puts_file(s, &is_file) || writes_file(s, &is_file));
+        if staged || make.phony.contains(&name) || make.rule_for(&name).is_some() {
             out.insert(name);
         }
+        out.insert(file);
     }
     out
 }
@@ -4598,94 +4577,12 @@ fn plan_prerequisites(
     (out, goals, files)
 }
 
-/// Inspect the Makefile rule that builds a declared `component` (and its
-/// transitive prerequisites) for recipe steps owlmake can't reproduce, returning
-/// distinct gap descriptions. The ODK yaml lists a bare filename, but the rule
-/// target is usually `$(COMPONENTSDIR)/<filename>`; we try the common forms. The
-/// walk is bounded so a pathological dependency graph can't blow up.
-fn component_build_gaps(make: &super::makefile::MakeModel, robot_prefix: &str, filename: &str) -> Vec<String> {
-    use std::collections::{HashSet, VecDeque};
-    let compdir = make.expand("$(COMPONENTSDIR)");
-    let compdir = compdir.trim();
-    let candidates = [
-        filename.to_string(),
-        format!("components/{filename}"),
-        if compdir.is_empty() { String::new() } else { format!("{compdir}/{filename}") },
-    ];
-    let Some(start) = candidates
-        .iter()
-        .find(|t| !t.is_empty() && make.rule_for(t.as_str()).is_some())
-        .cloned()
-    else {
-        return Vec::new();
-    };
-
-    let mut seen: HashSet<String> = HashSet::new();
-    seen.insert(start.clone());
-    let mut queue: VecDeque<String> = VecDeque::new();
-    queue.push_back(start);
-    let mut gaps: Vec<String> = Vec::new();
-    let mut budget = 2000usize;
-    while let Some(target) = queue.pop_front() {
-        let Some((rule, stem)) = make.rule_for(&target) else { continue };
-        let _own = make.reading_for(&target);
-        let mut autos = Autos::default();
-        autos.set("@", &target);
-        let prereqs: Vec<String> = match &stem {
-            Some(s) => rule.prereqs.iter().map(|p| s.names(p, "%")).collect(),
-            None => rule.prereqs.clone(),
-        };
-        if let Some(first) = prereqs.first() {
-            autos.set("<", first);
-        }
-        autos.set("^", &prereqs.join(" "));
-        if let Some(s) = &stem {
-            autos.set("*", &s.whole());
-        }
-        // As in `plan_rule`: an import module's own recipe runs only when owlmake
-        // has already decided to build imports, so its `$(IMP)`/`$(MIR)` guard is
-        // answered by that decision, not by the plan.
-        for line in &rule.recipe {
-            if budget == 0 {
-                break;
-            }
-            budget -= 1;
-            // Same `$(eval VAR := VALUE)` handling as `plan_rule`: consume the
-            // assignment rather than expanding it. Expanding it instead reports
-            // `eval` as an unimplemented function and refuses the whole plan —
-            // UBERON's fourteen `$(SUBSETCMD)` subsets set `TERM_ID` this way.
-            if let Some((name, value)) = parse_eval_assignment(line.trim(), make, &autos) {
-                autos.set(&name, &value);
-                continue;
-            }
-            let expanded = make.line_words(line, &autos, &target);
-            for step in reading_files_when_run(recorded_steps(&expanded, robot_prefix), &expanded) {
-                for g in step.gaps() {
-                    if !gaps.contains(&g) {
-                        gaps.push(g);
-                    }
-                }
-            }
-        }
-        for p in prereqs {
-            // A pattern rule does not make what it needs itself.
-            let made = make.rule_for(&p).is_some_and(|(r, _)| r.targets != rule.targets || r.recipe != rule.recipe);
-            if seen.len() < 500 && !seen.contains(&p) && made {
-                seen.insert(p.clone());
-                queue.push_back(p);
-            }
-        }
-    }
-    gaps
-}
-
 /// Build the conventional release plan for a repo that ships only an edit
 /// ontology (no Makefile/config): the primary `<id>.owl` is `merge → reason →
 /// relax → reduce → annotate`, and `<id>-base.owl` is `merge → reason →
-/// remove-external → annotate`, plus the configured exports. Declared imports of
-/// the edit that cannot be resolved (no catalog entry / local module) are
-/// surfaced as gaps rather than silently dropped, so a thin "release" is flagged,
-/// not faked.
+/// remove-external → annotate`, plus the configured exports. An import the edit
+/// file declares is read where the catalog says it is, and one that is found
+/// nowhere fails the build, so a release is never made without it.
 fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
     use super::robot::{AnnotateSpec, Op, SelectionSpec};
 
@@ -4720,8 +4617,6 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             components.push(d.output.clone());
         }
     }
-
-    let imports = edit_only_imports(repo, &edit);
 
     let reason = || Op::Reason {
         reasoner: Some(reasoner.clone()),
@@ -4866,8 +4761,8 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // No Makefile was read, so no backtick named a version file: an ODK yaml
         // states its version directly, and `version` below is that literal.
         version_file: None,
-        // No Makefile was read, so the repo stated no ODK release here; the
-        // current tool generation below is the honest default.
+        // No Makefile was read, so the repo stated no ODK release here, and no
+        // tool version either.
         emulate_odk_version: None,
         // A repo with no Makefile has no conditional rule sets, so it exposes no
         // rebuild switches: an empty list is the honest statement, and
@@ -4899,7 +4794,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty()),
         catalog_file: Some(CONVENTIONAL_CATALOG.to_string()),
-        emulate_robot_version: CURRENT_ROBOT,
+        emulate_robot_version: None,
         strict: false,
         xml_entities: false,
         dosdp,
@@ -4907,12 +4802,14 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // A repo that ships only an edit ontology names no version, so it
         // releases under the date of the build unless the run says otherwise.
         version: crate::plan::VERSION_TODAY.to_string(),
-        ontology_iri: format!("{ontbase}.owl"),
-        reasoner,
+        ontology_iri: String::new(),
         use_base_merging: false,
         exclude_iri_patterns: vec![],
         slme_individuals: None,
-        imports,
+        // The edit file declares what it imports, and the catalog the plan names
+        // says where each is: both are the curator's to edit, and the build
+        // reads them when it opens the edit file.
+        imports: Vec::new(),
         merged_import: None,
         merged_import_iri: None,
         merged_import_shards: None,
@@ -5179,19 +5076,25 @@ fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> V
             })
             .or_else(|| mirror_input_iri(repo, id))
             .unwrap_or_else(|| "<custom mirror script>".to_string());
-        out.push(ImportPlan {
-            id: id.to_string(),
-            source,
-            output: String::new(),
-            steps: Vec::new(),
-            cached: repo.dir.join(format!("{mirrordir}/{id}.owl")).exists(),
-            gaps: Vec::new(),
-            product: None,
-            mirror_steps: steps,
-            mirror_inputs: mirror_inputs(repo, id),
-        });
+        out.push(mirror_only(repo, id, source, steps));
     }
     out
+}
+
+/// A mirror the build makes by `steps` and makes into no module
+/// ([`ImportPlan::is_mirror_only`]).
+fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> ImportPlan {
+    ImportPlan {
+        id: id.to_string(),
+        source,
+        output: String::new(),
+        steps: Vec::new(),
+        cached: repo.dir.join(format!("{}/{id}.owl", mirror_dir(&repo.make))).exists(),
+        gaps: Vec::new(),
+        product: None,
+        mirror_steps: steps,
+        mirror_inputs: mirror_inputs(repo, id),
+    }
 }
 
 /// Whether a recipe line invokes robot at all — as against running a script, a
@@ -5366,7 +5269,9 @@ fn on_the_engines_ontology(mut steps: Vec<Step>) -> Vec<Step> {
         Some(Step::Boundary { input: Some(_) }) => {
             steps.remove(0);
         }
-        Some(Step::OrElse { steps: list, .. }) => *list = on_the_engines_ontology(std::mem::take(list)),
+        Some(Step::MayFail(list) | Step::OrElse { steps: list, .. }) => {
+            *list = on_the_engines_ontology(std::mem::take(list));
+        }
         _ => {}
     }
     steps
@@ -5385,9 +5290,14 @@ fn opens_as_the_input(file: &str, target: &str) -> bool {
 
 /// Whether a recipe's ontology commands run as the lines they are, each in a
 /// process of its own that reads its input and writes its output itself. They
-/// do when one of them keeps its errors in a file (`robot … 2> err.log`), which
-/// takes a process: a command that ran in owlmake's own beside it would hold an
-/// ontology in memory that the other neither reads nor writes.
+/// do when one of them keeps what it says in a file (`robot … 2> err.log`,
+/// `robot … > $@ || true`), which takes a process: a command that ran in
+/// owlmake's own beside it would hold an ontology in memory that the other
+/// neither reads nor writes.
+///
+/// One that is a whole line and the only one of its recipe takes none: the plan
+/// says where the recipe's console output goes ([`robot::chain_stdout_file`]).
+/// With a second ontology command, that would be where both print.
 fn runs_as_lines(
     make: &MakeModel,
     recipe: &[String],
@@ -5396,14 +5306,25 @@ fn runs_as_lines(
     robot_prefix: &str,
 ) -> bool {
     let mut autos = autos.clone();
-    recipe.iter().any(|line| {
+    let (mut ontology_lines, mut printed_lines) = (0, 0);
+    for line in recipe {
         if let Some((name, value)) = parse_eval_assignment(line.trim(), make, &autos) {
             autos.set(&name, &value);
-            return false;
+            continue;
         }
         let line = make.line_words(line, &autos, target);
-        line.contains("2>") && robot::keep_errors(&recorded_steps(&line, robot_prefix), robot_prefix)
-    })
+        if !is_robot_line(&line, robot_prefix) {
+            continue;
+        }
+        ontology_lines += 1;
+        if line.contains('>') {
+            if robot::keep_what_they_say(&recorded_steps(&line, robot_prefix), robot_prefix) {
+                return true;
+            }
+            printed_lines += usize::from(robot::chain_stdout_file(&line, robot_prefix).is_some_and(|f| f != "/dev/null"));
+        }
+    }
+    printed_lines > 0 && ontology_lines > 1
 }
 
 /// Remove the steps the executor would skip, inside conditional branches too.
@@ -5415,12 +5336,12 @@ fn drop_inert(steps: &mut Vec<Step>) {
                 drop_inert(then_steps);
                 drop_inert(else_steps);
             }
-            Step::OrElse { steps, .. } => drop_inert(steps),
+            Step::MayFail(steps) | Step::OrElse { steps, .. } => drop_inert(steps),
             _ => {}
         }
     }
     // What answers for a list with nothing in it to fail never runs.
-    steps.retain(|s| !matches!(s, Step::OrElse { steps, .. } if steps.is_empty()));
+    steps.retain(|s| !matches!(s, Step::MayFail(steps) | Step::OrElse { steps, .. } if steps.is_empty()));
 }
 
 /// Replace every branch whose condition is already decided by the body that will
@@ -5447,6 +5368,7 @@ fn fold_static_branches(steps: Vec<Step>) -> Vec<Step> {
             Step::OrElse { steps, command, requires } => {
                 out.push(Step::OrElse { steps: fold_static_branches(steps), command, requires });
             }
+            Step::MayFail(steps) => out.push(Step::MayFail(fold_static_branches(steps))),
             s => out.push(s),
         }
     }
@@ -5479,6 +5401,7 @@ fn where_tables_are_listed(steps: Vec<Step>) -> Vec<Step> {
                     None => out.push(Step::Branch { condition: Condition::Shell(raw), then_steps, else_steps }),
                 }
             }
+            Step::MayFail(steps) => out.push(Step::MayFail(where_tables_are_listed(steps))),
             step => out.push(step),
         }
     }
@@ -5545,6 +5468,12 @@ fn resolve_build_config_branches(steps: &mut Vec<Step>, repo: &OdkRepo) {
                     out.push(Step::OrElse { steps: list, command, requires });
                 }
             }
+            Step::MayFail(mut list) => {
+                resolve_build_config_branches(&mut list, repo);
+                if !list.is_empty() {
+                    out.push(Step::MayFail(list));
+                }
+            }
             s => out.push(s),
         }
     }
@@ -5564,89 +5493,6 @@ pub(crate) fn exec_variables(repo: &OdkRepo) -> std::collections::BTreeMap<Strin
     out
 }
 
-/// Declared imports of the edit ontology, each with whether it resolves to a
-/// local module (via `catalog-v001.xml` or a conventional path). Unresolved ones
-/// carry a gap so the release is honestly flagged as incomplete.
-fn edit_only_imports(repo: &OdkRepo, edit: &str) -> Vec<ImportPlan> {
-    let text = std::fs::read_to_string(repo.dir.join(edit)).unwrap_or_default();
-    let mut iris: Vec<String> = Vec::new();
-    for line in text.lines() {
-        let l = line.trim();
-        if let Some(rest) = l.strip_prefix("import:") {
-            // OBO header `import: <IRI>`
-            let iri = rest.trim().split_whitespace().next().unwrap_or("").to_string();
-            if !iri.is_empty() {
-                iris.push(iri);
-            }
-        } else if let Some(rest) = l.strip_prefix("Import(") {
-            // OWL functional `Import(<IRI>)`
-            let iri = rest.trim_start_matches('<').trim_end_matches(')').trim_end_matches('>');
-            if !iri.is_empty() {
-                iris.push(iri.to_string());
-            }
-        } else if l.contains("owl:imports") {
-            // RDF/XML `<owl:imports rdf:resource="IRI"/>`
-            if let Some(p) = l.find("rdf:resource=\"") {
-                let rest = &l[p + 14..];
-                if let Some(end) = rest.find('"') {
-                    iris.push(rest[..end].to_string());
-                }
-            }
-        }
-    }
-    iris.sort();
-    iris.dedup();
-
-    let catalog = crate::build::load_catalog(&repo.dir);
-    iris.into_iter()
-        .map(|iri| {
-            let resolved = resolve_import(&iri, &catalog, &repo.dir);
-            let short = iri.rsplit('/').next().unwrap_or(&iri).to_string();
-            let gaps = if resolved.is_some() {
-                vec![]
-            } else {
-                vec!["declared import is not resolvable (no catalog entry or local module); the release would be missing it".to_string()]
-            };
-            // A declared `owl:imports` is resolved to an existing local module and
-            // merged as-is — there is no mirror→module pipeline to run.
-            ImportPlan {
-                id: short,
-                source: iri,
-                output: resolved.clone().unwrap_or_default(),
-                steps: Vec::new(),
-                cached: resolved.is_some(),
-                gaps,
-                product: None,
-                mirror_steps: Vec::new(),
-                mirror_inputs: Vec::new(),
-            }
-        })
-        .collect()
-}
-
-/// Resolve an import IRI to a local module path: via the catalog, or a
-/// conventional location (the IRI's trailing `imports/<x>` or basename under the
-/// ontology dir). Returns the repo-relative path string when found on disk.
-fn resolve_import(
-    iri: &str,
-    catalog: &std::collections::BTreeMap<String, std::path::PathBuf>,
-    dir: &std::path::Path,
-) -> Option<String> {
-    if let Some(p) = catalog.get(iri) {
-        if p.exists() {
-            return p.strip_prefix(dir).ok().map(|r| r.display().to_string());
-        }
-    }
-    // Fallback: trailing `imports/<file>` of the IRI, then the bare basename.
-    let base = iri.rsplit('/').next().unwrap_or("");
-    for cand in [format!("imports/{base}"), base.to_string()] {
-        if !cand.is_empty() && dir.join(&cand).exists() {
-            return Some(cand);
-        }
-    }
-    None
-}
-
 /// Build the mirror→module pipeline for one import product.
 ///
 /// Walks the Makefile rule chain `imports/<id>_import.owl ← … ← mirror/<id>.owl`,
@@ -5657,8 +5503,8 @@ fn resolve_import(
 /// the extraction reads the file that rule makes, which the build makes first:
 /// `cat` joins bytes, so whether a line of one list runs into the first line of
 /// the next is a question of what the lists hold, which the build reads and the
-/// plan never does. When the repo defines no such recipe, the canonical
-/// BOT/make-base pipeline is synthesized from the product's flags.
+/// plan never does. Under a merged import a product may have no recipe of its
+/// own, and the canonical BOT/make-base pipeline is synthesized from its flags.
 fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> Vec<Step> {
     let make = &repo.make;
     let robot_prefix = {
@@ -5748,8 +5594,9 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
             }
         }
     }
-    drop_target_write(&mut steps, &target);
-    fold_output_bookkeeping(&mut steps, &target);
+    let is_target = is_target_of(repo, &target);
+    drop_target_write(&mut steps, &is_target);
+    fold_output_bookkeeping(&mut steps, &target, &is_target);
     if !steps.is_empty() && !captures.commands.is_empty() {
         steps.insert(0, Step::Capture { commands: captures.commands });
     }
@@ -5904,18 +5751,26 @@ fn opens_its_input(line_steps: &[Step]) -> Option<bool> {
     })
 }
 
+/// Whether a path a recipe of `target` spells is the target, from the ontology
+/// directory or from the repository root.
+fn is_target_of<'t>(repo: &OdkRepo, target: &'t str) -> impl Fn(&str) -> bool + 't {
+    let dir = repo.dir.strip_prefix(&repo.root).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+    move |path| crate::build::same_target(path, target, &dir)
+}
+
 /// Drop each write of the target that the pipeline's closing write performs.
 ///
 /// The closing write writes the target from the model the steps end with. A
-/// command's `-o $@` is that write when the steps after it leave the model as
-/// it wrote it — the rule's final `-o $@` — and it is a write the target does
-/// not keep when a later step writes the target again.
+/// command's `-o $@` is that write when nothing after it works on the file or on
+/// an ontology — the rule's final `-o $@` — and it is a write the target does not
+/// keep when a later step writes the target again before anything reads it.
 ///
-/// Any other is where the target is written, and is kept. A later step that
-/// reads the file back needs it on disk: an invocation over it (MONDO's
+/// Any other is where the target is written, and is kept. A later step that works
+/// on the file needs it on disk: an invocation over it (MONDO's
 /// `subsets/mondo-rare.owl` is `extract … --output $@ && robot annotate --input
-/// $@ …`), or a `cp`/`mv` of it (`-o $@` and then `cp $@ tmp/side.owl`),
-/// tolerated or in a branch as much as on its own, which would otherwise take
+/// $@ …`), a `cp`/`mv` of it (`-o $@` and then `cp $@ tmp/side.owl`), or a
+/// command line that edits it or asks after it (`sed -i … $@`, `test -s $@`),
+/// tolerated or in a branch as much as on its own. It would otherwise take
 /// whatever an earlier build left at the target, or find nothing there. And a
 /// chain that goes on past it with a command that changes the model leaves the
 /// target as it stands at the `-o`, not as the chain ends: MONDO's `$(ONT).owl`
@@ -5923,58 +5778,69 @@ fn opens_its_input(line_steps: &[Step]) -> Option<bool> {
 /// -f ofn -o tmp/mondo.owl.ofn`, and only `tmp/mondo.owl.ofn` declares the
 /// prefixes the `convert` adds.
 ///
-/// The last write of the target the steps keep is where the build takes the
-/// target to be written last, unless an invocation over the target comes after
-/// it. So a write kept for a copy alone keeps the rule's last write of the
-/// target too: `-o $@ && cp $@ tmp/side.owl && robot annotate --input
-/// tmp/side.owl … -o $@` writes the target at its second `-o`.
-///
-/// Once a step has put a file at the target ([`puts_file`]) the target is that
-/// file and the steps have no closing write, so each write after it is kept:
+/// The final `-o $@` is kept too where the steps before it left the target on
+/// disk and its command opens another file: what a step has written or put there
+/// is the target until a step says otherwise ([`made::closing_write_follows`]).
 /// `cp x.owl $@ && robot annotate --input $@ … -o $@` writes the annotated
 /// ontology over the copy, and `cp x.owl $@ && robot verify --input $@ …`
 /// leaves the copy as it is.
-fn drop_target_write(steps: &mut Vec<Step>, target: &str) {
-    use crate::build::recipe::FileOp;
-    let name = std::path::Path::new(target).file_name().map(|s| s.to_os_string());
-    let same_file = |p: &str| std::path::Path::new(p).file_name().map(|s| s.to_os_string()) == name;
-    fn copies(step: &Step, same_file: &dyn Fn(&str) -> bool) -> bool {
-        match step {
-            Step::File(FileOp::Copy { src, .. } | FileOp::Move { src, .. }) => src.iter().any(|s| same_file(s)),
-            Step::Branch { then_steps, else_steps, .. } => {
-                then_steps.iter().chain(else_steps).any(|s| copies(s, same_file))
-            }
-            Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(|s| copies(s, same_file)),
+///
+/// [`made::closing_write_follows`]: crate::plan::made::closing_write_follows
+fn drop_target_write(steps: &mut Vec<Step>, is_target: &dyn Fn(&str) -> bool) {
+    use crate::plan::made::{closing_write_follows, FileUse};
+    #[derive(PartialEq)]
+    enum Write {
+        Stands,
+        Overwritten,
+        Closing,
+    }
+    // Whether a step, whatever the build finds, leaves a file at the target that
+    // holds nothing of the one before it.
+    let replaces = |s: &Step| {
+        let used = FileUse::of(s, is_target);
+        match s {
+            Step::File(_) | Step::Shell { .. } => used.writes && !used.needs,
+            Step::Op(_) => writes_file(s, is_target) || puts_file(s, is_target),
             _ => false,
         }
+    };
+    let fate = |later: &[Step]| {
+        let mut goes_on = false;
+        for s in later {
+            if s.opens(is_target) || FileUse::of(s, is_target).needs {
+                return Write::Stands;
+            }
+            if replaces(s) {
+                return Write::Overwritten;
+            }
+            goes_on |= changes_model(s);
+        }
+        if goes_on { Write::Stands } else { Write::Closing }
+    };
+    let writes_target = |s: &Step| matches!(s, Step::Op(robot::Op::Write { path }) if is_target(path));
+    let mut closing = None;
+    let mut i = 0;
+    while i < steps.len() {
+        if writes_target(&steps[i]) {
+            match fate(&steps[i + 1..]) {
+                Write::Stands => {}
+                Write::Overwritten => {
+                    steps.remove(i);
+                    continue;
+                }
+                Write::Closing => {
+                    closing = Some((i, steps.remove(i)));
+                    continue;
+                }
+            }
+        }
+        i += 1;
     }
-    let opens_target = |s: &Step| s.opens(&same_file);
-    let mut kept: Vec<bool> = (0..steps.len())
-        .map(|i| {
-            let later = &steps[i + 1..];
-            let read_back = later.iter().any(|s| opens_target(s) || copies(s, &same_file));
-            read_back || (!later.iter().any(|s| writes_file(s, &same_file)) && later.iter().any(changes_model))
-        })
-        .collect();
-    let writes_target = |s: &Step| matches!(s, Step::Op(robot::Op::Write { path, .. }) if same_file(path));
-    if let Some(last) = steps.iter().rposition(writes_target) {
-        let kept_before = (0..last).rev().find(|&i| kept[i] && writes_target(&steps[i]));
-        if let Some(k) = kept_before {
-            kept[last] = kept[last] || !steps[k + 1..last].iter().any(opens_target);
+    if let Some((at, write)) = closing {
+        if !closing_write_follows(steps, is_target) {
+            steps.insert(at, write);
         }
     }
-    if let Some(put) = steps.iter().position(|s| puts_file(s, &same_file)) {
-        kept[put..].fill(true);
-    }
-    let mut i = 0;
-    steps.retain(|s| {
-        let keep = match s {
-            Step::Op(robot::Op::Write { path, .. }) if same_file(path) => kept[i],
-            _ => true,
-        };
-        i += 1;
-        keep
-    });
 }
 
 /// Whether `step` writes a file `is_file` names: a command's `-o`, a `convert`'s
@@ -6004,9 +5870,7 @@ fn puts_file(step: &Step, is_file: &dyn Fn(&str) -> bool) -> bool {
     use crate::build::recipe::FileOp;
     match step {
         Step::File(FileOp::Copy { dst, .. } | FileOp::Move { dst, .. } | FileOp::Fetch { dst, .. }) => is_file(dst),
-        Step::Op(robot::Op::Query { selects, constructs, .. }) => {
-            selects.iter().chain(constructs).any(|(_, out)| is_file(out))
-        }
+        Step::Op(op @ robot::Op::Query { .. }) => op.query_outputs().iter().any(|out| is_file(out)),
         Step::Shell { .. } => writes_file(step, is_file),
         Step::OrElse { steps, command, .. } => {
             steps.iter().any(|s| puts_file(s, is_file)) || puts_file(&robot::answering_step(command), is_file)
@@ -6042,8 +5906,9 @@ fn changes_model(step: &Step) -> bool {
 /// write to a staging file followed by the move of that file onto the target is
 /// recorded as the write alone: a `convert` keeps its format and loses its
 /// `output`, and a `write` — a write with no format of its own — goes
-/// entirely. After a step that puts a file at the target there is no closing
-/// write to stand for them ([`drop_target_write`]), and they stay as they are.
+/// entirely. Where the steps before them left the target on disk there is no
+/// closing write to stand for them ([`drop_target_write`]), and they stay as they
+/// are.
 ///
 /// A target whose own name gives no format has only the staging file's name to
 /// say what it is written in, so there both steps stand: MONDO's `NORM` is
@@ -6052,19 +5917,21 @@ fn changes_model(step: &Step) -> bool {
 /// Two `annotate`s side by side are one annotation of the ontology, and are
 /// recorded as one, unless either clears the existing annotations or both set
 /// the same IRI — there the order is the meaning.
-fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str) {
+fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn Fn(&str) -> bool) {
     use crate::build::recipe::FileOp;
     let same_file = |a: &str, b: &str| {
         std::path::Path::new(a).file_name() == std::path::Path::new(b).file_name()
     };
     let put = |steps: &[Step]| steps.iter().any(|s| puts_file(s, &|p| same_file(p, target)));
     if let [before @ .., write, Step::File(FileOp::Move { src, dst })] = steps.as_slice() {
+        let staging = &steps[..steps.len() - 1];
         let staged = match write {
             Step::Op(robot::Op::Convert { output: Some(o), .. }) => Some(o),
             Step::Op(robot::Op::Write { path }) => Some(path),
             _ => None,
         };
         let folds = !put(before)
+            && crate::plan::made::closing_write_follows(staging, is_target)
             && same_file(dst, target)
             && crate::io::Format::from_path(std::path::Path::new(target)).is_ok()
             && matches!((staged, src.as_slice()), (Some(o), [only]) if o == only && !same_file(o, target));
@@ -6283,17 +6150,6 @@ pub(super) fn expanded_prereqs_opt(
     }
 }
 
-/// The release version a repo's version file holds right now, trimmed.
-///
-/// `rel` is `repo.dir`-relative, the convention every path field in the plan
-/// follows. An unreadable or empty file yields `None`, which leaves the recorded
-/// default in place rather than stamping a release with an empty version.
-fn read_version_file(dir: &std::path::Path, rel: &str) -> Option<String> {
-    let text = std::fs::read_to_string(dir.join(rel)).ok()?;
-    let v = text.trim().to_string();
-    (!v.is_empty()).then_some(v)
-}
-
 /// The ID policy `mint` draws definitive IDs from where its command names none:
 /// the one file of this name beside the edit file.
 const ID_RANGES: &str = "*-idranges.owl";
@@ -6416,7 +6272,7 @@ mod target_write_tests {
     /// The writes of `target` the planner keeps among the steps of `line`.
     fn kept_writes(line: &str, target: &str) -> Vec<String> {
         let mut steps = recorded_steps(line, "robot");
-        drop_target_write(&mut steps, target);
+        drop_target_write(&mut steps, &|p| p == target);
         steps
             .iter()
             .filter_map(|s| match s {
