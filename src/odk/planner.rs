@@ -75,6 +75,7 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
             fields.remove("targets");
             fields.remove("parameters");
             fields.remove("default_targets");
+            fields.remove("exported");
             fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
             fields.insert("pattern targets".to_string(), serde_json::to_value(patterns)?);
         }
@@ -189,6 +190,24 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
                 targets: plan_of(i).default_targets.clone(),
             })
             .collect();
+        // So is what the build exports.
+        let export_depends: Vec<usize> = (0..names.len())
+            .filter(|p| {
+                (0..combinations).any(|i| along(i, *p).iter().any(|j| plan_of(i).exported != plan_of(*j).exported))
+            })
+            .collect();
+        let exports: Vec<crate::plan::ExportCase> = (1..combinations)
+            .filter(|i| (0..names.len()).all(|p| export_depends.contains(&p) || at(*i, p) == 0))
+            .filter_map(|i| {
+                let of = BranchOf::Parameters(
+                    export_depends.iter().map(|p| (names[*p].clone(), cases[*p][at(i, *p)].clone())).collect(),
+                );
+                crate::plan::ExportCase::between(of, &plan.exported, &plan_of(i).exported)
+            })
+            .collect();
+        if !exports.is_empty() && plan.exported_cases.iter().any(|e| e.of.switch().is_some()) {
+            held.extend(export_depends.iter().copied());
+        }
         // A goal told apart by a switch is recorded under the defaults of
         // every parameter, so one a parameter tells apart as well is held.
         if !goals.is_empty() && plan.default_target_cases.iter().any(|g| g.switch().is_some()) {
@@ -233,6 +252,9 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
         }
         let mut deciding: std::collections::BTreeSet<String> =
             goals.iter().flat_map(|g| g.cases().into_iter().flatten().map(|(name, _)| name.clone())).collect();
+        deciding.extend(exports.iter().flat_map(|e| e.of.cases().into_iter().flatten().map(|(name, _)| name.clone())));
+        plan.exported_cases.retain(|e| e.of.switch().is_some());
+        plan.exported_cases.extend(exports);
         plan.default_target_cases.retain(|g| g.switch().is_some());
         plan.default_target_cases.extend(goals);
         for (target, of_target) in branches {
@@ -265,6 +287,11 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
                     crate::plan::Given::of(&cases)
                 })
                 .collect();
+            // One every case assigns is read before that, and is both.
+            if depends.is_empty() {
+                continue;
+            }
+            plan.assigned.remove(&name);
             deciding.extend(depends.iter().map(|p| names[*p].clone()));
             if let Some(parameter) = plan.parameters.get_mut(&name) {
                 parameter.assigned_given = given;
@@ -323,8 +350,11 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
     use crate::plan::{Branch, BranchOf, GoalCase};
     let assigned = plan.assigned.clone();
     let catalog = plan.catalog_file.clone();
-    // Whether `value` is what the configuration itself gives `name`.
+    let parameters = plan.parameters.clone();
+    // Whether `value` is what the configuration itself gives `name`: also where
+    // it reads the variable before it assigns it, if it does.
     let own = |name: &str, value: &str| match assigned.get(name) {
+        _ if parameters.get(name).is_some_and(|p| p.fixed && p.default.trim() != value.trim()) => false,
         Some(Some(own)) if own.trim() == value.trim() => true,
         Some(Some(own)) if name == crate::plan::LAUNCHER => {
             crate::plan::same_launcher(own, value, catalog.as_deref())
@@ -362,6 +392,7 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
     let mut unplanned: Vec<Values> = Vec::new();
     let mut branches: Vec<(String, Branch)> = Vec::new();
     let mut goals: Vec<GoalCase> = Vec::new();
+    let mut exports: Vec<crate::plan::ExportCase> = Vec::new();
     let mut at = 0;
     while at < queue.len() {
         let (values, named) = queue[at].clone();
@@ -381,12 +412,13 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
                     Some(alt_plan) => recipe_assignment_branches(plan, alt_plan, &of)?,
                     None => None,
                 };
-                let (Some(alt_plan), Some((differ, goal))) = (alt_plan, differ) else {
+                let (Some(alt_plan), Some((differ, goal, exported))) = (alt_plan, differ) else {
                     unplanned.push(values);
                     continue;
                 };
                 branches.extend(differ);
                 goals.extend(goal);
+                exports.extend(exported);
                 planned.push((values.clone(), alt_plan, Vec::new()));
                 planned.len() - 1
             }
@@ -419,6 +451,7 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
         }
     }
     plan.default_target_cases.extend(goals);
+    plan.exported_cases.extend(exports);
     let mut declared: Vec<Values> = planned.into_iter().map(|(values, _, _)| values).collect();
     declared.sort();
     plan.recipe_assignments = declared;
@@ -439,7 +472,7 @@ fn plan_given(repo: &OdkRepo, only: &[String], values: &Values) -> Option<Plan> 
 /// How the build under one set of values a recipe gives (`of`) differs from
 /// the build `plan` describes, given `alt`, the configuration planned under
 /// them: a branch for each target that comes out differently, and what a bare
-/// build makes where that differs. `None` where something besides the
+/// build makes and what is exported where those differ. `None` where something besides the
 /// targets differs, or a target that differs also differs by a switch or a
 /// parameter, so that one branch cannot say how it is built.
 #[allow(clippy::type_complexity)]
@@ -447,17 +480,21 @@ fn recipe_assignment_branches(
     plan: &Plan,
     alt: &Plan,
     of: &crate::plan::BranchOf,
-) -> Result<Option<(Vec<(String, crate::plan::Branch)>, Option<crate::plan::GoalCase>)>> {
+) -> Result<Option<(Vec<(String, crate::plan::Branch)>, Option<crate::plan::GoalCase>, Option<crate::plan::ExportCase>)>> {
     use crate::plan::Branch;
     // What a plan says besides its targets, its default goal and the values
-    // of the variables the configuration assigns.
+    // of the variables the configuration assigns, the ones given here as
+    // parameters among them: one the build reads before it assigns it.
     let rest = |plan: &Plan| -> Result<serde_json::Value> {
         let mut value = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan))?;
         let artefacts: Vec<&str> = plan.artefacts.iter().map(|a| a.target.as_str()).collect();
         if let Some(fields) = value.as_object_mut() {
-            for key in ["targets", "assigned", "recipe_assignments", "default_targets"] {
+            for key in ["targets", "assigned", "recipe_assignments", "default_targets", "exported"] {
                 fields.remove(key);
             }
+            let mut parameters = plan.parameters.clone();
+            parameters.retain(|name, _| !of.assigned().is_some_and(|given| given.contains_key(name)));
+            fields.insert("parameters".to_string(), serde_json::to_value(parameters)?);
             fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
         }
         Ok(value)
@@ -512,7 +549,8 @@ fn recipe_assignment_branches(
     }
     let goal = (alt.default_targets != plan.default_targets)
         .then(|| crate::plan::GoalCase { of: of.clone(), targets: alt.default_targets.clone() });
-    Ok(Some((out, goal)))
+    let exports = crate::plan::ExportCase::between(of.clone(), &plan.exported, &alt.exported);
+    Ok(Some((out, goal, exports)))
 }
 
 /// The arguments of every make a step of `plan` starts, in the order the
@@ -732,12 +770,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
         let target = rule.targets.first().map(String::as_str).unwrap_or_default();
         let _own = make.reading_for(target);
         // A line is read as the rule's recipe reads it: with what it needs.
-        let mut autos = Autos::default();
-        autos.set("@", target);
-        if let Some(first) = rule.prereqs.first() {
-            autos.set("<", first);
-        }
-        autos.set("^", &rule.prereqs.join(" "));
+        let mut autos = Autos::of_rule(target, &rule.prereqs, &rule.order_only, rule.stem.as_ref());
         for line in &rule.recipe {
             let words = make.line_words(line, &autos, target);
             if !words.contains(MARK) {
@@ -753,7 +786,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                 }
                 text
             };
-            let steps = robot::parse_command(&words, &robot_prefix);
+            let steps = robot::parse_recipe_line(&words, &robot_prefix);
             let mut tests = Vec::new();
             // A line runs the program its value names, whichever variable
             // names it.
@@ -777,7 +810,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             stated.extend(unplaced.iter().filter(|(_, left)| **left > 0).map(|(name, _)| name.to_string()));
             // A reading that changes which steps owlmake reads the line as —
             // one of its own commands left to a shell — is one the plan states.
-            if shape(&steps) != shape(&robot::parse_command(&valued(&words), &robot_prefix)) {
+            if shape(&steps) != shape(&robot::parse_recipe_line(&valued(&words), &robot_prefix)) {
                 stated.extend(unplaced.keys().map(|name| name.to_string()));
             }
             // A test the configuration's values would decide.
@@ -788,6 +821,10 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                 }
             }
         }
+    }
+    // A run's value can be handed to one an exported variable's is made of.
+    for text in make.exported_text() {
+        handed.extend(marked(&text).map(str::to_string));
     }
     // So was one a function, or a name made of the value, took up.
     stated.extend(make.parameters().into_iter().filter(|(_, p)| p.fixed).map(|(name, _)| name));
@@ -1039,7 +1076,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     stdout_file: None,
                     made_by: None,
                     own_rule: None,
-                    own_recipe: false,
+                    by_pattern: None,
                     always: false,
                     terminal: false,
                     own_variables: Default::default(),
@@ -1185,6 +1222,13 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let default_targets = default_targets(repo, make, &artefacts, &prerequisites, &files);
     let default_target_cases =
         switch_goals(make, &under_other_values, &only_there, &artefacts, &prerequisites, &default_targets, &files);
+    let exported = make.exported();
+    let exported_cases = under_other_values
+        .iter()
+        .filter(|half| half.described)
+        .map(|half| Ok(crate::plan::ExportCase::between(half.this_value(), &exported, &half.exported()?)))
+        .filter_map(Result::transpose)
+        .collect::<Result<Vec<_>>>()?;
     // The targets whose rule stands under a switch in its other half, with the
     // switch.
     let undescribed: Vec<String> = under_other_values
@@ -1267,19 +1311,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     for a in artefacts.iter_mut().chain(&mut prerequisites).filter(|a| !make.joined_rules(&a.target).is_empty()) {
         a.own_rule = own_rule_beside(repo, make, &robot_prefix, &a.target, &stated_patterns);
     }
-    // That a target has a recipe of its own is told by its steps, but where a
-    // pattern target has the same.
-    for a in artefacts.iter_mut().chain(&mut prerequisites) {
-        let as_built_by = |b: &crate::plan::Branch| {
-            let mut there = a.clone();
-            there.take(b.clone());
-            there
-        };
-        let alike = |a: &ArtefactPlan| Ok::<_, anyhow::Error>(a.own_recipe && crate::plan::stems::stated_alike(&stated_patterns, a)?);
-        let of_branches = a.branches.iter().map(|b| alike(&as_built_by(b))).collect::<Result<Vec<_>>>()?;
-        a.own_recipe = alike(a)?;
-        a.branches.iter_mut().zip(of_branches).for_each(|(b, own)| b.own_recipe = own);
-    }
+    say_what_steps_do_not(make, artefacts.iter_mut().chain(&mut prerequisites), &stated_patterns)?;
 
     // The switches that cover a pattern target, and whether the build keeps
     // what it makes on the way to something else, are found as for the targets
@@ -1305,9 +1337,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         },
         // Every variable a conditional consulted, with the value that selected
         // the branch whose rules are recorded above.
-        gating_flags: make.cond_vars.clone(),
+        gating_flags: make.engine_switches().into_iter().chain(make.cond_vars.clone()).collect(),
         assigned: Default::default(),
         recipe_assignments: Vec::new(),
+        exported,
+        exported_cases,
         default_targets,
         default_target_cases,
         phony: {
@@ -1408,7 +1442,16 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // stamps that one throughout. Path fields are
     // `repo.dir`-relative, as `edit_file` and `catalog_file` are, so the file
     // is carried as the configuration names it.
-    let version_file = make.version_file.clone().or_else(|| crate::spec::stamped_version_file(&plan));
+    // A file a step of the build writes holds one thing when a run starts and
+    // another when the version is stamped, and is no such file.
+    let written: std::collections::BTreeSet<String> = plan
+        .prerequisites
+        .iter()
+        .chain(plan.artefacts.iter())
+        .flat_map(|a| crate::plan::gaps::recipe_outputs(&a.steps))
+        .collect();
+    let stamped = || crate::spec::stamped_version_file(&plan).filter(|file| !written.contains(file));
+    let version_file = make.version_file.clone().or_else(stamped);
     if let Some(file) = version_file {
         if let Some(referred) = crate::spec::refer_to_version(&plan, &file, &repo.dir)? {
             plan = referred;
@@ -1422,25 +1465,15 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // Planning the targets expanded their recipes, and may have met more that
     // no plan can state.
     refuse_uncarried(make)?;
-    // A reference to what a file holds is read when a run starts. A file a
-    // step of the build writes holds something else by the time the step that
-    // refers to it runs, so such a reference would hand that step what the
-    // file held before the build.
-    let written: std::collections::BTreeSet<String> = plan
-        .prerequisites
-        .iter()
-        .chain(plan.artefacts.iter())
-        .flat_map(|a| crate::plan::gaps::recipe_outputs(&a.steps))
-        .collect();
-    let stated_now = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(&plan))?;
-    let mut read_at_start = std::collections::BTreeSet::new();
-    files_referred_to(&stated_now, &mut read_at_start);
+    // A name the plan holds outside its steps, a prerequisite's, that is what a
+    // file holds is read when a run starts. A file a step of the build writes holds
+    // something else by then.
+    let read_at_start = crate::spec::files_named_outside_steps(&plan)?;
     let stale: Vec<String> = read_at_start.intersection(&written).map(|f| format!("`{f}`")).collect();
     if !stale.is_empty() {
         anyhow::bail!(
-            "the build configuration reads with a bare `cat` what a file holds, and a step of the build \
-             writes that file: {} — the plan reads such a file once, when a run starts, which is before \
-             the step has written it",
+            "the build configuration takes a name from what a file holds, and a step of the build writes that \
+             file: {} — a run reads it as it starts, which is before the step has written it",
             stale.join(", ")
         );
     }
@@ -1478,16 +1511,6 @@ fn refuse_uncarried(make: &MakeModel) -> Result<()> {
         );
     }
     Ok(())
-}
-
-/// The files the strings of `value` refer to the contents of.
-fn files_referred_to(value: &serde_json::Value, found: &mut std::collections::BTreeSet<String>) {
-    match value {
-        serde_json::Value::String(s) => found.extend(crate::plan::file_refs(s).into_iter().map(str::to_string)),
-        serde_json::Value::Array(a) => a.iter().for_each(|v| files_referred_to(v, found)),
-        serde_json::Value::Object(o) => o.values().for_each(|v| files_referred_to(v, found)),
-        _ => {}
-    }
 }
 
 /// The commands the strings of `value` still hold.
@@ -2076,6 +2099,66 @@ fn own_rule_beside(
     Some(crate::plan::OwnRule { first_only: !told, ..own })
 }
 
+/// Whether a pattern rule of `make` is what makes `target`, alone or beside a rule
+/// of the target's own that has no recipe.
+fn made_by_a_pattern(make: &MakeModel, target: &str) -> bool {
+    make.rule_for(target).is_some_and(|(_, stem)| stem.is_some())
+}
+
+/// Say of each of `targets`, and of each branch of one, whether a pattern target of
+/// `patterns` makes it, where the steps would tell it wrong
+/// ([`ArtefactPlan::by_pattern`]): as the plan is written, or in a run that gives a
+/// switch its other value, which may have other pattern targets.
+fn say_what_steps_do_not<'a>(
+    make: &MakeModel,
+    targets: impl Iterator<Item = &'a mut ArtefactPlan>,
+    patterns: &[ArtefactPlan],
+) -> Result<()> {
+    use crate::plan::{stems::made_as_stated, BranchOf};
+    let mut values: Vec<&BranchOf> = Vec::new();
+    for of in patterns.iter().flat_map(|p| &p.branches).map(|b| &b.of).filter(|of| of.switch().is_some()) {
+        if !values.contains(&of) {
+            values.push(of);
+        }
+    }
+    let under = |of: &BranchOf| -> Vec<ArtefactPlan> {
+        let taken = |p: &ArtefactPlan| {
+            let mut there = p.clone();
+            if let Some(branch) = p.branches.iter().find(|b| b.of == *of) {
+                there.take(branch.clone());
+            }
+            there
+        };
+        patterns.iter().map(taken).collect()
+    };
+    let there: Vec<(&BranchOf, Vec<ArtefactPlan>)> = values.into_iter().map(|of| (of, under(of))).collect();
+    for a in targets {
+        // What the repository's file states of a target it says itself.
+        if make.stated.contains(&a.target) {
+            continue;
+        }
+        if a.own_rule.is_none() && !a.missing_rule {
+            let by_a_pattern = made_by_a_pattern(make, &a.target);
+            let mut wrong = by_a_pattern != made_as_stated(patterns, a)?.is_some();
+            for (_, patterns) in there.iter().filter(|(of, _)| !a.branches.iter().any(|b| b.of == **of)) {
+                wrong |= by_a_pattern != made_as_stated(patterns, a)?.is_some();
+            }
+            a.by_pattern = wrong.then_some(by_a_pattern);
+        }
+        for i in 0..a.branches.len() {
+            let branch = a.branches[i].clone();
+            let Some(by_a_pattern) = branch.by_pattern else { continue };
+            let patterns = there.iter().find(|(of, _)| **of == branch.of).map_or(patterns, |(_, patterns)| patterns);
+            let mut as_built = a.clone();
+            as_built.take(branch);
+            if by_a_pattern == made_as_stated(patterns, &as_built)?.is_some() {
+                a.branches[i].by_pattern = None;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// [`plan_rule`], by `by` — a rule and the stem it matches `target` with —
 /// where it is given, and otherwise by the rule the configuration has for
 /// `target`.
@@ -2160,7 +2243,7 @@ fn plan_rule_read(
             stdout_file: None,
             made_by: Some(lead.clone()),
             own_rule: None,
-            own_recipe: false,
+            by_pattern: None,
             always: false,
             terminal: false,
             own_variables: Default::default(),
@@ -2169,8 +2252,6 @@ fn plan_rule_read(
         });
     }
     let _own = make.reading_for(target);
-    let mut autos = Autos::default();
-    autos.set("@", target);
     // For a pattern rule, make substitutes the stem for `%` in the prerequisites
     // before they reach `$<`/`$^` — AND, under `.SECONDEXPANSION`, expands what
     // the stem substitution exposes. `expanded_prereqs` is the one place that
@@ -2190,31 +2271,36 @@ fn plan_rule_read(
     // `needs` below takes the full set, order-only included, because the graph
     // wants those edges.
     let prereqs: Vec<String> = expanded_prereqs_opt(repo, rule, stem.as_ref(), target, false);
-    let set_needs = |autos: &mut Autos, prereqs: &[String]| {
-        autos.set("<", prereqs.first().map_or("", String::as_str));
-        autos.set("^", &prereqs.join(" "));
-    };
-    set_needs(&mut autos, &prereqs);
-    if let Some(s) = stem.as_ref().or(rule.stem.as_ref()) {
-        autos.set("*", &s.whole());
-    }
+    // The order-only half of the same expansion. It is recorded separately because
+    // the two answer different questions: everything here is a dependency the
+    // graph must satisfy, and none of it decides whether this target is stale.
+    let order_only: Vec<String> = expanded_prereqs(repo, rule, stem.as_ref(), target)
+        .into_iter()
+        .filter(|p| !prereqs.contains(p))
+        .collect();
+    // A target that needs itself is made without: the dependency is dropped when the
+    // rule is used, so none of its lines reads the name as something it is made
+    // from. It stays among `needs`, where it says which names a pattern rule is for:
+    // `%.y: a.y` makes `a.y` only where `a.y` is there or named.
+    let prereq_input = prereqs.first().filter(|first| *first != target).map(|first| first_prerequisite(first, target));
+    let without_itself = |names: Vec<String>| -> Vec<String> { names.into_iter().filter(|n| n != target).collect() };
+    let (prereqs, order_only) = (without_itself(prereqs), without_itself(order_only));
+    let mut autos = Autos::of_rule(target, &prereqs, &order_only, stem.as_ref().or(rule.stem.as_ref()));
     // Where the target has several double-colon rules, the recipe holds the lines
     // of each in turn, and each has what that rule needs: the line each begins at.
     let mut begins: std::collections::BTreeMap<usize, Vec<String>> = Default::default();
     let mut at = 0;
     for (lines, needs) in &rule.several {
         let one = super::makefile::Rule { prereqs: needs.clone(), order_only: Vec::new(), ..rule.clone() };
-        begins.insert(at, expanded_prereqs_opt(repo, &one, stem.as_ref(), target, false));
+        begins.insert(at, without_itself(expanded_prereqs_opt(repo, &one, stem.as_ref(), target, false)));
         at += lines;
     }
     // A recorded recipe says HOW to build this target; WHETHER to build it is the
-    // executor's decision, taken from the run's modes. So the ODK build-mode flags
-    // are true here by construction — if the flag that gates this target were off,
-    // owlmake would not be building it — and freezing them into a condition writes
-    // one run's switches into a plan meant to be portable: planned under `MIR=false`,
-    // MONDO's recipes would record the permanently-dead `[ false = true ]`, with
-    // every fetch beneath it unreachable however the plan was later invoked.
-    let prereq_input = prereqs.first().map(|first| first_prerequisite(first, target));
+    // executor's decision, taken from the run's modes. So a switch a conditional
+    // tests is on here by construction: if the switch that gates this target were
+    // off, owlmake would not be building it. One no conditional tests is a
+    // variable of the recipe, which the step refers to and the run gives its
+    // value: MONDO's recipes hold `[ {param:IMP} = true ]`.
     // What the recipe's FIRST invocation opens its pipeline with, which is what
     // the pipeline actually reads. A rule's first prerequisite is a dependency
     // edge; only a recipe that spells `$<` also makes it the input.
@@ -2251,7 +2337,7 @@ fn plan_rule_read(
     let as_lines = runs_as_lines(make, &rule.recipe, &autos, target, robot_prefix);
     for (at, line) in rule.recipe.iter().enumerate() {
         if let Some(needs) = begins.get(&at) {
-            set_needs(&mut autos, needs);
+            autos.set_needs(needs);
         }
         // A recipe-time `$(eval VAR := VALUE)` assignment produces no command. It
         // is resolved HERE, at ingest, so the recorded step carries the real command
@@ -2264,7 +2350,7 @@ fn plan_rule_read(
         // The line as its commands are read: each command it holds for the
         // build to run stands as one word, and is written into the steps as
         // what the plan says of it once the line is read.
-        let (parked, read) = make.recipe_line(
+        let (mut parked, read) = make.recipe_line(
             line,
             &autos,
             target,
@@ -2275,13 +2361,16 @@ fn plan_rule_read(
             },
             &|line| is_robot_line(line, robot_prefix),
         );
+        make.name_the_files_read(&mut parked, &read, &steps, false);
         let expanded = parked.line.clone();
         // A line whose shell runs a command between backticks runs it when the
         // line runs, after the lines before it: the line is that shell's, whole.
         // So is a line none of owlmake's own steps can take with the commands
-        // it holds (`Parked::needs_its_shell`).
-        let shell_line =
-            parked.runs_backticks() || parked.needs_its_shell(&read, is_robot_line(&expanded, robot_prefix));
+        // it holds (`Parked::needs_its_shell`), and one its shell refuses, which
+        // names nothing: a quote it leaves open runs to its end.
+        let shell_line = parked.runs_backticks()
+            || parked.needs_its_shell(&read, is_robot_line(&expanded, robot_prefix))
+            || robot::is_refused_by_the_shell(&expanded);
         if !names_target {
             // `$@` may reach the expanded text through a variable's value, so
             // the expanded line is checked for both spellings of the target. A
@@ -2326,7 +2415,7 @@ fn plan_rule_read(
         if stdout_file.is_none() && !as_lines {
             stdout_file = robot::chain_stdout_file(&expanded, robot_prefix);
         }
-        let mut line_steps = if shell_line { vec![robot::shell_step(expanded.trim().to_string())] } else { read };
+        let mut line_steps = if shell_line { vec![robot::whole_line(&expanded)] } else { read };
         // A later line that is ITSELF a robot invocation naming its OWN input opens
         // a new pipeline over that input: a separate process shares nothing with
         // the last but files. Recording the boundary only for a line that happens
@@ -2462,14 +2551,6 @@ fn plan_rule_read(
     // by `crate::plan::gaps::term_file_gaps`, the same function the loader calls,
     // so a plan cannot report different gaps depending on how it was obtained.
     let gaps: Vec<String> = steps.iter().flat_map(|s| s.gaps()).collect();
-    // The order-only half of the same expansion. It is recorded separately because
-    // the two answer different questions: everything here is a dependency the
-    // graph must satisfy, and none of it decides whether this target is stale.
-    let order_only: Vec<String> = {
-        let all = expanded_prereqs(repo, rule, stem.as_ref(), target);
-        let normal = expanded_prereqs_opt(repo, rule, stem.as_ref(), target, false);
-        all.into_iter().filter(|p| !normal.contains(p)).collect()
-    };
     // Only a recipe that THREADS A MODEL can be side-effect only in the sense
     // the executor asks about: whether the pipeline's final model may be
     // materialised at the target path. A rule of shell commands alone owns its
@@ -2501,8 +2582,7 @@ fn plan_rule_read(
         stdout_file,
         made_by: None,
         own_rule: None,
-        // Kept where a pattern target states the same ([`rules_as_resolved`]).
-        own_recipe: stem.is_none() && !rule.recipe.is_empty(),
+        by_pattern: None,
         // Filled in once every target is known, by `attach_branches`.
         branches: Vec::new(),
         // A pattern-rule instantiation whose concrete name the configuration
@@ -2542,7 +2622,7 @@ fn not_stated(repo: &OdkRepo, make: &MakeModel, robot_prefix: &str, planned: &Ar
     let read = |name: &String| planned.own_variables.contains_key(name);
     for (name, variable) in &own {
         let line = format!("the line `{shown}: … {name} = …`");
-        if variable.how.exported {
+        if variable.how.exported || make.exports(name) {
             why.push(format!("{line} puts `{name}` in the environment of its recipe (`export`)"));
         }
         if variable.how.yields && read(name) {
@@ -2734,8 +2814,9 @@ fn default_targets(
     let needs_of = |t: &str| -> Vec<String> {
         match planned(t) {
             Some(a) => a.needs.clone(),
-            // A name a pattern rule fits and the plan has no target for.
-            None if files.contains(t) || make.fits_by_its_last_part(t) => Vec::new(),
+            // A name a pattern rule fits and the plan has no target for. A rule for any
+            // name at all would give one more for each it is asked of.
+            None if files.contains(t) || make.fits_by_its_last_part(t) || make.fits_as_any_name(t) => Vec::new(),
             None => make
                 .rule_for(t)
                 .map(|(r, stem)| expanded_prereqs(repo, r, stem.as_ref(), t))
@@ -3227,8 +3308,15 @@ fn refresh_groups(
                 None => names_no_file(p.trim()),
             })
     });
-    let mirrors_default =
-        if build_fetches_mirrors { Freshness::Rebuild } else { Freshness::Keep };
+    // Nor does one whose recipes test a switch the configuration leaves off
+    // (`MIR = false`): they run, and fetch nothing until a run turns it on.
+    let engine_switches = make.engine_switches();
+    let left_off = |flag: &str| engine_switches.get(flag).is_some_and(|value| !crate::plan::is_on(value));
+    let mirrors_default = if build_fetches_mirrors && !left_off("MIR") && !left_off("IMP") {
+        Freshness::Rebuild
+    } else {
+        Freshness::Keep
+    };
 
     // The import modules are extracted FROM the mirrors, so an ordinary build
     // rebuilds them exactly when it re-fetches those: ECTO's Makefile defaults
@@ -3240,7 +3328,7 @@ fn refresh_groups(
     // Recording `keep` unconditionally made a bare build re-fetch every mirror
     // and then publish a release from the committed import anyway: fresh inputs
     // on disk, none of them in the artefacts.
-    let imports_default = if build_fetches_mirrors && !import_targets.is_empty() {
+    let imports_default = if build_fetches_mirrors && !import_targets.is_empty() && !left_off("IMP") {
         Freshness::Rebuild
     } else {
         Freshness::Keep
@@ -3260,6 +3348,18 @@ fn refresh_groups(
     })
     .collect();
     join_switch_groups(make, artefacts, prerequisites, guarded_there, &mut groups);
+    // The pattern engine's own switch, where the recipes of the pattern
+    // products test it and no conditional does: it covers what the engine makes.
+    if let (Some(value), Some(dir)) = (engine_switches.get("PAT"), pattern_pipeline_dir(make)) {
+        if !groups.iter().any(|g| g.flag == "PAT") {
+            groups.push(RefreshGroup {
+                name: switch_group_name("PAT"),
+                flag: "PAT".to_string(),
+                targets: vec![format!("{dir}/definitions.owl")],
+                default: if crate::plan::is_on(value) { Freshness::Rebuild } else { Freshness::Keep },
+            });
+        }
+    }
     groups
 }
 
@@ -3384,7 +3484,10 @@ fn attach_branches(
             };
             // The same text for both may stand for what another command prints.
             let alt_plan = half.refused(alt_plan, &[]);
-            if built_alike(&alt_plan, a) && alt_plan.missing_rule == a.missing_rule {
+            // A rule of the target's own and a pattern rule with the same recipe build
+            // it alike, and are not the same where what it needs is not there.
+            let same_kind = stem.is_some() == made_by_a_pattern(alt, &a.target);
+            if built_alike(&alt_plan, a) && alt_plan.missing_rule == a.missing_rule && same_kind {
                 continue;
             }
             // Nor is there a branch of a name that a pattern rule both values have
@@ -3486,7 +3589,9 @@ fn targets_only_there(
             let target = half.as_stated(target, robot_prefix);
             let mut stated =
                 plan_rule(repo, make, robot_prefix, &target.target, false).unwrap_or_else(|| with_no_rule(&target.target));
-            if stated.missing_rule || !built_alike(&stated, &target) || stated.intermediate != target.intermediate {
+            let same_kind = made_by_a_pattern(make, &target.target) == made_by_a_pattern(alt, &target.target);
+            let alike = built_alike(&stated, &target) && stated.intermediate == target.intermediate && same_kind;
+            if stated.missing_rule || !alike {
                 stated.branches.push(half.branch_of(&target));
             }
             let guards = alt.rule_for(&target.target).map(|(rule, _)| rule.guards.clone()).unwrap_or_default();
@@ -3596,10 +3701,46 @@ impl OtherHalf {
         }
     }
 
-    /// The branch that makes a target as this half does, which `target` says.
+    /// The run this half is what a build is under.
+    fn this_value(&self) -> crate::plan::BranchOf {
+        crate::plan::BranchOf::Switch { flag: self.flag.clone(), value: self.value.clone() }
+    }
+
+    /// The branch that makes a target as this half does, which `target` says. It
+    /// says whether a pattern rule makes it here, until it is known whether its
+    /// steps say so themselves ([`say_what_steps_do_not`]).
     fn branch_of(&self, target: &ArtefactPlan) -> crate::plan::Branch {
-        let of = crate::plan::BranchOf::Switch { flag: self.flag.clone(), value: self.value.clone() };
-        crate::plan::Branch::of(of, target)
+        let make = &self.repo.make;
+        let of_one_name = !target.target.contains(crate::plan::stems::MARK);
+        let told = of_one_name && !target.missing_rule && !make.stated.contains(&target.target);
+        let by_pattern = told.then(|| made_by_a_pattern(make, &target.target));
+        crate::plan::Branch { by_pattern, ..crate::plan::Branch::of(self.this_value(), target) }
+    }
+
+    /// What this half exports to the commands of its steps. The plan is refused
+    /// for a value no plan states, and for one made of what a command prints that
+    /// a build of this half alone runs once, as it starts.
+    fn exported(&self) -> Result<std::collections::BTreeMap<String, crate::plan::Exported>> {
+        let make = &self.repo.make;
+        let asked = make.uncarried.take();
+        let exported = make.exported();
+        let texts = |e: &crate::plan::Exported| {
+            let commands = e.commands().iter().map(|c| c.command.clone());
+            commands.chain([e.value().to_string()]).collect::<Vec<_>>()
+        };
+        for text in exported.values().flat_map(texts) {
+            let taken = crate::plan::step::capture_refs(&text);
+            for (_, command) in self.captures.iter().filter(|(name, _)| taken.contains(&name.as_str())) {
+                make.refuse(format!(
+                    "what `{command}` prints in a variable that `{}={}` exports, a command run once, as a build \
+                     starts, under that value alone",
+                    self.flag, self.value
+                ));
+            }
+        }
+        let refused = refuse_uncarried(make);
+        make.uncarried.borrow_mut().extend(asked);
+        refused.map(|()| exported)
     }
 
     /// The target the plan states as `target`, whose rule in this half stands
@@ -3615,13 +3756,12 @@ impl OtherHalf {
 }
 
 /// Whether two resolutions of the configuration build a target from the same
-/// prerequisites by the same steps, as a plan writes both, and by a rule of its
-/// own or by a pattern rule in both. A folder each lists is one listing, whatever
-/// number each gave its reading of it.
+/// prerequisites by the same steps, as a plan writes both. A folder each lists
+/// is one listing, whatever number each gave its reading of it.
 fn built_alike(a: &ArtefactPlan, b: &ArtefactPlan) -> bool {
     let written = |a: &ArtefactPlan| {
         let spec = crate::spec::ArtefactSpec::from_plan(a);
-        let mut said = serde_json::json!([a.needs, spec.steps, a.own_recipe, a.always, a.own_variables]);
+        let mut said = serde_json::json!([a.needs, spec.steps, a.always, a.own_variables]);
         crate::plan::listing::canonical(&mut said);
         said
     };
@@ -3686,7 +3826,7 @@ fn switch_goals(
 ) -> Vec<crate::plan::GoalCase> {
     let mut goals = Vec::new();
     for half in under_other_values {
-        let of = crate::plan::BranchOf::Switch { flag: half.flag.clone(), value: half.value.clone() };
+        let of = half.this_value();
         // The targets as that value has them.
         let there = |targets: &[ArtefactPlan]| -> Vec<ArtefactPlan> {
             let taken = |a: &ArtefactPlan| {
@@ -3781,6 +3921,13 @@ fn join_switch_groups(
         groups.push(RefreshGroup { name: switch_group_name(flag), flag: flag.clone(), targets, default });
     }
 }
+
+/// The switches that say whether owlmake's import engine runs: for the modules,
+/// and for the mirrors they are cut from.
+const IMPORT_SWITCHES: [&str; 2] = ["IMP", "MIR"];
+
+/// The switch that says whether owlmake's pattern engine runs.
+const PATTERN_SWITCHES: [&str; 1] = ["PAT"];
 
 /// What a switch's group is CALLED. The abbreviations are the build
 /// configuration's; the group name is what a person types, so the three whose
@@ -4053,13 +4200,15 @@ fn dosdp_merge_steps(
         // The opening merge reads `$^`, the products this step generates: one
         // name stands for them in it, and goes with it.
         let mut autos = Autos::default();
+        m.with_switches_on(&PATTERN_SWITCHES, &mut autos);
         autos.set("^", "products.ofn");
         autos.set("@", &definitions);
         let mut steps: Vec<Step> = Vec::new();
         for line in &rule.recipe {
-            steps.extend(m.engine_steps(line, &autos, "the pattern products", &|line| {
+            let line_steps = m.engine_steps(line, &autos, "the pattern products", &steps, &|line| {
                 on_the_engines_ontology(where_tables_are_listed(recorded_steps(line, &robot_prefix)))
-            }));
+            });
+            steps.extend(line_steps);
         }
         // The merge the recipe opens with, and the output bookkeeping it closes
         // with, are the caller's business.
@@ -4123,13 +4272,15 @@ fn dosdp_generate_options(
     rules: &[&super::makefile::Rule],
 ) -> DosdpGenerateOptions {
     let mut out = DosdpGenerateOptions::default();
+    let mut autos = Autos::default();
+    make.with_switches_on(&PATTERN_SWITCHES, &mut autos);
     let mut rules: Vec<&super::makefile::Rule> = rules.to_vec();
     // Deterministic: `rules` may come from a HashMap, and two rules could both
     // invoke the generator.
     rules.sort_by(|a, b| a.targets.cmp(&b.targets));
     for rule in rules {
         for line in &rule.recipe {
-            let expanded = make.engine_words(line, &Autos::default(), "the pattern products");
+            let expanded = make.engine_words(line, &autos, "the pattern products");
             if !expanded.contains(" generate") || !expanded.contains("dosdp") {
                 continue;
             }
@@ -4705,7 +4856,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         stdout_file: None,
         made_by: None,
         own_rule: None,
-        own_recipe: false,
+        by_pattern: None,
         always: false,
         terminal: false,
         own_variables: Default::default(),
@@ -4738,7 +4889,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         stdout_file: None,
         made_by: None,
         own_rule: None,
-        own_recipe: false,
+        by_pattern: None,
         always: false,
         terminal: false,
         own_variables: Default::default(),
@@ -4765,7 +4916,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             stdout_file: None,
             made_by: None,
             own_rule: None,
-            own_recipe: false,
+            by_pattern: None,
             always: false,
             terminal: false,
             own_variables: Default::default(),
@@ -4793,6 +4944,8 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // …and no conditionals either, so no switch can be assigned at all.
         gating_flags: std::collections::BTreeMap::new(),
         assigned: Default::default(),
+        exported: Default::default(),
+        exported_cases: Vec::new(),
         recipe_assignments: Vec::new(),
         default_targets: artefacts.iter().map(|a| a.target.clone()).collect(),
         default_target_cases: Vec::new(),
@@ -4874,6 +5027,13 @@ pub(crate) const EXEC_VARS: [&str; 7] = [
     "MIRRORDIR",
 ];
 
+/// What a recipe line of `rule`, the rule for `target`, reads its prerequisites and
+/// its name as.
+fn bound_for(repo: &OdkRepo, rule: &super::makefile::Rule, stem: Option<&Stem>, target: &str) -> Autos {
+    let prereqs = expanded_prereqs_opt(repo, rule, stem, target, false);
+    Autos::of_rule(target, &prereqs, &expanded_prereqs(repo, rule, stem, target), stem.or(rule.stem.as_ref()))
+}
+
 /// The IRI a mirror recipe reads DIRECTLY, if it reads one.
 ///
 /// Most ODK mirror rules download to a file first (`curl … -o mirror/<id>.owl`),
@@ -4888,16 +5048,8 @@ pub(crate) const EXEC_VARS: [&str; 7] = [
 fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
     for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
-        let mut autos = Autos::default();
-        autos.set("@", &target);
-        let prereqs = expanded_prereqs_opt(repo, rule, stem.as_ref(), &target, false);
-        if let Some(first) = prereqs.first() {
-            autos.set("<", first);
-        }
-        autos.set("^", &prereqs.join(" "));
-        if let Some(s) = &stem {
-            autos.set("*", &s.whole());
-        }
+        let mut autos = bound_for(repo, rule, stem.as_ref(), &target);
+        repo.make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
         for line in &rule.recipe {
             // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
             if let Some((name, value)) = parse_eval_assignment(line.trim(), &repo.make, &autos) {
@@ -4988,30 +5140,18 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
         if installs_staged_mirror(rule) {
             continue;
         }
-        let mut autos = Autos::default();
-        autos.set("@", &target);
-        let prereqs = expanded_prereqs_opt(repo, rule, stem.as_ref(), &target, false);
-        if let Some(first) = prereqs.first() {
-            autos.set("<", first);
-        }
-        autos.set("^", &prereqs.join(" "));
-        // The pattern stem. Without it MONDO's copy guard
+        // With the pattern stem, or MONDO's copy guard
         // `[ -f $(TMPDIR)/mirror-$*.owl ]` would expand to `tmp/mirror-.owl`, a
         // file that never exists — so the test would silently fail and the mirror
         // would never be updated.
-        if let Some(s) = &stem {
-            autos.set("*", &s.whole());
-        }
-        // Inside a mirror recipe the ODK build-mode flags are TRUE by construction.
-        // These steps are recorded as `imports[].mirror_steps`, and the executor
-        // reaches them only from `build_imports_fresh` — i.e. `--imports fresh`.
-        // Their position in the plan already says "this is what refreshing a mirror
-        // does", so the recipe's own `if [ $(MIR) = true ] && [ $(IMP) = true ]`
-        // guard is asking a question the plan has answered. Expanding it with
-        // whatever flags happened to be set while PLANNING would bake one run's
-        // switches into a plan meant to be portable: generated under `MIR=false` it
-        // would freeze to `[ false = true ]`, and every fetch beneath it would be
-        // unreachable however the plan was later invoked.
+        let mut autos = bound_for(repo, rule, stem.as_ref(), &target);
+        // Inside a mirror recipe the import switches are on. These steps are
+        // recorded as `imports[].mirror_steps`, and the executor reaches them only
+        // where the mirrors are fetched again. Their position in the plan already
+        // says "this is what refreshing a mirror does", so the recipe's own
+        // `if [ $(MIR) = true ] && [ $(IMP) = true ]` guard is asking a question
+        // the plan has answered.
+        repo.make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
         let as_lines = runs_as_lines(&repo.make, &rule.recipe, &autos, &target, &robot_prefix);
         for line in &rule.recipe {
             // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
@@ -5027,9 +5167,10 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
             // `mv`, inside an `if [ $(MIR) = true ]` guard — all of which owlmake
             // runs natively. Recording them as opaque shell would make a mirror
             // "custom" in practice as well as in name.
-            steps.extend(repo.make.engine_steps(line, &autos, &format!("the mirror of `{id}`"), &|line| {
+            let line_steps = repo.make.engine_steps(line, &autos, &format!("the mirror of `{id}`"), &steps, &|line| {
                 opening_its_own_files(steps_of_line(line, &robot_prefix, as_lines), line, &robot_prefix)
-            }));
+            });
+            steps.extend(line_steps);
         }
     }
     // A mirror's pipeline opens the file its fetch wrote, so a boundary that
@@ -5142,7 +5283,7 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
 /// Whether a recipe line invokes robot at all — as against running a script, a
 /// sub-make, or one of the other tools a recipe reaches for.
 fn is_robot_line(cmd: &str, robot_prefix: &str) -> bool {
-    cmd.split(['|', ';', '&']).any(|seg| {
+    robot::recipe_prefix(cmd).0.split(['|', ';', '&']).any(|seg| {
         let toks = robot::tokenize(seg);
         !toks.is_empty() && robot::is_robot(&toks, robot_prefix)
     })
@@ -5168,7 +5309,7 @@ pub(super) fn first_robot_iri_input(cmd: &str, robot_prefix: &str) -> Option<Str
 /// given first, so it opens over its first `--input`, or over its first
 /// `--input-iri` where it is given no `--input`.
 pub(super) fn opening_robot_input(cmd: &str, robot_prefix: &str) -> Option<String> {
-    for seg in cmd.split(['|', ';', '&']) {
+    for seg in robot::recipe_prefix(cmd).0.split(['|', ';', '&']) {
         let toks = robot::tokenize(seg);
         if toks.is_empty() || !robot::is_robot(&toks, robot_prefix) {
             continue;
@@ -5210,7 +5351,7 @@ pub(super) fn opening_robot_input(cmd: &str, robot_prefix: &str) -> Option<Strin
 /// not a file the executor can thread a model from. That case is
 /// [`first_robot_iri_input`].
 pub(super) fn first_robot_input(cmd: &str, robot_prefix: &str) -> Option<String> {
-    for seg in cmd.split(['|', ';', '&']) {
+    for seg in robot::recipe_prefix(cmd).0.split(['|', ';', '&']) {
         let toks = robot::tokenize(seg);
         // `is_robot` indexes `toks[0]`, and splitting on `&` yields empty segments
         // for the `&&` in `curl … && robot remove …`.
@@ -5245,7 +5386,7 @@ pub(super) fn first_robot_input(cmd: &str, robot_prefix: &str) -> Option<String>
 /// want of one: `cat $<` and `cd $(DIR)` leave nothing behind, and the recipe
 /// still stops at them when what they name is not there.
 fn recorded_steps(cmd: &str, robot_prefix: &str) -> Vec<Step> {
-    let mut steps = fold_static_branches(robot::parse_command(cmd, robot_prefix));
+    let mut steps = fold_static_branches(robot::parse_recipe_line(cmd, robot_prefix));
     drop_inert(&mut steps);
     steps
 }
@@ -5256,7 +5397,7 @@ fn recorded_steps(cmd: &str, robot_prefix: &str) -> Vec<Step> {
 fn steps_of_line(line: &str, robot_prefix: &str, as_lines: bool) -> Vec<Step> {
     let steps = reading_files_when_run(recorded_steps(line, robot_prefix), line);
     if as_lines && steps.iter().any(works_on_an_ontology) && steps.iter().all(|s| s.gaps().is_empty()) {
-        return vec![robot::shell_step(line.trim().to_string())];
+        return vec![robot::whole_line(line)];
     }
     steps
 }
@@ -5587,14 +5728,22 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
     let target = format!("imports/{}_import.owl", p.id);
     let mut visited = std::collections::HashSet::new();
     let mut cur = target.clone();
-    let mut chain: Vec<(Vec<String>, Vec<String>, String, Option<Stem>)> = Vec::new();
+    // Each recipe, with what its lines read.
+    let mut chain: Vec<(Vec<String>, Autos)> = Vec::new();
     while visited.insert(cur.clone()) && chain.len() < 16 {
         let Some((rule, stem)) = make.rule_for(&cur) else { break };
-        let prereqs: Vec<String> = match &stem {
-            Some(s) => rule.prereqs.iter().map(|q| s.names(q, "%")).collect(),
-            None => rule.prereqs.clone(),
+        let named = |list: &[String]| -> Vec<String> {
+            match &stem {
+                Some(s) => list.iter().map(|q| s.names(q, "%")).collect(),
+                None => list.to_vec(),
+            }
         };
-        chain.push((rule.recipe.clone(), prereqs.clone(), cur.clone(), stem.clone()));
+        let prereqs = named(&rule.prereqs);
+        let mut autos = Autos::of_rule(&cur, &prereqs, &named(&rule.order_only), stem.as_ref().or(rule.stem.as_ref()));
+        // This chain builds an import module, so the switches that gate importing
+        // are settled before it is reached.
+        make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
+        chain.push((rule.recipe.clone(), autos));
         match prereqs.first() {
             Some(inp)
                 if inp.starts_with("imports/")
@@ -5616,38 +5765,26 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
     chain.reverse();
     let mut steps = Vec::new();
     let mut captures = super::makefile::Captures::default();
-    let bound = |(_, prereqs, tgt, stem): &(Vec<String>, Vec<String>, String, Option<Stem>)| {
-        let mut autos = Autos::default();
-        autos.set("@", tgt);
-        if let Some(first) = prereqs.first() {
-            autos.set("<", first);
-        }
-        autos.set("^", &prereqs.join(" "));
-        if let Some(s) = stem {
-            autos.set("*", &s.whole());
-        }
-        autos
-    };
     // The recipes of the chain are one pipeline, so they run one way.
-    let as_lines = chain.iter().any(|link| runs_as_lines(make, &link.0, &bound(link), &target, &robot_prefix));
-    for link in &chain {
-        let (recipe, mut autos) = (&link.0, bound(link));
-        // Same reasoning as `plan_rule`: this chain builds an import module, so the
-        // flags that gate importing are settled before it is reached.
-        for line in recipe {
+    let as_lines = chain.iter().any(|link| runs_as_lines(make, &link.0, &link.1, &target, &robot_prefix));
+    for (recipe, mut autos) in chain {
+        for line in &recipe {
             // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
             if let Some((name, value)) = parse_eval_assignment(line.trim(), make, &autos) {
                 autos.set(&name, &value);
                 continue;
             }
-            let (parked, line_steps) = make.recipe_line(
+            let (mut parked, mut line_steps) = make.recipe_line(
                 line,
                 &autos,
                 &target,
                 &|line| on_the_engines_ontology(steps_of_line(line, &robot_prefix, as_lines)),
                 &|_| true,
             );
-            if parked.runs_backticks() {
+            make.name_the_files_read(&mut parked, &line_steps, &steps, false);
+            if parked.runs_backticks() && parked.backticks_only_read() {
+                line_steps = vec![robot::whole_line(&parked.line)];
+            } else if parked.runs_backticks() {
                 make.uncarried.borrow_mut().insert(format!(
                     "the backticks in the recipe of the import module `{}`, whose steps owlmake runs \
                      without a shell",
@@ -5839,8 +5976,10 @@ fn is_target_of<'t>(repo: &OdkRepo, target: &'t str) -> impl Fn(&str) -> bool + 
 /// `subsets/mondo-rare.owl` is `extract … --output $@ && robot annotate --input
 /// $@ …`), a `cp`/`mv` of it (`-o $@` and then `cp $@ tmp/side.owl`), or a
 /// command line that edits it or asks after it (`sed -i … $@`, `test -s $@`),
-/// tolerated or in a branch as much as on its own. It would otherwise take
-/// whatever an earlier build left at the target, or find nothing there. And a
+/// tolerated or in a branch as much as on its own. So does one that may work on
+/// it and does not say so, as a script or a pattern of file names may. It would
+/// otherwise take whatever an earlier build left at the target, or find nothing
+/// there. And a
 /// chain that goes on past it with a command that changes the model leaves the
 /// target as it stands at the `-o`, not as the chain ends: MONDO's `$(ONT).owl`
 /// is `merge … annotate … -o $@ convert --add-prefixes config/prefixes.jsonld
@@ -5876,7 +6015,8 @@ fn drop_target_write(steps: &mut Vec<Step>, is_target: &dyn Fn(&str) -> bool) {
     let fate = |later: &[Step]| {
         let mut goes_on = false;
         for s in later {
-            if s.opens(is_target) || FileUse::of(s, is_target).needs {
+            let used = FileUse::of(s, is_target);
+            if s.opens(is_target) || used.needs || used.looks {
                 return Write::Stands;
             }
             if replaces(s) {
@@ -6196,7 +6336,7 @@ pub(super) fn expanded_prereqs_opt(
             repo.make
                 .expand_prerequisites(&p, &autos, target)
                 .split_whitespace()
-                .map(|word| format!("{folder}{word}"))
+                .map(|word| format!("{folder}{}", crate::plan::plain_name(word)))
                 // A target made from each name of a pattern is named as its
                 // own rule names it.
                 .map(|word| repo.make.ruled_name(&word).unwrap_or(word))
