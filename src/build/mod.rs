@@ -7775,6 +7775,28 @@ pub(crate) fn load_closure(
     Ok(Some(closure))
 }
 
+/// Lend `model` the content of everything it imports, resolved via the catalog,
+/// for a command that works on the closure as a whole.
+fn lend_closure(repo: &Repo, model: &mut crate::model::Model, catalog: &BTreeMap<String, PathBuf>) -> Result<()> {
+    if model.closure_lent || !model_has_imports(model) {
+        return Ok(());
+    }
+    for file in import_closure_of_model(model, &repo.dir, catalog, &mut std::collections::HashSet::new())? {
+        if crate::io::is_empty_ontology_file(&file) {
+            continue;
+        }
+        let imported = crate::io::load_import(&file)?;
+        let source = crate::model::ImportSource {
+            iri: crate::cmd::merge::ontology_iri(&imported).unwrap_or_default(),
+            path: Some(file),
+            direct: false,
+        };
+        cmd::lend_import(model, source, &imported);
+    }
+    cmd::finish_lending(model);
+    Ok(())
+}
+
 /// `root` ∪ `closure` axioms (skipping the closure's ontology identity and its
 /// own import declarations). Used to give reason/reduce the full entailment set.
 pub(crate) fn union_with_closure(root: &crate::model::Model, closure: &crate::model::Model) -> crate::model::Model {
@@ -8617,10 +8639,13 @@ fn run_op(
             branch_from_terms, branch_from_term_files, lower_terms, lower_term_files,
             upper_terms, upper_term_files, intermediates, force,
         } => {
-            // A MIREOT climbs the input's imports closure too.
+            // A MIREOT climbs the input's imports closure, and every other method
+            // takes the module from the closure as a whole.
             let mut model = model;
             if method.eq_ignore_ascii_case("MIREOT") {
                 closure_for_rendering(repo, &mut model, catalog, closure)?;
+            } else {
+                lend_closure(repo, &mut model, catalog)?;
             }
             let rp = |s: &String| repo.dir.join(s);
             let eargs = cmd::extract::Args {

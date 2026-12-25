@@ -61,6 +61,7 @@ pub mod html_escape;
 pub mod idpolicy;
 pub mod io;
 pub mod java_number;
+pub(crate) mod locality;
 pub mod model;
 pub mod odk;
 // The ontology annotations an ontology holds of those it is given.

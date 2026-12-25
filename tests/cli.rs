@@ -14181,6 +14181,30 @@ fn a_query_writes_the_same_bytes_on_every_run() {
     }
 }
 
+/// A module holds the axioms that are not local to its terms, by the rule each
+/// form of axiom and expression has under each method, with the individuals and
+/// the intermediate classes `--individuals` and `--intermediates` leave in it.
+/// Each line of `modules.tsv` names what ROBOT 1.9.11 writes, the ontology it
+/// reads and the options it is given.
+#[test]
+fn extract_takes_the_axioms_that_are_not_local_to_the_terms() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/extract-modules");
+    let out = tmp("module.ofn");
+    let mut compared = 0;
+    for line in std::fs::read_to_string(fixtures.join("modules.tsv")).unwrap().lines() {
+        let mut fields = line.split('\t');
+        let (want, source) = (fields.next().unwrap(), fields.next().unwrap());
+        let run =
+            bin().args(["extract", "-i"]).arg(fixtures.join(source)).args(fields).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{want}: {}", String::from_utf8_lossy(&run.stderr));
+        let want_text = std::fs::read_to_string(fixtures.join(want)).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), want_text, "{want}");
+        compared += 1;
+    }
+    assert_eq!(compared, 24);
+    let _ = std::fs::remove_file(&out);
+}
+
 /// Every file in `dir` and below it, by its path from there.
 fn tree(dir: &std::path::Path) -> std::collections::BTreeMap<String, String> {
     fn walk(at: &std::path::Path, root: &std::path::Path, out: &mut std::collections::BTreeMap<String, String>) {
