@@ -4729,6 +4729,17 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
         }
         return Ok(dest);
     }
+    // A mirror nothing in the build makes is a file the repository holds. A run
+    // that refreshes its mirrors has no rule to refresh this one by, and reads it
+    // as it stands.
+    if dest.exists()
+        && imp.has_no_mirror_rule()
+        && repo.target(&format!("mirror/{}.owl", imp.id)).is_none()
+        && repo.target(&format!("mirror-{}", imp.id)).is_none()
+    {
+        status!("mirror: {} has no rule to make it, reading {} as it stands", imp.id, dest.display());
+        return Ok(dest);
+    }
     // `MIR=false` pins the mirrors whether or not they are on disk. Gating the pin
     // above on `dest.exists()` meant a repo that commits NO mirrors — UBERON —
     // fell straight through to the download, so `MIR=false` fetched every upstream

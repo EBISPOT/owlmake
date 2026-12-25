@@ -4929,3 +4929,88 @@ fn a_plan_only_repo_retrieves_files_over_ftp() {
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
 }
+
+/// An import whose mirror no rule of the build makes is cut from the mirror
+/// file the repository holds, as `make` cuts it: with no module committed, the
+/// release makes the module from that file, and a run that refreshes its mirrors
+/// has no rule to refresh this one by and reads it as it stands. Where the mirror
+/// is not there either, the release is refused with the file named. With the
+/// Makefile and from the file alone.
+#[test]
+fn an_import_is_cut_from_a_mirror_the_repository_holds() {
+    let root = scratch("held_mirror");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("Makefile"),
+        "ONT = tiny\n\
+         ROBOT = robot\n\
+         IMPORTS = x\n\
+         MIRRORDIR = ./upstream\n\
+         \n\
+         all: $(ONT).owl\n\
+         \n\
+         $(ONT).owl: tiny-edit.ofn imports/x_import.owl\n\
+         \t$(ROBOT) merge -i $< -i imports/x_import.owl -o $@\n\
+         \n\
+         imports/%_import.owl: $(MIRRORDIR)/%.owl imports/%_terms.txt\n\
+         \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -o $@\n\
+         .PRECIOUS: imports/%_import.owl\n",
+    );
+    write(
+        &ont.join("tiny-edit.ofn"),
+        "Prefix(:=<http://example.org/tiny/>)\n\
+         Ontology(<http://example.org/tiny.owl>\n\
+         Declaration(Class(<http://example.org/tiny/TINY_0000001>))\n\
+         )\n",
+    );
+    let mirror = "Prefix(:=<http://example.org/x/>)\n\
+         Ontology(<http://example.org/x.owl>\n\
+         Declaration(Class(<http://example.org/x/X_1>))\n\
+         Declaration(Class(<http://example.org/x/X_2>))\n\
+         Declaration(Class(<http://example.org/x/X_3>))\n\
+         SubClassOf(<http://example.org/x/X_1> <http://example.org/x/X_2>)\n\
+         )\n";
+    write(&ont.join("upstream/x.owl"), mirror);
+    write(&ont.join("imports/x_terms.txt"), "http://example.org/x/X_1\n");
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+
+    let clear = || {
+        for name in ["tiny.owl", "imports/x_import.owl"] {
+            let _ = std::fs::remove_file(ont.join(name));
+        }
+    };
+    let release = |how: &str| {
+        for args in [vec!["tiny.owl"], vec!["tiny.owl", "--rebuild", "mirrors"]] {
+            clear();
+            let out = om(&args);
+            let log = err(&out);
+            assert!(out.status.success(), "{how}, {args:?}: the release was refused:\n{log}");
+            let module = std::fs::read_to_string(ont.join("imports/x_import.owl")).unwrap_or_default();
+            assert!(
+                module.contains("X_1") && module.contains("X_2") && !module.contains("X_3"),
+                "{how}, {args:?}: the module was not cut from the mirror:\n{module}\n{log}"
+            );
+            assert!(std::fs::read_to_string(ont.join("tiny.owl")).unwrap().contains("X_1"), "{how}, {args:?}:\n{log}");
+            assert_eq!(std::fs::read_to_string(ont.join("upstream/x.owl")).unwrap(), mirror, "{how}, {args:?}");
+        }
+        clear();
+        std::fs::rename(ont.join("upstream/x.owl"), root.join("x.stash")).unwrap();
+        let out = om(&["tiny.owl"]);
+        std::fs::rename(root.join("x.stash"), ont.join("upstream/x.owl")).unwrap();
+        let log = err(&out);
+        assert!(
+            !out.status.success() && log.contains("upstream/x.owl` is absent and has no rule to build"),
+            "{how}: a release with no mirror was not refused by the file it lacks:\n{log}"
+        );
+        assert!(!ont.join("tiny.owl").exists(), "{how}: a release was made without its import:\n{log}");
+    };
+    release("with the Makefile");
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    release("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+}

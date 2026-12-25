@@ -902,31 +902,6 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             };
             let output = format!("imports/{}_import.owl", p.id);
             let cached = repo.dir.join(&output).exists() || merged_cached;
-            let mut gaps = Vec::new();
-            if p.mirror_type.as_deref() == Some("custom") && !cached {
-                // A custom mirror is NOT beyond owlmake: `run_custom_mirror` replays
-                // the project's own `mirror/<id>.owl` / `mirror-<id>` recipe with
-                // `$(ROBOT)` rebound to owlmake, which is how MONDO's mirrors — a
-                // curl plus `convert` and `remove --axioms external`, all of them
-                // commands owlmake implements — get built. Report a gap only where
-                // that would actually fail: nothing cached on disk AND no recipe to
-                // replay. A gap on every custom mirror would refuse whole builds
-                // over a recipe owlmake runs perfectly well.
-                // Ask what the EXECUTOR asks: it runs `mirror_steps` if the plan
-                // records any, and otherwise looks the mirror up as a planned
-                // target — both of which come from the plan, never from the
-                // Makefile. Testing `make.rule_for` here would wrongly report a gap
-                // for a repo built from its `owlmake.yaml` with no Makefile
-                // at all, which is a supported mode.
-                let mirror_file = repo.dir.join(format!("mirror/{}.owl", p.id));
-                let has_recipe = !mirror_steps(repo, &p.id).is_empty();
-                if !mirror_file.exists() && !has_recipe {
-                    gaps.push(format!(
-                        "custom mirror for `{0}`: no cached imports/{0}_import.owl, no mirror/{0}.owl,                          and no `mirror/{0}.owl` or `mirror-{0}` rule to replay",
-                        p.id
-                    ));
-                }
-            }
             // Build the mirror→module pipeline. Prefer the repo's own Makefile
             // recipe (so per-import excludes / renames / extra seed terms are
             // captured faithfully); fall back to the canonical BOT/make-base
@@ -936,7 +911,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             if let Some(own) = repo.own_imports().iter().find(|i| i.id == p.id && !i.extends) {
                 let merged_cached =
                     use_base_merging && repo.dir.join("imports/merged_import.owl").exists();
-                imports.push(own.clone().into_plan(&repo.dir, merged_cached));
+                imports.push(own.clone().into_plan(&repo.dir, &mirror_dir(make), merged_cached));
                 continue;
             }
             let mut steps = import_pipeline(repo, p, &obobase);
@@ -949,9 +924,10 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 source,
                 output,
                 steps,
-                // Filled in below, once `robot_prefix` is known.
                 cached,
-                gaps,
+                // What it lacks is a fact about the checkout, settled where the
+                // plan is resolved over it ([`crate::plan::gaps::import_state`]).
+                gaps: Vec::new(),
                 product: Some(p.clone()),
                 mirror_steps: mirror_steps(repo, &p.id),
                 mirror_inputs: mirror_inputs(repo, &p.id),
@@ -4562,7 +4538,7 @@ fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> V
     // Stated by the repository's file.
     for own in repo.own_imports() {
         if own.output.is_empty() && own.steps.is_empty() && !known(&own.id) {
-            out.push(own.clone().into_plan(&repo.dir, merged_cached));
+            out.push(own.clone().into_plan(&repo.dir, &mirrordir, merged_cached));
         }
     }
     // Found in its rules.

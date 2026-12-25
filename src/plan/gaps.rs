@@ -236,11 +236,16 @@ pub fn prerequisite_gaps(
 /// count as cached: `Path::join("")` is the directory itself, which always
 /// exists, so an unguarded existence test marks every unresolvable import as
 /// present and lets the release build without it.
-pub fn import_state(dir: &Path, imp: &ImportPlan, merged_cached: bool) -> (bool, Vec<String>) {
+///
+/// A module is cut from its mirror, `<mirror_dir>/<id>.owl`, and a mirror nothing
+/// makes is a file the repository holds, as any prerequisite with no rule is:
+/// it is a gap only where it is absent.
+pub fn import_state(dir: &Path, mirror_dir: &str, imp: &ImportPlan, merged_cached: bool) -> (bool, Vec<String>) {
+    let mirror = format!("{mirror_dir}/{}.owl", imp.id);
     if imp.is_mirror_only() {
         // Nothing but the mirror itself to be on disk, and its steps say how to
         // make it.
-        return (dir.join(format!("mirror/{}.owl", imp.id)).exists(), Vec::new());
+        return (dir.join(mirror).exists(), Vec::new());
     }
     let cached = (!imp.output.is_empty() && dir.join(&imp.output).exists()) || merged_cached;
     let mut gaps = Vec::new();
@@ -250,13 +255,10 @@ pub fn import_state(dir: &Path, imp: &ImportPlan, merged_cached: bool) -> (bool,
              the release would be missing it",
             imp.source
         ));
-    } else if imp.source == "<custom mirror script>" && imp.mirror_steps.is_empty() && !cached {
-        // A custom mirror whose recipe the plan records is made by running those
-        // steps; only one with none recorded has nothing to make it from.
+    } else if imp.has_no_mirror_rule() && !cached && !dir.join(&mirror).exists() {
         gaps.push(format!(
-            "custom mirror for `{}` requires a project script owlmake can't run \
-             (provide a cached mirror/import)",
-            imp.id
+            "no `{}`, and nothing to make it from: `{mirror}` is absent and has no rule to build",
+            imp.output
         ));
     }
     (cached, gaps)
@@ -279,7 +281,7 @@ mod tests {
             mirror_steps: vec![],
                     mirror_inputs: Vec::new(),
         };
-        let (cached, gaps) = import_state(Path::new("."), &imp, false);
+        let (cached, gaps) = import_state(Path::new("."), "mirror", &imp, false);
         assert!(!cached, "an empty output must not resolve to the directory");
         assert_eq!(gaps.len(), 1);
     }
@@ -288,7 +290,8 @@ mod tests {
     /// mirror's recipe, whatever is on disk: the build fetches the mirror and
     /// cuts the module. EFO's MONDO module is made so, from a mirror its rule
     /// fetches by `curl`, and the module is not committed. With no recipe
-    /// recorded there is nothing to make the mirror from.
+    /// recorded the mirror is a file the repository holds, in the directory the
+    /// configuration names, and is a gap only where it is not there.
     #[test]
     fn a_custom_mirror_with_its_recipe_is_no_gap() {
         use crate::build::recipe::FileOp;
@@ -310,13 +313,21 @@ mod tests {
             })],
             mirror_inputs: vec!["src/ontology/mondo_mirror_version.txt".into()],
         };
-        let (cached, gaps) = import_state(Path::new("/nonexistent"), &imp, false);
+        let (cached, gaps) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
         assert!(!cached);
         assert!(gaps.is_empty(), "{gaps:?}");
         imp.mirror_steps.clear();
-        let (_, gaps) = import_state(Path::new("/nonexistent"), &imp, false);
+        let (_, gaps) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
         assert_eq!(gaps.len(), 1, "{gaps:?}");
-        assert!(gaps[0].contains("requires a project script owlmake can't run"));
+        assert!(gaps[0].contains("`mirror/mondo.owl` is absent and has no rule to build"), "{gaps:?}");
+        let dir = std::env::temp_dir().join(format!("owlmake_gaps_held_mirror_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("upstream")).unwrap();
+        std::fs::write(dir.join("upstream/mondo.owl"), "").unwrap();
+        let (cached, gaps) = import_state(&dir, "upstream", &imp, false);
+        assert!(!cached && gaps.is_empty(), "{gaps:?}");
+        let (_, gaps) = import_state(&dir, "mirror", &imp, false);
+        assert_eq!(gaps.len(), 1, "{gaps:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A remove's or filter's include and exclude term files are read like its

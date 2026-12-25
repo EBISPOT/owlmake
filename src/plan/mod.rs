@@ -318,6 +318,14 @@ impl ImportPlan {
         self.output.is_empty() && self.steps.is_empty() && !self.mirror_steps.is_empty()
     }
 
+    /// Whether nothing in the build makes this import's mirror: the
+    /// configuration has no rule for it and names no source. EFO's
+    /// `mirror/hp.owl` is put there by a script outside the build, and the
+    /// build reads the file as it stands.
+    pub fn has_no_mirror_rule(&self) -> bool {
+        self.source == "<custom mirror script>" && self.mirror_steps.is_empty()
+    }
+
     /// The seed term-file path(s) this import extracts over — the `--term-file`
     /// arguments of its first `extract`/`filter` step. Used for the human stage
     /// description ("…terms listed in <file>…") and the merged-import seed union.
