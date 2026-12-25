@@ -1321,6 +1321,22 @@ fn shell_words(s: &str) -> Option<Vec<String>> {
     })
 }
 
+/// Whether a shell makes something else of a word of `s` than its text as it runs: the
+/// names of the files a pattern outside quotes fits, or a home directory (`~`).
+fn read_by_the_shell(s: &str) -> bool {
+    let (mut quote, mut starts) = (None, true);
+    s.chars().any(|c| {
+        let read = quote.is_none() && (matches!(c, '*' | '?' | '[') || (c == '~' && starts));
+        starts = quote.is_none() && c.is_whitespace();
+        match quote {
+            Some(q) if c == q => quote = None,
+            None if matches!(c, '"' | '\'') => quote = Some(c),
+            _ => {}
+        }
+        read
+    })
+}
+
 impl Condition {
     /// Parse a shell test (`[ -s foo.tsv ]`, `test -f foo`, …) into a typed
     /// condition, falling back to [`Condition::Shell`] for anything unrecognised.
@@ -1336,7 +1352,7 @@ impl Condition {
         // A path in quotes is what stands between them. One the shell still works
         // something out in is the shell's to read.
         let quoted = inner.contains(['"', '\'']);
-        if quoted && inner.contains(['$', '`', '\\', '*', '?', '[']) {
+        if (quoted && inner.contains(['$', '`', '\\', '*', '?', '['])) || read_by_the_shell(inner) {
             return Condition::Shell(raw.to_string());
         }
         let unquoted = if quoted { shell_words(inner) } else { None };
@@ -1377,8 +1393,9 @@ impl Condition {
                 .and_then(|s| s.strip_suffix(']'))
                 .map(str::trim)
                 .or_else(|| t.strip_prefix("test ").map(str::trim))?;
-            // A backslash quotes too, which `shell_words` does not follow.
-            if inner.contains('\\') {
+            // A backslash quotes too, which `shell_words` does not follow, and which
+            // files a pattern names is known when the recipe runs.
+            if inner.contains('\\') || read_by_the_shell(inner) {
                 return None;
             }
             // What is compared is what the shell makes of the words, `yes` of `"yes"`.
@@ -1475,6 +1492,12 @@ mod tests {
         assert_eq!(decided("[ \"\" = yes ]"), Some(false));
         assert_eq!(decided("[ a\\ b = ab ]"), None);
         assert_eq!(decided("[ a == a ]"), None);
+        // What a shell makes of a pattern, or of `~`, it makes as the recipe runs.
+        for test in ["[ *.txt = a.txt ]", "[ a.txt != ?.txt ]", "[ -n [ab].txt ]", "[ ~ = /root ]", "test *.txt = a.txt"] {
+            assert_eq!(decided(test), None, "{test}");
+        }
+        assert_eq!(decided("[ \"*.txt\" = a.txt ]"), Some(false));
+        assert_eq!(decided("[ a~ = 'a~' ]"), Some(true));
         assert_eq!(decided("[ \"some names\" ]"), Some(true));
         assert_eq!(decided("[ \"\" ]"), Some(false));
         assert_eq!(decided("[ -z \"\" ]"), Some(true));
@@ -1494,6 +1517,9 @@ mod tests {
             ("test -s \"a\".txt", Condition::FileNonEmpty("a.txt".into())),
             ("[ -d \"$D\" ]", Condition::Shell("[ -d \"$D\" ]".into())),
             ("[ -f \"*.txt\" ]", Condition::Shell("[ -f \"*.txt\" ]".into())),
+            ("[ -f *.txt ]", Condition::Shell("[ -f *.txt ]".into())),
+            ("test -d ~/data", Condition::Shell("test -d ~/data".into())),
+            ("[ -f a~ ]", Condition::FileExists("a~".into())),
         ] {
             assert_eq!(Condition::parse(test), read, "{test}");
         }

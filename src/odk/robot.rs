@@ -2589,7 +2589,14 @@ fn parse_if_at(toks: &[IfTok], pos: &mut usize, robot_prefix: &str) -> Option<St
         return None;
     }
     *pos += 1;
-    Some(Step::Branch { condition: Condition::parse(&cond), then_steps, else_steps })
+    // A path that holds what is known when the recipe runs — a run's value, what a
+    // command prints — is one a shell reads with the rest of the line: `[ -f $(FILES) ]`
+    // given `*.tsv` asks for the files of that pattern.
+    let condition = match super::makefile::holds_command(&cond) {
+        true => Condition::Shell(cond),
+        false => Condition::parse(&cond),
+    };
+    Some(Step::Branch { condition, then_steps, else_steps })
 }
 
 /// Parse the statements of a branch body until its terminating `else`/`fi`,
