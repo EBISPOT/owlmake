@@ -32,7 +32,7 @@ mids.list: $(patsubst parts/%.txt,%.mid,$(PARTS))
 ordered.list: src/a.src | $(PARTS)
 
 # The pattern rule the files there are call for is the second: one that needs
-# another file, a file the listing names, or none.
+# another file, a file the listing names, none, or the listing itself.
 second.way: $(PARTS)
 %.way: %.one
 	cat $^ > $@
@@ -48,6 +48,11 @@ second.mark: $(PARTS)
 	cat $^ > $@
 %.mark:
 	echo made > $@
+second.half: $(PARTS)
+%.half: %.one
+	cat $^ > $@
+%.half: $(PARTS)
+	cp $< $@
 
 # No file.
 none.done: $(wildcard none/*.txt)
