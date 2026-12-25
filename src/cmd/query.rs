@@ -2098,6 +2098,7 @@ pub fn step(
             let quad = quad.map_err(|e| anyhow!("loading ontology triples: {e}"))?;
             store.insert(&quad).map_err(|e| anyhow!("loading ontology triples: {e}"))?;
         }
+        drop(rdf);
         crate::sparql::type_list_cells(&store)?;
         for upath in &args.update {
             let sparql = std::fs::read_to_string(upath)
@@ -2142,7 +2143,8 @@ pub fn step(
         store
             .dump_graph_to_writer(GraphNameRef::DefaultGraph, RdfFormat::RdfXml, &mut dumped)
             .map_err(|e| anyhow!("dumping updated store: {e}"))?;
-        let updated = crate::io::load_from(std::io::Cursor::new(dumped), Format::RdfXml)?;
+        drop(store);
+        let updated = crate::io::load_bytes(dumped, Format::RdfXml)?;
         // Preserve the original prefix map and document metadata for downstream
         // serialization — `from_parts` alone would drop the scanned xmlns/idspaces
         // the RDF/XML and OBO writers need.

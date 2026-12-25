@@ -29,13 +29,15 @@ pub struct Definable {
     /// are being read.
     shared: Shared,
     classified: Reasoner,
+    /// The roles of the ontology a definition can be over.
+    roles: Vec<RId>,
 }
 
 impl Definable {
-    /// Classify `model`; `None` where the reasoner in force eliminates unions
-    /// and the ontology has some, because which conclusions that draws depends
-    /// on the order it draws them in.
-    pub fn of(model: &Model) -> Option<Definable> {
+    /// Classify `model`, to take definitions over `roles`; `None` where the
+    /// reasoner in force eliminates unions and the ontology has some, because
+    /// which conclusions that draws depends on the order it draws them in.
+    pub fn of<'r>(model: &Model, roles: impl IntoIterator<Item = &'r str>) -> Option<Definable> {
         let _mem_guard = spawn_mem_watchdog();
         let t0 = crate::time::Instant::now();
         let timing = std::env::var_os("OWLMAKE_TIMING").is_some();
@@ -44,7 +46,9 @@ impl Definable {
             return None;
         }
         builder.inline_passthrough_conjunctions(timing);
-        let ax = builder.index();
+        let roles: Vec<RId> =
+            roles.into_iter().filter_map(|r| builder.role_to_rid.get(r).copied()).collect();
+        let ax = builder.index(Links::Read(&roles));
         builder.nfs = Vec::new();
         let n_classes = builder.class_iri.len();
         let mut individuals: Vec<CId> = builder.individuals.iter().copied().collect();
@@ -72,13 +76,17 @@ impl Definable {
         if timing {
             status!("el: saturated in {:.1}s [RSS {} MB]", t0.elapsed().as_secs_f64(), vmrss_mb());
         }
-        let classified = builder.classified(State::default());
-        Some(Definable { builder, ax, shared, classified })
+        let classified = builder.classified(State::default(), false);
+        Some(Definable { builder, ax, shared, classified, roles })
     }
 
     /// The classification of the ontology with `name ≡ role some filler` in it,
-    /// until the value returned is dropped.
+    /// until the value returned is dropped. `role` is one of those given to
+    /// [`Self::of`]: the links of another may have been left out.
     pub fn define(&mut self, name: &str, role: &str, filler: &str) -> Defined<'_> {
+        if let Some(r) = self.builder.role_to_rid.get(role) {
+            assert!(self.roles.contains(r), "a definition over <{role}>, which was not given to be defined over");
+        }
         let before = Before {
             concepts: self.classified.class_iri.len(),
             roles: self.classified.role_iri.len(),
@@ -254,9 +262,8 @@ impl Definable {
                 }
             }
             Nf::SomeSup(a, r, f) => {
-                let supers = self.ax.role_sub.get(&r).map(|v| v.as_slice()).unwrap_or(std::slice::from_ref(&r));
                 for x in self.subsumed_by(a, concepts) {
-                    for &s in supers {
+                    for &s in role_supers(&self.ax, &r) {
                         agenda.push(PMsg::Back(f, s, x));
                         if self.ax.chain_second_roles.contains(&s) {
                             agenda.push(PMsg::Fwd(x, s, f));
@@ -267,7 +274,9 @@ impl Definable {
             Nf::SomeSub(r, a, e) => {
                 for y in self.subsumed_by(a, concepts) {
                     let back = unsafe { &*self.shared.back[y as usize].get() };
-                    agenda.extend(back.get(&r).into_iter().flatten().map(|&x| PMsg::Sub(x, e)));
+                    if let Some(xs) = back.get(&r) {
+                        xs.each(|x| agenda.push(PMsg::Sub(x, e)));
+                    }
                 }
             }
         }
@@ -385,7 +394,7 @@ impl Undo {
         for (links, added) in [(&mut shared.back, self.back), (&mut shared.fwd, self.fwd)] {
             for (c, r, x) in added {
                 if let Some(of_role) = links.get_mut(c as usize).and_then(|l| l.get_mut().get_mut(&r)) {
-                    of_role.remove(&x);
+                    of_role.remove(x);
                 }
             }
         }
@@ -526,7 +535,8 @@ mod tests {
                 let axiom = made.axiom();
                 model.ont.insert(axiom);
             }
-            let mut ontology = Definable::of(&model).expect("no unions");
+            let roles: Vec<String> = (0..5).map(|i| format!("urn:r{i}")).collect();
+            let mut ontology = Definable::of(&model, roles.iter().map(String::as_str)).expect("no unions");
             for _ in 0..4 {
                 // One past those the ontology's axioms are made of, for a name
                 // it may not have.

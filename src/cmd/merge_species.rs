@@ -211,11 +211,12 @@ pub fn ops_from_taxa_yaml(text: &str) -> Result<Vec<MergeOp>> {
 /// defines its own class of taxon parts on top of that classification.
 pub fn merge_species(mut model: Model, ops: &[MergeOp], opts: &Options) -> Result<Model> {
     let total = ops.len();
+    let links: Vec<&str> = ops.iter().flat_map(|op| op.link_properties.iter().map(String::as_str)).collect();
     let mut classified: Option<el::Definable> = None;
     for (i, op) in ops.iter().enumerate() {
         for link in &op.link_properties {
             if classified.is_none() {
-                classified = el::Definable::of(&model);
+                classified = el::Definable::of(&model, links.iter().copied());
             }
             let of = format!("merge-species: {} ({} of {total})", op.label, i + 1);
             if merge_one(&mut model, classified.as_mut(), op, link, opts, &of)? {

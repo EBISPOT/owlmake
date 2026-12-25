@@ -761,7 +761,7 @@ pub fn reduce_exact(
             // most-specific-only `materialize`: `C ⊑ ∃R.F` may be entailed only
             // via `C ⊑ ∃R.F'` with `F' ⊏ F`, in which case the most-specific set
             // omits `(C,R,F)` and the redundant axiom would wrongly be kept.
-            Reasoner::classify(&m2)
+            Reasoner::classify_linked(&m2)
                 .materialize_all(&no_filter)
                 .into_iter()
                 .any(|(cc, rr, ff)| cc == c && rr == r && ff == f)

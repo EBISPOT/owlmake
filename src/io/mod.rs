@@ -367,7 +367,7 @@ fn parse_bytes(bytes: Vec<u8>, fmt: Format, name: &str) -> Result<Model> {
     use std::sync::Arc;
     let total = bytes.len() as u64;
     if total <= 20_000_000 || !crate::progress::enabled() {
-        return load_from(std::io::Cursor::new(bytes), fmt);
+        return load_bytes(bytes, fmt);
     }
     let name = name.to_string();
     let count = Arc::new(AtomicU64::new(0));
@@ -398,8 +398,14 @@ fn parse_bytes(bytes: Vec<u8>, fmt: Format, name: &str) -> Result<Model> {
             ));
         })
     };
-    let reader = crate::progress::CountReader::new(std::io::Cursor::new(bytes), count);
-    let result = load_from(std::io::BufReader::new(reader), fmt);
+    let result = if fmt == Format::RdfXml {
+        // Taken whole, not read through.
+        count.store(total, Ordering::Relaxed);
+        load_bytes(bytes, fmt)
+    } else {
+        let reader = crate::progress::CountReader::new(std::io::Cursor::new(bytes), count);
+        load_from(std::io::BufReader::new(reader), fmt)
+    };
     done.store(true, Ordering::Relaxed);
     let _ = hb.join();
     result
@@ -508,7 +514,7 @@ pub fn load_iri(iri: &str, format: Option<&str>) -> Result<Model> {
         .with_context(|| format!("cannot determine ontology format of {iri}"))?,
     };
     IN_IRI.with(|c| *c.borrow_mut() = Some(iri.to_string()));
-    let r = load_from(std::io::Cursor::new(bytes), fmt).with_context(|| format!("parsing {iri}"));
+    let r = load_bytes(bytes, fmt).with_context(|| format!("parsing {iri}"));
     IN_IRI.with(|c| *c.borrow_mut() = None);
     r
 }
@@ -1440,7 +1446,20 @@ fn version_iri_statement(ont: &mut Onto) {
 
 /// Load an ontology of the given format from any buffered reader.
 pub fn load_from<R: BufRead>(reader: R, fmt: Format) -> Result<Model> {
-    let mut model = guard_parse(fmt, move || load_from_raw(reader, fmt))?;
+    loaded(guard_parse(fmt, move || load_from_raw(reader, fmt))?)
+}
+
+/// [`load_from`] of a whole document in memory, which is let go as soon as it is
+/// read.
+pub(crate) fn load_bytes(bytes: Vec<u8>, fmt: Format) -> Result<Model> {
+    match fmt {
+        Format::RdfXml => loaded(guard_parse(fmt, move || load_rdfxml(bytes))?),
+        _ => load_from(std::io::Cursor::new(bytes), fmt),
+    }
+}
+
+/// What a parse gives, as an ontology that was read.
+fn loaded(mut model: Model) -> Result<Model> {
     ontology_id_as_made(&mut model)?;
     literals_as_made(&mut model.ont);
     canonicalize_rules(&mut model);
@@ -1833,6 +1852,44 @@ fn individual_annotation(
     .into()
 }
 
+/// Read an RDF/XML document.
+fn load_rdfxml(buf: Vec<u8>) -> Result<Model> {
+    // Read unconditionally, for the same reason the SHARING scan below is:
+    // these describe the SOURCE, and every RDF/XML file owlmake writes goes
+    // through the writer that consumes them. Anything that made the scans
+    // conditional would leave that writer with no record of the source on an
+    // ordinary build.
+    let (owl_genid_refs, owl_label_order) = (scan_owl_body_genids(&buf), scan_label_order(&buf));
+    // The reader numbers this document's blank nodes from the run's own
+    // counter, so an anonymous individual carries the name it is
+    // written with — `_:genid2147483648` onwards — and two documents
+    // merged in one step keep their nodes apart. The counter comes back
+    // out where the reading left it.
+    let trace = std::env::var_os("OM_RDF_TRACE").is_some();
+    let read = rdfxml::read(&buf, anon_counter(), trace, document_iri())?;
+    let rdf_prefixes = rdfxml_prefixes(&read.prefixes);
+    let idspaces = rdfxml_idspaces(&rdf_prefixes);
+    // The SHARING scans are read on the same terms as the two above:
+    // blank-node sharing is a property of the source that every later step
+    // needs. `om make` turns the owlrdf writer on per artefact through a
+    // thread-local, so a scan that only ran when that writer was already on
+    // would reach it with no record of which expressions were one node.
+    let definitions = shared_key::Definitions::new(&read.statements);
+    let owl_shared_owners = scan_owl_shared_owners(&buf, &definitions);
+    let cross_shared = scan_cross_owner_shared(&buf, &definitions);
+    drop(definitions);
+    // Everything the text says is read.
+    drop(buf);
+    let mut model = model_from_statements(read, "RDF/XML")?;
+    model.idspaces = idspaces;
+    model.rdf_prefixes = rdf_prefixes;
+    model.owl_genid_refs = owl_genid_refs;
+    model.owl_label_order = owl_label_order;
+    model.owl_shared_owners = owl_shared_owners;
+    model.cross_shared = cross_shared;
+    Ok(model)
+}
+
 fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
     // Read RDF in lax mode: an undeclared property used in a restriction
     // (`someValuesFrom`/`allValuesFrom`/`hasValue`) is taken as an object property,
@@ -1850,40 +1907,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
         Format::RdfXml => {
             let mut buf = Vec::new();
             reader.read_to_end(&mut buf)?;
-            // Read unconditionally, for the same reason the SHARING scan below is:
-            // these describe the SOURCE, and every RDF/XML file owlmake writes goes
-            // through the writer that consumes them. Anything that made the scans
-            // conditional would leave that writer with no record of the source on an
-            // ordinary build.
-            let (owl_genid_refs, owl_label_order) = (scan_owl_body_genids(&buf), scan_label_order(&buf));
-            // The reader numbers this document's blank nodes from the run's own
-            // counter, so an anonymous individual carries the name it is
-            // written with — `_:genid2147483648` onwards — and two documents
-            // merged in one step keep their nodes apart. The counter comes back
-            // out where the reading left it.
-            let trace = std::env::var_os("OM_RDF_TRACE").is_some();
-            let read = rdfxml::read(&buf, anon_counter(), trace, document_iri())?;
-            let rdf_prefixes = rdfxml_prefixes(&read.prefixes);
-            let idspaces = rdfxml_idspaces(&rdf_prefixes);
-            // The SHARING scans are read on the same terms as the two above:
-            // blank-node sharing is a property of the source that every later step
-            // needs. `om make` turns the owlrdf writer on per artefact through a
-            // thread-local, so a scan that only ran when that writer was already on
-            // would reach it with no record of which expressions were one node.
-            let definitions = shared_key::Definitions::new(&read.statements);
-            let owl_shared_owners = scan_owl_shared_owners(&buf, &definitions);
-            let cross_shared = scan_cross_owner_shared(&buf, &definitions);
-            drop(definitions);
-            // Everything the text says is read.
-            drop(buf);
-            let mut model = model_from_statements(read, "RDF/XML")?;
-            model.idspaces = idspaces;
-            model.rdf_prefixes = rdf_prefixes;
-            model.owl_genid_refs = owl_genid_refs;
-            model.owl_label_order = owl_label_order;
-            model.owl_shared_owners = owl_shared_owners;
-            model.cross_shared = cross_shared;
-            Ok(model)
+            load_rdfxml(buf)
         }
         Format::OwlXml => {
             // Every IRI is made absolute before the document is parsed, so the
