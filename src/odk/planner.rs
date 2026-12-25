@@ -3476,14 +3476,17 @@ fn dosdp_merge_steps(
 ) -> Vec<crate::spec::StepSpec> {
     use crate::plan::step::{AnnotateSpec, Op, Step};
     let recorded = make.and_then(|m| {
-        let rule = m.rules.get(&format!("{pattern_dir}/definitions.owl"))?;
+        let definitions = format!("{pattern_dir}/definitions.owl");
+        let rule = m.rules.get(&definitions)?;
         let robot_prefix = {
             let p = m.expand("$(ROBOT)");
             if p.trim().is_empty() { "robot".to_string() } else { p.trim().to_string() }
         };
+        let mut autos = Autos::default();
+        autos.set("@", &definitions);
         let mut steps: Vec<Step> = Vec::new();
         for line in &rule.recipe {
-            steps.extend(m.engine_steps(line, &Autos::default(), "the pattern products", &|line| {
+            steps.extend(m.engine_steps(line, &autos, "the pattern products", &|line| {
                 where_tables_are_listed(recorded_steps(line, &robot_prefix))
             }));
         }
@@ -4727,16 +4730,12 @@ pub(super) fn first_robot_input(cmd: &str, robot_prefix: &str) -> Option<String>
 /// The steps a recipe line contributes to the plan.
 ///
 /// A plan describes what a build DOES, so a step that never runs has no business
-/// being in one. `Step::Shell` is exactly that: the recipe bookkeeping owlmake's
-/// in-memory pipeline subsumes — an `echo`, a `cd`, the `mv $@.tmp $@` whose move
-/// the pipeline's closing write already performed — and the executor skips every
-/// one of them. Recording them would make the plan claim work it does not do, and
-/// make `shell` read as the inert op while `unsupported-shell`, which runs, reads
-/// as the broken one.
+/// being in one. `Step::Inert` is exactly that: a comment, and a command that
+/// prints whatever the tree holds (`pwd`, a bare `ls`), which the executor skips.
 ///
-/// Nothing that CHANGES a file is dropped here: `cp`/`mv`/`rm`/`touch` and every
-/// redirect (`cat a > b`, `echo x >> f`) are parsed into structured `file` ops
-/// before the benign classification is reached, and those run.
+/// Nothing that changes a file is dropped here, and nothing that can fail for
+/// want of one: `cat $<` and `cd $(DIR)` leave nothing behind, and the recipe
+/// still stops at them when what they name is not there.
 fn recorded_steps(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     let mut steps = fold_static_branches(robot::parse_command(cmd, robot_prefix));
     drop_inert(&mut steps);

@@ -1991,6 +1991,23 @@ pub(crate) fn is_status_test(command: &str) -> bool {
     matches!(command.trim().trim_start_matches(['@', '+']).split_whitespace().next(), Some("test" | "["))
 }
 
+/// Whether a command line is one command that prints what is in the files it
+/// names and writes to none of them, so each is as it was once it has run.
+pub(crate) fn only_shows(command: &str) -> bool {
+    let line = command.trim().trim_start_matches(['@', '+']);
+    let Some(robot::SimpleCommand { words, redirections }) = robot::SimpleCommand::read(line) else { return false };
+    let Some((word, args)) = words.split_first() else { return false };
+    redirections.is_empty()
+        && !has_shell_expansion(line)
+        && match word.as_str() {
+            "cat" | "head" | "tail" | "cut" => true,
+            "sort" => !args.iter().any(|a| a.starts_with("-o") || a.starts_with("--o")),
+            // A second operand is the file `uniq` writes.
+            "uniq" => args.iter().filter(|a| !a.starts_with('-')).count() < 2,
+            _ => false,
+        }
+}
+
 /// Whether a command line contains a top-level single `|` (a pipeline).
 pub(crate) fn has_pipe(s: &str) -> bool {
     split_pipe(s).len() > 1

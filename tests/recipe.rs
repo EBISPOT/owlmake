@@ -943,6 +943,80 @@ fn an_owltools_command_writes_the_file_the_move_after_it_takes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A line that only reads a file, or goes to a directory, stops the recipe where
+/// that is not there, as it stops make: the target is not made, and the build
+/// fails, from the Makefile and from the plan alone.
+#[test]
+fn a_line_that_only_reads_stops_the_recipe_where_it_fails() {
+    let dir = workdir("reading-lines");
+    let lines = [
+        ("cat", "cat missing.txt"),
+        ("sort", "sort missing.txt"),
+        ("head", "head -1 missing.txt"),
+        ("tail", "tail -1 missing.txt"),
+        ("cut", "cut -f1 missing.txt"),
+        ("uniq", "uniq missing.txt"),
+        ("cd", "cd missing-dir"),
+        ("not", "! grep -q made here.txt"),
+        ("cp", "cp here.txt"),
+    ];
+    std::fs::write(dir.join("here.txt"), "made here\n").unwrap();
+    let rules: String = lines.iter().map(|(name, line)| format!("{name}.txt:\n\t{line}\n\techo made > $@\n\n")).collect();
+    let readable = "read.txt:\n\tcat here.txt\n\tcd .\n\techo made > $@\n";
+    let makefile = format!("all: {}read.txt\n\n{rules}{readable}", lines.map(|(n, _)| format!("{n}.txt ")).concat());
+    let check = |how: &str, target: &str| {
+        let out = std::process::Command::new(BIN).args(["make", target]).current_dir(&dir).output().expect("running om");
+        let made = dir.join(target).exists();
+        let _ = std::fs::remove_file(dir.join(target));
+        let wanted = target == "read.txt";
+        assert_eq!((out.status.success(), made), (wanted, wanted), "{how}: {target}\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    let targets = || lines.iter().map(|(name, _)| format!("{name}.txt")).chain(["read.txt".to_string()]);
+    targets().for_each(|t| check("from the Makefile", &t));
+
+    let planned = std::process::Command::new(BIN)
+        .args(["make", "--regenerate", "--plan-only"])
+        .current_dir(&dir)
+        .output()
+        .expect("running om");
+    assert!(planned.status.success(), "{}", String::from_utf8_lossy(&planned.stderr));
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    targets().for_each(|t| check("from the plan alone", &t));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A command that only shows the target leaves the ontology as the command before
+/// it made it, and not as a reading of the file it was shown would have it: an
+/// OBO document written unchecked holds both names of a class, and a reading of
+/// it one.
+#[test]
+fn a_target_a_command_shows_is_written_as_its_ontology_stands() {
+    let root = workdir("shown-target");
+    std::fs::write(
+        root.join("named.ofn"),
+        "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://purl.obolibrary.org/obo/named.owl>\n\
+         Declaration(Class(<http://purl.obolibrary.org/obo/X_1>))\n\
+         AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_1> \"one\")\n\
+         AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/X_1> \"other\")\n)\n",
+    )
+    .unwrap();
+    let build = |after: &str| {
+        let targets = format!(
+            "  - target: shown.obo\n    input: named.ofn\n    needs: [named.ofn]\n    steps:\n\
+             \x20     - op: convert\n        format: obo\n        check: false\n{after}"
+        );
+        let (ok, err) = make_own_plan(&root, &targets, &["shown.obo"]);
+        assert!(ok, "the build failed:\n{err}");
+        std::fs::read_to_string(root.join("shown.obo")).unwrap()
+    };
+    let written = build("");
+    assert!(written.contains("name: one\n") && written.contains("name: other\n"), "{written}");
+    assert_eq!(build("      - op: shell\n        command: cat shown.obo\n"), written);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A class with an annotated definition, and an individual asserted to be one.
 const EMULATED_SOURCE: &str = "Prefix(obo:=<http://purl.obolibrary.org/obo/>)\n\
     Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\

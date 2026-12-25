@@ -4428,8 +4428,11 @@ fn run_shell_step_in_pipeline(
         return Err(e);
     }
     // The command may have rewritten the target in place; if it did not, this
-    // re-reads exactly what was handed over.
-    if !read_back || (!handed_over && !path.exists()) {
+    // re-reads exactly what was handed over. One that only shows the target
+    // (`cat $@`) did not, and the model stays as the steps before it made it,
+    // which holds more than a reading of the file does.
+    let shows = step_command_text(step).is_some_and(|c| recipe::only_shows(&c));
+    if !read_back || (handed_over && shows) || (!handed_over && !path.exists()) {
         return Ok(model);
     }
     crate::io::load(&path)
