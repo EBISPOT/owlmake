@@ -1467,6 +1467,13 @@ impl MakeModel {
             })
     }
 
+    /// Whether no rule is for `name` but those for any name (`%: %.gen`), or one of
+    /// those comes first.
+    pub(super) fn fits_as_any_name(&self, name: &str) -> bool {
+        !self.rules.contains_key(name)
+            && self.pattern_rules_for(name).first().is_some_and(|(rule, _)| rule.targets.iter().any(|t| t == "%"))
+    }
+
     /// Whether the `nth` pattern rule makes no name by `pattern`, whatever files
     /// there are and whatever switches a run gives: a rule defined before it for
     /// the same pattern needs no file that it does not need too.

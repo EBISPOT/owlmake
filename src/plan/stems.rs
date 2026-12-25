@@ -153,9 +153,12 @@ pub fn made_for(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
         }];
         made.gaps.clear();
     }
-    // Which names a pattern target is used for is no fact about one of them.
-    made.terminal = false;
-    made.branches.iter_mut().for_each(|branch| branch.terminal = false);
+    // Which names a pattern target is used for is no fact about one of them. The stem
+    // [`MARK`] stands for them all.
+    if stem.text != MARK {
+        made.terminal = false;
+        made.branches.iter_mut().for_each(|branch| branch.terminal = false);
+    }
     Ok(made)
 }
 

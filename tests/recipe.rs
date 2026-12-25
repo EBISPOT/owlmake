@@ -742,6 +742,20 @@ fn a_pattern_rule_that_needs_its_own_target_makes_it_only_where_it_is_named() {
     }
 }
 
+/// A rule for any name at all (`%: %.gen`) that stands under a switch gives a name one
+/// more to be made from without end, and a plan that names such a target is written.
+#[test]
+fn a_plan_is_written_with_a_rule_for_any_name_under_a_switch() {
+    let dir = workdir("any-name-under-a-switch");
+    let makefile = "X = false\nall: a.out\nifeq ($(X),true)\n%: %.gen\n\tcp $< $@\nendif\n";
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    std::fs::write(dir.join("a.out.gen"), "").unwrap();
+    let planned = make_within(&dir, &["--regenerate", "--plan-only"], 30);
+    let (ok, said) = planned.expect("the plan is not written after 30 seconds");
+    assert!(ok, "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// There is nothing to be done for a goal that is a file no rule makes, as GNU Make 4.3
 /// says of it. A name nothing makes and that is no file is refused, and so is what an
 /// option or a command of owlmake's own asks for: a folder `test` is not the

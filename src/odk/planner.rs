@@ -2723,8 +2723,9 @@ fn default_targets(
     let needs_of = |t: &str| -> Vec<String> {
         match planned(t) {
             Some(a) => a.needs.clone(),
-            // A name a pattern rule fits and the plan has no target for.
-            None if files.contains(t) || make.fits_by_its_last_part(t) => Vec::new(),
+            // A name a pattern rule fits and the plan has no target for. A rule for any
+            // name at all would give one more for each it is asked of.
+            None if files.contains(t) || make.fits_by_its_last_part(t) || make.fits_as_any_name(t) => Vec::new(),
             None => make
                 .rule_for(t)
                 .map(|(r, stem)| expanded_prereqs(repo, r, stem.as_ref(), t))
