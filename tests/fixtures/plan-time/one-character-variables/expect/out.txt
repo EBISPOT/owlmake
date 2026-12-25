@@ -1,0 +1,3 @@
+[one] [onex] [one.txt] [one.txt two.txt] []
+src/one.txt
+src/two.txt

@@ -1,0 +1,147 @@
+Prefix(:=<http://example.org/m#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/m>
+
+Declaration(Class(:A0))
+Declaration(Class(:A1))
+Declaration(Class(:A2))
+Declaration(Class(:A3))
+Declaration(Class(:A4))
+Declaration(Class(:A5))
+Declaration(Class(:A6))
+Declaration(ObjectProperty(:p0))
+Declaration(ObjectProperty(:p1))
+Declaration(ObjectProperty(:p2))
+Declaration(ObjectProperty(:p3))
+############################
+#   Object Properties
+############################
+
+# Object Property: :p2 (:p2)
+
+TransitiveObjectProperty(:p2)
+
+# Object Property: :p3 (:p3)
+
+TransitiveObjectProperty(:p3)
+
+
+############################
+#   Classes
+############################
+
+# Class: :A0 (:A0)
+
+SubClassOf(:A0 :A1)
+SubClassOf(:A0 owl:Thing)
+SubClassOf(:A0 ObjectSomeValuesFrom(:p1 ObjectSomeValuesFrom(:p3 :A3)))
+SubClassOf(:A0 ObjectSomeValuesFrom(:p2 :A0))
+SubClassOf(:A0 ObjectSomeValuesFrom(:p2 :A1))
+SubClassOf(:A0 ObjectSomeValuesFrom(:p2 :A2))
+SubClassOf(:A0 ObjectSomeValuesFrom(:p2 :A3))
+SubClassOf(:A0 ObjectSomeValuesFrom(:p2 :A4))
+SubClassOf(:A0 ObjectSomeValuesFrom(:p2 :A5))
+SubClassOf(:A0 ObjectSomeValuesFrom(:p2 :A6))
+SubClassOf(:A0 ObjectSomeValuesFrom(:p3 :A0))
+SubClassOf(:A0 ObjectSomeValuesFrom(:p3 :A1))
+SubClassOf(:A0 ObjectSomeValuesFrom(:p3 :A5))
+
+# Class: :A1 (:A1)
+
+EquivalentClasses(:A1 :A5)
+SubClassOf(:A1 :A0)
+SubClassOf(:A1 owl:Thing)
+SubClassOf(:A1 ObjectSomeValuesFrom(:p2 :A0))
+SubClassOf(:A1 ObjectSomeValuesFrom(:p2 :A1))
+SubClassOf(:A1 ObjectSomeValuesFrom(:p2 :A2))
+SubClassOf(:A1 ObjectSomeValuesFrom(:p2 :A3))
+SubClassOf(:A1 ObjectSomeValuesFrom(:p2 :A4))
+SubClassOf(:A1 ObjectSomeValuesFrom(:p2 :A5))
+SubClassOf(:A1 ObjectSomeValuesFrom(:p2 :A6))
+SubClassOf(:A1 ObjectSomeValuesFrom(:p3 :A0))
+SubClassOf(:A1 ObjectSomeValuesFrom(:p3 :A1))
+SubClassOf(:A1 ObjectSomeValuesFrom(:p3 :A5))
+
+# Class: :A2 (:A2)
+
+SubClassOf(:A2 owl:Thing)
+
+# Class: :A3 (:A3)
+
+EquivalentClasses(:A3 :A6)
+SubClassOf(:A3 :A0)
+SubClassOf(:A3 :A1)
+SubClassOf(:A3 :A5)
+SubClassOf(:A3 owl:Thing)
+SubClassOf(:A3 ObjectSomeValuesFrom(:p2 :A0))
+SubClassOf(:A3 ObjectSomeValuesFrom(:p2 :A1))
+SubClassOf(:A3 ObjectSomeValuesFrom(:p2 :A2))
+SubClassOf(:A3 ObjectSomeValuesFrom(:p2 :A3))
+SubClassOf(:A3 ObjectSomeValuesFrom(:p2 :A4))
+SubClassOf(:A3 ObjectSomeValuesFrom(:p2 :A5))
+SubClassOf(:A3 ObjectSomeValuesFrom(:p2 :A6))
+SubClassOf(:A3 ObjectSomeValuesFrom(:p3 :A0))
+SubClassOf(:A3 ObjectSomeValuesFrom(:p3 :A1))
+SubClassOf(:A3 ObjectSomeValuesFrom(:p3 :A5))
+
+# Class: :A4 (:A4)
+
+SubClassOf(:A4 :A0)
+SubClassOf(:A4 :A1)
+SubClassOf(:A4 :A2)
+SubClassOf(:A4 :A3)
+SubClassOf(:A4 :A5)
+SubClassOf(:A4 :A6)
+SubClassOf(:A4 owl:Thing)
+SubClassOf(:A4 :A2)
+SubClassOf(:A4 ObjectSomeValuesFrom(:p2 :A0))
+SubClassOf(:A4 ObjectSomeValuesFrom(:p2 :A1))
+SubClassOf(:A4 ObjectSomeValuesFrom(:p2 :A2))
+SubClassOf(:A4 ObjectSomeValuesFrom(:p2 :A3))
+SubClassOf(:A4 ObjectSomeValuesFrom(:p2 :A4))
+SubClassOf(:A4 ObjectSomeValuesFrom(:p2 :A5))
+SubClassOf(:A4 ObjectSomeValuesFrom(:p2 :A6))
+SubClassOf(:A4 ObjectSomeValuesFrom(:p3 :A0))
+SubClassOf(:A4 ObjectSomeValuesFrom(:p3 :A1))
+SubClassOf(:A4 ObjectSomeValuesFrom(:p3 :A5))
+
+# Class: :A5 (:A5)
+
+SubClassOf(:A5 owl:Thing)
+SubClassOf(:A5 ObjectSomeValuesFrom(:p2 :A0))
+SubClassOf(:A5 ObjectSomeValuesFrom(:p2 :A1))
+SubClassOf(:A5 ObjectSomeValuesFrom(:p2 :A2))
+SubClassOf(:A5 ObjectSomeValuesFrom(:p2 :A3))
+SubClassOf(:A5 ObjectSomeValuesFrom(:p2 :A4))
+SubClassOf(:A5 ObjectSomeValuesFrom(:p2 :A5))
+SubClassOf(:A5 ObjectSomeValuesFrom(:p2 :A6))
+SubClassOf(:A5 ObjectSomeValuesFrom(:p3 :A0))
+SubClassOf(:A5 ObjectSomeValuesFrom(:p3 :A1))
+SubClassOf(:A5 ObjectSomeValuesFrom(:p3 :A5))
+SubClassOf(:A5 ObjectSomeValuesFrom(:p3 ObjectSomeValuesFrom(:p1 :A6)))
+
+# Class: :A6 (:A6)
+
+SubClassOf(:A6 :A0)
+SubClassOf(:A6 :A1)
+SubClassOf(:A6 :A5)
+SubClassOf(:A6 owl:Thing)
+SubClassOf(:A6 ObjectSomeValuesFrom(:p2 :A0))
+SubClassOf(:A6 ObjectSomeValuesFrom(:p2 :A1))
+SubClassOf(:A6 ObjectSomeValuesFrom(:p2 :A2))
+SubClassOf(:A6 ObjectSomeValuesFrom(:p2 :A3))
+SubClassOf(:A6 ObjectSomeValuesFrom(:p2 :A4))
+SubClassOf(:A6 ObjectSomeValuesFrom(:p2 :A5))
+SubClassOf(:A6 ObjectSomeValuesFrom(:p2 :A6))
+SubClassOf(:A6 ObjectSomeValuesFrom(:p3 :A0))
+SubClassOf(:A6 ObjectSomeValuesFrom(:p3 :A1))
+SubClassOf(:A6 ObjectSomeValuesFrom(:p3 :A5))
+
+
+)

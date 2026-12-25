@@ -982,6 +982,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         asked_for: goals.clone(),
         goals: artefacts.clone(),
         rebuild_imports: options.rebuilds("imports"),
+        rebuild_mirrors: options.rebuilds("mirrors"),
     };
     let run_one = |t: &str, kind: &Kind, repo: &OdkRepo, plan: &Plan| -> Result<()> {
         match kind {
@@ -1139,9 +1140,9 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         }
     }
     // Whatever this run wrote on its way to something else and does not keep —
-    // excluding the targets the caller actually asked for, which are goals rather
-    // than intermediates however the plan classifies them.
-    let goals: Vec<String> = kinds.iter().map(|(t, _)| t.clone()).collect();
+    // excluding the targets the caller named, which are goals rather than
+    // intermediates however the plan classifies them. What a goal needs is none:
+    // `all: out.txt` keeps no `out.txt` the build says it removes.
     build::sweep_transients(&repo, &full_plan, &goals, &there_before);
     if !failures.is_empty() || artefact_err.is_some() {
         let mut parts: Vec<String> = Vec::new();
@@ -1632,8 +1633,9 @@ fn is_run_input(name: &str) -> bool {
     matches!(name, "TODAY" | "VERSION" | "CLOCK")
 }
 
-/// What a run gives the variables the configuration assigns, where it differs
-/// from the value the plan is written under, by name. The last assignment of a
+/// What a run gives the variables the configuration assigns, and the parameters
+/// that decided part of the plan's shape, where it differs from the value the
+/// plan is written under, by name. The last assignment of a
 /// name is the one the run takes: its own command line's, after what the make
 /// that started it handed down.
 ///
@@ -1649,8 +1651,9 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         if is_run_input(name) {
             continue;
         }
-        let Some(planned) = plan.assigned.get(name) else { continue };
-        let same = match planned {
+        let of_a_parameter = || plan.parameters.get(name).filter(|p| p.fixed).map(|p| Some(p.default.clone()));
+        let Some(planned) = plan.assigned.get(name).cloned().or_else(of_a_parameter) else { continue };
+        let same = match &planned {
             _ if read_first_otherwise(plan, name, value) => false,
             Some(planned) if planned.trim() == value.trim() => true,
             Some(planned) if name == crate::plan::LAUNCHER => {
@@ -1693,9 +1696,17 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
         let mut plan = spec::bind_assignments(plan, Some(&entry));
         // The build is now the one under those values.
         for (name, value) in entry {
+            plan.parameters.remove(&name);
             plan.assigned.insert(name, Some(value));
         }
         return Ok(plan);
+    }
+    if let Some((name, value, parameter)) =
+        differing.iter().filter(|(name, _)| !plan.assigned.contains_key(*name)).find_map(|(name, value)| {
+            Some((name, value, plan.parameters.get(name)?))
+        })
+    {
+        return Err(decided_under_another(name, value, "the command line", parameter));
     }
     // Named by the first value no entry gives that variable, or else the first.
     let given_by_recipes = |name: &str| -> Vec<String> {
@@ -1763,13 +1774,26 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
     )
 }
 
+/// The refusal of a run whose `value` for the parameter `name` is none the plan
+/// describes the build under.
+fn decided_under_another(name: &str, value: &str, from: &str, parameter: &crate::plan::Parameter) -> anyhow::Error {
+    anyhow::anyhow!(
+        "`{name}={value}`, from {from}, asks for a build this plan does not describe: the plan \
+         was written with `{name}` {}, and part of its shape was decided under that.",
+        if parameter.default.is_empty() { "unset".to_string() } else { format!("as `{}`", parameter.default) },
+    )
+}
+
 /// The value this run gives each parameter the plan declares: the one named on
 /// the command line, else the one the run's environment holds, else the
 /// parameter's default. A parameter the build gives its default itself takes
 /// no value from the environment ([`crate::plan::Parameter::command_line_only`]).
 ///
 /// A parameter the plan's shape was decided under describes the build under
-/// its default alone, so a run that gives it another value is refused.
+/// its default, and under each value a recipe of the build gives it
+/// ([`Plan::recipe_assignments`]). A run that gives it another value is refused:
+/// here, but for one named on the command line that such an entry may hold,
+/// which [`bind_assigned`] decides once the entries hold the run's version.
 fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(String, String)>> {
     let mut values = Vec::with_capacity(plan.parameters.len());
     for (name, parameter) in &plan.parameters {
@@ -1780,20 +1804,13 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
         };
         let (value, from) = named.or_else(in_environment).unwrap_or_else(|| (parameter.default.clone(), "the plan"));
         // What a command line gives a variable the build also assigns is held to
-        // both of its values where the plan is bound to them ([`bind_assigned`]).
-        let named_over_an_assignment = from == "the command line" && plan.assigned.contains_key(name);
-        if parameter.fixed && !named_over_an_assignment {
-            if value.trim() != parameter.default.trim() {
-                bail!(
-                    "`{name}={value}`, from {from}, asks for a build this plan does not describe: the plan \
-                     was written with `{name}` {}, and part of its shape was decided under that.",
-                    if parameter.default.is_empty() {
-                        "unset".to_string()
-                    } else {
-                        format!("as `{}`", parameter.default)
-                    },
-                );
-            }
+        // both of its values, and one a recipe gives too to the values recipes
+        // give, where the plan is bound to them ([`bind_assigned`]).
+        let settled_there = from == "the command line"
+            && (plan.assigned.contains_key(name)
+                || plan.recipe_assignments.iter().any(|entry| entry.contains_key(name)));
+        if parameter.fixed && value.trim() != parameter.default.trim() && !settled_there {
+            return Err(decided_under_another(name, &value, from, parameter));
         }
         values.push((name.clone(), value));
     }

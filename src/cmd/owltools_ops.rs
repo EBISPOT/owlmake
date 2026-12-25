@@ -438,7 +438,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
         }
         // The save writes the ROOT ontology: inlined-closure axioms come back
         // out and the `owl:imports` declarations go back in.
-        crate::cmd::restore_root_for_save(&mut model);
+        crate::cmd::set_imports_apart(&mut model);
         crate::io::save_as(&mut model, std::path::Path::new(&out), fmt)?;
     }
     Ok(0)

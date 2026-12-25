@@ -1,0 +1,17 @@
+format-version: 1.2
+import: http://purl.obolibrary.org/obo/yy.owl
+ontology: xx
+
+[Term]
+id: XX:1
+name: a
+relationship: YY:9 YY:1
+relationship: YY:9 YY:3
+
+[Term]
+id: XX:2
+is_a: frag
+is_a: http://e.org/other
+is_a: XX:1 ! a
+is_a: YY:1
+

@@ -52,6 +52,19 @@ pub(crate) struct Read {
     /// ontology it imports gives it: the statements are translated as though it
     /// declared each, which it does not ([`crate::io::model_from_statements`]).
     pub lent: Vec<(Kind, String)>,
+    /// The statements nothing is read from.
+    pub unread: Vec<Unread>,
+}
+
+/// A statement of the document the reader reads nothing from: its nodes by name,
+/// a literal by its lexical form.
+#[derive(Clone, Debug)]
+pub(crate) struct Unread {
+    pub subject: String,
+    pub predicate: String,
+    pub object: String,
+    /// Whether the object is a literal.
+    pub literal: bool,
 }
 
 /// The annotation properties OWL defines in its own namespace. A statement
@@ -87,6 +100,8 @@ pub(crate) struct Statements {
     /// reader files it under, with its index.
     literals: std::collections::HashMap<(Term, Term, u32), usize>,
     prefixes: Vec<(String, String)>,
+    /// Whether the document's untyped literals are `xsd:string`s.
+    pub types_strings: bool,
     trace: bool,
 }
 
@@ -104,14 +119,50 @@ impl Statements {
             typed_strings: Default::default(),
             literals: Default::default(),
             prefixes: Vec::new(),
+            types_strings: false,
             trace,
         }
+    }
+
+    /// The statements the reader left, in the order a hash set of them iterates.
+    fn unread(&self, left: Vec<(Term, Term, Result<Term, u32>)>) -> Vec<Unread> {
+        use crate::owlapi_hash::{hashset_order, iri_hash, java_string_hash};
+        // A blank node's name is one word, where an IRI's hash is of its two halves.
+        let hash = |name: &str| if name.starts_with("_:") { java_string_hash(name) } else { iri_hash(name) };
+        let mut found: Vec<(i32, Unread)> = Vec::with_capacity(left.len());
+        for (s, p, o) in left {
+            let (subject, predicate) = (self.order.name(s).to_string(), self.order.name(p).to_string());
+            let (of_object, object, literal) = match o {
+                Ok(o) => (hash(self.order.name(o)), self.order.name(o).to_string(), false),
+                Err(l) => {
+                    let (value, lang, datatype) = self.order.literal_parts(l);
+                    // A string the document gives no datatype is a plain literal, as a
+                    // tagged one is.
+                    let typed = self.types_strings
+                        || self.literals.get(&(s, p, l)).is_some_and(|at| self.typed_strings.contains(at));
+                    let datatype = if !lang.is_empty() || datatype == XSD_STRING && !typed {
+                        "http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral"
+                    } else {
+                        datatype
+                    };
+                    let parts = [java_string_hash(value), java_string_hash(lang), hash(datatype)];
+                    let of_literal = parts.into_iter().fold(37i32, |h, part| h.wrapping_mul(37).wrapping_add(part));
+                    (of_literal, value.to_string(), true)
+                }
+            };
+            let own = hash(&subject).wrapping_mul(37).wrapping_add(hash(&predicate).wrapping_mul(17));
+            found.push((own.wrapping_add(of_object), Unread { subject, predicate, object, literal }));
+        }
+        let hashes: Vec<i32> = found.iter().map(|(h, _)| *h).collect();
+        let mut found: Vec<Option<Unread>> = found.into_iter().map(|(_, u)| Some(u)).collect();
+        hashset_order(&hashes).into_iter().filter_map(|at| found[at].take()).collect()
     }
 
     /// The document read: its statements, each once where the document first
     /// makes it, each anonymous individual labelled with the name it takes.
     pub(crate) fn finish(mut self) -> Read {
-        let names = self.order.end();
+        let mut names = self.order.end();
+        let unread = self.unread(std::mem::take(&mut names.unread));
         // The reader holds a document's statements as a set: a statement made
         // twice is one statement.
         let mut seen = std::collections::HashSet::with_capacity(self.statements.len());
@@ -208,7 +259,7 @@ impl Statements {
             typed_strings: self.typed_strings,
             header_copies,
         };
-        Read { statements, order, next: names.next, prefixes: self.prefixes, individual_annotations, lent }
+        Read { statements, order, next: names.next, prefixes: self.prefixes, individual_annotations, lent, unread }
     }
 
     /// What [`Read::lent`] holds: the kinds a statement of the document is read

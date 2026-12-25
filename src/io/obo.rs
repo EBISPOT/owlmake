@@ -381,8 +381,8 @@ const XSD_TERMS: &[&str] = &[
 /// `IAO:0000115`, `xref` `oboInOwl:hasDbXref` and so on through the OBO
 /// annotation vocabulary; an id with a prefix or a scheme expands as an id; a
 /// bare name that the document uses as an id first ([`first_uses`]) names what
-/// that id does; any other name is in the oboInOwl namespace. A name with a space names no property, and the read
-/// fails ([`load`] reports it).
+/// that id does; any other name is in the oboInOwl namespace. A name with a
+/// space names no property, and the read fails ([`load`] reports it).
 fn tag_iri(tag: &str) -> String {
     if let Some(iri) = annotation_vocabulary(tag) {
         return iri.to_string();
@@ -1036,6 +1036,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
             metadata_tags.insert(property_iri(id));
         }
     }
+
 
     // The header's annotations, each with the tag it is read from: a header
     // `property_value:`/`remark:` line is an ontology-level annotation, so the
@@ -2975,21 +2976,23 @@ impl Ctx {
     /// different one.
     fn individual_id(&self, iri: &str) -> String {
         let id = self.curie(iri);
-        let expands_back = if id.starts_with("http://") || id.starts_with("https://") {
-            id == iri
-        } else {
-            match id.split_once(':') {
-                Some((prefix, local)) => match self.idspaces.iter().find(|(p, _)| p == prefix) {
-                    Some((_, ns)) => format!("{ns}{local}") == iri,
-                    None => expand_obo_id(&id) == iri,
-                },
-                None => expand_obo_id(&id) == iri,
-            }
-        };
-        if expands_back {
+        if self.expands_to(&id, iri) {
             id
         } else {
             iri.to_string()
+        }
+    }
+    /// Whether the reader expands `id` to `iri`.
+    fn expands_to(&self, id: &str, iri: &str) -> bool {
+        if id.starts_with("http://") || id.starts_with("https://") {
+            return id == iri;
+        }
+        let declared = id
+            .split_once(':')
+            .and_then(|(prefix, local)| Some((self.idspaces.iter().find(|(p, _)| p == prefix)?, local)));
+        match declared {
+            Some(((_, ns), local)) => iri.strip_prefix(ns.as_str()) == Some(local),
+            None => expand_obo_id(id) == iri,
         }
     }
     /// The IRI shortened against a namespace the DOCUMENT declares, or `None` when
@@ -4401,9 +4404,12 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     // An id no frame of the document names — that of an entity an import
     // labels, or of an individual — is commented with the name the ontologies
     // give the entity it stands for, while the document imports any and has
-    // their labels.
+    // their labels. A cleaned document is written from its own frames and names
+    // nothing else. The ids are only compared, so they use none of the document's
+    // prefixes.
     let importing = model.ont.iter().any(|ac| matches!(ac.component, horned_owl::model::Component::Import(_)));
-    if let Some(closure) = model.imports_closure.as_ref().filter(|closure| importing && !closure.labels.is_empty()) {
+    if let Some(closure) = model.imports_closure.as_ref().filter(|closure| importing && !model.obo_cleaned && !closure.labels.is_empty()) {
+        let used = ctx.used.borrow().clone();
         for (iri, name) in closure.names(&crate::cmd::banner_doc_of(model, true)) {
             let id = ctx.id(&iri);
             // An id under a prefix of the document's own stands for the OBO IRI
@@ -4417,6 +4423,7 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
                 labels.entry(id).or_insert(name);
             }
         }
+        *ctx.used.borrow_mut() = used;
     }
 
     // The body is buffered because the header's `idspace:` lines can only be

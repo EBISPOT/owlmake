@@ -101,6 +101,7 @@ pub mod owlfunc;
 pub mod owlapi_ttl;
 pub mod owlrdf;
 pub mod owx;
+pub mod rdf_graph;
 pub(crate) mod rdfxml;
 pub(crate) mod shared_key;
 pub mod turtle;
@@ -248,8 +249,69 @@ fn read_ontology_bytes(path: &Path) -> Result<Vec<u8>> {
 
 pub fn load(path: &Path) -> Result<Model> {
     let open = imports::alone(path);
-    let mut model = read_document(path, None)?;
+    let mut model = report_unread(read_document(path, None)?)?;
     open.settle(&mut model);
+    Ok(model)
+}
+
+thread_local! {
+    /// The statements the document just read left unread.
+    static UNREAD: std::cell::RefCell<Vec<rdfxml::Unread>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Say which statements of the RDF document `model` was read from state nothing
+/// an ontology holds — an `owl:Annotation` block about nothing, a restriction
+/// nothing uses — with a hint where they are a mistake with a known remedy. They
+/// are an error under `--strict`. An import's are not reported: the document that
+/// imports it is the one that was asked for.
+fn report_unread(model: Model) -> Result<Model> {
+    let unread = UNREAD.with(|u| std::mem::take(&mut *u.borrow_mut()));
+    if unread.is_empty() {
+        return Ok(model);
+    }
+    let named = |node: &str| if node.starts_with("_:") { node.to_string() } else { format!("<{node}>") };
+    let mut lines = String::new();
+    for u in &unread {
+        let object = if u.literal { u.object.clone() } else { named(&u.object) };
+        lines += &format!("\n - {} {} {object}.", named(&u.subject), named(&u.predicate));
+    }
+    if unread.iter().any(|u| !u.literal && u.object == "http://www.w3.org/1999/02/22-rdf-syntax-ns#Statement") {
+        lines += "\n\nHint: you may be using RDF reification - try replacing 'rdf:Statement' with 'owl:Axiom'";
+    }
+    let vocabulary = [
+        "http://www.w3.org/2002/07/owl#",
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+        "http://www.w3.org/2000/01/rdf-schema#",
+    ];
+    let mut undeclared: Vec<&str> = Vec::new();
+    for u in unread.iter().filter(|u| !vocabulary.iter().any(|ns| u.predicate.starts_with(ns))) {
+        if !undeclared.contains(&u.predicate.as_str()) {
+            undeclared.push(&u.predicate);
+        }
+    }
+    if !undeclared.is_empty() {
+        let declared: std::collections::HashSet<&str> = model
+            .ont
+            .iter()
+            .filter_map(|ac| entities::declaration(&ac.component).map(|(_, iri)| iri))
+            .collect();
+        undeclared.retain(|p| !declared.contains(p));
+    }
+    if !undeclared.is_empty() {
+        let hashes: Vec<i32> = undeclared.iter().map(|p| crate::owlapi_hash::iri_hash(p)).collect();
+        lines += "\n\nHint: you have undeclared predicates - try adding 'rdf:type' declarations to the following:";
+        for at in crate::owlapi_hash::hashset_order(&hashes) {
+            lines += &format!("\n - {}", undeclared[at]);
+        }
+    }
+    let count = unread.len();
+    if run_options().strict {
+        bail!("UNPARSED TRIPLES ERROR input ontology contains {count} triple(s) that could not be parsed:{lines}\n");
+    }
+    crate::cmd::reason::log_error(
+        "org.obolibrary.robot.IOHelper",
+        &format!("Input ontology contains {count} triple(s) that could not be parsed:{lines}\n"),
+    );
     Ok(model)
 }
 
@@ -314,10 +376,14 @@ fn read_import(origin: &imports::Origin) -> Result<Model> {
 
 /// The document of `origin`, as the one being read.
 fn read_origin(origin: &imports::Origin) -> Result<Model> {
-    match origin {
+    // What an import leaves unread is not said of the document that names it.
+    let unread = UNREAD.take();
+    let read = match origin {
         imports::Origin::File(path) => read_document(path, None),
         imports::Origin::Web(iri) => fetch_document(iri, None),
-    }
+    };
+    UNREAD.set(unread);
+    read
 }
 
 /// An imported document as [`number_import`] reads it.
@@ -461,7 +527,7 @@ pub fn load_with(path: &Path, format: Option<&str>) -> Result<Model> {
         Some(name) => {
             let fmt = Format::from_name(name)?;
             let open = imports::alone(path);
-            let mut model = read_document(path, Some(fmt))?;
+            let mut model = report_unread(read_document(path, Some(fmt))?)?;
             open.settle(&mut model);
             Ok(model)
         }
@@ -512,7 +578,7 @@ pub fn load_iri(iri: &str, format: Option<&str>) -> Result<Model> {
         return load_with(&path, format).with_context(|| format!("loading {iri}"));
     }
     let open = imports::alone(Path::new(iri));
-    let mut model = fetch_document(iri, format)?;
+    let mut model = report_unread(fetch_document(iri, format)?)?;
     open.settle(&mut model);
     Ok(model)
 }
@@ -1543,11 +1609,13 @@ fn version_iri_statement(ont: &mut Onto) {
 
 /// Load an ontology of the given format from any buffered reader.
 pub fn load_from<R: BufRead>(reader: R, fmt: Format) -> Result<Model> {
+    UNREAD.with(|u| u.borrow_mut().clear());
     let mut model = guard_parse(fmt, move || load_from_raw(reader, fmt))?;
     ontology_id_as_made(&mut model)?;
     literals_as_made(&mut model.ont);
     canonicalize_rules(&mut model);
     as_read(&mut model);
+    model.syntax = Some(fmt);
     Ok(model)
 }
 
@@ -1727,7 +1795,8 @@ fn canonicalize_rules(model: &mut Model) {
 /// The model a document's statements translate to, its anonymous individuals
 /// named as [`rdfxml::Statements`] named them; the run's counter goes on after
 /// them. `syntax` names the document's syntax in an error.
-pub(crate) fn model_from_statements(read: rdfxml::Read, syntax: &str) -> Result<Model> {
+pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Result<Model> {
+    UNREAD.with(|u| *u.borrow_mut() = std::mem::take(&mut read.unread));
     let b = horned_owl::model::Build::new_rc();
     let mut rdf_cfg = ParserConfiguration::new(&b);
     rdf_cfg.lax = !run_options().strict;
@@ -2017,6 +2086,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let trace = std::env::var_os("OM_RDF_TRACE").is_some();
             let read = rdfxml::read(&buf, anon_counter(), trace, document_iri())?;
             let rdf_prefixes = rdfxml_prefixes(&read.prefixes);
+            let declared_default = read.prefixes.iter().rfind(|(name, _)| name.is_empty()).map(|(_, ns)| ns.clone());
             let idspaces = rdfxml_idspaces(&rdf_prefixes);
             // The SHARING scans are read on the same terms as the two above:
             // blank-node sharing is a property of the source that every later step
@@ -2030,6 +2100,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let mut model = model_from_statements(read, "RDF/XML")?;
             model.idspaces = idspaces;
             model.rdf_prefixes = rdf_prefixes;
+            model.declared_default = declared_default;
             model.owl_genid_refs = owl_genid_refs;
             model.owl_label_order = owl_label_order;
             model.owl_shared_owners = owl_shared_owners;
@@ -2530,22 +2601,14 @@ pub fn save_as(model: &mut Model, path: &Path, fmt: Format) -> Result<()> {
     Ok(())
 }
 
-/// The model's RDF rendering, which is what a query reads: the RDF/XML a file
-/// of the model holds, written as [`save_as`] writes it, read back as a graph
-/// (every XML literal a typed literal — see [`owlrdf::read_as_graph`]).
-pub(crate) fn rendering(model: &Model) -> Result<Vec<u8>> {
-    let mut rdf = Vec::new();
-    rendering_to(model, &mut rdf)?;
-    Ok(rdf)
-}
-
-/// [`rendering`], written to `writer` as it is rendered. A document with an IRI
-/// and no anonymous individual streams out front to back (see
-/// [`owlrdf::try_save`]), so a reader on another thread can follow the renderer.
-pub(crate) fn rendering_to<W: Write>(model: &Model, writer: W) -> Result<()> {
+/// The model's RDF graph, which is what a query reads: the statements the RDF
+/// rendering of the model makes, in order, each blank node under its number
+/// ([`rdf_graph`]).
+pub fn statements(model: &Model) -> Vec<rdf_graph::Statement> {
     let mut copy = model.clone();
     normalize_set_operands(&mut copy);
-    owlrdf::read_as_graph(|| write_to_with(&mut copy, writer, Format::RdfXml, RdfXmlWriter::Owlapi))
+    owlrdf::key_untyped_literals_as(&copy);
+    genid::statements(&copy)
 }
 
 /// Build a `CmOnto` view for the XML/functional writers WITHOUT emptying the
@@ -2737,14 +2800,7 @@ fn write_to_with<W: Write>(
             let labels_opt = if labels.is_empty() { None } else { Some(&labels) };
             // Imports whose order the document is to keep come first; the others
             // follow in the order of their IRIs, namespace before local name.
-            let mut order: Vec<String> = model
-                .ont
-                .iter()
-                .filter_map(|ac| match &ac.component {
-                    horned_owl::model::Component::Import(i) => Some(i.0.to_string()),
-                    _ => None,
-                })
-                .collect();
+            let mut order = model.imports();
             order.sort_by(|a, b| natural_order::iri_cmp(a, b));
             order.splice(..0, model.import_order.iter().cloned());
             // Carry the RDF/XML document prefixes (the verbatim input xmlns, incl.
@@ -3092,20 +3148,19 @@ pub(crate) fn comment_labels(model: &Model) -> std::collections::HashMap<String,
     // A document merged in after the pipeline opened is one more the banners draw
     // from, so the labels are settled now, under the identity the document is
     // written with.
-    if !model.banner_docs.is_empty() {
-        let (iri, version) = crate::build::model_ontology_id(model);
-        let own = crate::cmd::doc_labels(model);
-        crate::cmd::fold_banner_docs(&model.banner_docs, iri.as_deref(), version.as_deref(), &own)
-    } else if !model.banner_labels.is_empty() {
-        model.banner_labels.clone()
-    } else {
+    if model.banner_docs.is_empty() && model.banner_labels.is_empty() {
         crate::cmd::rdfs_labels(model)
+    } else {
+        crate::cmd::closure_labels(model)
     }
 }
 
 /// The default (`:`) namespace a functional-syntax write binds: the ontology IRI
-/// plus `#`, unless the document already binds one.
+/// plus `#`, unless the document already binds one or is written with another.
 fn prefixes_default_ns(model: &Model, document: &PrefixMapping) -> Option<String> {
+    if model.default_namespace.is_some() {
+        return model.default_namespace.clone();
+    }
     if document.mappings().any(|(p, _)| p.is_empty()) {
         return None;
     }

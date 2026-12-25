@@ -87,12 +87,24 @@ pub fn load_as<R: BufRead>(mut reader: R, fmt: RdfFormat) -> Result<Model> {
     reader.read_to_end(&mut buf)?;
     let syntax = if fmt == RdfFormat::NTriples { "N-Triples" } else { "Turtle" };
     let trace = std::env::var_os("OM_RDF_TRACE").is_some();
-    let mut statements = crate::io::rdfxml::Statements::new(crate::io::anon_counter(), trace);
-    let mut unlabelled = crate::io::unlabelled_nodes();
     let base = crate::io::document_iri();
-    let parsed = parse::read(&String::from_utf8_lossy(&buf), base.as_deref(), &mut unlabelled, &mut statements);
-    crate::io::set_unlabelled_nodes(unlabelled);
-    parsed.map_err(|e| anyhow!("parsing {syntax}: {e}"))?;
+    let text = String::from_utf8_lossy(&buf);
+    let parse = |iris: parse::Iris| -> Result<(crate::io::rdfxml::Statements, bool)> {
+        let mut statements = crate::io::rdfxml::Statements::new(crate::io::anon_counter(), trace);
+        // An untyped literal in Turtle or N-Triples is an `xsd:string`, but stays
+        // untyped in a document read with its IRIs as they are written.
+        let types_strings = iris == parse::Iris::Checked;
+        statements.types_strings = types_strings;
+        let mut unlabelled = crate::io::unlabelled_nodes();
+        let parsed = parse::read(&text, base.as_deref(), iris, &mut unlabelled, &mut statements);
+        crate::io::set_unlabelled_nodes(unlabelled);
+        parsed.map(|()| (statements, types_strings))
+    };
+    // A document that is not Turtle for its IRIs alone — one holds a `{`, say —
+    // is read with them as they are written.
+    let (statements, types_strings) = parse(parse::Iris::Checked)
+        .or_else(|e| parse(parse::Iris::AsWritten).map_err(|_| e))
+        .map_err(|e| anyhow!("parsing {syntax}: {e}"))?;
     let read = statements.finish();
     let src_prefixes = read.prefixes.clone();
     let mut model = crate::io::model_from_statements(read, syntax)?;
@@ -138,7 +150,6 @@ pub fn load_as<R: BufRead>(mut reader: R, fmt: RdfFormat) -> Result<Model> {
     }
     model.idspaces = idspaces;
     model.rdf_prefixes = src_prefixes;
-    // An untyped literal in Turtle or N-Triples is an `xsd:string`.
-    model.plain_literals_typed = true;
+    model.plain_literals_typed = types_strings;
     Ok(model)
 }

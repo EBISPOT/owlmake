@@ -1,0 +1,2 @@
+PREFIX : <http://example.org/>
+DESCRIBE :Plant :Leaf ?o WHERE { ?o a :Nothing }

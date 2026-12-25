@@ -1,0 +1,4 @@
+[src.d/a.in src.d/b.in src.d/c.in] [src.d/a.in src.d/b.in src.d/a.in src.d/c.in src.d/b.in] [src.d/a.in] 3 5
+a
+b
+c

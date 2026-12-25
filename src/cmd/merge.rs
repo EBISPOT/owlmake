@@ -223,7 +223,11 @@ impl Source {
             Source::Iri(_) => None,
         };
         let (map, base) = crate::cmd::import_resolution(catalog, path)?;
-        let doc = crate::cmd::load_before_imports(catalog, path, || self.load(format, iri_catalog))?;
+        let mut doc = crate::cmd::load_before_imports(catalog, path, || self.load(format, iri_catalog))?;
+        doc.imports_from = Some(crate::model::ImportsFrom {
+            catalog: catalog.map(PathBuf::from),
+            input: path.map(PathBuf::from),
+        });
         let mut read = Vec::new();
         crate::cmd::for_each_import(
             crate::cmd::imports_of(&doc),
@@ -259,7 +263,7 @@ pub(crate) struct Imported {
     pub doc: Model,
     /// The ontologies of the same closure this one imports, directly or not,
     /// whose entities its signature counts as its own (see [`Input::fresh`]).
-    nested: Vec<usize>,
+    pub nested: Vec<usize>,
 }
 
 /// The entities the `i`th ontology of a closure reports as its signature.
@@ -320,18 +324,20 @@ impl Input {
     ///
     /// A closure an earlier command lent it stays lent, unless the merge
     /// attributes provenance: then each ontology of it is read again, on its
-    /// own. Imports nothing lent yet are read here.
+    /// own. Imports nothing lent yet are read here, from where the document they
+    /// belong to finds them, or through `catalog` for one that does not say.
     fn piped(
         mut doc: Model,
         provenance: bool,
         catalog: Option<&std::path::Path>,
     ) -> anyhow::Result<(Input, bool)> {
+        crate::cmd::take_imports_back(&mut doc);
         if !doc.import_sources.is_empty() {
             if !provenance {
                 return Ok((Input { doc, imports: Vec::new(), fresh: false }, true));
             }
             let sources = std::mem::take(&mut doc.import_sources);
-            crate::cmd::restore_root_for_save(&mut doc);
+            crate::cmd::set_imports_apart(&mut doc);
             doc.detach_import_closure();
             doc.banner_docs.truncate(1);
             let mut read = Vec::new();
@@ -344,7 +350,11 @@ impl Input {
             }
             return Ok((Input::new(doc, read, false), false));
         }
-        let (map, base) = crate::cmd::import_resolution(catalog, None)?;
+        let from = doc.imports_from.clone().unwrap_or_else(|| crate::model::ImportsFrom {
+            catalog: catalog.map(PathBuf::from),
+            input: None,
+        });
+        let (map, base) = crate::cmd::import_resolution(from.catalog.as_deref(), from.input.as_deref())?;
         let mut read = Vec::new();
         crate::cmd::for_each_import(
             crate::cmd::imports_of(&doc),
@@ -700,33 +710,11 @@ impl MergedAxioms {
 pub fn merge_into(merged: &mut Model, other: &Model, opts: &MergeOptions) {
     let mut present = MergedAxioms::of(merged);
 
-    // A merge keeps the PRIMARY's identity — but where there is no primary
-    // identity to keep, the first input merged in supplies it. `merge -i a -i b`
-    // is still a's ontology; a merge that starts from nothing is the ontology it
-    // merged.
-    //
-    // A rule whose recipe names its own inputs has no `$<` to open from, so the
-    // pipeline starts empty: ECTO's `tmp/ecto-base-release.owl` is
-    // `merge -I <the published base> remove … -o $@`, and dropping the secondary's
-    // identity there left the artefact with no `owl:Ontology` at all and an
-    // `xml:base` of the OWL namespace.
-    // Its header comes with it: the identity, and the ontology annotations that
-    // belong to that identity — title, licence, `versionInfo`. Keeping the IRI and
-    // dropping the annotations would describe the ontology it merged under a
-    // header stripped of everything the ontology says about itself.
-    let primary_has_identity =
-        merged.ont.iter().any(|c| matches!(c.component, Component::OntologyID(_)));
-    if !primary_has_identity {
-        for component in other.ont.iter() {
-            if matches!(component.component, Component::OntologyID(_) | Component::DocIRI(_)) {
-                merged.ont.insert(component.clone());
-            }
-        }
-    }
-    // The other's ontology annotations are added as the ontology adds
-    // annotations, in the order the other's readers see them: with its header,
-    // and otherwise under --include-annotations.
-    if !primary_has_identity || opts.include_annotations {
+    // A merge keeps the primary's header: its identity, or none where the
+    // primary has none, as one a template made without an IRI. The other's
+    // ontology annotations are added under `--include-annotations`, as the
+    // ontology adds annotations, in the order the other's readers see them.
+    if opts.include_annotations {
         crate::owlapi_annotations::add(&mut merged.ont, crate::owlapi_annotations::held_by(&other.ont));
     }
 
@@ -772,7 +760,7 @@ pub fn merge_into(merged: &mut Model, other: &Model, opts: &MergeOptions) {
 /// and without the secondary's evidence every blank node downstream of the first
 /// shared one is renumbered.
 ///
-/// Public because the BUILD merges by a different route (`build::merge_file_into`,
+/// Public because the BUILD merges by a different route (`build::merge_loaded_into`,
 /// which streams a file's axioms into the threaded model rather than building a
 /// merge result). That route must carry this alongside prefixes and idspaces, or a
 /// product like EFO's `build/efo.owl` loses MONDO's shared relax nodes and shifts

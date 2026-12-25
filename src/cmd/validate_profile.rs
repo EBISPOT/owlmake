@@ -39,91 +39,36 @@ pub fn step(
     // checks are not a subset of DL's), so a defaulted answer would not even be
     // conservative. Checked before the input is loaded.
     let Some(profile_name) = args.profile.as_deref() else {
-        bail!("Missing Profile Error: a profile must be specified with --profile (DL, EL, QL, RL or Full)");
+        bail!("MISSING PROFILE ERROR a profile is required: --profile DL, EL, QL, RL or Full");
     };
+    let profile = Profile::parse(profile_name).ok_or_else(|| {
+        anyhow::anyhow!("INVALID PROFILE ERROR unknown profile: {profile_name}")
+    })?;
     let mut model = crate::cmd::take_or_load(piped, args.input.as_deref(), &args.common)?;
     args.common.apply(&mut model)?;
 
-    // OWL 2 Full imposes no restrictions — there is nothing to check, so it never
-    // produces violations. Handle it here since the underlying profile checker
-    // only models the EL/QL/RL/DL sub-profiles.
-    if profile_name.eq_ignore_ascii_case("Full") {
-        // Name the profile in full ("OWL 2 Full", not "OWL 2") so the report says
-        // which profile was asked for.
-        let report = format!("{}\n", header("OWL 2 Full", &[]));
-        match &args.output {
-            Some(p) => std::fs::write(p, report)?,
-            None => print!("{report}"),
-        }
-        return Ok(Some(model));
-    }
+    let (root, imports) = crate::cmd::closure_documents(&model)?;
+    // An ontology with no IRI is named by the number of ontology IDs reading it
+    // had made.
+    let format = args.input.as_deref().and_then(|p| crate::io::format_of(p).ok());
+    let unnamed = format!("Anonymous-{}", 2 + crate::cmd::diff::ids_read(format, true));
+    let violations = profile::violations(&root, &imports, &unnamed, profile);
 
-    let profile = Profile::parse(profile_name).ok_or_else(|| {
-        anyhow::anyhow!("unknown profile: {profile_name} (use EL/QL/RL/DL/Full)")
-    })?;
-
-    let violations = profile::validate(&model, profile);
-
-    // The report is the profile name, `" Profile Report: "`, then either the
-    // in-profile marker or one `\n`-prefixed line per violation. A failing profile
-    // check prints this file, so it IS the error message a curator reads — the
-    // wording and layout are part of the command's contract.
-    let report = format!("{}\n", header(profile.name(), &violations));
-
+    // A failing profile check prints this report, so it IS the error message a
+    // curator reads — the wording and layout are part of the command's contract.
+    let report = profile::report(profile, &violations);
     match &args.output {
         Some(p) => std::fs::write(p, &report)?,
-        None => print!("{report}"),
+        None => println!("{report}"),
     }
 
     if !violations.is_empty() {
-        bail!("{} {} profile violation(s)", violations.len(), profile.name());
+        let (iri, _) = crate::build::model_ontology_id(&root);
+        bail!(
+            "PROFILE VIOLATION ERROR {} violates profile {}",
+            iri.as_deref().unwrap_or("null"),
+            profile_name.to_uppercase()
+        );
     }
     Ok(Some(model))
-}
-
-/// Render the profile report body (no trailing newline).
-fn header(name: &str, violations: &[profile::Violation]) -> String {
-    let mut s = format!("{name} Profile Report: ");
-    if violations.is_empty() {
-        s.push_str("[Ontology and imports closure in profile]");
-        return s;
-    }
-    for v in violations {
-        // The offending axiom is identified after the message by its kind, which
-        // is what `Violation` records.
-        s.push('\n');
-        s.push_str(&format!("{} [{}]", v.reason, v.axiom_kind));
-    }
-    s
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn v(reason: &str) -> profile::Violation {
-        profile::Violation {
-            axiom_kind: "SubClassOf".to_string(),
-            reason: reason.to_string(),
-        }
-    }
-
-    #[test]
-    fn clean_report_is_owlapi_shaped() {
-        assert_eq!(
-            header("OWL 2 DL", &[]),
-            "OWL 2 DL Profile Report: [Ontology and imports closure in profile]"
-        );
-    }
-
-    #[test]
-    fn violations_are_newline_prefixed_after_the_header() {
-        let report = header("OWL 2 DL", &[v("Use of undeclared class: http://x/A")]);
-        assert_eq!(
-            report,
-            "OWL 2 DL Profile Report: \nUse of undeclared class: http://x/A [SubClassOf]"
-        );
-        // The header keeps its trailing space even when violations follow.
-        assert!(report.starts_with("OWL 2 DL Profile Report: \n"));
-    }
 }

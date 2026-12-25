@@ -486,6 +486,8 @@ pub(crate) struct Names {
     pub header_copies: Vec<HeaderCopy>,
     /// The count after the document: the next blank node's number.
     pub next: u64,
+    /// The statements no axiom, annotation or expression is read from.
+    pub unread: Vec<(Term, Term, Result<Term, Lit>)>,
 }
 
 pub(crate) struct Order {
@@ -1863,13 +1865,30 @@ impl Order {
                 this.pred_handle(PredKind::InverseOf, s, p, o);
             }
         });
+        let unread = self.unread();
         Names {
+            unread,
             individuals: self.named.iter().map(|(t, n)| (self.name(*t).to_string(), *n)).collect(),
             axiom_nodes: self.axiom_nodes.iter().map(|t| self.name(*t).to_string()).collect(),
             annotation_nodes: self.annotation_order.iter().map(|t| self.name(*t).to_string()).collect(),
             header_copies: std::mem::take(&mut self.header_copies),
             next: self.next,
         }
+    }
+
+    /// The statements still filed once every other is read: by subject, predicate
+    /// and object, or literal.
+    fn unread(&mut self) -> Vec<(Term, Term, Result<Term, Lit>)> {
+        let mut left = Vec::new();
+        self.each_resource(|_, s, p, o| left.push((s, p, Ok(o))));
+        self.each_literal(|_, s, p, l| left.push((s, p, Err(l))));
+        left
+    }
+
+    /// The lexical form of a literal, its language and its datatype.
+    pub(crate) fn literal_parts(&self, l: Lit) -> (&str, &str, &str) {
+        let LitKey { value, datatype, lang } = &self.lits[l as usize];
+        (value, lang, self.name(*datatype))
     }
 
     /// Walk the filed resource statements: subjects, then each subject's
