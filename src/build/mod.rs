@@ -4563,8 +4563,8 @@ impl Made {
                     Some(path) if !is_target(path) => self,
                     _ => Made::InModel,
                 },
-                Op::Query { updates, selects, constructs, .. } => {
-                    if selects.iter().chain(constructs).any(|(_, out)| is_target(out)) {
+                Op::Query { updates, .. } => {
+                    if op.query_outputs().iter().any(|out| is_target(out)) {
                         Made::Put
                     } else if updates.is_empty() {
                         self
@@ -5892,11 +5892,9 @@ fn step_writes_target(steps: &[Step], target: &str) -> bool {
     }
     let written = step_built_paths(steps);
     steps.iter().any(|s| match s {
-        Step::Op(Op::Query { constructs, selects, .. })
-        | Step::Partial { op: Op::Query { constructs, selects, .. }, .. } => constructs
-            .iter()
-            .chain(selects.iter())
-            .any(|(_, out)| out == target),
+        Step::Op(op @ Op::Query { .. }) | Step::Partial { op: op @ Op::Query { .. }, .. } => {
+            op.query_outputs().iter().any(|out| out == target)
+        }
         // `babelon convert --output-format json` writes the babelon PROFILE — a
         // table, not an ontology — so the model write that normally stands in for
         // a step's output would replace it with OBO Graphs JSON.
@@ -5992,9 +5990,8 @@ fn step_built_paths(steps: &[Step]) -> Vec<String> {
             Step::Op(Op::Write { path, .. }) | Step::Partial { op: Op::Write { path, .. }, .. } => {
                 out.push(path.clone());
             }
-            Step::Op(Op::Query { constructs, selects, .. })
-            | Step::Partial { op: Op::Query { constructs, selects, .. }, .. } => {
-                out.extend(constructs.iter().chain(selects.iter()).map(|(_, o)| o.clone()));
+            Step::Op(op @ Op::Query { .. }) | Step::Partial { op: op @ Op::Query { .. }, .. } => {
+                out.extend(op.query_outputs());
             }
             Step::Op(Op::Babelon { output: Some(o), .. })
             | Step::Partial { op: Op::Babelon { output: Some(o), .. }, .. } => out.push(o.clone()),
@@ -8541,7 +8538,7 @@ fn run_op(
                 &mes::parse_prio(definition_prefix),
             )?
         }
-        Op::Query { updates, selects, constructs, format, use_graphs, tdb } => {
+        Op::Query { updates, selects, constructs, queries, output_dir, format, use_graphs, tdb } => {
             // Recipe paths are relative to the ontology dir.
             let rp = |s: &str| repo.dir.join(s);
             let mut m = model;
@@ -8557,9 +8554,10 @@ fn run_op(
                     resolve_import(iri, &repo.dir, catalog).map(Some)
                 })?;
             }
-            // Updates (transform the model) + SELECTs (write result tables) in one
-            // pass; owlmake's query engine handles both.
-            if !updates.is_empty() || !selects.is_empty() {
+            // Updates (transform the model), SELECTs (write result tables) and
+            // the queries that name no output in one pass; owlmake's query engine
+            // handles them all.
+            if !updates.is_empty() || !selects.is_empty() || !queries.is_empty() {
                 // Under `--tdb`, row order is each term's first appearance in the
                 // INPUT DOCUMENT, so the query step needs the file the pipeline
                 // read — not to load from (the model is already threaded in) but
@@ -8574,10 +8572,10 @@ fn run_op(
                     construct: vec![],
                     select: vec![],
                     query_pairs: selects.iter().flat_map(|(f, o)| [rp(f), rp(o)]).collect(),
-                    queries: vec![],
+                    queries: queries.iter().map(|q| rp(q)).collect(),
                     update: updates.iter().map(|u| rp(u)).collect(),
                     output: None,
-                    output_dir: None,
+                    output_dir: (!queries.is_empty()).then(|| rp(output_dir.as_deref().unwrap_or_default())),
                     // A recipe that names no `--format` leaves the choice to the
                     // OUTPUT PATH: an empty format is "not given", and resolution
                     // falls through to the output's extension. A recipe whose
@@ -9342,12 +9340,13 @@ fn step_shell_text(step: &Step) -> Option<String> {
 /// `query` op, or spelled out in a shell step's command text.
 fn step_query_files(step: &Step) -> Vec<String> {
     match step {
-        Step::Op(Op::Query { updates, selects, constructs, .. })
-        | Step::Partial { op: Op::Query { updates, selects, constructs, .. }, .. } => updates
+        Step::Op(Op::Query { updates, selects, constructs, queries, .. })
+        | Step::Partial { op: Op::Query { updates, selects, constructs, queries, .. }, .. } => updates
             .iter()
             .cloned()
             .chain(selects.iter().map(|(q, _)| q.clone()))
             .chain(constructs.iter().map(|(q, _)| q.clone()))
+            .chain(queries.iter().cloned())
             .collect(),
         other => step_shell_text(other).map(|l| extract_query_files(&l)).unwrap_or_default(),
     }

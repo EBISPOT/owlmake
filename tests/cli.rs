@@ -9610,6 +9610,33 @@ fn extract_refuses_and_forces_as_robot_does() {
     let _ = std::fs::remove_file(&out);
 }
 
+/// `query --queries` writes each result into the folder it is given, and fails
+/// where the folder is not there, as ROBOT 1.9.10 does.
+#[test]
+fn query_makes_no_folder_for_its_results() {
+    let folder = tmp("query-folder");
+    let _ = std::fs::remove_dir_all(&folder);
+    let run = || {
+        bin()
+            .args(["query", "-i"])
+            .arg(robot_fixture("selection-options.ofn"))
+            .arg("--queries")
+            .arg(robot_fixture("select-classes.rq"))
+            .arg("--output-dir")
+            .arg(&folder)
+            .output()
+            .unwrap()
+    };
+    let out = run();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && stderr.contains("select-classes.csv"), "{stderr}");
+    assert!(!folder.exists());
+    std::fs::create_dir(&folder).unwrap();
+    assert!(run().status.success());
+    assert!(folder.join("select-classes.csv").is_file());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// A command reads its switches as ROBOT 1.9.11 reads them. One read as `true`
 /// or `false` exactly is refused with ROBOT's message where ROBOT reads it:
 /// `remove` and `filter` read theirs only once something is selected, and

@@ -5474,9 +5474,7 @@ fn puts_file(step: &Step, is_file: &dyn Fn(&str) -> bool) -> bool {
     use crate::build::recipe::FileOp;
     match step {
         Step::File(FileOp::Copy { dst, .. } | FileOp::Move { dst, .. } | FileOp::Fetch { dst, .. }) => is_file(dst),
-        Step::Op(robot::Op::Query { selects, constructs, .. }) => {
-            selects.iter().chain(constructs).any(|(_, out)| is_file(out))
-        }
+        Step::Op(op @ robot::Op::Query { .. }) => op.query_outputs().iter().any(|out| is_file(out)),
         Step::Shell { .. } | Step::Fallback { .. } => writes_file(step, is_file),
         Step::Branch { then_steps, else_steps, .. } => {
             then_steps.iter().chain(else_steps).any(|s| puts_file(s, is_file))

@@ -55,13 +55,7 @@ pub fn step_outputs(steps: &[Step]) -> HashSet<String> {
                 _ => continue,
             };
             match op {
-                Op::Query { selects, constructs, .. } => {
-                    for (_, o) in selects.iter().chain(constructs.iter()) {
-                        if !o.is_empty() {
-                            out.insert(o.clone());
-                        }
-                    }
-                }
+                Op::Query { .. } => out.extend(op.query_outputs().into_iter().filter(|o| !o.is_empty())),
                 Op::Convert { output: Some(o), .. } => {
                     out.insert(o.clone());
                 }

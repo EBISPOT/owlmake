@@ -2327,13 +2327,14 @@ pub fn step(
             }
         };
         match &args.output_dir {
+            // The folder is the caller's to make.
             Some(dir) => {
-                std::fs::create_dir_all(dir)?;
                 let stem = qpath
                     .file_stem()
                     .map(|s| s.to_string_lossy().to_string())
                     .unwrap_or_else(|| "query".to_string());
-                std::fs::write(dir.join(format!("{stem}.{ext}")), rendered)?;
+                let out = dir.join(format!("{stem}.{ext}"));
+                std::fs::write(&out, rendered).with_context(|| format!("writing {}", out.display()))?;
             }
             None => std::io::Write::write_all(&mut std::io::stdout(), &rendered)?,
         }

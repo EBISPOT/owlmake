@@ -1278,6 +1278,15 @@ pub enum StepSpec {
         selects: Vec<QueryResult>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         constructs: Vec<QueryResult>,
+        /// Query files whose results go to `output_dir`, each in a file named
+        /// after its query with the extension the query's form gives: `csv` for
+        /// a SELECT, `txt` for an ASK, `ttl` for a CONSTRUCT or a DESCRIBE.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        queries: Vec<String>,
+        /// The folder the results of `queries` go to. Without one it is the
+        /// directory the build runs in.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output_dir: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         format: Option<String>,
         /// `-g,--use-graphs`: query the import closure, not just the root.
@@ -2592,7 +2601,7 @@ const DATA_FIELDS: [&str; 9] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `fallback` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 101] = [
+const STATED_FIELDS: [&str; 102] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -2658,6 +2667,7 @@ const STATED_FIELDS: [&str; 101] = [
     "options",
     "outdir",
     "output",
+    "output_dir",
     "output_not_translated",
     "output_source_changed",
     "paths",
@@ -3142,10 +3152,12 @@ impl StepSpec {
                 synonym_decls: *synonym_decls,
                 add_source: *add_source,
             },
-            Op::Query { updates, selects, constructs, format, use_graphs, tdb } => StepSpec::Query {
+            Op::Query { updates, selects, constructs, queries, output_dir, format, use_graphs, tdb } => StepSpec::Query {
                 updates: updates.clone(),
                 selects: selects.iter().map(QueryResult::from_pair).collect(),
                 constructs: constructs.iter().map(QueryResult::from_pair).collect(),
+                queries: queries.clone(),
+                output_dir: output_dir.clone(),
                 format: format.clone(),
                 use_graphs: *use_graphs,
                 tdb: *tdb,
@@ -3338,10 +3350,12 @@ impl StepSpec {
             StepSpec::Convert { format, clean_obo, output, check } => {
                 Step::Op(Op::Convert { format, clean_obo, output, check })
             }
-            StepSpec::Query { updates, selects, constructs, format, use_graphs, tdb } => Step::Op(Op::Query {
+            StepSpec::Query { updates, selects, constructs, queries, output_dir, format, use_graphs, tdb } => Step::Op(Op::Query {
                 updates,
                 selects: selects.into_iter().map(QueryResult::into_pair).collect(),
                 constructs: constructs.into_iter().map(QueryResult::into_pair).collect(),
+                queries,
+                output_dir,
                 format,
                 use_graphs,
                 tdb,
@@ -6035,7 +6049,14 @@ mod format_floor_tests {
         // older build refuses such a file of a repository's own build by name,
         // and reads the version from the file for a standard one, so the floor
         // stays. This build refuses a file that states both.
-        const PLAN_SCHEMA_DIGEST: &str = "26fe77c2222c778e";
+        //
+        // A query step names queries whose results go to a folder (`queries`,
+        // `output_dir`), where the plan named the file each one writes. A step's
+        // unknown keys are ignored, so an older build runs none of them and says
+        // nothing. As for `netrc`, no released build reads the fields, so the
+        // floor stays, and the release that ships them is the version to raise it
+        // to.
+        const PLAN_SCHEMA_DIGEST: &str = "7909e44641848408";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

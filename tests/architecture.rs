@@ -885,8 +885,8 @@ fn ingest_starts_no_process() {
 /// `File::open`, `io::load`, `load_catalog`) and of whether a path is there
 /// (`exists`, `is_file`, `is_dir`, `metadata`, `canonicalize`). Each file has
 /// as many as it has. One more is a reading to justify, and data is a path the
-/// plan names. Not all of today's are configuration: `robot.rs` reads the form
-/// of a query, and `planner.rs` whether a component is there.
+/// plan names. Not all of today's are configuration: `planner.rs` asks whether
+/// a component is there.
 #[test]
 fn ingest_reads_of_the_tree_are_counted() {
     const READINGS: [&str; 11] = [
@@ -902,7 +902,7 @@ fn ingest_reads_of_the_tree_are_counted() {
         "canonicalize(",
         "try_exists(",
     ];
-    const COUNTED: [(&str, usize); 7] = [
+    const COUNTED: [(&str, usize); 6] = [
         // Where the repository, its configuration and its plan file are; the
         // configuration; the mirror scripts; a seeded ontology's IRI.
         ("odk.rs", 24),
@@ -912,7 +912,6 @@ fn ingest_reads_of_the_tree_are_counted() {
         // prerequisite is there to build from.
         ("odk/makefile.rs", 4),
         ("odk/planner.rs", 17),
-        ("odk/robot.rs", 1),
         // `update_repo`, which writes the repository's files, reads them first.
         ("odk/update.rs", 6),
         // The workflows and the wrapper that name the releases a build runs.
