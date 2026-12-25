@@ -7134,9 +7134,18 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
     ];
     let root = scratch("engine_switches");
     let ont = root.join("src/ontology");
-    for (assigned, args, module, definitions) in cases {
+    // A recipe may quote what it tests (`[ "$(MIR)" = true ]`), which says the same.
+    let spelled = |quoted: bool, makefile: String| match quoted {
+        true => ["IMP", "MIR", "PAT"]
+            .iter()
+            .fold(makefile, |text, name| text.replace(&format!("[ $({name}) "), &format!("[ \"$({name})\" "))),
+        false => makefile,
+    };
+    for (quoted, (assigned, args, module, definitions)) in
+        [false, true].into_iter().flat_map(|quoted| cases.into_iter().map(move |case| (quoted, case)))
+    {
         let _ = std::fs::remove_dir_all(&root);
-        write(&ont.join("Makefile"), &makefile(assigned));
+        write(&ont.join("Makefile"), &spelled(quoted, makefile(assigned)));
         write(&ont.join("x-edit.owl"), "Ontology(<http://x.org/x.owl>)\n");
         write(&ont.join("tmp/.keep"), "");
         write(&ont.join("imports/a_terms.txt"), "http://x.org/A\n");
@@ -7171,7 +7180,7 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
         let read = |path: &Path| std::fs::read_to_string(path).unwrap();
         let (imported, defined) = (read(&ont.join("imports/a_import.owl")), read(&patterns.join("definitions.owl")));
         let held: Vec<&str> = ["fetched", "there", "kept"].into_iter().filter(|text| imported.contains(text)).collect();
-        assert_eq!(held, [module], "the module under {args:?} and\n{assigned}\n{imported}\n{said}");
+        assert_eq!(held, [module], "the module, quoted {quoted}, under {args:?} and\n{assigned}\n{imported}\n{said}");
         assert_eq!(defined != "kept\n", definitions, "the definitions under {args:?} and\n{assigned}\n{defined}\n{said}");
     }
     let _ = std::fs::remove_dir_all(&root);

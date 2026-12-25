@@ -1354,29 +1354,29 @@ impl Condition {
                 .and_then(|s| s.strip_suffix(']'))
                 .map(str::trim)
                 .or_else(|| t.strip_prefix("test ").map(str::trim))?;
-            match inner.split_whitespace().collect::<Vec<_>>().as_slice() {
-                [a, "=", b] | [a, "==", b] => Some(a == b),
-                [a, "!=", b] => Some(a != b),
-                _ => emptiness(inner),
-            }
-        }
-        // `[ "TEXT" ]`, `[ -n "…" ]`, `[ -z "…" ]`: a one-argument test, true
-        // exactly when the argument is not empty.
-        fn emptiness(inner: &str) -> Option<bool> {
             let words = shell_words(inner)?;
-            match words.as_slice() {
-                [] => Some(false),                   // `[ ]`
-                [a] => Some(!a.is_empty()),          // one argument: non-empty?
-                [op, a] if op == "-n" => Some(!a.is_empty()),
-                [op, a] if op == "-z" => Some(a.is_empty()),
+            match words.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+                [a, "=" | "==", b] => Some(a == b),
+                [a, "!=", b] => Some(a != b),
+                // `[ "TEXT" ]`, `[ -n "…" ]`, `[ -z "…" ]`: true exactly when the
+                // one argument is not empty.
+                [] => Some(false), // `[ ]`
+                [a] => Some(!a.is_empty()),
+                ["-n", a] => Some(!a.is_empty()),
+                ["-z", a] => Some(a.is_empty()),
                 _ => None, // `-f`, `-d`, `-s`, … are about the filesystem, not the plan
             }
         }
-        /// Split on whitespace, keeping a quoted run together and dropping the
-        /// quotes. `None` if a quote is left open.
+        /// The words of `s` as a shell reads them: a quoted run is together, and
+        /// its quotes are none of the text, so `"true"` is the word `true`. `None`
+        /// where a quote is left open, and for what only a shell can say: a
+        /// backslash, and a pattern of file names outside quotes.
         fn shell_words(s: &str) -> Option<Vec<String>> {
             let (mut out, mut cur, mut quote, mut started) = (Vec::new(), String::new(), None, false);
             for c in s.chars() {
+                if c == '\\' || (quote.is_none() && matches!(c, '*' | '?' | '[' | '~')) {
+                    return None;
+                }
                 match (quote, c) {
                     (Some(q), _) if c == q => quote = None,
                     (Some(_), _) => cur.push(c),
@@ -1475,6 +1475,12 @@ mod tests {
         assert_eq!(decided("[ true = true ]"), Some(true));
         assert_eq!(decided("[ false = true ]"), Some(false));
         assert_eq!(decided("[ a != b ]"), Some(true));
+        assert_eq!(decided("[ \"true\" = true ]"), Some(true));
+        assert_eq!(decided("[ true = 'true' ] && [ \"true\" == \"true\" ]"), Some(true));
+        assert_eq!(decided("[ \"false\" = true ]"), Some(false));
+        assert_eq!(decided("[ \"true\" != true ]"), Some(false));
+        assert_eq!(decided("[ \"\" = true ]"), Some(false));
+        assert_eq!(decided("[ \"a b\" = 'a b' ]"), Some(true));
         assert_eq!(decided("[ \"some names\" ]"), Some(true));
         assert_eq!(decided("[ \"\" ]"), Some(false));
         assert_eq!(decided("[ -z \"\" ]"), Some(true));
@@ -1482,6 +1488,8 @@ mod tests {
         assert_eq!(decided("[ \"x\" ] || [ \"\" ] && [ false = true ]"), Some(false));
         assert_eq!(decided("[ false = true ] && [ \"x\" ] || [ \"y\" ]"), Some(true));
         assert_eq!(decided("[ -f made.txt ]"), None);
+        assert_eq!(decided("[ *.txt = a.txt ]"), None);
+        assert_eq!(decided("[ \"a\\\"b\" = a ]"), None);
     }
 
     /// What is read when the recipe runs is decided then: a file's contents,
