@@ -1219,6 +1219,14 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             };
             i += parsed.consumed;
             opts = parsed.options;
+            // The chain's first command has no ontology but the one it names:
+            // the rule's prerequisites and the line before it are not its input.
+            let names_input = opts.iter().any(|(k, _)| matches!(k.as_str(), "--input" | "--input-iri" | "--inputs"));
+            if first_command && !names_input && super::robot_cli::needs_an_ontology(&name, &options) {
+                let wanted = if matches!(name.as_str(), "merge" | "unmerge") { "at least one" } else { "an" };
+                steps.push(Step::Refused { message: format!("{name}: MISSING INPUT ERROR {wanted} --input is required") });
+                return steps;
+            }
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());
             if let Some(next) = next.filter(|n| !is_subcommand_token(n)) {
                 steps.push(Step::Refused { message: format!("UNKNOWN ARG ERROR unknown command or option: {next}") });
@@ -2907,7 +2915,7 @@ mod annotate_tests {
     /// forms (`-a`, `-O`, `-V`) the same way it does the long ones.
     #[test]
     fn efo_short_flag_annotate_is_parsed() {
-        let recipe = "robot annotate \
+        let recipe = "robot annotate -i a.owl \
             -a owl:versionInfo 3.90.0 \
             -a rdfs:comment 2026-06-25 \
             -O http://www.ebi.ac.uk/efo/efo.owl \
@@ -2942,7 +2950,7 @@ mod annotate_tests {
     /// The long-form spelling of the same flags parses to the same spec.
     #[test]
     fn long_flag_annotate_still_parsed() {
-        let recipe = "robot annotate --annotation owl:versionInfo 2024-01-01 \
+        let recipe = "robot annotate -i a.owl --annotation owl:versionInfo 2024-01-01 \
             --version-iri http://x/releases/2024-01-01/x.owl --ontology-iri http://x/x.owl";
         let steps = parse_command(recipe, "robot");
         let spec = steps
@@ -3258,11 +3266,11 @@ mod tests {
                 .expect("a materialize step")
         };
         assert_eq!(
-            step("robot materialize --reasoner hermit --create-new-ontology true --term BFO:0000050 -o x.owl"),
+            step("robot materialize -i a.owl --reasoner hermit --create-new-ontology true --term BFO:0000050 -o x.owl"),
             (Some("hermit".to_string()), Some(true), vec!["BFO:0000050".to_string()])
         );
-        assert_eq!(step("robot materialize -r WHELK -n false -o x.owl"), (Some("WHELK".to_string()), Some(false), vec![]));
-        assert_eq!(step("robot materialize --term BFO:0000050 -o x.owl").0, None);
+        assert_eq!(step("robot materialize -i a.owl -r WHELK -n false -o x.owl"), (Some("WHELK".to_string()), Some(false), vec![]));
+        assert_eq!(step("robot materialize -i a.owl --term BFO:0000050 -o x.owl").0, None);
     }
 
     /// A collapse step records its threshold as the recipe writes it, so one
@@ -3279,9 +3287,9 @@ mod tests {
                 })
                 .expect("a collapse step")
         };
-        assert_eq!(threshold("robot collapse --threshold 3 -o x.owl"), Some("3".to_string()));
-        assert_eq!(threshold("robot collapse -t x -o x.owl"), Some("x".to_string()));
-        assert_eq!(threshold("robot collapse --precious EX:1 -o x.owl"), None);
+        assert_eq!(threshold("robot collapse -i a.owl --threshold 3 -o x.owl"), Some("3".to_string()));
+        assert_eq!(threshold("robot collapse -i a.owl -t x -o x.owl"), Some("x".to_string()));
+        assert_eq!(threshold("robot collapse -i a.owl --precious EX:1 -o x.owl"), None);
     }
 
     /// Each command of a chain reads its CURIEs with the prefix options stated
@@ -3486,6 +3494,48 @@ mod tests {
             "{steps:?}"
         );
         assert!(steps.iter().all(|s| s.unrunnable_gaps().is_empty()), "{steps:?}");
+    }
+
+    /// The command that opens a line works on the ontology it names, so one that
+    /// names none is refused by its name, whatever the commands after it name.
+    /// `template` makes its ontology and `export-prefixes` reads none.
+    #[test]
+    fn a_line_that_opens_with_no_input_is_refused_by_name() {
+        for (line, command) in [
+            ("robot convert -o y.owl", "convert"),
+            ("robot annotate --ontology-iri http://ex.org/x -o y.owl", "annotate"),
+            ("robot reason relax reduce -o y.owl", "reason"),
+            ("robot query --query q.rq out.csv", "query"),
+            ("robot verify --queries q.rq", "verify"),
+            ("robot report -o r.tsv", "report"),
+            ("robot export --header ID --export e.csv", "export"),
+            ("robot --catalog c.xml remove --term ex:A -o y.owl", "remove"),
+            ("robot convert -o x.owl annotate -i a.owl -o y.owl", "convert"),
+        ] {
+            let steps = parse_command(line, "robot");
+            assert!(
+                matches!(steps.as_slice(), [Step::Refused { message }]
+                    if *message == format!("{command}: MISSING INPUT ERROR an --input is required")),
+                "{line}: {steps:?}"
+            );
+        }
+        for (line, command) in [("robot merge -o y.owl", "merge"), ("robot unmerge -o y.owl", "unmerge")] {
+            let steps = parse_command(line, "robot");
+            assert!(
+                matches!(steps.as_slice(), [Step::Refused { message }]
+                    if *message == format!("{command}: MISSING INPUT ERROR at least one --input is required")),
+                "{line}: {steps:?}"
+            );
+        }
+        for line in [
+            "robot template --template t.tsv annotate --ontology-iri http://ex.org/x -o y.owl",
+            "robot export-prefixes -o p.json",
+            "robot merge -I http://ex.org/a.owl reason -o y.owl",
+            "robot convert --input=a.owl -o y.owl",
+        ] {
+            let steps = parse_command(line, "robot");
+            assert!(steps.iter().all(|s| !matches!(s, Step::Refused { .. })), "{line}: {steps:?}");
+        }
     }
 
     /// A switch is read as its command reads it. One the command reads as

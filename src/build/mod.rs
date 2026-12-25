@@ -4035,6 +4035,7 @@ fn run_cli_robot_step(
     let terminal = TERMINAL_COMMANDS.contains(&name)
         || (name != "explain" && args.iter().any(|a| a == "-o" || a == "--output"));
 
+    let unopened = model.unopened;
     let piped_in = work.join(format!("{name}-chain-in.ofn"));
     crate::io::save_as(&mut model, &piped_in, crate::io::Format::Functional)?;
 
@@ -4066,10 +4067,12 @@ fn run_cli_robot_step(
     // more than one command line can name a different one — CL's `sparql_test` is
     // `verify -i $(SRCMERGED) …` followed by `verify -i cl-full.owl …` — and
     // serving that from the threaded model runs the first check twice and never
-    // runs the second. With no pipeline input at all, the model IS the input.
+    // runs the second. With no pipeline input at all, the model IS the input,
+    // unless there is no ontology either: then the command reads what it names,
+    // and one that names nothing is given nothing.
     let threaded = pipeline_input.and_then(|p| p.canonicalize().ok());
     let is_threaded = |tok: &str| match &threaded {
-        None => true,
+        None => !unopened,
         Some(t) => {
             let rel = tok.strip_prefix("src/ontology/").unwrap_or(tok);
             repo.dir.join(rel).canonicalize().ok().as_ref() == Some(t)
@@ -4100,7 +4103,7 @@ fn run_cli_robot_step(
     }
     // A sub-make reads no ontology at all — handing it the chain file would be
     // an argument it does not take.
-    if !saw_input && name != "make" {
+    if !saw_input && !unopened && name != "make" {
         argv.push("--input".to_string());
         argv.push(arg_path(&piped_in));
     }
@@ -4471,7 +4474,7 @@ fn run_steps(
                     // An invocation that names no input of its own starts from
                     // nothing; its steps build the model themselves.
                     None => {
-                        model = crate::model::Model::new();
+                        model = crate::model::Model::unopened();
                         pipe = None;
                     }
                 }
@@ -4949,7 +4952,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     };
     let model = match &src {
         Some(p) => crate::io::load(p)?,
-        None => crate::model::Model::new(),
+        None => crate::model::Model::unopened(),
     };
     let rel = dest.strip_prefix(&repo.dir).unwrap_or(dest).to_string_lossy().to_string();
     // The steps stage the mirror at `tmp/mirror-<id>.owl` by their own outputs,
@@ -5805,7 +5808,7 @@ fn run_artefact_steps(
             .any(|s| !matches!(s, Step::File(_) | Step::Inert(_)));
         let mut model = match &input_path {
             Some(p) if input_is_ontology && needs_model => crate::io::load(p)?,
-            _ => crate::model::Model::new(),
+            _ => crate::model::Model::unopened(),
         };
         // Same closure-label rule as the artefact path: a functional write
         // banners each entity with the label it carries ANYWHERE in the closure
@@ -5909,7 +5912,7 @@ fn run_artefact_steps(
     // TSV) and produces the model itself — so skip the OWL load and start empty.
     let mut threaded_from: Option<PathBuf> = None;
     let mut model = if starts_from_source {
-        crate::model::Model::new()
+        crate::model::Model::unopened()
     } else {
         // Load the pipeline input (`$<`) once, then thread the model through every
         // step in memory — no temp-file re-parsing between steps.
@@ -6060,7 +6063,7 @@ fn run_artefact_steps(
                         threaded_from = Some(p);
                     }
                     None => {
-                        model = crate::model::Model::new();
+                        model = crate::model::Model::unopened();
                         threaded_from = None;
                     }
                 }
@@ -7444,6 +7447,10 @@ fn write_part_way(repo: &Repo, model: &mut crate::model::Model, path: &str, form
 /// ones what it writes declares, are the command line's, not the document's: an
 /// op that builds a document afresh hands them on as they were, and only a
 /// `prefixes` step changes them.
+///
+/// An op that works on an ontology fails where there is none
+/// ([`Model::unopened`](crate::model::Model::unopened)): what it would make of
+/// nothing is an empty ontology that looks built.
 fn apply_op(
     repo: &Repo,
     op: &Op,
@@ -7458,10 +7465,29 @@ fn apply_op(
     }
     let context = model.context.clone();
     let added = model.added_prefixes.clone();
+    if model.unopened && !opens_an_ontology(op) {
+        bail!(
+            "MISSING INPUT ERROR `{}` has no ontology to work on: neither the target's input \
+             nor a step before this one gives it one",
+            Step::Op(op.clone()).label()
+        );
+    }
     let mut out = run_op(repo, op, model, catalog, work, closure, pipeline_input)?;
+    out.unopened = false;
     out.context = context;
     out.added_prefixes = added;
     Ok(out)
+}
+
+/// Whether an op makes or reads the ontology it hands on, and so needs none to
+/// be handed to it.
+fn opens_an_ontology(op: &Op) -> bool {
+    match op {
+        Op::Template { merge, .. } => !merge,
+        Op::Merge { inputs, .. } => !inputs.is_empty(),
+        Op::Babelon { .. } => true,
+        _ => false,
+    }
 }
 
 fn run_op(

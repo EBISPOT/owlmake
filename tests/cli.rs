@@ -12661,3 +12661,80 @@ fn ubergraph_writes_the_same_dataset_from_the_same_input() {
     let refused = bin().args(["ubergraph", "--offline", "--created", "2026-01-31", "-i"]).arg(&input).output().unwrap();
     assert!(!refused.status.success());
 }
+
+/// A recipe's ontology command that names no input fails, named, and writes
+/// nothing, as ROBOT 1.9.10 fails it under GNU Make: the rule's prerequisite and
+/// the ontology the line before it made are not its input. `template` makes its
+/// ontology from its rows. A target of the plan file whose steps are given no
+/// ontology fails the same way, a command that writes a report among them.
+#[test]
+fn an_ontology_command_with_no_input_fails_and_writes_nothing() {
+    let root = tmp("no-input");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a.ofn"), "Ontology(<http://example.org/a>\nDeclaration(Class(<http://example.org/A>))\n)\n")
+        .unwrap();
+    std::fs::write(root.join("t.tsv"), "ID\tLABEL\nID\tLABEL\nhttp://example.org/T\tt\n").unwrap();
+    std::fs::write(
+        root.join("Makefile"),
+        "convert.owl:\n\trobot convert -o $@\n\
+         merge.owl:\n\trobot merge -o $@\n\
+         annotate.owl:\n\trobot annotate --ontology-iri http://example.org/x -o $@\n\
+         reason.owl:\n\trobot reason -o $@\n\
+         prerequisite.owl: a.ofn\n\trobot convert -o $@\n\
+         second.owl: a.ofn\n\trobot annotate -i $< --ontology-iri http://example.org/x -o first.owl\n\trobot convert -o $@\n\
+         template.owl: t.tsv\n\trobot template --template $< -o $@\n",
+    )
+    .unwrap();
+    let make = |target: &str| {
+        let out = bin().args(["make", target, "-C"]).arg(&root).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).to_string())
+    };
+    for (target, message) in [
+        ("convert.owl", "convert: MISSING INPUT ERROR an --input is required"),
+        ("merge.owl", "merge: MISSING INPUT ERROR at least one --input is required"),
+        ("annotate.owl", "annotate: MISSING INPUT ERROR an --input is required"),
+        ("reason.owl", "reason: MISSING INPUT ERROR an --input is required"),
+        ("prerequisite.owl", "convert: MISSING INPUT ERROR an --input is required"),
+        ("second.owl", "convert: MISSING INPUT ERROR an --input is required"),
+    ] {
+        let (built, said) = make(target);
+        assert!(!built && said.contains(message), "{target}:\n{said}");
+        assert!(!root.join(target).exists(), "{target} was written");
+    }
+    let (built, said) = make("template.owl");
+    assert!(built, "{said}");
+    assert!(std::fs::read_to_string(root.join("template.owl")).unwrap().contains("http://example.org/T"));
+
+    // The same of a build stated in the plan file, with no Makefile.
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    std::fs::remove_file(root.join("template.owl")).unwrap();
+    std::fs::write(
+        root.join("owlmake.yaml"),
+        "use_builtin_rules: false\nid: tiny\nversion: '1'\nontology_iri: http://example.org/tiny.owl\nreasoner: ELK\n\
+         targets:\n\
+         - target: convert.owl\n  steps:\n  - op: convert\n\
+         - target: relaxed.owl\n  steps:\n  - op: relax\n  - {op: write, output: side.owl}\n\
+         - target: merge.owl\n  steps:\n  - op: merge\n\
+         - target: report.tsv\n  steps:\n  - {op: owlmake-cli, command: report, args: [-o, report.tsv]}\n\
+         - target: template.owl\n  steps:\n  - {op: template, templates: [t.tsv]}\n\
+         - target: merged.owl\n  steps:\n  - {op: merge, inputs: [a.ofn]}\n",
+    )
+    .unwrap();
+    for (target, message) in [
+        ("convert.owl", "`convert[owl]` has no ontology to work on"),
+        ("relaxed.owl", "`relax` has no ontology to work on"),
+        ("merge.owl", "has no ontology to work on"),
+        ("report.tsv", "missing input"),
+    ] {
+        let (built, said) = make(target);
+        assert!(!built && said.contains(message), "{target}:\n{said}");
+        assert!(!root.join(target).exists(), "{target} was written");
+    }
+    assert!(!root.join("side.owl").exists());
+    for (target, holds) in [("template.owl", "http://example.org/T"), ("merged.owl", "http://example.org/A")] {
+        let (built, said) = make(target);
+        assert!(built, "{target}:\n{said}");
+        assert!(std::fs::read_to_string(root.join(target)).unwrap().contains(holds), "{target}");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
