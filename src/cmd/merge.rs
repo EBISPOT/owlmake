@@ -750,7 +750,7 @@ pub fn merge_into(merged: &mut Model, other: &Model, opts: &MergeOptions) {
 /// and without the secondary's evidence every blank node downstream of the first
 /// shared one is renumbered.
 ///
-/// Public because the BUILD merges by a different route (`build::merge_file_into`,
+/// Public because the BUILD merges by a different route (`build::merge_loaded_into`,
 /// which streams a file's axioms into the threaded model rather than building a
 /// merge result). That route must carry this alongside prefixes and idspaces, or a
 /// product like EFO's `build/efo.owl` loses MONDO's shared relax nodes and shifts

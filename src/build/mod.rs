@@ -8997,12 +8997,6 @@ fn unmerge_model(model: crate::model::Model, other: &crate::model::Model) -> cra
     crate::cmd::unmerge::subtract(model, &rm).0
 }
 
-/// Merge a file's axioms into `model` (skipping the file's own ontology
-/// identity/annotations, as a merge does for every secondary input).
-pub(crate) fn merge_file_into(model: &mut crate::model::Model, path: &Path) -> Result<()> {
-    merge_file_into_as(model, path, MergeRole::Input)
-}
-
 /// What a merged file IS to the target, which decides whether it is one more
 /// document a functional write's banners draw their labels from.
 #[derive(Clone, Copy, PartialEq)]
@@ -9013,28 +9007,8 @@ pub(crate) enum MergeRole {
     Import,
 }
 
-pub(crate) fn merge_file_into_as(
-    model: &mut crate::model::Model,
-    path: &Path,
-    role: MergeRole,
-) -> Result<()> {
-    // A merge prerequisite may be a *stamp* — an empty marker `touch`ed by a
-    // rule whose real outputs are written elsewhere (UBERON's `collected-%.owl`
-    // merges `$^`, which includes the 0-byte `tmp/bridges` stamp). It carries no
-    // axioms, so skip it rather than failing to determine its format.
-    if crate::io::is_empty_ontology_file(path) {
-        return Ok(());
-    }
-    let other = match role {
-        MergeRole::Import => crate::io::load_import(path)?,
-        MergeRole::Input => crate::io::load(path)?,
-    };
-    merge_loaded_into_as(model, &other, role)
-}
-
-/// `merge_file_into_as` for an ontology the caller has already loaded — so a
-/// caller that needs to look at the input (the merged-import builder seeds from
-/// a cached module's declarations) parses it once.
+/// Merge the axioms of an ontology the caller has loaded into `model`, without
+/// that ontology's own identity and annotations.
 pub(crate) fn merge_loaded_into_as(
     model: &mut crate::model::Model,
     other: &crate::model::Model,

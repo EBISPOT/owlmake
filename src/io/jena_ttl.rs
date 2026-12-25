@@ -168,27 +168,27 @@ fn safe_prefix(s: &str) -> bool {
     between_ends(&chars).iter().all(|&c| is_pn_chars(c) || c == '.')
 }
 
-/// An IRI as this layout prints it: `prefix:local` when the namespace up to the
-/// last `#` or `/` is declared and both halves are legal, `<iri>` otherwise.
+/// An IRI as this layout prints it: `prefix:local` where a declared namespace
+/// shortens it and both halves are legal, `<iri>` otherwise.
+///
+/// The namespace up to the last `#`, or the last `/` where there is none, is
+/// looked for first. Where it is not declared, the first of `prefixes` whose
+/// namespace the IRI starts with is taken, however short: a namespace need not
+/// end at `#` or `/`, so `MONDO_1011580` under `MONDO: …/MONDO_` prints as
+/// `MONDO:1011580`.
 fn pretty_iri(uri: &str, prefixes: &[(String, String)]) -> String {
-    // Any declared namespace that is a string prefix of the IRI shortens it —
-    // the namespace does not need to end at `#` or `/`, so `MONDO_1011580`
-    // under `MONDO: …/MONDO_` prints as `MONDO:1011580`. The longest declared
-    // namespace wins.
-    let mut best: Option<(&String, usize)> = None;
-    for (p, n) in prefixes {
-        if let Some(local) = uri.strip_prefix(n.as_str()) {
-            if !n.is_empty()
-                && safe_prefix(p)
-                && safe_local(local)
-                && best.map_or(true, |(_, len)| n.len() > len)
-            {
-                best = Some((p, n.len()));
-            }
+    let splits = |namespace: &str| {
+        uri.strip_prefix(namespace).filter(|local| !local.contains(['/', '#']))
+    };
+    let own = uri.rfind('#').or_else(|| uri.rfind('/')).map(|at| &uri[..=at]);
+    let chosen = prefixes
+        .iter()
+        .rfind(|(_, namespace)| Some(namespace.as_str()) == own)
+        .or_else(|| prefixes.iter().find(|(_, namespace)| splits(namespace).is_some()));
+    if let Some((prefix, local)) = chosen.and_then(|(p, namespace)| Some((p, splits(namespace)?))) {
+        if safe_prefix(prefix) && safe_local(local) {
+            return format!("{prefix}:{local}");
         }
-    }
-    if let Some((p, len)) = best {
-        return format!("{p}:{}", &uri[len..]);
     }
     format!("<{uri}>")
 }
@@ -402,7 +402,7 @@ pub fn write_pretty(
             JNode::Lit { .. } => unreachable!("a literal is never a subject"),
         }
     };
-    let hashes: Vec<i32> = graph.subjects.iter().map(|s| jo::node_hash(&node_label(s))).collect();
+    let hashes: Vec<Option<i32>> = graph.subjects.iter().map(|s| Some(jo::node_hash(&node_label(s)))).collect();
     // The query layout reads the subject slots ascending; the arq layout reads
     // them descending.
     let mut order = jo::bunch_map_order(&hashes);

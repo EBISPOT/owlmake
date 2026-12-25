@@ -64,17 +64,15 @@ const PARSE_TYPE_LITERAL: &str = " rdf:parseType=\"Literal\"";
 
 /// A literal as a property element states it: the attribute that types it —
 /// a language, a datatype other than `xsd:string`, or `rdf:parseType` for an
-/// `rdf:XMLLiteral` in a document that is kept — and its content, the text
-/// escaped, or an XML literal's markup as it stands.
+/// `rdf:XMLLiteral` — and its content, the text escaped, or an XML literal's
+/// markup as it stands.
 fn literal_parts(l: &Literal<RcStr>) -> (String, String) {
     match l {
         Literal::Simple { literal } => (String::new(), esc(literal)),
         Literal::Language { literal, lang } => (format!(" xml:lang=\"{lang}\""), esc(literal)),
         Literal::Datatype { literal, datatype_iri } => match datatype_iri.as_ref() {
             XSD_STRING => (String::new(), esc(literal)),
-            RDF_XML_LITERAL if !READ_AS_GRAPH.with(|c| c.get()) => {
-                (PARSE_TYPE_LITERAL.to_string(), literal.clone())
-            }
+            RDF_XML_LITERAL => (PARSE_TYPE_LITERAL.to_string(), literal.clone()),
             dt => (format!(" rdf:datatype=\"{}\"", esc_attr(dt)), esc(literal)),
         },
     }
@@ -402,25 +400,6 @@ thread_local! {
     /// wherever it is an object. One that appears once is written in place.
     static ANON_REPEATED: std::cell::RefCell<std::collections::HashSet<String>> =
         std::cell::RefCell::new(std::collections::HashSet::new());
-    /// Whether the document is read back as a graph rather than kept: an
-    /// `rdf:XMLLiteral` is then a literal like any other, its text escaped
-    /// under `rdf:datatype`, and markup that could not stand as element content
-    /// is no reason to refuse it.
-    static READ_AS_GRAPH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Run `f` with every document written in it read back as a graph (see
-/// `READ_AS_GRAPH`).
-pub(crate) fn read_as_graph<T>(f: impl FnOnce() -> T) -> T {
-    struct Reset;
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            READ_AS_GRAPH.with(|c| c.set(false));
-        }
-    }
-    READ_AS_GRAPH.with(|c| c.set(true));
-    let _reset = Reset;
-    f()
 }
 
 /// How many times each anonymous individual appears in the document: as either
@@ -3033,10 +3012,10 @@ fn inverse_edge(c: &Component<RcStr>) -> Option<(&OPE<RcStr>, &'static str, &'st
 
 /// Whether a list an annotated axiom names twice — as the object of its triple
 /// and as its reification's target — is one node named by id and defined after
-/// the block (Turtle, and a document read back as a graph), rather than a
-/// collection written in both places (an RDF/XML file).
+/// the block (Turtle), rather than a collection written in both places (an
+/// RDF/XML file).
 fn named_lists() -> bool {
-    OBJECT_ENDS.with(|c| c.get()) || READ_AS_GRAPH.with(|c| c.get())
+    OBJECT_ENDS.with(|c| c.get())
 }
 
 /// A list named by id and defined on its own: its first item, then the rest as
@@ -4125,9 +4104,7 @@ fn annotation_body(
 /// When the model holds axioms whose shape this layout cannot state, nothing is
 /// written and they come back, in functional syntax.
 pub(crate) fn try_save<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
-    if !READ_AS_GRAPH.with(|c| c.get()) {
-        check_xml_literals(model)?;
-    }
+    check_xml_literals(model)?;
     let has_iri = model.ont.iter().any(|ac| {
         matches!(&ac.component, Component::OntologyID(id) if id.iri.is_some())
     });
@@ -7563,64 +7540,6 @@ fn swrl_vars_of(atom: &horned_owl::model::Atom<RcStr>, out: &mut Vec<String>) {
             }
         }
         Atom::DataRangeAtom { arg, .. } => darg(arg, out),
-    }
-}
-
-/// The type index for a SWRL atom (`SWRL` base 6000), which is the first key of
-/// the atom sort order.
-fn swrl_atom_index(atom: &horned_owl::model::Atom<RcStr>) -> u32 {
-    use horned_owl::model::Atom;
-    match atom {
-        Atom::ClassAtom { .. } => 6002,
-        Atom::DataRangeAtom { .. } => 6003,
-        Atom::ObjectPropertyAtom { .. } => 6004,
-        Atom::DataPropertyAtom { .. } => 6005,
-        Atom::BuiltInAtom { .. } => 6006,
-        Atom::SameIndividualAtom(..) => 6010,
-        Atom::DifferentIndividualsAtom(..) => 6011,
-    }
-}
-
-/// The sort key for a SWRL atom: the type index, then the predicate and arguments
-/// in order. An argument's own key is its type index (variable 6007 before
-/// individual 6008) then its IRI.
-fn swrl_atom_key(atom: &horned_owl::model::Atom<RcStr>) -> (u32, String, Vec<(u32, String)>) {
-    use horned_owl::model::{Atom, ClassExpression as CE, DArgument, IArgument, Individual,
-        ObjectPropertyExpression as OPE};
-    let ikey = |a: &IArgument<RcStr>| match a {
-        IArgument::Variable(v) => (6007u32, v.0.as_ref().to_string()),
-        IArgument::Individual(Individual::Named(n)) => (6008, n.0.as_ref().to_string()),
-        IArgument::Individual(Individual::Anonymous(x)) => (6008, x.0.as_ref().to_string()),
-    };
-    let dkey = |a: &DArgument<RcStr>| match a {
-        DArgument::Variable(v) => (6007u32, v.0.as_ref().to_string()),
-        DArgument::Literal(l) => (6009, l.literal().clone()),
-    };
-    let idx = swrl_atom_index(atom);
-    match atom {
-        Atom::ClassAtom { pred, arg } => {
-            let p = match pred {
-                CE::Class(c) => c.0.as_ref().to_string(),
-                _ => String::new(),
-            };
-            (idx, p, vec![ikey(arg)])
-        }
-        Atom::ObjectPropertyAtom { pred, args } => {
-            let p = match pred {
-                OPE::ObjectProperty(p) | OPE::InverseObjectProperty(p) => p.0.as_ref().to_string(),
-            };
-            (idx, p, vec![ikey(&args.0), ikey(&args.1)])
-        }
-        Atom::DataPropertyAtom { pred, args } => {
-            (idx, pred.0.as_ref().to_string(), vec![ikey(&args.0), dkey(&args.1)])
-        }
-        Atom::SameIndividualAtom(a, b) | Atom::DifferentIndividualsAtom(a, b) => {
-            (idx, String::new(), vec![ikey(a), ikey(b)])
-        }
-        Atom::BuiltInAtom { pred, args } => {
-            (idx, pred.as_ref().to_string(), args.iter().map(dkey).collect())
-        }
-        Atom::DataRangeAtom { arg, .. } => (idx, String::new(), vec![dkey(arg)]),
     }
 }
 
