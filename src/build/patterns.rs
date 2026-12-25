@@ -1,0 +1,527 @@
+//! The pattern products: what is made of a repository's DOSDP templates and tables.
+//!
+//! * A module (`data/default/part.ofn`) stands beside each table. The tables of one
+//!   folder are one batch: a run of the generator makes the modules of them all,
+//!   from the templates, the tables and what else the plan says they need, in the
+//!   standard build the preprocessed edit file.
+//! * `definitions.owl` is the modules merged, by the steps the repository gives it.
+//! * `pattern.owl` is the prototype of every template, with a table or without.
+//! * The pattern half of the import seed is `all_pattern_terms.txt`, made of the
+//!   term file beside each table and of `pattern_owl_seed.txt`, the terms of
+//!   `pattern.owl` ([`PatternSeed`]).
+//!
+//! The plan states no target for these, since an engine makes them and no recipe
+//! does. Each has a rule all the same, and [`make_product`] is that rule: a goal of
+//! the run and a target that needs the product both come to it. The product is made
+//! once in a run, with what it is made from and nothing else, where it is not there
+//! or is older than one of those. One the plan does state a target for, as uPheno
+//! does for `pattern.owl`, is made by that target.
+//!
+//! With patterns kept (`PAT=false`) none of them has a rule but
+//! `all_pattern_terms.txt`, which is then the terms of the definitions as they stand.
+
+use std::cell::OnceCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use super::*;
+use crate::model::Model;
+use crate::spec::{DosdpPattern, DosdpSpec};
+
+/// One of the two files of the import seed's pattern half that a target needs or a
+/// run asks for by name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PatternSeed {
+    /// `pattern_owl_seed.txt`, the terms of `pattern.owl`.
+    OwlSeed,
+    /// `all_pattern_terms.txt`, those and the terms of every table. With patterns
+    /// kept, the terms of the definitions as they stand.
+    AllTerms,
+}
+
+impl PatternSeed {
+    const OWL_SEED: &'static str = "pattern_owl_seed.txt";
+    const ALL_TERMS: &'static str = "all_pattern_terms.txt";
+
+    /// The one `target` is the path of.
+    pub fn named(target: &str) -> Option<PatternSeed> {
+        match Path::new(target).file_name()?.to_str()? {
+            Self::OWL_SEED => Some(PatternSeed::OwlSeed),
+            Self::ALL_TERMS => Some(PatternSeed::AllTerms),
+            _ => None,
+        }
+    }
+}
+
+/// What a path names, where it is that of a pattern product.
+enum Product<'p> {
+    Definitions,
+    PatternOwl,
+    Module(&'p DosdpPattern),
+    Terms(&'p DosdpPattern),
+    Seed(PatternSeed),
+}
+
+impl<'p> Product<'p> {
+    fn named(dosdp: &'p DosdpSpec, target: &str) -> Option<Product<'p>> {
+        let beside = |ext: &str| dosdp.patterns.iter().find(|p| same_path(&beside_table(p, ext), target));
+        if same_path(&dosdp.output, target) {
+            return Some(Product::Definitions);
+        }
+        if same_path(&pattern_owl(dosdp), target) {
+            return Some(Product::PatternOwl);
+        }
+        PatternSeed::named(target)
+            .map(Product::Seed)
+            .or_else(|| beside("ofn").map(Product::Module))
+            .or_else(|| beside("txt").map(Product::Terms))
+    }
+}
+
+/// Whether a path is that of a pattern product, which has no target of the plan to
+/// make it. The modules and the term files are those of the tables the plan names, in
+/// whatever folders they are.
+pub(super) fn is_product(repo: &Repo, target: &str) -> bool {
+    repo.plan.dosdp.as_ref().is_some_and(|dosdp| Product::named(dosdp, target).is_some())
+}
+
+/// The file beside the table of `pattern` with the extension `ext`: its module
+/// (`ofn`) or its terms (`txt`), as a path of the plan.
+fn beside_table(pattern: &DosdpPattern, ext: &str) -> String {
+    Path::new(&pattern.data).with_extension(ext).to_string_lossy().into_owned()
+}
+
+/// `pattern.owl`, which stands beside the definitions, as a path of the plan.
+fn pattern_owl(dosdp: &DosdpSpec) -> String {
+    Path::new(&dosdp.output).with_file_name("pattern.owl").to_string_lossy().into_owned()
+}
+
+/// Make the pattern product a run asks for by name. `Ok(false)` when the plan
+/// generates no patterns.
+pub fn build_pattern_product(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOpts) -> Result<bool> {
+    let r = started(repo, plan, opts)?;
+    let Some(dosdp) = plan.dosdp.as_ref() else { return Ok(false) };
+    if !make_product(&r, dosdp, target)? && r.regenerate_patterns {
+        match r.dir.join(target).exists() {
+            true => status!("make: `{target}` is up to date"),
+            false => status!("make: no pattern has a table, so there is nothing to merge into `{target}`"),
+        }
+    }
+    Ok(true)
+}
+
+/// Bring the pattern product `target`, which something needs, up to date.
+pub(super) fn ensure_product(repo: &Repo, target: &str) -> Result<()> {
+    let Some(dosdp) = repo.plan.dosdp.as_ref() else { return Ok(()) };
+    make_product(repo, dosdp, target).map(|_| ())
+}
+
+/// Make the pattern product `target` by its rule, and say whether it was made now.
+fn make_product(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
+    let Some(product) = Product::named(dosdp, target) else {
+        bail!("no rule to make target `{target}`: no DOSDP pattern of the plan makes it");
+    };
+    let from_definitions =
+        matches!(product, Product::Seed(PatternSeed::AllTerms)) && dosdp.cached_seed_query.is_some();
+    if !repo.regenerate_patterns && !from_definitions {
+        // None of the rules exists: the file there is stands, and one that is absent
+        // is an error, as for any target its switch keeps.
+        let pin = Pin { flag: "PAT".into(), group: "patterns".into(), explicit: true };
+        if !repo.dir.join(target).exists() {
+            return Err(pin.absent(target));
+        }
+        status!("make: `{target}` pinned ({pin})");
+        return Ok(false);
+    }
+    match product {
+        Product::Definitions => make_definitions(repo, dosdp),
+        Product::PatternOwl => make_pattern_owl(repo, dosdp),
+        Product::Module(pattern) => {
+            let batches = batches(dosdp);
+            let batch = batches.iter().find(|b| b.iter().any(|p| p.data == pattern.data));
+            make_modules(repo, batch.map_or(&[], |b| b), &OnceCell::new())
+        }
+        Product::Terms(pattern) => make_terms(repo, pattern),
+        Product::Seed(PatternSeed::OwlSeed) => make_owl_seed(repo, dosdp, target),
+        Product::Seed(PatternSeed::AllTerms) => make_all_terms(repo, dosdp, target),
+    }
+}
+
+/// Bring the definitions up to date where the plan generates patterns and this run
+/// does not keep them, as a release build does before anything else. The other
+/// products are made as a target needs them.
+pub(super) fn ensure_definitions(repo: &Repo) -> Result<()> {
+    let dosdp = repo.plan.dosdp.as_ref().filter(|_| repo.regenerate_patterns);
+    dosdp.map_or(Ok(()), |dosdp| make_definitions(repo, dosdp).map(|_| ()))
+}
+
+/// Do `make` once in a run, under the name `stage`, whoever comes to it first, and
+/// say whether it made anything. A build reaches a product more than once — the
+/// merged edit file, the import seed, the release — and made again later in the run,
+/// under `-B` or not, it could be made of labels the import closure did not hold the
+/// first time, and ship beside what was made from the first. A stage that failed is
+/// failed for every later target that needs it.
+fn once(repo: &Repo, stage: &str, make: impl FnOnce() -> Result<bool>) -> Result<bool> {
+    let stage = format!("\u{1}{stage}");
+    match claim(repo, &stage) {
+        Claimed::Held(mut held) => {
+            held.succeed();
+            let made = make();
+            if made.is_err() {
+                repo.failed.lock().unwrap().insert(stage);
+            }
+            made
+        }
+        Claimed::Built => Ok(false),
+        Claimed::Failed => Err(Claimed::failed(&stage)),
+        // Made by a build that waits for this one: the file is read as it stands.
+        Claimed::Circular(c) => {
+            status!("make: {}", c.dropped());
+            Ok(false)
+        }
+    }
+}
+
+/// Whether the file at `path` is made again from `needs`, each a path of the plan:
+/// it is not there, `-B` makes everything, or one of them is newer than it or is
+/// taken to be new.
+fn out_of_date<'n>(repo: &Repo, path: &str, needs: impl IntoIterator<Item = &'n str>) -> bool {
+    let needs: Vec<&str> = needs.into_iter().collect();
+    let files: Vec<PathBuf> =
+        needs.iter().map(|n| repo.target_file(n).unwrap_or_else(|| repo.dir.join(n))).collect();
+    repo.always_make
+        || needs.iter().any(|need| assumed_new(repo, need))
+        || !is_newer_than_all(&repo.dir.join(path), &files)
+}
+
+/// The patterns by the folder their tables are in, each folder one run of the
+/// generator, in the order the plan names them. HPO has two: `data/default`, limited
+/// to logical axioms, and `data/full`.
+fn batches(dosdp: &DosdpSpec) -> Vec<Vec<&DosdpPattern>> {
+    let mut out: Vec<Vec<&DosdpPattern>> = Vec::new();
+    for pattern in &dosdp.patterns {
+        let folder = |p: &DosdpPattern| Path::new(&p.data).parent().map(Path::to_path_buf);
+        match out.last_mut().filter(|batch| folder(batch[0]) == folder(pattern)) {
+            Some(batch) => batch.push(pattern),
+            None => out.push(vec![pattern]),
+        }
+    }
+    out
+}
+
+/// What the generator reads of the ontology: a term's label, and its values of each
+/// annotation property.
+type Labels = (HashMap<String, String>, HashMap<String, HashMap<String, Vec<String>>>);
+
+/// Make the modules of `batch`, the patterns of one folder, where one of them is not
+/// there or is older than its template, its table or what else the plan says it is
+/// made from. They are made together, as one run of the generator makes them, with
+/// the `labels` of the ontology, which are read at the first batch that needs them.
+fn make_modules(repo: &Repo, batch: &[&DosdpPattern], labels: &OnceCell<Labels>) -> Result<bool> {
+    let Some(first) = batch.first() else { return Ok(false) };
+    let folder = Path::new(&first.data).parent().unwrap_or(Path::new("")).display().to_string();
+    once(repo, &format!("patterns:{folder}"), || {
+        // What a module is made from besides its template and its table is brought up
+        // to date first, by the plan's own rule for it.
+        let mut looked_at: HashSet<&str> = HashSet::new();
+        for need in batch.iter().flat_map(|p| &p.needs).filter(|need| looked_at.insert(need)) {
+            // One that is assumed new is neither built nor touched.
+            if assumed_new(repo, need) {
+                continue;
+            }
+            if repo.target(need).is_some() {
+                run_target_recipe_inner(repo, need, &mut Default::default())
+                    .with_context(|| format!("building `{need}`, which the pattern modules are made from"))?;
+            } else if !repo.dir.join(need).exists() {
+                bail!("no rule to make target `{need}`, needed by the pattern modules");
+            }
+        }
+        let current = |p: &&DosdpPattern| {
+            let needs = [&p.template, &p.data].into_iter().chain(&p.needs).map(String::as_str);
+            !out_of_date(repo, &beside_table(p, "ofn"), needs)
+        };
+        if batch.iter().all(|p| current(p)) {
+            return Ok(false);
+        }
+        status!("make: generating {} pattern module(s) in {folder}", batch.len());
+        // Every table's template is read before any module is written: a table without
+        // one stops the run of the generator with no module made, whichever it is.
+        let templates: Vec<String> = batch
+            .iter()
+            .map(|p| {
+                std::fs::read_to_string(repo.dir.join(&p.template))
+                    .with_context(|| format!("reading DOSDP template {}", p.template))
+            })
+            .collect::<Result<_>>()?;
+        if labels.get().is_none() {
+            let _ = labels.set(labels_of_the_ontology(repo)?);
+        }
+        let (labels, index) = labels.get().expect("the labels were read above");
+        for (i, (pattern, template)) in batch.iter().zip(&templates).enumerate() {
+            let options = generate_options(repo, pattern, index)?;
+            let name = &pattern.name;
+            let table = std::fs::read_to_string(repo.dir.join(&pattern.data))
+                .with_context(|| format!("reading DOSDP data {}", pattern.data))?;
+            let module = crate::dosdp::generate_with(template, &table, labels, &options)
+                .with_context(|| format!("dosdp pattern `{name}`"))?;
+            // Each run of the generator numbers its modules from
+            // `urn:unnamed:ontology#ont1`.
+            let mut module = crate::dosdp::numbered_ontology(module, i + 1)?;
+            crate::dosdp::write_generated(&mut module, Some(&repo.dir.join(beside_table(pattern, "ofn"))))
+                .with_context(|| format!("writing the `{name}` pattern module"))?;
+        }
+        Ok(true)
+    })
+}
+
+/// The options the plan gives the run of the generator that makes the module of
+/// `pattern`: `--restrict-axioms-to logical` is why MP's `definitions.owl` carries
+/// 3,052 equivalences and not one annotation assertion.
+fn generate_options(
+    repo: &Repo,
+    pattern: &DosdpPattern,
+    index: &HashMap<String, HashMap<String, Vec<String>>>,
+) -> Result<crate::dosdp::GenerateOptions> {
+    // How it reads CURIEs: by the prefix file it names, then, with `--obo-prefixes`,
+    // by the OBO ones. A named file that cannot be read is an error, not a file with
+    // no prefixes.
+    let named = match &pattern.prefixes {
+        Some(file) => crate::dosdp::Prefixes::read_file(&repo.dir.join(file))
+            .with_context(|| format!("dosdp pattern `{}`", pattern.name))?,
+        None => Vec::new(),
+    };
+    Ok(crate::dosdp::GenerateOptions {
+        annotation_index: index.clone(),
+        prefixes: crate::dosdp::Prefixes::new(named, pattern.obo_prefixes),
+        restrict_axioms: pattern
+            .restrict_axioms
+            .as_deref()
+            .map(crate::dosdp::Restrict::parse)
+            .transpose()
+            .with_context(|| format!("dosdp pattern `{}`: restrict_axioms", pattern.name))?
+            .unwrap_or_default(),
+        restrict_axioms_column: pattern.restrict_axioms_column.clone(),
+        add_axiom_source_annotation: pattern.add_axiom_source_annotation,
+        axiom_source_annotation_property: pattern.axiom_source_annotation_property.clone(),
+        generate_defined_class: pattern.generate_defined_class,
+        ..Default::default()
+    })
+}
+
+/// The labels and the annotations the generator fills a pattern's text with. They
+/// come from the edit ontology and its import closure, by the catalog: a filler's
+/// label lives in the imports.
+///
+/// And from `$(OTHER_SRC)`. For OBA that is `patterns/definitions.owl` itself, and it
+/// is how a filler whose only label a pattern gave it resolves at all: `OBA:0000099`
+/// has no `name:` in the edit file, and "membrane potential trait" is its own
+/// `defined_class_name` from a pattern row. Without it the bare IRI would stand in
+/// every definition and synonym that names such a class. This is on the way to
+/// making the definitions, so they are read where they are there and not required.
+fn labels_of_the_ontology(repo: &Repo) -> Result<Labels> {
+    let edit = require_edit_file(repo).context("the pattern stage reads its fillers' labels from the edit ontology")?;
+    let catalog = load_catalog_planned(repo);
+    let edit = crate::io::load(&edit)?;
+    let closure = load_closure(repo, &edit, &catalog)?;
+    let definitions = repo.plan.dosdp.as_ref().map(|d| d.output.as_str()).unwrap_or_default();
+    let others: Vec<Model> =
+        other_src(repo, &[definitions])?.into_iter().filter_map(|p| crate::io::load(&p).ok()).collect();
+    let sources: Vec<&Model> = std::iter::once(&edit).chain(&closure).chain(&others).collect();
+    Ok(crate::dosdp::ontology_context_from_models(&sources))
+}
+
+/// Bring `definitions.owl` up to date with the modules it is merged from, and them
+/// with what they are made from. With no table yet there is nothing to merge, and no
+/// file is written.
+fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
+    once(repo, "patterns", || {
+        if dosdp.patterns.is_empty() {
+            return Ok(false);
+        }
+        let labels = OnceCell::new();
+        for batch in batches(dosdp) {
+            make_modules(repo, &batch, &labels)?;
+        }
+        let modules: Vec<String> = dosdp.patterns.iter().map(|p| beside_table(p, "ofn")).collect();
+        if !out_of_date(repo, &dosdp.output, modules.iter().map(String::as_str)) {
+            return Ok(false);
+        }
+        status!("make: merging {} pattern module(s) into {}", modules.len(), dosdp.output);
+        let mut definitions = empty_model();
+        for module in &modules {
+            let read = crate::io::load(&repo.dir.join(module)).with_context(|| format!("reading {module}"))?;
+            // The prefixes of a module are its own: its `:` is the number the generator
+            // gave it, and that of the definitions is their IRI.
+            merge_model_into(&mut definitions, Model { prefixes: crate::model::default_prefixes(), ..read });
+        }
+        // What the repository does with the merged modules (`dosdp.steps`): the two IRI
+        // stamps, and any step it adds, such as OBA's `query --update`.
+        let steps: Vec<Step> = dosdp.steps.iter().cloned().map(crate::spec::StepSpec::into_step).collect();
+        let steps = steps_with_files(repo, &steps)?.unwrap_or(steps);
+        let catalog = load_catalog_planned(repo);
+        let work = made_work_dir(&repo.dir)?;
+        let output = Some(&dosdp.output);
+        let mut definitions =
+            run_steps(repo, &steps, definitions, &catalog, &work, output.map(|o| &**o), true, true, None, &mut Made::Nowhere)?;
+        // The definitions declare only the default prefixes (`:` bound to the ontology
+        // IRI plus `owl`/`rdf`/`xml`/`xsd`/`rdfs`), so OBO IRIs stand in full. That is
+        // the shape released pattern files have; another would rewrite every line of
+        // every release diff.
+        definitions.prefixes = crate::io::robot_ofn_prefixes(&definitions);
+        // They are written in functional syntax under a `.owl` name. A pattern can give
+        // a plain annotation assertion and one of the same value with annotations of its
+        // own (an `exact_synonym` whose column coincides with a computed synonym that
+        // has an `xref`). RDF/XML cannot hold both: the plain one is lost in the other.
+        let out = repo.dir.join(&dosdp.output);
+        crate::io::save_as(&mut definitions, &out, crate::io::Format::Functional)?;
+        // The file the steps end on (`definitions.ofn`) is this one on its way to its
+        // name, which it is moved to: nothing is left where it was.
+        for staged in staged_writes(&steps).iter().map(|path| repo.dir.join(path)).filter(|path| *path != out) {
+            let _ = std::fs::remove_file(&staged);
+        }
+        Ok(true)
+    })
+}
+
+/// Bring `pattern.owl` up to date with the templates, of which it is the prototype,
+/// merged under `urn:unnamed:ontology#ont1`; or by the plan's own target for it,
+/// where it has one.
+///
+/// A committed file that no template is newer than stands, as in a fresh clone.
+/// Written again it would be another release artefact, and the terms of it another
+/// import seed: 48 terms more, which moved every one of nine import modules.
+fn make_pattern_owl(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
+    let target = pattern_owl(dosdp);
+    if repo.target(&target).is_some() {
+        run_target_recipe_inner(repo, &target, &mut Default::default())?;
+        return Ok(true);
+    }
+    once(repo, "pattern.owl", || {
+        // Every template the plan names, those with no table among them.
+        let mut templates: Vec<&str> = match dosdp.templates.is_empty() {
+            true => dosdp.patterns.iter().map(|p| p.template.as_str()).collect(),
+            false => dosdp.templates.iter().map(String::as_str).collect(),
+        };
+        templates.sort();
+        if !out_of_date(repo, &target, templates.iter().copied()) {
+            return Ok(false);
+        }
+        let labels = HashMap::new();
+        let mut patterns = Model::default();
+        for template in templates {
+            let text = std::fs::read_to_string(repo.dir.join(template)).with_context(|| format!("reading {template}"))?;
+            let prototype = crate::dosdp::prototype(&text, &labels)
+                .with_context(|| format!("prototyping dosdp pattern {template}"))?;
+            merge_model_into(&mut patterns, prototype);
+        }
+        let mut patterns = crate::dosdp::numbered_ontology(patterns, 1)?;
+        crate::dosdp::write_generated(&mut patterns, Some(&repo.dir.join(&target)))?;
+        Ok(true)
+    })
+}
+
+/// Bring the term file of `pattern` up to date with its template and its table: the
+/// terms the table gives the template, one a line.
+fn make_terms(repo: &Repo, pattern: &DosdpPattern) -> Result<bool> {
+    let target = beside_table(pattern, "txt");
+    once(repo, &format!("terms:{target}"), || {
+        if !out_of_date(repo, &target, [pattern.template.as_str(), &pattern.data]) {
+            return Ok(false);
+        }
+        let template = std::fs::read_to_string(repo.dir.join(&pattern.template))
+            .with_context(|| format!("reading DOSDP template {}", pattern.template))?;
+        let table = std::fs::read(repo.dir.join(&pattern.data))
+            .with_context(|| format!("reading DOSDP data {}", pattern.data))?;
+        let terms = crate::dosdp::terms(&template, &String::from_utf8_lossy(&table))
+            .with_context(|| format!("dosdp terms for `{}`", pattern.name))?;
+        let body: String = terms.iter().map(|term| format!("{term}\n")).collect();
+        write_product(repo, &target, &body)?;
+        Ok(true)
+    })
+}
+
+/// Bring `target`, a `pattern_owl_seed.txt`, up to date with `pattern.owl`: what
+/// `terms.sparql` finds in it.
+///
+/// It is the file that is asked, and that is no formality. A template whose
+/// `pattern_iri` is a bare file name gives that name a title, which the prototype
+/// holds as a relative IRI and a reader resolves against the default prefix: the file
+/// gives `urn:unnamed:ontology#ont1entity_homeostasis_trait.yaml`, and the prototype
+/// in memory `entity_homeostasis_trait.yaml`.
+fn make_owl_seed(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
+    let patterns = pattern_owl(dosdp);
+    once(repo, &format!("terms:{target}"), || {
+        make_pattern_owl(repo, dosdp)
+            .with_context(|| format!("building prerequisite `{patterns}` of `{target}`"))?;
+        if !out_of_date(repo, target, [patterns.as_str()]) {
+            return Ok(false);
+        }
+        let sparql_dir = match repo.var("SPARQLDIR") {
+            "" => "../sparql",
+            dir => dir,
+        };
+        let terms = terms_found(repo, &patterns, &format!("{sparql_dir}/terms.sparql"))?;
+        write_product(repo, target, &terms)?;
+        Ok(true)
+    })
+}
+
+/// Bring `target`, an `all_pattern_terms.txt`, up to date with the term file beside
+/// each table and the terms of `pattern.owl`, which it holds sorted, each once. With
+/// patterns kept it is what the plan's query finds in the definitions, read off the
+/// rule the `PAT=false` half of the configuration has for it.
+fn make_all_terms(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
+    once(repo, &format!("terms:{target}"), || {
+        if let (false, Some(query)) = (repo.regenerate_patterns, &dosdp.cached_seed_query) {
+            if !repo.dir.join(&dosdp.output).exists() {
+                return Err(no_rule(&dosdp.output, target));
+            }
+            if !out_of_date(repo, target, [dosdp.output.as_str()]) {
+                return Ok(false);
+            }
+            write_product(repo, target, &terms_found(repo, &dosdp.output, query)?)?;
+            return Ok(true);
+        }
+        let mut needs = Vec::new();
+        for pattern in &dosdp.patterns {
+            make_terms(repo, pattern)?;
+            needs.push(beside_table(pattern, "txt"));
+        }
+        let owl_seed = Path::new(target).with_file_name(PatternSeed::OWL_SEED).to_string_lossy().into_owned();
+        make_owl_seed(repo, dosdp, &owl_seed)?;
+        needs.push(owl_seed);
+        if !out_of_date(repo, target, needs.iter().map(String::as_str)) {
+            return Ok(false);
+        }
+        let mut text = String::new();
+        for need in &needs {
+            text += &std::fs::read_to_string(repo.dir.join(need)).with_context(|| format!("reading {need}"))?;
+        }
+        let lines: BTreeSet<&str> = text.split_terminator('\n').collect();
+        write_product(repo, target, &lines.iter().map(|line| format!("{line}\n")).collect::<String>())?;
+        Ok(true)
+    })
+}
+
+/// The rows the query in the file `query` finds in the ontology `file`, as CSV with a
+/// `term` header and CRLF line endings: nothing, not a header either, where it finds
+/// none. It is the query that is run, and not the signature read: the rows are in the
+/// order the query engine gives them.
+fn terms_found(repo: &Repo, file: &str, query: &str) -> Result<String> {
+    let query = std::fs::read_to_string(repo.dir.join(query)).with_context(|| format!("reading {query}"))?;
+    let model = crate::io::load(&repo.dir.join(file)).with_context(|| format!("reading {file}"))?;
+    let table = crate::sparql::Queryable::from_model(&model)?.query_table(&query)?;
+    if table.rows.is_empty() {
+        return Ok(String::new());
+    }
+    let terms = table.rows.iter().filter_map(|row| row.first());
+    Ok(std::iter::once("term").chain(terms.map(|t| t.as_ref())).map(|t| format!("{t}\r\n")).collect())
+}
+
+/// Write `text` to `target`, a path of the plan, in a folder that may not be there.
+fn write_product(repo: &Repo, target: &str, text: &str) -> Result<()> {
+    let path = repo.dir.join(target);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
+    }
+    std::fs::write(&path, text).with_context(|| format!("writing {target}"))
+}

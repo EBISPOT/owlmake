@@ -4703,19 +4703,19 @@ impl OwlmakeSpec {
             let Some(maker) = &t.made_by else { continue };
             if !t.steps.is_empty() {
                 bail!(
-                    "target `{}` says it is `made_by` `{maker}` and states steps of its own:                      the file is written by that target's steps",
+                    "target `{}` says it is `made_by` `{maker}` and states steps of its own: the file is written by that target's steps",
                     t.target
                 );
             }
             if !t.needs.contains(maker) {
                 bail!(
-                    "target `{}` says it is `made_by` `{maker}` and does not list it under                      `needs`",
+                    "target `{}` says it is `made_by` `{maker}` and does not list it under `needs`",
                     t.target
                 );
             }
             if !self.targets.iter().any(|m| m.target == *maker && !m.steps.is_empty()) {
                 bail!(
-                    "target `{}` says it is `made_by` `{maker}`, and this file states no                      target `{maker}` with steps",
+                    "target `{}` says it is `made_by` `{maker}`, and this file states no target `{maker}` with steps",
                     t.target
                 );
             }
@@ -5454,6 +5454,21 @@ imports:
         own_build.version = "2026-01-01".into();
         let err = own_build.check().unwrap_err().to_string();
         assert!(err.contains("no standard"), "{err}");
+    }
+
+    /// A target `made_by` another is refused where it states steps, does not need that
+    /// one, or names one the file states no steps for, each in one plain sentence.
+    #[test]
+    fn a_target_made_by_another_is_refused_in_one_sentence() {
+        for (target, says) in [
+            ("{target: a, made_by: z, needs: [z], steps: [{op: relax}]}", "states steps of its own: the file"),
+            ("{target: a, made_by: z}", "does not list it under `needs`"),
+            ("{target: a, made_by: z, needs: [z]}", "states no target `z` with steps"),
+        ] {
+            let file: OwlmakeSpec = serde_yaml::from_str(&format!("id: tiny\ntargets: [{target}]\n")).unwrap();
+            let said = file.check().expect_err(target).to_string();
+            assert!(said.contains(says) && !said.contains("  "), "{target}: {said}");
+        }
     }
 
     /// An entry that `extends` is refused, by name, where it says what nothing

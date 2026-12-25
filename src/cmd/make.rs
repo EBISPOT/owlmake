@@ -228,7 +228,7 @@ enum Kind {
     AllImports,
     /// `update_repo` — bring the repository's files into step with its options.
     UpdateRepo,
-    /// `patterns` / `dosdp` — regenerate `definitions.owl` from the DOSDP patterns.
+    /// A pattern product, made by owlmake's own engine.
     Patterns,
     /// One mirror, by file (`mirror/<id>.owl`) or by the phony that fetches it
     /// (`mirror-<id>`). The payload is the import id.
@@ -406,7 +406,6 @@ fn classify(plan: &Plan, target: &str) -> Kind {
         "refresh_imports" if spelled_target(plan, target) => Kind::RefreshImports { exclude_large: false },
         "refresh_imports_excluding_large" if spelled_target(plan, target) => Kind::RefreshImports { exclude_large: true },
         "all_imports" if spelled_target(plan, target) => Kind::AllImports,
-        "patterns" | "dosdp" => Kind::Patterns,
         "update_repo" => Kind::UpdateRepo,
         // `clean` runs from its recorded recipe like any other target: the
         // recipe's own realpath guard keeps the removals inside the repo.
