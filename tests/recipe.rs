@@ -689,10 +689,13 @@ fn a_target_that_needs_one_that_failed_is_not_remade() {
                 "old obo\n",
                 "{case}: `product.obo` was made from a `product.owl` this run failed to make:\n{err}"
             );
-            assert!(
-                err.contains("`product.owl` failed earlier in this run"),
-                "{case}: the build does not say why `product.obo` is not made:\n{err}"
-            );
+            // Without `-k` the run ends there, as make's does; with it, the run comes
+            // to `product.obo` and says why it is not made.
+            let why = match args.contains(&"-k") {
+                true => "`product.owl` failed earlier in this run",
+                false => "make: stopping here",
+            };
+            assert!(err.contains(why), "{case}: the build does not say why `product.obo` is not made:\n{err}");
             let _ = std::fs::remove_dir_all(&dir);
         }
     }
@@ -1579,6 +1582,76 @@ fn a_process_the_build_starts_writes_as_the_plan_emulates() {
         );
     }
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A plan that states a ROBOT version writes named individuals as that version
+/// does, in the build's own process and in one the build starts: no `[Instance]`
+/// frame in its OBO, and no edge in its OBO Graphs JSON for an individual's
+/// existential. ROBOT 1.9.6 to 1.9.11 write one and the same document here
+/// (`named-individuals.robot.*`), so whichever is stated decides it, the version
+/// whose conventions a build that states none follows among them. A plan that
+/// states none writes both.
+#[test]
+fn a_stated_robot_version_decides_how_named_individuals_are_written() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11");
+    let recorded = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap();
+    let mut targets = String::new();
+    for format in ["obo", "json"] {
+        targets.push_str(&format!(
+            "- target: here.{format}\n  input: individuals.ofn\n  needs: [individuals.ofn]\n  steps:\n  \
+             - {{op: convert, format: {format}, check: false, output: here.{format}}}\n\
+             - target: there.{format}\n  needs: [individuals.ofn]\n  steps:\n  - op: shell\n    \
+             command: if true; then robot convert --check false -i individuals.ofn -f {format} -o there.{format}; fi\n"
+        ));
+    }
+    let goals = ["here.obo", "there.obo", "here.json", "there.json"];
+    let built = |stated: &str| -> Vec<(&str, String)> {
+        let root = workdir("stated-robot");
+        std::fs::write(root.join("individuals.ofn"), recorded("named-individuals.ofn")).unwrap();
+        let (ok, said) = make_own_plan_stating(&root, stated, &targets, &goals);
+        assert!(ok, "`{stated}` did not build:\n{said}");
+        let made = goals.map(|g| (g, std::fs::read_to_string(root.join(g)).unwrap())).to_vec();
+        let _ = std::fs::remove_dir_all(&root);
+        made
+    };
+    for version in ["1.9.6", "1.9.7", "1.9.10", "1.9.11"] {
+        for (target, made) in built(&format!("emulate_robot_version: {version}\n")) {
+            let format = target.rsplit('.').next().unwrap();
+            assert_eq!(made, recorded(&format!("named-individuals.robot.{format}")), "{target} under ROBOT {version}");
+        }
+    }
+    for (target, made) in built("") {
+        let own = if target.ends_with(".obo") { "[Instance]" } else { "\"pred\" : \"http://purl.obolibrary.org/obo/TINY_0000009\"" };
+        assert!(made.contains(own), "{target} of a plan that states no version lacks `{own}`:\n{made}");
+    }
+}
+
+/// The ROBOT version a repository's workflows install is what its plan states,
+/// whichever version that is, and a repository that names none states none.
+#[test]
+fn a_plan_states_the_robot_version_the_workflows_install() {
+    for (installed, stated) in [(Some("1.9.7"), Some("1.9.7")), (Some("1.9.10"), Some("1.9.10")), (None, None)] {
+        let root = workdir("installed-robot");
+        let ont = root.join("src/ontology");
+        std::fs::create_dir_all(&ont).unwrap();
+        std::fs::write(ont.join("Makefile"), "x.obo: x-edit.ofn\n\trobot convert -i $< -f obo -o $@\n").unwrap();
+        std::fs::write(ont.join("x-edit.ofn"), "Ontology(<http://example.org/x.owl>)\n").unwrap();
+        if let Some(v) = installed {
+            std::fs::create_dir_all(root.join(".github/workflows")).unwrap();
+            let step = format!("curl -L https://github.com/ontodev/robot/releases/download/v{v}/robot.jar -o robot.jar");
+            std::fs::write(root.join(".github/workflows/qc.yml"), format!("jobs:\n  qc:\n    steps:\n    - run: {step}\n")).unwrap();
+        }
+        let out = std::process::Command::new(BIN)
+            .args(["make", "--plan-only", "--regenerate", "-C"])
+            .arg(&ont)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+        let line = plan.lines().find_map(|l| l.strip_prefix("emulate_robot_version: "));
+        assert_eq!(line, stated, "installed {installed:?}:\n{plan}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 /// A plan of the repository's own (`use_builtin_rules: false`) with `targets`,
