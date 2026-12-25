@@ -422,8 +422,9 @@ impl Shared {
 mod tests {
     use super::*;
     use horned_owl::model::{
-        Build, DisjointClasses, EquivalentClasses, MutableOntology, ObjectPropertyDomain, ObjectPropertyRange,
-        ReflexiveObjectProperty, SubClassOf, SubObjectPropertyOf, TransitiveObjectProperty,
+        Build, ClassAssertion, DisjointClasses, EquivalentClasses, MutableOntology, ObjectPropertyAssertion,
+        ObjectPropertyDomain, ObjectPropertyRange, ReflexiveObjectProperty, SubClassOf, SubObjectPropertyOf,
+        TransitiveObjectProperty,
     };
 
     /// What a caller reads off a classification. An unsatisfiable class is below
@@ -436,6 +437,8 @@ mod tests {
         equivalent: Vec<(String, String)>,
         unsatisfiable: Vec<String>,
         below: Vec<String>,
+        /// Each individual's types, or nothing for an inconsistent ontology.
+        types: Option<Vec<(String, String)>>,
     }
 
     fn answers(r: &Reasoner, of: &str) -> Answers {
@@ -453,6 +456,7 @@ mod tests {
             all: r.all_subsumptions().into_iter().filter(|(c, _)| satisfiable(c)).collect(),
             direct: r.direct_subsumptions(),
             equivalent: r.equivalent_class_pairs().into_iter().filter(|(c, _)| satisfiable(c)).collect(),
+            types: r.is_consistent().then(|| r.instance_types()),
             below,
             unsatisfiable,
         }
@@ -484,9 +488,15 @@ mod tests {
             OPE::ObjectProperty(self.b.object_property(format!("urn:r{i}")))
         }
 
+        fn individual(&mut self) -> Individual<RcStr> {
+            let i = self.n.below(3);
+            Individual::Named(self.b.named_individual(format!("urn:i{i}")))
+        }
+
         fn expression(&mut self, depth: u64) -> CE<RcStr> {
-            match self.n.below(if depth == 0 { 3 } else { 7 }) {
+            match self.n.below(if depth == 0 { 3 } else { 8 }) {
                 0..=2 => self.class(),
+                7 => CE::ObjectHasSelf(self.role()),
                 3..=5 => {
                     let ope = self.role();
                     CE::ObjectSomeValuesFrom { ope, bce: Box::new(self.expression(depth - 1)) }
@@ -496,7 +506,7 @@ mod tests {
         }
 
         fn axiom(&mut self) -> Component<RcStr> {
-            match self.n.below(16) {
+            match self.n.below(18) {
                 0..=6 => SubClassOf { sub: self.expression(1), sup: self.expression(2) }.into(),
                 7..=9 => EquivalentClasses(vec![self.class(), self.expression(2)]).into(),
                 10 => DisjointClasses(vec![self.class(), self.class()]).into(),
@@ -511,12 +521,40 @@ mod tests {
                     sup: self.role(),
                 }
                 .into(),
-                _ => SubObjectPropertyOf {
-                    sub: SOPE::ObjectPropertyChain(vec![self.role(), self.role()]),
-                    sup: self.role(),
+                15 => ClassAssertion { ce: self.expression(1), i: self.individual() }.into(),
+                16 => ObjectPropertyAssertion { ope: self.role(), from: self.individual(), to: self.individual() }
+                    .into(),
+                _ => {
+                    let links = 2 + self.n.below(2);
+                    SubObjectPropertyOf {
+                        sub: SOPE::ObjectPropertyChain((0..links).map(|_| self.role()).collect()),
+                        sup: self.role(),
+                    }
+                    .into()
                 }
-                .into(),
             }
+        }
+    }
+
+    /// A small ontology, the same for the same seed, and what it was made with.
+    fn ontology(seed: u64) -> (Model, Made) {
+        let mut made = Made { b: Build::new_rc(), n: Numbers(seed) };
+        let mut model = Model::new();
+        for _ in 0..4 + made.n.below(16) {
+            let axiom = made.axiom();
+            model.ont.insert(axiom);
+        }
+        (model, made)
+    }
+
+    /// Over many small ontologies: the hierarchy is the same whether the role
+    /// links nothing reads are concluded or left out.
+    #[test]
+    fn leaving_out_unread_links_leaves_the_hierarchy_as_it_is() {
+        for seed in 0..4000 {
+            let (model, _) = ontology(seed);
+            let linked = answers(&Reasoner::classify_linked(&model), "urn:c0");
+            assert_eq!(answers(&Reasoner::classify(&model), "urn:c0"), linked, "seed {seed}");
         }
     }
 
@@ -529,19 +567,15 @@ mod tests {
         let mut seen_below = 0;
         let mut seen_unsatisfiable = 0;
         for seed in 0..400 {
-            let mut made = Made { b: Build::new_rc(), n: Numbers(seed) };
-            let mut model = Model::new();
-            for _ in 0..4 + made.n.below(16) {
-                let axiom = made.axiom();
-                model.ont.insert(axiom);
-            }
-            let roles: Vec<String> = (0..5).map(|i| format!("urn:r{i}")).collect();
+            let (model, mut made) = ontology(seed);
+            // A definition is over one of the roles given and no other.
+            let roles: Vec<String> = (0..1 + made.n.below(2)).map(|_| format!("urn:r{}", made.n.below(5))).collect();
             let mut ontology = Definable::of(&model, roles.iter().map(String::as_str)).expect("no unions");
             for _ in 0..4 {
                 // One past those the ontology's axioms are made of, for a name
                 // it may not have.
                 let name = if made.n.below(4) == 0 { "urn:c1".to_string() } else { "urn:defined".to_string() };
-                let role = format!("urn:r{}", made.n.below(5));
+                let role = roles[made.n.below(roles.len() as u64) as usize].clone();
                 let filler = format!("urn:c{}", made.n.below(10));
                 let definition: AnnotatedComponent<RcStr> = Component::EquivalentClasses(EquivalentClasses(vec![
                     CE::Class(made.b.class(name.as_str())),

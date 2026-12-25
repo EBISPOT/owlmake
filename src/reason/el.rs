@@ -138,8 +138,9 @@ impl Axioms {
     /// Index no conclusion that only adds a link nothing reads.
     ///
     /// A subsumer follows from a link through an axiom `∃r.A ⊑ B`, a
-    /// self-restriction, or a chain whose own links are read; so the roles that
-    /// are read are those of such axioms and of the chains that lead to them.
+    /// self-restriction, or a chain that leads on to one; so the roles that are
+    /// read are those of such axioms, and the two of every chain whose link is
+    /// one of a read role, being of that role or of one below it.
     /// A link is concluded for its read super-roles alone. One that has none is
     /// kept as it is stated, since the unsatisfiability of its object still
     /// makes its subject unsatisfiable; a link a chain concludes never tells
@@ -149,11 +150,15 @@ impl Axioms {
         let mut read: HashSet<RId> = roles.iter().copied().collect();
         read.extend(self.some_sub_roles.iter().copied());
         read.extend(self.role_self.keys().copied());
+        // Whether a link of `r` is one of a read role.
+        let leads_on = |read: &HashSet<RId>, r: &RId| {
+            read.contains(r) || self.role_sub.get(r).is_some_and(|supers| supers.iter().any(|s| read.contains(s)))
+        };
         loop {
             let before = read.len();
             for (r1, chains) in &self.chain_by_first {
                 for (r2, r3) in chains {
-                    if read.contains(r3) {
+                    if leads_on(&read, r3) {
                         read.extend([*r1, *r2]);
                     }
                 }
@@ -166,9 +171,11 @@ impl Axioms {
             supers.retain(|s| read.contains(s));
         }
         self.role_sub.retain(|_, supers| !supers.is_empty());
+        // What leads on has a read super-role left.
+        let role_sub = &self.role_sub;
         for chains in [&mut self.chain_by_first, &mut self.chain_by_second] {
             for of_role in chains.values_mut() {
-                of_role.retain(|(_, r3)| read.contains(r3));
+                of_role.retain(|(_, r3)| role_sub.contains_key(r3) || read.contains(r3));
             }
             chains.retain(|_, of_role| !of_role.is_empty());
         }
@@ -3233,5 +3240,38 @@ fn tbox_component_poison(comp: &Component<RcStr>) -> bool {
         Component::ObjectPropertyDomain(ax) => elk_poison(&ax.ce),
         Component::ClassAssertion(ax) => elk_poison(&ax.ce),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A role's links are one set however many there are: past the size at
+    /// which they are held as bits, and for a context numbered past those there
+    /// were when that happened.
+    #[test]
+    fn links_are_a_set_whatever_their_number() {
+        let (mut links, mut expected) = (LinkSet::default(), HashSet::default());
+        let contexts = 1000;
+        let mut x: CId = 7;
+        for step in 0..3000 {
+            x = (x * 421 + 97) % 1003;
+            assert_eq!(links.insert(x, contexts), expected.insert(x), "adding {x}, step {step}");
+            if step % 5 == 0 {
+                let gone = (x * 31) % 1003;
+                links.remove(gone);
+                expected.remove(&gone);
+            }
+            if step % 97 == 0 {
+                let mut held = Vec::new();
+                links.each(|y| held.push(y));
+                held.sort_unstable();
+                let mut wanted: Vec<CId> = expected.iter().copied().collect();
+                wanted.sort_unstable();
+                assert_eq!(held, wanted, "step {step}");
+            }
+        }
+        assert!(matches!(links, LinkSet::Many(_)));
     }
 }
