@@ -77,6 +77,11 @@ pub struct Args {
     /// post-hoc OBO-PURL heuristic (which silently drops non-OBO terms).
     #[arg(long, num_args = 1, default_missing_value = "true")]
     pub annotate_defined_by: Option<bool>,
+    /// When the dataset was made, an `xsd:dateTime` such as
+    /// `2026-01-31T09:00:00Z`: stated in `ubergraph.nq` as the ontology graph's
+    /// `dcterms:created`. Without it the dataset states no creation time.
+    #[arg(long, value_name = "DATETIME", value_parser = xsd_date_time)]
+    pub created: Option<String>,
     #[command(flatten)]
     pub common: crate::cmd::CommonArgs,
 }
@@ -174,8 +179,6 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         ubergraph::iri_triples_to_ntriples(&is_defined_by),
     )?;
 
-    let build_metadata = build_metadata_nt(&graphs.ontology);
-
     // 6. Assemble named-graph N-Quads -------------------------------------------
     status!("ubergraph: assembling named-graph dataset …");
     let ds = Dataset::new()?;
@@ -184,7 +187,9 @@ pub fn step(piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     ds.load_iri_triples(&nonredundant, &graphs.nonredundant)?;
     ds.load_iri_triples(&is_defined_by, &graphs.ontology)?;
     ds.load_ntriples(&join_lines(&ic_lines), &graphs.ontology)?;
-    ds.load_ntriples(&build_metadata, &graphs.ontology)?;
+    if let Some(created) = &args.created {
+        ds.load_ntriples(&created_nt(&graphs.ontology, created), &graphs.ontology)?;
+    }
 
     let mut have_biolink = false;
     if !args.offline {
@@ -561,42 +566,24 @@ fn subject_iris(model: &Model) -> HashSet<String> {
     out
 }
 
-/// `build-metadata`: `<ontology> dcterms:created "<now>"^^xsd:dateTime`.
-fn build_metadata_nt(ontology_graph: &str) -> String {
-    let now = crate::time::SystemTime::now()
-        .duration_since(crate::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    // Minimal ISO-8601-ish stamp; the value is inherently build-time and not
-    // part of the reproducible graph content.
+/// `<ontology> dcterms:created "<created>"^^xsd:dateTime`.
+fn created_nt(ontology_graph: &str, created: &str) -> String {
     format!(
-        "<{}> <http://purl.org/dc/terms/created> \"{}\"^^<http://www.w3.org/2001/XMLSchema#dateTime> .\n",
-        ontology_graph,
-        epoch_to_iso8601(now)
+        "<{ontology_graph}> <http://purl.org/dc/terms/created> \"{created}\"^^<http://www.w3.org/2001/XMLSchema#dateTime> .\n"
     )
 }
 
-fn epoch_to_iso8601(secs: u64) -> String {
-    // Compute a UTC timestamp without pulling in a date crate.
-    let days = secs / 86_400;
-    let rem = secs % 86_400;
-    let (h, mi, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
-    let (y, m, d) = civil_from_days(days as i64);
-    format!("{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
-}
-
-/// Howard Hinnant's days-from-civil inverse (proleptic Gregorian).
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
+/// The `xsd:dateTime` an option is given, as it is written.
+fn xsd_date_time(value: &str) -> std::result::Result<String, String> {
+    let form = regex::Regex::new(
+        r"^-?\d{4,}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d+)?(Z|[+-]\d\d:\d\d)?$",
+    )
+    .expect("a valid pattern");
+    if form.is_match(value) {
+        Ok(value.to_string())
+    } else {
+        Err("expected a date and time such as 2026-01-31T09:00:00Z".to_string())
+    }
 }
 
 fn join_lines(lines: &[String]) -> String {
@@ -752,6 +739,24 @@ bl:Cell skos:exactMatch <https://w3id.org/biolink/vocab/CL:0000000> .
         let nt = rewrite_biolink_namespaces(ttl).unwrap();
         assert!(nt.contains("<http://purl.obolibrary.org/obo/CL_0000000>"), "got: {nt}");
         assert!(nt.contains("<https://w3id.org/biolink/vocab/Cell>"), "got: {nt}");
+    }
+
+    /// The biolink model's blank nodes have the same labels each time it is
+    /// loaded.
+    #[test]
+    fn the_biolink_model_loads_with_the_same_labels_each_time() {
+        let slots: String = (0..20)
+            .map(|i| format!("bl:C{i} linkml:slot_usage [ linkml:range bl:R{i} ], [ linkml:range bl:Q{i} ] .\n"))
+            .collect();
+        let ttl = format!(
+            "@prefix bl: <https://w3id.org/biolink/vocab/> .\n@prefix linkml: <https://w3id.org/linkml/> .\n{slots}"
+        );
+        let load = || {
+            let ds = Dataset::new().unwrap();
+            ds.load_ntriples(&rewrite_biolink_namespaces(ttl.as_bytes()).unwrap(), graph::BIOLINK).unwrap();
+            ds.to_nquads_sorted().unwrap()
+        };
+        assert_eq!(load(), load());
     }
 
     #[test]

@@ -4213,6 +4213,7 @@ fn run_cli_robot_step(
     let terminal = TERMINAL_COMMANDS.contains(&name)
         || (name != "explain" && args.iter().any(|a| a == "-o" || a == "--output"));
 
+    let unopened = model.unopened;
     let piped_in = work.join(format!("{name}-chain-in.ofn"));
     crate::io::save_as(&mut model, &piped_in, crate::io::Format::Functional)?;
 
@@ -4244,10 +4245,12 @@ fn run_cli_robot_step(
     // more than one command line can name a different one — CL's `sparql_test` is
     // `verify -i $(SRCMERGED) …` followed by `verify -i cl-full.owl …` — and
     // serving that from the threaded model runs the first check twice and never
-    // runs the second. With no pipeline input at all, the model IS the input.
+    // runs the second. With no pipeline input at all, the model IS the input,
+    // unless there is no ontology either: then the command reads what it names,
+    // and one that names nothing is given nothing.
     let threaded = pipeline_input.and_then(|p| p.canonicalize().ok());
     let is_threaded = |tok: &str| match &threaded {
-        None => true,
+        None => !unopened,
         Some(t) => {
             let rel = tok.strip_prefix("src/ontology/").unwrap_or(tok);
             repo.dir.join(rel).canonicalize().ok().as_ref() == Some(t)
@@ -4278,7 +4281,7 @@ fn run_cli_robot_step(
     }
     // A sub-make reads no ontology at all — handing it the chain file would be
     // an argument it does not take.
-    if !saw_input && name != "make" {
+    if !saw_input && !unopened && name != "make" {
         argv.push("--input".to_string());
         argv.push(arg_path(&piped_in));
     }
@@ -4651,7 +4654,7 @@ fn run_steps(
                     // An invocation that names no input of its own starts from
                     // nothing; its steps build the model themselves.
                     None => {
-                        model = crate::model::Model::new();
+                        model = crate::model::Model::unopened();
                         pipe = None;
                     }
                 }
@@ -5135,7 +5138,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     };
     let model = match &src {
         Some(p) => crate::io::load(p)?,
-        None => crate::model::Model::new(),
+        None => crate::model::Model::unopened(),
     };
     let rel = dest.strip_prefix(&repo.dir).unwrap_or(dest).to_string_lossy().to_string();
     // The steps stage the mirror at `tmp/mirror-<id>.owl` by their own outputs,
@@ -5992,7 +5995,7 @@ fn run_artefact_steps(
     {
         let mut model = match &input_path {
             Some(p) if input_is_ontology && needs_model => crate::io::load(p)?,
-            _ => crate::model::Model::new(),
+            _ => crate::model::Model::unopened(),
         };
         // Same closure-label rule as the artefact path: a functional write
         // banners each entity with the label it carries ANYWHERE in the closure
@@ -6095,7 +6098,7 @@ fn run_artefact_steps(
     // TSV) and produces the model itself — so skip the OWL load and start empty.
     let mut threaded_from: Option<PathBuf> = None;
     let mut model = if starts_from_source {
-        crate::model::Model::new()
+        crate::model::Model::unopened()
     } else {
         // Load the pipeline input (`$<`) once, then thread the model through every
         // step in memory — no temp-file re-parsing between steps.
@@ -6246,7 +6249,7 @@ fn run_artefact_steps(
                         threaded_from = Some(p);
                     }
                     None => {
-                        model = crate::model::Model::new();
+                        model = crate::model::Model::unopened();
                         threaded_from = None;
                     }
                 }
@@ -7633,6 +7636,10 @@ fn write_part_way(repo: &Repo, model: &mut crate::model::Model, path: &str, form
 /// ones what it writes declares, are the command line's, not the document's: an
 /// op that builds a document afresh hands them on as they were, and only a
 /// `prefixes` step changes them.
+///
+/// An op that works on an ontology fails where there is none
+/// ([`Model::unopened`](crate::model::Model::unopened)): what it would make of
+/// nothing is an empty ontology that looks built.
 fn apply_op(
     repo: &Repo,
     op: &Op,
@@ -7647,10 +7654,29 @@ fn apply_op(
     }
     let context = model.context.clone();
     let added = model.added_prefixes.clone();
+    if model.unopened && !opens_an_ontology(op) {
+        bail!(
+            "MISSING INPUT ERROR `{}` has no ontology to work on: neither the target's input \
+             nor a step before this one gives it one",
+            Step::Op(op.clone()).label()
+        );
+    }
     let mut out = run_op(repo, op, model, catalog, work, closure, pipeline_input)?;
+    out.unopened = false;
     out.context = context;
     out.added_prefixes = added;
     Ok(out)
+}
+
+/// Whether an op makes or reads the ontology it hands on, and so needs none to
+/// be handed to it.
+fn opens_an_ontology(op: &Op) -> bool {
+    match op {
+        Op::Template { merge, .. } => !merge,
+        Op::Merge { inputs, inputs_matching, .. } => !inputs.is_empty() || !inputs_matching.is_empty(),
+        Op::Babelon { .. } => true,
+        _ => false,
+    }
 }
 
 fn run_op(
@@ -7672,6 +7698,7 @@ fn run_op(
     Ok(match op {
         Op::Merge {
             inputs,
+            inputs_matching,
             collapse_import_closure,
             include_annotations,
             annotate_defined_by,
@@ -7693,10 +7720,7 @@ fn run_op(
             // under new ids. Compared canonically: the chain resolves `$<` through `resolve_input`
             // (which may hand back an OFN cache) and this op through
             // `resolve_repo_file`, so the two spellings of one file need not match.
-            let threaded = pipeline_input.and_then(|p| p.canonicalize().ok());
-            let is_threaded = |p: &Path| {
-                threaded.is_some() && p.canonicalize().ok() == threaded
-            };
+            let mut threaded = pipeline_input.and_then(|p| p.canonicalize().ok());
             // Each input in turn, as a file to read or an IRI to fetch, with
             // whether the model is that input.
             let mut sources: Vec<(Option<PathBuf>, &String)> = Vec::new();
@@ -7721,6 +7745,26 @@ fn run_op(
                 };
                 sources.push((Some(p), inp));
             }
+            // The files a pattern names are the ones there are now.
+            for pattern in inputs_matching {
+                let files = crate::cmd::merge::expand_glob(pattern, &repo.dir)?;
+                sources.extend(files.into_iter().map(|file| (Some(file), pattern)));
+            }
+            // With no ontology to merge into, the first input is the one the
+            // others are merged into.
+            if model.unopened {
+                model = match sources.first() {
+                    Some((Some(p), _)) => {
+                        threaded = p.canonicalize().ok();
+                        crate::io::load(p)?
+                    }
+                    Some((None, iri)) => crate::cmd::load_iri_via_catalog(iri, None, catalog)?,
+                    None => bail!("MISSING INPUT ERROR at least one --input is required"),
+                };
+            }
+            let is_threaded = |p: &Path| {
+                threaded.is_some() && p.canonicalize().ok() == threaded
+            };
             let plain = opts.collapse_import_closure
                 && !opts.include_annotations
                 && !opts.annotate_defined_by

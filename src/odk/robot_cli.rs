@@ -191,6 +191,13 @@ pub(crate) fn command(name: &str) -> Option<Options> {
         .map(|(_, own)| Options::new(COMMON.iter().chain(own.iter()).chain(extra)))
 }
 
+/// Whether ROBOT command `name`, whose options are `options`, works on an
+/// ontology it has to be given: every command that takes an `--input` but
+/// `template`, which makes its ontology from its rows.
+pub(crate) fn needs_an_ontology(name: &str, options: &Options) -> bool {
+    options.long("input").is_some() && !name.trim().eq_ignore_ascii_case("template")
+}
+
 /// What a command's tokens give: each option it names, by [`OptionDef::name`],
 /// with its values, and how many tokens they took. A token that is no option
 /// ends them; it names the next command, or, when only part of a token was

@@ -113,7 +113,9 @@ pub struct Args {
     /// a build first checks that it still matches and fails if it does not, so
     /// that the file is the same build with the Makefile and without it. This is
     /// how you create it, and how you update it after changing the build. With
-    /// `--plan-only`, it writes without building.
+    /// `--plan-only`, it writes without building. A repository with no build
+    /// configuration, built from its plan file alone, is refused: the file is
+    /// changed there by editing it.
     #[arg(long)]
     pub regenerate: bool,
 
@@ -1123,7 +1125,9 @@ enum PlanWrite {
 /// A repository that keeps a plan file is built from that file. Where its build
 /// configuration is still in the tree, the file is first checked against what
 /// the configuration generates, and the build fails if they differ; under
-/// [`PlanWrite::Regenerate`] the file is written from the configuration instead.
+/// [`PlanWrite::Regenerate`] the file is written from the configuration instead,
+/// which a repository with no configuration refuses: its file is the build, and
+/// there is nothing to write it from.
 /// Either way the build that follows, `--plan-only` and `--list-targets` read
 /// the repository resolved from the file, as it is resolved once the
 /// configuration is gone. The configuration is the build only where no plan file
@@ -1139,6 +1143,13 @@ fn obtain_plan(
     goals: &[String],
 ) -> Result<(OdkRepo, Plan)> {
     let (repo, mut plan) = if repo.built_from_file() {
+        if write == PlanWrite::Regenerate {
+            bail!(
+                "`--regenerate` writes the plan file from the build configuration, and {} has none: \
+                 it is built from its plan file alone, which is changed by editing it",
+                repo.root.display()
+            );
+        }
         let plan = repo.plan(&[])?;
         (repo, plan)
     } else {

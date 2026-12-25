@@ -162,6 +162,10 @@ fn stated_patterns(plan: &str) -> Vec<String> {
                     }
                     out.push(line);
                 }
+                // A pattern whose files a step reads as it runs.
+                if let Some(pattern) = value.get("matching").and_then(|m| m.as_str()) {
+                    out.push(pattern.to_string());
+                }
                 fields.iter().for_each(|(_, v)| walk(v, out));
             }
             _ => {}
@@ -345,7 +349,7 @@ fn a_plan_does_not_change_when_files_come_and_go() {
             };
             let (before, after) = (plan(&format!("{change}-before"), false), plan(&format!("{change}-after"), true));
             assert_eq!(before, after, "{label}: the plan changed with the files there are");
-            assert!(before.contains("each:"), "{label}: the plan states no pattern\n{before}");
+            assert!(!stated_patterns(&before).is_empty(), "{label}: the plan states no pattern\n{before}");
             for file in changed_files(fixture, change) {
                 assert!(!before.contains(&file), "{label}: the plan names `{file}`\n{before}");
             }
