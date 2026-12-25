@@ -1114,6 +1114,94 @@ raised.txt:
     }
 }
 
+/// What a line of commands with `;` between them comes to is its last command's
+/// to say, and an `exit` ends the line's shell wherever it stands. As GNU Make 4.3
+/// builds each goal with ROBOT 1.9.10 (odklite v1.6.1), from the Makefile and
+/// from the plan alone: the build fails, and leaves these files.
+#[test]
+fn a_line_with_semicolons_fails_where_its_last_command_does() {
+    let makefile = "\
+last.txt:
+\techo made > $@ ; false
+\techo late > side.txt
+exit.txt:
+\techo made > $@ ; exit 1 ; echo late > side.txt
+group.txt:
+\tfalse || { echo made > $@; exit 1; } ; echo late > side.txt
+in-an-if.txt:
+\tif [ -f a.owl ]; then echo made > $@ ; false ; fi
+\techo late > side.txt
+ontology.owl: a.owl
+\trobot convert -i a.owl -o $@ ; robot convert -i missing.owl -o side.owl
+\techo late > side.txt
+";
+    let goals = ["last.txt", "exit.txt", "group.txt", "in-an-if.txt", "ontology.owl"];
+    for goal in goals {
+        let dir = workdir(&format!("semicolons-{goal}"));
+        std::fs::write(dir.join("a.owl"), A_OWL).unwrap();
+        std::fs::write(dir.join("Makefile"), makefile).unwrap();
+        for from in ["the Makefile", "the plan alone"] {
+            if from == "the plan alone" {
+                let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate"], 60).expect("a plan");
+                assert!(wrote, "writing the plan failed:\n{err}");
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+            }
+            let (ok, err) = make_within(&dir, &[goal], 60).expect("a build that ends");
+            assert!(!ok, "`{goal}` from {from}: the build succeeded\n{err}");
+            for file in goals.into_iter().chain(["side.txt", "side.owl"]) {
+                let left = dir.join(file).exists();
+                assert_eq!(left, file == goal, "`{goal}` from {from}: {file} left: {left}\n{err}");
+                let _ = std::fs::remove_file(dir.join(file));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// A file no rule makes, and that a recipe may write before it is needed, is
+/// asked for when the turn of the target that needs it comes. A release starts
+/// without it, says so, and makes the product once the file is there; where no
+/// recipe wrote it, the product fails by the file's name with what comes before
+/// it made. Where no recipe could write the file, nothing is started.
+#[test]
+fn a_release_asks_for_a_file_a_recipe_may_write_when_its_turn_comes() {
+    let release = |writes: &str| {
+        format!(
+            "- target: first.txt\n  artefact: true\n  steps:\n  - {{op: shell, command: '{writes}'}}\n  \
+             - {{op: print, message: made, dst: first.txt, newline: true}}\n\
+             - target: second.ofn\n  artefact: true\n  input: side.ofn\n  needs: [side.ofn, first.txt]\n  \
+             steps:\n  - {{op: annotate, ontology_iri: 'http://example.org/second.owl'}}\n"
+        )
+    };
+    let says = "`second.ofn` needs `side.ofn`, which is not there and which no rule makes";
+    for (what, script, writes, made, starts) in [
+        ("written", "cp source.ofn side.ofn", "sh write.sh", true, true),
+        ("not written", ":", "sh write.sh", false, true),
+        ("no recipe to write it", ":", "test -f source.ofn", false, false),
+    ] {
+        let dir = workdir(&format!("side-file-{}", what.replace(' ', "-")));
+        std::fs::write(dir.join("write.sh"), format!("{script}\n")).unwrap();
+        let (ok, err) = make_own_plan_stating(
+            &dir,
+            "default_targets: [first.txt, second.ofn]\n",
+            &release(writes),
+            &["first.txt", "second.ofn"],
+        );
+        assert_eq!(ok, made, "{what}:\n{err}");
+        assert_eq!(dir.join("second.ofn").exists(), made, "{what}:\n{err}");
+        assert_eq!(dir.join("first.txt").exists(), starts, "{what}:\n{err}");
+        assert_eq!(err.contains(says), starts, "{what}:\n{err}");
+        if !made {
+            let refusal = match starts {
+                true => "no rule to make target `side.ofn`, needed by `second.ofn`",
+                false => "second.ofn: needs `side.ofn`, which is absent and has no rule to build",
+            };
+            assert!(err.contains(refusal), "{what}:\n{err}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A comment at the end of an ontology command is no part of it: what it says
 /// is neither an argument nor a command, and a target only it names is not
 /// written. As GNU Make 4.3 builds each goal with ROBOT 1.9.10 (odklite v1.6.1):

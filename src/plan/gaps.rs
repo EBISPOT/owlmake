@@ -12,15 +12,84 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use crate::build::recipe::FileOp;
+use crate::plan::made::FileUse;
 use crate::plan::step::Op;
 use crate::plan::{ArtefactPlan, ImportPlan, Step};
 
+/// The recipes of a plan, asked which files they may leave beside their targets.
+///
+/// A file no rule makes may still be there by the time a target needs it: a
+/// recipe that runs before writes it on the way to its own target. So such a file
+/// is a gap only where no recipe could write it, and is asked for when the turn
+/// of the target that needs it comes.
+pub struct Recipes {
+    by_target: Vec<(String, Vec<Step>)>,
+}
+
+impl Recipes {
+    /// The recipes of `targets`: what each is built by as the plan states it, and
+    /// by each of its branches, since which of them runs is for a run to say.
+    pub fn of<'a>(targets: impl Iterator<Item = &'a ArtefactPlan>) -> Recipes {
+        let by_target = targets
+            .flat_map(|a| std::iter::once(&a.steps).chain(a.branches.iter().map(|b| &b.steps)).map(move |s| (a, s)))
+            .filter(|(_, steps)| !steps.is_empty())
+            .map(|(a, steps)| (a.target.clone(), steps.clone()))
+            .collect();
+        Recipes { by_target }
+    }
+
+    /// Whether the recipe of a target other than `needing` may write `file`: a
+    /// step names it as a file it writes, a command line is given its name or
+    /// runs a program that writes what it likes.
+    fn may_write(&self, file: &str, needing: Option<&str>) -> bool {
+        self.by_target
+            .iter()
+            .filter(|(target, _)| Some(target.as_str()) != needing)
+            .any(|(_, steps)| steps.iter().any(|s| may_write(s, file)))
+    }
+}
+
+/// Whether `step` may write `file`.
+fn may_write(step: &Step, file: &str) -> bool {
+    match step {
+        Step::Capture { commands } => commands.iter().any(|c| !c.requires.is_empty()),
+        Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(|s| may_write(s, file)),
+        Step::MayFail(steps) => steps.iter().any(|s| may_write(s, file)),
+        Step::OrElse { steps, command, requires } => {
+            !requires.is_empty()
+                || steps.iter().any(|s| may_write(s, file))
+                || may_write(&crate::odk::robot::answering_step(command), file)
+        }
+        Step::Shell { command, requires } if !requires.is_empty() || runs_a_script(command) => true,
+        // A copy into a folder leaves a file of its source's name there.
+        Step::File(FileOp::Copy { dst, .. } | FileOp::Move { dst, .. })
+            if dst == "." || file.strip_prefix(dst.trim_end_matches('/')).is_some_and(|f| f.starts_with('/')) =>
+        {
+            true
+        }
+        step => {
+            FileUse::of(step, &|f| f == file).writes
+                || step_outputs(std::slice::from_ref(step)).contains(file)
+                || crate::build::step_built_paths(std::slice::from_ref(step)).iter().any(|f| f == file)
+        }
+    }
+}
+
+/// Whether a command line runs an interpreter, whose script writes what it likes.
+fn runs_a_script(command: &str) -> bool {
+    command.split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&' | '(' | ')' | '`')).any(|word| {
+        let program = word.rsplit('/').next().unwrap_or(word);
+        matches!(program, "perl" | "sh" | "bash" | "awk" | "gawk" | "xargs" | "split") || program.starts_with("python")
+    })
+}
+
 /// Term files a step needs that are neither on disk nor produced by a planned
-/// target.
+/// target, and that none of the plan's `recipes` could write.
 ///
 /// `planned` is the plan's own answer to "is there a rule for this" — the only
 /// answer there is, since the executor consults nothing outside the plan.
-pub fn term_file_gaps(dir: &Path, steps: &[Step], planned: &HashSet<String>) -> Vec<String> {
+pub fn term_file_gaps(dir: &Path, steps: &[Step], planned: &HashSet<String>, recipes: &Recipes) -> Vec<String> {
     let mut gaps = Vec::new();
     // A rule can PRODUCE its own term file: HPO's `test.owl` opens with a
     // `query … --query hp_terms.sparql tmp/ontologyterms-test.txt` and then
@@ -29,7 +98,8 @@ pub fn term_file_gaps(dir: &Path, steps: &[Step], planned: &HashSet<String>) -> 
     // that produces the published `hp.obo`.
     let produced = step_outputs(steps);
     for tf in step_term_files(steps) {
-        if !dir.join(&tf).exists() && !planned.contains(&tf) && !produced.contains(&tf) {
+        let there = dir.join(&tf).exists() || planned.contains(&tf) || produced.contains(&tf);
+        if !there && !recipes.may_write(&tf, None) {
             gaps.push(format!(
                 "requires term file `{tf}`, which is absent and has no rule to build"
             ));
@@ -101,7 +171,7 @@ fn collect_term_files(steps: &[Step], out: &mut Vec<String>) {
 }
 
 /// Prerequisites a target needs that are neither on disk nor buildable by any
-/// planned target.
+/// planned target, and that the recipe of no other target could write.
 ///
 /// make refuses these with "No rule to make target", and so does owlmake. Left
 /// for the steps to consume, the failure surfaces from inside whatever the recipe
@@ -179,10 +249,12 @@ fn redirect_targets(command: &str) -> Vec<String> {
 
 pub fn prerequisite_gaps(
     dir: &Path,
+    target: &str,
     needs: &[String],
     planned: &HashSet<String>,
     phony: &HashSet<String>,
     products: &[String],
+    recipes: &Recipes,
 ) -> Vec<String> {
     let mut gaps = Vec::new();
     // An import product is built by its own recorded pipeline, so a prerequisite
@@ -214,7 +286,7 @@ pub fn prerequisite_gaps(
         if crate::build::recipe::is_served_image_asset(n) {
             continue;
         }
-        if !planned.contains(n) && !dir.join(n).exists() {
+        if !planned.contains(n) && !dir.join(n).exists() && !recipes.may_write(n, Some(target)) {
             gaps.push(format!(
                 "needs `{n}`, which is absent and has no rule to build"
             ));
@@ -389,7 +461,8 @@ mod tests {
             Step::Op(Op::Filter(SelectionSpec { exclude_term_files: vec!["exclude.txt".into()], ..Default::default() })),
         ];
         let planned: HashSet<String> = ["planned.txt".to_string()].into_iter().collect();
-        let gaps = term_file_gaps(Path::new("/nonexistent"), &steps, &planned);
+        let none = Recipes::of(std::iter::empty());
+        let gaps = term_file_gaps(Path::new("/nonexistent"), &steps, &planned, &none);
         assert_eq!(
             gaps,
             [

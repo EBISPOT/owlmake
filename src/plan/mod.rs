@@ -8,6 +8,7 @@
 
 pub mod gaps;
 pub mod listing;
+pub mod made;
 pub mod names;
 pub mod stem_values;
 pub mod stems;
