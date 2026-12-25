@@ -15,7 +15,7 @@ use crate::plan::stems::Stem;
 use crate::plan::step::{Capture, Condition, Op, Step};
 use crate::plan::{ArtefactPlan, ImportPlan, Plan};
 
-use super::makefile::{Autos, MakeModel};
+use super::makefile::{Autos, MakeModel, Needed};
 use super::robot;
 use super::workflows::Version;
 use super::OdkRepo;
@@ -732,7 +732,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
         let target = rule.targets.first().map(String::as_str).unwrap_or_default();
         let _own = make.reading_for(target);
         // A line is read as the rule's recipe reads it: with what it needs.
-        let mut autos = Autos::of_rule(target, &rule.prereqs, &rule.order_only, rule.stem.as_ref());
+        let mut autos = Autos::of_rule(target, &Needed::of(&rule.prereqs, target), &rule.order_only, rule.stem.as_ref());
         for line in &rule.recipe {
             let words = make.line_words(line, &autos, target);
             if !words.contains(MARK) {
@@ -2173,6 +2173,7 @@ fn plan_rule_read(
     // `needs` below takes the full set, order-only included, because the graph
     // wants those edges.
     let prereqs: Vec<String> = expanded_prereqs_opt(repo, rule, stem.as_ref(), target, false);
+    let listed = listed_prereqs(repo, rule, stem.as_ref(), target);
     // The order-only half of the same expansion. It is recorded separately because
     // the two answer different questions: everything here is a dependency the
     // graph must satisfy, and none of it decides whether this target is stale.
@@ -2186,15 +2187,15 @@ fn plan_rule_read(
     // `%.y: a.y` makes `a.y` only where `a.y` is there or named.
     let prereq_input = prereqs.first().filter(|first| *first != target).map(|first| first_prerequisite(first, target));
     let without_itself = |names: Vec<String>| -> Vec<String> { names.into_iter().filter(|n| n != target).collect() };
-    let (prereqs, order_only) = (without_itself(prereqs), without_itself(order_only));
-    let mut autos = Autos::of_rule(target, &prereqs, &order_only, stem.as_ref().or(rule.stem.as_ref()));
+    let order_only = without_itself(order_only);
+    let mut autos = Autos::of_rule(target, &listed, &order_only, stem.as_ref().or(rule.stem.as_ref()));
     // Where the target has several double-colon rules, the recipe holds the lines
     // of each in turn, and each has what that rule needs: the line each begins at.
-    let mut begins: std::collections::BTreeMap<usize, Vec<String>> = Default::default();
+    let mut begins: std::collections::BTreeMap<usize, Needed> = Default::default();
     let mut at = 0;
     for (lines, needs) in &rule.several {
         let one = super::makefile::Rule { prereqs: needs.clone(), order_only: Vec::new(), ..rule.clone() };
-        begins.insert(at, without_itself(expanded_prereqs_opt(repo, &one, stem.as_ref(), target, false)));
+        begins.insert(at, listed_prereqs(repo, &one, stem.as_ref(), target));
         at += lines;
     }
     // A recorded recipe says HOW to build this target; WHETHER to build it is the
@@ -4851,8 +4852,8 @@ pub(crate) const EXEC_VARS: [&str; 7] = [
 /// What a recipe line of `rule`, the rule for `target`, reads its prerequisites and
 /// its name as.
 fn bound_for(repo: &OdkRepo, rule: &super::makefile::Rule, stem: Option<&Stem>, target: &str) -> Autos {
-    let prereqs = expanded_prereqs_opt(repo, rule, stem, target, false);
-    Autos::of_rule(target, &prereqs, &expanded_prereqs(repo, rule, stem, target), stem.or(rule.stem.as_ref()))
+    let listed = listed_prereqs(repo, rule, stem, target);
+    Autos::of_rule(target, &listed, &expanded_prereqs(repo, rule, stem, target), stem.or(rule.stem.as_ref()))
 }
 
 /// The IRI a mirror recipe reads DIRECTLY, if it reads one.
@@ -5541,7 +5542,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
             }
         };
         let prereqs = named(&rule.prereqs);
-        chain.push((rule.recipe.clone(), Autos::of_rule(&cur, &prereqs, &named(&rule.order_only), stem.as_ref().or(rule.stem.as_ref()))));
+        chain.push((rule.recipe.clone(), Autos::of_rule(&cur, &Needed::of(&prereqs, &cur), &named(&rule.order_only), stem.as_ref().or(rule.stem.as_ref()))));
         match prereqs.first() {
             Some(inp)
                 if inp.starts_with("imports/")
@@ -6092,13 +6093,41 @@ pub(super) fn expanded_prereqs(
     expanded_prereqs_opt(repo, rule, stem, target, true)
 }
 
-/// As [`expanded_prereqs`], with `order_only` deciding whether the order-only
-/// prerequisites are included. They are dependencies, so the build graph wants
-/// them; `$^` and `$<` do NOT — those automatic variables omit them. OBA's
+/// [`expanded_prereqs`], optionally WITHOUT the order-only prerequisites, each
+/// file once, however often the rule names it. `$^` and `$<` are of the normal
+/// ones alone: OBA's
 /// `$(IMPORTSEED): $(PRESEED) $(TMPDIR)/all_pattern_terms.txt | $(TMPDIR)` runs
 /// `cat $^ | sort | uniq > $@`, and including `tmp` would make it `cat: tmp: Is a
 /// directory`.
 pub(super) fn expanded_prereqs_opt(
+    repo: &OdkRepo,
+    rule: &super::makefile::Rule,
+    stem: Option<&Stem>,
+    target: &str,
+    order_only: bool,
+) -> Vec<String> {
+    let named = named_prereqs(repo, rule, stem, target, order_only);
+    // Where a prerequisite stands for the names of a listing, each file is
+    // named once, at the place that names it first, and the target never.
+    match crate::plan::listing::prerequisites(&named, target) {
+        Ok(named) => named,
+        // A target no plan keeps has its prerequisites stated by none.
+        Err(_) if super::makefile::inert_target(target) => named,
+        Err(e) => {
+            repo.make.refuse(e.to_string());
+            named
+        }
+    }
+}
+
+/// What the recipe of `rule`, the rule for `target`, reads as its prerequisites.
+fn listed_prereqs(repo: &OdkRepo, rule: &super::makefile::Rule, stem: Option<&Stem>, target: &str) -> Needed {
+    Needed::of(&named_prereqs(repo, rule, stem, target, false), target)
+}
+
+/// The prerequisites `rule` names for `target`, as often as it names each: with
+/// the order-only ones after the others where `order_only` asks for them.
+fn named_prereqs(
     repo: &OdkRepo,
     rule: &super::makefile::Rule,
     stem: Option<&Stem>,
@@ -6113,7 +6142,7 @@ pub(super) fn expanded_prereqs_opt(
     // Order-only prerequisites are dependencies too — they just don't feed
     // `$^`/`$<`. Callers that build the graph need both; callers that expand the
     // automatic variables use `rule.prereqs` directly.
-    let named: Vec<String> = rule
+    rule
         .prereqs
         .iter()
         .chain(rule.order_only.iter().filter(|_| order_only))
@@ -6136,21 +6165,7 @@ pub(super) fn expanded_prereqs_opt(
                 .map(|word| repo.make.ruled_name(&word).unwrap_or(word))
                 .collect::<Vec<_>>()
         })
-        .collect();
-    if !named.iter().any(|word| crate::plan::listing::holds_stand_in(word)) {
-        return named;
-    }
-    // Where a prerequisite stands for the names of a listing, each file is
-    // named once, at the place that names it first, and the target never.
-    match crate::plan::listing::prerequisites(&named, target) {
-        Ok(named) => named,
-        // A target no plan keeps has its prerequisites stated by none.
-        Err(_) if super::makefile::inert_target(target) => named,
-        Err(e) => {
-            repo.make.refuse(e.to_string());
-            named
-        }
-    }
+        .collect()
 }
 
 /// The ID policy `mint` draws definitive IDs from where its command names none:

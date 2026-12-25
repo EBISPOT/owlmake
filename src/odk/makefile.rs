@@ -178,19 +178,16 @@ impl Rule {
 
     /// This pattern rule for the target `stem` stands for, with what `own`, the
     /// target's own rule, gives it to need after what the pattern rule does. A
-    /// name both give stands where the pattern rule gives it, and is order-only
+    /// name both give stands first where the pattern rule gives it, and is order-only
     /// only where each says so.
     fn with_own(&self, own: &Rule, stem: &Stem) -> Rule {
         let gives = |list: &[String], name: &String| list.iter().any(|p| stem.names(p, "%") == *name);
         let (needed_too, order_only): (Vec<String>, Vec<String>) =
             self.order_only.iter().cloned().partition(|p| own.prereqs.contains(&stem.names(p, "%")));
         let mut rule = Rule { order_only, ..self.clone() };
+        let of_own: Vec<String> = own.prereqs.iter().filter(|name| !gives(&needed_too, name)).cloned().collect();
         rule.prereqs.extend(needed_too);
-        for name in &own.prereqs {
-            if !gives(&rule.prereqs, name) {
-                rule.prereqs.push(name.clone());
-            }
-        }
+        rule.prereqs.extend(of_own);
         for name in &own.order_only {
             if !gives(&rule.prereqs, name) && !gives(&rule.order_only, name) {
                 rule.order_only.push(name.clone());
@@ -1049,12 +1046,10 @@ impl MakeModel {
                         // of the `test_obo` product the ODK actually
                         // publishes.
                         let overrides = !rule.recipe.is_empty();
+                        // A name both give is a prerequisite twice, which
+                        // `$+` says and nothing else does ([`Needed`]).
                         let join = |mut lead: Vec<String>, rest: Vec<String>| {
-                            for p in rest {
-                                if !lead.contains(&p) {
-                                    lead.push(p);
-                                }
-                            }
+                            lead.extend(rest);
                             lead
                         };
                         let (a, b) = (rule.prereqs.clone(), old.prereqs.split_off(0));
@@ -2293,7 +2288,13 @@ impl MakeModel {
                 if unsure {
                     self.refuse_of_listing(&call, "where a name's extension begins depends on the name");
                 }
-                eargs.split_whitespace().map(|w| match w.rfind('.') { Some(i) => &w[..i], None => w }).collect::<Vec<_>>().join(" ")
+                // The extension is one of the file's own name: a `.` in the
+                // name of its folder begins none.
+                let without = |w: &str| {
+                    let own = w.rfind('/').map_or(0, |slash| slash + 1);
+                    w[..w[own..].rfind('.').map_or(w.len(), |dot| own + dot)].to_string()
+                };
+                eargs.split_whitespace().map(without).collect::<Vec<_>>().join(" ")
             }
             // Which files there are is read where the answer is used: a
             // listing the plan records, or one the build makes.
@@ -2360,7 +2361,28 @@ impl MakeModel {
     }
 }
 
-/// Automatic variables ($@, $<, $^, $*) and `foreach` loop variables.
+/// The prerequisites of a target that are not order-only, but for the target
+/// itself, which is made from no file of its own name.
+#[derive(Debug, Default, Clone)]
+pub(super) struct Needed {
+    /// Each name once, at the place its rule gives it first.
+    pub once: Vec<String>,
+    /// The names as the rule gives them, one given twice twice.
+    pub every: Vec<String>,
+}
+
+impl Needed {
+    /// The prerequisites `names` of `target`.
+    pub fn of(names: &[String], target: &str) -> Needed {
+        let without_itself = |names: Vec<String>| names.into_iter().filter(|name| name != target).collect();
+        // Which of two places names a file first is refused where the
+        // prerequisites are the plan's ([`super::planner::expanded_prereqs`]).
+        let once = crate::plan::listing::prerequisites(names, target).unwrap_or_else(|_| names.to_vec());
+        Needed { once: without_itself(once), every: without_itself(names.to_vec()) }
+    }
+}
+
+/// Automatic variables ($@, $<, $^, $+, $|, $*) and `foreach` loop variables.
 #[derive(Debug, Default, Clone)]
 pub struct Autos {
     map: HashMap<String, String>,
@@ -2382,13 +2404,13 @@ impl Autos {
     /// the rule names it, and what the `%` of a pattern rule stands for in the name.
     /// The order-only prerequisites are `$|` and no other list; a name given as
     /// both is a normal one.
-    pub(super) fn of_rule(target: &str, prereqs: &[String], order_only: &[String], stem: Option<&Stem>) -> Autos {
+    pub(super) fn of_rule(target: &str, needs: &Needed, order_only: &[String], stem: Option<&Stem>) -> Autos {
         let mut autos = Autos::default();
         autos.set("@", target);
-        autos.set_needs(prereqs);
+        autos.set_needs(needs);
         let mut last: Vec<&str> = Vec::new();
         for name in order_only {
-            if !prereqs.contains(name) && !last.contains(&name.as_str()) {
+            if !needs.once.contains(name) && !last.contains(&name.as_str()) {
                 last.push(name);
             }
         }
@@ -2399,10 +2421,11 @@ impl Autos {
         autos
     }
     /// Bind what the target needs, those of its prerequisites that are not
-    /// order-only.
-    pub(super) fn set_needs(&mut self, prereqs: &[String]) {
-        self.set("<", prereqs.first().map_or("", String::as_str));
-        self.set("^", &prereqs.join(" "));
+    /// order-only: `$^` has each name once, `$+` every name its rule gives.
+    pub(super) fn set_needs(&mut self, needs: &Needed) {
+        self.set("<", needs.once.first().map_or("", String::as_str));
+        self.set("^", &needs.once.join(" "));
+        self.set("+", &needs.every.join(" "));
     }
     pub fn set(&mut self, k: &str, v: &str) {
         self.map.insert(k.to_string(), v.to_string());

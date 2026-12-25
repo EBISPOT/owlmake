@@ -119,6 +119,10 @@ impl Stem {
 /// (`{stem}.y` that needs `a.y`, for `a.y`). A target is not made from itself, and
 /// the steps `pattern` states read that name, so there are none to state for it
 /// here: the plan states such a target itself where its build names it.
+///
+/// Two of them may be one file (`a.in` and `{stem}.in`, for `a`), which the target
+/// needs once. Steps that name both may read a list of what the target needs,
+/// where the file stands once, or each for itself: there are none to state either.
 pub fn made_for(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
     let mut names: Vec<&str> = std::iter::once(&pattern.target)
         .chain(&pattern.needs)
@@ -143,7 +147,7 @@ pub fn made_for(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
         out
     })?;
     made.input = made.input.filter(|input| *input != made.target);
-    if pattern.needs.contains(&made.target) && !is_refused(pattern) && names_in_steps(pattern, &made.target) {
+    if pattern.needs.contains(&made.target) && !is_refused(pattern) && names_in_steps(&pattern.steps, &made.target) {
         made.steps = vec![Step::Refused {
             message: format!(
                 "`{0}` is made from `{0}` by `{1}`, whose steps read it: the plan states them for the other names \
@@ -152,6 +156,37 @@ pub fn made_for(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
             ),
         }];
         made.gaps.clear();
+    }
+    let of_steps = |steps: &[Step], file: String, first: &str, second: &str| -> Option<Vec<Step>> {
+        (!is_refused(pattern) && names_in_steps(steps, first) && names_in_steps(steps, second)).then(|| {
+            vec![Step::Refused {
+                message: format!(
+                    "`{}` is made by `{}`, which needs `{first}` and `{second}`, and for it both are `{file}`, which \
+                     it needs once: the plan states the steps for names where they are two files",
+                    made.target, pattern.target
+                ),
+            }]
+        })
+    };
+    let steps = needed_once(&mut made.needs, &mut made.order_only, &pattern.needs, &pattern.order_only, stem)
+        .and_then(|(file, first, second)| of_steps(&pattern.steps, file, first, second));
+    let of_branches: Vec<Option<Vec<Step>>> = made
+        .branches
+        .iter_mut()
+        .zip(&pattern.branches)
+        .map(|(branch, by)| {
+            needed_once(&mut branch.needs, &mut branch.order_only, &by.needs, &by.order_only, stem)
+                .and_then(|(file, first, second)| of_steps(&by.steps, file, first, second))
+        })
+        .collect();
+    if let Some(steps) = steps {
+        made.steps = steps;
+        made.gaps.clear();
+    }
+    for (branch, steps) in made.branches.iter_mut().zip(of_branches) {
+        if let Some(steps) = steps {
+            branch.steps = steps;
+        }
     }
     // Which names a pattern target is used for is no fact about one of them. The stem
     // [`MARK`] stands for them all.
@@ -162,9 +197,43 @@ pub fn made_for(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
     Ok(made)
 }
 
-/// Whether a step of `target` holds `name` as a word: a file it reads or writes, or
+/// Name each file once among what the target made for `stem` needs: at the place
+/// its pattern target, which needs `by`, gives it first, and as an order-only one
+/// (one of `by_order_only`) where it is no other. Gives the first two names of
+/// `by` that are one file for `stem`, after that file.
+fn needed_once<'a>(
+    needs: &mut Vec<String>,
+    order_only: &mut Vec<String>,
+    by: &'a [String],
+    by_order_only: &[String],
+    stem: &Stem,
+) -> Option<(String, &'a str, &'a str)> {
+    let mut named: HashMap<String, &str> = HashMap::new();
+    let mut normal: HashSet<String> = HashSet::new();
+    let mut twice = None;
+    for name in by {
+        let file = stem.names(name, STEM);
+        if !by_order_only.contains(name) {
+            normal.insert(file.clone());
+        }
+        match named.get(&file) {
+            Some(first) => twice = twice.or(Some((file, *first, name.as_str()))),
+            None => {
+                named.insert(file, name);
+            }
+        }
+    }
+    twice.as_ref()?;
+    let mut seen = HashSet::new();
+    needs.retain(|name| seen.insert(name.clone()));
+    seen = normal;
+    order_only.retain(|name| seen.insert(name.clone()));
+    twice
+}
+
+/// Whether one of `steps` holds `name` as a word: a file it reads or writes, or
 /// one of a command's.
-fn names_in_steps(target: &ArtefactPlan, name: &str) -> bool {
+fn names_in_steps(steps: &[Step], name: &str) -> bool {
     let part_of_a_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '-' | '/' | '{' | '}');
     let holds = |text: &str| {
         text.match_indices(name).any(|(at, _)| {
@@ -172,7 +241,8 @@ fn names_in_steps(target: &ArtefactPlan, name: &str) -> bool {
         })
     };
     let found = std::cell::Cell::new(false);
-    let mut steps = serde_json::to_value(crate::spec::ArtefactSpec::from_plan(target).steps).unwrap_or_default();
+    let steps: Vec<crate::spec::StepSpec> = steps.iter().map(crate::spec::StepSpec::from_step).collect();
+    let mut steps = serde_json::to_value(steps).unwrap_or_default();
     read_in(&mut steps, &|text| {
         found.set(found.get() || holds(text));
         String::new()
@@ -975,6 +1045,28 @@ mod tests {
         let made = made_for(&plain, &stem("", "a")).unwrap();
         assert!(!is_refused(&made));
         assert_eq!(made.input, None);
+    }
+
+    /// Two names a pattern target needs may be one file for a name: the target needs it
+    /// once, as an order-only one where it is no other, and steps that name both are
+    /// none of that target's.
+    #[test]
+    fn two_names_a_pattern_target_needs_may_be_one_file() {
+        let both = target("{stem}.o", &["a.y", "{stem}.y", "s"], "cat a.y {stem}.y s > {stem}.o");
+        assert!(is_refused(&made_for(&both, &stem("", "a")).unwrap()));
+        assert!(!is_refused(&made_for(&both, &stem("", "b")).unwrap()));
+        let mut one = target("{stem}.o", &["{stem}.y", "s", "a.y", "b.y"], "cat {stem}.y s > {stem}.o");
+        one.order_only = vec!["a.y".into(), "b.y".into()];
+        let made = made_for(&one, &stem("", "a")).unwrap();
+        assert!(!is_refused(&made));
+        assert_eq!((made.needs, made.order_only), (vec!["a.y".to_string(), "s".into(), "b.y".into()], vec!["b.y".to_string()]));
+        let named = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let mut under = target("{stem}.o", &["s"], "cat s > {stem}.o");
+        under.branches = vec![crate::plan::Branch::of(crate::plan::BranchOf::Switch { flag: "X".into(), value: "false".into() }, &both)];
+        let made = made_for(&under, &stem("", "a")).unwrap();
+        assert!(!is_refused(&made));
+        assert_eq!(made.branches[0].needs, named(&["a.y", "s"]));
+        assert!(matches!(&made.branches[0].steps[..], [Step::Refused { .. }]));
     }
 
     /// A target whose rule stands under a switch the run has off is no target of the
