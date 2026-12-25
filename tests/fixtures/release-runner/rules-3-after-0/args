@@ -1,0 +1,4 @@
+--no-reasoner
+tiny-edit.owl
+--no-subsets
+--skip-release-folder

@@ -1865,20 +1865,6 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         args: Vec<String>,
     },
-    /// An `ontology-release-runner` invocation: one command that emits a whole set
-    /// of release variants from one input. owlmake does not implement it, and a
-    /// target made of it, or from what it writes, is refused by name.
-    Oort {
-        input: String,
-        outdir: String,
-        reasoner: String,
-        #[serde(default, skip_serializing_if = "is_false")]
-        simple: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        relaxed: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        asserted: bool,
-    },
 }
 
 /// An annotation property/value pair.
@@ -2869,7 +2855,7 @@ const DATA_FIELDS: [&str; 9] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 102] = [
+const STATED_FIELDS: [&str; 101] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -2933,7 +2919,6 @@ const STATED_FIELDS: [&str; 102] = [
     "old",
     "ont_id",
     "options",
-    "outdir",
     "output",
     "output_dir",
     "output_not_translated",
@@ -3109,17 +3094,6 @@ impl StepSpec {
             Step::OwlmakeCli { name, args } => {
                 StepSpec::OwlmakeCli { command: name.clone(), args: args.clone() }
             }
-
-            // A command owlmake does not implement: the file states what the
-            // recipe asks for, and the build of it is refused.
-            Step::Oort(s) => StepSpec::Oort {
-                input: s.input.clone(),
-                outdir: s.outdir.clone(),
-                reasoner: s.reasoner.clone(),
-                simple: s.simple,
-                relaxed: s.relaxed,
-                asserted: s.asserted,
-            },
         }
     }
 
@@ -3797,17 +3771,6 @@ impl StepSpec {
             StepSpec::Refused { message } => Step::Refused { message },
             StepSpec::Capture { commands } => Step::Capture { commands },
             StepSpec::OwlmakeCli { command, args } => Step::OwlmakeCli { name: command, args },
-
-            StepSpec::Oort { input, outdir, reasoner, simple, relaxed, asserted } => {
-                Step::Oort(crate::plan::step::OortSpec {
-                    input,
-                    outdir,
-                    reasoner,
-                    simple,
-                    relaxed,
-                    asserted,
-                })
-            }
         }
     }
 }
@@ -6452,10 +6415,16 @@ mod format_floor_tests {
         // An older build reads the file and writes the frames, which it does for
         // any stated version, so the floor stays.
         //
+        // A release runner's command line is a command like any other, stated as it
+        // is written, and there is no step of its own (`oort`) that says it is
+        // refused. This build refuses a file that states one as an operation it
+        // does not know. An older build has no command of the name the line starts
+        // and stops at the step, as it stops at an `oort`, so the floor stays.
+        //
         // An entry of `recipe_assignments` may name a parameter that is `fixed`.
         // An older build reads the entry and refuses, by name, a run that gives the
         // parameter a value, as it does without the entry, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "2755d6599a28405d";
+        const PLAN_SCHEMA_DIGEST: &str = "381c0f4338d93b6a";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

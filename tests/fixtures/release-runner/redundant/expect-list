@@ -1,0 +1,28 @@
+extensions/
+staging/
+subsets/
+tiny-metadata.txt
+tiny-reasoner-report.txt
+tiny-relaxed-metadata.txt = tiny-metadata.txt
+tiny-relaxed.json
+tiny-relaxed.obo
+tiny-relaxed.owl
+tiny-relaxed.owx
+tiny.json = tiny-relaxed.json
+tiny.obo = tiny-relaxed.obo
+tiny.owl
+tiny.owx
+releases/
+releases/2020-01-02/
+releases/2020-01-02/extensions/
+releases/2020-01-02/subsets/
+releases/2020-01-02/tiny-metadata.txt = tiny-metadata.txt
+releases/2020-01-02/tiny-relaxed-metadata.txt = tiny-metadata.txt
+releases/2020-01-02/tiny-relaxed.json = tiny-relaxed.json
+releases/2020-01-02/tiny-relaxed.obo = tiny-relaxed.obo
+releases/2020-01-02/tiny-relaxed.owl = tiny-relaxed.owl
+releases/2020-01-02/tiny-relaxed.owx = tiny-relaxed.owx
+releases/2020-01-02/tiny.json = tiny-relaxed.json
+releases/2020-01-02/tiny.obo = tiny-relaxed.obo
+releases/2020-01-02/tiny.owl = tiny.owl
+releases/2020-01-02/tiny.owx = tiny.owx
