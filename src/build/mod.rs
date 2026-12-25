@@ -154,10 +154,6 @@ pub struct Repo<'a> {
     pub captured: &'a std::sync::Mutex<Option<std::sync::Arc<Vec<(String, String)>>>>,
     /// The targets being built right now — see [`Claims`].
     pub claims: &'a Claims,
-    /// The targets a command the recipe lets fail (`cmd || true`) would have
-    /// written, had it not failed first. Such a target is absent after its
-    /// recipe, as the recipe allows; see [`surface_produced`].
-    pub unwritten: std::sync::Mutex<std::collections::HashSet<String>>,
     /// How many targets may be built at once. One builds them in sequence on
     /// the calling thread — the goals in the order given, each after what it
     /// needs; more builds every target whose prerequisites are done, in that
@@ -206,7 +202,6 @@ impl<'a> Repo<'a> {
             failed: &repo.failed,
             captured: &repo.captured,
             claims: &repo.claims,
-            unwritten: Default::default(),
             jobs: opts.jobs.max(1),
             assume_new: opts.assume_new.clone(),
             output_dir: opts.output_dir.clone(),
@@ -4630,7 +4625,7 @@ fn run_steps(
             // The command writes each file it names itself, its target included:
             // no closing write stands in for its own (see `step_writes_target`),
             // so a file the command did not reach is not written. A target it
-            // names is then absent, as the recipe allows, and is recorded so.
+            // names is then absent, as the recipe allows.
             Step::MayFail(cmd) => {
                 let spare = model.clone();
                 model = match run_steps(
@@ -4649,9 +4644,6 @@ fn run_steps(
                     Err(e) => {
                         let what: Vec<String> = cmd.iter().map(Step::label).collect();
                         status!("(tolerated) {}: {e:#}", what.join(", "));
-                        if let Some(t) = target.filter(|t| command_writes(cmd, t)) {
-                            repo.unwritten.lock().unwrap().insert(t.to_string());
-                        }
                         *made = before;
                         spare
                     }
@@ -5833,9 +5825,6 @@ fn run_artefact_steps(
                 if opens_on_input(cmd, i) {
                     let what: Vec<String> = cmd.iter().map(Step::label).collect();
                     status!("(tolerated) {}: input `{i}` of `{}` does not exist{why}", what.join(", "), a.target);
-                    if command_writes(cmd, &a.target) {
-                        repo.unwritten.lock().unwrap().insert(a.target.clone());
-                    }
                     first_command_fails = true;
                 }
             }
@@ -6392,14 +6381,14 @@ fn write_artefact(
     // `names_a_file` also applies. The two questions are not the same question,
     // and they are not symmetric in what a wrong answer costs:
     //
-    //   * DEMANDING a file (the post-condition below) may be waived on a bare
-    //     name, because a rule that legitimately writes nothing must not fail.
-    //     Being lenient there costs a missed check.
+    //   * SAYING that a file was not made may be waived on a bare name, because a
+    //     rule that legitimately writes nothing has nothing to say. Being lenient
+    //     there costs a message.
     //   * SKIPPING a write may not. ECTO's `mre` is a bare name — no directory,
     //     no extension, absent from `.PHONY` — whose recipe is
     //     `filter -i $(SRC) -T tmp/mre_seed.txt -o $@`, so the terminal write IS
     //     how the target is produced. Judging it by shape here would skip that
-    //     write and destroy the output rather than merely fail to check for it.
+    //     write and destroy the output rather than merely say nothing of it.
     if repo.plan.is_phony(&a.target) {
         return surface_produced(repo, &a.target, &a.steps, out);
     }
@@ -6519,54 +6508,25 @@ fn collapse_rdf_roundtrip(model: &mut crate::model::Model) {
 /// `.json` a recipe writes may be any JSON at all. Used by rules that thread no
 /// model of their own.
 ///
-/// A target that is not a filename at all is PHONY, and nothing is guaranteed
-/// beyond its recipe having run. MONDO's `report-base-query-%` is the shape:
+/// A recipe carries no post-condition: what it promises is that its commands ran,
+/// and one that fails has stopped the build before this. So a target that is not
+/// there afterwards is no failure. The rule writes some other file
+/// (`diffr-%: … ; robot diff … -o reports/diff-$*.txt`), or none, and it is out
+/// of date and runs again the next time it is asked for. MONDO's
 /// `report-base-query-obsoletioncandidates-withcomment` is a pattern target whose
 /// recipe writes `reports/report-base-$*.tsv`, and the rule that consumes it
 /// (`reports/mondo_obsoletioncandidates.tsv`) copies that file, not the target.
-/// Nothing named after the target is ever created, so requiring one fails the
-/// release build at artefact 23 of 35.
 ///
-/// Two things say a target names no file, and both are needed. The plan's
-/// `phony` list is authoritative for the names a repo declared, and covers the
-/// ones that look exactly like paths — `component-download-<x>.owl`. Shape
-/// covers what the list cannot: a pattern rule's expansions are never declared
-/// literally, and there a name with no directory component and no extension
-/// cannot be a file. Anything that neither rule excuses must still appear — a
-/// rule that silently produced nothing is a real failure, and that is what this
-/// check is for.
-///
-/// Unless the rule's own steps write nothing anywhere. A recipe carries no
-/// post-condition, and a repo may override a rule precisely to turn a check off —
-/// a recipe that reports its own skip on stdout and creates no file. Demanding
-/// the file there would fail a check the repo deliberately declined, so the steps
-/// decide; they come from the plan, so a plan-only build reaches the same
-/// answer.
+/// Where the target's name is a file's and its steps write files, the build says
+/// that none of them was this one: a recipe that was meant to make it and did not
+/// shows there, and not only in whatever reads the file next.
 fn surface_produced(repo: &Repo, target: &str, steps: &[Step], out: &Path) -> Result<()> {
     let produced = repo.dir.join(target);
     if !produced.exists() {
-        if !repo.plan.names_a_file(target) {
-            return Ok(());
+        if repo.plan.names_a_file(target) && !crate::plan::steps_write_nothing(target, steps) {
+            status!("make: `{target}` was run and left no file of that name");
         }
-        // A PHONY target names no file, whatever its name looks like, so there is
-        // nothing to find here. CL's component refresh is four phony rules called
-        // `component-download-<x>.owl`, each writing its download into `tmp/`.
-        if repo.plan.phony.iter().any(|p| p == target) {
-            return Ok(());
-        }
-        // A step that cannot name the target cannot have written it. There is no
-        // post-condition on a recipe: a rule whose commands create nothing is
-        // simply always out of date, so an absent target is not a failure.
-        if crate::plan::steps_write_nothing(target, steps) {
-            return Ok(());
-        }
-        // Nor is one whose command failed where the recipe lets it fail
-        // (`cmd || true`) before it wrote the target: the recipe asked for
-        // nothing more, and the failure is reported where it happened.
-        if repo.unwritten.lock().unwrap().contains(target) {
-            return Ok(());
-        }
-        bail!("steps completed but did not produce {}", produced.display());
+        return Ok(());
     }
     if produced != *out {
         if let Some(parent) = out.parent() {
