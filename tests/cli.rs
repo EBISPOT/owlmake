@@ -8871,6 +8871,38 @@ fn annotate_refuses_what_robot_refuses() {
     }
 }
 
+/// What an ontology with no IRI states of itself annotates the ontology,
+/// OWL's own annotation properties as much as any other, and is the ontology's
+/// once `annotate` names it; what an anonymous individual states beside it stays
+/// the individual's. As ROBOT 1.9.10 (ODK v1.6.1) writes `unnamed-ontology.owl`
+/// and `unnamed-ontology.ttl`.
+#[test]
+fn an_unnamed_ontologys_annotations_are_its_own() {
+    for syntax in ["owl", "ttl"] {
+        let src = format!("unnamed-ontology.{syntax}");
+        assert_eq!(
+            convert_fixture(&src, &format!("unnamed-ontology-{syntax}.ofn"), &[]),
+            fixture_text(&format!("{src}.robot.ofn")),
+            "{src} converted"
+        );
+        let out = tmp(&format!("unnamed-ontology-{syntax}-named.owl"));
+        let run = bin()
+            .args(["annotate", "-i"])
+            .arg(robot_fixture(&src))
+            .args(["--ontology-iri", "http://example.org/named.owl", "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{src}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            fixture_text("unnamed-ontology.annotate.robot.owl"),
+            "{src} named"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
 /// `unmerge` subtracts axioms alone: the ontology keeps its own annotations and
 /// imports where the subtracted ontology states the same ones. As ROBOT 1.9.10
 /// (ODK v1.6.1) subtracts `unmerge-header-part.ofn` from `unmerge-header.ofn`.

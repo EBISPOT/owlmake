@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://www.w3.org/2002/07/owl#"
+     xml:base="http://www.w3.org/2002/07/owl"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <Ontology>
+        <owl:versionInfo>2026-01-01</owl:versionInfo>
+        <owl:versionInfo rdf:datatype="http://www.w3.org/2001/XMLSchema#string">typed</owl:versionInfo>
+        <owl:deprecated rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</owl:deprecated>
+        <owl:priorVersion rdf:resource="http://example.org/prior.owl"/>
+        <owl:backwardCompatibleWith rdf:resource="http://example.org/back.owl"/>
+        <owl:incompatibleWith rdf:resource="http://example.org/not.owl"/>
+        <rdfs:comment>a comment</rdfs:comment>
+    </Ontology>
+    <Class rdf:about="http://example.org/A"/>
+    <rdf:Description>
+        <rdf:type rdf:resource="http://example.org/A"/>
+        <owl:versionInfo>of an individual</owl:versionInfo>
+        <rdfs:label>one</rdfs:label>
+    </rdf:Description>
+</rdf:RDF>
