@@ -1058,6 +1058,57 @@ fn a_line_the_shell_refuses_runs_none_of_its_commands() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What a file holds is read when the recipe that uses it is about to run, so one
+/// that is not there is no concern of any other target. A step that takes what it
+/// holds as one word, an address or an IRI, fails by the file's name, and only the
+/// line it is of where the recipe lets that line fail; so does one given a file that
+/// holds several words. Built from the Makefile and from the plan alone.
+#[test]
+fn a_file_that_is_not_there_fails_only_the_target_that_reads_it() {
+    let makefile = "\
+NOW := $(shell cat pin.txt)
+other.txt:
+\techo other > $@
+fetched.txt:
+\techo begun > begun.txt
+\tcurl -sfL `cat pin.txt` -o $@
+named.owl: a.owl
+\trobot annotate -i $< --ontology-iri http://example.org/`cat pin.txt`/a.owl -o $@
+several.owl: a.owl
+\trobot annotate -i $< --ontology-iri http://example.org/`cat several.in`/a.owl -o $@
+tolerated.txt:
+\t-curl -sfL `cat pin.txt` -o side.txt
+\techo made > $@
+";
+    let dir = workdir("a-file-that-is-not-there");
+    std::fs::write(dir.join("a.owl"), A_OWL).unwrap();
+    std::fs::write(dir.join("several.in"), "a b\n").unwrap();
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    for from in ["the Makefile", "the plan alone"] {
+        if from == "the plan alone" {
+            let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate"], 60).expect("a plan");
+            assert!(wrote, "writing the plan failed:\n{err}");
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        for (goal, says) in [
+            ("other.txt", None),
+            ("tolerated.txt", None),
+            ("fetched.txt", Some("pin.txt")),
+            ("named.owl", Some("pin.txt")),
+            ("several.owl", Some("several.in holds several words")),
+        ] {
+            let (ok, err) = make_within(&dir, &[goal], 60).expect("a build that ends");
+            assert_eq!(ok, says.is_none(), "`{goal}` from {from}:\n{err}");
+            assert_eq!(dir.join(goal).exists(), says.is_none(), "`{goal}` from {from}:\n{err}");
+            assert!(says.is_none_or(|text| err.contains(text)), "`{goal}` from {from} does not say `{says:?}`:\n{err}");
+            let _ = std::fs::remove_file(dir.join(goal));
+        }
+        assert!(dir.join("begun.txt").exists(), "from {from}: the lines before the fetch did not run");
+        std::fs::remove_file(dir.join("begun.txt")).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A file no rule makes, and that a recipe may write before it is needed, is
 /// asked for when the turn of the target that needs it comes. A release starts
 /// without it, says so, and makes the product once the file is there; where no

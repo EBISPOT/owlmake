@@ -577,7 +577,9 @@ pub fn bind_clock(text: &str, at: &jiff::Zoned) -> anyhow::Result<String> {
 
 /// How a string in a plan refers to what a repository file holds when the
 /// build runs: `{file:PATH}`, PATH as a recipe names the file, from the
-/// directory the build runs in.
+/// directory the build runs in. The file is read when the recipe of the target
+/// whose step holds the reference is about to run, and as the run starts where
+/// the reference is outside any step.
 ///
 /// The file is repository content a curator edits — EFO pins the MONDO release
 /// its import is cut from as one address in `mondo_mirror_version.txt`, and

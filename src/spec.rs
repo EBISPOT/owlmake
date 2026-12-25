@@ -2199,19 +2199,38 @@ pub fn bind_version(
     // any later day.
     let at = crate::plan::run_clock(clock)?;
     // The version itself may be stated in terms of either (`v{today}`, or what
-    // a `date` command prints), and it is put in place resolved.
+    // a `date` command prints), or of what a file holds, and it is put in place
+    // resolved. One made of a file that cannot be read gives none.
     let version = version
         .map(|v| crate::plan::bind_clock(&v.replace(crate::plan::VERSION_TODAY, &today), &at))
         .transpose()?;
+    let made_of_files = version.clone();
+    let version = version.and_then(|v| crate::plan::bind_files(&v, &mut |file| read_as_text(dir, file)).ok());
     if let Some(version) = &version {
         substitute(&mut value, crate::plan::VERSION_REF, version);
     }
-    value["version"] = version.unwrap_or_default().into();
+    value["version"] = version.or(made_of_files).unwrap_or_default().into();
     substitute(&mut value, crate::plan::VERSION_TODAY, &today);
     bind_clocks(&mut value, &at)?;
-    // …and a file holds what it holds when the build runs: every reference to
-    // one is replaced by its contents, read once.
-    bind_files(&mut value, dir, &mut Default::default())?;
+    // …and a name the plan holds outside its steps that is what a file holds is
+    // read now. What the steps of a target refer to is read when its recipe is
+    // about to run (`build::steps_with_files`).
+    let mut unread = None;
+    for (key, field) in value.as_object_mut().into_iter().flatten() {
+        if key != "version" {
+            each_text_outside_steps(field, &mut |text| {
+                if unread.is_none() && !crate::plan::file_refs(text).is_empty() {
+                    match crate::plan::bind_files(text, &mut |file| read_as_text(dir, file)) {
+                        Ok(bound) => *text = bound,
+                        Err(e) => unread = Some(e),
+                    }
+                }
+            });
+        }
+    }
+    if let Some(e) = unread {
+        return Err(e);
+    }
     let bound: OwlmakeSpec = serde_json::from_value(value)
         .context("internal: a plan did not read back while binding its release version")?;
     Ok(bound.into_plan(dir))
@@ -2325,46 +2344,22 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
     Ok(bound)
 }
 
-/// Replace every reference to a file's contents ([`crate::plan::file_ref`]) in
-/// every string of a value tree with what the file holds, its path taken from
-/// `dir`, the directory the build runs in. `held` keeps what each file was
-/// read as, so a file named twice is read once and says one thing.
+/// What `file`, a path from `dir`, the directory the build runs in, holds, for a
+/// text of the plan that refers to it ([`crate::plan::file_ref`]).
 ///
 /// A file that cannot be read is an error naming it: the plan says the build
 /// reads it, and a step given the reference in place of the contents would
 /// fetch, stamp or run something nobody wrote.
-fn bind_files(
-    value: &mut serde_json::Value,
-    dir: &Path,
-    held: &mut std::collections::BTreeMap<String, String>,
-) -> Result<()> {
-    match value {
-        serde_json::Value::String(s) => {
-            if !crate::plan::file_refs(s).is_empty() {
-                *s = crate::plan::bind_files(s, &mut |path| {
-                    if let Some(text) = held.get(path) {
-                        return Ok(text.clone());
-                    }
-                    let file = dir.join(path);
-                    let text = std::fs::read_to_string(&file).with_context(|| {
-                        format!(
-                            "this build reads what {} holds (the plan refers to it as `{}`), \
-                             and it cannot be read",
-                            file.display(),
-                            crate::plan::file_ref(path)
-                        )
-                    })?;
-                    let text = crate::plan::file_contents(&text);
-                    held.insert(path.to_string(), text.clone());
-                    Ok(text)
-                })?;
-            }
-        }
-        serde_json::Value::Array(a) => a.iter_mut().try_for_each(|v| bind_files(v, dir, held))?,
-        serde_json::Value::Object(o) => o.iter_mut().try_for_each(|(_, v)| bind_files(v, dir, held))?,
-        _ => {}
-    }
-    Ok(())
+pub(crate) fn read_as_text(dir: &Path, file: &str) -> Result<String> {
+    let path = dir.join(file);
+    let text = std::fs::read_to_string(&path).with_context(|| {
+        format!(
+            "this build reads what {} holds (the plan refers to it as `{}`), and it cannot be read",
+            path.display(),
+            crate::plan::file_ref(file)
+        )
+    })?;
+    Ok(crate::plan::file_contents(&text))
 }
 
 /// Give `found` every text of `value`, a plan as its file states it, that is in no
@@ -5112,37 +5107,33 @@ mod tests {
         assert_eq!(stamped_version_file(&two), None);
     }
 
-    /// A run binds each reference to a file with what the file holds then, as a
-    /// command substitution gives it; a file that is not there fails the run,
-    /// by name.
+    /// A run starts with a reference to a file in a step as the plan states it: the
+    /// step's target reads the file when its turn comes, and a build of another asks
+    /// nothing of it. One outside the steps is bound then, and fails the run by the
+    /// file's name where that is not there; and a version made of what a file holds
+    /// is bound, or stays the reference it is.
     #[test]
-    fn a_reference_to_a_file_is_bound_to_what_it_holds_when_the_build_runs() {
+    fn a_reference_to_a_file_is_bound_as_a_run_starts_only_outside_the_steps() {
         let dir = std::env::temp_dir().join(format!("owlmake_bind_files_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("version.txt"), "3.96.0\n").unwrap();
-        std::fs::write(dir.join("pin.txt"), "http://example.org/releases/2026-11-03/up.owl\n\n").unwrap();
-        let plan = plan_reading_two_files();
-        let text = |plan: &Plan| serde_yaml::to_string(&OwlmakeSpec::from_plan(plan)).unwrap();
+        std::fs::write(dir.join("needed.txt"), "a.owl\n\n").unwrap();
+        let mut plan = plan_reading_two_files();
+        plan.artefacts[0].needs = vec!["{file:needed.txt}".to_string()];
+        let bound = |version: &str| bind_version(&plan, Some(version), None, None, &dir);
 
-        let bound = text(&bind_version(&plan, Some("9"), None, None, &dir).unwrap());
-        assert!(bound.contains("url: http://example.org/releases/2026-11-03/up.owl\n"), "{bound}");
-        assert!(bound.contains("version_iri: http://example.org/x/releases/v3.96.0/x.owl"), "{bound}");
-        assert!(!bound.contains("{file:"), "{bound}");
+        let run = bound("9").unwrap();
+        let text = serde_yaml::to_string(&OwlmakeSpec::from_plan(&run)).unwrap();
+        assert_eq!(run.artefacts[0].needs, ["a.owl"]);
+        assert!(text.contains("url: '{file:pin.txt}'"), "{text}");
+        assert_eq!(bound("v{file:version.txt}").unwrap().version, "v3.96.0");
+        assert_eq!(bound("v{file:nosuch.txt}").unwrap().version, "v{file:nosuch.txt}");
 
-        // The file edited, the same plan fetches the address it holds now.
-        std::fs::write(dir.join("pin.txt"), "http://example.org/releases/2026-12-01/up.owl\n").unwrap();
-        let bound = text(&bind_version(&plan, Some("9"), None, None, &dir).unwrap());
-        assert!(bound.contains("url: http://example.org/releases/2026-12-01/up.owl\n"), "{bound}");
-
-        // A version may be made of what a file holds.
-        let bound = bind_version(&plan, Some("v{file:version.txt}"), None, None, &dir).unwrap();
-        assert_eq!(bound.version, "v3.96.0");
-
-        std::fs::remove_file(dir.join("pin.txt")).unwrap();
-        let Err(e) = bind_version(&plan, Some("9"), None, None, &dir) else { panic!("a missing file bound") };
+        std::fs::remove_file(dir.join("needed.txt")).unwrap();
+        let Err(e) = bound("9") else { panic!("a missing file bound") };
         let message = format!("{e:#}");
-        assert!(message.contains("pin.txt") && message.contains("cannot be read"), "{message}");
+        assert!(message.contains("needed.txt") && message.contains("cannot be read"), "{message}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
