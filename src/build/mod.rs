@@ -166,6 +166,8 @@ pub struct Repo<'a> {
     /// needs; more builds every target whose prerequisites are done, in that
     /// same order of readiness, on that many threads.
     pub jobs: usize,
+    /// What the run was asked for by name (see [`ExecOpts::asked_for`]).
+    asked_for: Vec<String>,
     /// This run's `--assume-new` files (see [`ExecOpts::assume_new`]).
     pub assume_new: Vec<String>,
     /// Where release artefacts are written: the build directory, or the
@@ -210,6 +212,7 @@ impl<'a> Repo<'a> {
             claims: &repo.claims,
             jobs: opts.jobs.max(1),
             assume_new: opts.assume_new.clone(),
+            asked_for: opts.asked_for.clone(),
             output_dir: opts.output_dir.clone(),
             pattern_made: Default::default(),
         }
@@ -224,7 +227,9 @@ impl<'a> Repo<'a> {
         let made = match self.pattern_made.get() {
             Some(made) => made,
             None => {
-                let made = crate::plan::stems::PatternMade::of(self.plan)?;
+                let kept: Vec<String> = self.kept_groups.iter().map(|g| g.name.clone()).collect();
+                let ruleless = ruleless(self.plan, self.mirrors_pinned, self.imports_pinned, &kept);
+                let made = crate::plan::stems::PatternMade::of(self.plan, ruleless, &self.asked_for)?;
                 self.pattern_made.get_or_init(|| made)
             }
         };
@@ -236,12 +241,11 @@ impl<'a> Repo<'a> {
     /// an error ([`NoRule`]).
     fn has_rule(&self, target: &str) -> Result<bool> {
         let Some(missing) = self.missing_for(target)? else { return Ok(true) };
+        let under = pinned_by(self, &missing).filter(|pin| pin.explicit).map(|pin| pin.to_string());
         if self.target_file(target).is_none() {
-            return Err(NoRule { target: target.to_string(), needed_by: None, missing: Some(missing) }.into());
+            return Err(NoRule { target: target.to_string(), needed_by: None, missing: Some(missing), under }.into());
         }
-        status!(
-            "make: `{target}` stands: it would be made from `{missing}`, which is not there and which nothing makes"
-        );
+        status!("make: `{target}` stands: it would be made from {}", wanting(&missing, under.as_deref()));
         Ok(false)
     }
 
@@ -327,14 +331,21 @@ impl<'a> Repo<'a> {
     fn needs_what_is_no_file(&self, a: &ArtefactPlan) -> bool {
         let leaves_none = |need: &String| {
             self.plan.is_phony(need)
-                || (self.target(need).is_some_and(|t| !t.missing_rule && !t.intermediate)
-                    && !self.plan.transient_targets.contains(need)
+                || (self.target(need).is_some_and(|t| !t.missing_rule && !self.is_intermediate(t))
                     && self.target_file(need).is_none())
         };
         a.needs
             .iter()
             .filter(|need| !a.order_only.contains(need))
             .any(|need| leaves_none(need) && circular(self, need).is_none())
+    }
+
+    /// Whether `a` is a file on the way to another and no more: one whose absence
+    /// is no reason to make again what needs it. A name only pattern rules give is
+    /// one, and so is one the build removes when it is done with it, whatever rule
+    /// makes it (`.INTERMEDIATE: mid.txt`).
+    fn is_intermediate(&self, a: &ArtefactPlan) -> bool {
+        a.intermediate || self.plan.transient_targets.contains(&a.target)
     }
 
     /// A build-time variable the plan recorded (`SRC`, `OTHER_SRC`, `ROBOT`,
@@ -439,6 +450,14 @@ struct NoRule {
     /// Where a pattern target makes a target of its name, the file that begins
     /// with, which is not there and which nothing makes.
     missing: Option<String>,
+    /// The switch that leaves the run no rule for that file, where one does.
+    under: Option<String>,
+}
+
+/// `missing`, a file that is not there and that nothing makes, as a message names it.
+fn wanting(missing: &str, under: Option<&str>) -> String {
+    let under = under.map(|switch| format!(" under {switch}")).unwrap_or_default();
+    format!("`{missing}`, which is not there and which nothing makes{under}")
 }
 
 impl std::fmt::Display for NoRule {
@@ -448,7 +467,7 @@ impl std::fmt::Display for NoRule {
             write!(f, ", needed by `{by}`")?;
         }
         match &self.missing {
-            Some(missing) => write!(f, ": it would be made from `{missing}`, which is not there and which nothing makes"),
+            Some(missing) => write!(f, ": it would be made from {}", wanting(missing, self.under.as_deref())),
             None => Ok(()),
         }
     }
@@ -459,7 +478,7 @@ impl std::error::Error for NoRule {}
 /// The error of `target`, which is needed by `needed_by`, is not there, and has
 /// no rule.
 fn no_rule(target: &str, needed_by: &str) -> anyhow::Error {
-    NoRule { target: target.to_string(), needed_by: Some(needed_by.to_string()), missing: None }.into()
+    NoRule { target: target.to_string(), needed_by: Some(needed_by.to_string()), missing: None, under: None }.into()
 }
 
 /// Whether a build failed for want of a rule: something it needs is not there and
@@ -543,6 +562,33 @@ fn pinned_by(repo: &Repo, target: &str) -> Option<Pin> {
         // the run, so default and explicit are not distinguished here; treated
         // as explicit, which keeps the strict answer for its absent files.
         .map(|g| Pin { flag: g.flag.clone(), group: g.name.clone(), explicit: true })
+}
+
+/// The targets of `plan` a run has no rule for: the members of each group it was
+/// told to keep. The rules that make them stand under the switch the run turned
+/// off, so each is a file of the repository or nothing at all, and what a pattern
+/// target makes from one that is not there has no rule either. The mirrors and the
+/// import modules owlmake makes by its own engines are members of their groups.
+pub fn ruleless(
+    plan: &Plan,
+    mirrors_pinned: bool,
+    imports_pinned: bool,
+    kept_groups: &[String],
+) -> std::collections::HashSet<String> {
+    let kept = |name: &str| match name {
+        "mirrors" => mirrors_pinned,
+        "imports" => imports_pinned,
+        _ => kept_groups.iter().any(|g| g == name),
+    };
+    let groups = plan.refresh_groups.iter().filter(|g| kept(&g.name));
+    let mut out: std::collections::HashSet<String> = groups.flat_map(|g| g.targets.iter().cloned()).collect();
+    if mirrors_pinned {
+        out.extend(plan.imports.iter().map(|i| format!("mirror-{}", i.id)));
+    }
+    if imports_pinned {
+        out.extend(plan.imports.iter().map(|i| i.output.clone()).chain(plan.merged_import.clone()));
+    }
+    out
 }
 
 /// Why a target is pinned: the switch that turned its rules off, and the group
@@ -709,10 +755,10 @@ fn run_file_op(repo: &Repo, op: &recipe::FileOp) -> Result<()> {
 /// Whether a missing prerequisite is an INTERMEDIATE the requesting target does
 /// not need built.
 ///
-/// A file only a pattern-rule chain names (`ArtefactPlan::intermediate`) is not
-/// created just because it is absent: the chain runs only when the target that
-/// needs it is out of date with respect to the intermediate's own
-/// prerequisites. ECTO's component stamps are the shape —
+/// An intermediate ([`Repo::is_intermediate`]) is not created just because it is
+/// absent: the chain runs only when the target that needs it is out of date with
+/// respect to the intermediate's own prerequisites. ECTO's component stamps are
+/// the shape —
 /// `components/<x>.owl: tmp/stamp-component-<x>.owl`, with the stamp made by
 /// `touch` from nothing: a build whose components are present must create no
 /// stamps, and building one first would put it newer than its component and run
@@ -723,7 +769,7 @@ fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
         return false;
     }
     let Some(na) = repo.target(need) else { return false };
-    if !na.intermediate || repo.dir.join(need).exists() {
+    if !repo.is_intermediate(na) || repo.dir.join(need).exists() {
         return false;
     }
     let Some(tm) = repo
@@ -735,12 +781,15 @@ fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
     };
     // Is the target out of date against the intermediate's own prerequisites?
     // Walked transitively through further missing intermediates; anything
-    // unresolvable builds the chain rather than silently skipping it.
-    fn out_of_date(
-        repo: &Repo,
+    // unresolvable builds the chain rather than silently skipping it. A file that
+    // is there and is to be made again is newer than the target once it is, so the
+    // walk goes on through what it is made from, each file `once`.
+    fn out_of_date<'r>(
+        repo: &Repo<'r>,
         tm: std::time::SystemTime,
-        a: &crate::plan::ArtefactPlan,
+        a: &'r crate::plan::ArtefactPlan,
         depth: usize,
+        once: &mut std::collections::HashSet<&'r str>,
     ) -> bool {
         if depth == 0 {
             return true;
@@ -754,10 +803,20 @@ fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
                     if m > tm {
                         return true;
                     }
+                    let Some(pa) = repo.target(p).filter(|pa| !pa.steps.is_empty() && once.insert(&pa.target)) else {
+                        continue;
+                    };
+                    // One that is an intermediate is made again only where what it
+                    // is made from is newer than the target.
+                    let than = if repo.is_intermediate(pa) { tm } else { m };
+                    let has_a_rule = pinned_by(repo, p).is_none() && matches!(repo.missing_for(p), Ok(None));
+                    if has_a_rule && out_of_date(repo, than, pa, depth, once) {
+                        return true;
+                    }
                 }
                 Err(_) => match repo.target(p) {
-                    Some(pa) if pa.intermediate => {
-                        if out_of_date(repo, tm, pa, depth - 1) {
+                    Some(pa) if repo.is_intermediate(pa) => {
+                        if out_of_date(repo, tm, pa, depth - 1, once) {
                             return true;
                         }
                     }
@@ -768,7 +827,7 @@ fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
         }
         false
     }
-    !out_of_date(repo, tm, na, 8)
+    !out_of_date(repo, tm, na, 8, &mut Default::default())
 }
 
 /// What is brought up to date before `target` is looked at: each thing its rule
@@ -959,6 +1018,10 @@ pub struct ExecOpts {
     pub assume_new: Vec<String>,
     /// `-j`/`--jobs`: how many targets to build at once.
     pub jobs: usize,
+    /// What the run was asked for by name, artefacts and other targets, on its
+    /// command line: a pattern target may count on such a name
+    /// ([`crate::plan::stems::PatternMade::of`]).
+    pub asked_for: Vec<String>,
     /// `--rebuild imports`: the imports group's recipes run even where their
     /// outputs are present. Not implied by `IMP=true`, which only makes the
     /// group's rules exist.
@@ -2764,7 +2827,7 @@ fn import_module_is_stale(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str
     let Ok(out) = std::fs::metadata(repo.dir.join(name)).and_then(|m| m.modified()) else {
         return true;
     };
-    let mut inputs = module_made_from(repo, imp, name);
+    let mut inputs = module_made_from(repo, imp, name, Prerequisites::Normal);
     inputs.extend(crate::plan::gaps::step_term_files(&imp.steps));
     inputs.iter().any(|p| {
         let p = repo.target_file(p).unwrap_or_else(|| repo.dir.join(p));
@@ -2779,6 +2842,16 @@ fn written_by_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str) -
     Step::flattened(&imp.steps).any(|s| matches!(s, Step::Op(Op::Write { path }) if names_one_file(repo, path, name)))
 }
 
+/// Which prerequisites of a rule a question is about.
+#[derive(Clone, Copy, PartialEq)]
+enum Prerequisites {
+    /// Every one: each is there before the rule runs.
+    All,
+    /// All but the order-only ones: the age of each of these says whether what
+    /// the rule makes is out of date.
+    Normal,
+}
+
 /// What the import module `name` is made from, as its rule names it, in the
 /// order the rule names it. A file the module's own pipeline writes
 /// ([`written_by_pipeline`]) is part of the module's build rather than an input
@@ -2786,21 +2859,23 @@ fn written_by_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str) -
 /// `imports/uberon_import.owl` is made from `imports/uberon_bot.owl`, which the
 /// pipeline extracts from `mirror/uberon.owl` and `imports/uberon_terms.txt`, so
 /// the module is made from those two and the edit file.
-fn module_made_from(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str) -> Vec<String> {
+fn module_made_from(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str, which: Prerequisites) -> Vec<String> {
     fn walk(
         repo: &Repo,
         imp: &crate::plan::ImportPlan,
         target: &str,
+        which: Prerequisites,
         seen: &mut std::collections::HashSet<String>,
         out: &mut Vec<String>,
     ) {
         let Some(rule) = repo.target(target) else { return };
-        for pre in &rule.needs {
+        let counts = |pre: &&String| which == Prerequisites::All || !rule.order_only.contains(pre);
+        for pre in rule.needs.iter().filter(counts) {
             if !seen.insert(pre.clone()) {
                 continue;
             }
             if written_by_pipeline(repo, imp, pre) {
-                walk(repo, imp, pre, seen, out);
+                walk(repo, imp, pre, which, seen, out);
             } else {
                 out.push(pre.clone());
             }
@@ -2808,7 +2883,7 @@ fn module_made_from(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str) -> V
     }
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::from([name.to_string()]);
-    walk(repo, imp, name, &mut seen, &mut out);
+    walk(repo, imp, name, which, &mut seen, &mut out);
     out
 }
 
@@ -2880,7 +2955,7 @@ fn ensure_import_module(
     if present && repo.refresh_imports {
         // A module with no rule of its own is made from its mirror all the same.
         let made_from = match repo.target(name) {
-            Some(_) => module_made_from(repo, imp, name),
+            Some(_) => module_made_from(repo, imp, name, Prerequisites::All),
             None => vec![format!("{}/{}.owl", mirror_dir_name(repo), imp.id)],
         };
         if let Some(mirror) = mirror_nothing_makes(repo, &made_from) {
@@ -2972,7 +3047,7 @@ fn import_rule_prerequisites(
     if repo.imports_pinned {
         return Ok(());
     }
-    for pre in &module_made_from(repo, imp, target) {
+    for pre in &module_made_from(repo, imp, target, Prerequisites::All) {
         let built_by_recipe = repo.target(pre).is_some_and(|a| !a.steps.is_empty() && !a.missing_rule);
         if !built_by_recipe
             || import_module_for(repo.plan, pre).is_some()
@@ -9906,6 +9981,7 @@ mod aggregate_tests {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            by_pattern: None,
             always: false,
             terminal: false,
             own_variables: Default::default(),
@@ -10048,6 +10124,7 @@ mod sequence_tests {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            by_pattern: None,
             always: false,
             terminal: false,
             own_variables: Default::default(),
