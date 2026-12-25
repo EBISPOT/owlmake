@@ -1807,6 +1807,133 @@ fn a_mirror_downloaded_by_a_target_of_another_name_is_made_from_what_that_target
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A mirror rule may convert, in an `if`, a file that another target downloads
+/// (`if [ -f tmp/up.owl ]; then robot convert -i tmp/up.owl …; fi`, as ODK 1.7
+/// writes its mirrors). The command opens the file its `-i` names, so the rule
+/// needs no download or source of its own. Where the test fails the mirror is
+/// left as it was. From the Makefile and from the plan alone.
+#[test]
+fn a_mirror_converted_in_an_if_is_made_from_the_file_the_command_names() {
+    let root = scratch("mirror_in_an_if");
+    let ont = root.join("src/ontology");
+    let class = "http://example.org/up/UP_0000001";
+    write(
+        &root.join("upstream/up.owl"),
+        &format!("Ontology(<http://example.org/up.owl>\nDeclaration(Class(<{class}>))\n)\n"),
+    );
+    write(&ont.join("dl-odk.yaml"), "id: dl\nimport_group:\n  products:\n    - id: up\n      mirror_type: custom\n");
+    write(&ont.join("dl-edit.ofn"), "Ontology(<http://example.org/dl.owl>)\n");
+    write(&ont.join("imports/up_terms.txt"), &format!("{class}\n"));
+    write(&ont.join("tmp/.keep"), "");
+    write(&ont.join("mirror/.keep"), "");
+    write(
+        &ont.join("Makefile"),
+        "ONT = dl\nSRC = dl-edit.ofn\nROBOT = robot\nMIR = true\n\n\
+         all: imports/up_import.owl\n\n\
+         .PHONY: download-mirror-up\n\
+         download-mirror-up:\n\
+         \tif [ -f ../../upstream/up.owl ]; then cp ../../upstream/up.owl tmp/$@.owl; fi\n\n\
+         mirror/up.owl: download-mirror-up\n\
+         \t@if [ -f tmp/download-mirror-up.owl ]; then \\\n\
+         \t        $(ROBOT) convert --input tmp/download-mirror-up.owl --format ofn --output $@ ; \\\n\
+         \tfi\n\n\
+         imports/%_import.owl: mirror/%.owl imports/%_terms.txt\n\
+         \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -o $@\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let mirror = ont.join("mirror/up.owl");
+    for from in ["the Makefile", "the plan alone"] {
+        if from == "the plan alone" {
+            let out = om(&["--plan-only", "--regenerate"]);
+            assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+            for name in ["Makefile", "dl-odk.yaml"] {
+                std::fs::rename(ont.join(name), root.join(format!("{name}.stash"))).unwrap();
+            }
+        }
+        let _ = std::fs::remove_file(&mirror);
+        let out = om(&["mirror/up.owl"]);
+        assert!(out.status.success(), "from {from}: the mirror was not made:\n{}", err(&out));
+        let made = std::fs::read_to_string(&mirror).unwrap();
+        assert!(made.contains(class) && made.contains("Declaration("), "from {from}: the mirror is not the file:\n{made}");
+
+        // Nothing downloaded: the mirror there is stands.
+        std::fs::rename(root.join("upstream/up.owl"), root.join("up.away")).unwrap();
+        std::fs::remove_file(ont.join("tmp/download-mirror-up.owl")).unwrap();
+        let out = om(&["mirror/up.owl"]);
+        assert!(out.status.success(), "from {from}: a mirror with no download failed:\n{}", err(&out));
+        assert_eq!(std::fs::read_to_string(&mirror).unwrap(), made, "from {from}: the mirror did not stand");
+        std::fs::rename(root.join("up.away"), root.join("upstream/up.owl")).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A mirror rule may have another command answer for its download (`curl … ||
+/// cp …`). The mirror is made from the file the download wrote where it
+/// succeeds, and from what the other command put there where it does not, as
+/// GNU Make 4.3 makes it: from the Makefile and from the plan alone.
+#[test]
+fn a_mirror_whose_download_another_command_answers_for_is_made_either_way() {
+    let (port, _) = serve_mirrors();
+    let gone = serve_there_or_404();
+    for (case, address, label) in [
+        ("downloaded", format!("http://127.0.0.1:{port}/up.owl"), "fetched from /up.owl"),
+        ("answered", format!("http://127.0.0.1:{gone}/gone"), "kept"),
+    ] {
+        let root = scratch(&format!("mirror_answered_{case}"));
+        let ont = root.join("src/ontology");
+        write(
+            &root.join("upstream/kept.owl"),
+            "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+             Ontology(<http://example.org/up.owl>\n\
+             Declaration(Class(<http://example.org/up/UP_0000001>))\n\
+             AnnotationAssertion(rdfs:label <http://example.org/up/UP_0000001> \"kept\")\n\
+             )\n",
+        );
+        write(&ont.join("dl-odk.yaml"), "id: dl\nimport_group:\n  products:\n    - id: up\n      mirror_type: custom\n");
+        write(&ont.join("dl-edit.ofn"), "Ontology(<http://example.org/dl.owl>)\n");
+        write(&ont.join("imports/up_terms.txt"), "http://example.org/up/UP_0000001\n");
+        write(
+            &ont.join("Makefile"),
+            &format!(
+                "ONT = dl\nSRC = dl-edit.ofn\nROBOT = robot\nMIR = true\n\n\
+                 all: imports/up_import.owl\n\n\
+                 .PHONY: mirror-up\n\
+                 mirror-up:\n\
+                 \tcurl -fL {address} -o tmp/up-download.owl || cp ../../upstream/kept.owl tmp/up-download.owl\n\
+                 \t$(ROBOT) convert -i tmp/up-download.owl -o tmp/mirror-up.owl\n\n\
+                 mirror/up.owl: mirror-up\n\
+                 \tcp tmp/mirror-up.owl $@\n\n\
+                 imports/%_import.owl: mirror/%.owl imports/%_terms.txt\n\
+                 \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -o $@\n"
+            ),
+        );
+        write(&ont.join("tmp/.keep"), "");
+        write(&ont.join("mirror/.keep"), "");
+        let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&root).output().unwrap();
+        let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+        for from in ["the Makefile", "the plan alone"] {
+            if from == "the plan alone" {
+                let out = om(&["--plan-only", "--regenerate"]);
+                assert!(out.status.success(), "{case}: the build did not plan:\n{}", err(&out));
+                for name in ["Makefile", "dl-odk.yaml"] {
+                    std::fs::rename(ont.join(name), root.join(format!("{name}.stash"))).unwrap();
+                }
+                for made in ["mirror/up.owl", "tmp/up-download.owl", "tmp/mirror-up.owl", "imports/up_import.owl"] {
+                    let _ = std::fs::remove_file(ont.join(made));
+                }
+            }
+            let out = om(&["imports/up_import.owl"]);
+            assert!(out.status.success(), "{case} from {from}: the module was not built:\n{}", err(&out));
+            for made in ["mirror/up.owl", "imports/up_import.owl"] {
+                let text = std::fs::read_to_string(ont.join(made)).unwrap_or_default();
+                assert!(text.contains(label), "{case} from {from}: {made} does not hold `{label}`:\n{text}\n{}", err(&out));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// Serve `GET /<name>` on a local port, each a small ontology whose one class
 /// is labelled with the name it was asked for by, dated years ago as a release
 /// long published is, and record every path asked for. The port, and the
