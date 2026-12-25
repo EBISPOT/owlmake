@@ -329,7 +329,7 @@ fn configuration_under(
                     order_only: Vec::new(),
                     recipe: Vec::new(),
                     guards: Vec::new(),
-                    grouped: false,
+                    ..Default::default()
                 });
             }
             // A pattern target is a pattern rule, with `%` where its text stands.
@@ -365,7 +365,7 @@ fn configuration_under(
                             order_only: Vec::new(),
                             recipe: Vec::new(),
                             guards: Vec::new(),
-                            grouped: false,
+                            ..Default::default()
                         });
                     }
                     make.add_rule(makefile::Rule {
@@ -374,7 +374,7 @@ fn configuration_under(
                         order_only: t.order_only.iter().map(pattern).collect(),
                         recipe: Vec::new(),
                         guards,
-                        grouped: false,
+                        ..Default::default()
                     });
                     continue;
                 }
@@ -393,7 +393,7 @@ fn configuration_under(
                     order_only: t.order_only.clone(),
                     recipe: Vec::new(),
                     guards,
-                    grouped: false,
+                    ..Default::default()
                 };
                 if t.extends {
                     // Its prerequisites join the standard target's.
@@ -1047,6 +1047,29 @@ impl OdkRepo {
             changed_in_generated: self.changed_in_generated.clone(),
             seeded_vars: self.seeded_vars.clone(),
             assumed: cases.to_vec(),
+        })
+    }
+
+    /// This repository as a run that gives the switch `flag` the value `value`
+    /// builds it: the same files, the configuration resolved under that value.
+    /// `None` as for [`OdkRepo::configuration_under`].
+    pub fn under(&self, flag: &str, value: &str) -> Option<OdkRepo> {
+        Some(OdkRepo {
+            built: Default::default(),
+            captured: Default::default(),
+            failed: Default::default(),
+            claims: Default::default(),
+            dir: self.dir.clone(),
+            root: self.root.clone(),
+            yaml: self.yaml.clone(),
+            make: self.configuration_under(flag, value)?,
+            edit_file: self.edit_file.clone(),
+            seeded: self.seeded,
+            spec: self.spec.clone(),
+            builtin: self.builtin.clone(),
+            changed_in_generated: self.changed_in_generated.clone(),
+            seeded_vars: self.seeded_vars.clone(),
+            assumed: self.assumed.clone(),
         })
     }
 

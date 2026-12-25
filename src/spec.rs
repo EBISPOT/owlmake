@@ -666,6 +666,20 @@ pub struct ArtefactSpec {
     /// nothing and needs these alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_rule: Option<crate::plan::OwnRule>,
+    /// The target is made each time a run reaches it, however new its file is.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub always: bool,
+    /// Of a pattern target (`{stem}`): it is used only for a name whose `needs`
+    /// are there already, and never where another pattern target would have to
+    /// make one of them.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub terminal: bool,
+    /// The variables this target's steps are written under a value of its own for,
+    /// each with that value, or `null` for one no command line spells. A run whose
+    /// command line gives one another value is refused where it would make the
+    /// target.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub own_variables: std::collections::BTreeMap<String, Option<String>>,
     /// The target is an intermediate of a pattern-rule chain: nothing in the
     /// build configuration spells its concrete name. When it is missing and the
     /// target that needs it is otherwise up to date, the chain does not run and
@@ -769,6 +783,9 @@ impl ArtefactSpec {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            always: false,
+            terminal: false,
+            own_variables: Default::default(),
             branches: Vec::new(),
         })
     }
@@ -789,6 +806,9 @@ impl ArtefactSpec {
             stdout_file: self.stdout_file,
             made_by: self.made_by,
             own_rule: self.own_rule,
+            always: self.always,
+            terminal: self.terminal,
+            own_variables: self.own_variables,
             intermediate: self.intermediate,
             branches: self.branches.into_iter().map(BranchSpec::into_branch).collect(),
         }
@@ -806,6 +826,9 @@ impl ArtefactSpec {
             stdout_file: a.stdout_file.clone(),
             made_by: a.made_by.clone(),
             own_rule: a.own_rule.clone(),
+            always: a.always,
+            terminal: a.terminal,
+            own_variables: a.own_variables.clone(),
             intermediate: a.intermediate,
             branches: a.branches.iter().map(BranchSpec::from_branch).collect(),
             extends: false,
@@ -898,6 +921,9 @@ impl BranchSpec {
             side_effect_only: self.side_effect_only,
             stdout_file: self.stdout_file,
             intermediate: self.intermediate,
+            always: self.always,
+            terminal: self.terminal,
+            own_variables: self.own_variables,
         }
     }
 
@@ -916,6 +942,9 @@ impl BranchSpec {
             side_effect_only: b.side_effect_only,
             stdout_file: b.stdout_file.clone(),
             intermediate: b.intermediate,
+            always: b.always,
+            terminal: b.terminal,
+            own_variables: b.own_variables.clone(),
         }
     }
 }
@@ -960,6 +989,13 @@ pub struct BranchSpec {
     pub stdout_file: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
+    /// As the entry's own `always`, `terminal` and `own_variables`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub always: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub terminal: bool,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub own_variables: std::collections::BTreeMap<String, Option<String>>,
 }
 
 /// What a bare build makes for a run other than the default one: under the
@@ -1944,7 +1980,7 @@ impl OwlmakeSpec {
             let mut planned: std::collections::HashSet<String> = artefacts
                 .iter()
                 .chain(prerequisites.iter())
-                .filter(|a| !a.missing_rule)
+                .filter(|a| !a.missing_rule || !a.branches.is_empty())
                 .map(|a| a.target.clone())
                 .collect();
             planned.extend(self.native_targets.iter().cloned());
@@ -4400,6 +4436,15 @@ impl OwlmakeSpec {
             }
         }
         for t in &self.targets {
+            let terminal = t.terminal || t.branches.iter().any(|b| b.terminal);
+            if terminal && !crate::plan::stems::holds_stem(&t.target) {
+                bail!(
+                    "target `{}` is `terminal`, which says of a target made for every name of a pattern (`{}`) \
+                     which names it is used for, and it is a target of one name",
+                    t.target,
+                    crate::plan::stems::STEM
+                );
+            }
             let own = t.own_rule.iter().flat_map(|own| own.needs.iter().chain(&own.order_only));
             let of_its_needs = |n: &String| t.needs.iter().any(|m| crate::plan::listing::same_prerequisite(m, n));
             if let Some(need) = own.into_iter().find(|n| !of_its_needs(n)) {
@@ -4871,6 +4916,9 @@ mod tests {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            always: false,
+            terminal: false,
+            own_variables: Default::default(),
             intermediate: false,
             branches: vec![],
         };
@@ -5263,6 +5311,9 @@ imports:
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            always: false,
+            terminal: false,
+            own_variables: Default::default(),
             intermediate: false,
             branches: vec![],
         };
@@ -5284,6 +5335,9 @@ imports:
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            always: false,
+            terminal: false,
+            own_variables: Default::default(),
             intermediate: false,
             branches: vec![],
         };
@@ -6065,10 +6119,16 @@ mod format_floor_tests {
         // build refuses a file of a repository's own build that leaves either
         // out, by name, so the floor stays.
         //
+        // A target may be made each time a run reaches it (`always`), be used only
+        // for a name whose needs are there (`terminal`), and be written under
+        // variables of its own (`own_variables`); so may a branch. A target and a
+        // branch accept no field they do not know, so an older build refuses a file
+        // that states one, and the floor stays.
+        //
         // The step of a release runner (`oort`) says of itself that it is refused.
         // Its fields are as they were, and an older build stops at the step too, so
         // the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "6a567d48c759d7b8";
+        const PLAN_SCHEMA_DIGEST: &str = "91f2f63f1e8c7254";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6131,6 +6191,9 @@ mod round_trip_tests {
                     order_only: vec!["tmp".into()],
                     first_only: true,
                 }),
+                always: true,
+                terminal: false,
+                own_variables: [("V".to_string(), Some("one".to_string())), ("W".to_string(), None)].into_iter().collect(),
                 intermediate: false,
                 branches: vec![],
             }],
@@ -6146,12 +6209,17 @@ mod round_trip_tests {
                 stdout_file: None,
                 made_by: None,
                 own_rule: None,
+                always: false,
+                terminal: false,
+                own_variables: Default::default(),
                 intermediate: false,
                 branches: vec![
                     crate::plan::Branch {
                         steps: vec![Step::File(crate::build::recipe::FileOp::Touch {
                             paths: vec!["tiny.owl".into()],
                         })],
+                        always: true,
+                        own_variables: [("V".to_string(), Some("kept".to_string()))].into_iter().collect(),
                         ..crate::plan::Branch::of(
                             crate::plan::BranchOf::Switch { flag: "BRI".into(), value: "false".into() },
                             &ArtefactSpec::named("tiny.owl").into_plan(),
@@ -6253,6 +6321,17 @@ mod round_trip_tests {
             back.prerequisites[0].own_rule, plan.prerequisites[0].own_rule,
             "own_rule was dropped: a target no pattern target can make would then fail, though its \
              own rule gives it nothing to run"
+        );
+        assert_eq!(
+            (back.prerequisites[0].always, &back.prerequisites[0].own_variables),
+            (true, &plan.prerequisites[0].own_variables),
+            "a target made on every run would be left as it is, or a run that gives a variable of its own \
+             another value would be built under the plan's"
+        );
+        assert_eq!(
+            (back.artefacts[0].branches[0].always, &back.artefacts[0].branches[0].own_variables),
+            (true, &plan.artefacts[0].branches[0].own_variables),
+            "what a branch says of its target's making was dropped"
         );
         assert_eq!(
             back.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),

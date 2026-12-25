@@ -123,7 +123,7 @@ pub fn made_for(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
         .collect();
     // Where one name is part of another, the longer is the one that is meant.
     names.sort_by_key(|name| std::cmp::Reverse(name.len()));
-    retext(pattern, &|text| {
+    let made = retext(pattern, &|text| {
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(next) = rest.chars().next() {
@@ -136,7 +136,10 @@ pub fn made_for(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
             rest = &rest[read..];
         }
         out
-    })
+    })?;
+    // Which names a pattern target is used for is no fact about one of them.
+    let branches = made.branches.into_iter().map(|b| super::Branch { terminal: false, ..b }).collect();
+    Ok(ArtefactPlan { terminal: false, branches, ..made })
 }
 
 /// The pattern target the planner held as `planned`, with [`MARK`] where its
@@ -189,6 +192,24 @@ pub fn add_targets_for(plan: &mut Plan, goal: &str, dir: &Path) -> Result<Option
         add(plan, target, from, intermediate);
     }
     Ok(Some(names))
+}
+
+/// Give each pattern target of `plan` that has a rule under one value of a switch
+/// alone the rule it has in this run, where `on` says which switches the run
+/// turns on. A name is made from the pattern targets there are, so this comes
+/// before any name is looked for. Asked again of the same plan, it changes
+/// nothing.
+pub fn take_switched(plan: &mut Plan, on: &dyn Fn(&Plan, &str) -> bool) {
+    let mut targets = std::mem::take(&mut plan.pattern_targets);
+    for target in targets.iter_mut().filter(|t| t.missing_rule) {
+        let gives = |b: &super::Branch| {
+            !b.missing_rule && b.switch().is_some_and(|(flag, value)| on(plan, flag) == super::is_on(value))
+        };
+        if let Some(branch) = target.branches.iter().find(|b| gives(b)).cloned() {
+            target.take(branch);
+        }
+    }
+    plan.pattern_targets = targets;
 }
 
 /// Add `target`, which the pattern target at `from` made.
@@ -388,7 +409,7 @@ impl Search<'_> {
                 return Ok(true);
             }
         }
-        for (i, stem) in &fits {
+        for (i, stem) in fits.iter().filter(|(i, _)| !self.plan.pattern_targets[*i].terminal) {
             let target = made_for(&self.plan.pattern_targets[*i], stem)?;
             if self.can_be_made(&target.needs, *i, chain, made)? {
                 made.push((target, *i));
@@ -428,7 +449,7 @@ impl Search<'_> {
                 return Ok(if first_only { Choice::Unstated(*i) } else { Choice::Made(vec![(target, *i)]) });
             }
         }
-        for (i, stem) in &others {
+        for (i, stem) in others.iter().filter(|(i, _)| !self.plan.pattern_targets[*i].terminal) {
             if *i == from {
                 if self.can_be_made(needs, *i, &mut Vec::new(), &mut made)? {
                     return Ok(if made.is_empty() { Choice::AsStated } else { Choice::Made(made) });
@@ -537,6 +558,8 @@ pub struct PatternMade {
     /// Each file the recipe of a target a pattern target makes writes beside
     /// that target, with the targets that write it.
     written: HashMap<String, Vec<String>>,
+    /// Which of the plan's pattern targets are [`ArtefactPlan::terminal`].
+    terminal: HashSet<usize>,
 }
 
 impl PatternMade {
@@ -558,8 +581,13 @@ impl PatternMade {
             let spec = crate::spec::ArtefactSpec::from_plan(a);
             Ok(serde_json::to_value((&spec.input, &spec.steps, &spec.side_effect_only, &spec.stdout_file, &spec.made_by))?)
         };
-        let mut found =
-            PatternMade { made: HashMap::new(), named: HashSet::new(), provided: HashSet::new(), written: HashMap::new() };
+        let mut found = PatternMade {
+            made: HashMap::new(),
+            named: HashSet::new(),
+            provided: HashSet::new(),
+            written: HashMap::new(),
+            terminal: (0..plan.pattern_targets.len()).filter(|i| plan.pattern_targets[*i].terminal).collect(),
+        };
         for a in plan.artefacts.iter().chain(&plan.prerequisites).filter(|a| !a.missing_rule) {
             let mut needs = None;
             for (i, stem) in fits(&plan.pattern_targets, &a.target) {
@@ -624,7 +652,7 @@ impl PatternMade {
         exists: &dyn Fn(&str) -> bool,
         chain: &mut Vec<&'s str>,
     ) -> Option<String> {
-        let (target, (_, needs)) = self.made.get_key_value(target)?;
+        let (target, (by, needs)) = self.made.get_key_value(target)?;
         chain.push(target);
         let missing = needs.iter().find_map(|need| {
             // The reference image's plugins and data files are owlmake's own.
@@ -637,6 +665,9 @@ impl PatternMade {
             // Made by a pattern target in turn, or written beside a target one
             // makes: the first of these that has a rule will do.
             let mut wanting = Some(need.clone());
+            if self.terminal.contains(by) {
+                return wanting;
+            }
             for maker in std::iter::once(need).chain(self.written.get(need).into_iter().flatten()) {
                 if !self.made.contains_key(maker) || chain.contains(&maker.as_str()) {
                     continue;

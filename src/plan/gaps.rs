@@ -307,6 +307,9 @@ mod tests {
             own_rule: None,
             intermediate: false,
             branches: vec![],
+            always: false,
+            terminal: false,
+            own_variables: Default::default(),
         };
         let targets = [target("components/a.owl", &["a.tsv", "edit.owl"], "make-a"), target("a.tsv", &[], "make-tsv")];
         let gaps = || {
