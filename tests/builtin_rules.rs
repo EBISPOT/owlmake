@@ -1049,7 +1049,8 @@ fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
     let mut close = |rule: &mut Option<(String, bool, bool, bool, bool)>| {
         if let Some((name, pattern, needs, recipe, phony)) = rule.take() {
             if recipe || !(pattern || (phony && !needs)) {
-                out.insert(name.replace('%', "{stem}"));
+                // A pattern rule for several targets is listed under all of them.
+                out.extend(name.split(' ').map(|name| name.replace('%', "{stem}")));
             }
         }
     };
@@ -1109,12 +1110,16 @@ fn left_out_of_plans(target: &str) -> Option<&'static str> {
 /// a name of the list GNU Make says there is no rule for is one it should not
 /// hold: GNU Make is asked for each name, so one a pattern rule makes is a
 /// target where what it is made from is there. Under a switch turned off the
-/// list still holds what the switch guards, whose files such a run keeps.
+/// list still holds what the switch guards, whose files such a run keeps. A
+/// switch the plan declares and a run may not turn off is a difference too.
 fn differences_from_make(dir: &Path, given: &[&str]) -> Vec<String> {
     let mut args = vec!["make", "--list-targets"];
     args.extend(given);
     let (out, said) = om_in(dir, &args);
-    assert!(out.status.success(), "{}: listing the targets: {said}", dir.display());
+    if !out.status.success() {
+        let why = said.lines().find(|l| l.starts_with("Error")).unwrap_or(&said);
+        return vec![format!("GNU Make takes this, and owlmake refuses it: {why}")];
+    }
     let listed: BTreeSet<String> = String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect();
     let mut found: Vec<String> = targets_of_make(dir, given)
         .into_iter()
