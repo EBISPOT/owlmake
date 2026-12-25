@@ -1804,6 +1804,39 @@ fn a_release_file_made_elsewhere_is_in_the_output_directory() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `--output-dir` is refused where the run would write nothing in it, before the
+/// run makes anything: a build that is all the repository's own has no release
+/// targets, and a run of a standard build may ask for none. One that names the
+/// build directory changes nothing and is taken.
+#[test]
+fn an_output_directory_nothing_would_be_written_in_is_refused() {
+    let own = file_repo(
+        "own_directed",
+        "id: tiny\nversion: '2026-10-05'\nuse_builtin_rules: false\ndefault_targets: [src/ontology/a.txt]\ntargets:\n- target: src/ontology/a.txt\n\
+         \x20 steps:\n  - op: shell\n    command: echo a > a.txt\n",
+    );
+    let standard = file_repo("standard_directed", TINY_OPTIONS);
+    for (root, goals, made, why) in [
+        (&own, &[][..], "a.txt", "this build has none"),
+        (&own, &["a.txt"][..], "a.txt", "this build has none"),
+        (&standard, &["reason_test"][..], "tmp", "this run makes none"),
+    ] {
+        let into = root.join("released");
+        let (out, said) = om_in(root, &[&["make", "--output-dir", into.to_str().unwrap()], goals].concat());
+        assert_eq!(out.status.code(), Some(2), "{goals:?} was not refused:\n{said}");
+        assert!(said.contains("--output-dir") && said.contains(why), "{goals:?}: the refusal does not say why:\n{said}");
+        assert!(!into.exists() && !root.join("src/ontology").join(made).exists(), "{goals:?}: the refused run made files");
+        let here = root.join("src/ontology");
+        let (out, said) = om_in(root, &[&["make", "--output-dir", here.to_str().unwrap()], goals].concat());
+        assert!(out.status.success(), "{goals:?} into the build directory:\n{said}");
+        assert!(here.join(made).exists(), "{goals:?} into the build directory made nothing:\n{said}");
+        let _ = std::fs::remove_file(here.join(made)).or_else(|_| std::fs::remove_dir_all(here.join(made)));
+    }
+    for root in [own, standard] {
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// A bare build makes the release artefacts in the order GNU Make makes them:
 /// each fixture's `make-order` is every target `make all` remakes, in order
 /// (`scripts/gen_make_order.sh`), and the artefacts among them are built in that

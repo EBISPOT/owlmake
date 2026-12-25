@@ -929,6 +929,19 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     }
 
     let output_dir = args.output_dir.clone().unwrap_or_else(|| repo.dir.clone());
+    // A directory the run would write nothing in is one the caller waits for in
+    // vain, so the run is refused before it makes anything.
+    if args.output_dir.is_some()
+        && !kinds.iter().any(|(_, kind)| matches!(kind, Kind::Artefact))
+        && !build::is_same_entry(&output_dir, &repo.dir)
+    {
+        bail!(
+            "`--output-dir {}` is where a run writes the release targets it makes, and {}: nothing would be written \
+             there. Every other target is written where its own steps write it",
+            output_dir.display(),
+            if full_plan.artefacts.is_empty() { "this build has none" } else { "this run makes none" }
+        );
+    }
     let _run_dirs = crate::build::RunDirs::begin(&[&output_dir, &repo.dir]);
 
     // One selection, run in three phases so the repo's declared order is kept
