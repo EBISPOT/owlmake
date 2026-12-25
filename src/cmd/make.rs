@@ -938,9 +938,10 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
 
     let output_dir = args.output_dir.clone().unwrap_or_else(|| repo.dir.clone());
     // A directory the run would write nothing in is one the caller waits for in
-    // vain, so the run is refused before it makes anything.
+    // vain, so the run is refused before it makes anything. A goal that nothing
+    // makes is an error of its own, named when its turn comes.
     if args.output_dir.is_some()
-        && !kinds.iter().any(|(_, kind)| matches!(kind, Kind::Artefact))
+        && !kinds.iter().any(|(_, kind)| matches!(kind, Kind::Artefact | Kind::Unknown))
         && !build::is_same_entry(&output_dir, &repo.dir)
     {
         bail!(

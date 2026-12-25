@@ -2045,7 +2045,8 @@ fn a_release_file_made_elsewhere_is_in_the_output_directory() {
 /// `--output-dir` is refused where the run would write nothing in it, before the
 /// run makes anything: a build that is all the repository's own has no release
 /// targets, and a run of a standard build may ask for none. One that names the
-/// build directory changes nothing and is taken.
+/// build directory changes nothing and is taken. A goal that nothing makes is
+/// what the run is refused for, whatever the directory.
 #[test]
 fn an_output_directory_nothing_would_be_written_in_is_refused() {
     let own = file_repo(
@@ -2070,6 +2071,10 @@ fn an_output_directory_nothing_would_be_written_in_is_refused() {
         assert!(here.join(made).exists(), "{goals:?} into the build directory made nothing:\n{said}");
         let _ = std::fs::remove_file(here.join(made)).or_else(|_| std::fs::remove_dir_all(here.join(made)));
     }
+    let into = standard.join("released");
+    let (out, said) = om_in(&standard, &["make", "--output-dir", into.to_str().unwrap(), "nosuch.owl"]);
+    assert_eq!(out.status.code(), Some(2), "{said}");
+    assert!(said.contains("no rule to make target `nosuch.owl`"), "the goal nothing makes is not named:\n{said}");
     for root in [own, standard] {
         let _ = std::fs::remove_dir_all(&root);
     }
