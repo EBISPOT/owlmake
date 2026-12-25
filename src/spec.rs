@@ -2367,6 +2367,32 @@ fn bind_files(
     Ok(())
 }
 
+/// Give `found` every text of `value`, a plan as its file states it, that is in no
+/// step of it.
+fn each_text_outside_steps(value: &mut serde_json::Value, found: &mut dyn FnMut(&mut String)) {
+    match value {
+        serde_json::Value::String(s) => found(s),
+        serde_json::Value::Array(a) => a.iter_mut().for_each(|v| each_text_outside_steps(v, found)),
+        serde_json::Value::Object(o) => {
+            let outside = o.iter_mut().filter(|(key, _)| !matches!(key.as_str(), "steps" | "mirror_steps"));
+            outside.for_each(|(_, v)| each_text_outside_steps(v, found));
+        }
+        _ => {}
+    }
+}
+
+/// The files whose contents `plan` refers to outside its steps
+/// ([`crate::plan::file_ref`]).
+pub(crate) fn files_named_outside_steps(plan: &Plan) -> Result<std::collections::BTreeSet<String>> {
+    let mut value = serde_json::to_value(OwlmakeSpec::from_plan(plan))
+        .context("internal: a plan did not serialize while its files were looked for")?;
+    let mut files = std::collections::BTreeSet::new();
+    each_text_outside_steps(&mut value, &mut |text| {
+        files.extend(crate::plan::file_refs(text).into_iter().map(str::to_string));
+    });
+    Ok(files)
+}
+
 /// The file whose contents `plan` stamps as its release version: the one an
 /// annotate step's version IRI, or its `owl:versionInfo` annotation, refers to
 /// the contents of. EFO writes `-V $(BASE)/releases/v`cat version.txt`/efo.owl`
@@ -2376,24 +2402,11 @@ fn bind_files(
 /// more than one: neither is then THE version, and each stays a reference to
 /// its own file.
 pub(crate) fn stamped_version_file(plan: &Plan) -> Option<String> {
-    fn stamped(value: &serde_json::Value, files: &mut std::collections::BTreeSet<String>) {
-        const VERSION_INFO: [&str; 2] = ["owl:versionInfo", "http://www.w3.org/2002/07/owl#versionInfo"];
-        match value {
-            serde_json::Value::Object(o) => {
-                let text = |key: &str| o.get(key).and_then(|v| v.as_str());
-                let version_info = text("property").is_some_and(|p| VERSION_INFO.contains(&p));
-                for stamp in [text("version_iri"), text("value").filter(|_| version_info)].into_iter().flatten() {
-                    files.extend(crate::plan::file_refs(stamp).into_iter().map(str::to_string));
-                }
-                o.values().for_each(|v| stamped(v, files));
-            }
-            serde_json::Value::Array(a) => a.iter().for_each(|v| stamped(v, files)),
-            _ => {}
-        }
-    }
     let value = serde_json::to_value(OwlmakeSpec::from_plan(plan)).ok()?;
-    let mut files = std::collections::BTreeSet::new();
-    stamped(&value, &mut files);
+    let mut texts = Vec::new();
+    stamps(&value, &mut texts);
+    let files: std::collections::BTreeSet<String> =
+        texts.iter().flat_map(|text| crate::plan::file_refs(text)).map(str::to_string).collect();
     let mut files = files.into_iter();
     match (files.next(), files.next()) {
         (Some(file), None) => Some(file),
@@ -2401,9 +2414,38 @@ pub(crate) fn stamped_version_file(plan: &Plan) -> Option<String> {
     }
 }
 
-/// `plan` with every reference to what `file` holds written as a reference to
-/// the release version ([`crate::plan::VERSION_REF`]), or `None` where it
-/// refers to the file nowhere.
+/// The texts of `value`, steps or a plan as its file states them, that a release
+/// is stamped with as its version: the version IRI of an annotate step, and the
+/// value of its `owl:versionInfo` annotation.
+fn stamps(value: &serde_json::Value, found: &mut Vec<String>) {
+    const VERSION_INFO: [&str; 2] = ["owl:versionInfo", "http://www.w3.org/2002/07/owl#versionInfo"];
+    match value {
+        serde_json::Value::Object(o) => {
+            let text = |key: &str| o.get(key).and_then(|v| v.as_str());
+            let version_info = text("property").is_some_and(|p| VERSION_INFO.contains(&p));
+            let stamped = [text("version_iri"), text("value").filter(|_| version_info)];
+            found.extend(stamped.into_iter().flatten().map(str::to_string));
+            o.values().for_each(|v| stamps(v, found));
+        }
+        serde_json::Value::Array(a) => a.iter().for_each(|v| stamps(v, found)),
+        _ => {}
+    }
+}
+
+/// The texts `steps` stamp a release with as its version ([`stamps`]).
+pub(crate) fn stamped_texts(steps: &[Step]) -> Vec<String> {
+    let stated: Vec<StepSpec> = steps.iter().map(StepSpec::from_step).collect();
+    let mut found = Vec::new();
+    if let Ok(value) = serde_json::to_value(stated) {
+        stamps(&value, &mut found);
+    }
+    found
+}
+
+/// `plan` with everything that is what `file` holds written as a reference to
+/// the release version ([`crate::plan::VERSION_REF`]), or `None` where nothing in
+/// it is: each reference to the file's contents, each `` `cat FILE` `` of a command
+/// line, and what each capture that does nothing but read the file prints.
 ///
 /// Over the serialized plan, as [`bind_version`] binds, so that a reference is
 /// rewritten wherever a string holds one.
@@ -2413,6 +2455,12 @@ pub(crate) fn refer_to_version(plan: &Plan, file: &str, dir: &Path) -> Result<Op
         .context("internal: a plan did not serialize while its version file was settled")?;
     let before = value.clone();
     substitute(&mut value, &reference, crate::plan::VERSION_REF);
+    let reads = |command: &str| crate::odk::makefile::read_file_command(command) == Some(file);
+    let named = captured_as_version(value.get_mut("captures"), "name", &reads);
+    for name in &named {
+        substitute(&mut value, &crate::plan::step::capture_ref(name), crate::plan::VERSION_REF);
+    }
+    read_as_version(&mut value, &reads)?;
     if value == before {
         return Ok(None);
     }
@@ -2546,6 +2594,92 @@ pub fn bind_assignments(mut plan: Plan, run: Option<&std::collections::BTreeMap<
         plan.default_targets = goal.targets;
     }
     plan
+}
+
+/// Take out of `captures`, the list of a plan's captures or of a target's, each
+/// whose command is one that `reads` the version file, and say which they were: by
+/// the text under `key`.
+fn captured_as_version(
+    captures: Option<&mut serde_json::Value>,
+    key: &str,
+    reads: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    let Some(captures) = captures.and_then(|v| v.as_array_mut()) else { return Vec::new() };
+    let mut taken = Vec::new();
+    captures.retain(|capture| {
+        let is = capture.get("command").and_then(|c| c.as_str()).is_some_and(reads);
+        if is {
+            taken.extend(capture.get(key).and_then(|n| n.as_str()).map(str::to_string));
+        }
+        !is
+    });
+    taken
+}
+
+/// Write as a reference to the version what the steps of `value`, a plan as its
+/// file states it, take from the version file by a command: one between backticks
+/// of a command line, and a capture of the target.
+fn read_as_version(value: &mut serde_json::Value, reads: &dyn Fn(&str) -> bool) -> Result<()> {
+    match value {
+        serde_json::Value::Array(a) => a.iter_mut().try_for_each(|v| read_as_version(v, reads))?,
+        serde_json::Value::Object(o) => {
+            for (key, v) in o.iter_mut() {
+                if !matches!(key.as_str(), "steps" | "mirror_steps") {
+                    read_as_version(v, reads)?;
+                    continue;
+                }
+                let steps = v.as_array_mut().map(std::mem::take).unwrap_or_default();
+                *v = steps_with_version(steps, reads)?.into();
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The steps of one target, `steps`, as [`read_as_version`] writes them.
+fn steps_with_version(
+    mut steps: Vec<serde_json::Value>,
+    reads: &dyn Fn(&str) -> bool,
+) -> Result<Vec<serde_json::Value>> {
+    // A capture is referred to by where it stands among the target's, so those
+    // that are left are numbered again.
+    let mut numbers: Vec<Option<usize>> = Vec::new();
+    let mut left = 0;
+    for step in steps.iter_mut().filter(|s| s["op"] == "capture") {
+        let Some(commands) = step["commands"].as_array_mut() else { continue };
+        commands.retain(|capture| {
+            let is = capture["command"].as_str().is_some_and(reads);
+            left += usize::from(!is);
+            numbers.push((!is).then_some(left));
+            !is
+        });
+    }
+    let renumbers = numbers.iter().any(Option::is_none);
+    steps.retain(|s| s["op"] != "capture" || s["commands"].as_array().is_none_or(|c| !c.is_empty()));
+    let mut stated = serde_json::Value::Array(steps);
+    rewrite_texts(&mut stated, "", StepText::Other, &mut |position, _, text| {
+        let mut out = text.to_string();
+        if renumbers {
+            out = crate::plan::step::bind_captures(&out, &|n| {
+                let number = n.parse::<usize>().ok()?;
+                Some(match numbers.get(number.checked_sub(1)?)? {
+                    Some(left) => crate::plan::step::capture_ref(&left.to_string()),
+                    None => crate::plan::VERSION_REF.to_string(),
+                })
+            });
+        }
+        if position == StepText::ShellLine {
+            out = crate::odk::makefile::with_backticks(&out, &|command| {
+                reads(command).then(|| crate::plan::VERSION_REF.to_string())
+            });
+        }
+        Ok((out != text).then_some(out))
+    })?;
+    match stated {
+        serde_json::Value::Array(steps) => Ok(steps),
+        _ => bail!("internal: a target's steps did not read back while its version file was settled"),
+    }
 }
 
 /// Replace every reference to the clock in every string of a value tree with the
@@ -5010,6 +5144,39 @@ mod tests {
         let message = format!("{e:#}");
         assert!(message.contains("pin.txt") && message.contains("cannot be read"), "{message}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every way a plan reads its version file is a reference to the version: what a
+    /// command line's shell would read between backticks, and what a capture that
+    /// does nothing else prints. The captures left are numbered as they then stand.
+    #[test]
+    fn what_reads_the_version_file_is_a_reference_to_the_version() {
+        let mut plan = plan_reading_two_files();
+        let capture = |command: &str| crate::plan::step::Capture {
+            command: command.to_string(),
+            words: Vec::new(),
+            requires: Vec::new(),
+            as_assignment: false,
+            strip: false,
+            word: false,
+        };
+        plan.captures = vec![("REL".into(), capture("cat version.txt")), ("ID".into(), capture("cat id.txt"))];
+        let line = "echo {capture:1} {capture:2} {capture:3} {capture:REL} {capture:ID} `cat version.txt` '`cat version.txt`'";
+        plan.prerequisites[0].steps = vec![
+            Step::Capture { commands: vec![capture("date"), capture("cat version.txt"), capture("ls")] },
+            Step::MayFail(vec![Step::Shell { command: line.to_string(), requires: Vec::new() }]),
+        ];
+        let referred = refer_to_version(&plan, "version.txt", Path::new(".")).unwrap().expect("it refers to the file");
+        assert_eq!(referred.captures.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["ID"]);
+        let [Step::Capture { commands }, Step::MayFail(steps)] = &referred.prerequisites[0].steps[..] else {
+            panic!("{:?}", referred.prerequisites[0].steps)
+        };
+        assert_eq!(commands.iter().map(|c| c.command.as_str()).collect::<Vec<_>>(), ["date", "ls"]);
+        let [Step::Shell { command, .. }] = &steps[..] else { panic!("{steps:?}") };
+        assert_eq!(
+            command,
+            "echo {capture:1} {version} {capture:2} {version} {capture:ID} {version} '`cat version.txt`'"
+        );
     }
 
     /// A fetch's request headers and form survive the plan file. The file a
