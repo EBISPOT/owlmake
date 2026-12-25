@@ -1,0 +1,17 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: x
+
+[Typedef]
+id: X:1
+expand_assertion_to: "Class: ?X DisjointWith: <http://purl.obolibrary.org/obo/RO_0002104> some ?Y and <http://purl.obolibrary.org/obo/x#p>" []
+
+[Typedef]
+id: X:2
+expand_expression_to: "?X DisjointWith: RO_0002104 some ?Y and x#p" []
+
+[Typedef]
+id: X:3
+expand_assertion_to: "a" [] {xref="Y:1", comment="c"}
+expand_expression_to: "e" [] {has_synonym_type="st", xref="Y:1", comment="c"}
+

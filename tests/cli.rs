@@ -5803,6 +5803,75 @@ fn twin_property_axioms_are_written_in_robots_order_in_obo() {
     assert_eq!(written, expected);
 }
 
+/// Every annotation of an axiom is in its OBO clause. An
+/// `oboInOwl:hasSynonymType` is a qualifier of any clause but a `synonym:`,
+/// whose type it is when it names one by IRI and which has no type when it is a
+/// literal; a `replaced_by:` is qualified as a `consider:` is; and each property
+/// chain axiom is a `transitive_over:` or `holds_over_chain:` clause with its
+/// own annotations, those of one chain in the order of the axioms' hash set. An
+/// `expand_expression_to:` shortens each `<http…>` in its template to what
+/// follows the last `/`, an `expand_assertion_to:` stands as it is stored, and
+/// the xrefs of either are qualifiers beside an empty bracket list. The expected
+/// files are ROBOT 1.9.10's (ODK v1.6.1), the same in three runs.
+#[test]
+fn every_annotation_of_an_axiom_is_written_in_its_obo_clause() {
+    let mut wrong = Vec::new();
+    for src in [
+        "annotated-property-chains",
+        "header-synonym-type",
+        "macro-assertions",
+        "macro-templates",
+        "synonym-type-qualifiers",
+        "synonym-types",
+    ] {
+        let written = convert_obo_from_owl_fixture(&format!("{src}.ofn"));
+        let expected = std::fs::read_to_string(obo_from_owl_fixture(&format!("{src}.robot.obo"))).unwrap();
+        for (got, want) in written.lines().zip(expected.lines()).filter(|(got, want)| got != want) {
+            wrong.push(format!("{src}: `{got}` where ROBOT writes `{want}`"));
+        }
+        if written.lines().count() != expected.lines().count() {
+            wrong.push(format!("{src}: {} lines, not {}", written.lines().count(), expected.lines().count()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The `data-version:` of an OBO header is the version IRI relative to the
+/// ontology's id: the name of an ontology under the OBO PURL base, with or
+/// without `.owl`, and the whole IRI of any other. The first `<id>/` in it goes,
+/// wherever it stands, and so does a `/<id>.owl`. Each value is what ROBOT
+/// 1.9.10 (ODK v1.6.1) writes, the same in three runs.
+#[test]
+fn a_data_version_is_the_version_iri_relative_to_the_ontology_id() {
+    const OBO: &str = "http://purl.obolibrary.org/obo";
+    let cases = [
+        ("http://example.org/d", "http://example.org/d/v1", "v1"),
+        ("http://example.org/d.owl", "http://example.org/d.owl/1.0", "1.0"),
+        ("http://example.org/d.owl", "http://example.org/releases/1.0/d.owl", "http://example.org/releases/1.0/d.owl"),
+        ("http://example.org/d", "http://example.org/z/http://example.org/d/v1", "http://example.org/z/v1"),
+        (&format!("{OBO}/x"), &format!("{OBO}/x/2020-01-01"), "2020-01-01"),
+        (&format!("{OBO}/x"), &format!("{OBO}/x/releases/2020-01-01/x.owl"), "releases/2020-01-01"),
+        (&format!("{OBO}/x.owl"), &format!("{OBO}/fox/releases/1/x.owl"), "foreleases/1"),
+        (&format!("{OBO}/x.owl"), "http://example.org/x/1/x.owl", "http://example.org/1"),
+        (&format!("{OBO}/x/y.owl"), &format!("{OBO}/x/releases/1/y.owl"), "x/releases/1/y.owl"),
+        (&format!("{OBO}/x/y.owl"), &format!("{OBO}/x/y/releases/1/x/y.owl"), "releases/1"),
+    ];
+    for (n, (iri, version, value)) in cases.iter().enumerate() {
+        let (src, out) = (tmp(&format!("data-version-{n}.ofn")), tmp(&format!("data-version-{n}.obo")));
+        std::fs::write(&src, format!("Ontology(<{iri}> <{version}>\n)\n")).unwrap();
+        let run = bin().args(["convert", "-i"]).arg(&src).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{iri}: {}", String::from_utf8_lossy(&run.stderr));
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert!(
+            text.lines().any(|line| line == format!("data-version: {value}")),
+            "<{version}> of <{iri}> is `{value}`:\n{text}"
+        );
+        for file in [src, out] {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
 /// A `%` in a qualifier's IRI that starts no escape leaves the text after the
 /// `_` as written, where ROBOT 1.9.10 stops with "unknown format: obo".
 #[test]
