@@ -965,12 +965,43 @@ fn without_build_files(root: &Path) -> std::path::PathBuf {
     }
     for entry in std::fs::read_dir(root.join("src/ontology")).unwrap().flatten() {
         let n = entry.file_name().to_string_lossy().to_string();
-        if n == "Makefile" || n.ends_with(".Makefile") || n.ends_with("-odk.yaml") {
-            continue;
+        if !is_build_file(&n) {
+            link(&entry.path(), &ont.join(&n));
         }
-        link(&entry.path(), &ont.join(&n));
     }
     scratch
+}
+
+/// Whether [`without_build_files`] leaves out the file `name` of `src/ontology`.
+fn is_build_file(name: &str) -> bool {
+    name == "Makefile" || name.ends_with(".Makefile") || name.ends_with("-odk.yaml")
+}
+
+/// Take from `plan`, resolved in `root`, each build file a target needs only because
+/// a pattern `spec` states among its prerequisites names it (MONDO's `list: ./*`): the
+/// tree without the build files has none for the pattern to name.
+fn without_listed_build_files(
+    plan: &mut std::collections::BTreeMap<String, serde_json::Value>,
+    spec: &owlmake::spec::OwlmakeSpec,
+    root: &Path,
+) {
+    let there: Vec<String> = std::fs::read_dir(root.join("src/ontology"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| is_build_file(name))
+        .collect();
+    for t in &spec.targets {
+        let listed = |name: &str| {
+            let names_it = |need: &String| owlmake::plan::listing::marks(need).iter().any(|m| m.each.would_name(name));
+            there.iter().any(|file| file == name) && !t.needs.iter().any(|n| n == name) && t.needs.iter().any(names_it)
+        };
+        let needs = plan.get_mut(&format!("target {}", t.target)).and_then(|t| t.get_mut("needs"));
+        if let Some(serde_json::Value::Array(needs)) = needs {
+            needs.retain(|need| !need.as_str().is_some_and(listed));
+        }
+    }
 }
 
 /// The names a target of `plan` needs that one of its pattern targets makes and
@@ -1268,10 +1299,11 @@ fn a_file_alone_resolves_a_real_repository() {
         let compared = (|| -> anyhow::Result<(bool, usize, Vec<String>, Option<usize>)> {
             let spec = OdkRepo::spec_for(root)?;
             let configured = owlmake::odk::builtin::comparable(&OdkRepo::load(root)?.plan(&[])?);
-            let written_from = match spec.use_builtin_rules {
+            let mut written_from = match spec.use_builtin_rules {
                 true => owlmake::odk::builtin::comparable(&OdkRepo::load_as_its_file_is_written(root)?.plan(&[])?),
                 false => configured.clone(),
             };
+            without_listed_build_files(&mut written_from, &spec, root);
             let scratch = without_build_files(root);
             let file = scratch.join("owlmake.yaml");
             owlmake::spec::save(&spec, &file)?;

@@ -68,7 +68,8 @@ pub struct ArtefactPlan {
     /// when it does not exist and the target that needs it is otherwise up to
     /// date, the chain does not run and the file is never created. ECTO's
     /// `tmp/stamp-component-<x>.owl` markers are the shape — a build whose
-    /// components are all present creates no stamps.
+    /// components are all present creates no stamps. The build configuration may
+    /// say it of any file (`.SECONDARY: mid.txt`).
     pub intermediate: bool,
     /// The recipe never names its own target as something it writes (`$@`
     /// appears nowhere in it, nor the target path itself): it produces only the
@@ -364,6 +365,9 @@ pub struct Branch {
     pub missing_rule: bool,
     pub side_effect_only: bool,
     pub stdout_file: Option<String>,
+    /// The rule of its own the target has under this branch beside the pattern
+    /// target that makes it there ([`ArtefactPlan::own_rule`]).
+    pub own_rule: Option<OwnRule>,
     pub intermediate: bool,
     /// As [`ArtefactPlan::by_pattern`], of the target as this branch builds it and the
     /// pattern targets there are in the run that selects it.
@@ -385,6 +389,7 @@ impl Branch {
             missing_rule: plan.missing_rule,
             side_effect_only: plan.side_effect_only,
             stdout_file: plan.stdout_file.clone(),
+            own_rule: plan.own_rule.clone(),
             intermediate: plan.intermediate,
             by_pattern: plan.by_pattern,
             always: plan.always,
@@ -462,9 +467,8 @@ impl ArtefactPlan {
         self.always = branch.always;
         self.terminal = branch.terminal;
         self.own_variables = branch.own_variables;
+        self.own_rule = branch.own_rule;
         self.by_pattern = branch.by_pattern;
-        // A branch says the whole of what the target needs.
-        self.own_rule = None;
     }
 }
 
@@ -509,6 +513,10 @@ pub struct ImportPlan {
     /// from `mondo_mirror_version.txt`, the address of the release it fetches,
     /// so a build after that file is edited fetches the release it now names.
     pub mirror_inputs: Vec<String>,
+    /// The targets the mirror's rule needs made before it and is not made from:
+    /// its order-only prerequisites that another rule makes, the folder its steps
+    /// write in among them (`mirror-ro: | tmp`). None of them dates the mirror.
+    pub mirror_order_only: Vec<String>,
 }
 
 impl ImportPlan {
@@ -717,6 +725,14 @@ pub fn file_ref(path: &str) -> String {
 /// How a `{file:PATH}` reference opens.
 const FILE_REF_OPEN: &str = "{file:";
 
+/// Whether `text` refers to something only a run knows: its version, its day or its
+/// clock, the directory it is in, a parameter, or what a file holds.
+pub fn holds_run_reference(text: &str) -> bool {
+    [VERSION_REF, VERSION_TODAY, VERSION_CLOCK, CLOCK_REF_OPEN, FILE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN]
+        .iter()
+        .any(|reference| text.contains(reference))
+}
+
 /// The files `text` refers to the contents of, in the order it names them.
 pub fn file_refs(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
@@ -777,7 +793,8 @@ pub struct Parameter {
     pub default: String,
     /// Part of the plan's shape was decided under the default: a target's
     /// name, a prerequisite, which rules exist, a path a step names. The plan
-    /// then describes the build under that value alone, and a run that gives
+    /// then describes the build under that value, and under each a recipe of
+    /// the build gives it ([`Plan::recipe_assignments`]), and a run that gives
     /// another is refused.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fixed: bool,
@@ -1164,17 +1181,19 @@ pub struct Plan {
     /// the parameter, which the environment may give a value; everywhere else it
     /// has the value here. A command line replaces it in both places.
     pub assigned: std::collections::BTreeMap<String, Option<String>>,
-    /// The other values of [`assigned`](Self::assigned) variables that the
-    /// build itself names: each entry is what one make a recipe starts is
-    /// given (`$(MAKE) check TSV=data.tsv`), together with what the make that
-    /// runs the recipe was given. The plan describes the build under each,
-    /// as it does under each value of a switch: a target that comes out
-    /// differently carries the entry as a branch ([`BranchOf::Assigned`]).
+    /// The other values that the build itself names, of
+    /// [`assigned`](Self::assigned) variables and of the parameters that
+    /// decided part of the plan's shape ([`Parameter::fixed`]). Each entry is
+    /// what one make a recipe starts is given (`$(MAKE) check TSV=data.tsv`),
+    /// together with what the make that runs the recipe was given. The plan
+    /// describes the build under each, as it does under each value of a
+    /// switch: a target that comes out differently carries the entry as a
+    /// branch ([`BranchOf::Assigned`]).
     ///
-    /// A run whose assignments to `assigned` variables, where they differ
-    /// from the values the plan is written under, are exactly one entry
-    /// builds under it. Any other value is still refused by name. A value
-    /// may refer to the release version (`{version}`).
+    /// A run whose assignments to those variables, where they differ from the
+    /// values the plan is written under, are exactly one entry builds under
+    /// it. Any other value is still refused by name. A value may refer to the
+    /// release version (`{version}`).
     pub recipe_assignments: Vec<std::collections::BTreeMap<String, String>>,
     /// The variables the build configuration marks `export`, each with its
     /// value: each is in the environment of every process a step starts, a make
@@ -1197,7 +1216,8 @@ pub struct Plan {
     ///
     /// A file the build configuration reaches only through a pattern carries one
     /// step's output to the next and goes once the chain that needed it is done;
-    /// one named outright — read by another rule, or declared precious — stays.
+    /// one named outright — read by another rule, or declared precious — stays,
+    /// unless it is said to go (`.INTERMEDIATE: mid.txt`).
     /// EFO's imports leave eleven ⊥-modules in the tree where a release keeps two.
     pub transient_targets: Vec<String>,
     /// Paths the build produces that no recorded rule names, because owlmake
