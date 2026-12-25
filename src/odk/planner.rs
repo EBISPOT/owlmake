@@ -15,7 +15,7 @@ use crate::plan::stems::Stem;
 use crate::plan::step::{Capture, Condition, Op, Step};
 use crate::plan::{ArtefactPlan, ImportPlan, Plan};
 
-use super::makefile::{Autos, MakeModel};
+use super::makefile::{Autos, MakeModel, Needed};
 use super::robot;
 use super::workflows::Version;
 use super::OdkRepo;
@@ -638,9 +638,10 @@ fn listed_value(value: &str, capture: Option<&[Capture]>) -> Option<String> {
     for (at, word) in words.iter().enumerate() {
         match word {
             CaptureWord::Plain(text) => out.push(text.clone()),
-            CaptureWord::Each { each, excluding, except, r#as } => {
+            CaptureWord::Each { each, excluding, except, required, r#as } => {
                 let [one] = &r#as[..] else { return None };
-                let each = crate::plan::Each { pattern: each.clone(), excluding: excluding.clone(), except: except.clone() };
+                let each =
+                    crate::plan::Each { except: except.clone(), required: *required, ..crate::plan::Each::of(each, excluding) };
                 out.push(crate::plan::listing::standing_in(one, &each, at + 1));
             }
         }
@@ -770,7 +771,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
         let target = rule.targets.first().map(String::as_str).unwrap_or_default();
         let _own = make.reading_for(target);
         // A line is read as the rule's recipe reads it: with what it needs.
-        let mut autos = Autos::of_rule(target, &rule.prereqs, &rule.order_only, rule.stem.as_ref());
+        let mut autos = Autos::of_rule(target, &Needed::of(&rule.prereqs, target), &rule.order_only, rule.stem.as_ref());
         for line in &rule.recipe {
             let words = make.line_words(line, &autos, target);
             if !words.contains(MARK) {
@@ -863,15 +864,17 @@ fn as_its_shell_runs_it(op: &crate::build::recipe::FileOp) -> bool {
     )
 }
 
-/// Whether the command line `cmd` runs owlmake's ontology command, or its
-/// `owltools` — bare or by a path, after any assignments ahead of it.
+/// Whether the command line `cmd` runs owlmake's ontology command, its
+/// `owltools` or its `ontology-release-runner` — bare or by a path, after any
+/// assignments ahead of it.
 fn runs_ontology_tools(cmd: &str, robot_prefix: &str) -> bool {
     is_robot_line(cmd, robot_prefix)
         || cmd.split(['|', ';', '&']).any(|seg| {
             let toks = robot::tokenize(seg);
             toks.iter()
                 .find(|t| !robot::is_env_assignment(t))
-                .is_some_and(|t| t == "owltools" || t.ends_with("/owltools"))
+                .and_then(|t| t.rsplit('/').next())
+                .is_some_and(|program| crate::build::recipe::SERVED_BY_PATH.iter().any(|(served, _)| *served == program))
         })
 }
 
@@ -919,7 +922,12 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let mut imports = Vec::new();
     if let Some(g) = ig {
         for p in &g.products {
-            let source = if p.mirror_type.as_deref() == Some("custom") {
+            // The standard build has no rule for the mirror of a `no_mirror` product
+            // that says nothing of where to fetch it from.
+            let no_mirror = p.mirror_type.as_deref() == Some("no_mirror")
+                && p.mirror_from.is_none()
+                && !p.use_base;
+            let source = if no_mirror || p.mirror_type.as_deref() == Some("custom") {
                 // A custom mirror usually has no single URL, but where its recipe
                 // reads one directly the plan must name it — see
                 // `mirror_input_iri`.
@@ -953,11 +961,13 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 continue;
             }
             // A name in the list of imports is no rule. A module the configuration
-            // has none for is a file of the repository, as a mirror is, and what
-            // the plan records is the mirror alone, where there is a rule for it.
-            // Under a merged import the merged module is what is built, and the
-            // products say what it is drawn from.
-            if !use_base_merging && make.rule_for(&output).is_none() {
+            // has none for is a file of the repository, as a mirror is, and one
+            // whose rule makes nothing of the mirror is a target like any other:
+            // RO's `imports/other_import.owl`, which its rule prints a line about
+            // and touches. What the plan records of either here is the mirror
+            // alone, where there is a rule for it. Under a merged import the merged
+            // module is what is built, and the products say what it is drawn from.
+            if !use_base_merging && !cut_from_its_mirror(repo, &p.id, &output) {
                 let steps = mirror_steps(repo, &p.id);
                 if !steps.is_empty() {
                     imports.push(mirror_only(repo, &p.id, source, steps));
@@ -981,6 +991,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 product: Some(p.clone()),
                 mirror_steps: mirror_steps(repo, &p.id),
                 mirror_inputs: mirror_inputs(repo, &p.id),
+                mirror_order_only: mirror_order_only(repo, &p.id),
             });
         }
     }
@@ -1314,16 +1325,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     for a in artefacts.iter_mut().chain(&mut prerequisites).filter(|a| !make.joined_rules(&a.target).is_empty()) {
         a.own_rule = own_rule_beside(repo, make, &robot_prefix, &a.target, &stated_patterns);
     }
-    for a in artefacts.iter_mut().chain(&mut prerequisites).filter(|a| a.own_rule.is_none() && !a.missing_rule) {
-        // What the repository's file states of a target it says itself.
-        if make.stated.contains(&a.target) {
-            continue;
-        }
-        let by_a_pattern = !make.rules.contains_key(&a.target) && make.rule_for(&a.target).is_some();
-        if by_a_pattern != crate::plan::stems::made_as_stated(&stated_patterns, a)?.is_some() {
-            a.by_pattern = Some(by_a_pattern);
-        }
-    }
+    say_what_steps_do_not(make, artefacts.iter_mut().chain(&mut prerequisites), &stated_patterns)?;
 
     // The switches that cover a pattern target, and whether the build keeps
     // what it makes on the way to something else, are found as for the targets
@@ -2095,7 +2097,7 @@ fn own_rule_of(repo: &OdkRepo, make: &super::makefile::MakeModel, target: &str) 
     let Some(rule) = make.rules.get(target) else { return crate::plan::OwnRule::default() };
     let normal = expanded_prereqs_opt(repo, rule, None, target, false);
     let needs = expanded_prereqs(repo, rule, None, target);
-    let order_only = needs.iter().filter(|n| !normal.contains(n)).cloned().collect();
+    let order_only = order_only_of(&needs, &normal);
     crate::plan::OwnRule { needs, order_only, first_only: false }
 }
 
@@ -2132,6 +2134,80 @@ fn own_rule_beside(
     *make.uncarried.borrow_mut() = refused_before;
     *make.unknown_functions.borrow_mut() = unknown_before;
     Some(crate::plan::OwnRule { first_only: !told, ..own })
+}
+
+/// Whether a pattern rule of `make` is what makes `target`, alone or beside a rule
+/// of the target's own that has no recipe.
+fn made_by_a_pattern(make: &MakeModel, target: &str) -> bool {
+    make.rule_for(target).is_some_and(|(_, stem)| stem.is_some())
+}
+
+/// Say of each of `targets`, and of each branch of one, whether a pattern target of
+/// `patterns` makes it, where the steps would tell it wrong
+/// ([`ArtefactPlan::by_pattern`]): as the plan is written, or in a run that gives a
+/// switch its other value, which may have other pattern targets. Of one with no
+/// steps there is nothing to say: no pattern target makes a name by none. Nor is there
+/// of one with a rule of its own beside the pattern target's, which says so itself.
+fn say_what_steps_do_not<'a>(
+    make: &MakeModel,
+    targets: impl Iterator<Item = &'a mut ArtefactPlan>,
+    patterns: &[ArtefactPlan],
+) -> Result<()> {
+    use crate::plan::{stems::made_as_stated, BranchOf};
+    // The branch a run of the values `of` takes: a switch it does not name is as the
+    // plan is written.
+    let taken_under = |branches: &[crate::plan::Branch], of: &BranchOf| -> Option<crate::plan::Branch> {
+        let on = |flag: &str| {
+            let given = of.switches().and_then(|values| values.get(flag)).or_else(|| make.cond_vars.get(flag));
+            given.is_some_and(|value| crate::plan::is_on(value))
+        };
+        crate::plan::chosen_by_switches(branches, |branch| &branch.of, &on).cloned()
+    };
+    let mut values: Vec<&BranchOf> = Vec::new();
+    for of in patterns.iter().flat_map(|p| &p.branches).map(|b| &b.of).filter(|of| of.switches().is_some()) {
+        if !values.contains(&of) {
+            values.push(of);
+        }
+    }
+    let under = |of: &BranchOf| -> Vec<ArtefactPlan> {
+        let taken = |p: &ArtefactPlan| {
+            let mut there = p.clone();
+            if let Some(branch) = taken_under(&p.branches, of) {
+                there.take(branch);
+            }
+            there
+        };
+        patterns.iter().map(taken).collect()
+    };
+    let there: Vec<(&BranchOf, Vec<ArtefactPlan>)> = values.into_iter().map(|of| (of, under(of))).collect();
+    for a in targets {
+        // What the repository's file states of a target it says itself.
+        if make.stated.contains(&a.target) {
+            continue;
+        }
+        if a.own_rule.is_none() && !a.missing_rule {
+            let by_a_pattern = made_by_a_pattern(make, &a.target);
+            let mut wrong = by_a_pattern != made_as_stated(patterns, a)?.is_some();
+            for (_, patterns) in there.iter().filter(|(of, _)| taken_under(&a.branches, of).is_none()) {
+                wrong |= by_a_pattern != made_as_stated(patterns, a)?.is_some();
+            }
+            a.by_pattern = (wrong && !a.steps.is_empty()).then_some(by_a_pattern);
+        }
+        for i in 0..a.branches.len() {
+            let branch = a.branches[i].clone();
+            let Some(by_a_pattern) = branch.by_pattern else { continue };
+            let of_several = || under(&branch.of);
+            let found = there.iter().find(|(of, _)| **of == branch.of).map(|(_, patterns)| patterns.clone());
+            let patterns = &found.unwrap_or_else(of_several);
+            let mut as_built = a.clone();
+            as_built.take(branch);
+            let said = as_built.steps.is_empty() || as_built.own_rule.is_some();
+            if said || by_a_pattern == made_as_stated(patterns, &as_built)?.is_some() {
+                a.branches[i].by_pattern = None;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// [`plan_rule`], by `by` — a rule and the stem it matches `target` with —
@@ -2246,28 +2322,26 @@ fn plan_rule_read(
     // `needs` below takes the full set, order-only included, because the graph
     // wants those edges.
     let prereqs: Vec<String> = expanded_prereqs_opt(repo, rule, stem.as_ref(), target, false);
+    let listed = listed_prereqs(repo, rule, stem.as_ref(), target);
     // The order-only half of the same expansion. It is recorded separately because
     // the two answer different questions: everything here is a dependency the
     // graph must satisfy, and none of it decides whether this target is stale.
-    let order_only: Vec<String> = expanded_prereqs(repo, rule, stem.as_ref(), target)
-        .into_iter()
-        .filter(|p| !prereqs.contains(p))
-        .collect();
+    let order_only = order_only_of(&expanded_prereqs(repo, rule, stem.as_ref(), target), &prereqs);
     // A target that needs itself is made without: the dependency is dropped when the
     // rule is used, so none of its lines reads the name as something it is made
     // from. It stays among `needs`, where it says which names a pattern rule is for:
     // `%.y: a.y` makes `a.y` only where `a.y` is there or named.
     let prereq_input = prereqs.first().filter(|first| *first != target).map(|first| first_prerequisite(first, target));
     let without_itself = |names: Vec<String>| -> Vec<String> { names.into_iter().filter(|n| n != target).collect() };
-    let (prereqs, order_only) = (without_itself(prereqs), without_itself(order_only));
-    let mut autos = Autos::of_rule(target, &prereqs, &order_only, stem.as_ref().or(rule.stem.as_ref()));
+    let order_only = without_itself(order_only);
+    let mut autos = Autos::of_rule(target, &listed, &order_only, stem.as_ref().or(rule.stem.as_ref()));
     // Where the target has several double-colon rules, the recipe holds the lines
     // of each in turn, and each has what that rule needs: the line each begins at.
-    let mut begins: std::collections::BTreeMap<usize, Vec<String>> = Default::default();
+    let mut begins: std::collections::BTreeMap<usize, Needed> = Default::default();
     let mut at = 0;
     for (lines, needs) in &rule.several {
         let one = super::makefile::Rule { prereqs: needs.clone(), order_only: Vec::new(), ..rule.clone() };
-        begins.insert(at, without_itself(expanded_prereqs_opt(repo, &one, stem.as_ref(), target, false)));
+        begins.insert(at, listed_prereqs(repo, &one, stem.as_ref(), target));
         at += lines;
     }
     // A recorded recipe says HOW to build this target; WHETHER to build it is the
@@ -2570,9 +2644,8 @@ fn plan_rule_read(
         // A pattern-rule instantiation whose concrete name the configuration
         // never spells is an intermediate of its chain (a phony name is a
         // recipe, not a file, and takes no part in that rule).
-        intermediate: stem.is_some()
-            && !make.phony.contains(target)
-            && !make.mentioned_explicitly(target),
+        intermediate: is_secondary(make, target)
+            || stem.is_some() && !make.phony.contains(target) && !make.mentioned_explicitly(target),
         always: rule.runs_always(),
         // Said of the pattern target, and of no name made from it.
         terminal: rule.double_colon && target.contains(crate::plan::stems::MARK),
@@ -3496,7 +3569,7 @@ fn attach_branches(
                     continue;
                 }
             };
-            a.branches.push(half.branch_of(&half.as_stated(there, robot_prefix)));
+            a.branches.push(half.branch_of(&half.beside_its_own_rule(half.as_stated(there, robot_prefix), robot_prefix)));
             let given_another = make.own_variables(&a.target) != alt.own_variables(&a.target);
             let stands_there = given_another || alt.rule_for(&a.target).is_some_and(|(rule, _)| stands_under(rule));
             if !stands_under(rule) && stands_there {
@@ -3609,7 +3682,13 @@ fn attach_joint_branches(
                     None => kept(a) || says.missing_rule,
                 };
                 (!agrees).then(|| match there {
-                    Some(there) => half.branch_of(&half.as_stated(there, robot_prefix)),
+                    Some(there) => {
+                        let stated = half.as_stated(there, robot_prefix);
+                        half.branch_of(&match stated.target.contains(MARK) {
+                            true => stated,
+                            false => half.beside_its_own_rule(stated, robot_prefix),
+                        })
+                    }
                     None => half.branch_of(&with_no_rule(&a.target)),
                 })
             };
@@ -3735,7 +3814,7 @@ impl Reach {
     /// The reach of the switch of each of `halves`, the readings of `make` under the
     /// other value of one switch.
     fn of_each(make: &MakeModel, halves: &[&OtherHalf]) -> Vec<Reach> {
-        use super::makefile::{references, Rule};
+        use super::makefile::{read_in, Rule};
         let readings: Vec<&MakeModel> = std::iter::once(make).chain(halves.iter().map(|half| &half.repo.make)).collect();
         let targets: std::collections::BTreeSet<&String> = readings.iter().flat_map(|reading| reading.rules.keys()).collect();
         // Every rule a reading has for each target, the one of `make` first. What the
@@ -3756,7 +3835,7 @@ impl Reach {
             let mut reads: std::collections::HashSet<String> = inside.flat_map(|(_, names)| names.iter().cloned()).collect();
             for name in &changes {
                 for var in [make.vars.get(name), there.vars.get(name)].into_iter().flatten() {
-                    reads.extend(references(&var.value).map(str::to_string));
+                    reads.extend(read_in(&var.value));
                 }
             }
             let has_a_part = |rule: &Rule| {
@@ -3797,8 +3876,7 @@ impl Reach {
     /// of this switch and of `other` together than under each alone.
     fn may_meet(&self, other: &Reach) -> bool {
         let one_way = |a: &Reach, b: &Reach| {
-            !a.reads.is_disjoint(&b.changes)
-                || a.reads.contains(super::makefile::ANY_VARIABLE)
+            super::makefile::may_be_among(&a.reads, &b.changes)
                 || !a.exports.is_disjoint(&b.changes)
                 || a.patterns.iter().any(|one| b.patterns.iter().chain(&b.targets).any(|other| share_a_name(one, other)))
                 || (a.goal && (b.goal || b.ruled))
@@ -3906,14 +3984,11 @@ fn share_a_name(a: &str, b: &str) -> bool {
         && (a_closes.ends_with(&b_closes) || b_closes.ends_with(&a_closes))
 }
 
-/// Whether `rule` names one of `variables` in what it needs or in its recipe, or
-/// one whose name is computed (`$($(v)_FILES)`), which could be any at all.
+/// Whether `rule` names one of `variables` in what it needs or in its recipe, or one
+/// whose name is computed and may be one of them.
 fn names_one_of(rule: &super::makefile::Rule, variables: &std::collections::HashSet<String>) -> bool {
-    rule.prereqs.iter().chain(&rule.order_only).chain(&rule.recipe).any(|text| {
-        text.contains("$($")
-            || text.contains("${$")
-            || super::makefile::references(text).any(|name| variables.contains(name))
-    })
+    let mut texts = rule.prereqs.iter().chain(&rule.order_only).chain(&rule.recipe);
+    texts.any(|text| super::makefile::may_refer_to(text, variables))
 }
 
 /// Add each target of `only_there` to `prerequisites`: the branch that makes it to
@@ -4025,10 +4100,12 @@ fn targets_only_there(
             let target = half.as_stated(target, robot_prefix);
             let mut stated =
                 plan_rule(repo, make, robot_prefix, &target.target, false).unwrap_or_else(|| with_no_rule(&target.target));
-            if stated.missing_rule || !built_alike(&stated, &target) || stated.intermediate != target.intermediate {
-                stated.branches.push(half.branch_of(&target));
-            }
+            let same_kind = made_by_a_pattern(make, &target.target) == made_by_a_pattern(alt, &target.target);
+            let alike = built_alike(&stated, &target) && stated.intermediate == target.intermediate && same_kind;
             let guards = alt.rule_for(&target.target).map(|(rule, _)| rule.guards.clone()).unwrap_or_default();
+            if stated.missing_rule || !alike {
+                stated.branches.push(half.branch_of(&half.beside_its_own_rule(target, robot_prefix)));
+            }
             out.push(half.only_there(stated, guards));
         }
     }
@@ -4164,9 +4241,13 @@ impl OtherHalf {
         if self.patterns().iter().any(|p| p.target.target == a.target && built_alike(&p.target, a)) {
             return There::AsHere;
         }
+        // A rule of the target's own and a pattern rule with the same recipe build it
+        // alike, and are not the same where what it needs is not there.
+        let same_kind = stem.is_some() == made_by_a_pattern(alt, &a.target);
+        let alike = |there: &ArtefactPlan| built_alike(there, a) && there.missing_rule == a.missing_rule && same_kind;
         let there = match planned() {
             // The same text for both may stand for what another command prints.
-            There::Made(there) if !(built_alike(&there, a) && there.missing_rule == a.missing_rule) => there,
+            There::Made(there) if !alike(&there) => there,
             There::NoRule if !a.missing_rule => return There::NoRule,
             _ => return There::AsHere,
         };
@@ -4227,14 +4308,37 @@ impl OtherHalf {
         }
     }
 
+    /// `target`, planned from this half, with the rule of its own it has here beside the
+    /// pattern target that makes it ([`ArtefactPlan::own_rule`]).
+    fn beside_its_own_rule(&self, mut target: ArtefactPlan, robot_prefix: &str) -> ArtefactPlan {
+        let make = &self.repo.make;
+        if make.joined_rules(&target.target).is_empty() {
+            return target;
+        }
+        self.read_patterns(robot_prefix);
+        let among: Result<Vec<ArtefactPlan>> =
+            self.patterns().iter().map(|p| crate::plan::stems::spelled_target(&p.target)).collect();
+        match among {
+            Ok(among) => target.own_rule = own_rule_beside(&self.repo, make, robot_prefix, &target.target, &among),
+            Err(e) => make.refuse(format!("{e:#}")),
+        }
+        target
+    }
+
     /// The run this half is what a build is under.
     fn this_value(&self) -> crate::plan::BranchOf {
         crate::plan::BranchOf::Switches(self.values.clone())
     }
 
-    /// The branch that makes a target as this half does, which `target` says.
+    /// The branch that makes a target as this half does, which `target` says. It
+    /// says whether a pattern rule makes it here, until it is known whether its
+    /// steps say so themselves ([`say_what_steps_do_not`]).
     fn branch_of(&self, target: &ArtefactPlan) -> crate::plan::Branch {
-        crate::plan::Branch::of(self.this_value(), target)
+        let make = &self.repo.make;
+        let of_one_name = !target.target.contains(crate::plan::stems::MARK);
+        let told = of_one_name && !target.missing_rule && !make.stated.contains(&target.target);
+        let by_pattern = told.then(|| made_by_a_pattern(make, &target.target));
+        crate::plan::Branch { by_pattern, ..crate::plan::Branch::of(self.this_value(), target) }
     }
 
     /// What this half exports to the commands of its steps. The plan is refused
@@ -4311,11 +4415,7 @@ fn changed_variables(
             if changed.contains(name) {
                 continue;
             }
-            let value = &var.value;
-            if value.contains("$($")
-                || value.contains("${$")
-                || super::makefile::references(value).any(|r| changed.contains(r))
-            {
+            if super::makefile::may_refer_to(&var.value, &changed) {
                 changed.insert(name.clone());
             }
         }
@@ -4992,12 +5092,13 @@ fn mirror_dir(make: &super::makefile::MakeModel) -> String {
 ///
 /// Only what the build has a way to make is here. A mirror nothing makes is a
 /// file ([`ImportPlan::has_no_mirror_rule`]). And `mirror-<id>` names the phony
-/// that fetches a mirror: one whose own rule writes `mirror/<id>.owl` from files
-/// (EFO's `mirror/mondo.owl: mondo_mirror_version.txt`) is an ordinary file
-/// target, asked for by its path alone. The plan tells the two apart by what the
-/// steps write, since the steps of a `mirror-<id>` leave a staged copy for the
-/// build to install, and by whether the mirror is made from a phony; a name they
-/// do not tell of is one the file states (`native_targets`).
+/// that fetches a mirror, where there is one: a mirror whose own rule writes
+/// `mirror/<id>.owl`, from files (EFO's `mirror/mondo.owl:
+/// mondo_mirror_version.txt`) or from what a phony of another name downloaded
+/// (ECTO's `mirror/go.owl: download-mirror-go`), is asked for by its path alone.
+/// The plan tells the two apart by what the steps write, since the steps of a
+/// `mirror-<id>` leave a staged copy of that name for the build to install; a name
+/// they do not tell of is one the file states (`native_targets`).
 pub(crate) fn native_mirror_targets(
     make: &super::makefile::MakeModel,
     imports: &[ImportPlan],
@@ -5006,10 +5107,10 @@ pub(crate) fn native_mirror_targets(
     let mut out = std::collections::HashSet::new();
     for i in imports.iter().filter(|i| !i.has_no_mirror_rule()) {
         let (file, name) = (format!("{mirrordir}/{}.owl", i.id), format!("mirror-{}", i.id));
-        let is_file = |path: &str| crate::build::same_path(path, &file);
-        let made_from_files = i.mirror_steps.iter().any(|s| puts_file(s, &is_file) || writes_file(s, &is_file))
-            && !i.mirror_inputs.iter().any(|input| make.phony.contains(input));
-        if !made_from_files || make.phony.contains(&name) || make.rule_for(&name).is_some() {
+        let copy = format!("{name}.owl");
+        let is_copy = |path: &str| Path::new(path).file_name().is_some_and(|f| f == copy.as_str());
+        let staged = i.mirror_steps.iter().any(|s| puts_file(s, &is_copy) || writes_file(s, &is_copy));
+        if staged || make.phony.contains(&name) || make.rule_for(&name).is_some() {
             out.insert(name);
         }
         out.insert(file);
@@ -5191,10 +5292,14 @@ fn plan_prerequisites(
         // rules make among them.
         let stated = stem.is_none() && repo.own_targets().iter().any(|t| t.target == target && !t.extends);
         // The pattern rules in use while what `target` needs is planned: those on
-        // the way to it, or the ones that may have made it what its file states.
+        // the way to it, or the ones that may have made it what its file states. The
+        // file states each target that a rule for any name makes.
         let in_use: Vec<&super::makefile::Rule> = match pattern {
             Some(pattern) => using.iter().copied().chain([pattern]).collect(),
-            None if stated => make.pattern_rules_for(target).into_iter().map(|(rule, _)| rule).collect(),
+            None if stated => {
+                let its_own = make.pattern_rules_for(target).into_iter().map(|(rule, _)| rule);
+                its_own.chain(make.rules_for_any_name()).collect()
+            }
             None => Vec::new(),
         };
         for pre in &prereqs {
@@ -5317,9 +5422,9 @@ fn plan_prerequisites(
             &[],
         );
     }
-    // A goal is no intermediate, whatever rule makes it.
+    // A goal is no intermediate, whatever rule makes it, unless it is said to be one.
     for p in out.iter_mut().filter(|p| goals.contains(&p.target)) {
-        p.intermediate = false;
+        p.intermediate = is_secondary(make, &p.target);
     }
     (out, goals, files)
 }
@@ -5608,8 +5713,8 @@ pub(crate) const EXEC_VARS: [&str; 7] = [
 /// What a recipe line of `rule`, the rule for `target`, reads its prerequisites and
 /// its name as.
 fn bound_for(repo: &OdkRepo, rule: &super::makefile::Rule, stem: Option<&Stem>, target: &str) -> Autos {
-    let prereqs = expanded_prereqs_opt(repo, rule, stem, target, false);
-    Autos::of_rule(target, &prereqs, &expanded_prereqs(repo, rule, stem, target), stem.or(rule.stem.as_ref()))
+    let listed = listed_prereqs(repo, rule, stem, target);
+    Autos::of_rule(target, &listed, &expanded_prereqs(repo, rule, stem, target), stem.or(rule.stem.as_ref()))
 }
 
 /// The IRI a mirror recipe reads DIRECTLY, if it reads one.
@@ -5655,8 +5760,9 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
 ///
 /// The phony `mirror-<id>` prerequisite of `mirror/<id>.owl` is the recipe
 /// itself, not an input, so of the prerequisites a rule makes only those that
-/// look like paths are kept, and any other phony one with a recipe, which
-/// writes what the mirror is made from (`mirror/envo.owl: download-mirror-envo`).
+/// look like paths or whose recipe makes a file are kept, and any other phony one
+/// with a recipe, which writes what the mirror is made from (`mirror/envo.owl:
+/// download-mirror-envo`).
 /// A prerequisite no rule makes is a file of the repository whether or not it
 /// is there when the plan is written: the build reads it, and whether it is
 /// there is a question for the build.
@@ -5669,9 +5775,26 @@ fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
             if p.starts_with("mirror-") {
                 continue;
             }
-            let made = p.contains('/') && repo.make.rule_for(&p).is_some() || makes_no_file(repo, &p);
-            let held = repo.make.rule_for(&p).is_none();
+            let rule = repo.make.rule_for(&p).map(|(rule, _)| rule);
+            let made = rule.is_some_and(|rule| p.contains('/') || !rule.recipe.is_empty());
+            let held = rule.is_none();
             if (made || held) && !out.contains(&p) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// What a rule makes that a mirror's rule needs made before it and is not made
+/// from — see `ImportPlan::mirror_order_only`.
+fn mirror_order_only(repo: &OdkRepo, id: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
+        let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
+        let normal = expanded_prereqs_opt(repo, rule, stem.as_ref(), &target, false);
+        for p in order_only_of(&expanded_prereqs(repo, rule, stem.as_ref(), &target), &normal) {
+            if repo.make.rule_for(&p).is_some() && !out.contains(&p) {
                 out.push(p);
             }
         }
@@ -5822,6 +5945,26 @@ fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> V
     out
 }
 
+/// Whether the module `module` of the import `id` is made from its mirror: the
+/// rule for it names the mirror, or a file whose rule does (EFO's
+/// `imports/hp_import.owl`, by way of `imports/hp_bot.owl`).
+fn cut_from_its_mirror(repo: &OdkRepo, id: &str, module: &str) -> bool {
+    let mirror = format!("{}/{id}.owl", mirror_dir(&repo.make));
+    let phony = format!("mirror-{id}");
+    let mut seen = std::collections::HashSet::new();
+    let mut next = vec![module.to_string()];
+    while let Some(target) = next.pop() {
+        if crate::build::same_path(&target, &mirror) || target == phony {
+            return true;
+        }
+        if let Some((rule, stem)) = repo.make.rule_for(&target) {
+            let needs = expanded_prereqs(repo, rule, stem.as_ref(), &target);
+            next.extend(needs.into_iter().filter(|need| seen.insert(need.clone())));
+        }
+    }
+    false
+}
+
 /// A mirror the build makes by `steps` and makes into no module
 /// ([`ImportPlan::is_mirror_only`]).
 fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> ImportPlan {
@@ -5835,6 +5978,7 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
         product: None,
         mirror_steps: steps,
         mirror_inputs: mirror_inputs(repo, id),
+        mirror_order_only: mirror_order_only(repo, id),
     }
 }
 
@@ -6297,7 +6441,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
             }
         };
         let prereqs = named(&rule.prereqs);
-        let mut autos = Autos::of_rule(&cur, &prereqs, &named(&rule.order_only), stem.as_ref().or(rule.stem.as_ref()));
+        let mut autos = Autos::of_rule(&cur, &Needed::of(&prereqs, &cur), &named(&rule.order_only), stem.as_ref().or(rule.stem.as_ref()));
         // This chain builds an import module, so the switches that gate importing
         // are settled before it is reached.
         make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
@@ -6367,6 +6511,25 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
     steps
 }
 
+/// Whether the prerequisites of `special`, a name that says something of targets,
+/// name `path`. A `%` among them stands for nothing: it is part of the name of one file.
+fn is_named_by(make: &MakeModel, special: &str, path: &str) -> bool {
+    use crate::plan::listing::of_any_reading;
+    let path = of_any_reading(path);
+    make.rules.get(special).is_some_and(|r| {
+        r.prereqs.iter().any(|p| make.expand(p).split_whitespace().any(|name| crate::build::same_path(&of_any_reading(name), &path)))
+    })
+}
+
+/// Whether `target` is a file on the way to others that the build keeps
+/// (`.SECONDARY: mid.txt`): one that is no reason to make them again while it is
+/// missing. A `.SECONDARY` that names nothing says it of every file.
+fn is_secondary(make: &MakeModel, target: &str) -> bool {
+    let special = ".SECONDARY";
+    let of_every_file = make.rules.get(special).is_some_and(|r| r.prereqs.is_empty());
+    (of_every_file || is_named_by(make, special, target)) && !make.phony.contains(target)
+}
+
 /// Whether a file the build writes on the way to something else is left behind.
 ///
 /// A path the build configuration reaches only through a pattern exists to carry
@@ -6396,17 +6559,15 @@ fn kept_after_build(make: &MakeModel, path: &str) -> bool {
             })
         })
     };
-    // `.PRECIOUS` and `.SECONDARY` both keep what they cover, whether they name a
-    // file or a pattern. `.SECONDARY` is the one that says "these are
-    // intermediates, but do not delete them", so a build configuration that
-    // declares it is asking for exactly the file the sweep would remove.
-    if covers(".PRECIOUS") || covers(".SECONDARY") {
+    // `.PRECIOUS` keeps what it covers, whether it names a file or a pattern, and
+    // `.SECONDARY` the files it names.
+    if covers(".PRECIOUS") || is_secondary(make, path) {
         return true;
     }
     // `.INTERMEDIATE` makes a file an intermediate however it is named: a
     // standard file records its repository's intermediates this way, since
     // every target it records is a rule of its own.
-    if covers(".INTERMEDIATE") {
+    if is_named_by(make, ".INTERMEDIATE", path) {
         return false;
     }
     if make.rules.keys().any(|k| same(k)) {
@@ -6856,13 +7017,49 @@ pub(super) fn expanded_prereqs(
     expanded_prereqs_opt(repo, rule, stem, target, true)
 }
 
-/// As [`expanded_prereqs`], with `order_only` deciding whether the order-only
-/// prerequisites are included. They are dependencies, so the build graph wants
-/// them; `$^` and `$<` do NOT — those automatic variables omit them. OBA's
+/// [`expanded_prereqs`], optionally WITHOUT the order-only prerequisites, each
+/// file once, however often the rule names it. `$^` and `$<` are of the normal
+/// ones alone: OBA's
 /// `$(IMPORTSEED): $(PRESEED) $(TMPDIR)/all_pattern_terms.txt | $(TMPDIR)` runs
 /// `cat $^ | sort | uniq > $@`, and including `tmp` would make it `cat: tmp: Is a
 /// directory`.
 pub(super) fn expanded_prereqs_opt(
+    repo: &OdkRepo,
+    rule: &super::makefile::Rule,
+    stem: Option<&Stem>,
+    target: &str,
+    order_only: bool,
+) -> Vec<String> {
+    let named = named_prereqs(repo, rule, stem, target, order_only);
+    // Where a prerequisite stands for the names of a listing, each file is
+    // named once, at the place that names it first, and the target never.
+    match crate::plan::listing::prerequisites(&named, target) {
+        Ok(named) => named,
+        // A target no plan keeps has its prerequisites stated by none.
+        Err(_) if super::makefile::inert_target(target) => named,
+        Err(e) => {
+            repo.make.refuse(e.to_string());
+            named
+        }
+    }
+}
+
+/// Those of `needs`, all a target needs, that are none of `normal`, its
+/// prerequisites that are not order-only. The files of a pattern a second expansion
+/// names are read for each list anew.
+fn order_only_of(needs: &[String], normal: &[String]) -> Vec<String> {
+    use crate::plan::listing::same_prerequisite;
+    needs.iter().filter(|need| !normal.iter().any(|name| same_prerequisite(name, need))).cloned().collect()
+}
+
+/// What the recipe of `rule`, the rule for `target`, reads as its prerequisites.
+fn listed_prereqs(repo: &OdkRepo, rule: &super::makefile::Rule, stem: Option<&Stem>, target: &str) -> Needed {
+    Needed::of(&named_prereqs(repo, rule, stem, target, false), target)
+}
+
+/// The prerequisites `rule` names for `target`, as often as it names each: with
+/// the order-only ones after the others where `order_only` asks for them.
+fn named_prereqs(
     repo: &OdkRepo,
     rule: &super::makefile::Rule,
     stem: Option<&Stem>,
@@ -6877,14 +7074,18 @@ pub(super) fn expanded_prereqs_opt(
     // Order-only prerequisites are dependencies too — they just don't feed
     // `$^`/`$<`. Callers that build the graph need both; callers that expand the
     // automatic variables use `rule.prereqs` directly.
-    let named: Vec<String> = rule
+    rule
         .prereqs
         .iter()
         .chain(rule.order_only.iter().filter(|_| order_only))
         .flat_map(|p| {
+            // A wildcard that a second expansion gives or the text of a pattern
+            // rule's `%` completes is read here, any other with its rule.
+            let of_a_pattern = stem.filter(|_| p.contains('%'));
+            let completed = p.contains('$') || of_a_pattern.is_some();
             // The folder a pattern is matched without stands in front of each
             // name a prerequisite with a `%` gives, once it is expanded.
-            let (p, folder) = match stem.and_then(|s| Some((s, p.split_once('%')?))) {
+            let (p, folder) = match of_a_pattern.and_then(|s| Some((s, p.split_once('%')?))) {
                 Some((s, (opens, closes))) => (format!("{opens}{}{closes}", s.text), s.folder.as_str()),
                 None => (p.clone(), ""),
             };
@@ -6895,26 +7096,13 @@ pub(super) fn expanded_prereqs_opt(
                 .expand_prerequisites(&p, &autos, target)
                 .split_whitespace()
                 .map(|word| format!("{folder}{}", crate::plan::plain_name(word)))
+                .map(|word| if completed { repo.make.files_named(&word, target) } else { word })
                 // A target made from each name of a pattern is named as its
                 // own rule names it.
                 .map(|word| repo.make.ruled_name(&word).unwrap_or(word))
                 .collect::<Vec<_>>()
         })
-        .collect();
-    if !named.iter().any(|word| crate::plan::listing::holds_stand_in(word)) {
-        return named;
-    }
-    // Where a prerequisite stands for the names of a listing, each file is
-    // named once, at the place that names it first, and the target never.
-    match crate::plan::listing::prerequisites(&named, target) {
-        Ok(named) => named,
-        // A target no plan keeps has its prerequisites stated by none.
-        Err(_) if super::makefile::inert_target(target) => named,
-        Err(e) => {
-            repo.make.refuse(e.to_string());
-            named
-        }
-    }
+        .collect()
 }
 
 /// The ID policy `mint` draws definitive IDs from where its command names none:
@@ -6994,6 +7182,7 @@ mod recipe_only_tests {
             named(&[])
         );
         assert_eq!(told("HEAP = 20G\nout.owl: in.owl\n\tOWLTOOLS_MEMORY=$(HEAP) owltools $< -o $@\n"), named(&[]));
+        assert_eq!(told("KIND = elk\noort: in.owl\n\tontology-release-runner --reasoner $(KIND) $< --outdir $@\n"), named(&[]));
         // Whatever names the program a line runs, the line runs it.
         assert_eq!(
             told("QELK = --silence-elk\nOWLTOOLS = owltools --use-catalog\nout.txt: in.owl\n\t$(OWLTOOLS) $< $(QELK) -u > $@\n"),

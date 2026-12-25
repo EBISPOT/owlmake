@@ -459,6 +459,11 @@ pub struct ImportSpec {
     /// file's place, and is run before the mirror steps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirror_inputs: Vec<String>,
+    /// The targets made before the mirror steps run that the mirror is not made
+    /// from, such as the folder they write in. None of them is a reason to make the
+    /// mirror again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mirror_order_only: Vec<String>,
 }
 
 /// One SPARQL `--query`/`--select`/`--construct` invocation: the query file and
@@ -711,7 +716,8 @@ pub struct ArtefactSpec {
     /// The target is an intermediate of a pattern-rule chain: nothing in the
     /// build configuration spells its concrete name. When it is missing and the
     /// target that needs it is otherwise up to date, the chain does not run and
-    /// the file is not created (ECTO's `tmp/stamp-component-<x>.owl`).
+    /// the file is not created (ECTO's `tmp/stamp-component-<x>.owl`). Or the build
+    /// configuration says it is such a file (`.SECONDARY: mid.txt`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
     /// What this target is built by under the OTHER value of a switch. Absent is
@@ -763,6 +769,7 @@ impl ImportSpec {
             product: i.product.clone(),
             mirror_steps: i.mirror_steps.iter().map(StepSpec::from_step).collect(),
             mirror_inputs: i.mirror_inputs.clone(),
+            mirror_order_only: i.mirror_order_only.clone(),
         }
     }
 
@@ -787,6 +794,7 @@ impl ImportSpec {
             product: self.product,
             mirror_steps: self.mirror_steps.into_iter().map(StepSpec::into_step).collect(),
             mirror_inputs: self.mirror_inputs,
+            mirror_order_only: self.mirror_order_only,
         };
         let (cached, gaps) = crate::plan::gaps::import_state(dir, mirror_dir, &plan, merged_cached);
         plan.cached = cached;
@@ -963,7 +971,9 @@ impl BranchSpec {
             missing_rule: self.missing_rule,
             side_effect_only: self.side_effect_only,
             stdout_file: self.stdout_file,
+            own_rule: self.own_rule,
             intermediate: self.intermediate,
+            by_pattern: self.by_pattern,
             always: self.always,
             terminal: self.terminal,
             own_variables: self.own_variables,
@@ -985,7 +995,9 @@ impl BranchSpec {
             missing_rule: b.missing_rule,
             side_effect_only: b.side_effect_only,
             stdout_file: b.stdout_file.clone(),
+            own_rule: b.own_rule.clone(),
             intermediate: b.intermediate,
+            by_pattern: b.by_pattern,
             always: b.always,
             terminal: b.terminal,
             own_variables: b.own_variables.clone(),
@@ -1035,9 +1047,14 @@ pub struct BranchSpec {
     pub side_effect_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stdout_file: Option<String>,
+    /// As the entry's own `own_rule`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_rule: Option<crate::plan::OwnRule>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
-    /// As the entry's own `always`, `terminal` and `own_variables`.
+    /// As the entry's own `by_pattern`, `always`, `terminal` and `own_variables`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_pattern: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub always: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1941,20 +1958,6 @@ pub enum StepSpec {
         command: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         args: Vec<String>,
-    },
-    /// An `ontology-release-runner` invocation: one command that emits a whole set
-    /// of release variants from one input. owlmake does not implement it, and a
-    /// target made of it, or from what it writes, is refused by name.
-    Oort {
-        input: String,
-        outdir: String,
-        reasoner: String,
-        #[serde(default, skip_serializing_if = "is_false")]
-        simple: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        relaxed: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        asserted: bool,
     },
 }
 
@@ -2942,7 +2945,7 @@ const DATA_FIELDS: [&str; 10] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 102] = [
+const STATED_FIELDS: [&str; 101] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3006,7 +3009,6 @@ const STATED_FIELDS: [&str; 102] = [
     "old",
     "ont_id",
     "options",
-    "outdir",
     "output",
     "output_dir",
     "output_not_translated",
@@ -3183,17 +3185,6 @@ impl StepSpec {
             Step::OwlmakeCli { name, args } => {
                 StepSpec::OwlmakeCli { command: name.clone(), args: args.clone() }
             }
-
-            // A command owlmake does not implement: the file states what the
-            // recipe asks for, and the build of it is refused.
-            Step::Oort(s) => StepSpec::Oort {
-                input: s.input.clone(),
-                outdir: s.outdir.clone(),
-                reasoner: s.reasoner.clone(),
-                simple: s.simple,
-                relaxed: s.relaxed,
-                asserted: s.asserted,
-            },
         }
     }
 
@@ -3872,17 +3863,6 @@ impl StepSpec {
             StepSpec::Capture { commands } => Step::Capture { commands },
             StepSpec::Export { exported } => Step::Export { exported },
             StepSpec::OwlmakeCli { command, args } => Step::OwlmakeCli { name: command, args },
-
-            StepSpec::Oort { input, outdir, reasoner, simple, relaxed, asserted } => {
-                Step::Oort(crate::plan::step::OortSpec {
-                    input,
-                    outdir,
-                    reasoner,
-                    simple,
-                    relaxed,
-                    asserted,
-                })
-            }
         }
     }
 }
@@ -3929,6 +3909,11 @@ pub fn schema_value() -> serde_json::Value {
             "description": "Names left out as they are written.",
             "type": "array",
             "items": { "type": "string" }
+        },
+        "required": {
+            "description": "The pattern is a prerequisite as a rule writes it: it names folders as well as files, \
+                            and where it names nothing it stands for itself, a file that is not there.",
+            "type": "boolean"
         }
     });
     let made = "`{each:path}` is the name, `{each:file}` its last part, `{each:stem}` its last part without \
@@ -4770,15 +4755,18 @@ impl OwlmakeSpec {
                     crate::plan::stems::STEM
                 );
             }
-            let own = t.own_rule.iter().flat_map(|own| own.needs.iter().chain(&own.order_only));
-            let of_its_needs = |n: &String| t.needs.iter().any(|m| crate::plan::listing::same_prerequisite(m, n));
-            if let Some(need) = own.into_iter().find(|n| !of_its_needs(n)) {
-                let need = crate::plan::listing::shown(need);
-                bail!(
-                    "target `{}` lists `{need}` under its `own_rule`, which says which of its `needs` a rule \
-                     of its own gives it, and does not list it under `needs`",
-                    t.target
-                );
+            let of_branches = t.branches.iter().map(|b| (&b.own_rule, &b.needs));
+            for (own_rule, needs) in std::iter::once((&t.own_rule, &t.needs)).chain(of_branches) {
+                let own = own_rule.iter().flat_map(|own| own.needs.iter().chain(&own.order_only));
+                let of_its_needs = |n: &String| needs.iter().any(|m| crate::plan::listing::same_prerequisite(m, n));
+                if let Some(need) = own.into_iter().find(|n| !of_its_needs(n)) {
+                    let need = crate::plan::listing::shown(need);
+                    bail!(
+                        "target `{}` lists `{need}` under its `own_rule`, which says which of its `needs` a rule \
+                         of its own gives it, and does not list it under `needs`",
+                        t.target
+                    );
+                }
             }
         }
         for t in &self.targets {
@@ -5133,6 +5121,24 @@ impl OwlmakeSpec {
             .emulate_robot_version
             .filter(|_| mine.emulate_robot_version != implied_robot_version(mine.emulate_odk_version))
             .map(format_version);
+    }
+
+    /// State in this file, which is `whole` without the switches its targets
+    /// exist under and without its variables, those of them that `implied`, the
+    /// plan it resolves to as it stands, does not hold.
+    pub fn state_what_is_not_implied(&mut self, whole: &OwlmakeSpec, implied: &Plan) {
+        for (target, said) in self.targets.iter_mut().zip(&whole.targets) {
+            let covered = |group: &String| {
+                implied.refresh_groups.iter().any(|g| g.name == *group && g.targets.contains(&target.target))
+            };
+            target.when = said.when.iter().filter(|group| !covered(group)).cloned().collect();
+        }
+        self.variables = whole
+            .variables
+            .iter()
+            .filter(|(name, value)| implied.variables.get(*name) != Some(*value))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
     }
 }
 
@@ -6489,9 +6495,9 @@ mod format_floor_tests {
         // plan itself, so the floor stays.
         //
         // A target says whether a pattern target makes it where its steps would
-        // tell it wrong (`by_pattern`). A target accepts no field it does not
-        // know, so an older build refuses a file that states it, and the floor
-        // stays.
+        // tell it wrong (`by_pattern`), and so does a branch of one. Neither
+        // accepts a field it does not know, so an older build refuses a file that
+        // states it, and the floor stays.
         //
         // `may-fail` is said of a command a `;` ends as well as of `cmd || true`:
         // the step is as it was and its description says so. An older build runs
@@ -6543,7 +6549,29 @@ mod format_floor_tests {
         // withheld (`false`) or as one that only stands in the place of the run's
         // own (`replaces`). An older build knows none of these and refuses a file
         // that states one, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "e6ec63a2fb28e283";
+        //
+        // `intermediate` is said of a target of any rule, where the configuration
+        // says it of its file. The field is as it was, and an older build obeys it,
+        // so the floor stays.
+        //
+        // An `each:` may say that its pattern is a prerequisite as a rule writes it
+        // (`required`). An `each:` takes no key an older build does not know, so that
+        // build refuses the file, and the floor stays.
+        //
+        // An import may say what is made before its mirror that the mirror is not
+        // made from (`mirror_order_only`). An import takes no key an older build does
+        // not know, so that build refuses the file, and the floor stays.
+        //
+        // A branch may say which of its needs a rule of the target's own gives
+        // (`own_rule`), as a target does. A branch takes no key an older build does not
+        // know, so that build refuses the file, and the floor stays.
+        //
+        // A release runner's command line is a command like any other, stated as it
+        // is written, and there is no step of its own (`oort`) that says it is
+        // refused. This build refuses a file that states one as an operation it
+        // does not know. An older build has no command of the name the line starts
+        // and stops at the step, as it stops at an `oort`, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "a175ade43d7f3cd8";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6636,6 +6664,7 @@ mod round_trip_tests {
                         steps: vec![Step::File(crate::build::recipe::FileOp::Touch {
                             paths: vec!["tiny.owl".into()],
                         })],
+                        by_pattern: Some(false),
                         always: true,
                         own_variables: [("V".to_string(), Some("kept".to_string()))].into_iter().collect(),
                         ..crate::plan::Branch::of(
@@ -6812,6 +6841,12 @@ mod round_trip_tests {
             (back.artefacts[0].branches[0].always, &back.artefacts[0].branches[0].own_variables),
             (true, &plan.artefacts[0].branches[0].own_variables),
             "what a branch says of its target's making was dropped"
+        );
+        assert_eq!(
+            back.artefacts[0].branches[0].by_pattern,
+            Some(false),
+            "by_pattern was dropped of a branch: a target that has a rule of its own under a switch would then \
+             stand where what that rule needs is not there"
         );
         assert_eq!(
             back.pattern_targets.iter().map(ArtefactSpec::from_plan).map(|t| serde_json::to_value(t).unwrap()).collect::<Vec<_>>(),

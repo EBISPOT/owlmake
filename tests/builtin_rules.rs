@@ -27,7 +27,7 @@
 //! * real repositories, named in `OM_ORACLE_REPOS` (colon-separated roots, each
 //!   holding `src/ontology`), for the shapes only a working repository has.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use owlmake::odk::OdkRepo;
@@ -89,8 +89,8 @@ fn bundled_tools_as_om() {
 fn repository_for(fixture: &Path, test: &str) -> std::path::PathBuf {
     bundled_tools_as_om();
     let config = std::fs::read_to_string(fixture.join("config.yaml")).expect("config.yaml");
-    let parsed: serde_yaml::Value = serde_yaml::from_str(&config).expect("a YAML configuration");
-    let id = parsed.get("id").and_then(|i| i.as_str()).expect("a configuration names its id");
+    // Its own line, since a configuration may repeat a key, which a YAML reader refuses.
+    let id = config.lines().find_map(|line| line.strip_prefix("id:")).expect("a configuration names its id").trim();
     let mut root = std::env::temp_dir();
     root.push(format!(
         "owlmake_builtin_{}_{test}_{}",
@@ -100,10 +100,13 @@ fn repository_for(fixture: &Path, test: &str) -> std::path::PathBuf {
     let _ = std::fs::remove_dir_all(&root);
     let ont = root.join("src/ontology");
     std::fs::create_dir_all(&ont).unwrap();
-    std::fs::write(ont.join(format!("{id}-odk.yaml")), config).unwrap();
+    std::fs::write(ont.join(format!("{id}-odk.yaml")), &config).unwrap();
     std::fs::copy(fixture.join("Makefile"), ont.join("Makefile")).unwrap();
-    if fixture.join("own.Makefile").exists() {
-        std::fs::copy(fixture.join("own.Makefile"), ont.join(format!("{id}.Makefile"))).unwrap();
+    let own = ont.join(format!("{id}.Makefile"));
+    match fixture.join("own.Makefile").exists() {
+        true => std::fs::copy(fixture.join("own.Makefile"), own).map(|_| ()).unwrap(),
+        // The generated file includes it, and GNU Make reads neither without it.
+        false => std::fs::write(own, "").unwrap(),
     }
     // Files the rules read off the repository — pattern and data tables, which
     // the pattern rules find by listing directories.
@@ -270,6 +273,41 @@ fn a_standard_build_rebuilds_its_mirrors_and_imports_by_default() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A configuration may give a key more than once, at the top level or inside a
+/// mapping, and may merge one mapping into another (`<<`). The last value of a
+/// key stands, and the file states the options that come of it, in the words of
+/// a configuration that gives each key once. The fixture gives `export_formats`
+/// and `import_group` twice each. A repository with no Makefile reads the same
+/// options.
+#[test]
+fn a_key_given_more_than_once_takes_its_last_value() {
+    let words = |s: &str| -> Vec<String> { s.split(' ').map(str::to_string).collect() };
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1/repeated-key");
+    let root = repository_for(&fixture, "repeated");
+    let spec = OdkRepo::spec_for(&root).expect("writing the file");
+    assert!(spec.use_builtin_rules, "the file does not keep the standard build");
+    let stated = serde_json::Value::Object(spec.options.clone());
+    assert_eq!(
+        stated,
+        serde_json::json!({
+            "title": "Keys given more than once",
+            "export_formats": ["owl"],
+            "release_artefacts": ["base", "full", "simple"],
+            "import_group": { "products": [
+                { "id": "ro", "is_large": true },
+                { "id": "pato", "is_large": true },
+                { "id": "omo", "make_base": true },
+            ] },
+        })
+    );
+    std::fs::remove_file(root.join("src/ontology/Makefile")).unwrap();
+    std::fs::write(root.join("src/ontology/twice-edit.owl"), "").unwrap();
+    let options = OdkRepo::load(&root).expect("loading with no Makefile").yaml;
+    let imports: Vec<String> = options.import_group.unwrap().products.into_iter().map(|p| p.id).collect();
+    assert_eq!((options.export_formats, imports), (words("owl"), words("ro pato omo")), "with no Makefile");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 use owlmake::odk::builtin::differences;
 
 /// **The acceptance test for `owlmake.yaml`.** Write the file a repository
@@ -281,19 +319,16 @@ use owlmake::odk::builtin::differences;
 ///
 /// The two plans are compared as they stand: every field, every target, the
 /// order the targets are listed in, with no blank collapsed and no path
-/// respelled. A spelling that differs is a difference.
+/// respelled. A spelling that differs is a difference. Every fixture's file
+/// has to keep the standard build: one that states every target resolves to the
+/// same plan and holds none of the repository's options.
 #[test]
 fn a_standard_file_alone_resolves_to_the_same_plan() {
     let mut failed = Vec::new();
-    for (fixture, standard) in fixtures_of("odk-1.6.1")
-        .into_iter()
-        .map(|f| (f, None))
-        .chain(fixtures_of("odk-1.6").into_iter().map(|f| (f, Some(true))))
-    {
-        let fixture = &fixture;
+    for fixture in &fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.6")).collect::<Vec<_>>() {
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
         let root = repository_for(fixture, "standard");
-        let (lines, problems) = file_alone_differences(&root, &name, standard);
+        let (lines, problems) = file_alone_differences(&root, &name, true);
         eprintln!("== standard file {name}: {lines} lines, {} difference(s)", problems.len());
         for p in &problems {
             eprintln!("{p}\n");
@@ -318,7 +353,7 @@ fn a_file_that_states_every_target_alone_resolves_to_the_same_plan() {
     for fixture in fixtures_of("odk-1.5.4").iter().chain(&fixtures_of("odk-1.7")) {
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
         let root = repository_for(fixture, "own");
-        let (lines, problems) = file_alone_differences(&root, &name, Some(false));
+        let (lines, problems) = file_alone_differences(&root, &name, false);
         eprintln!("== own file {name}: {lines} lines, {} difference(s)", problems.len());
         for p in &problems {
             eprintln!("{p}\n");
@@ -459,7 +494,7 @@ fn a_generated_build_file_with_changed_recipes_keeps_the_standard_build() {
         steps("components/fetched.owl")
     );
 
-    let (lines, problems) = file_alone_differences(&root, "changed", Some(true));
+    let (lines, problems) = file_alone_differences(&root, "changed", true);
     assert!(
         problems.is_empty(),
         "the plan from the {lines}-line file alone differs from the plan it was written from:\n{}",
@@ -532,12 +567,10 @@ fn a_path_is_spelled_one_way_however_the_plan_was_resolved() {
 /// Write the file of the repository at `root`, take its build files out, and
 /// say how the plan from the file alone differs from the plan the file was
 /// written from, with the number of lines the file has. `standard` is whether
-/// the file must keep the standard build, where the caller knows.
-fn file_alone_differences(root: &Path, name: &str, standard: Option<bool>) -> (usize, Vec<String>) {
+/// the file must keep the standard build.
+fn file_alone_differences(root: &Path, name: &str, standard: bool) -> (usize, Vec<String>) {
     let spec = OdkRepo::spec_for(root).expect("writing the file");
-    if let Some(standard) = standard {
-        assert_eq!(spec.use_builtin_rules, standard, "{name}: the file is not of the kind this test is about");
-    }
+    assert_eq!(spec.use_builtin_rules, standard, "{name}: the file is not of the kind this test is about");
     let before = plan_the_file_was_written_from(root);
     let file = root.join("owlmake.yaml");
     owlmake::spec::save(&spec, &file).expect("saving owlmake.yaml");
@@ -953,12 +986,43 @@ fn without_build_files(root: &Path) -> std::path::PathBuf {
     }
     for entry in std::fs::read_dir(root.join("src/ontology")).unwrap().flatten() {
         let n = entry.file_name().to_string_lossy().to_string();
-        if n == "Makefile" || n.ends_with(".Makefile") || n.ends_with("-odk.yaml") {
-            continue;
+        if !is_build_file(&n) {
+            link(&entry.path(), &ont.join(&n));
         }
-        link(&entry.path(), &ont.join(&n));
     }
     scratch
+}
+
+/// Whether [`without_build_files`] leaves out the file `name` of `src/ontology`.
+fn is_build_file(name: &str) -> bool {
+    name == "Makefile" || name.ends_with(".Makefile") || name.ends_with("-odk.yaml")
+}
+
+/// Take from `plan`, resolved in `root`, each build file a target needs only because
+/// a pattern `spec` states among its prerequisites names it (MONDO's `list: ./*`): the
+/// tree without the build files has none for the pattern to name.
+fn without_listed_build_files(
+    plan: &mut std::collections::BTreeMap<String, serde_json::Value>,
+    spec: &owlmake::spec::OwlmakeSpec,
+    root: &Path,
+) {
+    let there: Vec<String> = std::fs::read_dir(root.join("src/ontology"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| is_build_file(name))
+        .collect();
+    for t in &spec.targets {
+        let listed = |name: &str| {
+            let names_it = |need: &String| owlmake::plan::listing::marks(need).iter().any(|m| m.each.would_name(name));
+            there.iter().any(|file| file == name) && !t.needs.iter().any(|n| n == name) && t.needs.iter().any(names_it)
+        };
+        let needs = plan.get_mut(&format!("target {}", t.target)).and_then(|t| t.get_mut("needs"));
+        if let Some(serde_json::Value::Array(needs)) = needs {
+            needs.retain(|need| !need.as_str().is_some_and(listed));
+        }
+    }
 }
 
 /// The names a target of `plan` needs that one of its pattern targets makes and
@@ -1027,6 +1091,211 @@ fn a_plan_states_each_name_a_pattern_rule_makes_for_its_targets() {
     assert!(failed.is_empty(), "plans that lack a target:\n{}", failed.join("\n"));
 }
 
+/// Copy the repository at `from` to `to`, which is made anew, but for its
+/// history.
+fn copy_without_history(from: &Path, to: &Path) {
+    let _ = std::fs::remove_dir_all(to);
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten().filter(|e| e.file_name() != ".git") {
+        let copied = std::process::Command::new("cp").arg("-a").arg(entry.path()).arg(to).status();
+        assert!(copied.is_ok_and(|s| s.success()), "copying {}", entry.path().display());
+    }
+}
+
+/// Run GNU Make in `dir` with `args`: what it printed on standard output, and
+/// on standard error. It is the reference two tests compare with, so a machine
+/// without it fails them.
+fn gnu_make(dir: &Path, args: &[&str]) -> (String, String) {
+    let out = std::process::Command::new("make")
+        .args(args)
+        .current_dir(dir)
+        .env_remove("MAKEFLAGS")
+        .env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("running GNU Make, which this test compares a plan with");
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    (text(&out.stdout), text(&out.stderr))
+}
+
+/// The targets GNU Make has a rule for in `dir` under the assignments `given`,
+/// as its own database lists them (`make -p`), a pattern rule's `%` written
+/// `{stem}`. A pattern rule with no recipe is none, and neither is a phony name
+/// that needs nothing and has no recipe.
+fn targets_of_make(dir: &Path, given: &[&str]) -> BTreeSet<String> {
+    let mut args = vec!["-rRnpq"];
+    args.extend(given);
+    args.push(".DEFAULT");
+    let (database, said) = gnu_make(dir, &args);
+    assert!(!said.contains("akefile'.  Stop."), "{}: GNU Make cannot read the Makefile: {said}", dir.display());
+    let mut out = BTreeSet::new();
+    let mut patterns = None;
+    // The rule being read: its name, whether it is a pattern rule, whether it
+    // needs something, has a recipe, and is phony.
+    let mut rule: Option<(String, bool, bool, bool, bool)> = None;
+    let (mut skip, mut continued) = (false, false);
+    let mut close = |rule: &mut Option<(String, bool, bool, bool, bool)>| {
+        if let Some((name, pattern, needs, recipe, phony)) = rule.take() {
+            if recipe || !(pattern || (phony && !needs)) {
+                // A pattern rule for several targets is listed under all of them.
+                out.extend(name.split(' ').map(|name| name.replace('%', "{stem}")));
+            }
+        }
+    };
+    for line in database.lines() {
+        // A recipe is printed as it is written, so a line one of its lines runs
+        // on to may begin anywhere.
+        let continues = std::mem::replace(&mut continued, line.ends_with('\\'));
+        if continues || line.starts_with('\t') {
+            continue;
+        }
+        match line {
+            "" => close(&mut rule),
+            "# Implicit Rules" => patterns = Some(true),
+            "# Files" => patterns = Some(false),
+            "# Not a target:" => skip = true,
+            _ if line.starts_with("# files hash-table") => patterns = None,
+            _ if line.starts_with('#') => {
+                if let Some((_, _, _, recipe, phony)) = &mut rule {
+                    *recipe |= line.starts_with("#  recipe to execute");
+                    *phony |= line.starts_with("#  Phony target");
+                }
+            }
+            _ => {
+                let (Some(pattern), None, Some((name, needs))) = (patterns, &rule, line.split_once(':')) else {
+                    continue;
+                };
+                // `.PHONY`, `.PRECIOUS` and the like say something of other names.
+                let special =
+                    name.strip_prefix('.').is_some_and(|n| n.chars().all(|c| c.is_ascii_uppercase() || c == '_'));
+                if !std::mem::take(&mut skip) && !special {
+                    let needs = !needs.trim_matches([':', ' ']).is_empty();
+                    rule = Some((name.to_string(), pattern, needs, false, false));
+                }
+            }
+        }
+    }
+    close(&mut rule);
+    assert!(!out.is_empty(), "GNU Make lists no target in {}: {said}", dir.display());
+    out
+}
+
+/// Why no plan holds `target`, which a Makefile has a rule for, where there is
+/// a reason: a target a generated Makefile manages itself with, or a list the
+/// pattern engine makes on its way to the import seed (`native_targets`).
+fn left_out_of_plans(target: &str) -> Option<&'static str> {
+    match target {
+        "odkversion" | "config_check" | "check_for_robot_updates" | "help" | "update_repo" | "all_robot_plugins"
+        | "custom_robot_plugins" | "extra_robot_plugins" => Some("manages the generated Makefile"),
+        _ if target.starts_with("tmp/plugins/") => Some("a plugin of a program no build runs"),
+        "tmp/all_pattern_terms.txt" | "tmp/pattern_owl_seed.txt" => Some("made by the pattern engine"),
+        _ => None,
+    }
+}
+
+/// How the targets `om make --list-targets` prints in `dir` differ from those
+/// GNU Make has there, both under the assignments `given`. A target GNU Make
+/// has a rule for and the list lacks is one the plan lost. Under no assignment,
+/// a name of the list GNU Make says there is no rule for is one it should not
+/// hold: GNU Make is asked for each name, so one a pattern rule makes is a
+/// target where what it is made from is there. Under a switch turned off the
+/// list still holds what the switch guards, whose files such a run keeps. A
+/// switch the plan declares and a run may not turn off is a difference too.
+fn differences_from_make(dir: &Path, given: &[&str]) -> Vec<String> {
+    let mut args = vec!["make", "--list-targets"];
+    args.extend(given);
+    let (out, said) = om_in(dir, &args);
+    if !out.status.success() {
+        let why = said.lines().find(|l| l.starts_with("Error")).unwrap_or(&said);
+        return vec![format!("GNU Make takes this, and owlmake refuses it: {why}")];
+    }
+    let listed: BTreeSet<String> = String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect();
+    let mut found: Vec<String> = targets_of_make(dir, given)
+        .into_iter()
+        .filter(|t| !listed.contains(t) && left_out_of_plans(t).is_none())
+        .map(|t| format!("`{t}`, which GNU Make has a rule for, is not in the plan"))
+        .collect();
+    if !given.is_empty() {
+        return found;
+    }
+    let names: Vec<&str> = listed.iter().map(String::as_str).filter(|t| !t.contains("{stem}")).collect();
+    // Each alone: a name given with others is a file GNU Make takes to exist,
+    // and so makes a pattern rule that needs it fit.
+    for name in names {
+        if gnu_make(dir, &["-rRn", name]).1.contains(&format!("No rule to make target '{name}'.  Stop.")) {
+            found.push(format!("`{name}` is in the plan, and GNU Make has no rule for it"));
+        }
+    }
+    found
+}
+
+/// The targets of a plan are the targets of the Makefile it was written from,
+/// as GNU Make lists them. Comparing the plan of a Makefile with the plan of its
+/// `owlmake.yaml` shows no target that both lack, and none that both add; GNU
+/// Make is neither. Over every fixture there is and each repository
+/// `OM_ORACLE_REPOS` names, with the switches as the configuration sets them
+/// and with each one the plan declares turned off, but for one a fixture says is
+/// refused that way (`refused-args`, which `tests/plan_time.rs` holds it to).
+#[test]
+fn a_plan_has_the_targets_gnu_make_has() {
+    let compare = |name: &str, dir: &Path, refused: &str| -> Vec<String> {
+        let plan = OdkRepo::load(dir).and_then(|repo| repo.plan(&[])).unwrap_or_else(|e| panic!("{name}: {e:#}"));
+        let flags = plan.refresh_groups.iter().filter(|g| !g.flag.is_empty()).map(|g| format!("{}=false", g.flag));
+        let off: Vec<String> =
+            flags.filter(|off| !refused.lines().any(|line| line.split(" :: ").next() == Some(off))).collect();
+        [Vec::new(), off.iter().map(String::as_str).collect()]
+            .iter()
+            .flat_map(|given| {
+                let found = differences_from_make(dir, given);
+                found.into_iter().map(|f| format!("{name} {}: {f}", given.join(" "))).collect::<Vec<_>>()
+            })
+            .collect()
+    };
+    let named = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
+    let plan_time = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plan-time");
+    let repositories = std::env::var("OM_ORACLE_REPOS").unwrap_or_default();
+    // Every release there are fixtures of, whichever they are.
+    let entries = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+    let mut all: Vec<_> = entries(plan_time.parent().unwrap())
+        .iter()
+        .flat_map(|release| entries(release))
+        .filter(|f| f.join("config.yaml").is_file() && f.join("Makefile").is_file())
+        .collect();
+    all.extend(entries(&plan_time).into_iter().filter(|f| !f.join("refused").is_file()));
+    all.extend(repositories.split(':').filter(|r| !r.is_empty()).map(std::path::PathBuf::from));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get()) {
+            scope.spawn(|| {
+                while let Some(at) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let (root, dir) = if at.join("config.yaml").exists() {
+                        // Fixtures of two releases may have one name.
+                        let root = repository_for(at, &format!("make-{}", named(at.parent().unwrap())));
+                        (root.clone(), root.join("src/ontology"))
+                    } else {
+                        let root = std::env::temp_dir().join(format!("owlmake_make_{}_{}", std::process::id(), named(at)));
+                        let (tree, dir) = match at.join("tree").is_dir() {
+                            true => (at.join("tree"), root.clone()),
+                            false => (at.clone(), root.join("src/ontology")),
+                        };
+                        copy_without_history(&tree, &root);
+                        (root, dir)
+                    };
+                    let refused = std::fs::read_to_string(at.join("refused-args")).unwrap_or_default();
+                    let found = compare(&named(at), &dir, &refused);
+                    let _ = std::fs::remove_dir_all(&root);
+                    failed.lock().unwrap().extend(found);
+                }
+            });
+        }
+    });
+    let mut failed = failed.into_inner().unwrap();
+    failed.sort();
+    assert!(all.len() > 150, "only {} plans were compared", all.len());
+    assert!(failed.is_empty(), "{} difference(s) from GNU Make:\n{}", failed.len(), failed.join("\n"));
+}
+
 /// The same acceptance test over working repositories, which hold what no
 /// fixture does: rules of their own for an import, a mirror, the pattern merge.
 /// For every repository, whichever kind of file it has, the plan its file was
@@ -1053,10 +1322,11 @@ fn a_file_alone_resolves_a_real_repository() {
         let compared = (|| -> anyhow::Result<(bool, usize, Vec<String>, Option<usize>)> {
             let spec = OdkRepo::spec_for(root)?;
             let configured = owlmake::odk::builtin::comparable(&OdkRepo::load(root)?.plan(&[])?);
-            let written_from = match spec.use_builtin_rules {
+            let mut written_from = match spec.use_builtin_rules {
                 true => owlmake::odk::builtin::comparable(&OdkRepo::load_as_its_file_is_written(root)?.plan(&[])?),
                 false => configured.clone(),
             };
+            without_listed_build_files(&mut written_from, &spec, root);
             let scratch = without_build_files(root);
             let file = scratch.join("owlmake.yaml");
             owlmake::spec::save(&spec, &file)?;
@@ -1714,6 +1984,153 @@ fn a_release_built_with_jobs_is_the_same_bytes() {
         said.contains("[PASS] greeting") && said.contains("[PASS] farewell"),
         "an aggregate reports each member under -j:\n{said}"
     );
+}
+
+/// A release built into a directory of its own (`--output-dir`) leaves there the
+/// files a build in place leaves at the repository root, and the report, a
+/// target of the release that a build in place leaves in the build directory:
+/// no fewer and no others. The root and the build directory are as that build
+/// leaves them. It is so the first time and each time after it, `-B` or not,
+/// whether the release makes a file, a target before it did, or a recipe writes
+/// it by a command of its own (a subset's table), and for one release product
+/// as for several.
+#[test]
+fn a_release_built_into_a_directory_is_what_a_build_in_place_leaves() {
+    fn files(top: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+        for path in std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()) {
+            let name = path.strip_prefix(top).unwrap().display().to_string();
+            if path.is_file() {
+                out.insert(name, std::fs::read(&path).unwrap());
+            } else if !["src", "released", "ontology/tmp"].contains(&name.as_str()) {
+                files(top, &path, out);
+            }
+        }
+    }
+    let left_in = |dir: &Path| {
+        let mut out = BTreeMap::new();
+        files(dir, dir, &mut out);
+        out.remove("owlmake.yaml");
+        out
+    };
+    for (name, products, main) in
+        [("one", "- full\n", "tiny-full.owl"), ("several", "- base\n- full\n- simple\n", "tiny-simple.owl")]
+    {
+        let options = format!(
+            "id: tiny\nuribase: http://example.org\nedit_format: ofn\nrelease_artefacts:\n{products}\
+             export_formats:\n- owl\n- obo\n- json\nsubset_group:\n  products:\n  - id: slim\n\
+             report:\n  custom_sparql_checks: []\n  custom_sparql_exports: []\n"
+        );
+        // The queries the `simple` product takes its terms from.
+        let repo = |which: &str| {
+            let root = file_repo(&format!("{which}_{name}"), &options);
+            std::fs::create_dir_all(root.join("src/sparql")).unwrap();
+            std::fs::write(
+                root.join("src/sparql/tiny_terms.sparql"),
+                "SELECT DISTINCT ?term WHERE { ?term a ?type . FILTER(isIRI(?term) && STRSTARTS(STR(?term), \"http://example.org/tiny/\")) }\n",
+            )
+            .unwrap();
+            std::fs::write(
+                root.join("src/sparql/simple-seed.sparql"),
+                "SELECT DISTINCT ?cls WHERE { ?cls a <http://www.w3.org/2002/07/owl#AnnotationProperty> }\n",
+            )
+            .unwrap();
+            root
+        };
+        let in_place = repo("placed");
+        let (out, said) = om_in(&in_place, &["make", "prepare_release"]);
+        assert!(out.status.success(), "{name}: {said}");
+        let (released, worked_in) = (left_in(&in_place), left_in(&in_place.join("src/ontology")));
+        for file in ["tiny.owl", "tiny.obo", "tiny.json", main, "subsets/slim.tsv"] {
+            assert!(released.get(file).is_some_and(|f| !f.is_empty()), "{name}: no {file} in {:?}", released.keys());
+        }
+
+        let report = "reports/tiny-edit.ofn-obo-report.tsv".to_string();
+        let mut directed = released.clone();
+        directed.insert(report.clone(), worked_in[&report].clone());
+
+        let root = repo("directed");
+        let into = root.join("released");
+        for (args, how) in [(&[][..], "the first build"), (&[][..], "the second build"), (&["-B"][..], "a build with -B")] {
+            let given = [&["make", "prepare_release", "--output-dir", into.to_str().unwrap()], args].concat();
+            let (out, said) = om_in(&root, &given);
+            assert!(out.status.success(), "{name}, {how}:\n{said}");
+            for (dir, expected) in [(&into, &directed), (&root, &released), (&root.join("src/ontology"), &worked_in)] {
+                let left = left_in(dir);
+                let every: std::collections::BTreeSet<&String> = left.keys().chain(expected.keys()).collect();
+                let differ: Vec<&String> = every.into_iter().filter(|f| left.get(*f) != expected.get(*f)).collect();
+                assert!(differ.is_empty(), "{name}, {how}: {} is not as a build in place leaves it: {differ:?}", dir.display());
+            }
+        }
+        for root in [in_place, root] {
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+}
+
+/// A release file the release does not write itself is in the output directory
+/// too: one another target's steps make (`made_by`), and one a switch keeps as it
+/// stands.
+#[test]
+fn a_release_file_made_elsewhere_is_in_the_output_directory() {
+    let root = file_repo(
+        "made_elsewhere",
+        "id: tiny\nuribase: http://example.org\nedit_format: ofn\nrelease_artefacts:\n- base\n- full\n\
+         export_formats:\n- owl\n- obo\nreport:\n  custom_sparql_checks: []\n  custom_sparql_exports: []\n\
+         refresh_groups:\n- name: bases\n  flag: BASES\n  targets: [src/ontology/tiny-base.obo]\n  default: rebuild\n\
+         targets:\n- target: src/ontology/tiny-full.owl\n  input: src/ontology/tiny-edit.ofn\n\
+         \x20 needs: [src/ontology/tiny-edit.ofn]\n  steps:\n  - op: shell\n\
+         \x20   command: om convert -i tiny-edit.ofn -o tiny-full.owl; echo beside > tiny-full.obo\n\
+         - target: src/ontology/tiny-full.obo\n  needs: [src/ontology/tiny-full.owl]\n  made_by: src/ontology/tiny-full.owl\n",
+    );
+    std::fs::write(root.join("src/ontology/tiny-base.obo"), "committed\n").unwrap();
+    let into = root.join("released");
+    let goals = ["tiny-full.owl", "tiny-full.obo", "tiny-base.obo"];
+    let (out, said) =
+        om_in(&root, &[&["make", "--keep", "bases", "--output-dir", into.to_str().unwrap()], &goals[..]].concat());
+    assert!(out.status.success(), "{said}");
+    let holds = |file: &str| std::fs::read_to_string(into.join(file)).unwrap_or_else(|e| panic!("{file}: {e}\n{said}"));
+    assert!(holds("tiny-full.owl").contains("owl:Ontology"));
+    assert_eq!(holds("tiny-full.obo"), "beside\n");
+    assert_eq!(holds("tiny-base.obo"), "committed\n");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `--output-dir` is refused where the run would write nothing in it, before the
+/// run makes anything: a build that is all the repository's own has no release
+/// targets, and a run of a standard build may ask for none. One that names the
+/// build directory changes nothing and is taken. A goal that nothing makes is
+/// what the run is refused for, whatever the directory.
+#[test]
+fn an_output_directory_nothing_would_be_written_in_is_refused() {
+    let own = file_repo(
+        "own_directed",
+        "id: tiny\nversion: '2026-10-05'\nuse_builtin_rules: false\ndefault_targets: [src/ontology/a.txt]\ntargets:\n- target: src/ontology/a.txt\n\
+         \x20 steps:\n  - op: shell\n    command: echo a > a.txt\n",
+    );
+    let standard = file_repo("standard_directed", TINY_OPTIONS);
+    for (root, goals, made, why) in [
+        (&own, &[][..], "a.txt", "this build has none"),
+        (&own, &["a.txt"][..], "a.txt", "this build has none"),
+        (&standard, &["reason_test"][..], "tmp", "this run makes none"),
+    ] {
+        let into = root.join("released");
+        let (out, said) = om_in(root, &[&["make", "--output-dir", into.to_str().unwrap()], goals].concat());
+        assert_eq!(out.status.code(), Some(2), "{goals:?} was not refused:\n{said}");
+        assert!(said.contains("--output-dir") && said.contains(why), "{goals:?}: the refusal does not say why:\n{said}");
+        assert!(!into.exists() && !root.join("src/ontology").join(made).exists(), "{goals:?}: the refused run made files");
+        let here = root.join("src/ontology");
+        let (out, said) = om_in(root, &[&["make", "--output-dir", here.to_str().unwrap()], goals].concat());
+        assert!(out.status.success(), "{goals:?} into the build directory:\n{said}");
+        assert!(here.join(made).exists(), "{goals:?} into the build directory made nothing:\n{said}");
+        let _ = std::fs::remove_file(here.join(made)).or_else(|_| std::fs::remove_dir_all(here.join(made)));
+    }
+    let into = standard.join("released");
+    let (out, said) = om_in(&standard, &["make", "--output-dir", into.to_str().unwrap(), "nosuch.owl"]);
+    assert_eq!(out.status.code(), Some(2), "{said}");
+    assert!(said.contains("no rule to make target `nosuch.owl`"), "the goal nothing makes is not named:\n{said}");
+    for root in [own, standard] {
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 /// A bare build makes the release artefacts in the order GNU Make makes them:

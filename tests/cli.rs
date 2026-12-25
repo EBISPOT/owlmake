@@ -10529,6 +10529,19 @@ fn template_merges_its_axioms_as_robot_does() {
                 .concat(),
             vec![(out("collapse.ofn"), "template-merge.collapse.robot.ofn")],
         ),
+        // The same after a command that read the imports: ROBOT 1.9.10.
+        (
+            [
+                &["relax".to_string()],
+                &merge[1..5],
+                &["template".into()],
+                &merge[5..],
+                &["--merge-before".into(), "--collapse-import-closure".into(), "true".into()],
+                &["-o".into(), out("collapse-chain.ofn")],
+            ]
+            .concat(),
+            vec![(out("collapse-chain.ofn"), "template-merge.collapse.robot.ofn")],
+        ),
         (
             [&declarations[..], &[fixture("closure-declarations-template.tsv"), "--merge-before".into(), "-o".into(), out("cd.ofn")]]
                 .concat(),
@@ -12128,6 +12141,90 @@ fn owltools_merges_the_imports_closure_and_axiom_annotations() {
     );
 }
 
+/// `owltools --remove-axiom-annotations` clears the annotations of the
+/// ontology's own axioms, and the ontology still imports what it imported: the
+/// document holds none of the import's axioms, whose annotations are the
+/// import's. The expected document is owltools 2020-04-06's (ODK v1.6.1), the
+/// same twice.
+#[test]
+fn owltools_removes_the_axiom_annotations_of_an_ontology_that_imports() {
+    let fixtures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-remove-axiom-annotations");
+    let out = tmp("no-axiom-annotations.owl");
+    let run = bin()
+        .args(["owltools", "--use-catalog"])
+        .arg(fixtures.join("root.ofn"))
+        .args(["--remove-axiom-annotations", "-o"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        std::fs::read_to_string(fixtures.join("root.owltools.owl")).unwrap()
+    );
+}
+
+/// What an ontology imports is still in it after a command that works over it
+/// and what its imports lend it, whether the command is the first of a chain,
+/// follows one that has the closure lent to it, or follows one that has written
+/// the ontology. The commands are those that hand back the ontology they were
+/// given; the text of each document is held to a reference elsewhere.
+#[test]
+fn a_command_keeps_what_its_ontology_imports() {
+    let catalog = robot_fixture("expand-import-catalog.xml");
+    let update = robot_fixture("diff-imports-update.ru");
+    let (catalog, update) = (catalog.to_str().unwrap(), update.to_str().unwrap());
+    let input = robot_fixture("expand-import.ofn");
+    let input = input.to_str().unwrap();
+    let a = "http://example.org/x#A";
+    let commands: Vec<Vec<&str>> = vec![
+        vec!["annotate", "--annotation", "rdfs:comment", "x"],
+        vec!["collapse"],
+        vec!["convert"],
+        vec!["expand"],
+        vec!["expand", "--create-new-ontology", "true"],
+        vec!["filter", "--term", a, "--select", "self imports"],
+        vec!["materialize", "--reasoner", "ELK"],
+        // A merge, and an unmerge, read an ontology that imports for themselves.
+        vec!["merge", "--catalog", catalog, "--collapse-import-closure", "false"],
+        vec!["query", "--update", update],
+        vec!["reason", "--reasoner", "ELK"],
+        vec!["reduce", "--reasoner", "ELK"],
+        vec!["relax"],
+        vec!["remove", "--term", a],
+        vec!["remove-axiom-annotations"],
+        vec!["rename", "--mapping", a, "http://example.org/x#Z"],
+        vec!["repair"],
+        vec!["unmerge", "--catalog", catalog, "-i", input],
+    ];
+    let first = tmp("keeps-imports-first.ofn");
+    let first = first.to_str().unwrap();
+    let mut dropped = Vec::new();
+    for command in &commands {
+        let read = match command.contains(&"--catalog") {
+            true => vec!["-i", input],
+            false => vec!["--catalog", catalog, "-i", input],
+        };
+        let chains = [
+            [&command[..1], &read, &command[1..]].concat(),
+            [&["relax", "--catalog", catalog, "-i", input][..], command].concat(),
+            [&["annotate", "--catalog", catalog, "-i", input, "--annotation", "rdfs:comment", "y", "-o", first][..], command].concat(),
+        ];
+        for chain in chains {
+            let out = tmp("keeps-imports.ofn");
+            let _ = std::fs::remove_file(&out);
+            let run = bin().args(&chain).arg("-o").arg(&out).output().unwrap();
+            assert!(run.status.success(), "{chain:?}: {}", String::from_utf8_lossy(&run.stderr));
+            let written = std::fs::read_to_string(&out).unwrap();
+            if !written.contains("Import(<http://example.org/x/expand-import-child.owl>)") {
+                dropped.push(chain.join(" "));
+            }
+        }
+    }
+    assert!(dropped.is_empty(), "commands that dropped the import:\n{}", dropped.join("\n"));
+}
+
 /// A class frame that states one xref twice — as a plain literal from an
 /// imported mapping, with provenance, and as `xsd:string` from the OBO edit file
 /// — writes it once, where the first of the two sorts. The frame's order is a
@@ -13689,4 +13786,60 @@ fn a_recipes_merge_reads_the_files_of_its_pattern() {
         let _ = std::fs::remove_file(&makefile);
     }
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// An ontology that imports another writes a block for each entity it states an
+/// axiom of, a property it states only chains of among them. The block of an
+/// entity only the import declares does not say what kind it is, whatever kind
+/// that is, and its nodes are numbered where it stands.
+#[test]
+fn a_block_of_an_entity_only_an_import_declares_does_not_name_its_kind() {
+    let catalog = robot_fixture("imported-entities-catalog.xml");
+    let args = ["--catalog", catalog.to_str().unwrap()];
+    assert_eq!(
+        convert_fixture("imported-entities.ofn", "imported-entities.owl", &args),
+        fixture_text("imported-entities.robot.owl")
+    );
+}
+
+/// The declarations OWL/XML writes for what a document only names come in the order
+/// of a hash table, which holds ninety-six entities in 128 places and no more.
+#[test]
+fn declarations_of_undeclared_entities_come_in_the_order_of_a_table_filled_to_its_load() {
+    assert_eq!(
+        convert_fixture("undeclared-at-full-load.ofn", "undeclared-at-full-load.owx", &[]),
+        fixture_text("undeclared-at-full-load.robot.owx")
+    );
+}
+
+/// An OBO file names its ontology without the OBO base, wherever in the IRI the
+/// base stands, and an annotation property that has no frame may have two
+/// comments: neither is written.
+#[test]
+fn an_obo_file_names_its_ontology_without_the_obo_base_and_checks_only_frames() {
+    assert_eq!(convert_fixture("obo-names.ofn", "obo-names.obo", &[]), fixture_text("obo-names.robot.obo"));
+}
+
+/// `owltools` reads an OBO document and writes RDF/XML and OBO in the profile
+/// of its own: an id a document replaces a term by is a string, an `idspace:`
+/// line binds nothing, a qualifier is in the oboInOwl namespace, and a string is
+/// typed. `tests/fixtures/owltools-profile` holds what the real `owltools` of the
+/// ODK image writes of each document there (`owltools FILE -o OUT` and
+/// `owltools FILE -o -f obo OUT`).
+#[test]
+fn owltools_reads_and_writes_in_its_own_profile() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
+    for (source, name) in [("ids.obo", "ids"), ("strings.ofn", "strings")] {
+        for (format, extension) in [(&[][..], "owl"), (&["-f", "obo"], "obo")] {
+            let out = tmp(&format!("owltools-profile-{name}.{extension}"));
+            let run = bin().arg("owltools").arg(fixtures.join(source)).arg("-o").args(format).arg(&out).output().unwrap();
+            assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+            assert_eq!(
+                std::fs::read_to_string(&out).unwrap(),
+                std::fs::read_to_string(fixtures.join(format!("{name}.owltools.{extension}"))).unwrap(),
+                "{source} as {extension}"
+            );
+            let _ = std::fs::remove_file(&out);
+        }
+    }
 }

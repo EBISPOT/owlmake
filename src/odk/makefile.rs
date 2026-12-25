@@ -16,26 +16,80 @@ use crate::plan::listing::{first_prerequisite, names_a_listing_for};
 use crate::plan::stems::Stem;
 use crate::plan::step::{Step, HELD_CLOSE, HELD_OPEN};
 
-/// The names `text` refers to as `$(NAME)` or `${NAME}`, in the order it
-/// writes them. A function call gives the function's name.
-pub fn references(text: &str) -> impl Iterator<Item = &str> {
-    text.match_indices('$').filter_map(move |(at, _)| {
-        let rest = text[at + 1..].strip_prefix(['(', '{'])?;
-        let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(rest.len());
-        (end > 0).then(|| &rest[..end])
+/// A variable a text of a configuration refers to ([`references`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reference<'a> {
+    /// By its name: `$(NAME)`, `${NAME}`, `$(NAME:a=b)`, `$(call NAME,a)`, or `$N` for a
+    /// name of one character.
+    Variable(&'a str),
+    /// By a name another reference is part of, with what the name opens with before
+    /// that: `ID_` for `$(ID_$(KIND))`.
+    Computed(&'a str),
+}
+
+/// The variables `text` refers to, in the order it writes them, at any depth inside
+/// one another and inside function calls. A reference a `$$` leaves to a second
+/// expansion is one of them.
+pub fn references(text: &str) -> impl Iterator<Item = Reference<'_>> {
+    let mut at = 0;
+    std::iter::from_fn(move || loop {
+        let from = at + text[at..].find('$')? + 1;
+        let next = text[from..].chars().next()?;
+        at = from;
+        if next == '$' {
+            // `$$` is a `$`, which a second expansion reads with the `(` after it.
+            if !text[from + 1..].starts_with(['(', '{']) {
+                at = from + 1;
+            }
+            continue;
+        }
+        if !matches!(next, '(' | '{') {
+            at = from + next.len_utf8();
+            return Some(Reference::Variable(&text[from..at]));
+        }
+        at = from + 1;
+        if let Some(called) = text[at..].strip_prefix("call").filter(|rest| rest.starts_with(char::is_whitespace)) {
+            at = text.len() - called.trim_start().len();
+        }
+        let end = text[at..].find(|c: char| c.is_whitespace() || "$:=(){},".contains(c)).map_or(text.len(), |n| at + n);
+        let name = &text[at..end];
+        match text[end..].chars().next() {
+            Some('$') => return Some(Reference::Computed(name)),
+            Some(')' | '}' | ':' | ',') if !name.is_empty() => return Some(Reference::Variable(name)),
+            _ => {}
+        }
     })
 }
 
-/// Whether `text` refers to the variable `name` — `$(name)`, `${name}`, or the
-/// substitution reference `$(name:a=b)` — at any depth inside function calls.
+/// The variables `text` refers to, by name. One whose name is computed is what the name
+/// opens with and a `*`: `ID_*` for `$(ID_$(KIND))`.
+pub fn read_in(text: &str) -> Vec<String> {
+    let name = |reference: Reference| match reference {
+        Reference::Variable(name) => name.to_string(),
+        Reference::Computed(opens) => format!("{opens}*"),
+    };
+    references(text).map(name).collect()
+}
+
+/// Whether one of `read`, as [`read_in`] gives them, may be one of the variables `names`.
+pub fn may_be_among(read: &std::collections::HashSet<String>, names: &std::collections::HashSet<String>) -> bool {
+    read.iter().any(|read| match read.strip_suffix('*') {
+        Some(opens) => names.iter().any(|name| name.starts_with(opens)),
+        None => names.contains(read),
+    })
+}
+
+/// Whether `text` refers to the variable `name` at any depth inside function calls.
 pub fn refers_to(text: &str, name: &str) -> bool {
-    let bytes = text.as_bytes();
-    (0..bytes.len().saturating_sub(1)).any(|i| {
-        bytes[i] == b'$'
-            && matches!(bytes[i + 1], b'(' | b'{')
-            && text[i + 2..]
-                .strip_prefix(name)
-                .is_some_and(|after| matches!(after.as_bytes().first(), Some(b')' | b'}' | b':')))
+    references(text).any(|reference| reference == Reference::Variable(name))
+}
+
+/// Whether what `text` expands to may depend on one of the variables `names`: it refers
+/// to one, or to a variable whose name is computed and could be one of them.
+pub fn may_refer_to(text: &str, names: &std::collections::HashSet<String>) -> bool {
+    references(text).any(|reference| match reference {
+        Reference::Variable(name) => names.contains(name),
+        Reference::Computed(opens) => names.iter().any(|name| name.starts_with(opens)),
     })
 }
 
@@ -122,7 +176,10 @@ impl Rule {
                     ..self.clone()
                 };
             };
-            let named = |names: &[String]| names.iter().map(|name| name.replacen('%', &text, 1)).collect();
+            // The text stands for the first `%` of a name, and for each in what a
+            // second expansion reads.
+            let times = |name: &String| if name.contains('$') { usize::MAX } else { 1 };
+            let named = |names: &[String]| names.iter().map(|name| name.replacen('%', &text, times(name))).collect();
             Rule {
                 targets: vec![target.clone()],
                 prereqs: named(&self.prereqs),
@@ -142,19 +199,16 @@ impl Rule {
 
     /// This pattern rule for the target `stem` stands for, with what `own`, the
     /// target's own rule, gives it to need after what the pattern rule does. A
-    /// name both give stands where the pattern rule gives it, and is order-only
+    /// name both give stands first where the pattern rule gives it, and is order-only
     /// only where each says so.
     fn with_own(&self, own: &Rule, stem: &Stem) -> Rule {
         let gives = |list: &[String], name: &String| list.iter().any(|p| stem.names(p, "%") == *name);
         let (needed_too, order_only): (Vec<String>, Vec<String>) =
             self.order_only.iter().cloned().partition(|p| own.prereqs.contains(&stem.names(p, "%")));
         let mut rule = Rule { order_only, ..self.clone() };
+        let of_own: Vec<String> = own.prereqs.iter().filter(|name| !gives(&needed_too, name)).cloned().collect();
         rule.prereqs.extend(needed_too);
-        for name in &own.prereqs {
-            if !gives(&rule.prereqs, name) {
-                rule.prereqs.push(name.clone());
-            }
-        }
+        rule.prereqs.extend(of_own);
         for name in &own.order_only {
             if !gives(&rule.prereqs, name) && !gives(&rule.order_only, name) {
                 rule.order_only.push(name.clone());
@@ -758,14 +812,10 @@ impl MakeModel {
         let mut open: Vec<Vec<String>> = Vec::new();
         for line in lines {
             let directive = (!line.starts_with('\t')).then(|| parse_conditional(strip_comment(line).trim())).flatten();
-            let mut names: Vec<String> = references(line).map(str::to_string).collect();
+            let mut names = read_in(line);
             names.extend(parse_assignment(line).map(|(name, _, _)| name.to_string()));
             if let Some(Directive::If(k) | Directive::ElseIf(k)) = &directive {
                 names.extend(Self::cond_var_names(k));
-            }
-            // One whose name is computed may be any.
-            if line.contains("$($(") || line.contains("${$") {
-                names.push(ANY_VARIABLE.to_string());
             }
             for tested in open.iter().flatten() {
                 self.inside_conditionals.entry(tested.clone()).or_default().extend(names.iter().cloned());
@@ -1012,8 +1062,15 @@ impl MakeModel {
                     needs = rest;
                     pattern
                 });
-                let all: Vec<String> =
-                    needs.split_whitespace().map(|name| crate::plan::plain_name(name).to_string()).collect();
+                // A name with a `%` or a reference in it is no file's yet.
+                let of_the_files = |name: &str| match name.contains(['%', '$']) {
+                    true => name.to_string(),
+                    false => self.files_named(name, &targets.join(" ")),
+                };
+                let all: Vec<String> = prerequisite_words(&needs)
+                    .into_iter()
+                    .map(|name| of_the_files(crate::plan::plain_name(name)))
+                    .collect();
                 let bar = all.iter().position(|t| t == "|");
                 let (prereqs, order_only) = match bar {
                     Some(i) => (all[..i].to_vec(), all[i + 1..].to_vec()),
@@ -1127,12 +1184,10 @@ impl MakeModel {
                         // of the `test_obo` product the ODK actually
                         // publishes.
                         let overrides = !rule.recipe.is_empty();
+                        // A name both give is a prerequisite twice, which
+                        // `$+` says and nothing else does ([`Needed`]).
                         let join = |mut lead: Vec<String>, rest: Vec<String>| {
-                            for p in rest {
-                                if !lead.contains(&p) {
-                                    lead.push(p);
-                                }
-                            }
+                            lead.extend(rest);
                             lead
                         };
                         let (a, b) = (rule.prereqs.clone(), old.prereqs.split_off(0));
@@ -1297,32 +1352,11 @@ impl MakeModel {
     /// The variable names a conditional consults, for [`MakeModel::cond_vars`].
     fn cond_var_names(k: &CondKind) -> Vec<String> {
         let mut out = Vec::new();
-        // A plain reference is `$(NAME)` where NAME runs straight to the closing
-        // delimiter; anything else after the name is a function call
-        // (`$(strip $(MIR))`), whose ARGUMENTS may hold further references — so
-        // the scan takes the identifier run after each `$(` and keeps walking,
-        // which reaches references at any nesting depth.
         let mut scan = |text: &str| {
-            let bytes = text.as_bytes();
-            let mut i = 0;
-            while i + 1 < bytes.len() {
-                if bytes[i] == b'$' && (bytes[i + 1] == b'(' || bytes[i + 1] == b'{') {
-                    let start = i + 2;
-                    let mut end = start;
-                    while end < bytes.len()
-                        && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_')
-                    {
-                        end += 1;
-                    }
-                    if end > start && end < bytes.len() && (bytes[end] == b')' || bytes[end] == b'}')
-                    {
-                        out.push(text[start..end].to_string());
-                    }
-                    i = start;
-                } else {
-                    i += 1;
-                }
-            }
+            out.extend(references(text).filter_map(|reference| match reference {
+                Reference::Variable(name) if crate::plan::is_parameter_name(name) => Some(name.to_string()),
+                _ => None,
+            }));
         };
         match k {
             CondKind::Eq(a, b) | CondKind::Ne(a, b) => {
@@ -1502,12 +1536,18 @@ impl MakeModel {
             .collect();
         // A rule that gives prerequisites and no recipe makes no name.
         let makes = |rule: &Rule| !rule.recipe.is_empty() || rule.prereqs.is_empty() || self.states(rule);
-        let for_any_name = |rule: &Rule, pattern: &str| pattern == "%" && !rule.double_colon;
+        let for_any_name = |rule: &Rule, pattern: &str| pattern == ANY_NAME && !rule.double_colon;
         if fits.iter().any(|(rule, pattern, _)| *pattern != "%" && makes(rule)) {
             fits.retain(|(rule, pattern, _)| !for_any_name(rule, pattern));
         }
         fits.sort_by_key(|(_, _, stem)| stem.whole().len());
         fits.into_iter().map(|(rule, _, stem)| (rule, stem)).collect()
+    }
+
+    /// The pattern rules for any name at all, which are used for a name no other
+    /// pattern fits.
+    pub(super) fn rules_for_any_name(&self) -> impl Iterator<Item = &Rule> {
+        self.pattern_rules.iter().filter(|rule| !rule.double_colon && rule.targets.iter().any(|t| t == ANY_NAME))
     }
 
     /// Whether `rule` stands for a target a plan file states whole, whose steps
@@ -1870,12 +1910,10 @@ impl MakeModel {
                     i += 2;
                     continue;
                 } else {
-                    // Automatic single-char variable.
+                    // `$V` is `$(V)`: a name of one character, automatic or not.
                     let name = s[i + 1..].chars().next().expect("a character follows `$`");
                     let name = name.to_string();
-                    if let Some(v) = autos.get(&name) {
-                        out.push_str(&self.automatic(&name, v, autos));
-                    }
+                    out.push_str(&self.named_value(&name, autos, depth));
                     i += 1 + name.len();
                     continue;
                 }
@@ -1907,8 +1945,19 @@ impl MakeModel {
             return made;
         }
         // Which variable a computed name reads is decided while the plan is
-        // written, so a parameter the name is made of is held to its default.
-        let name = self.settle_parameters(&name, &|| super::gate::Structural::variable_name(inner));
+        // written, so a parameter the name is made of is held to its default, and
+        // what a command or a listing gives is no name a plan can state.
+        let name = self.settle(&name, &|| super::gate::Structural::variable_name(inner));
+        if crate::plan::listing::holds_stand_in(&name) {
+            self.refuse_of_listing(inner, "which variable that is depends on the files");
+        }
+        if crate::plan::holds_run_reference(&name) {
+            self.uncarried.borrow_mut().insert(format!(
+                "`$({})`: which variable that is depends on `{name}`, which only a run knows, and a plan states what \
+                 the variable holds",
+                inner.trim()
+            ));
+        }
         self.named_value(&name, autos, depth)
     }
 
@@ -2391,7 +2440,13 @@ impl MakeModel {
                 if unsure {
                     self.refuse_of_listing(&call, "where a name's extension begins depends on the name");
                 }
-                eargs.split_whitespace().map(|w| match w.rfind('.') { Some(i) => &w[..i], None => w }).collect::<Vec<_>>().join(" ")
+                // The extension is one of the file's own name: a `.` in the
+                // name of its folder begins none.
+                let without = |w: &str| {
+                    let own = w.rfind('/').map_or(0, |slash| slash + 1);
+                    w[..w[own..].rfind('.').map_or(w.len(), |dot| own + dot)].to_string()
+                };
+                eargs.split_whitespace().map(without).collect::<Vec<_>>().join(" ")
             }
             // Which files there are is read where the answer is used: a
             // listing the plan records, or one the build makes.
@@ -2458,7 +2513,28 @@ impl MakeModel {
     }
 }
 
-/// Automatic variables ($@, $<, $^, $*) and `foreach` loop variables.
+/// The prerequisites of a target that are not order-only, but for the target
+/// itself, which is made from no file of its own name.
+#[derive(Debug, Default, Clone)]
+pub(super) struct Needed {
+    /// Each name once, at the place its rule gives it first.
+    pub once: Vec<String>,
+    /// The names as the rule gives them, one given twice twice.
+    pub every: Vec<String>,
+}
+
+impl Needed {
+    /// The prerequisites `names` of `target`.
+    pub fn of(names: &[String], target: &str) -> Needed {
+        let without_itself = |names: Vec<String>| names.into_iter().filter(|name| name != target).collect();
+        // Which of two places names a file first is refused where the
+        // prerequisites are the plan's ([`super::planner::expanded_prereqs`]).
+        let once = crate::plan::listing::prerequisites(names, target).unwrap_or_else(|_| names.to_vec());
+        Needed { once: without_itself(once), every: without_itself(names.to_vec()) }
+    }
+}
+
+/// Automatic variables ($@, $<, $^, $+, $|, $*) and `foreach` loop variables.
 #[derive(Debug, Default, Clone)]
 pub struct Autos {
     map: HashMap<String, String>,
@@ -2479,13 +2555,14 @@ impl Autos {
     /// the rule names it, and what the `%` of a pattern rule stands for in the name.
     /// The order-only prerequisites are `$|` and no other list; a name given as
     /// both is a normal one.
-    pub(super) fn of_rule(target: &str, prereqs: &[String], order_only: &[String], stem: Option<&Stem>) -> Autos {
+    pub(super) fn of_rule(target: &str, needs: &Needed, order_only: &[String], stem: Option<&Stem>) -> Autos {
         let mut autos = Autos::default();
         autos.set("@", target);
-        autos.set_needs(prereqs);
+        autos.set_needs(needs);
         let mut last: Vec<&str> = Vec::new();
         for name in order_only {
-            if !prereqs.contains(name) && !last.contains(&name.as_str()) {
+            let normal = needs.once.iter().any(|need| crate::plan::listing::same_prerequisite(need, name));
+            if !normal && !last.contains(&name.as_str()) {
                 last.push(name);
             }
         }
@@ -2496,10 +2573,11 @@ impl Autos {
         autos
     }
     /// Bind what the target needs, those of its prerequisites that are not
-    /// order-only.
-    pub(super) fn set_needs(&mut self, prereqs: &[String]) {
-        self.set("<", prereqs.first().map_or("", String::as_str));
-        self.set("^", &prereqs.join(" "));
+    /// order-only: `$^` has each name once, `$+` every name its rule gives.
+    pub(super) fn set_needs(&mut self, needs: &Needed) {
+        self.set("<", needs.once.first().map_or("", String::as_str));
+        self.set("^", &needs.once.join(" "));
+        self.set("+", &needs.every.join(" "));
     }
     pub fn set(&mut self, k: &str, v: &str) {
         self.map.insert(k.to_string(), v.to_string());
@@ -2997,6 +3075,31 @@ fn static_pattern(needs: &str) -> Option<(String, String)> {
     one.then(|| (crate::plan::plain_name(pattern).to_string(), rest.to_string()))
 }
 
+/// The pattern every name fits.
+const ANY_NAME: &str = "%";
+
+/// The words of a list of prerequisites, a reference a second expansion will read
+/// (`$(subst a,b,x y)`) being part of one word, whatever stands in it.
+fn prerequisite_words(needs: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let mut starts = None;
+    let mut at = 0;
+    while let Some(c) = needs[at..].chars().next() {
+        if c.is_whitespace() {
+            words.extend(starts.take().map(|from| &needs[from..at]));
+            at += c.len_utf8();
+            continue;
+        }
+        starts.get_or_insert(at);
+        at = match needs[at..].starts_with("$(") || needs[at..].starts_with("${") {
+            true => read_balanced(needs, at + 1).1,
+            false => at + c.len_utf8(),
+        };
+    }
+    words.extend(starts.map(|from| &needs[from..]));
+    words
+}
+
 /// Read a balanced `(...)`/`{...}` starting at `open` (index of the bracket).
 /// Returns (inner, index just past the close bracket).
 fn read_balanced(s: &str, open: usize) -> (String, usize) {
@@ -3178,10 +3281,6 @@ pub(crate) fn match_pattern(pat: &str, word: &str) -> Option<String> {
 const HELD_SEP: char = '\u{4}';
 
 /// What a value read for no target holds where it names the one being built.
-/// Among the names of variables, one that may be any
-/// ([`MakeModel::inside_conditionals`]).
-pub(super) const ANY_VARIABLE: &str = "*";
-
 const NO_TARGET: char = '\u{f8ff}';
 
 /// What kind of command an expansion holds.
@@ -3759,7 +3858,7 @@ impl MakeModel {
                 }
                 let names: Vec<String> = patterns
                     .split_whitespace()
-                    .map(|p| crate::plan::Each::of(p, &[]).stand_in(self.next_reading()))
+                    .map(|p| self.names_of(crate::plan::Each::of(p, &[]), &why()))
                     .collect();
                 out.push_str(&names.join(" "));
                 continue;
@@ -3817,6 +3916,38 @@ impl MakeModel {
             crate::plan::listing::shown(what),
             why.decides()
         ));
+    }
+
+    /// The stand-in for the names `each` gives, which decide what `why` says. A
+    /// pattern with a folder that is one too is refused: a plan states the names of
+    /// one folder. So does one with the text of a pattern rule's `%` in it: the names
+    /// are those of another pattern for each name the rule makes.
+    fn names_of(&self, each: crate::plan::Each, why: &super::gate::Structural) -> String {
+        if each.pattern.contains(crate::plan::stems::MARK) {
+            self.stem_use(format!("is part of `{}`, a pattern of file names", each.pattern));
+            return String::new();
+        }
+        let wild = |part: &str| part.contains(['*', '?', '[']);
+        if each.pattern.rsplit_once('/').is_some_and(|(folder, _)| wild(folder)) {
+            self.uncarried.borrow_mut().insert(format!(
+                "the files `{}` names, where {}: only the last part of a path may be a pattern",
+                each.pattern,
+                why.decides()
+            ));
+            return String::new();
+        }
+        each.stand_in(self.next_reading())
+    }
+
+    /// `word`, a prerequisite of `target` that holds a wildcard (`src/*.txt`), as
+    /// what stands for the files it names, and any other as it is. A wildcard with a
+    /// `\` before it is a character of a name.
+    pub(super) fn files_named(&self, word: &str, target: &str) -> String {
+        let wild = word.contains(['*', '?', '[']) && !word.contains(['\\', '|']);
+        if !wild || crate::plan::listing::holds_stand_in(word) {
+            return word.to_string();
+        }
+        self.names_of(crate::plan::Each::required(word), &super::gate::Structural::prerequisites(target))
     }
 
     /// What the listing `command` gives, as the one line a command
@@ -4049,6 +4180,7 @@ impl MakeModel {
                         each: each.pattern,
                         excluding: each.excluding,
                         except: each.except,
+                        required: each.required,
                         r#as: words,
                     }],
                 })
@@ -4881,6 +5013,12 @@ mod tests {
         assert!(refers_to("$(patsubst %,%.owl,$(ONT:x=y))", "ONT"));
         assert!(!refers_to("$(ONTBASE)/releases", "ONT"));
         assert!(!refers_to("ONT = slim", "ONT"));
+        assert!(refers_to("$V.txt", "V") && !refers_to("$$V", "V") && refers_to("$$(V)", "V"));
+        assert!(refers_to("$(call ONT,a)", "ONT") && !refers_to("$(subst ONT,a,b)", "ONT"));
+        assert!(refers_to("$(foreach k,a b,$(k-of) $(ID_$(k)))", "k-of"));
+        let switched = std::collections::HashSet::from(["ID_a".to_string()]);
+        assert!(may_refer_to("$(ID_$(k))", &switched) && may_refer_to("$($(k)_a)", &switched));
+        assert!(!may_refer_to("$(NAME_$(k)) $(ID_b)", &switched));
     }
 
     #[test]
@@ -6026,16 +6164,22 @@ impl MakeModel {
     /// through a variable whose value, as it is written, names it. A simply
     /// expanded variable holds its value as it stands, which names nothing.
     pub fn named_by_recipes_alone(&self) -> std::collections::BTreeMap<String, String> {
+        fn variables(text: &str) -> impl Iterator<Item = &str> {
+            references(text).filter_map(|reference| match reference {
+                Reference::Variable(name) => Some(name),
+                _ => None,
+            })
+        }
         let candidates = self.recipe_only_candidates();
         let mut named: Vec<&str> = self
             .rules
             .values()
             .chain(self.pattern_rules.iter())
             .flat_map(|rule| rule.recipe.iter())
-            .flat_map(|line| references(line))
+            .flat_map(|line| variables(line))
             .collect();
         let exported = self.names_in_environments();
-        named.extend(exported.iter().map(|name| &self.vars[*name]).filter(|var| !var.simple).flat_map(|var| references(&var.value)));
+        named.extend(exported.iter().map(|name| &self.vars[*name]).filter(|var| !var.simple).flat_map(|var| variables(&var.value)));
         let mut seen = std::collections::HashSet::new();
         let mut found = std::collections::BTreeMap::new();
         while let Some(name) = named.pop() {
@@ -6045,7 +6189,7 @@ impl MakeModel {
             if let Some(value) = candidates.get(name) {
                 found.insert(name.to_string(), value.to_string());
             } else if let Some(var) = self.vars.get(name).filter(|var| !var.simple) {
-                named.extend(references(&var.value));
+                named.extend(variables(&var.value));
             }
         }
         found

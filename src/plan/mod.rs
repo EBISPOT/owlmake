@@ -68,7 +68,8 @@ pub struct ArtefactPlan {
     /// when it does not exist and the target that needs it is otherwise up to
     /// date, the chain does not run and the file is never created. ECTO's
     /// `tmp/stamp-component-<x>.owl` markers are the shape — a build whose
-    /// components are all present creates no stamps.
+    /// components are all present creates no stamps. The build configuration may
+    /// say it of any file (`.SECONDARY: mid.txt`).
     pub intermediate: bool,
     /// The recipe never names its own target as something it writes (`$@`
     /// appears nowhere in it, nor the target path itself): it produces only the
@@ -570,7 +571,13 @@ pub struct Branch {
     pub missing_rule: bool,
     pub side_effect_only: bool,
     pub stdout_file: Option<String>,
+    /// The rule of its own the target has under this branch beside the pattern
+    /// target that makes it there ([`ArtefactPlan::own_rule`]).
+    pub own_rule: Option<OwnRule>,
     pub intermediate: bool,
+    /// As [`ArtefactPlan::by_pattern`], of the target as this branch builds it and the
+    /// pattern targets there are in the run that selects it.
+    pub by_pattern: Option<bool>,
     pub always: bool,
     pub terminal: bool,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
@@ -588,7 +595,9 @@ impl Branch {
             missing_rule: plan.missing_rule,
             side_effect_only: plan.side_effect_only,
             stdout_file: plan.stdout_file.clone(),
+            own_rule: plan.own_rule.clone(),
             intermediate: plan.intermediate,
+            by_pattern: plan.by_pattern,
             always: plan.always,
             terminal: plan.terminal,
             own_variables: plan.own_variables.clone(),
@@ -664,9 +673,8 @@ impl ArtefactPlan {
         self.always = branch.always;
         self.terminal = branch.terminal;
         self.own_variables = branch.own_variables;
-        // A branch says the whole of what the target needs. Whether a pattern
-        // target makes it is asked of the needs the branch gives it.
-        self.own_rule = None;
+        self.own_rule = branch.own_rule;
+        self.by_pattern = branch.by_pattern;
     }
 }
 
@@ -711,6 +719,10 @@ pub struct ImportPlan {
     /// from `mondo_mirror_version.txt`, the address of the release it fetches,
     /// so a build after that file is edited fetches the release it now names.
     pub mirror_inputs: Vec<String>,
+    /// The targets the mirror's rule needs made before it and is not made from:
+    /// its order-only prerequisites that another rule makes, the folder its steps
+    /// write in among them (`mirror-ro: | tmp`). None of them dates the mirror.
+    pub mirror_order_only: Vec<String>,
 }
 
 impl ImportPlan {
@@ -918,6 +930,14 @@ pub fn file_ref(path: &str) -> String {
 
 /// How a `{file:PATH}` reference opens.
 const FILE_REF_OPEN: &str = "{file:";
+
+/// Whether `text` refers to something only a run knows: its version, its day or its
+/// clock, the directory it is in, a parameter, or what a file holds.
+pub fn holds_run_reference(text: &str) -> bool {
+    [VERSION_REF, VERSION_TODAY, VERSION_CLOCK, CLOCK_REF_OPEN, FILE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN]
+        .iter()
+        .any(|reference| text.contains(reference))
+}
 
 /// The files `text` refers to the contents of, in the order it names them.
 pub fn file_refs(text: &str) -> Vec<&str> {
@@ -1404,7 +1424,8 @@ pub struct Plan {
     ///
     /// A file the build configuration reaches only through a pattern carries one
     /// step's output to the next and goes once the chain that needed it is done;
-    /// one named outright — read by another rule, or declared precious — stays.
+    /// one named outright — read by another rule, or declared precious — stays,
+    /// unless it is said to go (`.INTERMEDIATE: mid.txt`).
     /// EFO's imports leave eleven ⊥-modules in the tree where a release keeps two.
     pub transient_targets: Vec<String>,
     /// Paths the build produces that no recorded rule names, because owlmake
