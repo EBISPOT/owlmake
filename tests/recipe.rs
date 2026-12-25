@@ -2272,7 +2272,7 @@ fn a_failed_command_is_reported_by_its_exit_status_or_its_signal() {
                    \x20 - target: i\n    steps:\n      - op: shell\n        command: kill -INT $$\n\
                    \x20 - target: j.json\n    steps:\n      - op: jq\n        args: ['.', missing.json]\n\
                    \x20 - target: k.json\n    steps:\n      - op: shell\n        command: jq . missing.json > k.json || exit 4\n";
-    let (ok, err) = make_own_plan(&root, targets, &["a", "c", "t", "s", "i", "j.json", "k.json"]);
+    let (ok, err) = make_own_plan(&root, targets, &["-k", "a", "c", "t", "s", "i", "j.json", "k.json"]);
     assert!(!ok, "the build succeeded:\n{err}");
     for said in [
         "recipe command failed (exit 3):\n  exit 3",

@@ -5120,7 +5120,7 @@ fn a_command_one_value_of_a_switch_starts_a_build_with_is_refused_where_it_is_us
 
     for how in ["with the Makefile", "from the file alone"] {
         for (args, refused, made) in
-            [(&["X=true", "dated.txt", "plain.txt"][..], true, "plain.txt"), (&["all"][..], false, "out.txt")]
+            [(&["-k", "X=true", "dated.txt", "plain.txt"][..], true, "plain.txt"), (&["all"][..], false, "out.txt")]
         {
             laid_out(Some(&plan));
             if how != "with the Makefile" {
@@ -5240,7 +5240,7 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
                 if how != "with the Makefile" {
                     std::fs::remove_file(root.join("Makefile")).unwrap();
                 }
-                let out = om(&["x.txt", "other.txt"]);
+                let out = om(&["-k", "x.txt", "other.txt"]);
                 let told = format!("{rules}\n{how}, there {there}:\n{}", err(&out));
                 assert!(!out.status.success() && err(&out).contains(why), "{told}");
                 assert!(err(&out).contains("no plan can state how `x.txt` is made"), "{told}");
