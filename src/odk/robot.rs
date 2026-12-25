@@ -1221,11 +1221,19 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             opts = parsed.options;
             // The chain's first command has no ontology but the one it names:
             // the rule's prerequisites and the line before it are not its input.
-            let names_input = opts.iter().any(|(k, _)| matches!(k.as_str(), "--input" | "--input-iri" | "--inputs"));
+            let given = |key: &str| opts.iter().any(|(k, _)| k == key);
+            let names_input = given("--input") || given("--input-iri");
             if first_command && !names_input && super::robot_cli::needs_an_ontology(&name, &options) {
-                let wanted = if matches!(name.as_str(), "merge" | "unmerge") { "at least one" } else { "an" };
-                steps.push(Step::Refused { message: format!("{name}: MISSING INPUT ERROR {wanted} --input is required") });
-                return steps;
+                if !given("--inputs") {
+                    let wanted = if matches!(name.as_str(), "merge" | "unmerge") { "at least one" } else { "an" };
+                    steps.push(Step::Refused {
+                        message: format!("{name}: MISSING INPUT ERROR {wanted} --input is required"),
+                    });
+                    return steps;
+                }
+                // Which file the chain opens is known when the command reads its
+                // pattern: the chain starts from no ontology.
+                steps.push(Step::Boundary { input: None });
             }
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());
             if let Some(next) = next.filter(|n| !is_subcommand_token(n)) {
@@ -1714,13 +1722,14 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
         // MONDO's OMIM-gene QC check then grepped `mondo-edit.obo` for the one
         // word its empty report left behind.
         //
-        // `--inputs` names the files a pattern matches when the command runs, and
-        // a plan names every file it reads, so it stays an option no step reads.
+        // `--inputs` names the files a pattern matches when the command runs, so
+        // the plan states the pattern. The first one given is the one read.
         "merge" => Step::Op(Op::Merge {
             inputs: all2("--input", "-i")
                 .into_iter()
                 .chain(all2("--input-iri", "-I"))
                 .collect(),
+            inputs_matching: val("--inputs").into_iter().collect(),
             collapse_import_closure: switch("--collapse-import-closure", true, true),
             include_annotations: switch("--include-annotations", true, false) == Some(true),
             annotate_derived_from: switch("--annotate-derived-from", true, false) == Some(true),
@@ -3447,18 +3456,31 @@ mod tests {
         assert!(
             steps.iter().any(|s| matches!(s, Step::Op(Op::Merge {
                 inputs,
+                inputs_matching,
                 collapse_import_closure: None,
                 include_annotations: true,
                 annotate_defined_by: true,
                 annotate_derived_from: false,
-            }) if inputs == &["a.owl", "http://example.org/b.owl"])),
+            }) if inputs == &["a.owl", "http://example.org/b.owl"] && inputs_matching.is_empty())),
             "{steps:?}"
         );
-        // The files a pattern matches are known when the command runs, and the
-        // plan must name them, so the pattern is a gap.
-        let steps = parse_command("robot merge -i a.owl --inputs 'parts/*.owl' -o y.owl", "robot");
-        let gaps: Vec<String> = steps.iter().flat_map(Step::unrunnable_gaps).collect();
-        assert_eq!(gaps, ["unsupported option `merge --inputs parts/*.owl`"], "{steps:?}");
+        // The files a pattern matches are known when the command runs, so the
+        // step states the pattern: the first, as the command reads one.
+        let steps =
+            parse_command("robot merge -i a.owl --inputs 'parts/*.owl' --inputs 'more/*.owl' -o y.owl", "robot");
+        assert!(steps.iter().all(|s| s.unrunnable_gaps().is_empty()), "{steps:?}");
+        assert!(
+            matches!(steps.first(), Some(Step::Op(Op::Merge { inputs, inputs_matching, .. }))
+                if inputs == &["a.owl"] && inputs_matching == &["parts/*.owl"]),
+            "{steps:?}"
+        );
+        // With no other input the first file it matches is what the chain opens.
+        let steps = parse_command("robot merge --inputs 'parts/*.owl' -o y.owl", "robot");
+        assert!(
+            matches!(steps.as_slice(), [Step::Boundary { input: None }, Step::Op(Op::Merge { inputs, inputs_matching, .. }), _]
+                if inputs.is_empty() && inputs_matching == &["parts/*.owl"]),
+            "{steps:?}"
+        );
     }
 
     /// An option a command is given that its step does not read is a gap that

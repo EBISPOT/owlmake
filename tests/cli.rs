@@ -12738,3 +12738,75 @@ fn an_ontology_command_with_no_input_fails_and_writes_nothing() {
     }
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// A recipe's `merge --inputs` is the command `om merge --inputs` is, with the
+/// Makefile and from the plan file alone. A pattern nothing matches, or whose
+/// directory is not there, is reported and the merge goes on with its other
+/// inputs; with none it fails, as it does for a pattern with no wildcard. A line
+/// that opens with a pattern works on the files of it, not on the rule's
+/// prerequisite or the line before. Each outcome is ROBOT 1.9.10's under GNU
+/// Make.
+#[test]
+fn a_recipes_merge_reads_the_files_of_its_pattern() {
+    let root = tmp("merge-inputs");
+    std::fs::create_dir_all(root.join("parts")).unwrap();
+    let class = |name: &str| {
+        format!("Ontology(<http://example.org/{name}.owl>\nDeclaration(Class(<http://example.org/{name}>))\n)\n")
+    };
+    std::fs::write(root.join("a.ofn"), class("a")).unwrap();
+    for part in ["p1", "p2", "p10"] {
+        std::fs::write(root.join("parts").join(format!("{part}.ofn")), class(part)).unwrap();
+    }
+    let makefile = root.join("Makefile");
+    std::fs::write(
+        &makefile,
+        "any.ofn: a.ofn\n\trobot merge -i $< --inputs \"parts/p*.ofn\" -o $@\n\
+         one.ofn: a.ofn\n\trobot merge -i $< --inputs \"parts/p?.ofn\" -o $@\n\
+         first.ofn: a.ofn\n\trobot merge -i $< --inputs \"parts/p1.*\" --inputs \"parts/p2.*\" -o $@\n\
+         later.ofn: a.ofn\n\trobot convert -i $< -o side.owl\n\trobot merge --inputs \"parts/p2*.ofn\" -o $@\n\
+         piped.ofn: a.ofn\n\trobot convert -i $< merge --inputs \"parts/p2*.ofn\" -o $@\n\
+         none.ofn: a.ofn\n\trobot merge -i $< --inputs \"none*.ofn\" -o $@\n\
+         nodir.ofn: a.ofn\n\trobot merge -i $< --inputs \"nodir/*.ofn\" -o $@\n\
+         only-none.ofn: a.ofn\n\trobot merge --inputs \"none*.ofn\" -o $@\n\
+         plain.ofn: a.ofn\n\trobot merge -i $< --inputs \"parts/p1.ofn\" -o $@\n",
+    )
+    .unwrap();
+    let make = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).to_string())
+    };
+    let (planned, said) = make(&["--plan-only", "--regenerate"]);
+    assert!(planned, "{said}");
+    for how in ["with the Makefile", "from the plan alone"] {
+        for (target, iri, classes, reported) in [
+            ("any.ofn", "a", &["a", "p1", "p10", "p2"][..], ""),
+            ("one.ofn", "a", &["a", "p1", "p2"], ""),
+            ("first.ofn", "a", &["a", "p1"], ""),
+            ("later.ofn", "p2", &["p2"], ""),
+            ("piped.ofn", "a", &["a", "p2"], ""),
+            ("none.ofn", "a", &["a"], "No files match pattern: none*.ofn"),
+            ("nodir.ofn", "a", &["a"], "'nodir' is not a valid directory for --inputs pattern"),
+        ] {
+            let (built, said) = make(&[target]);
+            assert!(built && said.contains(reported), "{target} {how}:\n{said}");
+            let text = std::fs::read_to_string(root.join(target)).unwrap();
+            assert!(text.contains(&format!("Ontology(<http://example.org/{iri}.owl>")), "{target} {how}:\n{text}");
+            let declared: Vec<&str> = text
+                .lines()
+                .filter_map(|l| l.strip_prefix("Declaration(Class(<http://example.org/")?.strip_suffix(">))"))
+                .collect();
+            assert_eq!(declared, classes, "{target} {how}");
+            std::fs::remove_file(root.join(target)).unwrap();
+        }
+        for (target, message) in [
+            ("only-none.ofn", "MISSING INPUT ERROR at least one --input is required"),
+            ("plain.ofn", "WILDCARD ERROR --inputs argument must be a quoted wildcard pattern"),
+        ] {
+            let (built, said) = make(&[target]);
+            assert!(!built && said.contains(message), "{target} {how}:\n{said}");
+            assert!(!root.join(target).exists(), "{target} was written {how}");
+        }
+        let _ = std::fs::remove_file(&makefile);
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}

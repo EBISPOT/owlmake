@@ -7484,7 +7484,7 @@ fn apply_op(
 fn opens_an_ontology(op: &Op) -> bool {
     match op {
         Op::Template { merge, .. } => !merge,
-        Op::Merge { inputs, .. } => !inputs.is_empty(),
+        Op::Merge { inputs, inputs_matching, .. } => !inputs.is_empty() || !inputs_matching.is_empty(),
         Op::Babelon { .. } => true,
         _ => false,
     }
@@ -7509,6 +7509,7 @@ fn run_op(
     Ok(match op {
         Op::Merge {
             inputs,
+            inputs_matching,
             collapse_import_closure,
             include_annotations,
             annotate_defined_by,
@@ -7530,10 +7531,7 @@ fn run_op(
             // under new ids. Compared canonically: the chain resolves `$<` through `resolve_input`
             // (which may hand back an OFN cache) and this op through
             // `resolve_repo_file`, so the two spellings of one file need not match.
-            let threaded = pipeline_input.and_then(|p| p.canonicalize().ok());
-            let is_threaded = |p: &Path| {
-                threaded.is_some() && p.canonicalize().ok() == threaded
-            };
+            let mut threaded = pipeline_input.and_then(|p| p.canonicalize().ok());
             // Each input in turn, as a file to read or an IRI to fetch, with
             // whether the model is that input.
             let mut sources: Vec<(Option<PathBuf>, &String)> = Vec::new();
@@ -7558,6 +7556,26 @@ fn run_op(
                 };
                 sources.push((Some(p), inp));
             }
+            // The files a pattern names are the ones there are now.
+            for pattern in inputs_matching {
+                let files = crate::cmd::merge::expand_glob(pattern, &repo.dir)?;
+                sources.extend(files.into_iter().map(|file| (Some(file), pattern)));
+            }
+            // With no ontology to merge into, the first input is the one the
+            // others are merged into.
+            if model.unopened {
+                model = match sources.first() {
+                    Some((Some(p), _)) => {
+                        threaded = p.canonicalize().ok();
+                        crate::io::load(p)?
+                    }
+                    Some((None, iri)) => crate::cmd::load_iri_via_catalog(iri, None, catalog)?,
+                    None => bail!("MISSING INPUT ERROR at least one --input is required"),
+                };
+            }
+            let is_threaded = |p: &Path| {
+                threaded.is_some() && p.canonicalize().ok() == threaded
+            };
             let plain = opts.collapse_import_closure
                 && !opts.include_annotations
                 && !opts.annotate_defined_by
