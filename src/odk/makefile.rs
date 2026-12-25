@@ -607,6 +607,18 @@ impl MakeModel {
             .settle_parameters(&configured, &|| super::gate::Structural::plan_value("$(VERSION)"))
             .trim()
             .to_string();
+        // Reading one file the repository holds is how a configuration names the
+        // file its version is in.
+        configured = pieces(&configured)
+            .into_iter()
+            .map(|piece| match piece {
+                Piece::Text(text) => text.to_string(),
+                Piece::Held(held) => match self.read_by(&held) {
+                    Some(file) => crate::plan::file_ref(&file),
+                    None => hold(held.kind, &held.key, &held.command),
+                },
+            })
+            .collect();
         if holds_command(&configured) {
             self.uncarried.borrow_mut().insert(format!(
                 "the release version, which {} computes: a plan states its version as a literal, as the \
@@ -3279,7 +3291,7 @@ fn holds_parameter(text: &str) -> bool {
 }
 
 /// Whether `text` holds a command the build runs.
-pub(super) fn holds_command(text: &str) -> bool {
+pub(crate) fn holds_command(text: &str) -> bool {
     text.contains([HELD_OPEN, HELD_CLOSE])
 }
 
@@ -3336,6 +3348,11 @@ pub(super) struct Parked {
     /// Whether the line holds, as words of its own, what was made of a
     /// listing: names a step may be given.
     names: bool,
+    /// Whether each does nothing but read one file the repository holds.
+    reads: Vec<bool>,
+    /// Whether a step is written with what that file holds where the command
+    /// stands ([`MakeModel::name_the_files_read`]).
+    by_file: Vec<bool>,
 }
 
 /// How a parked line takes what was made of a listing whose names are no part
@@ -3363,7 +3380,13 @@ enum Quoting {
 impl Parked {
     /// Whether the line's shell runs a command between backticks.
     pub(super) fn runs_backticks(&self) -> bool {
-        self.held.iter().any(|(h, _)| h.kind == HeldKind::Backticks)
+        self.held.iter().zip(&self.by_file).any(|((h, _), by_file)| h.kind == HeldKind::Backticks && !by_file)
+    }
+
+    /// Whether every command the line holds between backticks reads one file the
+    /// repository holds.
+    pub(super) fn backticks_only_read(&self) -> bool {
+        self.held.iter().zip(&self.reads).all(|((h, _), reads)| h.kind != HeldKind::Backticks || *reads)
     }
 
     /// Whether a shell has to read the whole line, given the steps owlmake
@@ -3375,29 +3398,102 @@ impl Parked {
     /// Two places cannot be served that way. A printed message is made of the
     /// words its shell reads, however many the command turns out to print, so
     /// an unquoted command in one is the shell's to read. And a name the plan
-    /// states — a path — cannot be what a command prints at all, so unless
-    /// the line is an ontology command (`ontology`), whose steps only owlmake
-    /// runs, the line is left to its shell.
+    /// states — a path — cannot be what a command prints at all, so the line is
+    /// left to its shell, unless it is an ontology command (`ontology`), whose
+    /// steps are owlmake's own to run: such a line is left to its shell where the
+    /// command reads one file, and is refused where it is any other. The file a
+    /// line opens with is in none of its steps.
     pub(super) fn needs_its_shell(&self, steps: &[Step], ontology: bool) -> bool {
         if self.held.is_empty() {
             return false;
         }
         let mut needs = false;
+        let mut placed = vec![false; self.held.len()];
         let _ = crate::spec::rewrite_step_strings(steps, &mut |position, field, text| {
             for (n, (_, quoting)) in self.held.iter().enumerate() {
                 if !text.contains(&parked_word(n)) {
                     continue;
                 }
+                placed[n] = true;
                 needs |= match position {
                     crate::spec::StepText::ShellLine => false,
                     crate::spec::StepText::Data => field == "message" && *quoting == Quoting::Bare,
-                    crate::spec::StepText::Other => !ontology,
+                    crate::spec::StepText::Other => !ontology || self.reads[n],
                 };
             }
             Ok(None)
         });
-        needs
+        needs || self.reads.iter().zip(&placed).any(|(reads, placed)| *reads && !placed)
     }
+}
+
+/// `line` with each command its shell would run between backticks replaced by what
+/// `answer` gives for it, or left as it is: a backtick opens one unless a backslash
+/// precedes it or single quotes surround it, and the next backtick no backslash
+/// precedes closes it. A backtick that opens nothing the line closes is text.
+pub(crate) fn with_backticks(line: &str, answer: &dyn Fn(&str) -> Option<String>) -> String {
+    if !line.contains('`') {
+        return line.to_string();
+    }
+    let mut out = String::with_capacity(line.len());
+    let (mut single, mut double) = (false, false);
+    let mut depth = 0usize;
+    let mut chars = line.char_indices();
+    while let Some((i, c)) = chars.next() {
+        // A command already held is not read again.
+        match c {
+            HELD_OPEN => depth += 1,
+            HELD_CLOSE => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if depth > 0 {
+            out.push(c);
+            continue;
+        }
+        match c {
+            '\\' if !single => {
+                out.push(c);
+                if let Some((_, next)) = chars.next() {
+                    out.push(next);
+                }
+            }
+            '\'' if !double => {
+                single = !single;
+                out.push(c);
+            }
+            '"' if !single => {
+                double = !double;
+                out.push(c);
+            }
+            '`' if !single => {
+                let after = &line[i + 1..];
+                let mut escaped = false;
+                let close = after.char_indices().find_map(|(j, c)| {
+                    if escaped {
+                        escaped = false;
+                        return None;
+                    }
+                    escaped = c == '\\';
+                    (c == '`').then_some(j)
+                });
+                match close {
+                    Some(close) => {
+                        let command = &after[..close];
+                        out.push_str(&answer(command).unwrap_or_else(|| format!("`{command}`")));
+                        // Step over the command and the backtick that closes it.
+                        while let Some((j, _)) = chars.next() {
+                            if j == i + 1 + close {
+                                break;
+                            }
+                        }
+                    }
+                    None => out.push(c),
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// The word that stands for the `n`-th command a parked line holds.
@@ -3466,7 +3562,8 @@ fn park(expanded: &str, target: &str, listed: Listed) -> Parked {
                 })
         })
         .collect();
-    Parked { line, held, alone, names }
+    let unread = vec![false; held.len()];
+    Parked { line, held, alone, names, reads: unread.clone(), by_file: unread }
 }
 
 /// The texts of `steps` that hold the names of a listing, no part of the name
@@ -3486,6 +3583,9 @@ fn names_outside_lists(steps: &[Step], target: &str) -> Vec<(String, String)> {
 #[derive(Default)]
 pub(super) struct Captures {
     pub commands: Vec<crate::plan::step::Capture>,
+    /// The steps are those of an engine of owlmake's own, which runs no capture:
+    /// the text of a command line refers to a file a command reads.
+    by_an_engine: bool,
     /// Which capture each held command became, by its key.
     numbered: HashMap<String, usize>,
 }
@@ -3495,25 +3595,14 @@ impl MakeModel {
     ///
     /// A command that asks the time refers to the clock of the run
     /// ([`clock_ref`]), printed in the command's format: the time a build
-    /// runs at is an input of that run. A command that reads one file the
-    /// repository holds refers to what the file holds ([`file_ref`]): its
-    /// contents are data the run reads. Any other command is held, to be run
+    /// runs at is an input of that run. Any other command is held, to be run
     /// by the build that uses what it prints.
     ///
     /// [`clock_ref`]: crate::plan::clock_ref
-    /// [`file_ref`]: crate::plan::file_ref
     fn substitution(&self, kind: HeldKind, cmd: &str) -> String {
         if !holds_command(cmd) {
             if let Some(format) = date_format(cmd) {
                 return crate::plan::clock_ref(&format);
-            }
-            if let Some(file) = read_file_command(cmd) {
-                // A file named after the text a pattern rule's `%` stands for
-                // is one file for each name, read by the command when the
-                // recipe runs.
-                if !self.makes(file) && !file.contains(crate::plan::stems::MARK) {
-                    return crate::plan::file_ref(file);
-                }
             }
         }
         let id = self.held_ids.get();
@@ -3521,72 +3610,81 @@ impl MakeModel {
         hold(kind, &id.to_string(), cmd)
     }
 
-    /// `line` with each command its shell would run between backticks held:
-    /// a backtick opens one unless a backslash precedes it or single quotes
-    /// surround it, and the next backtick no backslash precedes closes it. A
-    /// backtick that opens nothing the line closes is text.
+    /// The file whose contents are all that the held command `h` prints, where no
+    /// rule makes it: one the repository holds, that a curator edits. A file named
+    /// after the text a pattern rule's `%` stands for is one file for each name,
+    /// and none.
+    fn read_by(&self, h: &Held) -> Option<String> {
+        let command = match h.kind {
+            HeldKind::Expanded | HeldKind::Stripped | HeldKind::Backticks => h.command.clone(),
+            HeldKind::Named => self.named_command(&h.key),
+            HeldKind::Param | HeldKind::Computed | HeldKind::Wildcard => return None,
+        };
+        let file = read_file_command(&command)?;
+        (!self.makes(file) && !file.contains(crate::plan::stems::MARK)).then(|| file.to_string())
+    }
+
+    /// Settle which of the files the commands of `parked` read are named in the
+    /// steps read from it ([`crate::plan::file_ref`]), each reference being given
+    /// what the file holds when the recipe is about to run.
+    ///
+    /// A step takes one plain word there, so it is where the shell would read what
+    /// `` `cat FILE` `` prints as part of one word that a step takes as it stands:
+    /// the address of a fetch, the IRI of an ontology command. What a build stamps
+    /// as its version is one word however the line quotes it. Anywhere else the
+    /// command is a command like any other.
+    ///
+    /// Nor is a file named that the recipe writes before the command would read it:
+    /// a step of `earlier`, or one of this line. A script writes what it likes, so
+    /// one that runs before is taken to write the file, unless what it holds is the
+    /// version: that is the run's to say, as it starts.
+    ///
+    /// Where the steps are an engine's (`by_an_engine`), which runs no command for
+    /// what it prints, so is a file `$(shell cat FILE)` reads.
+    pub(super) fn name_the_files_read(
+        &self,
+        parked: &mut Parked,
+        steps: &[Step],
+        earlier: &[Step],
+        by_an_engine: bool,
+    ) {
+        use crate::spec::StepText;
+        for n in 0..parked.held.len() {
+            let (held, quoting) = &parked.held[n];
+            let Some(file) = self.read_by(held) else { continue };
+            parked.reads[n] = true;
+            let word = parked_word(n);
+            let (mut stands, mut plainly) = (false, true);
+            let mut look = |step: &Step| {
+                let mut found = false;
+                let _ = crate::spec::rewrite_step_strings(std::slice::from_ref(step), &mut |position, field, text| {
+                    if text.contains(&word) {
+                        found = true;
+                        plainly &= position == StepText::Data && field != "message";
+                    }
+                    Ok(None)
+                });
+                stands |= found;
+                found
+            };
+            let before = Step::flattened(steps).take_while(|step| !look(step)).cloned().collect::<Vec<_>>();
+            steps.iter().for_each(|step| {
+                look(step);
+            });
+            let stamped = crate::spec::stamped_texts(steps).iter().any(|text| text.contains(&word));
+            let written = earlier.iter().chain(&before).any(|step| match stamped {
+                true => crate::plan::gaps::names_as_written(step, &file),
+                false => crate::plan::gaps::may_write(step, &file),
+            });
+            let one_word = *quoting == Quoting::Bare && (by_an_engine || held.kind == HeldKind::Backticks);
+            parked.by_file[n] = stands && plainly && !written && (stamped || one_word);
+        }
+    }
+
+    /// `line` with each command its shell would run between backticks held
+    /// ([`with_backticks`]).
     fn hold_backticks(&self, line: &str) -> String {
-        if !line.contains('`') {
-            return line.to_string();
-        }
-        let mut out = String::with_capacity(line.len());
-        let (mut single, mut double) = (false, false);
-        let mut depth = 0usize;
-        let mut chars = line.char_indices();
-        while let Some((i, c)) = chars.next() {
-            // A command already held is not read again.
-            match c {
-                HELD_OPEN => depth += 1,
-                HELD_CLOSE => depth = depth.saturating_sub(1),
-                _ => {}
-            }
-            if depth > 0 {
-                out.push(c);
-                continue;
-            }
-            match c {
-                '\\' if !single => {
-                    out.push(c);
-                    if let Some((_, next)) = chars.next() {
-                        out.push(next);
-                    }
-                }
-                '\'' if !double => {
-                    single = !single;
-                    out.push(c);
-                }
-                '"' if !single => {
-                    double = !double;
-                    out.push(c);
-                }
-                '`' if !single => {
-                    let after = &line[i + 1..];
-                    let mut escaped = false;
-                    let close = after.char_indices().find_map(|(j, c)| {
-                        if escaped {
-                            escaped = false;
-                            return None;
-                        }
-                        escaped = c == '\\';
-                        (c == '`').then_some(j)
-                    });
-                    match close {
-                        Some(close) => {
-                            out.push_str(&self.substitution(HeldKind::Backticks, &after[..close]));
-                            // Step over the command and the backtick that closes it.
-                            while let Some((j, _)) = chars.next() {
-                                if j == i + 1 + close {
-                                    break;
-                                }
-                            }
-                        }
-                        None => out.push(c),
-                    }
-                }
-                _ => out.push(c),
-            }
-        }
-        out
+        with_backticks(line, &|command| Some(self.substitution(HeldKind::Backticks, command)))
     }
 
     /// `text` with every command it holds answered now, because the plan's
@@ -3636,6 +3734,12 @@ impl MakeModel {
                     continue;
                 }
                 out.push_str(&self.settle(&held.command, why));
+                continue;
+            }
+            // A name that is what a file of the repository holds is stated as that,
+            // and a run reads the file as it starts.
+            if let Some(file) = self.read_by(&held).filter(|_| why().is_a_name()) {
+                out.push_str(&crate::plan::file_ref(&file));
                 continue;
             }
             let command = match held.kind {
@@ -3875,6 +3979,9 @@ impl MakeModel {
         if h.kind == HeldKind::Param {
             return self.carried_parameter(&h.key, quoting);
         }
+        if let Some(file) = self.read_by(h).filter(|_| captures.by_an_engine) {
+            return crate::plan::file_ref(&file);
+        }
         if h.kind == HeldKind::Named {
             if quoting == Quoting::Bare {
                 self.bare_named.borrow_mut().insert(h.key.clone());
@@ -4021,9 +4128,14 @@ impl MakeModel {
                         "target `{target}`: a step was read out of part of a command its recipe line holds"
                     );
                 };
+                let by_file = after[..close].parse::<usize>().is_ok_and(|n| parked.by_file[n]);
                 out.push_str(&rest[..open]);
                 rest = &after[close + HELD_CLOSE.len_utf8()..];
                 use crate::spec::StepText;
+                if let Some(file) = self.read_by(held).filter(|_| by_file && position == StepText::Data) {
+                    out.push_str(&crate::plan::file_ref(&file));
+                    continue;
+                }
                 match (position, held.kind) {
                     (StepText::ShellLine, HeldKind::Backticks) => {
                         out.push('`');
@@ -4116,14 +4228,24 @@ impl MakeModel {
         let expanded = self.expand_with(line, autos);
         let expanded = self.settle_parameters(&expanded, &|| super::gate::Structural::engine_recipe(what));
         let parked = park(&expanded, autos.target().unwrap_or(""), Listed::Text);
-        self.refuse_held(&parked, what);
-        if parked.held.is_empty() { parked.line } else { String::new() }
+        if self.refuse_held(&parked, what) {
+            return String::new();
+        }
+        let mut line = parked.line;
+        for (n, (held, _)) in parked.held.iter().enumerate() {
+            let file = self.read_by(held).map(|file| crate::plan::file_ref(&file));
+            line = line.replace(&parked_word(n), &file.unwrap_or_default());
+        }
+        line
     }
 
-    /// Refuse each command the parked line of `what` holds: nothing of an
-    /// engine's own runs one.
-    fn refuse_held(&self, parked: &Parked, what: &str) {
-        for (held, _) in &parked.held {
+    /// Refuse each command the parked line of `what` holds, and say whether there
+    /// is one: nothing of an engine's own runs one. What one file holds the engine
+    /// reads.
+    fn refuse_held(&self, parked: &Parked, what: &str) -> bool {
+        let refused = parked.held.iter().filter(|(held, _)| self.read_by(held).is_none());
+        let any = refused.clone().next().is_some();
+        for (held, _) in refused {
             let command = match held.kind {
                 HeldKind::Named => format!("$({})", held.key),
                 HeldKind::Wildcard => format!("$(wildcard {})", shown(&held.command)),
@@ -4133,29 +4255,42 @@ impl MakeModel {
                 .borrow_mut()
                 .insert(format!("`{command}` in the recipe of {what}, which owlmake builds with an engine of its own"));
         }
+        any
     }
 
     /// The steps `read` makes of a recipe line of something owlmake builds with
-    /// an engine of its own (`what`): a mirror, the pattern products. A
-    /// command the line holds has no step of a target to run it, and is
-    /// refused by name; so are the names of a listing where a step takes one
+    /// an engine of its own (`what`): a mirror, the pattern products. `earlier`
+    /// are those of the lines before it. A command the line holds has no step of a
+    /// target to run it, and is refused by name, unless it reads one file the
+    /// repository holds; so are the names of a listing where a step takes one
     /// value.
     pub(super) fn engine_steps(
         &self,
         line: &str,
         autos: &Autos,
         what: &str,
+        earlier: &[Step],
         read: &dyn Fn(&str) -> Vec<Step>,
     ) -> Vec<Step> {
         // An engine is given no value by a run: a parameter stands at its default.
         let expanded = self.expand_with(line, autos);
         let expanded = self.settle_parameters(&expanded, &|| super::gate::Structural::engine_recipe(what));
         let target = autos.target().unwrap_or("");
-        let parked = park(&expanded, target, Listed::Text);
-        let steps = read(&parked.line);
-        self.refuse_held(&parked, what);
-        if !parked.held.is_empty() {
+        let mut parked = park(&expanded, target, Listed::Text);
+        let mut steps = read(&parked.line);
+        if self.refuse_held(&parked, what) {
             return Vec::new();
+        }
+        if !parked.held.is_empty() {
+            self.name_the_files_read(&mut parked, &steps, earlier, true);
+            if parked.by_file.contains(&false) {
+                steps = vec![super::robot::whole_line(&parked.line)];
+            }
+            let mut captures = Captures { by_an_engine: true, ..Captures::default() };
+            steps = self.carried(target, &steps, &parked, &mut captures).unwrap_or_else(|e| {
+                self.uncarried.borrow_mut().insert(format!("{e:#}"));
+                Vec::new()
+            });
         }
         for (field, text) in names_outside_lists(&steps, target) {
             self.uncarried.borrow_mut().insert(format!(
@@ -4238,7 +4373,7 @@ fn one_line_read_command(cmd: &str) -> Option<String> {
 /// is not a reference to the file's contents: it is a command the build runs.
 /// Nor is one whose path holds a brace, because a reference to a file ends at
 /// the first one.
-fn read_file_command(cmd: &str) -> Option<&str> {
+pub(crate) fn read_file_command(cmd: &str) -> Option<&str> {
     let mut words = cmd.split_whitespace();
     if words.next() != Some("cat") {
         return None;
@@ -4786,13 +4921,16 @@ mod tests {
         assert_eq!(m.expand("v`cat version.txt suffix.txt`"), "v`cat version.txt suffix.txt`");
     }
 
-    /// A substitution that reads a FILE resolves to a reference to what the file
-    /// holds, not to what it happens to hold at plan time, and each file is
-    /// its own reference. EFO reads two: `` v`cat version.txt` `` in six release
-    /// strings, and the address of the MONDO release its import is cut from,
-    /// `` curl -sfL `cat $<` `` over `mondo_mirror_version.txt`. A curator edits
-    /// either and the next build stamps the new version, or fetches the new
+    /// What a file the repository holds is stated as a reference to that file where
+    /// a step takes it as one word, never as what it holds at plan time, and each
+    /// file is its own reference. EFO reads two: `` v`cat version.txt` `` in six
+    /// release strings, and the address of the MONDO release its import is cut
+    /// from, `` curl -sfL `cat $<` `` over `mondo_mirror_version.txt`. A curator
+    /// edits either and the next build stamps the new version, or fetches the new
     /// release; and the address is not the version.
+    ///
+    /// Anywhere else the command is the line's shell's to run, and so it is where a
+    /// step before it may write the file, which holds something else by then.
     #[test]
     fn a_file_read_is_a_reference_to_that_file_not_a_value() {
         let dir = std::env::temp_dir().join(format!("owlmake_vf_{}", std::process::id()));
@@ -4803,7 +4941,8 @@ mod tests {
         let main = dir.join("Makefile");
         std::fs::write(
             &main,
-            "mirror/mondo.owl: mondo_mirror_version.txt\n\
+            "NOW := $(shell cat version.txt)\n\
+             mirror/mondo.owl: mondo_mirror_version.txt\n\
              \tcurl -sfL `cat $<` -o $@\n\
              tmp/id.txt:\n\
              \techo 7 > $@\n",
@@ -4812,18 +4951,49 @@ mod tests {
 
         let mut m = MakeModel::parse_file(&main).unwrap();
         m.base_dir = Some(dir.clone());
-        assert_eq!(
-            m.expand_with("http://www.ebi.ac.uk/efo/releases/v`cat version.txt`/efo.owl", &Autos::default()),
-            "http://www.ebi.ac.uk/efo/releases/v{file:version.txt}/efo.owl"
-        );
         let mut autos = Autos::default();
         autos.set("<", "mondo_mirror_version.txt");
         autos.set("@", "mirror/mondo.owl");
-        assert_eq!(
-            m.expand_with("curl -sfL `cat $<` -o $@", &autos),
-            "curl -sfL {file:mondo_mirror_version.txt} -o mirror/mondo.owl"
-        );
-        assert_eq!(m.expand("$(shell cat 'version.txt')"), "{file:version.txt}");
+        // The steps of a line as a plan states them, or nothing where its shell runs it.
+        let stated = |line: &str, earlier: &str| {
+            let parse = |line: &str| super::super::robot::parse_recipe_line(line, "robot");
+            let ontology = |line: &str| line.starts_with("robot");
+            let (mut parked, read) = m.recipe_line(line, &autos, "mirror/mondo.owl", &parse, &ontology);
+            m.name_the_files_read(&mut parked, &read, &parse(earlier), false);
+            if parked.runs_backticks() || parked.needs_its_shell(&read, ontology(line)) {
+                return String::new();
+            }
+            let steps = m.carry("mirror/mondo.owl", &read, &parked, &mut Captures::default()).unwrap();
+            let steps: Vec<_> = steps.iter().map(crate::spec::StepSpec::from_step).collect();
+            serde_json::to_string(&steps).unwrap()
+        };
+        let fetch = "curl -sfL `cat $<` -o $@";
+        for (line, earlier, holds) in [
+            (fetch, "", r#""url":"{file:mondo_mirror_version.txt}""#),
+            (fetch, "mkdir -p mirror", r#""url":"{file:mondo_mirror_version.txt}""#),
+            ("robot annotate -i a -O http://x.org/v`cat version.txt`/x", "", "http://x.org/v{file:version.txt}/x"),
+            ("robot annotate -i a -V \"http://x.org/v`cat version.txt`/x\"", "", "http://x.org/v{file:version.txt}/x"),
+            ("robot annotate -i a -V http://x.org/v$(NOW)/x", "", "http://x.org/v{file:version.txt}/x"),
+            ("robot annotate -i a -V http://x.org/v$(shell cat 'version.txt')/x", "./tag.sh", "http://x.org/v{file:version.txt}/x"),
+            // One any other command of the configuration is written as.
+            ("robot annotate -i a -O http://x.org/v$(shell cat version.txt)/x", "", "http://x.org/v{capture:1}/x"),
+            ("robot annotate -i a -O http://x.org/v$(NOW)/x", "", "http://x.org/v{capture:NOW}/x"),
+        ] {
+            assert!(stated(line, earlier).contains(holds), "`{line}`: {}", stated(line, earlier));
+        }
+        for (line, earlier) in [
+            (fetch, "echo http://x.org/y > mondo_mirror_version.txt"),
+            (fetch, "./tag.sh"),
+            ("echo a > version.txt && curl -sfL `cat version.txt` -o $@", ""),
+            ("echo `cat version.txt` > $@", ""),
+            ("cp `cat version.txt` $@", ""),
+            ("robot annotate -i a -a rdfs:comment \"`cat version.txt`\"", ""),
+            ("robot merge -i `cat version.txt` -o $@", ""),
+            ("robot merge -i $(shell cat version.txt) -o $@", ""),
+            (fetch.replace("$<", "tmp/id.txt").as_str(), ""),
+        ] {
+            assert_eq!(stated(line, earlier), "", "`{line}` after `{earlier}`");
+        }
         // A file a rule makes holds nothing until the build has made it: the
         // build runs the command, as any other.
         assert_eq!(

@@ -2364,6 +2364,7 @@ fn generate_patterns(repo: &Repo, plan: &Plan) -> Result<bool> {
     // post-processing the repo adds, such as OBA's `query --update`.
     let steps: Vec<crate::plan::step::Step> =
         dosdp.steps.iter().cloned().map(crate::spec::StepSpec::into_step).collect();
+    let steps = steps_with_files(repo, &steps)?.unwrap_or(steps);
     let work = made_work_dir(&repo.dir).unwrap_or_else(|_| work_dir(&repo.dir));
     let mut defs = run_steps(repo, &steps, defs, &catalog, &work, Some(&dosdp.output), true, true, None, &mut Made::Nowhere)?;
     // `definitions.owl` declares only the default prefixes (`:` bound to the
@@ -4169,9 +4170,10 @@ fn build_import_module_steps(
     // `<…/GOCHE_*>`).
     model = drop_excluded(model, plan)?;
 
-    // The commands whose output the module's steps take run now, the mirror
-    // being there to read.
+    // The commands whose output the module's steps take run now, and the files
+    // they refer to are read, the mirror being there to read.
     let captured = steps_with_captures(repo, &imp.output, &imp.steps)?;
+    let captured = steps_with_files(repo, captured.as_deref().unwrap_or(&imp.steps))?.or(captured);
     // The terms of an extract or a filter are the ones the step names, and none
     // come from anywhere else: a step that names none is judged as the command
     // is, which refuses an `extract` without terms.
@@ -4183,7 +4185,7 @@ fn build_import_module_steps(
     // The module is written in the format its pipeline converts to; one that
     // names none is RDF/XML. A module a command of the pipeline worked on, or put
     // there, is the file it left.
-    if !matches!(made, Made::Edited | Made::Put) {
+    if made.is_left_to_the_end() {
         let format = steps_format(&imp.output, steps).unwrap_or(crate::io::Format::RdfXml);
         crate::io::save_as(&mut model, &out, format)?;
     }
@@ -4433,18 +4435,21 @@ fn run_shell_step_of(repo: &Repo, step: &Step, target: Option<&str>) -> Result<(
 /// names the file the version is read from, that file gave none when the build
 /// started, and the run named none itself.
 fn refuse_without_a_version(repo: &Repo, target: &str) -> Result<()> {
-    if !repo.plan.version.is_empty() {
+    // A version made of what a file holds stays a reference to it where the file
+    // cannot be read.
+    let of_a_file = crate::plan::file_refs(&repo.plan.version).first().map(|file| file.to_string());
+    if of_a_file.is_none() && !repo.plan.version.is_empty() {
         return Ok(());
     }
-    let Some(file) = &repo.plan.version_file else { return Ok(()) };
+    let Some(file) = &of_a_file.or_else(|| repo.plan.version_file.clone()) else { return Ok(()) };
     let path = repo.dir.join(file);
     let why = match std::fs::read_to_string(&path) {
         Ok(_) => "holds nothing".to_string(),
         Err(e) => format!("cannot be read: {e}"),
     };
     bail!(
-        "target `{target}` uses the release version, which is what {} holds (the plan's `version_file`), and \
-         that file {why}. A run can name the version itself, with VERSION=",
+        "target `{target}` uses the release version, which the plan takes from what {} holds, and that file \
+         {why}. A run can name the version itself, with VERSION=",
         path.display()
     )
 }
@@ -4586,6 +4591,87 @@ fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Opti
         Ok(Some(bind_captures(text, &|n| lookup(n).map(|(v, _)| v))))
     })?;
     Ok(Some(bound))
+}
+
+/// The steps of a recipe as they run, once each file whose contents they refer to
+/// ([`crate::plan::file_ref`]) is read: `None` when they refer to none.
+///
+/// The files are read here, as the recipe is about to run and what its target
+/// needs is made. A step that refers to one that is not there, or that holds no
+/// text the step can take, is refused in its place: that step fails, for want of
+/// the file, and with it a command the recipe lets fail or a target nothing else
+/// waits for.
+fn steps_with_files(repo: &Repo, steps: &[Step]) -> Result<Option<Vec<Step>>> {
+    let mut refers = false;
+    crate::spec::rewrite_step_strings(steps, &mut |_, _, text| {
+        refers |= !crate::plan::file_refs(text).is_empty();
+        Ok(None)
+    })?;
+    if !refers {
+        return Ok(None);
+    }
+    fn read(repo: &Repo, steps: &[Step]) -> Vec<Step> {
+        steps.iter().map(|step| read_one(repo, step)).collect()
+    }
+    fn read_one(repo: &Repo, step: &Step) -> Step {
+        // The steps a step holds are each read, and refused, by themselves.
+        let (alone, held) = match step {
+            Step::MayFail(steps) => return Step::MayFail(read(repo, steps)),
+            Step::OrElse { steps, command, requires } => {
+                let alone = Step::OrElse { steps: Vec::new(), command: command.clone(), requires: requires.clone() };
+                (alone, (read(repo, steps), Vec::new()))
+            }
+            Step::Branch { condition, then_steps, else_steps } => {
+                let alone = Step::Branch { condition: condition.clone(), then_steps: Vec::new(), else_steps: Vec::new() };
+                (alone, (read(repo, then_steps), read(repo, else_steps)))
+            }
+            step => (step.clone(), Default::default()),
+        };
+        let bound = crate::spec::rewrite_step_strings(std::slice::from_ref(&alone), &mut |position, _, text| {
+            if crate::plan::file_refs(text).is_empty() {
+                return Ok(None);
+            }
+            let bound = crate::plan::bind_files(text, &mut |file| crate::spec::read_as_text(&repo.dir, file))?;
+            // The reference is to the one word the file holds. A command line reads
+            // it as it reads the rest of the line, and any other step as it stands.
+            for file in crate::plan::file_refs(text) {
+                let holds = crate::spec::read_as_text(&repo.dir, file)?;
+                if let Some(why) = no_plain_word(&holds, &bound, position == crate::spec::StepText::ShellLine) {
+                    bail!(
+                        "{} {why}, and the step that refers to it as `{}` takes one plain word there",
+                        repo.dir.join(file).display(),
+                        crate::plan::file_ref(file)
+                    );
+                }
+            }
+            Ok(Some(bound))
+        });
+        match bound.map(|mut steps| steps.pop()) {
+            Err(e) => Step::Refused { message: format!("{e:#}") },
+            Ok(Some(Step::OrElse { command, requires, .. })) => Step::OrElse { steps: held.0, command, requires },
+            Ok(Some(Step::Branch { condition, .. })) => {
+                Step::Branch { condition, then_steps: held.0, else_steps: held.1 }
+            }
+            Ok(Some(step)) => step,
+            Ok(None) => step.clone(),
+        }
+    }
+    Ok(Some(read(repo, steps)))
+}
+
+/// Why `text`, which stands in the word `word`, is no single word that is taken as
+/// it is, where it is none. A shell makes several words of one that holds a blank,
+/// and file names of a pattern, except in an address: no file has such a name. In
+/// the text of a command line (`in_a_line`) the pattern is the shell's to read.
+fn no_plain_word(text: &str, word: &str, in_a_line: bool) -> Option<String> {
+    if text.is_empty() {
+        return Some("holds nothing".to_string());
+    }
+    if text.contains(char::is_whitespace) {
+        return Some(format!("holds several words (`{text}`)"));
+    }
+    (!in_a_line && text.contains(['*', '?', '[']) && !word.contains("://"))
+        .then(|| format!("holds a pattern of file names (`{text}`)"))
 }
 
 /// Whether a chained command hands on the ontology it was given as it was.
@@ -5430,18 +5516,28 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
 /// older than one of them. OBA's `mirror/swisslipids.owl` merges five
 /// `tmp/sl_*.ttl`, each the answer to a query file a rule writes from the
 /// import's term list, so a new term reaches the mirror through both rules.
-/// A file no rule makes is a source, read as it stands. What the rule needs made
-/// before it and is not made from is brought up to date after those.
+/// A file no rule makes is a source, read as it stands: one the steps read for
+/// what it holds, a pinned address, has to be there, whether or not the mirror is
+/// made again. What the rule needs made before it and is not made from is brought
+/// up to date after those.
 fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()> {
     if imp.mirror_steps.is_empty() {
         return Ok(());
     }
+    let mut held = std::collections::BTreeSet::new();
+    crate::spec::rewrite_step_strings(&imp.mirror_steps, &mut |_, _, text| {
+        held.extend(crate::plan::file_refs(text).into_iter().map(str::to_string));
+        Ok(None)
+    })?;
     for input in imp.mirror_inputs.iter().chain(&imp.mirror_order_only) {
         let rel = mirror_input_path(input);
         if repo.target(&rel).is_some() {
             let mut seen = std::collections::HashSet::new();
             run_target_recipe_inner(repo, &rel, &mut seen)
                 .with_context(|| format!("import `{}`: building mirror input {rel}", imp.id))?;
+        } else if held.contains(&rel) {
+            crate::spec::read_as_text(&repo.dir, &rel)
+                .with_context(|| format!("import `{}`: what its mirror is made from", imp.id))?;
         }
     }
     Ok(())
@@ -5472,12 +5568,17 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     let staged = staged_mirror(repo, &imp.id);
     let written = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     let (staged_before, dest_before) = (written(&staged), written(dest));
-    let writes = mirror_writes(&imp.mirror_steps);
+    let taken = steps_with_files(repo, &imp.mirror_steps)?;
+    let steps = taken.as_deref().unwrap_or(&imp.mirror_steps);
+    let writes = mirror_writes(steps);
     let stages = || written(&staged) != staged_before || writes.iter().any(|w| repo.dir.join(w) == staged);
 
-    let mut rest = imp.mirror_steps.as_slice();
+    let mut rest = steps;
     let mut fetched: Option<PathBuf> = None;
-    while let Some(step) = rest.first().filter(|s| matches!(s, Step::File(_) | Step::MayFail(_) | Step::OrElse { .. }) && !works_on_model(s)) {
+    let on_its_own = |s: &&Step| {
+        matches!(s, Step::File(_) | Step::MayFail(_) | Step::OrElse { .. } | Step::Refused { .. }) && !works_on_model(s)
+    };
+    while let Some(step) = rest.first().filter(on_its_own) {
         run_on_its_own(repo, step, &catalog, &work)?;
         for op in fetches(step) {
             if let FileOp::Fetch { dst, .. } = op {
@@ -5574,6 +5675,7 @@ fn run_on_its_own(repo: &Repo, step: &Step, catalog: &BTreeMap<String, PathBuf>,
             run_steps(repo, std::slice::from_ref(step), none, catalog, work, None, false, false, None, &mut Made::Nowhere)?;
             Ok(())
         }
+        Step::Refused { message } => bail!("{message}"),
         s => run_shell_step(repo, s),
     }
 }
@@ -5636,6 +5738,8 @@ fn run_custom_mirror(repo: &Repo, id: &str, recorded: &[Step]) -> Result<()> {
     // line and is run as one.
     if !recorded.is_empty() {
         refuse_steps_without_a_version(repo, &target, recorded)?;
+        let taken = steps_with_files(repo, recorded)?;
+        let recorded = taken.as_deref().unwrap_or(recorded);
         status!("mirror: {id} (custom) — running the recorded mirror steps");
         for step in recorded {
             match step {
@@ -6248,9 +6352,12 @@ fn run_artefact_steps(
     repo.own_variables_hold(a)?;
     refuse_steps_without_a_version(repo, &a.target, &a.steps)?;
     // The commands whose output this target's steps take run first, now that
-    // its prerequisites are made, and the steps run as they read with it.
+    // its prerequisites are made, and the files they refer to are read; the steps
+    // run as they read with both.
+    let captured = steps_with_captures(repo, &a.target, &a.steps)?;
+    let taken = steps_with_files(repo, captured.as_deref().unwrap_or(&a.steps))?.or(captured);
     let captured;
-    let a = match steps_with_captures(repo, &a.target, &a.steps)? {
+    let a = match taken {
         Some(steps) => {
             captured = crate::plan::ArtefactPlan { steps, ..a.clone() };
             &captured

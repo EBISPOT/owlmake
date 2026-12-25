@@ -28,6 +28,8 @@ pub(crate) struct Structural {
     decides: String,
     /// A conditional tests the answer.
     tests: bool,
+    /// The answer is a name the plan states, or part of one, as it is given.
+    is_a_name: bool,
 }
 
 impl Structural {
@@ -36,6 +38,7 @@ impl Structural {
         Structural {
             decides: format!("it names the targets of the rule `{}`", rule.trim()),
             tests: false,
+            is_a_name: true,
         }
     }
 
@@ -45,6 +48,7 @@ impl Structural {
         Structural {
             decides: format!("it names the prerequisites of `{}`", targets.trim()),
             tests: false,
+            is_a_name: true,
         }
     }
 
@@ -54,19 +58,31 @@ impl Structural {
         Structural {
             decides: format!("the conditional on `{}` tests it", operand.trim()),
             tests: true,
+            is_a_name: false,
         }
     }
 
     /// A function takes the output apart, and what it makes of it is part of
-    /// the plan: a list walked word by word, a pattern applied to each name.
+    /// the plan: a list walked word by word, a pattern applied to each name. One
+    /// that gives back a word as it was given, with or without text beside it,
+    /// makes a name of a name.
     pub(crate) fn function(call: &str) -> Structural {
-        Structural { decides: format!("`$({})` computes names the plan states out of it", call.trim()), tests: false }
+        let name = call.split_whitespace().next().unwrap_or_default();
+        Structural {
+            decides: format!("`$({})` computes names the plan states out of it", call.trim()),
+            tests: false,
+            is_a_name: matches!(name, "firstword" | "lastword" | "addprefix" | "addsuffix"),
+        }
     }
 
     /// The value is part of the name of the variable the reference
     /// `$(reference)` reads, so it decides which variable that is.
     pub(crate) fn variable_name(reference: &str) -> Structural {
-        Structural { decides: format!("it names the variable `$({})` reads", reference.trim()), tests: false }
+        Structural {
+            decides: format!("it names the variable `$({})` reads", reference.trim()),
+            tests: false,
+            is_a_name: false,
+        }
     }
 
     /// Whether a conditional tests the answer: it then decides which rules
@@ -75,12 +91,19 @@ impl Structural {
         self.tests
     }
 
+    /// Whether the plan states the answer as it is given, as a name or a part of
+    /// one: it may then say that the name is what a file holds.
+    pub(crate) fn is_a_name(&self) -> bool {
+        self.is_a_name
+    }
+
     /// The plan states the value of `expression` outside any recipe: a
     /// product's name, a directory, a setting.
     pub(crate) fn plan_value(expression: &str) -> Structural {
         Structural {
             decides: format!("the plan states what `{}` is", expression.trim()),
             tests: false,
+            is_a_name: true,
         }
     }
 
@@ -90,13 +113,14 @@ impl Structural {
         Structural {
             decides: format!("it names a path in the `{field}` of a step of `{target}`"),
             tests: false,
+            is_a_name: true,
         }
     }
 
     /// The output names files given to `what`, which owlmake builds with an
     /// engine of its own.
     pub(crate) fn engine(what: &str) -> Structural {
-        Structural { decides: format!("it names files of {what}"), tests: false }
+        Structural { decides: format!("it names files of {what}"), tests: false, is_a_name: true }
     }
 
     /// The value is a whole word of the command line a step of `target` is
@@ -105,13 +129,14 @@ impl Structural {
         Structural {
             decides: format!("it is a word of a step of `{target}`"),
             tests: false,
+            is_a_name: false,
         }
     }
 
     /// The value stands in the recipe of `what`, which is built by an engine
     /// of owlmake's own and not by steps a plan states.
     pub(crate) fn engine_recipe(what: &str) -> Structural {
-        Structural { decides: format!("it stands in the recipe of {what}"), tests: false }
+        Structural { decides: format!("it stands in the recipe of {what}"), tests: false, is_a_name: false }
     }
 
     /// The exit status says whether the build configuration is the one its
@@ -120,6 +145,7 @@ impl Structural {
         Structural {
             decides: "it checks the build configuration against the rules generated from it".to_string(),
             tests: false,
+            is_a_name: false,
         }
     }
 
