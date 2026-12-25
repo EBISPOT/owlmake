@@ -4233,6 +4233,33 @@ fn report_counts_a_violation_without_a_property_and_lists_no_statement() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A quote in a literal value stands behind a backslash in a report's tables and
+/// in the rows it prints, before the table's own quoting doubles it; a line
+/// break and a backslash stand as they are, and so does a quote in the label of
+/// an entity. As ROBOT 1.9.10 writes each (`scripts/gen_report_quotes_fixture.sh`).
+#[test]
+fn a_report_escapes_the_quotes_of_a_literal_value() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/report-quotes");
+    let expected = |name: &str| std::fs::read_to_string(fixture.join(name)).unwrap();
+    let report = |args: &[&str], out: Option<&std::path::Path>| {
+        let mut cmd = bin();
+        cmd.args(["report", "-i", "quotes.ofn", "--profile", "profile.txt", "--fail-on", "none"]).args(args);
+        if let Some(out) = out {
+            cmd.arg("-o").arg(out);
+        }
+        let run = cmd.current_dir(&fixture).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        String::from_utf8(run.stdout).unwrap()
+    };
+    for (name, args) in [("labels.tsv", &["--labels", "true"][..]), ("curies.csv", &[]), ("curies.html", &[])] {
+        let out = tmp(name);
+        report(args, Some(&out));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected(name), "{name}");
+        let _ = std::fs::remove_file(&out);
+    }
+    assert_eq!(report(&[], None), expected("printed.txt"));
+}
+
 /// A query that does not project `?entity` is warned about like any other
 /// missing variable. It stops the report only when one of its rows comes back,
 /// as such a row names nothing to report.

@@ -20,6 +20,7 @@
 //! one there skips the rule (or the row) as defence, degrading the report instead
 //! of aborting a build.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
@@ -322,6 +323,19 @@ pub struct ReportRow {
     /// it out, and YAML and JSON give its subject alone.
     pub property: Option<String>,
     pub value: String,
+    /// Whether `value` is the text of a literal rather than an entity's name.
+    pub literal: bool,
+}
+
+impl ReportRow {
+    /// The Value cell of a table and of a printed row. A quote in a literal
+    /// stands behind a backslash there; an entity's label is as it is stated.
+    pub fn value_cell(&self) -> Cow<'_, str> {
+        match self.literal && self.value.contains('"') {
+            true => Cow::Owned(self.value.replace('"', "\\\"")),
+            false => Cow::Borrowed(&self.value),
+        }
+    }
 }
 
 pub struct ReportResult {
@@ -341,10 +355,12 @@ impl ReportResult {
 
     /// The violations that list a statement, each as its table row: Level /
     /// Rule Name / Subject / Property / Value.
-    pub fn table_rows(&self) -> impl Iterator<Item = [&str; 5]> {
+    pub fn table_rows(&self) -> impl Iterator<Item = [Cow<'_, str>; 5]> {
         self.rows.iter().filter_map(|r| {
             let property = r.property.as_deref()?;
-            Some([r.level.label(), &r.rule, &r.subject, property, &r.value])
+            let [level, rule, subject, property] =
+                [r.level.label(), &r.rule, &r.subject, property].map(Cow::Borrowed);
+            Some([level, rule, subject, property, r.value_cell()])
         })
     }
 
@@ -558,6 +574,8 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
             };
             let property = binding(prop_idx);
             let value = binding(value_idx).unwrap_or_default();
+            // A term's TSV form opens with a quote exactly where it is a literal.
+            let literal = value_idx.and_then(|idx| cell(idx).1).is_some_and(|tsv| tsv.starts_with('"'));
 
             rows.push(ReportRow {
                 level: rule.severity,
@@ -566,6 +584,7 @@ pub fn run_report_with_profile(model: &Model, rules: &[ReportRule]) -> Result<Re
                 subject,
                 property,
                 value,
+                literal,
             });
         }
         let by_entity = crate::sparql::solution_modifiers(&query)
