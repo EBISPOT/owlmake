@@ -20,10 +20,6 @@ use super::robot;
 use super::workflows::Version;
 use super::OdkRepo;
 
-/// The newest artefact-format generation owlmake's version-gated output
-/// behaviours know about, used when a repo pins none.
-const CURRENT_ROBOT: Version = (1, 9, 10);
-
 pub fn build(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let plan = match repo.edit_file {
         Some(_) => build_edit_only(repo, only),
@@ -961,6 +957,18 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 imports.push(own.clone().into_plan(&repo.dir, &mirror_dir(make), merged_cached));
                 continue;
             }
+            // A name in the list of imports is no rule. A module the configuration
+            // has none for is a file of the repository, as a mirror is, and what
+            // the plan records is the mirror alone, where there is a rule for it.
+            // Under a merged import the merged module is what is built, and the
+            // products say what it is drawn from.
+            if !use_base_merging && make.rule_for(&output).is_none() {
+                let steps = mirror_steps(repo, &p.id);
+                if !steps.is_empty() {
+                    imports.push(mirror_only(repo, &p.id, source, steps));
+                }
+                continue;
+            }
             let mut steps = import_pipeline(repo, p, &obobase);
             // One that only `extends` appends its steps to that standard pipeline.
             if let Some(own) = repo.own_imports().iter().find(|i| i.id == p.id && i.extends) {
@@ -1523,9 +1531,9 @@ fn unrun_commands(value: &serde_json::Value, found: &mut std::collections::BTree
 }
 
 /// Give each target that opens the edit file as an ontology the modules of its
-/// import closure that this run has to make before the target can read them:
-/// those the plan builds and `to_make` says are the run's to make, by the
-/// module's path. Any other is read as it stands.
+/// import closure that the plan builds, for a run that asked for the imports to
+/// be rebuilt: they are made again before the target reads them. No other run
+/// asks this, and a target of one needs what its rule names.
 ///
 /// A module whose own pipeline is seeded from such a target — the merged
 /// module, drawn from the merged edit file — is left out, since neither could
@@ -1533,7 +1541,7 @@ fn unrun_commands(value: &serde_json::Value, found: &mut std::collections::BTree
 ///
 /// What this adds is a fact about the checkout and the run, so it is worked out
 /// for a plan that is about to run and never written into one.
-pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan, to_make: &dyn Fn(&str) -> bool) {
+pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan) {
     let dbg = std::env::var_os("OM_CLOSURE_DEBUG").is_some();
     let Some(edit) = plan.edit_file.clone() else {
         if dbg {
@@ -1571,7 +1579,6 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan, to_make: &dyn Fn
         .filter_map(|iri| crate::cmd::catalog_resolve(&catalog, iri))
         .filter_map(|p| Some((dir_rel(&p)?, p.display().to_string())))
         .filter(|(out, _)| plan.imports.iter().any(|i| !i.is_mirror_only() && i.output == *out))
-        .filter(|(out, _)| to_make(out))
         .collect();
     modules.sort_by_key(|(out, _)| plan.imports.iter().position(|i| i.output == *out));
     if modules.is_empty() {
@@ -2962,6 +2969,29 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
     products.map(|p| format!("components/{}", p.filename)).collect()
 }
 
+/// The ODK release the repo itself declares, if it declares one.
+///
+/// A repo built by the image states its release — in the Makefile's
+/// `ODK_VERSION_MAKEFILE`, in the wrapper script beside it, or as the `container:` of its
+/// workflows. A repo with a hand-written Makefile that launches its own tool
+/// states no release at all, and `None` is the honest answer: what it emulates is
+/// a tool version, recorded separately.
+fn odk_declared_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Option<Version> {
+    use super::workflows::odk_image_version;
+    let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
+    if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
+        return None;
+    }
+    let declared = var("ODK_VERSION_MAKEFILE");
+    let declared = declared.trim().trim_start_matches('v');
+    let parts: Vec<u32> = declared.split('.').filter_map(|p| p.parse().ok()).collect();
+    match parts.as_slice() {
+        [maj, min, patch, ..] => Some((*maj, *min, *patch)),
+        [maj, min] => Some((*maj, *min, 0)),
+        _ => odk_image_version(&repo.root, &repo.dir),
+    }
+}
+
 /// The artefact-format generation this repo's own build resolves to, as the repo
 /// itself declares it — in its generated Makefile, in `run.sh`, or in the
 /// workflow that installs its toolchain.
@@ -2986,36 +3016,15 @@ fn declared_components(repo: &OdkRepo) -> Vec<String> {
 /// `.github/workflows/`. EFO installs v1.9.7 there — the same generation its
 /// `ROBOT = ../../bin/robot` launcher points at — so `efo.json` carries no
 /// nested `meta`.
-/// The ODK release the repo itself declares, if it declares one.
 ///
-/// A repo built by the image states its release — in the Makefile's
-/// `ODK_VERSION_MAKEFILE`, in the wrapper script beside it, or as the `container:` of its
-/// workflows. A repo with a hand-written Makefile that launches its own tool
-/// states no release at all, and `None` is the honest answer: what it emulates is
-/// a tool version, recorded separately.
-fn odk_declared_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Option<Version> {
-    use super::workflows::odk_image_version;
-    let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
-    if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
-        return None;
-    }
-    let declared = var("ODK_VERSION_MAKEFILE");
-    let declared = declared.trim().trim_start_matches('v');
-    let parts: Vec<u32> = declared.split('.').filter_map(|p| p.parse().ok()).collect();
-    match parts.as_slice() {
-        [maj, min, patch, ..] => Some((*maj, *min, *patch)),
-        [maj, min] => Some((*maj, *min, 0)),
-        _ => odk_image_version(&repo.root, &repo.dir),
-    }
-}
-
-fn emulate_robot_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Version {
+/// A repo that says neither has none, and its outputs follow owlmake's own
+/// conventions.
+fn emulate_robot_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> Option<Version> {
     use super::workflows::{ci_robot_version, odk_image_version, odk_robot_version};
     let var = |name: &str| make.expand(&format!("$({name})")).trim().to_string();
     if var("ANNOTATE_ONTOLOGY_VERSION").is_empty() {
         // Not ODK-generated: the repo's CI is the statement of which version runs.
-        // Absent one, assume the current generation.
-        return ci_robot_version(&repo.root).unwrap_or(CURRENT_ROBOT);
+        return ci_robot_version(&repo.root);
     }
     let declared = var("ODK_VERSION_MAKEFILE");
     let declared = declared.trim().trim_start_matches('v');
@@ -3023,12 +3032,11 @@ fn emulate_robot_version(repo: &OdkRepo, make: &super::makefile::MakeModel) -> V
     let odk = match parts.as_slice() {
         [maj, min, patch, ..] => Some((*maj, *min, *patch)),
         [maj, min] => Some((*maj, *min, 0)),
-        // The Makefile does not say. The repo still does, in `run.sh` and in the
-        // `container:` its workflows name — and if it says nothing anywhere, the
-        // ODK it would be built with today is the current one.
+        // The Makefile does not say. The repo still may, in `run.sh` and in the
+        // `container:` its workflows name.
         _ => odk_image_version(&repo.root, &repo.dir),
     };
-    odk.map_or(CURRENT_ROBOT, odk_robot_version)
+    odk.map(odk_robot_version)
 }
 
 /// Whether the repo's `$(ROBOT)` launcher carries one of the given global flags.
@@ -3046,8 +3054,7 @@ fn robot_global_flag(make: &super::makefile::MakeModel, names: &[&str]) -> bool 
 /// existed, let alone which targets it gated.
 ///
 /// A group with no targets is not recorded: a switch that gates nothing is inert
-/// plan content, and EFO is the case (its mirrors come from `get_mirrors.sh`, so
-/// it has no `mirrors` group at all).
+/// plan content.
 fn refresh_groups(
     make: &super::makefile::MakeModel,
     imports: &[ImportPlan],
@@ -3059,24 +3066,17 @@ fn refresh_groups(
     use crate::plan::{Freshness, RefreshGroup};
     let mirrordir = mirror_dir(make);
 
-    // Every import owlmake can actually re-fetch, at the path it fetches into.
-    //
-    // NOT `make.rule_for(...)`: a repo does not need a mirror RULE for owlmake to
-    // know where its mirrors come from. EFO has none — it fetches with a
-    // `get_mirrors.sh` beside the Makefile, which ingest reads
-    // (`crate::odk::scan_mirror_scripts`), and that is why the plan records
-    // `mondo <- .../mondo/mondo-base.owl` rather than a guessed PURL. Keying the
-    // group on make rules would throw that knowledge away and leave EFO with no
-    // `mirrors` group at all, refusing `--rebuild mirrors` on a repo whose
-    // mirrors owlmake can fetch perfectly well.
-    //
-    // Every import, however its mirror is obtained. A custom mirror is fetched by
-    // replaying the repo's own recipe rather than by a single GET, and `MIR` gates
-    // it exactly as it gates a URL one — so it belongs in the list that enumerates
-    // what the switch reaches. ECTO's `mirror/foodon.owl` is the case: eighteen
-    // imports, one of them custom, and `--rebuild mirrors` covers all eighteen.
+    // The mirror of every import the build makes one for, at the path it is made
+    // at. A custom mirror is made by replaying the repo's own recipe rather than
+    // by a single GET, and `MIR` gates it exactly as it gates a URL one — so it
+    // belongs in the list that enumerates what the switch reaches. ECTO's
+    // `mirror/foodon.owl` is the case: eighteen imports, one of them custom, and
+    // `--rebuild mirrors` covers all eighteen. A mirror nothing in the build makes
+    // is a file, and no switch reaches it: of EFO's fourteen, the group holds the
+    // one its Makefile has a rule for.
     let mut mirrors: Vec<String> = imports
         .iter()
+        .filter(|i| !i.has_no_mirror_rule())
         .map(|i| format!("{mirrordir}/{}.owl", i.id))
         .collect();
     // A rule's own guard decides its group. The merged mirror is the case in
@@ -3215,20 +3215,18 @@ fn refresh_groups(
     // The release depends on it, so `make all` re-fetches and `Rebuild` is what
     // the build does.
     //
-    // A mirror with no rule is never fetched by a build: EFO's come from a
-    // `get_mirrors.sh` that no target invokes, so `make all` builds from what is
-    // on disk. And a mirror whose rule is made from FILES is an ordinary file
-    // target, fetched when it is absent or older than one of them — EFO's
+    // A mirror whose rule is made from FILES is an ordinary file target, fetched
+    // when it is absent or older than one of them — EFO's
     // `mirror/mondo.owl: mondo_mirror_version.txt`, the one MONDO release its
-    // import is cut from. Neither is fetched again by a build that finds it in
-    // place, so for both the default is `Keep`; the files a rule is made from
-    // are recorded with the mirror (`ImportPlan::mirror_inputs`), and a mirror
-    // kept by default is still made again when one of them is newer than it.
+    // import is cut from. A build that finds it in place does not fetch it again,
+    // so the default is `Keep`; the files a rule is made from are recorded with
+    // the mirror (`ImportPlan::mirror_inputs`), and a mirror kept by default is
+    // still made again when one of them is newer than it.
     //
     // Recording the wrong one silently changes what a release CONTAINS, because
-    // the mirrors are its upstream input — a `Rebuild` default on EFO rebuilt
-    // every import module against whatever upstream had published that morning,
-    // where the build its rules describe used the mirrors on disk.
+    // the mirrors are its upstream input: under `Rebuild` a module is cut from
+    // whatever upstream has published that morning, where the build its rules
+    // describe uses the mirror on disk.
     //
     // A name is no file when the configuration declares it phony, or when it is
     // a bare word with a rule of its own (`mirror-ro`, a `FORCE`).
@@ -3269,8 +3267,8 @@ fn refresh_groups(
     // rebuilds them exactly when it re-fetches those: ECTO's Makefile defaults
     // `MIR = true` and `IMP = true`, so `make all` downloads the mirrors and the
     // merged module — older than what it is extracted from — is rebuilt against
-    // them. EFO downloads nothing, so its committed modules are up to date and
-    // stand.
+    // them. EFO downloads one mirror, and that only when its pin moves, so its
+    // modules are made again when they are older than what they are made from.
     //
     // Recording `keep` unconditionally made a bare build re-fetch every mirror
     // and then publish a release from the committed import anyway: fresh inputs
@@ -4347,15 +4345,32 @@ fn mirror_dir(make: &super::makefile::MakeModel) -> String {
 /// gap: `imports/<id>_import.owl: mirror/<id>.owl` is every ODK import rule, and
 /// treating that prerequisite as unbuildable would make the whole import chain
 /// unrunnable from the plan.
+///
+/// Only what the build has a way to make is here. A mirror nothing makes is a
+/// file ([`ImportPlan::has_no_mirror_rule`]). And `mirror-<id>` names the phony
+/// that fetches a mirror: one whose own rule writes `mirror/<id>.owl` from files
+/// (EFO's `mirror/mondo.owl: mondo_mirror_version.txt`) is an ordinary file
+/// target, asked for by its path alone. The plan tells the two apart by what the
+/// steps write, since the steps of a `mirror-<id>` leave a staged copy for the
+/// build to install, and by whether the mirror is made from a phony; a name they
+/// do not tell of is one the file states (`native_targets`).
 pub(crate) fn native_mirror_targets(
     make: &super::makefile::MakeModel,
     imports: &[ImportPlan],
 ) -> std::collections::HashSet<String> {
     let mirrordir = mirror_dir(make);
-    imports
-        .iter()
-        .flat_map(|i| [format!("mirror-{}", i.id), format!("{mirrordir}/{}.owl", i.id)])
-        .collect()
+    let mut out = std::collections::HashSet::new();
+    for i in imports.iter().filter(|i| !i.has_no_mirror_rule()) {
+        let (file, name) = (format!("{mirrordir}/{}.owl", i.id), format!("mirror-{}", i.id));
+        let is_file = |path: &str| crate::build::same_path(path, &file);
+        let made_from_files = i.mirror_steps.iter().any(|s| puts_file(s, &is_file) || writes_file(s, &is_file))
+            && !i.mirror_inputs.iter().any(|input| make.phony.contains(input));
+        if !made_from_files || make.phony.contains(&name) || make.rule_for(&name).is_some() {
+            out.insert(name);
+        }
+        out.insert(file);
+    }
+    out
 }
 
 /// The pattern products owlmake builds NATIVELY, so they are not plan content.
@@ -4849,8 +4864,8 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // No Makefile was read, so no backtick named a version file: an ODK yaml
         // states its version directly, and `version` below is that literal.
         version_file: None,
-        // No Makefile was read, so the repo stated no ODK release here; the
-        // current tool generation below is the honest default.
+        // No Makefile was read, so the repo stated no ODK release here, and no
+        // tool version either.
         emulate_odk_version: None,
         // A repo with no Makefile has no conditional rule sets, so it exposes no
         // rebuild switches: an empty list is the honest statement, and
@@ -4884,7 +4899,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty()),
         catalog_file: Some(CONVENTIONAL_CATALOG.to_string()),
-        emulate_robot_version: CURRENT_ROBOT,
+        emulate_robot_version: None,
         strict: false,
         xml_entities: false,
         dosdp,
@@ -5164,19 +5179,25 @@ fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> V
             })
             .or_else(|| mirror_input_iri(repo, id))
             .unwrap_or_else(|| "<custom mirror script>".to_string());
-        out.push(ImportPlan {
-            id: id.to_string(),
-            source,
-            output: String::new(),
-            steps: Vec::new(),
-            cached: repo.dir.join(format!("{mirrordir}/{id}.owl")).exists(),
-            gaps: Vec::new(),
-            product: None,
-            mirror_steps: steps,
-            mirror_inputs: mirror_inputs(repo, id),
-        });
+        out.push(mirror_only(repo, id, source, steps));
     }
     out
+}
+
+/// A mirror the build makes by `steps` and makes into no module
+/// ([`ImportPlan::is_mirror_only`]).
+fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> ImportPlan {
+    ImportPlan {
+        id: id.to_string(),
+        source,
+        output: String::new(),
+        steps: Vec::new(),
+        cached: repo.dir.join(format!("{}/{id}.owl", mirror_dir(&repo.make))).exists(),
+        gaps: Vec::new(),
+        product: None,
+        mirror_steps: steps,
+        mirror_inputs: mirror_inputs(repo, id),
+    }
 }
 
 /// Whether a recipe line invokes robot at all — as against running a script, a
@@ -5585,8 +5606,8 @@ pub(crate) fn exec_variables(repo: &OdkRepo) -> std::collections::BTreeMap<Strin
 /// the extraction reads the file that rule makes, which the build makes first:
 /// `cat` joins bytes, so whether a line of one list runs into the first line of
 /// the next is a question of what the lists hold, which the build reads and the
-/// plan never does. When the repo defines no such recipe, the canonical
-/// BOT/make-base pipeline is synthesized from the product's flags.
+/// plan never does. Under a merged import a product may have no recipe of its
+/// own, and the canonical BOT/make-base pipeline is synthesized from its flags.
 fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> Vec<Step> {
     let make = &repo.make;
     let robot_prefix = {

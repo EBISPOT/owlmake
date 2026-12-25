@@ -1,0 +1,13 @@
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/source.owl>
+Declaration(Class(obo:TINY_0000001))
+Declaration(ObjectProperty(obo:TINY_0000009))
+Declaration(NamedIndividual(obo:TINY_0000002))
+Declaration(NamedIndividual(obo:TINY_0000003))
+AnnotationAssertion(rdfs:label obo:TINY_0000001 "a thing")
+AnnotationAssertion(rdfs:label obo:TINY_0000002 "one of them")
+AnnotationAssertion(rdfs:label obo:TINY_0000009 "relates")
+ClassAssertion(obo:TINY_0000001 obo:TINY_0000002)
+ClassAssertion(ObjectSomeValuesFrom(obo:TINY_0000009 obo:TINY_0000001) obo:TINY_0000003)
+)

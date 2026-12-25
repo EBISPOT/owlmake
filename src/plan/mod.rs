@@ -506,8 +506,9 @@ impl ImportPlan {
 
     /// Whether nothing in the build makes this import's mirror: the
     /// configuration has no rule for it and names no source. EFO's
-    /// `mirror/hp.owl` is put there by a script outside the build, and the
-    /// build reads the file as it stands.
+    /// `mirror/hp.owl` is put there by a script outside the build, so it is a
+    /// file like any other the repository holds: a build reads it as it stands,
+    /// never fetches it, and has no target of its name.
     pub fn has_no_mirror_rule(&self) -> bool {
         self.source == "<custom mirror script>" && self.mirror_steps.is_empty()
     }
@@ -1064,7 +1065,12 @@ pub struct Plan {
     /// Recorded rather than sniffed at write time: a plan-only repo has no build
     /// scripts or workflows left to re-read, and an ambient version would decide
     /// artefact bytes from outside the plan.
-    pub emulate_robot_version: (u32, u32, u32),
+    ///
+    /// `None` where the repo states neither a tool version nor a release: its
+    /// outputs then follow owlmake's own conventions, which are the current
+    /// generation's in both of the behaviours above and write named individuals
+    /// besides ([`crate::io::obo::set_instance_frames`]).
+    pub emulate_robot_version: Option<(u32, u32, u32)>,
     /// The ODK release this repo's outputs were made under, when the repo states
     /// one. It settles more than the tool version does — the OBO extended prefix
     /// map is baked into the image and the releases' maps differ by 388 prefixes —
