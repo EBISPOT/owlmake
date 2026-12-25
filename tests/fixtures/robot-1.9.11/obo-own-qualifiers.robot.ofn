@@ -1,0 +1,102 @@
+Prefix(:=<http://purl.obolibrary.org/obo/own.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/own.owl>
+Annotation(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "1.2")
+
+Declaration(Class(<http://purl.obolibrary.org/obo/OWN_1>))
+Declaration(Class(<http://purl.obolibrary.org/obo/OWN_2>))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/own#near>))
+Declaration(AnnotationProperty(<http://example.org/renamed>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/IAO_0000115>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/own#near>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/own#seeAlso>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/own#undeclared>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#checked_by>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasExactSynonym>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#id>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#is_metadata_tag>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#otherKey>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#shorthand>))
+Declaration(AnnotationProperty(rdfs:comment))
+Declaration(AnnotationProperty(rdfs:label))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: <http://example.org/renamed> (renamed)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://example.org/renamed> "http://example.org/renamed")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://example.org/renamed> "renamed")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#is_metadata_tag> <http://example.org/renamed> "true"^^xsd:boolean)
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#shorthand> <http://example.org/renamed> "renamed")
+AnnotationAssertion(rdfs:label <http://example.org/renamed> "renamed")
+
+# Annotation Property: <http://purl.obolibrary.org/obo/IAO_0000115> (definition)
+
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/IAO_0000115> "definition")
+
+# Annotation Property: <http://purl.obolibrary.org/obo/own#near> (near)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/own#near> "near")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/own#near> "near")
+
+# Annotation Property: <http://purl.obolibrary.org/obo/own#seeAlso> (see also)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/own#seeAlso> "seeAlso")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#is_metadata_tag> <http://purl.obolibrary.org/obo/own#seeAlso> "true"^^xsd:boolean)
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/own#seeAlso> "see also")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasDbXref> (database_cross_reference)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasDbXref> "database_cross_reference")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> (has_exact_synonym)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> "has_exact_synonym")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> (has_obo_format_version)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "has_obo_format_version")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#id> (id)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#id> "id")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#shorthand> (shorthand)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#shorthand> "shorthand")
+
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://purl.obolibrary.org/obo/OWN_1> (one)
+
+AnnotationAssertion(Annotation(<http://purl.obolibrary.org/obo/own#seeAlso> "https://example.org/1") Annotation(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> "OWN:ref") Annotation(rdfs:comment "kept") <http://purl.obolibrary.org/obo/IAO_0000115> <http://purl.obolibrary.org/obo/OWN_1> "The first.")
+AnnotationAssertion(<http://purl.obolibrary.org/obo/own#seeAlso> <http://purl.obolibrary.org/obo/OWN_1> "https://example.org/3")
+AnnotationAssertion(<http://purl.obolibrary.org/obo/own#undeclared> <http://purl.obolibrary.org/obo/OWN_1> "https://example.org/5")
+AnnotationAssertion(Annotation(<http://purl.obolibrary.org/obo/own#seeAlso> "https://example.org/2") <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> <http://purl.obolibrary.org/obo/OWN_1> "first")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/OWN_1> "OWN:1")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/OWN_1> "one")
+SubClassOf(Annotation(<http://purl.obolibrary.org/obo/own#seeAlso> "https://example.org/4") Annotation(<http://purl.obolibrary.org/obo/own#undeclared> "too") Annotation(<http://www.geneontology.org/formats/oboInOwl#checked_by> "me") <http://purl.obolibrary.org/obo/OWN_1> <http://purl.obolibrary.org/obo/OWN_2>)
+SubClassOf(Annotation(<http://purl.obolibrary.org/obo/own#near> "really") <http://purl.obolibrary.org/obo/OWN_1> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/own#near> <http://purl.obolibrary.org/obo/OWN_2>))
+
+# Class: <http://purl.obolibrary.org/obo/OWN_2> (two)
+
+AnnotationAssertion(Annotation(<http://example.org/renamed> "by its xref") Annotation(<http://www.geneontology.org/formats/oboInOwl#otherKey> "not a relation") <http://www.geneontology.org/formats/oboInOwl#hasDbXref> <http://purl.obolibrary.org/obo/OWN_2> "X:1")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/OWN_2> "OWN:2")
+AnnotationAssertion(rdfs:label <http://purl.obolibrary.org/obo/OWN_2> "two")
+
+
+)

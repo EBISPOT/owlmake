@@ -295,6 +295,12 @@ impl Reasoner {
             }
         }
         bar.finish(base * 2);
+        // What is related to itself by r is an r-successor, and lies in r's range.
+        for (c, r) in b.self_roles.clone() {
+            for d in b.eff_range.get(&r).cloned().unwrap_or_default() {
+                b.nfs.push(Nf::Sub(c, d));
+            }
+        }
         // Probes last: `∃p.⊤` takes p's ranges, which the RBox pass settled.
         let build = horned_owl::model::Build::new_rc();
         for p in probes {
@@ -330,6 +336,26 @@ impl Reasoner {
         }
         out.sort();
         out
+    }
+
+    /// The restrictions a satisfiable named class is below, each by its property
+    /// and its filler: every `∃p.C`, for `C` a named class, that some named class
+    /// entails.
+    pub fn restrictions_held(&self) -> HashSet<(&str, &str)> {
+        let mut held = HashSet::default();
+        for ((r, x), successors) in &self.state.r_succ {
+            if !self.is_named[*x as usize] || self.state.s[*x as usize].contains(&BOT) {
+                continue;
+            }
+            for &filler in successors.iter().flat_map(|y| &self.state.s[*y as usize]) {
+                if self.is_named[filler as usize] {
+                    if let Some(iri) = &self.class_iri[filler as usize] {
+                        held.insert((self.role_iri[*r as usize].as_str(), iri.as_str()));
+                    }
+                }
+            }
+        }
+        held
     }
 
     /// The object properties whose probe is unsatisfiable — those for which
