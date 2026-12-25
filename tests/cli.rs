@@ -13545,6 +13545,9 @@ fn validate_id_ranges_prints_the_policy_as_json() {
          \x20   idsfor: \"XX\"\n\
          \n\
          AnnotationProperty: allocatedto:\n\
+         AnnotationProperty: iddigits:\n\
+         AnnotationProperty: idprefix:\n\
+         AnnotationProperty: idsfor:\n\
          \n\
          Datatype: idrange:1\n\
          \x20   Annotations:\n\
@@ -13580,13 +13583,10 @@ fn validate_id_ranges_prints_the_policy_as_json() {
     let plain = bin().arg("validate-id-ranges").arg(&good).output().unwrap();
     assert!(plain.status.success() && plain.stdout.is_empty());
 
-    // A range with no owner fails the policy: an error, and no JSON to act on.
+    // Two ranges that share numbers fail the policy: an error, and no JSON to
+    // act on.
     let bad = tmp("bad-idranges.owl");
-    let text = std::fs::read_to_string(&good).unwrap().replace(
-        "\x20   Annotations:\n\x20       allocatedto: \"AI Agent\"\n",
-        "",
-    );
-    assert!(!text.contains("AI Agent"));
+    let text = std::fs::read_to_string(&good).unwrap().replace(">= 2100000", ">= 1999");
     std::fs::write(&bad, text).unwrap();
     let out = bin().args(["validate-id-ranges", "--json"]).arg(&bad).output().unwrap();
     assert!(!out.status.success());

@@ -1,64 +1,66 @@
-//! OBO **ID-policy** files (`<ont>-idranges.owl`) — parse and validate.
+//! OBO **ID-policy** files (`<ont>-idranges.owl`) — read and check.
 //!
 //! An OBO repository declares its numeric ID space in one of these files: the IRI
 //! stem and digit width new IDs are minted with, and which block of numbers is
 //! allocated to whom. The repository's QC checks that file, because a policy with
-//! an unowned or overlapping range lets two curators mint the same ID and nothing
-//! downstream notices. `om validate-id-ranges` (`src/cmd/validate_id_ranges.rs`)
-//! is a thin wrapper over this module, and `om mint` reads the same ranges to
-//! find the one it mints from.
+//! overlapping ranges lets two curators mint the same ID and nothing downstream
+//! notices. `om validate-id-ranges` (`src/cmd/validate_id_ranges.rs`) is a thin
+//! wrapper over this module, and `om mint` reads the same ranges to find the one
+//! it mints from.
 //!
-//! The file is OWL Manchester syntax, but only a tiny, entirely regular subset of
-//! it: a `Prefix:` block, one `Ontology:` frame carrying the `idsfor`/`idprefix`/
-//! `iddigits` policy annotations, and one `Datatype: idrange:N` frame per
-//! allocated range, each with an `allocatedto:` annotation and an
-//! `EquivalentTo: xsd:integer[>= LO , <= HI]` facet. Parsing that subset directly
-//! — rather than scraping lines — is what lets the checks below distinguish "this
-//! frame has no owner" from "this line is not a facet", which a scraper cannot: a
-//! scraper silently ignores everything it fails to recognise, so a policy file
-//! missing its `EquivalentTo` blocks, its `allocatedto` annotations, or its
-//! `Ontology:` frame entirely would still pass.
-//!
-//! Deliberately NOT an OWL parse: the policy invariants are all structural, so an
-//! OWL round-trip buys nothing here — while a full Manchester parser would reject
-//! the loose, hand-maintained whitespace these files carry (see EFO's, which mixes
-//! tabs, trailing blanks and stray indentation).
+//! The file is an ontology, in Manchester syntax in every repository that has
+//! one, and it is read as any other is. Its annotations say `idsfor`, `idprefix`
+//! and `iddigits`, and each range is a datatype — `Datatype: idrange:N` — with an
+//! `allocatedto:` annotation and a definition that restricts `xsd:integer` to the
+//! range's numbers. Those four annotation properties are known by their IRIs, so
+//! a file may name them with any prefix.
 
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use horned_owl::model::{
+    Annotation, AnnotationSubject, AnnotationValue, Component, DataRange, Literal, RcStr,
+};
+use horned_owl::vocab::Facet;
 
-/// One allocated ID range: a `Datatype: idrange:N` frame with an `allocatedto:`
-/// annotation and an `xsd:integer[…]` facet. Bounds are INCLUSIVE — a `>`/`<`
-/// facet is normalised to `>=`/`<=` at parse time.
+use crate::io;
+use crate::model::Model;
+
+const IDDIGITS: &str = "http://purl.obolibrary.org/obo/IAO_0000596";
+const ALLOCATEDTO: &str = "http://purl.obolibrary.org/obo/IAO_0000597";
+const IDSFOR: &str = "http://purl.obolibrary.org/obo/IAO_0000598";
+const IDPREFIX: &str = "http://purl.obolibrary.org/obo/IAO_0000599";
+const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
+
+/// The digits of an ID in a policy that states no `iddigits`.
+const DEFAULT_DIGITS: u32 = 7;
+
+/// One allocated ID range: a datatype with an owner and a restriction of
+/// `xsd:integer`. The bounds are INCLUSIVE — `< 2000` ends at 1999.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IdRange {
-    /// The local part of the datatype name (`idrange:7` → `7`).
+    /// The local part of the datatype's name (`idrange:7` → `7`).
     pub id: String,
-    /// The `allocatedto:` string — the range's owner, and the name `om mint`
+    /// The `allocatedto:` text — the range's owner, and the name `om mint`
     /// selects a range by.
     pub owner: String,
     pub low: i64,
     pub high: i64,
-    /// 1-based line of the `Datatype:` frame header, for diagnostics.
+    /// 1-based line of the `Datatype:` frame, for diagnostics; 0 in a file that
+    /// is not in Manchester syntax.
     pub line: usize,
 }
 
-/// A policy violation, anchored to the line that caused it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Violation {
-    /// 1-based source line; 0 when the problem concerns the file as a whole.
+/// Something to say about a policy, and the line it is about.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Finding {
+    /// 1-based source line; 0 when the finding concerns the file as a whole.
     pub line: usize,
     pub message: String,
 }
 
-impl Violation {
-    fn whole(message: impl Into<String>) -> Violation {
-        Violation { line: 0, message: message.into() }
-    }
-    fn at(line: usize, message: impl Into<String>) -> Violation {
-        Violation { line, message: message.into() }
-    }
+impl Finding {
     /// `path:line: message` — the `file:line:` prefix editors and CI logs parse.
     pub fn render(&self, path: &Path) -> String {
         if self.line == 0 {
@@ -69,670 +71,329 @@ impl Violation {
     }
 }
 
-/// A `Datatype: idrange:N` frame as read, before the completeness checks: the
-/// pieces that may be MISSING are `Option`, which is the whole point — a range
-/// with no owner and a range with no facet are different failures, and both are
-/// invisible to a line scraper.
+/// A policy file as read and checked.
+///
+/// The file is a policy when:
+///
+/// 1. every entity it uses is declared in it, where it is in Manchester syntax:
+///    a name's kind is read from its declaration there;
+/// 2. its ontology IRI ends in `/<name>-idranges.owl`;
+/// 3. the ontology carries `idsfor` and `idprefix`, and an `iddigits` it states is
+///    a number from 1 to 9;
+/// 4. every datatype with an owner is named by a number, after the last `/` of
+///    its IRI, and no number names two ranges;
+/// 5. every range ends after it begins and fits the ID space's digits, and no two
+///    ranges overlap.
+///
+/// A datatype that has an owner and no range, or the reverse, allocates nothing.
+/// That is not an error, and [`IdPolicy::notes`] names it.
 #[derive(Debug)]
-struct RawRange {
-    id: String,
-    line: usize,
-    owner: Option<String>,
-    /// The parsed inclusive bounds, when an `EquivalentTo` facet was present and
-    /// well-formed.
-    facet: Option<(i64, i64)>,
-    /// An `EquivalentTo` body that was present but unparseable: `(line, text)`.
-    bad_facet: Option<(usize, String)>,
-}
-
-/// A parsed ID-policy document.
-#[derive(Debug, Default)]
 pub struct IdPolicy {
-    /// `Prefix: name: <IRI>` declarations, in file order (`name` without the `:`).
-    pub prefixes: Vec<(String, String)>,
-    pub ontology_iri: Option<String>,
-    /// `idsfor:` — the ontology the policy allocates for (e.g. `"OBA"`).
+    /// `idsfor` — what the policy allocates for (e.g. `OBA`).
     pub idsfor: Option<String>,
-    /// `idprefix:` — the IRI stem new IDs are minted under.
+    /// `idprefix` — the IRI stem new IDs are minted under.
     pub idprefix: Option<String>,
-    /// `iddigits:` — the width of the numeric ID space, so the largest legal
-    /// local ID is `10^iddigits - 1`.
-    pub iddigits: Option<u32>,
-    /// The complete ranges (owner + bounds both present).
+    /// The width of the numeric ID space, so the largest local ID is
+    /// `10^iddigits - 1`.
+    pub iddigits: u32,
+    /// The ranges, in file order.
     pub ranges: Vec<IdRange>,
-    /// Every `Datatype: idrange:N` frame, complete or not.
-    raw: Vec<RawRange>,
-    /// Problems found while reading (malformed `Prefix:`/`Ontology:`/`iddigits`).
-    structural: Vec<Violation>,
+    /// Why the file is no policy, in source order; empty for one that is.
+    pub violations: Vec<Finding>,
+    /// The datatypes that look like ranges and allocate nothing.
+    pub notes: Vec<Finding>,
 }
 
-/// Which frame the parser is inside. Manchester frames are opened by a keyword at
-/// the start of a line and run until the next keyword — blank lines do NOT close
-/// one (EFO's file separates a `Datatype:` header from its `Annotations:` block
-/// with a blank line), so only a keyword ends a frame.
-#[derive(Debug, Clone, PartialEq)]
-enum Frame {
-    None,
-    Ontology,
-    /// An `idrange:` datatype frame — index into `IdPolicy::raw`.
-    Range(usize),
-    /// Any other frame (`Datatype: xsd:integer`, `AnnotationProperty: …`): EFO's
-    /// file ends with two bare datatype declarations, which are NOT ID ranges and
-    /// must not be checked as if they were.
-    Other,
+/// Read and check the policy file at `path`, as Manchester syntax or as what the
+/// file is.
+pub fn read(path: &Path, manchester: bool) -> Result<IdPolicy> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading ID-ranges file {}", path.display()))?;
+    let format = match manchester {
+        true => io::Format::Manchester,
+        false => io::document_format(path, &bytes)?,
+    };
+    let mut model = io::load_from(&bytes[..], format).with_context(|| format!("parsing {}", path.display()))?;
+    crate::cmd::read_imports(&mut model, Some(path), None, &Default::default())?;
+    let text = (format == io::Format::Manchester).then(|| String::from_utf8_lossy(&bytes));
+    Ok(policy(&model, text.as_deref()))
 }
 
-/// Which block within the frame the parser is inside.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Block {
-    None,
-    Annotations,
-    EquivalentTo,
-}
+/// The policy `model` states. `text` is the document, where it is Manchester
+/// syntax.
+fn policy(model: &Model, text: Option<&str>) -> IdPolicy {
+    let mut found = Vec::new();
+    let mut whole = |message: String| found.push(Finding { line: 0, message });
 
-/// The Manchester frame/section keywords that terminate whatever came before.
-/// (Only the ones an ID-policy file can contain; anything else in the file is
-/// content of the open block.)
-const KEYWORDS: &[&str] = &[
-    "Prefix:",
-    "Ontology:",
-    "Import:",
-    "Annotations:",
-    "Datatype:",
-    "Class:",
-    "ObjectProperty:",
-    "DataProperty:",
-    "AnnotationProperty:",
-    "Individual:",
-    "DisjointClasses:",
-    "EquivalentTo:",
-    "SubClassOf:",
-];
-
-/// Split a line into `(keyword, rest)` when it opens a Manchester frame/section.
-fn keyword_of(line: &str) -> Option<(&'static str, &str)> {
-    for kw in KEYWORDS {
-        if let Some(rest) = line.strip_prefix(kw) {
-            return Some((kw, rest.trim()));
+    if text.is_some() {
+        for reason in crate::profile::undeclared_entities(model) {
+            whole(reason);
         }
     }
-    None
+    let name = model.ont.iter().find_map(|ac| match &ac.component {
+        Component::OntologyID(id) => id.iri.as_ref().map(|i| i.to_string()),
+        _ => None,
+    });
+    match &name {
+        None => whole("the ontology has no IRI".into()),
+        Some(iri) if !iri.rsplit_once('/').is_some_and(|(_, file)| file.ends_with("-idranges.owl")) => {
+            whole(format!("the ontology is <{iri}>, and a policy's IRI ends in `/<name>-idranges.owl`"));
+        }
+        Some(_) => {}
+    }
+
+    let header = |property: &str| {
+        let values = model.ont.iter().filter_map(|ac| match &ac.component {
+            Component::OntologyAnnotation(a) if &*a.0.ap.0 == property => text_of(&a.0),
+            _ => None,
+        });
+        values.max()
+    };
+    let (idsfor, idprefix) = (header(IDSFOR), header(IDPREFIX));
+    for (name, value) in [("idsfor", &idsfor), ("idprefix", &idprefix)] {
+        if value.is_none() {
+            whole(format!("the ontology has no `{name}` annotation with a text value"));
+        }
+    }
+    let iddigits = match header(IDDIGITS).map(|digits| (digits.parse::<i32>(), digits)) {
+        None => DEFAULT_DIGITS,
+        Some((Ok(n @ 1..=9), _)) => n as u32,
+        Some((_, digits)) => {
+            whole(format!("`iddigits` is `{digits}`, and an ID has 1 to 9 digits"));
+            DEFAULT_DIGITS
+        }
+    };
+
+    let (ranges, notes) = ranges(model, text, iddigits, &mut found);
+    found.sort();
+    IdPolicy { idsfor, idprefix, iddigits, ranges, violations: found, notes }
 }
 
-/// Parse an ID-policy document. Never fails: anything it cannot read becomes a
-/// [`Violation`] in [`check`], because a policy file the checker cannot read is
-/// exactly the case a scraper turns into a false PASS.
-pub fn parse(text: &str) -> IdPolicy {
-    let mut p = IdPolicy::default();
-    let mut frame = Frame::None;
-    let mut block = Block::None;
+/// The ranges `model` allocates, in file order, and the datatypes that look like
+/// ranges and allocate nothing. What is wrong with a range goes to `found`.
+fn ranges(
+    model: &Model,
+    text: Option<&str>,
+    iddigits: u32,
+    found: &mut Vec<Finding>,
+) -> (Vec<IdRange>, Vec<Finding>) {
+    let lines = text.map_or_else(HashMap::new, |text| io::manchester::datatype_lines(text, &model.prefixes));
+    let line = |iri: &str| lines.get(iri).copied().unwrap_or(0);
+    let mut owners: BTreeMap<String, String> = BTreeMap::new();
+    let mut definitions: BTreeMap<String, BTreeSet<&DataRange<RcStr>>> = BTreeMap::new();
+    let datatypes: BTreeSet<&str> = model.ont.iter().filter_map(|ac| match &ac.component {
+        Component::DeclareDatatype(d) => Some(&*d.0 .0),
+        _ => None,
+    }).collect();
+    for ac in model.ont.iter() {
+        match &ac.component {
+            Component::AnnotationAssertion(a) if &*a.ann.ap.0 == ALLOCATEDTO => {
+                let AnnotationSubject::IRI(iri) = &a.subject else { continue };
+                if let Some(owner) = text_of(&a.ann).filter(|_| datatypes.contains(&**iri)) {
+                    let held = owners.entry(iri.to_string()).or_default();
+                    *held = owner.max(std::mem::take(held));
+                }
+            }
+            Component::DatatypeDefinition(d) => {
+                definitions.entry(d.kind.0.to_string()).or_default().insert(&d.range);
+            }
+            _ => {}
+        }
+    }
 
-    for (idx, raw_line) in text.lines().enumerate() {
-        let lineno = idx + 1;
-        let line = raw_line.trim();
-        // A whole-line `#` comment. NOT an inline strip: every IRI in the file
-        // (`…rdf-syntax-ns#`) contains a `#`, and the files open with a
-        // `## ID Ranges File` banner.
-        if line.is_empty() || line.starts_with('#') {
+    let mut notes = Vec::new();
+    for (iri, held) in &definitions {
+        if number(iri).is_some() && !owners.contains_key(iri) && held.iter().any(|r| bounds(r).is_ok_and(|b| b.is_some())) {
+            let message = format!("<{iri}> has no `allocatedto` annotation, so it allocates nothing");
+            notes.push(Finding { line: line(iri), message });
+        }
+    }
+
+    let mut ranges: Vec<IdRange> = Vec::new();
+    for (iri, owner) in owners {
+        let line = line(&iri);
+        let mut wrong = |message: String| found.push(Finding { line, message });
+        let Some(n) = number(&iri) else {
+            wrong(format!("<{iri}> has an owner, and a range is named by a number after its IRI's last `/`"));
             continue;
-        }
-
-        if let Some((kw, rest)) = keyword_of(line) {
-            match kw {
-                "Prefix:" => {
-                    block = Block::None;
-                    match parse_prefix(rest) {
-                        Some((name, iri)) => p.prefixes.push((name, iri)),
-                        None => p.structural.push(Violation::at(
-                            lineno,
-                            format!("unparseable Prefix declaration: `{line}` (expected `Prefix: name: <IRI>`)"),
-                        )),
-                    }
+        };
+        let mut allocates = false;
+        for definition in definitions.remove(&iri).unwrap_or_default() {
+            let (low, high) = match bounds(definition) {
+                Ok(Some(bounds)) => bounds,
+                Ok(None) => continue,
+                Err(text) => {
+                    allocates = true;
+                    wrong(format!("range {n} ({owner}) has the bound `{text}`, which is no whole number an ID can have"));
+                    continue;
                 }
-                "Ontology:" => {
-                    frame = Frame::Ontology;
-                    block = Block::None;
-                    match angle_iri(rest) {
-                        // `Ontology: <iri> <versionIri>` — the first is the IRI.
-                        Some(iri) => p.ontology_iri = Some(iri),
-                        None if rest.is_empty() => {
-                            // Anonymous ontology: legal Manchester, but a policy
-                            // file must be identifiable, so `check` reports it.
-                        }
-                        None => p.structural.push(Violation::at(
-                            lineno,
-                            format!("unparseable Ontology frame: `{line}` (expected `Ontology: <IRI>`)"),
-                        )),
-                    }
+            };
+            allocates = true;
+            let max = 10i64.pow(iddigits) - 1;
+            match high {
+                None => wrong(format!("range {n} ({owner}) begins at {low} and has no end")),
+                Some(high) if high < low => {
+                    wrong(format!("range {n} ({owner}) begins at {low} and ends at {high}"));
                 }
-                "Datatype:" => {
-                    block = Block::None;
-                    match rest.strip_prefix("idrange:") {
-                        Some(id) => {
-                            p.raw.push(RawRange {
-                                id: id.trim().to_string(),
-                                line: lineno,
-                                owner: None,
-                                facet: None,
-                                bad_facet: None,
-                            });
-                            frame = Frame::Range(p.raw.len() - 1);
-                        }
-                        None => frame = Frame::Other,
-                    }
-                }
-                "Annotations:" => {
-                    block = Block::Annotations;
-                    if !rest.is_empty() {
-                        take_annotation(&mut p, &frame, lineno, rest);
-                    }
-                }
-                "EquivalentTo:" => {
-                    block = Block::EquivalentTo;
-                    if !rest.is_empty() {
-                        take_facet(&mut p, &frame, lineno, rest);
-                    }
-                }
-                // Any other frame keyword: it closes the previous frame and
-                // carries nothing this checker needs.
-                _ => {
-                    frame = Frame::Other;
-                    block = Block::None;
-                }
-            }
-            continue;
-        }
-
-        // Content of the open block.
-        match block {
-            Block::Annotations => take_annotation(&mut p, &frame, lineno, line),
-            Block::EquivalentTo => take_facet(&mut p, &frame, lineno, line),
-            // No block open, but a frame is. Generated policy files write
-            // `Annotations:\n allocatedto: "X"`; the BARE form directly inside
-            // the `Datatype:` frame is legal Manchester shorthand and appears in
-            // hand-written policies, so it must be read as an annotation of the
-            // open frame rather than ignored — otherwise the range loses its
-            // owner and `om mint` cannot find a range by name.
-            Block::None => {
-                if !matches!(frame, Frame::None | Frame::Other)
-                    && line.contains(':')
-                    && !line.starts_with('<')
-                {
-                    take_annotation(&mut p, &frame, lineno, line);
-                }
-            }
-        }
-    }
-
-    // Promote the complete frames to public ranges.
-    p.ranges = p
-        .raw
-        .iter()
-        .filter_map(|r| {
-            let (low, high) = r.facet?;
-            Some(IdRange {
-                id: r.id.clone(),
-                owner: r.owner.clone().unwrap_or_default(),
-                low,
-                high,
-                line: r.line,
-            })
-        })
-        .collect();
-    p
-}
-
-/// `Prefix: name: <IRI>` → `(name, iri)`. The name may be empty (the default
-/// prefix, `Prefix: : <IRI>`), and the IRI must be angle-bracketed.
-fn parse_prefix(rest: &str) -> Option<(String, String)> {
-    let (name, iri) = rest.split_once(':')?;
-    let name = name.trim();
-    // A prefix name is an XML NCName-ish token; anything with whitespace or an
-    // angle bracket in it means the line is malformed, not that we mis-split.
-    if name.contains(char::is_whitespace) || name.contains('<') {
-        return None;
-    }
-    Some((name.to_string(), angle_iri(iri.trim())?))
-}
-
-/// The first `<…>` IRI in `s`, unbracketed.
-fn angle_iri(s: &str) -> Option<String> {
-    let inner = s.strip_prefix('<')?;
-    let end = inner.find('>')?;
-    let iri = &inner[..end];
-    if iri.is_empty() {
-        return None;
-    }
-    Some(iri.to_string())
-}
-
-/// Read one `prop: value` annotation line into the open frame. Only the four
-/// properties the ID policy is made of are recognised; anything else (a
-/// `comment:`, say) is carried by the file but means nothing here.
-fn take_annotation(p: &mut IdPolicy, frame: &Frame, lineno: usize, line: &str) {
-    let Some((prop, value)) = line.split_once(':') else { return };
-    let prop = prop.trim();
-    // Trailing `,` separates annotations within a frame's `Annotations:` block.
-    let value = value.trim().trim_end_matches(',').trim();
-    let unquoted = value.trim_matches('"');
-    match (frame, prop) {
-        (Frame::Range(i), "allocatedto") => {
-            if let Some(r) = p.raw.get_mut(*i) {
-                r.owner = Some(unquoted.to_string());
-            }
-        }
-        (Frame::Ontology, "idsfor") => p.idsfor = Some(unquoted.to_string()),
-        (Frame::Ontology, "idprefix") => p.idprefix = Some(unquoted.to_string()),
-        (Frame::Ontology, "iddigits") => match unquoted.parse::<u32>() {
-            Ok(n) => p.iddigits = Some(n),
-            Err(_) => p.structural.push(Violation::at(
-                lineno,
-                format!("iddigits is not a number: `{unquoted}`"),
-            )),
-        },
-        _ => {}
-    }
-}
-
-/// Read one `EquivalentTo:` body line into the open range frame.
-fn take_facet(p: &mut IdPolicy, frame: &Frame, lineno: usize, line: &str) {
-    let Frame::Range(i) = frame else { return };
-    let Some(r) = p.raw.get_mut(*i) else { return };
-    match parse_integer_facet(line) {
-        Some(bounds) => r.facet = Some(bounds),
-        // Record the text so `check` can say "this restriction is unreadable"
-        // rather than "this range has none" — the distinction a scraper loses.
-        None => {
-            if r.facet.is_none() && r.bad_facet.is_none() {
-                r.bad_facet = Some((lineno, line.to_string()));
-            }
-        }
-    }
-}
-
-/// Extract INCLUSIVE `(low, high)` from a Manchester `xsd:integer[>= LO , <= HI]`
-/// facet. `>`/`<` are normalised to `>=`/`<=` (CL's file is written
-/// `xsd:integer[>= 1, < 2000]`, UBERON's `[> 1 , <= 499999]`).
-///
-/// Returns `None` when the line is not a well-formed integer facet — including
-/// when a bound is missing, which is a policy violation rather than something to
-/// skip past.
-pub fn parse_integer_facet(line: &str) -> Option<(i64, i64)> {
-    if !line.contains("integer[") {
-        return None;
-    }
-    let inner = line.split('[').nth(1)?.split(']').next()?;
-    let mut low = None;
-    let mut high = None;
-    for part in inner.split(',') {
-        let p = part.trim();
-        // `>=` before `>` and `<=` before `<`, or the `=` would land in the value.
-        if let Some(v) = p.strip_prefix(">=") {
-            low = v.trim().parse::<i64>().ok();
-        } else if let Some(v) = p.strip_prefix('>') {
-            low = v.trim().parse::<i64>().ok().map(|n| n + 1);
-        } else if let Some(v) = p.strip_prefix("<=") {
-            high = v.trim().parse::<i64>().ok();
-        } else if let Some(v) = p.strip_prefix('<') {
-            high = v.trim().parse::<i64>().ok().map(|n| n - 1);
-        } else {
-            return None;
-        }
-    }
-    Some((low?, high?))
-}
-
-/// Every complete `Datatype: idrange:N … EquivalentTo: xsd:integer[…]` block, as
-/// [`IdRange`]s. The convenience wrapper `om mint` uses to resolve a named range.
-pub fn parse_idranges(text: &str) -> Vec<IdRange> {
-    parse(text).ranges
-}
-
-/// Check every policy invariant, returning the violations in source order.
-///
-/// The invariants a policy file must satisfy:
-///
-/// 1. every `Prefix:` line is well-formed, and `idrange:` is declared;
-/// 2. the document has an `Ontology:` IRI;
-/// 3. the policy header declares `idsfor`, `idprefix` and `iddigits`;
-/// 4. at least one range is allocated;
-/// 5. every `idrange:` frame carries an `allocatedto:` owner;
-/// 6. every `idrange:` frame carries a readable integer restriction;
-/// 7. no range ID is declared twice;
-/// 8. every range is well-formed (`low <= high`, and `low >= 0`);
-/// 9. every range fits the declared ID-space width, and no two overlap.
-pub fn check(p: &IdPolicy) -> Vec<Violation> {
-    let mut v: Vec<Violation> = p.structural.clone();
-
-    // 1. the prefix block.
-    if p.prefixes.is_empty() {
-        v.push(Violation::whole("no Prefix: declarations (not an ID-policy file?)"));
-    } else if !p.raw.is_empty() && !p.prefixes.iter().any(|(n, _)| n == "idrange") {
-        v.push(Violation::whole(
-            "the `idrange:` prefix is used by the range datatypes but never declared",
-        ));
-    }
-
-    // 2. the ontology IRI.
-    if p.ontology_iri.is_none() {
-        v.push(Violation::whole("no `Ontology: <IRI>` frame"));
-    }
-
-    // 3. the policy header. `idprefix` + `iddigits` define the ID space new IDs
-    // are minted in, and `idsfor` names the ontology they belong to; without them
-    // the file allocates ranges of nothing.
-    for (name, present) in [
-        ("idsfor", p.idsfor.is_some()),
-        ("idprefix", p.idprefix.is_some()),
-        ("iddigits", p.iddigits.is_some()),
-    ] {
-        if !present {
-            v.push(Violation::whole(format!(
-                "the ontology frame declares no `{name}:` annotation"
-            )));
-        }
-    }
-
-    // 4. something must be allocated.
-    if p.raw.is_empty() {
-        v.push(Violation::whole("no `Datatype: idrange:N` frames — the policy allocates nothing"));
-    }
-
-    // 5-6. per-frame completeness.
-    for r in &p.raw {
-        match &r.owner {
-            None => v.push(Violation::at(
-                r.line,
-                format!("idrange:{} has no `allocatedto:` annotation", r.id),
-            )),
-            Some(o) if o.trim().is_empty() => v.push(Violation::at(
-                r.line,
-                format!("idrange:{} has an empty `allocatedto:` annotation", r.id),
-            )),
-            Some(_) => {}
-        }
-        if r.facet.is_none() {
-            match &r.bad_facet {
-                Some((line, text)) => v.push(Violation::at(
-                    *line,
-                    format!("idrange:{} has an unreadable datatype restriction: `{text}`", r.id),
+                Some(high) if high > max => wrong(format!(
+                    "range {n} ({owner}) ends at {high}, outside the {iddigits}-digit ID space (max {max})"
                 )),
-                None => v.push(Violation::at(
-                    r.line,
-                    format!(
-                        "idrange:{} has no `EquivalentTo: xsd:integer[…]` restriction",
-                        r.id
-                    ),
-                )),
+                Some(high) => {
+                    let id = iri.rsplit('/').next().unwrap_or_default().to_string();
+                    ranges.push(IdRange { id, owner: owner.clone(), low, high, line });
+                }
+            }
+        }
+        if !allocates {
+            let message =
+                format!("range {n} ({owner}) has no restriction of xsd:integer from 0 or more, so it allocates nothing");
+            notes.push(Finding { line, message });
+        }
+    }
+    ranges.sort_by_key(|r| (r.line, r.low, r.high));
+
+    for (i, b) in ranges.iter().enumerate() {
+        for a in &ranges[..i] {
+            let at = if a.line == 0 { String::new() } else { format!(" at line {}", a.line) };
+            if a.id.parse::<i32>() == b.id.parse::<i32>() {
+                let message = match a.line == b.line {
+                    true => format!("range {} ({}) has two definitions", b.id, b.owner),
+                    false => format!("range {} ({}) has the number of range {} ({}){at}", b.id, b.owner, a.id, a.owner),
+                };
+                found.push(Finding { line: b.line, message });
+            } else if a.low <= b.high && b.low <= a.high {
+                let message = format!(
+                    "range {} ({}) [{}..{}] overlaps range {} ({}) [{}..{}]{at}",
+                    b.id, b.owner, b.low, b.high, a.id, a.owner, a.low, a.high
+                );
+                found.push(Finding { line: b.line, message });
             }
         }
     }
-
-    // 7. duplicate range IDs. Two frames with the same name are one datatype in
-    // OWL, so the second silently replaces the first — the allocation it records
-    // is simply lost.
-    for (i, a) in p.raw.iter().enumerate() {
-        for b in &p.raw[i + 1..] {
-            if a.id == b.id {
-                v.push(Violation::at(
-                    b.line,
-                    format!("idrange:{} is declared twice (first at line {})", b.id, a.line),
-                ));
-            }
-        }
-    }
-
-    // 8-9. bounds.
-    let max = p.iddigits.map(|d| 10i64.saturating_pow(d) - 1);
-    for r in &p.ranges {
-        if r.low > r.high {
-            v.push(Violation::at(
-                r.line,
-                format!("idrange:{} ({}) has low {} > high {}", r.id, r.owner, r.low, r.high),
-            ));
-            continue;
-        }
-        if r.low < 0 {
-            v.push(Violation::at(
-                r.line,
-                format!("idrange:{} ({}) starts below zero ({})", r.id, r.owner, r.low),
-            ));
-        }
-        if let Some(max) = max {
-            if r.high > max {
-                v.push(Violation::at(
-                    r.line,
-                    format!(
-                        "idrange:{} ({}) ends at {}, outside the {}-digit ID space (max {})",
-                        r.id,
-                        r.owner,
-                        r.high,
-                        p.iddigits.unwrap_or(0),
-                        max
-                    ),
-                ));
-            }
-        }
-    }
-
-    // Overlaps — two owners minting from the same numbers is the failure this
-    // file exists to prevent. Ill-formed ranges are skipped (already reported).
-    let usable: Vec<&IdRange> = p.ranges.iter().filter(|r| r.low <= r.high).collect();
-    for (i, a) in usable.iter().enumerate() {
-        for b in &usable[i + 1..] {
-            if a.low <= b.high && b.low <= a.high {
-                v.push(Violation::at(
-                    b.line,
-                    format!(
-                        "idrange:{} ({}) [{}..{}] overlaps idrange:{} ({}) [{}..{}] at line {}",
-                        b.id, b.owner, b.low, b.high, a.id, a.owner, a.low, a.high, a.line
-                    ),
-                ));
-            }
-        }
-    }
-
-    v.sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.message.cmp(&b.message)));
-    v.dedup();
-    v
+    notes.sort();
+    (ranges, notes)
 }
 
-/// Parse and check in one step.
-pub fn check_text(text: &str) -> Vec<Violation> {
-    check(&parse(text))
+/// The number that names a range: what follows the last `/` of its IRI.
+fn number(iri: &str) -> Option<i32> {
+    iri.rsplit_once('/')?.1.parse().ok()
 }
 
-/// Parse and check a file on disk.
-pub fn check_file(path: &Path) -> Result<Vec<Violation>> {
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("reading ID-ranges file {}", path.display()))?;
-    Ok(check_text(&text))
+/// The text of an annotation's value, where it is a literal.
+fn text_of(ann: &Annotation<RcStr>) -> Option<String> {
+    match &ann.av {
+        AnnotationValue::Literal(l) => Some(l.literal().clone()),
+        _ => None,
+    }
+}
+
+/// The inclusive first and last number of a restriction of `xsd:integer`, the
+/// later of two facets on one end being the one that counts; `None` where the
+/// data range is another, or begins at no number from 0 up. A bound that is no
+/// whole number, or one of more than 32 bits, is the error.
+fn bounds(range: &DataRange<RcStr>) -> Result<Option<(i64, Option<i64>)>, String> {
+    let DataRange::DatatypeRestriction(of, facets) = range else { return Ok(None) };
+    if &*of.0 != XSD_INTEGER {
+        return Ok(None);
+    }
+    let (mut low, mut high) = (None, None);
+    for facet in facets {
+        let (end, step) = match facet.f {
+            Facet::MinInclusive => (&mut low, 0),
+            Facet::MinExclusive => (&mut low, 1),
+            Facet::MaxInclusive => (&mut high, 0),
+            Facet::MaxExclusive => (&mut high, -1),
+            _ => continue,
+        };
+        let Literal::Datatype { literal, datatype_iri } = &facet.l else { continue };
+        match datatype_iri.strip_prefix("http://www.w3.org/2001/XMLSchema#") {
+            Some("integer" | "decimal" | "float") => {
+                let bound: i32 = literal.parse().map_err(|_| literal.clone())?;
+                *end = Some(i64::from(bound) + step);
+            }
+            _ => continue,
+        }
+    }
+    Ok(low.filter(|&low| low >= 0).map(|low| (low, high)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A minimal but VALID policy file, shaped exactly like the real ones.
-    const GOOD: &str = r#"## ID Ranges File
-Prefix: idrange: <http://purl.obolibrary.org/obo/xx/idrange/>
-Prefix: allocatedto: <http://purl.obolibrary.org/obo/IAO_0000597>
-Prefix: iddigits: <http://purl.obolibrary.org/obo/IAO_0000596>
-Prefix: idprefix: <http://purl.obolibrary.org/obo/IAO_0000599>
-Prefix: idsfor: <http://purl.obolibrary.org/obo/IAO_0000598>
-
-Ontology: <http://purl.obolibrary.org/obo/xx/xx-idranges.owl>
-
-Annotations:
-    idprefix: "http://purl.obolibrary.org/obo/XX_",
-    iddigits: 7,
-    idsfor: "XX"
-
-AnnotationProperty: allocatedto:
-
-Datatype: idrange:1
-    Annotations:
-        allocatedto: "Alice"
-    EquivalentTo:
-        xsd:integer[>= 1, < 2000]
-
-Datatype: idrange:2
-
-    Annotations:
-        allocatedto: "Bob"
-
-    EquivalentTo:
-        xsd:integer[>= 2001 , <= 3999]
-
-Datatype: xsd:integer
-"#;
-
-    #[test]
-    fn good_policy_passes() {
-        let p = parse(GOOD);
-        assert_eq!(p.ontology_iri.as_deref(), Some("http://purl.obolibrary.org/obo/xx/xx-idranges.owl"));
-        assert_eq!(p.idsfor.as_deref(), Some("XX"));
-        assert_eq!(p.iddigits, Some(7));
-        assert_eq!(p.ranges.len(), 2);
-        // `< 2000` is exclusive, so the inclusive high is 1999.
-        assert_eq!(p.ranges[0], IdRange {
-            id: "1".into(),
-            owner: "Alice".into(),
-            low: 1,
-            high: 1999,
-            line: 17,
-        });
-        assert!(check(&p).is_empty(), "{:?}", check(&p));
+    fn fixtures() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/id-ranges")
     }
 
-    /// A trailing `Datatype: xsd:integer` (EFO's file ends with two) is a plain
-    /// declaration, not an unowned ID range.
+    /// Every file under `tests/fixtures/id-ranges` passes or fails as
+    /// `dicer-cli policy` has it, and one that passes allocates the ranges it
+    /// lists (`verdicts`, which `scripts/gen_id_ranges_fixture.sh` records).
     #[test]
-    fn non_idrange_datatype_is_not_a_range() {
-        let p = parse(GOOD);
-        assert_eq!(p.raw.len(), 2);
+    fn a_policy_passes_with_the_ranges_dicer_lists() {
+        let verdicts = std::fs::read_to_string(fixtures().join("verdicts")).unwrap();
+        let mut wrong = Vec::new();
+        for line in verdicts.lines() {
+            let [file, verdict, listed] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("{line}") };
+            let policy = read(&fixtures().join(file), true);
+            let got = match &policy {
+                Ok(p) if p.violations.is_empty() => {
+                    let mut ranges: Vec<&IdRange> = p.ranges.iter().collect();
+                    ranges.sort_by_key(|r| r.low);
+                    let listed: Vec<String> =
+                        ranges.iter().map(|r| format!("{} [{}..{})", r.owner, r.low, r.high + 1)).collect();
+                    ("pass", listed.join("; "))
+                }
+                _ => ("fail", listed.to_string()),
+            };
+            if got != (verdict, listed.to_string()) {
+                wrong.push(format!("{file}: {verdict} {listed}\n  here: {got:?} {policy:?}"));
+            }
+        }
+        assert!(verdicts.lines().count() > 50, "{verdicts}");
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
-    #[test]
-    fn overlap_is_reported() {
-        let bad = GOOD.replace(">= 2001 , <= 3999", ">= 1500 , <= 3999");
-        let v = check_text(&bad);
-        assert_eq!(v.len(), 1, "{v:?}");
-        assert!(v[0].message.contains("overlaps"), "{:?}", v[0]);
+    fn said(file: &str) -> (Vec<String>, Vec<String>) {
+        let policy = read(&fixtures().join(file), true).unwrap();
+        let render = |f: &[Finding]| f.iter().map(|f| f.render(Path::new(file))).collect();
+        (render(&policy.violations), render(&policy.notes))
     }
 
+    /// What is wrong with a range is said with the line its frame opens on.
     #[test]
-    fn inverted_range_is_reported() {
-        let bad = GOOD.replace(">= 2001 , <= 3999", ">= 3999 , <= 2001");
-        let v = check_text(&bad);
-        assert_eq!(v.len(), 1, "{v:?}");
-        assert!(v[0].message.contains("low 3999 > high 2001"), "{:?}", v[0]);
+    fn a_violation_names_the_range_and_its_line() {
+        for (file, message) in [
+            ("overlap.owl", "overlap.owl:26: range 2 (Bob) [900..2000] overlaps range 1 (Alice) [1..1000] at line 20"),
+            ("inverted.owl", "inverted.owl:20: range 1 (Alice) begins at 1000 and ends at 1"),
+            ("facet-low-only.owl", "facet-low-only.owl:26: range 2 (Bob) begins at 1001 and has no end"),
+            ("same-id.owl", "same-id.owl:20: range 1 (Bob) has two definitions"),
+            (
+                "beyond-digits.owl",
+                "beyond-digits.owl:26: range 2 (Bob) ends at 20000000, outside the 7-digit ID space (max 9999999)",
+            ),
+            (
+                "same-number-two-spellings.owl",
+                "same-number-two-spellings.owl:32: range 01 (Carol) has the number of range 1 (Alice) at line 20",
+            ),
+            ("no-idsfor.owl", "no-idsfor.owl: the ontology has no `idsfor` annotation with a text value"),
+        ] {
+            assert_eq!(said(file), (vec![message.to_string()], vec![]), "{file}");
+        }
     }
 
-    /// The four failures a line-wise scraper reports as PASS: each needs the
-    /// parsed structure to see at all.
+    /// A range that allocates nothing passes, and is named.
     #[test]
-    fn missing_allocatedto_is_reported() {
-        let bad = GOOD.replace("        allocatedto: \"Bob\"\n", "");
-        let v = check_text(&bad);
-        assert_eq!(v.len(), 1, "{v:?}");
-        assert!(v[0].message.contains("no `allocatedto:`"), "{:?}", v[0]);
-    }
-
-    #[test]
-    fn missing_restriction_is_reported() {
-        let bad = GOOD.replace("    EquivalentTo:\n        xsd:integer[>= 2001 , <= 3999]\n", "");
-        let v = check_text(&bad);
-        assert_eq!(v.len(), 1, "{v:?}");
-        assert!(v[0].message.contains("no `EquivalentTo:"), "{:?}", v[0]);
-    }
-
-    #[test]
-    fn unreadable_restriction_is_reported() {
-        let bad = GOOD.replace("xsd:integer[>= 2001 , <= 3999]", "xsd:integer[>= 2001]");
-        let v = check_text(&bad);
-        assert_eq!(v.len(), 1, "{v:?}");
-        assert!(v[0].message.contains("unreadable datatype restriction"), "{:?}", v[0]);
-    }
-
-    #[test]
-    fn missing_ontology_frame_is_reported() {
-        let bad = GOOD.replace("Ontology: <http://purl.obolibrary.org/obo/xx/xx-idranges.owl>\n", "");
-        let v = check_text(&bad);
-        // No ontology frame ⇒ no ontology IRI and none of its three annotations.
-        assert_eq!(v.len(), 4, "{v:?}");
-        assert!(v.iter().any(|x| x.message.contains("no `Ontology: <IRI>` frame")));
-        assert!(v.iter().any(|x| x.message.contains("`idprefix:`")));
-    }
-
-    #[test]
-    fn malformed_prefix_is_reported() {
-        let bad = GOOD.replace(
-            "Prefix: idrange: <http://purl.obolibrary.org/obo/xx/idrange/>",
-            "Prefix: idrange: http://purl.obolibrary.org/obo/xx/idrange/",
-        );
-        let v = check_text(&bad);
-        assert!(v.iter().any(|x| x.message.contains("unparseable Prefix declaration")), "{v:?}");
-        assert!(v.iter().any(|x| x.message.contains("never declared")), "{v:?}");
-    }
-
-    #[test]
-    fn duplicate_range_id_is_reported() {
-        let bad = GOOD.replace("Datatype: idrange:2", "Datatype: idrange:1");
-        let v = check_text(&bad);
-        assert!(v.iter().any(|x| x.message.contains("declared twice")), "{v:?}");
-    }
-
-    /// `iddigits: 7` caps the ID space at 9999999; a range past it allocates IDs
-    /// that cannot be written with the declared prefix.
-    #[test]
-    fn range_outside_the_id_space_is_reported() {
-        let bad = GOOD.replace(">= 2001 , <= 3999", ">= 2001 , <= 10000000");
-        let v = check_text(&bad);
-        assert_eq!(v.len(), 1, "{v:?}");
-        assert!(v[0].message.contains("outside the 7-digit ID space"), "{:?}", v[0]);
-    }
-
-    /// CL's last range is `[>= 9900000, < 10000000]` — inclusive high 9999999,
-    /// which is exactly the top of a 7-digit space and must NOT be flagged.
-    #[test]
-    fn top_of_the_id_space_is_allowed() {
-        let ok = GOOD.replace(">= 2001 , <= 3999", ">= 9900000, < 10000000");
-        assert!(check_text(&ok).is_empty(), "{:?}", check_text(&ok));
-    }
-
-    #[test]
-    fn facet_bounds_are_normalised_to_inclusive() {
-        assert_eq!(parse_integer_facet("xsd:integer[>= 1, < 2000]"), Some((1, 1999)));
-        assert_eq!(parse_integer_facet("xsd:integer[> 1 , <= 499999]"), Some((2, 499999)));
-        // Leading zeros (EFO writes `>= 0020000 , <= 0029999`).
-        assert_eq!(parse_integer_facet("xsd:integer[>= 0020000 , <= 0029999]"), Some((20000, 29999)));
-        // Not a facet at all, and a half-open one: both unusable.
-        assert_eq!(parse_integer_facet("Annotations:"), None);
-        assert_eq!(parse_integer_facet("xsd:integer[>= 5]"), None);
-    }
-}
-
-#[cfg(test)]
-mod bare_annotation_tests {
-    /// Generated policy files write `Annotations:\n allocatedto: "X"`, but the
-    /// bare form directly inside the `Datatype:` frame is legal Manchester
-    /// shorthand and appears in hand-written policies. It has to keep the frame
-    /// open: treating it as a frame terminator would drop both the owner and the
-    /// integer facet, leaving the file with zero ranges and no range for
-    /// `om mint` to find.
-    #[test]
-    fn a_bare_allocatedto_keeps_the_frame_open() {
-        let txt = "Prefix: idrange: <http://x/idrange/>\n\
-                   Ontology: <http://x/x-idranges.owl>\n\
-                   AnnotationProperty: allocatedto:\n\
-                   Datatype: idrange:31\n\
-                   \x20   allocatedto: \"Automation\"\n\
-                   \x20   EquivalentTo:\n\
-                   \x20       xsd:integer[>= 20000, < 120000]\n";
-        let p = super::parse(txt);
-        assert_eq!(p.ranges.len(), 1, "expected one complete range: {:?}", p.raw);
-        assert_eq!(p.ranges[0].owner, "Automation");
-        assert_eq!((p.ranges[0].low, p.ranges[0].high), (20000, 119999));
+    fn a_range_that_allocates_nothing_is_noted() {
+        let obo = "http://purl.obolibrary.org/obo/ro/idrange";
+        for (file, message) in [
+            ("no-owner.owl", format!("no-owner.owl:20: <{obo}/1> has no `allocatedto` annotation, so it allocates nothing")),
+            (
+                "no-range.owl",
+                "no-range.owl:20: range 1 (Alice) has no restriction of xsd:integer from 0 or more, \
+                 so it allocates nothing"
+                    .to_string(),
+            ),
+        ] {
+            assert_eq!(said(file), (vec![], vec![message]), "{file}");
+        }
     }
 }

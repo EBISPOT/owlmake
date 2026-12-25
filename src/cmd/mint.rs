@@ -166,9 +166,7 @@ fn range_bounds(args: &Args) -> Result<(i64, i64)> {
         Some(p) => p.clone(),
         None => find_idranges(args.input.as_deref())?,
     };
-    let text = std::fs::read_to_string(&path)
-        .with_context(|| format!("reading ID-ranges file {}", path.display()))?;
-    let ranges = crate::idpolicy::parse_idranges(&text);
+    let ranges = crate::idpolicy::read(&path, false)?.ranges;
     let r = ranges
         .iter()
         .find(|r| r.owner == args.id_range_name)

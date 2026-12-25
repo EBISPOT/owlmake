@@ -174,6 +174,14 @@ fn non_simple_roles(model: &Model) -> HashSet<String> {
     non_simple
 }
 
+/// Every entity `model` uses in a position only its kind can have and does not
+/// declare as that kind, one sentence for each.
+pub(crate) fn undeclared_entities(model: &Model) -> Vec<String> {
+    let mut out = Vec::new();
+    Signature::collect(model).undeclared_violations(&mut out);
+    out.into_iter().map(|v| v.reason).collect()
+}
+
 fn validate_dl(model: &Model) -> Vec<Violation> {
     let non_simple = non_simple_roles(model);
     let mut out = Vec::new();

@@ -343,7 +343,7 @@ pub(crate) fn format_of(path: &Path) -> Result<Format> {
 /// The format of a document read from `path` as `bytes`: its extension's,
 /// unless its leading bytes settle another, or theirs when the extension names
 /// none.
-fn document_format(path: &Path, bytes: &[u8]) -> Result<Format> {
+pub(crate) fn document_format(path: &Path, bytes: &[u8]) -> Result<Format> {
     match Format::from_path(path) {
         Ok(f) => Ok(disambiguate(f, bytes)),
         Err(_) => sniff(bytes).with_context(|| format!("cannot determine ontology format of {}", path.display())),
