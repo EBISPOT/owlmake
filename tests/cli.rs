@@ -5248,6 +5248,30 @@ fn an_rdf_document_takes_the_kinds_of_entities_from_its_imports() {
     );
 }
 
+/// An axiom that uses a property as an annotation property is the one of the
+/// property's own kind where the ontology and its imports declare the property
+/// once, as an object or a data property: an assertion about an individual, a
+/// domain, a range, a sub-property axiom. One that cannot be is left as it is,
+/// and so is every axiom of a property declared as two things, or as none, and
+/// what annotates an axiom or the ontology. It holds of what an import says of a
+/// property that only its importer declares. An ontology corrected so declares
+/// what it alone names, and not what its imports do. As ROBOT 1.9.11 converts
+/// and merges `declared-properties`.
+#[test]
+fn an_axiom_fits_the_kind_its_property_is_declared_as() {
+    assert_fixture_writes(
+        "declared-properties",
+        &[
+            ("convert", "root.ofn", "root.convert.robot.ofn"),
+            ("convert", "root.ofn", "root.convert.robot.owl"),
+            ("convert", "root.ofn", "root.convert.robot.owx"),
+            ("merge", "root.ofn", "root.merge.robot.ofn"),
+            ("convert", "alone.ofn", "alone.convert.robot.ofn"),
+            ("convert", "alone.ofn", "alone.convert.robot.ttl"),
+        ],
+    );
+}
+
 /// RDF/XML and Turtle write every axiom about an entity that only an import
 /// declares, as a block that states no type for it, whatever the axiom; and an
 /// IRI the ontology uses as two kinds of property has a block for each that

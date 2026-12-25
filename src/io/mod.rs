@@ -91,6 +91,7 @@ pub mod genid;
 pub(crate) mod ftp;
 pub(crate) mod net;
 pub(crate) mod imports;
+pub(crate) mod property_kinds;
 pub mod natural_order;
 pub mod obo;
 pub mod obograph;
@@ -246,8 +247,10 @@ fn read_ontology_bytes(path: &Path) -> Result<Vec<u8>> {
 }
 
 pub fn load(path: &Path) -> Result<Model> {
-    let _open = imports::alone(path);
-    read_document(path, None)
+    let open = imports::alone(path);
+    let mut model = read_document(path, None)?;
+    open.settle(&mut model);
+    Ok(model)
 }
 
 /// Read the document at `path` in `format`, or in the format its name and
@@ -282,14 +285,19 @@ pub(crate) fn load_import(path: &Path) -> Result<Model> {
 fn read_import(origin: &imports::Origin) -> Result<Model> {
     let resume = anon_counter();
     if let Some(mut block) = imports::set_aside_for(origin) {
-        if let Some(held) = block.read.take() {
+        if let Some(mut held) = block.read.take() {
             set_anon_counter(resume.max(block.first + block.count));
+            property_kinds::correct(&mut held.document, &block.declared);
             return Ok(held.document);
         }
         set_anon_counter(block.first);
         let read = {
-            let _open = imports::under(origin, &block);
-            read_origin(origin)
+            let open = imports::under(origin, &block);
+            read_origin(origin).map(|mut model| {
+                open.settle(&mut model);
+                property_kinds::correct(&mut model, &block.declared);
+                model
+            })
         };
         let taken = anon_counter().saturating_sub(block.first);
         set_anon_counter(resume.max(block.first + block.count));
@@ -300,8 +308,10 @@ fn read_import(origin: &imports::Origin) -> Result<Model> {
         }
         set_anon_counter(resume.max(block.first + block.count.max(taken)));
     }
-    let _open = imports::following(origin);
-    read_origin(origin)
+    let open = imports::following(origin);
+    let mut model = read_origin(origin)?;
+    open.settle(&mut model);
+    Ok(model)
 }
 
 /// The document of `origin`, as the one being read.
@@ -348,14 +358,11 @@ fn number_import(origin: &imports::Origin, first: u64) -> Option<Numbered> {
     let next = anon_counter();
     set_anon_counter(resume);
     set_unlabelled_nodes(unlabelled);
-    let read = read.ok()?;
+    let mut read = read.ok()?;
+    open.settle(&mut read);
     let imports = open.imports();
     let count = next.checked_sub(first)?;
-    let mut own = imports::Kinds::new();
-    for (kind, iri) in entities::signature(&read) {
-        own.entry(iri).or_default().add(kind);
-    }
-    let own = Arc::new(own);
+    let own = Arc::new(imports::Kinds::of(&read));
     if let Some(file) = file.filter(|_| imports.is_empty()) {
         SEEN.lock().unwrap().insert(file, (count, own.clone()));
     }
@@ -455,8 +462,10 @@ pub fn load_with(path: &Path, format: Option<&str>) -> Result<Model> {
     match format {
         Some(name) => {
             let fmt = Format::from_name(name)?;
-            let _open = imports::alone(path);
-            read_document(path, Some(fmt))
+            let open = imports::alone(path);
+            let mut model = read_document(path, Some(fmt))?;
+            open.settle(&mut model);
+            Ok(model)
         }
         None => load(path),
     }
@@ -504,8 +513,10 @@ pub fn load_iri(iri: &str, format: Option<&str>) -> Result<Model> {
     if let Some(path) = file_iri_path(iri) {
         return load_with(&path, format).with_context(|| format!("loading {iri}"));
     }
-    let _open = imports::alone(Path::new(iri));
-    fetch_document(iri, format)
+    let open = imports::alone(Path::new(iri));
+    let mut model = fetch_document(iri, format)?;
+    open.settle(&mut model);
+    Ok(model)
 }
 
 /// Fetch and parse the ontology `iri` as an import of a document read before

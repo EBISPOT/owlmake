@@ -9,7 +9,9 @@
 //!
 //! What an import takes an IRI for, its importer does too from there on: a
 //! property only the import declares is an object, a data or an annotation
-//! property in the statements an RDF document makes with it ([`Kinds`]).
+//! property in the statements an RDF document makes with it ([`Kinds`]). Once a
+//! document is read, what it says of a property that it and its imports declare
+//! once is made to fit that ([`Open::settle`]), and so is what its imports say.
 //!
 //! Naming an import ([`named`]) reads it, sets its numbers aside and holds what
 //! was read for the first read of the document as an import
@@ -30,7 +32,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::entities::Kind;
+use super::entities::{self, Kind};
+use super::property_kinds::{self, Declared};
 use crate::model::Model;
 
 /// Where import IRIs are read from, as a catalog file states it.
@@ -39,9 +42,13 @@ type Catalog = BTreeMap<String, PathBuf>;
 /// The catalog a document's imports are found through when the run names none.
 const CATALOG_BESIDE: &str = "catalog-v001.xml";
 
-/// The kinds an ontology's signature has an IRI under.
+/// The kinds an ontology's signature has an IRI under, and those it declares it
+/// as.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub(crate) struct KindSet(u8);
+pub(crate) struct KindSet {
+    used: u8,
+    declared: u8,
+}
 
 impl KindSet {
     fn bit(kind: Kind) -> u8 {
@@ -56,20 +63,56 @@ impl KindSet {
     }
 
     pub(crate) fn add(&mut self, kind: Kind) {
-        self.0 |= Self::bit(kind);
+        self.used |= Self::bit(kind);
+    }
+
+    fn declare(&mut self, kind: Kind) {
+        self.add(kind);
+        self.declared |= Self::bit(kind);
     }
 
     pub(crate) fn join(&mut self, other: KindSet) {
-        self.0 |= other.0;
+        self.used |= other.used;
+        self.declared |= other.declared;
     }
 
     pub(crate) fn has(self, kind: Kind) -> bool {
-        self.0 & Self::bit(kind) != 0
+        self.used & Self::bit(kind) != 0
+    }
+
+    /// The kind of a property that is declared as one kind only, an object or a
+    /// data property.
+    fn property(self) -> Option<Kind> {
+        [Kind::ObjectProperty, Kind::DataProperty].into_iter().find(|kind| self.declared == Self::bit(*kind))
     }
 }
 
 /// What one ontology takes each IRI of its signature for.
-pub(crate) type Kinds = HashMap<String, KindSet>;
+#[derive(Default)]
+pub(crate) struct Kinds {
+    of: HashMap<String, KindSet>,
+    /// The IRIs its axioms use as annotation properties.
+    annotation: Vec<String>,
+}
+
+impl Kinds {
+    /// What the ontology in `model` takes each IRI for.
+    pub(crate) fn of(model: &Model) -> Kinds {
+        let mut of: HashMap<String, KindSet> = HashMap::new();
+        for (kind, iri) in super::entities::signature(model) {
+            of.entry(iri).or_default().add(kind);
+        }
+        for (kind, iri) in super::entities::declared(model) {
+            of.entry(iri).or_default().declare(kind);
+        }
+        let annotation = property_kinds::used_as_annotation(model).into_iter().map(str::to_string).collect();
+        Kinds { of, annotation }
+    }
+
+    pub(crate) fn get(&self, iri: &str) -> Option<KindSet> {
+        self.of.get(iri).copied()
+    }
+}
 
 /// What naming an import did.
 #[derive(Clone, Default)]
@@ -90,6 +133,9 @@ pub(crate) struct Block {
     /// What each import the document names itself did, in the order it names
     /// them.
     imports: Vec<Named>,
+    /// The kind of each property that the outermost document and all it imports
+    /// declare once and use as an annotation property.
+    pub(crate) declared: Rc<Declared>,
     /// A read has been made under them.
     used: bool,
     /// The document as it was read to be numbered, until something reads it as
@@ -145,8 +191,8 @@ enum Role {
     /// and `imports` is what each did.
     Numbering { imports: Vec<Named> },
     /// Under numbers set aside for it: each import it names does what it did
-    /// when they were set aside.
-    Repeating { imports: VecDeque<Named> },
+    /// when they were set aside, the first `next` of them already.
+    Repeating { imports: Vec<Named>, next: usize },
     /// As an import nothing was set aside for: what it imports is numbered
     /// when that is read.
     Following,
@@ -192,13 +238,58 @@ thread_local! {
 pub(crate) struct Open(());
 
 impl Open {
-    /// What each import the document has named did.
+    /// What each import the document names did.
     pub(crate) fn imports(&self) -> Vec<Named> {
         STATE.with(|s| match s.borrow().reading.last() {
-            Some((_, Role::Numbering { imports })) => imports.clone(),
+            Some((_, Role::Numbering { imports } | Role::Repeating { imports, .. })) => imports.clone(),
             _ => Vec::new(),
         })
     }
+
+    /// Make what `model`, the document as it was read, says of each property fit
+    /// what it and its imports declare the property as
+    /// ([`property_kinds::correct`]). What the imports of the outermost document
+    /// say is made to fit that as each is read ([`Block::declared`]).
+    pub(crate) fn settle(&self, model: &mut Model) {
+        let imported: Vec<Arc<Kinds>> = self.imports().into_iter().flat_map(|import| import.kinds).collect();
+        let declared = declared_once(model, &imported);
+        if property_kinds::correct(model, &declared) {
+            model.mark_root_changed();
+        }
+        STATE.with(|s| {
+            let mut s = s.borrow_mut();
+            if s.reading.len() == 1 && matches!(s.reading[0].1, Role::Numbering { .. }) {
+                let declared = Rc::new(declared);
+                let State { numbered, set_aside, .. } = &mut *s;
+                for origin in numbered.iter() {
+                    if let Some(block) = set_aside.get_mut(origin).and_then(VecDeque::back_mut) {
+                        block.declared = declared.clone();
+                    }
+                }
+            }
+        });
+    }
+}
+
+/// The kind of each property that `model` and the ontologies it imports declare
+/// as one kind only, and that one of them uses as an annotation property.
+fn declared_once(model: &Model, imported: &[Arc<Kinds>]) -> Declared {
+    let mut used: HashSet<&str> = property_kinds::used_as_annotation(model);
+    used.extend(imported.iter().flat_map(|kinds| kinds.annotation.iter().map(String::as_str)));
+    let mut kinds: HashMap<&str, KindSet> = HashMap::new();
+    for ac in model.ont.iter() {
+        if let Some((kind, iri)) = entities::declaration(&ac.component) {
+            if used.contains(iri) {
+                kinds.entry(iri).or_default().declare(kind);
+            }
+        }
+    }
+    for &iri in &used {
+        for known in imported.iter().filter_map(|imported| imported.get(iri)) {
+            kinds.entry(iri).or_default().join(known);
+        }
+    }
+    kinds.into_iter().filter_map(|(iri, kinds)| Some((iri.to_string(), kinds.property()?))).collect()
 }
 
 impl Drop for Open {
@@ -240,7 +331,7 @@ pub(crate) fn numbering(origin: &Origin) -> Open {
 
 /// The document of `origin` is read under `block`, set aside for it.
 pub(crate) fn under(origin: &Origin, block: &Block) -> Open {
-    open(origin.place(), Role::Repeating { imports: block.imports.iter().cloned().collect() })
+    open(origin.place(), Role::Repeating { imports: block.imports.clone(), next: 0 })
 }
 
 /// The document of `origin` is read as an import nothing was set aside for.
@@ -254,7 +345,10 @@ pub(crate) fn following(origin: &Origin) -> Open {
 pub(crate) fn named(iri: &str, next: u64) -> Named {
     let numbers = STATE.with(|s| match s.borrow_mut().reading.last_mut() {
         None | Some((_, Role::Following)) => Some(Named::default()),
-        Some((_, Role::Repeating { imports })) => Some(imports.pop_front().unwrap_or_default()),
+        Some((_, Role::Repeating { imports, next })) => {
+            *next += 1;
+            Some(imports.get(*next - 1).cloned().unwrap_or_default())
+        }
         Some((_, Role::Numbering { .. })) => None,
     });
     if let Some(named) = numbers {
@@ -302,7 +396,7 @@ fn number(iri: &str, first: u64) -> Option<Named> {
         let blocks = s.set_aside.entry(key).or_default();
         // A document read again from the same number sets the same ones aside.
         blocks.retain(|b| b.first != first);
-        blocks.push_back(Block { first, count, imports, used: false, read });
+        blocks.push_back(Block { first, count, imports, declared: Rc::default(), used: false, read });
     });
     Some(Named { taken: count, kinds })
 }
@@ -352,7 +446,14 @@ pub(crate) fn set_aside_for(origin: &Origin) -> Option<Block> {
         let block = blocks.front_mut()?;
         block.used = true;
         let read = block.read.take().filter(|held| origin.stamp() == held.stamp);
-        Some(Block { first: block.first, count: block.count, imports: block.imports.clone(), used: true, read })
+        Some(Block {
+            first: block.first,
+            count: block.count,
+            imports: block.imports.clone(),
+            declared: block.declared.clone(),
+            used: true,
+            read,
+        })
     })
 }
 

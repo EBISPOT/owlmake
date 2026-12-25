@@ -854,7 +854,7 @@ impl Order {
     /// Take `t` for what the imported ontologies from the `from`-th on do.
     fn learn_of(&mut self, t: Term, from: usize) {
         for i in from..self.lent.len() {
-            let Some(&kinds) = self.lent[i].get(self.name(t)) else { continue };
+            let Some(kinds) = self.lent[i].get(self.name(t)) else { continue };
             for (kind, known) in [
                 (Kind::Class, &mut self.class_expressions),
                 (Kind::ObjectProperty, &mut self.object_properties),
@@ -877,7 +877,7 @@ impl Order {
         (0..terms as Term).filter(|&t| !self.reserved(t)).filter_map(|t| {
             let mut kinds = KindSet::default();
             for known in &self.lent {
-                kinds.join(known.get(self.name(t)).copied().unwrap_or_default());
+                kinds.join(known.get(self.name(t)).unwrap_or_default());
             }
             (kinds != KindSet::default()).then_some((t, kinds))
         })
