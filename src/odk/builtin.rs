@@ -1181,6 +1181,7 @@ impl Build<'_> {
 
     /// Whether a switch is on for this run, recording that the rules consult it.
     fn switch(&mut self, name: &str) -> bool {
+        self.m.switched(name);
         let value = self.m.expand(&format!("$({name})")).trim().to_string();
         self.m.switch_vars.insert(name.to_string());
         self.m.cond_vars.entry(name.to_string()).or_insert_with(|| value.clone());
@@ -1318,6 +1319,10 @@ fn variables(b: &mut Build, c: &Config) {
     b.var("SPARQLDIR", "../sparql");
     b.var("COMPONENTSDIR", "components");
     b.var("EXTENDED_PREFIX_MAP", "$(TMPDIR)/obo.epm.json");
+    // The workflows a run may switch off, each on until it does.
+    for flag in MakeModel::WORKFLOW_FLAGS {
+        b.var(flag, "true");
+    }
     // Where a reasoner tool would look for plugins. owlmake loads none — every
     // command one supplies is its own — so nothing installs any; the variable
     // stays for a repository's rules that name it.

@@ -566,14 +566,20 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         .map(|g| matches!(g.default, crate::plan::Freshness::Rebuild))
         .unwrap_or(false);
     let flag_imports = options.imports.as_deref().map(parse_imports).transpose()?;
+    // A switch the configuration leaves off is off for a run that says nothing
+    // of it, as it is for one that says so.
+    let left_off = |flag: &str| full_plan.gating_flags.get(flag).is_some_and(|value| !crate::plan::is_on(value));
+    let (imports_left_off, mirrors_left_off, patterns_left_off) = (left_off("IMP"), left_off("MIR"), left_off("PAT"));
     // What the run says of `IMP` itself. `--keep imports` says of the modules
     // what `IMP=false` says, whatever is said of the mirrors beside it, and
     // `MIR=true` outranks `--imports`.
     let said_of_imports = match make_vars.imports {
         Some(m) => Some(m),
         None if options.keeps("imports") => Some(ImportsMode::Cached),
+        None if options.rebuilds("imports") => Some(flag_imports.unwrap_or(ImportsMode::Fresh)),
+        None if imports_left_off => Some(flag_imports.unwrap_or(ImportsMode::Cached)),
         None if make_vars.mir == Some(true) => None,
-        None => flag_imports.or(options.rebuilds("imports").then_some(ImportsMode::Fresh)),
+        None => flag_imports,
     };
     // `MIR=true` and `--rebuild mirrors` imply that the import path runs: a
     // re-fetched mirror is a new input to the module built from it.
@@ -610,7 +616,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let said_of_mirrors = match make_vars.mir {
         Some(v) => Some(v),
         None if options.rebuilds("mirrors") => Some(true),
-        None if options.keeps("mirrors") => Some(false),
+        None if options.keeps("mirrors") || mirrors_left_off => Some(false),
         None => None,
     };
     let refresh_mirrors = said_of_mirrors.unwrap_or(plan_refreshes_mirrors);
@@ -620,6 +626,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         Some(m) => Some(m),
         None if options.keeps("patterns") => Some(PatternsMode::Cached),
         None if options.rebuilds("patterns") => Some(PatternsMode::Regenerate),
+        None if patterns_left_off => Some(PatternsMode::Cached),
         None => None,
     };
     let patterns_mode = said_of_patterns.unwrap_or(PatternsMode::Regenerate);
@@ -875,11 +882,16 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // This run's inputs, shared by every phase: a non-artefact target has to see
     // `-B` and the `VAR=value` assignments exactly as the artefact path does.
     // `IMP=false` / `--keep imports` is the caller pinning the imports group for
-    // THIS run. It has to travel with the other run inputs, because the entry
-    // points that mean "rebuild the imports" would otherwise overrule it.
-    let imports_pinned =
-        matches!(make_vars.imports, Some(ImportsMode::Cached)) || options.keep.iter().any(|g| g == "imports");
-    let mirrors_pinned = make_vars.mir == Some(false) || options.keep.iter().any(|g| g == "mirrors");
+    // THIS run, and a switch the configuration leaves off pins its group in every
+    // run that does not turn it on. It has to travel with the other run inputs,
+    // because the entry points that mean "rebuild the imports" would otherwise
+    // overrule it.
+    let imports_pinned = matches!(make_vars.imports, Some(ImportsMode::Cached))
+        || options.keep.iter().any(|g| g == "imports")
+        || (imports_left_off && matches!(imports_mode, ImportsMode::Cached));
+    let mirrors_pinned = make_vars.mir == Some(false)
+        || options.keep.iter().any(|g| g == "mirrors")
+        || (mirrors_left_off && !refresh_mirrors);
     let run_opts = ExecOpts {
         imports_mode,
         patterns_mode,
@@ -1517,10 +1529,9 @@ fn brief(v: &serde_json::Value) -> String {
 }
 
 /// The names a run may always assign: the release version and the day and
-/// time it stamps, and the rebuild switches of the standard build, which a
-/// plan with no such group takes as asking for what it already does.
+/// time it stamps.
 fn is_run_input(name: &str) -> bool {
-    matches!(name, "TODAY" | "VERSION" | "CLOCK") || crate::odk::makefile::MakeModel::WORKFLOW_FLAGS.contains(&name)
+    matches!(name, "TODAY" | "VERSION" | "CLOCK")
 }
 
 /// What a run gives the variables the configuration assigns, where it differs

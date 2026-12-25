@@ -172,6 +172,14 @@ owlmake does its own way; or under a function, stays a variable the plan is
 written under, and so does any variable that a rule's name, a prerequisite, a
 conditional or an immediate assignment takes the value of.
 
+The standard build's switches (`IMP`, `MIR`, `PAT`, `COMP`, `IMP_LARGE`) are
+switches only where a conditional tests them. One that only recipes test is a
+variable like any other, so MONDO's `if [ $(IMP) = true ]` is a branch of the
+plan. The recipes of what owlmake builds with an engine of its own — a mirror, an
+import module, the pattern products — are read with their switches on, and the
+plan says under `gating_flags` which they test: whether the engine runs is what a
+run says of the switch.
+
 A make a recipe starts runs under the command line of the make that started it.
 Every process a step starts has `MAKEFLAGS` in its environment as make writes
 it — the flags, then each assignment — and `om make` takes what it finds there

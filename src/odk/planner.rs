@@ -1261,7 +1261,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         },
         // Every variable a conditional consulted, with the value that selected
         // the branch whose rules are recorded above.
-        gating_flags: make.cond_vars.clone(),
+        gating_flags: make.engine_switches().into_iter().chain(make.cond_vars.clone()).collect(),
         assigned: Default::default(),
         recipe_assignments: Vec::new(),
         default_targets,
@@ -2100,12 +2100,11 @@ fn plan_rule_by(
         autos.set("*", &s.whole());
     }
     // A recorded recipe says HOW to build this target; WHETHER to build it is the
-    // executor's decision, taken from the run's modes. So the ODK build-mode flags
-    // are true here by construction — if the flag that gates this target were off,
-    // owlmake would not be building it — and freezing them into a condition writes
-    // one run's switches into a plan meant to be portable: planned under `MIR=false`,
-    // MONDO's recipes would record the permanently-dead `[ false = true ]`, with
-    // every fetch beneath it unreachable however the plan was later invoked.
+    // executor's decision, taken from the run's modes. So a switch a conditional
+    // tests is on here by construction: if the switch that gates this target were
+    // off, owlmake would not be building it. One no conditional tests is a
+    // variable of the recipe, which the step refers to and the run gives its
+    // value: MONDO's recipes hold `[ {param:IMP} = true ]`.
     let prereq_input = prereqs.first().map(|first| super::makefile::first_prerequisite(first, target));
     // What the recipe's FIRST invocation opens its pipeline with, which is what
     // the pipeline actually reads. A rule's first prerequisite is a dependency
@@ -2970,8 +2969,15 @@ fn refresh_groups(
                 None => names_no_file(p.trim()),
             })
     });
-    let mirrors_default =
-        if build_fetches_mirrors { Freshness::Rebuild } else { Freshness::Keep };
+    // Nor does one whose recipes test a switch the configuration leaves off
+    // (`MIR = false`): they run, and fetch nothing until a run turns it on.
+    let engine_switches = make.engine_switches();
+    let left_off = |flag: &str| engine_switches.get(flag).is_some_and(|value| !crate::plan::is_on(value));
+    let mirrors_default = if build_fetches_mirrors && !left_off("MIR") && !left_off("IMP") {
+        Freshness::Rebuild
+    } else {
+        Freshness::Keep
+    };
 
     // The import modules are extracted FROM the mirrors, so an ordinary build
     // rebuilds them exactly when it re-fetches those: ECTO's Makefile defaults
@@ -2983,7 +2989,7 @@ fn refresh_groups(
     // Recording `keep` unconditionally made a bare build re-fetch every mirror
     // and then publish a release from the committed import anyway: fresh inputs
     // on disk, none of them in the artefacts.
-    let imports_default = if build_fetches_mirrors && !import_targets.is_empty() {
+    let imports_default = if build_fetches_mirrors && !import_targets.is_empty() && !left_off("IMP") {
         Freshness::Rebuild
     } else {
         Freshness::Keep
@@ -3003,6 +3009,18 @@ fn refresh_groups(
     })
     .collect();
     groups.extend(switch_groups(make, artefacts, prerequisites, &groups));
+    // The pattern engine's own switch, where the recipes of the pattern
+    // products test it and no conditional does: it covers what the engine makes.
+    if let (Some(value), Some(dir)) = (engine_switches.get("PAT"), pattern_pipeline_dir(make)) {
+        if !groups.iter().any(|g| g.flag == "PAT") {
+            groups.push(RefreshGroup {
+                name: switch_group_name("PAT"),
+                flag: "PAT".to_string(),
+                targets: vec![format!("{dir}/definitions.owl")],
+                default: if crate::plan::is_on(value) { Freshness::Rebuild } else { Freshness::Keep },
+            });
+        }
+    }
     groups
 }
 
@@ -3256,6 +3274,13 @@ fn switch_groups(
     }
     out
 }
+
+/// The switches that say whether owlmake's import engine runs: for the modules,
+/// and for the mirrors they are cut from.
+const IMPORT_SWITCHES: [&str; 2] = ["IMP", "MIR"];
+
+/// The switch that says whether owlmake's pattern engine runs.
+const PATTERN_SWITCHES: [&str; 1] = ["PAT"];
 
 /// What a switch's group is CALLED. The abbreviations are the build
 /// configuration's; the group name is what a person types, so the three whose
@@ -3528,6 +3553,7 @@ fn dosdp_merge_steps(
         // The opening merge reads `$^`, the products this step generates: one
         // name stands for them in it, and goes with it.
         let mut autos = Autos::default();
+        m.with_switches_on(&PATTERN_SWITCHES, &mut autos);
         autos.set("^", "products.ofn");
         autos.set("@", &definitions);
         let mut steps: Vec<Step> = Vec::new();
@@ -3598,13 +3624,15 @@ fn dosdp_generate_options(
     rules: &[&super::makefile::Rule],
 ) -> DosdpGenerateOptions {
     let mut out = DosdpGenerateOptions::default();
+    let mut autos = Autos::default();
+    make.with_switches_on(&PATTERN_SWITCHES, &mut autos);
     let mut rules: Vec<&super::makefile::Rule> = rules.to_vec();
     // Deterministic: `rules` may come from a HashMap, and two rules could both
     // invoke the generator.
     rules.sort_by(|a, b| a.targets.cmp(&b.targets));
     for rule in rules {
         for line in &rule.recipe {
-            let expanded = make.engine_words(line, &Autos::default(), "the pattern products");
+            let expanded = make.engine_words(line, &autos, "the pattern products");
             if !expanded.contains(" generate") || !expanded.contains("dosdp") {
                 continue;
             }
@@ -4516,6 +4544,7 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
     for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
         let mut autos = Autos::default();
+        repo.make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
         autos.set("@", &target);
         if let Some(first) = rule.prereqs.first() {
             autos.set("<", first);
@@ -4631,16 +4660,13 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
         if let Some(s) = &stem {
             autos.set("*", &s.whole());
         }
-        // Inside a mirror recipe the ODK build-mode flags are TRUE by construction.
-        // These steps are recorded as `imports[].mirror_steps`, and the executor
-        // reaches them only from `build_imports_fresh` — i.e. `--imports fresh`.
-        // Their position in the plan already says "this is what refreshing a mirror
-        // does", so the recipe's own `if [ $(MIR) = true ] && [ $(IMP) = true ]`
-        // guard is asking a question the plan has answered. Expanding it with
-        // whatever flags happened to be set while PLANNING would bake one run's
-        // switches into a plan meant to be portable: generated under `MIR=false` it
-        // would freeze to `[ false = true ]`, and every fetch beneath it would be
-        // unreachable however the plan was later invoked.
+        // Inside a mirror recipe the import switches are on. These steps are
+        // recorded as `imports[].mirror_steps`, and the executor reaches them only
+        // where the mirrors are fetched again. Their position in the plan already
+        // says "this is what refreshing a mirror does", so the recipe's own
+        // `if [ $(MIR) = true ] && [ $(IMP) = true ]` guard is asking a question
+        // the plan has answered.
+        repo.make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
         let as_lines = runs_as_lines(&repo.make, &rule.recipe, &autos, &target, &robot_prefix);
         for line in &rule.recipe {
             // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
@@ -5181,6 +5207,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
     let mut captures = super::makefile::Captures::default();
     let bound = |(_, prereqs, tgt, stem): &(Vec<String>, Vec<String>, String, Option<Stem>)| {
         let mut autos = Autos::default();
+        make.with_switches_on(&IMPORT_SWITCHES, &mut autos);
         autos.set("@", tgt);
         if let Some(first) = prereqs.first() {
             autos.set("<", first);
@@ -5195,8 +5222,6 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
     let as_lines = chain.iter().any(|link| runs_as_lines(make, &link.0, &bound(link), &target, &robot_prefix));
     for link in &chain {
         let (recipe, mut autos) = (&link.0, bound(link));
-        // Same reasoning as `plan_rule`: this chain builds an import module, so the
-        // flags that gate importing are settled before it is reached.
         for line in recipe {
             // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
             if let Some((name, value)) = parse_eval_assignment(line.trim(), make, &autos) {

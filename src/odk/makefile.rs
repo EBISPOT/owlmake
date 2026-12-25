@@ -276,6 +276,9 @@ pub struct MakeModel {
     /// configuration, as the parameters are: one only a branch another switch
     /// value selects reads is read by the build.
     reads: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
+    /// The workflow switches a recipe of one of owlmake's own engines was read
+    /// under ([`MakeModel::engine_switches`]).
+    engine_switches: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// The texts the conditionals compare each parameter with, by the
     /// parameter's name ([`MakeModel::compared`]): the cases its values fall
     /// in. Shared by every resolution of the one configuration, as the
@@ -353,7 +356,9 @@ impl MakeModel {
         Self::parse_impl(path, overrides, under)
     }
 
-    /// ODK's workflow-control flags, bound TRUE before the parse, always.
+    /// The workflow switches, on in every resolution that names no other value
+    /// for one: what a conditional tests is TRUE unless the configuration
+    /// itself assigns it something else ([`MakeModel::switched`]).
     ///
     /// They gate whole rule sets (`ifeq ($(IMP),true)`), so the value in force
     /// during the parse decides which rules EXIST. Seeding them from the command
@@ -366,6 +371,10 @@ impl MakeModel {
     /// committed files, and `om make IMP=false` and `om make` produce a
     /// byte-identical plan. Whether to BUILD a gated target is then a run
     /// decision, taken from `refresh_groups` (see `crate::plan::RefreshGroup`).
+    ///
+    /// One that no conditional tests is no switch: it decides no rule, and is a
+    /// variable like any other — a parameter where the configuration leaves it to
+    /// the run, or assigns it and only recipes read it.
     pub const WORKFLOW_FLAGS: [&'static str; 5] = ["MIR", "IMP", "PAT", "COMP", "IMP_LARGE"];
 
     /// The release version, under whatever name the configuration gives it.
@@ -385,10 +394,46 @@ impl MakeModel {
     /// [`VERSION_REF`]: crate::plan::VERSION_REF
     pub const RELEASE_VERSION_VARS: [&'static str; 2] = ["TODAY", "VERSION"];
 
-    /// Whether a command-line variable is a run input rather than configuration,
-    /// and so must not be bound while the configuration is parsed.
+    /// Whether a variable is an input of every run rather than configuration, and
+    /// so is not bound while the configuration is parsed.
     fn is_run_input(name: &str) -> bool {
-        Self::WORKFLOW_FLAGS.contains(&name) || Self::RELEASE_VERSION_VARS.contains(&name)
+        Self::RELEASE_VERSION_VARS.contains(&name)
+    }
+
+    /// Take `name` for a switch, which a conditional tests: a workflow switch the
+    /// configuration gives no value is on, and one it gives a default
+    /// (`PAT ?= true`) is the switch's value here and no parameter.
+    pub(super) fn switched(&mut self, name: &str) {
+        if Self::WORKFLOW_FLAGS.contains(&name) {
+            self.vars.entry(name.to_string()).or_insert_with(|| Variable::recursive("true"));
+            self.defaulted.remove(name);
+        }
+    }
+
+    /// Bind in `autos` each workflow switch of `switches` that a run gives its
+    /// value ([`MakeModel::left_to_the_run`]) as on. A recipe of something
+    /// owlmake builds with an engine of its own says what is done while the
+    /// switch is on; whether the engine runs at all is what the switch's refresh
+    /// group says of a run, so the engine is given no test of it. One such a
+    /// recipe reads is a switch of the build
+    /// ([`MakeModel::engine_switches`]).
+    pub(super) fn with_switches_on(&self, switches: &[&str], autos: &mut Autos) {
+        for switch in switches.iter().filter(|switch| self.left_to_the_run(switch)) {
+            autos.set(switch, "true");
+        }
+    }
+
+    /// The workflow switches only the recipes of owlmake's own engines are read
+    /// under, each with the value the configuration gives it: no conditional
+    /// tests one, and whether the engine runs is the run's to say.
+    pub(super) fn engine_switches(&self) -> std::collections::BTreeMap<String, String> {
+        self.engine_switches.borrow().iter().map(|name| (name.clone(), self.default_of(name))).collect()
+    }
+
+    /// Whether a run gives the variable `name` its value: the configuration
+    /// assigns it none, or only a default, or only its recipes read it.
+    pub(super) fn left_to_the_run(&self, name: &str) -> bool {
+        !self.vars.contains_key(name) || self.defaulted.contains(name) || self.recipe_only.contains(name)
     }
 
     /// Resolve `$(VERSION)` to a REFERENCE, and record what it defaults to.
@@ -459,26 +504,14 @@ impl MakeModel {
         let mut m = MakeModel::default();
         m.assumed = under.cases.iter().cloned().collect();
         m.recipe_only = under.recipe_only.unwrap_or_default().iter().cloned().collect();
-        for f in Self::WORKFLOW_FLAGS {
-            match flags.iter().find(|(k, _)| *k == f) {
-                // An explicitly requested value has to WIN over the file's own
-                // `PAT = true`, which is an ordinary assignment and would
-                // otherwise overwrite it as the parse reaches it. That is what
-                // make's command-line variables do, so bind it as one.
-                Some((_, v)) => {
-                    m.vars.insert(f.to_string(), Variable::recursive(*v));
-                    m.command_line_vars.insert(f.to_string());
-                }
-                None => {
-                    m.vars.insert(f.to_string(), Variable::recursive("true"));
-                }
-            }
-        }
-        // A switch of the repository's OWN invention is bound the same way. It is
-        // not in the list above, so it keeps whatever value the configuration
-        // gives it unless this resolution asked for another — which is how the
-        // recipe of a branch the plan did not take is read.
-        for (k, v) in flags.iter().filter(|(k, _)| !Self::is_run_input(k)) {
+        // A value a resolution asks for has to WIN over the file's own
+        // `PAT = true`, which is an ordinary assignment and would otherwise
+        // overwrite it as the parse reaches it, so it is bound as a command
+        // line's. That is how the recipe of a branch the plan did not take is
+        // read, for a workflow switch as for one of the repository's own
+        // invention. A variable a run gives its value is none to resolve under
+        // another: every resolution refers to the run's.
+        for (k, v) in flags.iter().filter(|(k, _)| !Self::is_run_input(k) && !m.recipe_only.contains(*k)) {
             m.vars.insert(k.to_string(), Variable::recursive(*v));
             m.command_line_vars.insert(k.to_string());
         }
@@ -502,12 +535,11 @@ impl MakeModel {
         // `$(wildcard ../patterns/data/default/*.tsv)`.
         m.base_dir = Some(dir.to_path_buf());
         for (k, v) in overrides {
-            // A run input on the command line does NOT reach the parse: a
-            // workflow flag would change which rules exist, and the release
-            // version would be frozen into every path built from it. The plan is
-            // a function of the repo, not of the invocation; both are honoured at
-            // BUILD time instead.
-            if Self::is_run_input(&k) {
+            // The release version does NOT reach the parse: it would be frozen
+            // into every path built from it. The plan is a function of the repo,
+            // not of the invocation, and the version is honoured at BUILD time
+            // instead. A switch resolved under a value has that one.
+            if Self::is_run_input(&k) || flags.iter().any(|(flag, _)| flag == k) {
                 continue;
             }
             m.vars.insert(k.clone(), Variable::recursive(v.as_str()));
@@ -887,8 +919,10 @@ impl MakeModel {
     /// A parameter is not recorded: the configuration gives it no value, and
     /// what a conditional makes of the run's is said by the parameter's cases.
     fn consulted(&mut self, k: &CondKind) {
+        let names = Self::cond_var_names(k);
+        names.iter().for_each(|name| self.switched(name));
         let is_switch = self.tests_a_boolean(k);
-        for name in Self::cond_var_names(k) {
+        for name in names {
             let tested = format!("$({name})");
             if sole_parameter(&self.expand_inner(&tested, &Autos::default(), 0)).is_some() {
                 continue;
@@ -1495,7 +1529,11 @@ impl MakeModel {
     /// was read expanded it. A switch the configuration never reads decides
     /// nothing in it, whatever value a run gives it.
     pub fn reads_variable(&self, name: &str) -> bool {
-        self.cond_vars.contains_key(name) || self.switch_vars.contains(name) || self.reads.borrow().contains(name)
+        self.cond_vars.contains_key(name)
+            || self.switch_vars.contains(name)
+            || self.reads.borrow().contains(name)
+            || self.params.borrow().contains_key(name)
+            || self.engine_switches.borrow().contains(name)
     }
 
     fn expand_inner(&self, s: &str, autos: &Autos, depth: usize) -> String {
@@ -1557,6 +1595,9 @@ impl MakeModel {
         let name = self.expand_inner(inner, autos, depth + 1);
         let name = self.settle_parameters(&name, &|| super::gate::Structural::variable_name(inner));
         if let Some(v) = autos.get(&name) {
+            if Self::WORKFLOW_FLAGS.contains(&name.as_str()) {
+                self.engine_switches.borrow_mut().insert(name.clone());
+            }
             return self.automatic(&name, v, autos);
         }
         // `$(@D)` and `$(@F)`: the folder of each name an automatic variable
@@ -1579,8 +1620,7 @@ impl MakeModel {
                 let value = crate::plan::listing::read_again(&value, &mut || self.next_reading());
                 // A default that is itself left to the run, or computed by a
                 // command, is no value a plan can state as one.
-                let left_to_the_run = self.defaulted.contains(&name) || self.recipe_only.contains(&name);
-                if left_to_the_run && !holds_command(&value) {
+                if self.left_to_the_run(&name) && !holds_command(&value) {
                     return hold(HeldKind::Param, &name, "");
                 }
                 value
@@ -5124,6 +5164,7 @@ impl MakeModel {
                     && !self.overriding.contains(*name)
                     && !self.command_line_vars.contains(*name)
                     && !self.cond_vars.contains_key(*name)
+                    && !self.switch_vars.contains(*name)
                     && !reads.contains(*name)
                     && !value.value.contains(['$', '`', '\n'])
                     && !holds_command(&value.value)
@@ -5197,6 +5238,7 @@ impl MakeModel {
                 || Self::is_run_input(&name)
                 || self.defaulted.contains(&name)
                 || self.cond_vars.contains_key(&name)
+                || self.recipe_only.contains(&name)
                 || self.params.borrow().contains_key(&name);
             if declared_otherwise {
                 continue;

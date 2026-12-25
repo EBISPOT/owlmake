@@ -5335,6 +5335,108 @@ fn serve(body: &'static str) -> u16 {
     port
 }
 
+/// **The acceptance test applied to the switches an engine's recipes test.**
+///
+/// A build whose mirror, module and pattern recipes test `MIR`, `IMP` and `PAT`
+/// themselves (`if [ $(MIR) = true ]`), with no conditional of the
+/// configuration around them, is told by the same switches whether owlmake's
+/// engines run: the mirror is fetched again only under `MIR` and `IMP`, the
+/// module cut again only under `IMP`, and the pattern products made only under
+/// `PAT`, whatever the configuration gives each switch when a run says nothing.
+/// As GNU Make builds each from the same tree.
+#[test]
+fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
+    let upstream = format!("http://127.0.0.1:{}/a.owl", serve(
+        "Ontology(<http://x.org/a.owl>\nDeclaration(Class(<http://x.org/A>))\n\
+         SubClassOf(<http://x.org/A> <http://x.org/fetched>)\n)\n",
+    ));
+    let makefile = |assigned: &str| {
+        format!(
+            "ONT = x\nROBOT = robot\n{assigned}IMPORTS = a\nPATTERNDIR = ../patterns\n\
+             DOSDP_TSV_FILES_DEFAULT = $(wildcard $(PATTERNDIR)/data/default/*.tsv)\n\
+             NAMES = $(strip $(patsubst %.tsv,%,$(notdir $(DOSDP_TSV_FILES_DEFAULT))))\n\
+             MODULES = $(foreach name, $(NAMES), $(PATTERNDIR)/data/default/$(name).ofn)\n\
+             .PHONY: mirror-a all_imports\n\
+             all_imports: imports/a_import.owl\n\
+             imports/a_import.owl: mirror/a.owl imports/a_terms.txt\n\
+             \tif [ $(IMP) = true ]; then $(ROBOT) extract -i $< -T imports/a_terms.txt --method BOT \
+             convert -f ofn -o $@.tmp.owl && mv $@.tmp.owl $@; fi\n\
+             mirror/a.owl: mirror-a\n\
+             \tif [ $(IMP) = true ] && [ $(MIR) = true ] && [ -f tmp/mirror-a.owl ]; then cp tmp/mirror-a.owl $@; fi\n\
+             mirror-a:\n\
+             \tif [ $(MIR) = true ] && [ $(IMP) = true ]; then curl -sL {upstream} --create-dirs -o mirror/a.owl && \
+             $(ROBOT) convert -i mirror/a.owl -f ofn -o $@.tmp.owl && mv $@.tmp.owl tmp/$@.owl; fi\n\
+             $(MODULES): x-edit.owl $(DOSDP_TSV_FILES_DEFAULT)\n\
+             \tif [ $(PAT) = true ]; then dosdp-tools generate --infile=$(PATTERNDIR)/data/default \
+             --template=$(PATTERNDIR)/dosdp-patterns --batch-patterns=\"$(NAMES)\" --ontology=$< \
+             --obo-prefixes=true --outfile=$(PATTERNDIR)/data/default; fi\n\
+             $(PATTERNDIR)/definitions.owl: $(MODULES)\n\
+             \tif [ $(PAT) = true ]; then $(ROBOT) merge $(addprefix -i , $^) \
+             annotate --ontology-iri http://x.org/definitions.owl convert -f ofn -o definitions.ofn && mv definitions.ofn $@; fi\n"
+        )
+    };
+    let on = "IMP = true\nMIR = true\nPAT = true\n";
+    let mirrors_off = "IMP = true\nMIR = false\nPAT = false\n";
+    // What the module is cut from — the mirror fetched, the one there was, or
+    // nothing — and whether the definitions are made.
+    let cases: [(&str, &[&str], &str, bool); 11] = [
+        (on, &[], "fetched", true),
+        (on, &["MIR=false"], "there", true),
+        (on, &["IMP=false"], "kept", true),
+        (on, &["IMP=false", "MIR=true", "PAT=false"], "kept", false),
+        (on, &["IMP=false", "MIR=false", "PAT=false"], "kept", false),
+        (mirrors_off, &[], "there", false),
+        (mirrors_off, &["MIR=true", "PAT=true"], "fetched", true),
+        (mirrors_off, &["IMP=false"], "kept", false),
+        ("", &[], "kept", false),
+        ("", &["IMP=true"], "there", false),
+        ("", &["IMP=true", "MIR=true", "PAT=true"], "fetched", true),
+    ];
+    let root = scratch("engine_switches");
+    let ont = root.join("src/ontology");
+    for (assigned, args, module, definitions) in cases {
+        let _ = std::fs::remove_dir_all(&root);
+        write(&ont.join("Makefile"), &makefile(assigned));
+        write(&ont.join("x-edit.owl"), "Ontology(<http://x.org/x.owl>)\n");
+        write(&ont.join("tmp/.keep"), "");
+        write(&ont.join("imports/a_terms.txt"), "http://x.org/A\n");
+        write(&ont.join("imports/a_import.owl"), "kept\n");
+        // The module there is was cut before the mirror there is was fetched.
+        age(&ont.join("imports/a_import.owl"), 60);
+        write(
+            &ont.join("mirror/a.owl"),
+            "Ontology(<http://x.org/a.owl>\nDeclaration(Class(<http://x.org/A>))\n\
+             SubClassOf(<http://x.org/A> <http://x.org/there>)\n)\n",
+        );
+        let patterns = root.join("src/patterns");
+        write(&patterns.join("definitions.owl"), "kept\n");
+        write(&patterns.join("data/default/part_of_x.tsv"), "defined_class\tx\nCL:1000001\tUBERON:0000955\n");
+        write(
+            &patterns.join("dosdp-patterns/part_of_x.yaml"),
+            "pattern_name: part_of_x\npattern_iri: http://x.org/part_of_x\nclasses:\n  cell: CL:0000000\n\
+             relations: {}\nvars:\n  x: \"'cell'\"\nname:\n  text: \"%s cell\"\n  vars: [x]\n\
+             subClassOf:\n  text: \"'cell'\"\n",
+        );
+        let om = |args: &[&str]| {
+            let out = bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr).to_string();
+            assert!(out.status.success(), "`om make {}` under\n{assigned}\n{said}", args.join(" "));
+            said
+        };
+        om(&["--regenerate", "--plan-only"]);
+        std::fs::remove_file(ont.join("Makefile")).unwrap();
+        let mut goals = vec!["all_imports", "../patterns/definitions.owl"];
+        goals.extend(args);
+        let said = om(&goals);
+        let read = |path: &Path| std::fs::read_to_string(path).unwrap();
+        let (imported, defined) = (read(&ont.join("imports/a_import.owl")), read(&patterns.join("definitions.owl")));
+        let held: Vec<&str> = ["fetched", "there", "kept"].into_iter().filter(|text| imported.contains(text)).collect();
+        assert_eq!(held, [module], "the module under {args:?} and\n{assigned}\n{imported}\n{said}");
+        assert_eq!(defined != "kept\n", definitions, "the definitions under {args:?} and\n{assigned}\n{defined}\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// **The acceptance test applied to the pattern modules.**
 ///
 /// `definitions.owl` is made from the pattern modules, and a module from its
