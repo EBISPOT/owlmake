@@ -2,7 +2,7 @@
 //!
 //! Supports repeatable `--query <FILE> <OUTPUT>`, `--queries <FILE>...`, single
 //! `--query`/`--query-string`, multiple `--update <FILE>` (SPARQL UPDATE applied
-//! to the model), result `--format` (tsv/csv/json), and `--output-dir`.
+//! to the model), result `--format`, and `--output-dir`.
 //! Evaluation is always in memory; `--tdb` and its companions additionally
 //! materialize an on-disk dataset, and `--tdb true` also orders a solution table
 //! with no `ORDER BY` by each term's first appearance in the `--input` file.
@@ -16,7 +16,7 @@ use oxigraph::model::GraphNameRef;
 
 use crate::cmd::Switch;
 use crate::io::Format;
-use crate::sparql::{query_prefixes, QueryOutput, QueryTable, Queryable};
+use crate::sparql::{query_prefixes, QueryForm, QueryTable, Queryable};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Whether `--update`'s round trip keeps the document format's prefixes.
@@ -68,8 +68,9 @@ pub struct Args {
     /// chosen --format.
     #[arg(long = "query-pair", value_names = ["FILE", "OUTPUT"], num_args = 2)]
     pub query_pairs: Vec<PathBuf>,
-    /// Verify/run one or more SPARQL query files (repeatable). Results go to
-    /// --output-dir (one file per query) or stdout.
+    /// Run one or more SPARQL query files (repeatable). Each result goes to a file
+    /// in --output-dir, or in the working directory, named for the query and its
+    /// format.
     #[arg(short = 'Q', long = "queries", num_args = 1..)]
     pub queries: Vec<PathBuf>,
     /// Apply one or more SPARQL UPDATE files to the model before output
@@ -83,10 +84,11 @@ pub struct Args {
     /// Directory for query outputs. Used by --queries.
     #[arg(short = 'O', long = "output-dir")]
     pub output_dir: Option<PathBuf>,
-    /// Result format: csv, tsv, json, txt, or an RDF syntax for CONSTRUCT. The
-    /// default is EMPTY, meaning "not given": an absent `--format` means "derive
-    /// it", from the OUTPUT file's extension and then from the query form (see
-    /// [`resolve_result_format`]). A hard `tsv` default would silently write TSV
+    /// Result format: csv, tsv, sxml or json for a SELECT, and ttl, nt, nq, xml or
+    /// jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false`
+    /// whatever it is. The default is EMPTY, meaning "not given": an absent
+    /// `--format` means "derive it", from the OUTPUT file's extension and then from
+    /// the query form (see [`format_name`]). A hard `tsv` default would silently write TSV
     /// into every `.csv` output. `allow_hyphen_values`, because the next token is
     /// taken whatever it looks like, and OBA's build writes `--format --csv` — a
     /// typo whose `tmp/pre_seed.txt` is expected to come out as CSV.
@@ -125,16 +127,6 @@ pub struct Args {
 pub fn run(args: Args) -> anyhow::Result<()> {
     step(None, &args)?;
     Ok(())
-}
-
-/// How to serialize a SPARQL result table.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum ResultFormat {
-    Tsv,
-    Csv,
-    Json,
-    /// The ASK default: a bare `true`/`false` line — no header, no quoting.
-    Txt,
 }
 
 /// Reorder both representations of a table by a row permutation.
@@ -217,120 +209,198 @@ fn query_pairs(v: &[PathBuf]) -> Vec<(&std::path::Path, Option<&std::path::Path>
     out
 }
 
-/// The result format a format name selects for a solution table.
+/// What a query's result is written in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Syntax {
+    Csv,
+    Tsv,
+    /// SPARQL Query Results XML.
+    ResultsXml,
+    /// owlmake's own addition: a JSON result table.
+    Json,
+    Turtle,
+    NTriples,
+    /// N-Quads, which writes the triples of the default graph as N-Triples does.
+    NQuads,
+    RdfXml,
+    JsonLd,
+}
+
+/// The syntax a format name selects for a result: of solutions, or of the triples
+/// a CONSTRUCT or DESCRIBE gives (`graph`).
 ///
-/// Only `tsv` names the tab-separated writer; every other name — including an
-/// extension that is not a result format at all — is CSV, not TSV. EFO builds
+/// A name that selects none — an extension that is not a result format, or no
+/// name at all — is CSV for solutions and Turtle for triples. EFO builds
 /// `components/efo_terms.txt` from a `--select` with no `--format` written to a
 /// `$@.tmp` path, and the file that has to come out is the CRLF-terminated CSV
-/// its release carries.
-fn parse_result_format(name: &str) -> ResultFormat {
-    match name.trim_start_matches('-').to_ascii_lowercase().as_str() {
-        "tsv" => ResultFormat::Tsv,
-        // owlmake's own addition: a JSON result table.
-        "json" | "jsonld" => ResultFormat::Json,
-        _ => ResultFormat::Csv,
+/// its release carries; and `components/gwas_template.owl`, which a CONSTRUCT
+/// writes, is Turtle.
+fn syntax_named(name: &str, graph: bool) -> Syntax {
+    match name.to_ascii_lowercase().as_str() {
+        "csv" => Syntax::Csv,
+        "tsv" => Syntax::Tsv,
+        "sxml" => Syntax::ResultsXml,
+        "ttl" => Syntax::Turtle,
+        "nt" => Syntax::NTriples,
+        "nq" => Syntax::NQuads,
+        "xml" => Syntax::RdfXml,
+        "jsonld" => Syntax::JsonLd,
+        "json" if graph => Syntax::JsonLd,
+        "json" => Syntax::Json,
+        "ntriples" | "n-triples" if graph => Syntax::NTriples,
+        "rdfxml" | "rdf/xml" if graph => Syntax::RdfXml,
+        "json-ld" if graph => Syntax::JsonLd,
+        _ if graph => Syntax::Turtle,
+        _ => Syntax::Csv,
     }
 }
 
-/// Result-format resolution: an explicit `--format` wins; failing that the
-/// OUTPUT path's extension; failing that the query form's default — SELECT
-/// `csv`, ASK `txt`, CONSTRUCT/DESCRIBE `ttl`.
+/// The name of the format a result is written in: `--format`, or else the
+/// extension of the file it goes to, or else, for a result with no file named,
+/// the query form's own — SELECT `csv`, ASK `txt`, CONSTRUCT and DESCRIBE `ttl`.
 ///
 /// The extension step is what keeps `--query q.sparql out.csv` with no
 /// `--format` from writing a TSV into a `.csv` file.
-fn resolve_result_format(
-    explicit: Option<&str>,
-    out: Option<&std::path::Path>,
-    sparql: &str,
-) -> ResultFormat {
-    // The query TYPE is settled before the format is consulted: an ASK always
-    // prints a bare `true`/`false`, whatever `--format` said.
-    if crate::sparql::query_form(sparql) == crate::sparql::QueryForm::Ask {
-        return ResultFormat::Txt;
+fn format_name(explicit: &str, out: Option<&std::path::Path>, sparql: &str) -> String {
+    if !explicit.is_empty() {
+        return explicit.to_string();
     }
-    if let Some(name) = explicit.filter(|s| !s.is_empty()) {
-        return parse_result_format(name);
+    if let Some(out) = out {
+        return out.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
     }
-    if let Some(ext) = out.and_then(|p| p.extension()).and_then(|e| e.to_str()) {
-        return parse_result_format(ext);
+    match crate::sparql::query_form(sparql) {
+        QueryForm::Select => "csv",
+        QueryForm::Ask => "txt",
+        QueryForm::Construct | QueryForm::Describe => "ttl",
     }
-    // The query form's default: SELECT -> csv. (A CONSTRUCT never reaches the
-    // table renderer — it is serialized as RDF — so only the SELECT default
-    // matters.)
-    ResultFormat::Csv
+    .to_string()
 }
 
-/// The same resolution for a CONSTRUCT's RDF serialization.
-fn resolve_rdf_format(explicit: Option<&str>, out: Option<&std::path::Path>) -> RdfFormat {
-    if let Some(name) = explicit.filter(|s| !s.is_empty()) {
-        return parse_rdf_format(name);
-    }
-    match out.and_then(|p| p.extension()).and_then(|e| e.to_str()) {
-        Some(ext) => parse_rdf_format(ext),
-        None => RdfFormat::Turtle, // the query form's default: CONSTRUCT -> ttl
-    }
-}
-
-/// The file extension a `--queries` result gets in `--output-dir`: the query
-/// file's base name plus the result format's name.
-fn result_extension(fmt: ResultFormat) -> &'static str {
-    match fmt {
-        ResultFormat::Csv => "csv",
-        ResultFormat::Json => "json",
-        ResultFormat::Tsv => "tsv",
-        ResultFormat::Txt => "txt",
-    }
-}
-
-/// The same, for a `--queries` entry that is a CONSTRUCT.
-fn rdf_extension(fmt: RdfFormat) -> &'static str {
-    match fmt {
-        RdfFormat::NTriples => "nt",
-        RdfFormat::RdfXml => "xml",
-        RdfFormat::JsonLd { .. } => "jsonld",
-        _ => "ttl",
-    }
-}
-
-/// Map a --format name to an RDF serialization for CONSTRUCT output. Falls back
-/// to Turtle for table formats (tsv/csv) and unknown names.
-fn parse_rdf_format(name: &str) -> RdfFormat {
-    match name.to_ascii_lowercase().as_str() {
-        "nt" | "ntriples" | "n-triples" => RdfFormat::NTriples,
-        // NOT `owl`: only tsv/ttl/jsonld/nt/nq/csv/xml/sxml name a syntax, and
-        // anything else falls through to Turtle below. EFO writes its CONSTRUCT
-        // to `components/gwas_template.owl`, whose extension is `owl`, and that
-        // file is Turtle on disk.
-        "rdfxml" | "rdf/xml" | "xml" => RdfFormat::RdfXml,
-        "jsonld" | "json-ld" | "json" => RdfFormat::JsonLd {
-            profile: oxigraph::io::JsonLdProfileSet::empty(),
-        },
-        // ttl/turtle and table formats (tsv/csv) default to Turtle.
-        _ => RdfFormat::Turtle,
-    }
-}
-
-/// Render a query table in the requested result format.
+/// Run a query and write its result in the format `name` names.
 ///
-/// A SELECT that binds nothing renders as an EMPTY file — no header row. The
-/// header describes a table, and there is no table; a report of "no results" is
-/// an empty file. An ASK is unaffected, having no header and always an answer,
-/// and so is the JSON table, whose object carries its own column list.
-fn render_table(table: &crate::sparql::QueryTable, fmt: ResultFormat) -> String {
-    if table.rows.is_empty() && matches!(fmt, ResultFormat::Csv | ResultFormat::Tsv) {
-        return String::new();
-    }
-    match fmt {
-        ResultFormat::Csv => table.render(true),
-        ResultFormat::Tsv => table.render(false),
-        ResultFormat::Json => render_json(table),
-        // An ASK table is the single `result` cell; only the boolean is printed.
-        ResultFormat::Txt => {
-            let v = table.rows.first().and_then(|r| r.first()).map(String::as_str);
-            format!("{}\n", v.unwrap_or("false"))
+/// An ASK gives `true` or `false` whatever the format. A result that holds
+/// nothing is an empty file, whatever the format: with no solutions there is no
+/// table for a header to describe. Any other result fails in a syntax that cannot
+/// hold it: solutions as RDF, or triples as a table.
+fn answer(
+    q: &Queryable,
+    sparql: &str,
+    name: &str,
+    tdb_order: Option<&std::collections::HashMap<String, usize>>,
+) -> anyhow::Result<Vec<u8>> {
+    match crate::sparql::query_form(sparql) {
+        QueryForm::Ask => {
+            let table = q.query_table(sparql)?;
+            let holds = table.rows.first().and_then(|r| r.first()).is_some_and(|v| v == "true");
+            Ok(holds.to_string().into_bytes())
+        }
+        QueryForm::Select => {
+            let mut table = q.query_table(sparql)?;
+            finish_table(&mut table, q, sparql, tdb_order);
+            let syntax = syntax_named(name, false);
+            if table.rows.is_empty() && syntax != Syntax::Json {
+                return Ok(Vec::new());
+            }
+            render_solutions(&table, syntax).map(String::into_bytes)
+        }
+        QueryForm::Construct | QueryForm::Describe => {
+            q.explain_if_asked(sparql);
+            let graph = result_graph(q, sparql)?;
+            if graph.as_ref().is_some_and(crate::io::jena_ttl::JenaGraph::is_empty) {
+                return Ok(Vec::new());
+            }
+            let (written, plain) = match (syntax_named(name, true), &graph) {
+                (Syntax::Turtle, Some(graph)) => (
+                    crate::io::jena_ttl::write_pretty(
+                        graph,
+                        &query_prefixes(sparql),
+                        crate::io::jena_ttl::Dialect::Query,
+                    ),
+                    RdfFormat::Turtle,
+                ),
+                (Syntax::NTriples | Syntax::NQuads, Some(graph)) => {
+                    (Some(crate::io::jena_ttl::write_ntriples(graph)), RdfFormat::NTriples)
+                }
+                (Syntax::Turtle, None) => (None, RdfFormat::Turtle),
+                (Syntax::NTriples | Syntax::NQuads, None) => (None, RdfFormat::NTriples),
+                (Syntax::RdfXml, _) => (None, RdfFormat::RdfXml),
+                (Syntax::JsonLd, _) => {
+                    (None, RdfFormat::JsonLd { profile: oxigraph::io::JsonLdProfileSet::empty() })
+                }
+                (Syntax::Csv, _) => bail!("No output format for Lang:CSV"),
+                (Syntax::Tsv, _) => bail!("No output format for Lang:TSV"),
+                (Syntax::ResultsXml, _) => bail!("No output format for Lang:SPARQL-Results-XML"),
+                (Syntax::Json, _) => unreachable!("`json` names JSON-LD for triples"),
+            };
+            match written {
+                Some(written) => Ok(written),
+                None => q.construct(sparql, plain),
+            }
         }
     }
+}
+
+/// Render a table of solutions, of which there is at least one, or none in JSON,
+/// whose object carries its own column list.
+fn render_solutions(table: &QueryTable, syntax: Syntax) -> anyhow::Result<String> {
+    let lang = match syntax {
+        Syntax::Csv => return Ok(table.render(true)),
+        Syntax::Tsv => return Ok(table.render(false)),
+        Syntax::Json => return Ok(render_json(table)),
+        Syntax::ResultsXml => return Ok(render_results_xml(table)),
+        Syntax::Turtle => "Turtle",
+        Syntax::NTriples => "N-Triples",
+        Syntax::NQuads => "N-Quads",
+        Syntax::RdfXml => "RDF/XML",
+        Syntax::JsonLd => "JSON-LD",
+    };
+    bail!("Not registered as a SPARQL result set output syntax: Lang:{lang}")
+}
+
+/// A table of solutions as SPARQL Query Results XML. A variable a solution leaves
+/// unbound has no binding in it.
+fn render_results_xml(table: &QueryTable) -> String {
+    let text = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('\r', "&#x0D;")
+            .replace('\n', "&#x0A;")
+    };
+    let value = |cell: &str| {
+        if let Some(iri) = cell.strip_prefix('<').and_then(|c| c.strip_suffix('>')) {
+            return format!("<uri>{}</uri>", text(iri));
+        }
+        if let Some(label) = cell.strip_prefix("_:") {
+            return format!("<bnode>{}</bnode>", text(label));
+        }
+        let (value, language, datatype) = literal_parts(cell);
+        let kind = match language {
+            Some(language) => format!(" xml:lang=\"{language}\""),
+            None if datatype == "http://www.w3.org/2001/XMLSchema#string" => String::new(),
+            None => format!(" datatype=\"{datatype}\""),
+        };
+        format!("<literal{kind}>{}</literal>", text(&value))
+    };
+    let mut out = String::from(
+        "<?xml version=\"1.0\"?>\n<sparql xmlns=\"http://www.w3.org/2005/sparql-results#\">\n  <head>\n",
+    );
+    for column in &table.columns {
+        out.push_str(&format!("    <variable name=\"{column}\"/>\n"));
+    }
+    out.push_str("  </head>\n  <results>\n");
+    for row in &table.tsv_rows {
+        out.push_str("    <result>\n");
+        for (column, cell) in table.columns.iter().zip(row).filter(|(_, cell)| !cell.is_empty()) {
+            out.push_str(&format!(
+                "      <binding name=\"{column}\">\n        {}\n      </binding>\n",
+                value(cell)
+            ));
+        }
+        out.push_str("    </result>\n");
+    }
+    out.push_str("  </results>\n</sparql>\n");
+    out
 }
 
 /// Put a solution table into its release order, then hand it back for rendering.
@@ -802,11 +872,6 @@ pub fn step(
         None
     };
 
-    // Empty means "no `--format` on the command line" (see the field's docs), which
-    // is what lets `resolve_result_format` fall back to the output extension and
-    // then to the query form.
-    let explicit_fmt = Some(args.format.as_str()).filter(|s| !s.is_empty());
-
     // Apply any SPARQL UPDATE files to the model. This mutates the model that is
     // passed along the chain / saved by --output. We round-trip through an
     // oxigraph store: load triples, apply updates, dump back, reparse.
@@ -978,119 +1043,43 @@ pub fn step(
         if on_disk { args.input.as_deref().and_then(first_appearance_order) } else { None };
 
     let mut ran_any = false;
+    let result = |path: &std::path::Path, out: Option<&std::path::Path>| -> anyhow::Result<(String, Vec<u8>)> {
+        let sparql =
+            std::fs::read_to_string(path).with_context(|| format!("reading query {}", path.display()))?;
+        let name = format_name(&args.format, out, &sparql);
+        let written = answer(&q, &sparql, &name, tdb_order.as_ref())
+            .with_context(|| format!("running query {}", path.display()))?;
+        Ok((name, written))
+    };
 
     // `-q,--query <FILE> <OUTPUT>` pairs (repeatable), via either the canonical
-    // `--query` (when given an OUTPUT) or the explicit `--query-pair`. A lone
-    // `--query <FILE>` (single value) is the to-`--output`/stdout form, handled
-    // with `--query-string` below.
+    // `--query` (when given an OUTPUT) or the explicit `--query-pair`. Each takes
+    // any query form: a CONSTRUCT writes its triples, not a table of them
+    // (MONDO's `mirror-hgnc` is one). A lone `--query <FILE>` (single value) is
+    // the to-`--output`/stdout form, handled with `--query-string` below.
     let query_as_pairs: &[PathBuf] = if args.query.len() >= 2 { &args.query } else { &[] };
     for pair in args.query_pairs.chunks(2).chain(query_as_pairs.chunks(2)) {
-        if pair.len() != 2 {
-            bail!("--query expects FILE and OUTPUT");
-        }
-        let out = pair[1].as_path();
-        let sparql = std::fs::read_to_string(&pair[0])
-            .with_context(|| format!("reading query {}", pair[0].display()))?;
-        // `--query` takes any query form: a CONSTRUCT writes RDF in `--format`,
-        // not a solution table (MONDO's `mirror-hgnc` relies on this).
-        let rdf_fmt = resolve_rdf_format(explicit_fmt, Some(out));
-        let output = q
-            .run_query(&sparql, rdf_fmt)
-            .with_context(|| format!("running query {}", pair[0].display()))?;
-        match output {
-            QueryOutput::Graph(rdf) => {
-                let rdf = if rdf_fmt == RdfFormat::Turtle {
-                    construct_jena_ttl(&q, &sparql).unwrap_or(rdf)
-                } else {
-                    rdf
-                };
-                std::fs::write(out, rdf)?
-            }
-            QueryOutput::Table(mut table) => {
-                finish_table(&mut table, &q, &sparql, tdb_order.as_ref());
-                let fmt = resolve_result_format(explicit_fmt, Some(out), &sparql);
-                std::fs::write(out, render_table(&table, fmt))?
-            }
-        }
+        let [path, out] = pair else { bail!("--query expects FILE and OUTPUT") };
+        std::fs::write(out, result(path, Some(out))?.1)?;
         ran_any = true;
     }
 
-    // `-Q,--queries <FILE>...`: each to output-dir or stdout. These have no
-    // OUTPUT path, so the format falls back to the query form's default.
-    for qpath in &args.queries {
-        let sparql = std::fs::read_to_string(qpath)
-            .with_context(|| format!("reading query {}", qpath.display()))?;
-        let rdf_fmt = resolve_rdf_format(explicit_fmt, None);
-        let table_fmt = resolve_result_format(explicit_fmt, None, &sparql);
-        let output = q
-            .run_query(&sparql, rdf_fmt)
-            .with_context(|| format!("running query {}", qpath.display()))?;
-        let (rendered, ext) = match output {
-            QueryOutput::Graph(rdf) => {
-                let rdf = if rdf_fmt == RdfFormat::Turtle {
-                    construct_jena_ttl(&q, &sparql).unwrap_or(rdf)
-                } else {
-                    rdf
-                };
-                (rdf, rdf_extension(rdf_fmt))
-            }
-            QueryOutput::Table(mut table) => {
-                finish_table(&mut table, &q, &sparql, tdb_order.as_ref());
-                (render_table(&table, table_fmt).into_bytes(), result_extension(table_fmt))
-            }
-        };
-        match &args.output_dir {
-            // The folder is the caller's to make.
-            Some(dir) => {
-                let stem = qpath
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().to_string())
-                    .unwrap_or_else(|| "query".to_string());
-                let out = dir.join(format!("{stem}.{ext}"));
-                std::fs::write(&out, rendered).with_context(|| format!("writing {}", out.display()))?;
-            }
-            None => std::io::Write::write_all(&mut std::io::stdout(), &rendered)?,
-        }
+    // `-Q,--queries <FILE>...`: each to a file in the output directory, or in the
+    // working directory where none is given, named for the query and its format.
+    for path in &args.queries {
+        let (name, written) = result(path, None)?;
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        // The folder is the caller's to make.
+        let out = args.output_dir.clone().unwrap_or_default().join(format!("{stem}.{name}"));
+        std::fs::write(&out, written).with_context(|| format!("writing {}", out.display()))?;
         ran_any = true;
     }
 
-    // `-c,--construct <FILE> <OUTPUT>` (repeatable): run each CONSTRUCT and
-    // write its RDF graph. A trailing lone FILE goes to --output/stdout.
-    for (path, out) in query_pairs(&args.construct) {
-        let sparql = std::fs::read_to_string(path)
-            .with_context(|| format!("reading query {}", path.display()))?;
-        let target = out.or(args.output.as_deref());
-        let rdf_fmt = resolve_rdf_format(explicit_fmt, target);
-        let mut rdf = q
-            .construct(&sparql, rdf_fmt)
-            .with_context(|| format!("running query {}", path.display()))?;
-        if rdf_fmt == RdfFormat::Turtle {
-            if let Some(pretty) = construct_jena_ttl(&q, &sparql) {
-                rdf = pretty;
-            }
-        }
-        match target {
-            Some(p) => std::fs::write(p, rdf)?,
-            None => std::io::Write::write_all(&mut std::io::stdout(), &rdf)?,
-        }
-        ran_any = true;
-    }
-
-    // `-s,--select <FILE> <OUTPUT>` (repeatable): run each SELECT and write
-    // its result table. Same path as --query for a SELECT query.
-    for (path, out) in query_pairs(&args.select) {
-        let sparql = std::fs::read_to_string(path)
-            .with_context(|| format!("reading query {}", path.display()))?;
-        let target = out.or(args.output.as_deref());
-        let mut table = q
-            .query_table(&sparql)
-            .with_context(|| format!("running query {}", path.display()))?;
-        finish_table(&mut table, &q, &sparql, tdb_order.as_ref());
-        let rendered = render_table(&table, resolve_result_format(explicit_fmt, target, &sparql));
-        match target {
-            Some(p) => std::fs::write(p, rendered)?,
-            None => print!("{rendered}"),
-        }
+    // `-c,--construct <FILE> <OUTPUT>` and `-s,--select <FILE> <OUTPUT>`
+    // (repeatable): as `--query`. A trailing lone FILE goes to --output/stdout.
+    for (path, out) in query_pairs(&args.construct).into_iter().chain(query_pairs(&args.select)) {
+        let out = out.or(args.output.as_deref());
+        write_result(out, &result(path, out)?.1)?;
         ran_any = true;
     }
 
@@ -1102,17 +1091,8 @@ pub fn step(
     };
     if let Some(sparql) = single {
         let out = args.output.as_deref();
-        let rendered = match q.run_query(&sparql, resolve_rdf_format(explicit_fmt, out))? {
-            QueryOutput::Graph(rdf) => rdf,
-            QueryOutput::Table(mut table) => {
-                finish_table(&mut table, &q, &sparql, tdb_order.as_ref());
-                render_table(&table, resolve_result_format(explicit_fmt, out, &sparql)).into_bytes()
-            }
-        };
-        match &args.output {
-            Some(p) => std::fs::write(p, rendered)?,
-            None => std::io::Write::write_all(&mut std::io::stdout(), &rendered)?,
-        }
+        let name = format_name(&args.format, out, &sparql);
+        write_result(out, &answer(&q, &sparql, &name, tdb_order.as_ref())?)?;
         ran_any = true;
     }
 
@@ -1169,72 +1149,146 @@ fn construct_as_select(sparql: &str) -> Option<String> {
     Some(format!("{}SELECT *{}", &sparql[..at], &sparql[block_end..]))
 }
 
-/// The Turtle layout `--format ttl` gives a constructed graph: an aligned
-/// `@prefix` block, then one cluster per subject — subjects in the graph's own
-/// slot order, predicates grouped and column-aligned, `a` for `rdf:type`.
-/// `None` when the graph is empty or holds a blank node, and the caller then keeps
-/// the line-per-triple serializer.
-fn construct_jena_ttl(q: &Queryable, sparql: &str) -> Option<Vec<u8>> {
-    use crate::io::jena_ttl::{write_pretty, Dialect, JNode, JenaGraph};
+/// Write a result to `out`, or to standard output, where one that does not end
+/// its last line has it ended.
+fn write_result(out: Option<&std::path::Path>, written: &[u8]) -> anyhow::Result<()> {
+    use std::io::Write;
+    let Some(out) = out else {
+        let mut stdout = std::io::stdout();
+        stdout.write_all(written)?;
+        if written.last().is_some_and(|b| *b != b'\n') {
+            stdout.write_all(b"\n")?;
+        }
+        return Ok(());
+    };
+    std::fs::write(out, written).with_context(|| format!("writing {}", out.display()))
+}
+
+/// The graph a CONSTRUCT or a DESCRIBE gives, its triples in the order they go
+/// into it. `None` for a CONSTRUCT whose template names a triple as a term.
+fn result_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate::io::jena_ttl::JenaGraph>> {
+    if crate::sparql::query_form(sparql) == QueryForm::Describe {
+        return described_graph(q, sparql).map(Some);
+    }
+    constructed_graph(q, sparql)
+}
+
+/// A term as a graph holds it. A blank node among solutions in the graph's own
+/// order is an IRI whose name starts `_:`.
+fn graph_node(term: &oxigraph::model::Term) -> Option<crate::io::jena_ttl::JNode> {
+    use crate::io::jena_ttl::JNode;
+    use oxigraph::model::Term;
+    const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+    Some(match term {
+        Term::NamedNode(n) => match n.as_str().strip_prefix("_:") {
+            Some(label) => JNode::Bnode(label.to_string()),
+            None => JNode::Iri(n.as_str().to_string()),
+        },
+        Term::BlankNode(b) => JNode::Bnode(b.as_str().to_string()),
+        Term::Literal(l) => JNode::Lit {
+            lex: l.value().to_string(),
+            lang: l.language().map(|s| s.to_string()),
+            dt: (l.language().is_none() && l.datatype().as_str() != XSD_STRING)
+                .then(|| l.datatype().as_str().to_string()),
+        },
+        #[allow(unreachable_patterns)]
+        _ => return None,
+    })
+}
+
+/// The graph a DESCRIBE gives: the statements about each node it describes, and
+/// about each blank node those name, at every depth.
+fn described_graph(q: &Queryable, sparql: &str) -> anyhow::Result<crate::io::jena_ttl::JenaGraph> {
+    use crate::io::jena_ttl::{JNode, JenaGraph};
+    use crate::sparql::jena_order as jo;
+
+    fn add_about(
+        q: &Queryable,
+        node: &JNode,
+        graph: &mut JenaGraph,
+        visited: &mut std::collections::HashSet<JNode>,
+    ) -> anyhow::Result<()> {
+        let name = match node {
+            JNode::Iri(iri) => iri.clone(),
+            JNode::Bnode(label) => format!("_:{label}"),
+            JNode::Lit { .. } => return Ok(()),
+        };
+        visited.insert(node.clone());
+        for (predicate, object) in q.statements_about(&name)? {
+            let Some(object) = graph_node(&object) else { continue };
+            graph.add(node.clone(), &predicate, object.clone());
+            if matches!(object, JNode::Bnode(_)) && !visited.contains(&object) {
+                add_about(q, &object, graph, visited)?;
+            }
+        }
+        Ok(())
+    }
+
+    // The nodes are described in the order of a hash set of them.
+    let nodes: Vec<JNode> = q.described(sparql)?.iter().filter_map(graph_node).collect();
+    let hashes: Vec<i32> = nodes
+        .iter()
+        .map(|n| match n {
+            JNode::Iri(name) | JNode::Bnode(name) => jo::node_hash(name),
+            JNode::Lit { .. } => 0,
+        })
+        .collect();
+    let mut graph = JenaGraph::default();
+    for i in crate::owlapi_hash::hashset_order(&hashes) {
+        add_about(q, &nodes[i], &mut graph, &mut Default::default())?;
+    }
+    Ok(graph)
+}
+
+/// The graph a CONSTRUCT gives, built solution by solution in the order the query
+/// gives them: its own where it sorts them, and otherwise the one the graph finds
+/// them in. The template's blank nodes are new ones in each solution.
+fn constructed_graph(q: &Queryable, sparql: &str) -> anyhow::Result<Option<crate::io::jena_ttl::JenaGraph>> {
+    use crate::io::jena_ttl::{JNode, JenaGraph};
     use oxigraph::model::Term;
     use spargebra::term::{NamedNodePattern, TermPattern};
-    const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
-    let prefixes = query_prefixes(sparql);
-    let template = crate::sparql::construct_template(sparql)?;
-    // The graph is built solution by solution, in the order the query gives them:
-    // its own where it sorts them, and otherwise the one the graph finds them in.
-    let select = construct_as_select(sparql)?;
+    let (Some(template), Some(select)) = (crate::sparql::construct_template(sparql), construct_as_select(sparql))
+    else {
+        // The parser reports what is wrong with it.
+        return Ok(None);
+    };
     let sorted = crate::sparql::solution_modifiers(sparql).order_by.is_some();
     let in_order = if sorted { None } else { crate::sparql::solutions_in_order(q, &select).ok().flatten() };
     let (vars, rows) = match in_order {
         Some(found) => (found.columns, found.rows),
-        None => q.raw_solutions(&select).ok()?,
+        None => q.raw_solutions(&select)?,
     };
-    // Instantiate the template per solution, in that order. A triple with an
-    // unbound variable is skipped; a literal subject or predicate is skipped
-    // too, having nothing it could state.
     let mut graph = JenaGraph::default();
-    let node = |term: &Term| -> Option<JNode> {
-        Some(match term {
-            Term::NamedNode(n) => JNode::Iri(n.as_str().to_string()),
-            Term::Literal(l) => JNode::Lit {
-                lex: l.value().to_string(),
-                lang: l.language().map(|s| s.to_string()),
-                dt: (l.language().is_none() && l.datatype().as_str() != XSD_STRING)
-                    .then(|| l.datatype().as_str().to_string()),
-            },
-            _ => return None,
-        })
-    };
-    let bound = |v: &str, row: &[Option<Term>]| -> Option<Option<JNode>> {
-        match vars.iter().position(|c| c == v).and_then(|col| row[col].as_ref()) {
-            Some(term) => Some(Some(node(term)?)),
-            None => Some(None),
-        }
-    };
-    let term_of = |t: &TermPattern, row: &[Option<Term>]| -> Option<Option<JNode>> {
-        match t {
-            TermPattern::Variable(v) => bound(v.as_str(), row),
-            TermPattern::NamedNode(n) => Some(node(&Term::NamedNode(n.clone()))),
-            TermPattern::Literal(l) => Some(node(&Term::Literal(l.clone()))),
-            _ => None,
-        }
-    };
-    for row in &rows {
+    for (r, row) in rows.iter().enumerate() {
+        let bound = |v: &str| -> Option<JNode> {
+            vars.iter().position(|c| c == v).and_then(|col| row[col].as_ref()).and_then(graph_node)
+        };
+        // `Err` is a term the graph cannot hold.
+        let term_of = |t: &TermPattern| -> Result<Option<JNode>, ()> {
+            Ok(match t {
+                TermPattern::Variable(v) => bound(v.as_str()),
+                TermPattern::NamedNode(n) => graph_node(&Term::NamedNode(n.clone())),
+                TermPattern::Literal(l) => graph_node(&Term::Literal(l.clone())),
+                TermPattern::BlankNode(b) => Some(JNode::Bnode(format!("r{r}{}", b.as_str()))),
+                #[allow(unreachable_patterns)]
+                _ => return Err(()),
+            })
+        };
         for t in &template {
             let p = match &t.predicate {
                 NamedNodePattern::NamedNode(n) => Some(JNode::Iri(n.as_str().to_string())),
-                NamedNodePattern::Variable(v) => bound(v.as_str(), row)?,
+                NamedNodePattern::Variable(v) => bound(v.as_str()),
             };
-            let (s, o) = (term_of(&t.subject, row)?, term_of(&t.object, row)?);
-            let (Some(s @ JNode::Iri(_)), Some(JNode::Iri(p)), Some(o)) = (s, p, o) else { continue };
-            graph.add(s, &p, o);
+            let (Ok(s), Ok(o)) = (term_of(&t.subject), term_of(&t.object)) else { return Ok(None) };
+            // A triple with an unbound variable is skipped, and so is one with a
+            // literal for a subject or anything but an IRI for a predicate.
+            let (Some(s), Some(JNode::Iri(p)), Some(o)) = (s, p, o) else { continue };
+            if !matches!(s, JNode::Lit { .. }) {
+                graph.add(s, &p, o);
+            }
         }
     }
-    if graph.is_empty() {
-        return None;
-    }
-    write_pretty(&graph, &prefixes, Dialect::Query)
+    Ok(Some(graph))
 }
 
 #[cfg(test)]
@@ -1272,82 +1326,28 @@ mod tests {
 
     /// `--format` wins, then the OUTPUT extension, then the query form.
     #[test]
-    fn result_format_falls_back_the_way_robot_does() {
+    fn a_format_is_named_by_the_option_the_file_or_the_query() {
         let select = "SELECT ?s WHERE { ?s ?p ?o }";
-        let ask = "ASK { ?s ?p ?o }";
-        assert_eq!(
-            resolve_result_format(Some("tsv"), Some(&p("out.csv")), select),
-            ResultFormat::Tsv
-        );
-        assert_eq!(
-            resolve_result_format(None, Some(&p("out.csv")), select),
-            ResultFormat::Csv
-        );
-        assert_eq!(
-            resolve_result_format(None, Some(&p("out.tsv")), select),
-            ResultFormat::Tsv
-        );
-        // No OUTPUT: the query form's default — SELECT csv, ASK txt.
-        assert_eq!(resolve_result_format(None, None, select), ResultFormat::Csv);
-        // An ASK ignores the format entirely.
-        assert_eq!(resolve_result_format(None, None, ask), ResultFormat::Txt);
-        assert_eq!(resolve_result_format(Some("tsv"), Some(&p("a.tsv")), ask), ResultFormat::Txt);
-        // An empty `--format` is "not given" (the clap default).
-        assert_eq!(resolve_result_format(Some(""), Some(&p("o.csv")), select), ResultFormat::Csv);
-        // OBA's `--format --csv` typo still resolves to CSV.
-        assert_eq!(resolve_result_format(Some("--csv"), None, select), ResultFormat::Csv);
-        // An extension that names no result format is CSV, not TSV — EFO's
-        // `--select … $@.tmp` produces a CRLF file.
-        assert_eq!(resolve_result_format(None, Some(&p("efo_terms.txt.tmp")), select), ResultFormat::Csv);
-        assert_eq!(resolve_result_format(None, Some(&p("mondo_terms.txt")), select), ResultFormat::Csv);
+        assert_eq!(format_name("tsv", Some(&p("out.csv")), select), "tsv");
+        assert_eq!(format_name("", Some(&p("out.csv")), select), "csv");
+        assert_eq!(format_name("", Some(&p("out")), select), "");
+        assert_eq!(format_name("", None, select), "csv");
+        assert_eq!(format_name("", None, "ASK { ?s ?p ?o }"), "txt");
+        assert_eq!(format_name("", None, "DESCRIBE <http://example.org/a>"), "ttl");
+        assert_eq!(format_name("", None, "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"), "ttl");
     }
 
+    /// A name that is no result format is CSV for solutions and Turtle for triples:
+    /// OBA's `--format --csv`, EFO's `--select … $@.tmp` and its CONSTRUCT into
+    /// `components/gwas_template.owl`.
     #[test]
-    fn rdf_format_falls_back_to_the_output_extension_then_turtle() {
-        assert_eq!(resolve_rdf_format(None, Some(&p("g.nt"))), RdfFormat::NTriples);
-        assert_eq!(resolve_rdf_format(None, Some(&p("g.xml"))), RdfFormat::RdfXml);
-        assert_eq!(resolve_rdf_format(None, None), RdfFormat::Turtle);
-        // `owl` is NOT one of them: only tsv/ttl/jsonld/nt/nq/csv/xml/sxml name a
-        // syntax and anything else falls back to Turtle — which is why EFO's
-        // `components/gwas_template.owl`, written by a CONSTRUCT under an `.owl`
-        // name, really is Turtle on disk.
-        assert_eq!(resolve_rdf_format(None, Some(&p("g.owl"))), RdfFormat::Turtle);
-        // MONDO's `mirror-hgnc`: `query --format ttl --query construct-hgnc.sparql
-        // mirror/hgnc.owl` — the explicit `--format` must beat the `.owl` extension.
-        assert_eq!(resolve_rdf_format(Some("ttl"), Some(&p("mirror/hgnc.owl"))), RdfFormat::Turtle);
-    }
-
-    /// An ASK result is written as a bare boolean line, with no header.
-    #[test]
-    fn ask_renders_as_a_bare_boolean() {
-        let t = QueryTable {
-            columns: vec!["result".into()],
-            rows: vec![vec!["true".into()]],
-            tsv_rows: Vec::new(),
-            select: false,
-        };
-        assert_eq!(render_table(&t, ResultFormat::Txt), "true\n");
-    }
-
-    /// A SELECT that binds nothing renders as an empty file, not a lone header,
-    /// in tsv and csv alike. A bound row still carries its header.
-    #[test]
-    fn an_empty_solution_set_writes_nothing() {
-        let t = QueryTable {
-            columns: vec!["term".into(), "term_label".into()],
-            rows: Vec::new(),
-            tsv_rows: Vec::new(),
-            select: true,
-        };
-        assert_eq!(render_table(&t, ResultFormat::Tsv), "");
-        assert_eq!(render_table(&t, ResultFormat::Csv), "");
-        // A bound row still carries its header.
-        let t2 = QueryTable {
-            columns: vec!["term".into()],
-            rows: vec![vec!["<http://example.org/a>".into()]],
-            tsv_rows: Vec::new(),
-            select: true,
-        };
-        assert!(render_table(&t2, ResultFormat::Tsv).starts_with("?term"));
+    fn a_name_that_is_no_format_is_the_result_s_own() {
+        for name in ["", "--csv", "tmp", "txt", "owl"] {
+            assert_eq!(syntax_named(name, false), Syntax::Csv, "{name}");
+            assert_eq!(syntax_named(name, true), Syntax::Turtle, "{name}");
+        }
+        assert_eq!(syntax_named("TSV", false), Syntax::Tsv);
+        assert_eq!(syntax_named("nt", true), Syntax::NTriples);
+        assert_eq!(syntax_named("xml", true), Syntax::RdfXml);
     }
 }

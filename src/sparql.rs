@@ -553,6 +553,84 @@ impl Queryable {
         .unwrap_or_else(|| self.order.bunch(bound, node))
     }
 
+    /// The statements about `subject`, in the order the graph reads them back: the
+    /// predicate and the object of each. A blank node is named `_:genidN`.
+    pub(crate) fn statements_about(&self, subject: &str) -> Result<Vec<(String, Term)>> {
+        use oxigraph::model::{BlankNode, NamedNode, NamedOrBlankNode};
+        // Among several graphs a blank node belongs to one of them.
+        if !self.graph_docs.is_empty() {
+            let mut found: Vec<(String, Term)> = Vec::new();
+            for graph in self.named_graphs() {
+                for statement in graph.statements_about(subject)? {
+                    if !found.contains(&statement) {
+                        found.push(statement);
+                    }
+                }
+            }
+            return Ok(found);
+        }
+        let Some(id) = self.order.id(subject) else { return Ok(Vec::new()) };
+        let node = match subject.strip_prefix("_:") {
+            Some(label) => NamedOrBlankNode::BlankNode(BlankNode::new_unchecked(label)),
+            None => NamedOrBlankNode::NamedNode(NamedNode::new_unchecked(subject)),
+        };
+        let mut terms: std::collections::HashMap<(String, OrderObject), Term> = Default::default();
+        for quad in self.store.quads_for_pattern(Some(node.as_ref()), None, None, None) {
+            let quad = quad.map_err(|e| anyhow!("reading the graph: {e}"))?;
+            let object = match &quad.object {
+                Term::NamedNode(n) => self.order.id(n.as_str()).map(OrderObject::Node),
+                Term::BlankNode(b) => self.order.id(&format!("_:{}", b.as_str())).map(OrderObject::Node),
+                Term::Literal(l) => Some(OrderObject::literal(l)),
+                #[allow(unreachable_patterns)]
+                _ => None,
+            };
+            if let Some(object) = object {
+                terms.insert((quad.predicate.as_str().to_string(), object), quad.object);
+            }
+        }
+        let bunch = self.order.bunch(Bound::Subject, OrderObject::Node(id));
+        Ok(bunch
+            .into_iter()
+            .filter_map(|(_, p, o)| terms.remove_entry(&(self.order.name(p), o)).map(|((p, _), term)| (p, term)))
+            .collect())
+    }
+
+    /// The nodes a `DESCRIBE` describes: what its variables are bound to, in the
+    /// order of the solutions, and the IRIs it names, which it describes whether or
+    /// not its pattern has a solution.
+    pub(crate) fn described(&self, sparql: &str) -> Result<Vec<Term>> {
+        let Query::Describe { dataset, pattern, base_iri } =
+            SparqlParser::new().parse_query(sparql).map_err(|e| anyhow!("SPARQL syntax error: {e}"))?
+        else {
+            bail!("DESCRIBE query expected");
+        };
+        // The parser binds each IRI the query names to a variable of its own, which
+        // the text does not mention.
+        let mut named = Vec::new();
+        let mut inner = &pattern;
+        loop {
+            inner = match inner {
+                GraphPattern::Slice { inner, .. }
+                | GraphPattern::Distinct { inner }
+                | GraphPattern::Project { inner, .. }
+                | GraphPattern::OrderBy { inner, .. } => inner,
+                GraphPattern::Extend { inner, variable, expression } => {
+                    if let Expression::NamedNode(iri) = expression {
+                        if !sparql.contains(variable.as_str()) {
+                            named.push(Term::NamedNode(iri.clone()));
+                        }
+                    }
+                    inner
+                }
+                _ => break,
+            };
+        }
+        let select = Query::Select { dataset, pattern, base_iri }.to_string();
+        let (_, rows) = self.raw_solutions(&select)?;
+        let mut seen: std::collections::HashSet<Term> = Default::default();
+        Ok(rows.into_iter().flatten().flatten().chain(named).filter(|term| seen.insert(term.clone())).collect())
+    }
+
     /// Every statement, in the order the graph reads itself back.
     fn every_statement(&self) -> Vec<(u32, u32, OrderObject)> {
         self.union(|q| Some(q.order.every())).unwrap_or_else(|| self.order.every())
@@ -653,47 +731,6 @@ impl Queryable {
         let mut buf = Vec::new();
         if explanation.write_in_json(&mut buf).is_ok() {
             status!("sparql plan: {}", String::from_utf8_lossy(&buf));
-        }
-    }
-
-    /// Run a query of ANY form and return either a solution table or a serialized
-    /// graph. `query --query <FILE> <OUT>` accepts every query form and writes
-    /// whatever the form produces — a CONSTRUCT there yields RDF in `--format`, not
-    /// a three-column table. MONDO's `mirror-hgnc` is
-    /// `merge -i hgnc_gene.nt query --format ttl --query construct-hgnc.sparql
-    /// mirror/hgnc.owl`; rendering that as a table would write a TSV with a
-    /// `subject predicate object` header where the next step reads Turtle.
-    pub fn run_query(
-        &self,
-        sparql: &str,
-        rdf_fmt: oxigraph::io::RdfFormat,
-    ) -> Result<QueryOutput> {
-        self.explain_if_asked(sparql);
-        let graph = PreparedQuery::parse(sparql)?.evaluate(&self.store, |results| {
-            let QueryResults::Graph(triples) = results else { return Ok(None) };
-            // A constructed graph takes its prefix map from the QUERY, and the
-            // serializer writes that map into the file, so the prefixes survive
-            // into whatever reads it back. uPheno's `components/upheno-bridge.owl`
-            // is one of these graphs re-serialised, and `semapv:` reaches its
-            // `Prefix(…)` block only because the construct's prologue declared it.
-            let mut ser = oxigraph::io::RdfSerializer::from_format(rdf_fmt);
-            for (name, iri) in query_prefixes(sparql) {
-                ser = ser
-                    .with_prefix(&name, &iri)
-                    .map_err(|e| anyhow!("PREFIX {name}: <{iri}>: {e}"))?;
-            }
-            let mut serializer = ser.for_writer(Vec::new());
-            for t in triples {
-                let t = t.map_err(|e| anyhow!("triple error: {e}"))?;
-                serializer.serialize_triple(&t).map_err(|e| anyhow!("serializing: {e}"))?;
-            }
-            Ok(Some(serializer.finish().map_err(|e| anyhow!("finishing: {e}"))?))
-        })?;
-        match graph {
-            Some(rdf) => Ok(QueryOutput::Graph(rdf)),
-            // Not a graph query — re-run through the table path (cheap: the store
-            // is in memory and the query has already been validated).
-            None => Ok(QueryOutput::Table(self.query_table(sparql)?)),
         }
     }
 
@@ -1108,14 +1145,6 @@ pub mod jena_order {
         let spread = h ^ ((h as u32) >> 16) as i32;
         (spread as usize) & (capacity - 1)
     }
-}
-
-/// What a query of arbitrary form produced.
-pub enum QueryOutput {
-    /// A SELECT/ASK solution table.
-    Table(QueryTable),
-    /// A CONSTRUCT/DESCRIBE graph, already serialized.
-    Graph(Vec<u8>),
 }
 
 /// A query parsed the way owlmake evaluates every query: its text through
