@@ -746,8 +746,10 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     }
     // Each goal goes into the selection as the run builds it ([`splice`]), so
     // every index of `selection` is covered by exactly one phase below. A release
-    // name the plan does not define is the release, published.
-    let mut publish = defaulted;
+    // name the plan does not define is the release, published. Nothing else is
+    // copied to the repository root but by a recipe that says so: a build given no
+    // target leaves what it makes where it makes it.
+    let mut publish = false;
     let selection: Vec<Goal> = {
         let mut spliced = Vec::with_capacity(selection.len());
         for t in &selection {
@@ -949,8 +951,9 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // caller lists its goals in is part of what it asked for.
     let mut artefact_err: Option<anyhow::Error> = None;
     let mut defaulted_built = false;
-    // A default goal that names every artefact is the release. One that names
-    // part of it is built, and left unpublished, as those targets are when named.
+    // A default goal that names every artefact is built as the release, from the
+    // whole plan. One that names part of it is built as those targets are when
+    // named.
     let whole_release = defaulted
         && full_plan
             .artefacts

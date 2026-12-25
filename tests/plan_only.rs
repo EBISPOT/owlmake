@@ -241,14 +241,8 @@ fn a_repo_can_delete_its_makefile_and_still_build() {
         String::from_utf8_lossy(&bare.stderr)
     );
     assert!(ont.join("tiny.owl").is_file(), "the bare build produced no release artefact");
-    // …and publishes it at the root, as the build with the Makefile did: the
-    // file says which of its targets are the release, and a target it merely
-    // builds is not.
-    assert!(
-        root.join("tiny.owl").is_file(),
-        "the release artefact was not published from the plan alone: the plan no longer \
-         knows `tiny.owl` is a release artefact"
-    );
+    // …and leaves it there: no recipe the goal reaches copies it anywhere else.
+    assert!(!root.join("tiny.owl").exists(), "the bare build copied the release artefact to the repository root");
 
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
@@ -3874,8 +3868,9 @@ fn a_listing_of_named_files_stops_its_recipe_when_one_is_missing() {
 /// A default goal that reaches every release product through a grouping
 /// target (`all: qc all_things`, `all_things: <the product>`) is the release:
 /// the plan lists the release where the goal reaches it, after the check, and a
-/// bare build runs the check, then the release plan, and publishes the release.
-/// The same from the file alone.
+/// bare build runs the check, then the release plan. It copies nothing to the
+/// repository root, where no recipe of the goal puts anything: that is what
+/// `prepare_release` is for. The same from the file alone.
 #[test]
 fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
     let root = scratch("goal_reaches_release");
@@ -3927,7 +3922,8 @@ fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
         let log = err(&out);
         assert!(out.status.success(), "{what}: the bare build failed:\n{log}");
         assert!(log.contains("executing release plan"), "{what}: the release plan did not run:\n{log}");
-        assert!(root.join("slim.owl").is_file(), "{what}: the release was not published:\n{log}");
+        assert!(ont.join("slim.owl").is_file(), "{what}: the release was not built:\n{log}");
+        assert!(!root.join("slim.owl").exists(), "{what}: the bare build published the release:\n{log}");
         let checked = std::fs::read_to_string(ont.join("qc.log")).unwrap_or_default();
         assert_eq!(checked.lines().count(), 1, "{what}: the check did not run once:\n{log}");
         assert!(
