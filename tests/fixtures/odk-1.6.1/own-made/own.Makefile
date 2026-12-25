@@ -24,8 +24,9 @@ list-templates: $(TEMPLATES)
 	echo $^
 
 # A report of its own is what it releases of its reports, and the standard
-# ones are made by a pattern rule of its own.
+# ones are made by a pattern rule of its own, which takes the place of the
+# standard one because it has the same prerequisites.
 REPORTS = basic-report
 
-$(REPORTDIR)/%-obo-report.tsv: %
+$(REPORTDIR)/%-obo-report.tsv: % | $(REPORTDIR)
 	$(ROBOT) report -i $< --fail-on none -o $@
