@@ -139,6 +139,30 @@ thread_local! {
     /// typedef, not `oboInOwl:seeAlso`. Empty outside a read.
     static TYPEDEF_XREF_IRIS: std::cell::RefCell<HashMap<String, String>> =
         std::cell::RefCell::new(HashMap::new());
+    /// Whether documents are read in the OWL API 4.5.6 profile ([`reading_456`]).
+    static READS_456: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `read` with every OBO document it reads taken as the OWL API 4.5.6
+/// profile takes it ([`Model::owlapi_456`]):
+///
+///  * `replaced_by:` and `consider:` give the id they hold, a string, and not
+///    the IRI of what it names;
+///  * `idspace:` lines bind nothing, and an `owl:`, `rdf:`, `rdfs:` or `xsd:` id
+///    names what any other prefix does;
+///  * an id whose local part holds a `_` is `PREFIX#_LOCAL` under the OBO base;
+///  * a tag or a qualifier outside the OBO vocabulary is in the oboInOwl
+///    namespace, whatever a `[Typedef]` of its name says;
+///  * `id`, `created_by` and `creation_date` are given no label.
+pub(crate) fn reading_456<T>(read: impl FnOnce() -> T) -> T {
+    let before = READS_456.with(|r| r.replace(true));
+    let out = read();
+    READS_456.with(|r| r.set(before));
+    out
+}
+
+fn reads_456() -> bool {
+    READS_456.with(|r| r.get())
 }
 
 /// `prop`, recorded as introduced by a tag of the document being parsed.
@@ -160,10 +184,13 @@ fn expand_curie(id: &str) -> String {
     if ["http:", "https:", "ftp:", "urn:"].iter().any(|scheme| id.starts_with(scheme)) {
         return id.to_string();
     }
-    if let Some(iri) = vocabulary_iri(id) {
+    if let Some(iri) = vocabulary_iri(id).filter(|_| !reads_456()) {
         return iri;
     }
     match id.split_once(':') {
+        Some((pre, local)) if local.contains('_') && reads_456() => {
+            format!("{OBO_BASE}{pre}#_{}", url_encode_local(local))
+        }
         Some((pre, local)) => {
             if let Some(ns) = IDSPACES.with(|m| m.borrow().get(pre).cloned()) {
                 return format!("{ns}{local}");
@@ -271,6 +298,9 @@ const XSD_TERMS: &[&str] = &[
 fn tag_iri(tag: &str) -> String {
     if let Some(iri) = annotation_vocabulary(tag) {
         return iri.to_string();
+    }
+    if reads_456() {
+        return format!("{OIO}{tag}");
     }
     if tag.contains(' ') {
         READ_ERROR.with(|e| {
@@ -778,7 +808,7 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     IDSPACES.with(|m| {
         let mut m = m.borrow_mut();
         m.clear();
-        for line in header.all("idspace") {
+        for line in header.all("idspace").into_iter().filter(|_| !reads_456()) {
             let mut it = line.split_whitespace();
             if let (Some(prefix), Some(ns)) = (it.next(), it.next()) {
                 m.insert(prefix.to_string(), ns.to_string());
@@ -1146,7 +1176,11 @@ fn obo_builtin_annotation_properties() -> [(String, &'static str); 31] {
 /// `[Typedef]` frame and a `property_value:` predicate stay undeclared, and a
 /// writer declares what the written axioms name.
 fn declare_tag_properties(b: &Build<RcStr>, ont: &mut SetOntology<RcStr>) {
-    let labels: HashMap<String, &str> = obo_builtin_annotation_properties().into_iter().collect();
+    let unlabelled = |iri: &str| {
+        reads_456() && ["id", "created_by", "creation_date"].iter().any(|tag| iri.strip_prefix(OIO) == Some(tag))
+    };
+    let labels: HashMap<String, &str> =
+        obo_builtin_annotation_properties().into_iter().filter(|(iri, _)| !unlabelled(iri)).collect();
     let labelled: HashSet<String> = ont
         .iter()
         .filter_map(|ac| match &ac.component {
@@ -1419,6 +1453,23 @@ fn assert_ann_with(
         }),
         ann: axiom_anns.into_iter().collect(),
     });
+}
+
+/// The pointer a `replaced_by:` or a `consider:` makes from `subj` to the entity
+/// `id` names: its IRI, or in the OWL API 4.5.6 profile the id ([`reading_456`]).
+fn assert_pointer(
+    b: &Build<RcStr>,
+    ont: &mut SetOntology<RcStr>,
+    subj: &str,
+    prop: &str,
+    id: &str,
+    axiom_anns: Vec<Annotation<RcStr>>,
+) {
+    if reads_456() {
+        assert_ann_with(b, ont, subj, prop, id, axiom_anns);
+    } else {
+        assert_ann_iri_with(b, ont, subj, prop, &expand_curie(id), axiom_anns);
+    }
 }
 
 /// Like [`assert_ann_with`] but with an IRI value (e.g. `consider`/`replaced_by`
@@ -2081,11 +2132,11 @@ fn frame_annotations_to_owl(
     // `<obo/UBERON_0000965>`), not a literal id string.
     for rb in st.all("replaced_by") {
         let t = rb.split_whitespace().next().unwrap_or(rb);
-        assert_ann_iri_with(b, ont, iri, IAO_TERM_REPLACED_BY, &expand_curie(t), qualifier_anns(b, rb));
+        assert_pointer(b, ont, iri, IAO_TERM_REPLACED_BY, t, qualifier_anns(b, rb));
     }
     for c in st.all("consider") {
         let t = c.split_whitespace().next().unwrap_or(c);
-        assert_ann_iri_with(b, ont, iri, &format!("{OIO}consider"), &expand_curie(t), qualifier_anns(b, c));
+        assert_pointer(b, ont, iri, &format!("{OIO}consider"), t, qualifier_anns(b, c));
     }
     assert_clauses(b, ont, iri, st, "alt_id", &format!("{OIO}hasAlternativeId"));
 }
@@ -2406,11 +2457,11 @@ fn typedef_to_owl(
     boolean_tags(b, ont, &iri, st, &[("is_obsolete", OWL_DEPRECATED), ("builtin", OIO_BUILTIN), ("is_anonymous", OIO_IS_ANONYMOUS)]);
     for rb in st.all("replaced_by") {
         let t = rb.split_whitespace().next().unwrap_or(rb);
-        assert_ann_iri_with(b, ont, &iri, IAO_TERM_REPLACED_BY, &expand_curie(t), qualifier_anns(b, rb));
+        assert_pointer(b, ont, &iri, IAO_TERM_REPLACED_BY, t, qualifier_anns(b, rb));
     }
     for c in st.all("consider") {
         let t = c.split_whitespace().next().unwrap_or(c);
-        assert_ann_iri_with(b, ont, &iri, &format!("{OIO}consider"), &expand_curie(t), qualifier_anns(b, c));
+        assert_pointer(b, ont, &iri, &format!("{OIO}consider"), t, qualifier_anns(b, c));
     }
     // The OBO macro tags map back to their IAO annotation properties (the value is
     // a quoted Manchester template, so the leading `"` must be consumed).

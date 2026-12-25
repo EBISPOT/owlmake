@@ -65,13 +65,17 @@ const PARSE_TYPE_LITERAL: &str = " rdf:parseType=\"Literal\"";
 /// A literal as a property element states it: the attribute that types it —
 /// a language, a datatype other than `xsd:string`, or `rdf:parseType` for an
 /// `rdf:XMLLiteral` in a document that is kept — and its content, the text
-/// escaped, or an XML literal's markup as it stands.
+/// escaped, or an XML literal's markup as it stands. In the OWL API 4.5.6
+/// profile an `xsd:string` is typed as any other datatype is.
 fn literal_parts(l: &Literal<RcStr>) -> (String, String) {
     match l {
+        Literal::Simple { literal } if inline_anon() && plain_datatype() == XSD_STRING => {
+            (format!(" rdf:datatype=\"{XSD_STRING}\""), esc(literal))
+        }
         Literal::Simple { literal } => (String::new(), esc(literal)),
         Literal::Language { literal, lang } => (format!(" xml:lang=\"{lang}\""), esc(literal)),
         Literal::Datatype { literal, datatype_iri } => match datatype_iri.as_ref() {
-            XSD_STRING => (String::new(), esc(literal)),
+            XSD_STRING if !inline_anon() => (String::new(), esc(literal)),
             RDF_XML_LITERAL if !READ_AS_GRAPH.with(|c| c.get()) => {
                 (PARSE_TYPE_LITERAL.to_string(), literal.clone())
             }
@@ -1958,10 +1962,13 @@ pub fn write_header_and_ontology<W: Write>(
     Ok(ont_iri)
 }
 
-/// `av`, with a literal typed `xsd:string` as the untyped literal of its text.
+/// `av`, with a literal typed `xsd:string` as the untyped literal of its text
+/// where the two are written alike.
 fn untyped_string(av: &AnnotationValue<RcStr>) -> AnnotationValue<RcStr> {
     match av {
-        AnnotationValue::Literal(Literal::Datatype { literal, datatype_iri }) if datatype_iri.as_ref() == XSD_STRING => {
+        AnnotationValue::Literal(Literal::Datatype { literal, datatype_iri })
+            if datatype_iri.as_ref() == XSD_STRING && !inline_anon() =>
+        {
             AnnotationValue::Literal(Literal::Simple { literal: literal.clone() })
         }
         av => av.clone(),

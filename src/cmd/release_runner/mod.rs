@@ -68,7 +68,7 @@ pub fn main(args: &[String]) -> i32 {
     // An OBO file of a release has frames for classes and properties alone, and
     // what it states of an individual stands among its `owl-axioms`.
     crate::io::obo::set_instance_frames(false);
-    match Options::parse(args).and_then(|o| run(&o)) {
+    match Options::parse(args).and_then(|o| crate::io::obo::reading_456(|| run(&o))) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("ontology-release-runner: {e:#}");

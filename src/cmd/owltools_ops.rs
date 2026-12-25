@@ -66,7 +66,9 @@ pub fn run_subset(args: SubsetArgs) -> Result<()> {
 /// positional; the ops run in order; the output section begins at `-o`
 /// (`-f FMT` then the file).
 pub fn owltools_main(args: &[String]) -> i32 {
-    match owltools_run(args) {
+    // What it reads is read in the profile it saves in: see
+    // `Model::owlapi_456`.
+    match crate::io::obo::reading_456(|| owltools_run(args)) {
         Ok(code) => code,
         Err(e) => {
             eprintln!("owltools: {e:#}");
