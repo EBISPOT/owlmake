@@ -459,7 +459,12 @@ impl std::error::Error for NoRule {}
 /// The error of `target`, which is needed by `needed_by`, is not there, and has
 /// no rule.
 fn no_rule(target: &str, needed_by: &str) -> anyhow::Error {
-    NoRule { target: target.to_string(), needed_by: Some(needed_by.to_string()), missing: None }.into()
+    without_a_rule(target, Some(needed_by))
+}
+
+/// [`no_rule`], for a target that a run may have asked for itself.
+pub fn without_a_rule(target: &str, needed_by: Option<&str>) -> anyhow::Error {
+    NoRule { target: target.to_string(), needed_by: needed_by.map(str::to_string), missing: None }.into()
 }
 
 /// Whether a build failed for want of a rule: something it needs is not there and
