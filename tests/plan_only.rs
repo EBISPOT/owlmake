@@ -391,6 +391,37 @@ fn a_plan_file_exists_only_where_one_was_asked_for() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// `--regenerate` writes the plan file from the build configuration. A
+/// repository built from its plan file alone has none, so the request fails and
+/// says so, builds nothing, and leaves the file as it is.
+#[test]
+fn regenerating_without_a_build_configuration_is_refused() {
+    let root = scratch("regenerate_plan_only");
+    fixture(&root);
+    let ont = root.join("src/ontology");
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+    assert!(om(&["--plan-only", "--regenerate"]).status.success());
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.gone")).unwrap();
+    let plan_file = root.join("owlmake.yaml");
+    let kept = format!("{}# edited by hand\n", std::fs::read_to_string(&plan_file).unwrap());
+    write(&plan_file, &kept);
+
+    for args in [&["--plan-only", "--regenerate"][..], &["--regenerate", "tiny.owl"]] {
+        let out = om(args);
+        let said = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(!out.status.success(), "{args:?} succeeded:\n{said}");
+        assert!(
+            said.contains("`--regenerate` writes the plan file from the build configuration") && said.contains("has none"),
+            "{args:?}:\n{said}"
+        );
+    }
+    assert_eq!(std::fs::read_to_string(&plan_file).unwrap(), kept);
+    assert!(!ont.join("tiny.owl").exists());
+    // Without the flag the file builds as it stands.
+    let out = om(&["tiny.owl"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
 /// **A repository that keeps a plan file is built from it, with its Makefile in
 /// the tree and without it.** The file is checked against the build
 /// configuration, and the build that follows runs the plan the file resolves
