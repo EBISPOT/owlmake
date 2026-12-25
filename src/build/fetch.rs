@@ -103,9 +103,10 @@ fn is_dynamic(word: &str) -> bool {
 }
 
 /// Whether a word's value is known only when the line runs: the shell gives
-/// it, or a file of the repository does (`{file:PATH}`).
+/// it, or a command the recipe line holds, or a file of the repository
+/// (`{file:PATH}`).
 fn is_late(word: &str) -> bool {
-    is_dynamic(word) || word.contains("{file:")
+    is_dynamic(word) || word.contains("{file:") || crate::odk::makefile::holds_command(word)
 }
 
 impl FetchLine {
