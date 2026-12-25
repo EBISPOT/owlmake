@@ -672,6 +672,36 @@ fn a_change_behind_a_missing_declared_intermediate_makes_its_target_again() {
     }
 }
 
+/// A rule for one target that repeats what a pattern rule does for its name, as
+/// UBERON's `composite-metazoan.owl` does, is a rule all the same: without the file
+/// it needs the build fails, where a file only the pattern rule makes stands. As GNU
+/// Make 4.3 does, from the Makefile and from the plan alone.
+#[test]
+fn a_rule_that_repeats_a_pattern_rule_fails_for_want_of_what_it_needs() {
+    let dir = workdir("repeated-rule");
+    let makefile = "made-%.txt: src-%.txt\n\tcat $< > $@\n\
+                    made-own.txt: src-own.txt\n\tcat $< > $@\n\
+                    own: made-own.txt\n\
+                    other: made-other.txt\n";
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    for file in ["made-own.txt", "made-other.txt"] {
+        std::fs::write(dir.join(file), "committed\n").unwrap();
+    }
+    let (ok, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+    assert!(ok, "{said}");
+    for how in ["with the Makefile", "from the plan alone"] {
+        if how == "from the plan alone" {
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        let (ok, said) = make_within(&dir, &["other"], 30).expect("building `other`");
+        assert!(ok, "{how}: `made-other.txt` did not stand:\n{said}");
+        let (ok, said) = make_within(&dir, &["own"], 30).expect("building `own`");
+        assert!(!ok, "{how}: `made-own.txt` stood without `src-own.txt`:\n{said}");
+        assert!(said.contains("no rule to make target `src-own.txt`, needed by `made-own.txt`"), "{how}:\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A target whose build fails is not built again in that run, and nothing that
 /// needs it is built either: the file of its name on disk is not this run's,
 /// however much newer than what needs it. As GNU Make 4.3 builds `all` here, with

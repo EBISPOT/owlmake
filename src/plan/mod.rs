@@ -99,6 +99,17 @@ pub struct ArtefactPlan {
     /// ([`stems::choose_for_the_files`]); what this says of the target is true
     /// whichever it is, and is all there is to it where there is none.
     pub own_rule: Option<OwnRule>,
+    /// Whether a pattern target makes this target, said where the steps the plan
+    /// states for the two would tell it wrong; otherwise a target with the steps of
+    /// a pattern target its name fits is made by it, and any other is not.
+    ///
+    /// `true` where the pattern target is one the plan cannot state for every name
+    /// ([`Step::Refused`]), or what is known of this name lets its steps say more.
+    /// Such a target has no rule of its own: while what it needs is not there it
+    /// has none, and a file of its name is a file of the repository. `false` for a
+    /// rule of the target's own that does what the pattern target would: it is there
+    /// whatever is missing, and the build fails for want of it.
+    pub by_pattern: Option<bool>,
     /// What this target is built by where a run does not take the recipe
     /// above: under the other value of a switch, under another case of a
     /// parameter a conditional tests, or under values a recipe of the build
@@ -313,7 +324,8 @@ impl ArtefactPlan {
         self.side_effect_only = branch.side_effect_only;
         self.stdout_file = branch.stdout_file;
         self.intermediate = branch.intermediate;
-        // A branch says the whole of what the target needs.
+        // A branch says the whole of what the target needs. Whether a pattern
+        // target makes it is asked of the needs the branch gives it.
         self.own_rule = None;
     }
 }

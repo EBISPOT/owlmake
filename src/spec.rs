@@ -671,6 +671,15 @@ pub struct ArtefactSpec {
     /// nothing and needs these alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_rule: Option<crate::plan::OwnRule>,
+    /// Whether a pattern target makes this target for its name, said where the steps
+    /// would tell it wrong. `true`: it does, though the steps are not that pattern
+    /// target's — it cannot be stated for every name (`op: refused`), or more can be
+    /// said for this one. While what the target needs is not there and nothing
+    /// makes it, the target has no rule, and a file of its name stands. `false`: the
+    /// target has a rule of its own, though its steps are the pattern target's, and
+    /// the build fails where what it needs is missing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_pattern: Option<bool>,
     /// The target is an intermediate of a pattern-rule chain: nothing in the
     /// build configuration spells its concrete name. When it is missing and the
     /// target that needs it is otherwise up to date, the chain does not run and
@@ -774,6 +783,7 @@ impl ArtefactSpec {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            by_pattern: None,
             branches: Vec::new(),
         })
     }
@@ -794,6 +804,7 @@ impl ArtefactSpec {
             stdout_file: self.stdout_file,
             made_by: self.made_by,
             own_rule: self.own_rule,
+            by_pattern: self.by_pattern,
             intermediate: self.intermediate,
             branches: self.branches.into_iter().map(BranchSpec::into_branch).collect(),
         }
@@ -811,6 +822,7 @@ impl ArtefactSpec {
             stdout_file: a.stdout_file.clone(),
             made_by: a.made_by.clone(),
             own_rule: a.own_rule.clone(),
+            by_pattern: a.by_pattern,
             intermediate: a.intermediate,
             branches: a.branches.iter().map(BranchSpec::from_branch).collect(),
             extends: false,
@@ -4850,6 +4862,7 @@ mod tests {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            by_pattern: None,
             intermediate: false,
             branches: vec![],
         };
@@ -5243,6 +5256,7 @@ imports:
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            by_pattern: None,
             intermediate: false,
             branches: vec![],
         };
@@ -5264,6 +5278,7 @@ imports:
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            by_pattern: None,
             intermediate: false,
             branches: vec![],
         };
@@ -6017,7 +6032,12 @@ mod format_floor_tests {
         // An import's `mirror_inputs` may name a phony target that downloads what
         // the mirror is made from. An older build runs each target the field
         // names, as this one does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "3c6b51216110ee21";
+        //
+        // A target says whether a pattern target makes it where its steps would
+        // tell it wrong (`by_pattern`). A target accepts no field it does not
+        // know, so an older build refuses a file that states it, and the floor
+        // stays.
+        const PLAN_SCHEMA_DIGEST: &str = "24c7dc26b8182829";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6081,6 +6101,7 @@ mod round_trip_tests {
                     order_only: vec!["tmp".into()],
                     first_only: true,
                 }),
+                by_pattern: None,
                 intermediate: false,
                 branches: vec![],
             }],
@@ -6096,6 +6117,7 @@ mod round_trip_tests {
                 stdout_file: None,
                 made_by: None,
                 own_rule: None,
+                by_pattern: Some(true),
                 intermediate: false,
                 branches: vec![
                     crate::plan::Branch {
@@ -6197,6 +6219,12 @@ mod round_trip_tests {
         // which are artefacts, and the split comes back as it went.
         assert_eq!(back.artefacts.len(), 1, "the artefact was not read back as one");
         assert_eq!(back.artefacts[0].target, "tiny.owl");
+        assert_eq!(
+            back.artefacts[0].by_pattern,
+            Some(true),
+            "by_pattern was dropped: a target a pattern target makes would then have a rule while what it \
+             is made from is not there"
+        );
         assert_eq!(back.prerequisites.len(), 1, "the prerequisite was not read back as one");
         assert_eq!(back.prerequisites[0].target, "tmp/seed.txt");
         assert_eq!(

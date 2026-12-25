@@ -1036,6 +1036,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     stdout_file: None,
                     made_by: None,
                     own_rule: None,
+                    by_pattern: None,
                     intermediate: false,
                     branches: vec![],
                 });
@@ -1232,6 +1233,16 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         pattern_targets.iter().map(crate::plan::stems::spelled_target).collect::<Result<_>>()?;
     for a in artefacts.iter_mut().chain(&mut prerequisites).filter(|a| !make.joined_rules(&a.target).is_empty()) {
         a.own_rule = own_rule_beside(repo, make, &robot_prefix, &a.target, &stated_patterns);
+    }
+    for a in artefacts.iter_mut().chain(&mut prerequisites).filter(|a| a.own_rule.is_none() && !a.missing_rule) {
+        // What the repository's file states of a target it says itself.
+        if make.stated.contains(&a.target) {
+            continue;
+        }
+        let by_a_pattern = !make.rules.contains_key(&a.target) && make.rule_for(&a.target).is_some();
+        if by_a_pattern != crate::plan::stems::made_as_stated(&stated_patterns, a)?.is_some() {
+            a.by_pattern = Some(by_a_pattern);
+        }
     }
 
     // The switches that cover a pattern target, and whether the build keeps
@@ -2062,6 +2073,7 @@ fn plan_rule_by(
             stdout_file: None,
             made_by: Some(lead.clone()),
             own_rule: None,
+            by_pattern: None,
             branches: Vec::new(),
             intermediate: false,
         });
@@ -2335,6 +2347,7 @@ fn plan_rule_by(
         stdout_file,
         made_by: None,
         own_rule: None,
+        by_pattern: None,
         // Filled in once every target is known, by `attach_branches`.
         branches: Vec::new(),
         // A pattern-rule instantiation whose concrete name the configuration
@@ -4327,6 +4340,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         stdout_file: None,
         made_by: None,
         own_rule: None,
+        by_pattern: None,
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
         branches: Vec::new(),
@@ -4356,6 +4370,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         stdout_file: None,
         made_by: None,
         own_rule: None,
+        by_pattern: None,
         intermediate: false,
         // A repo with no build configuration has no conditionals to branch on.
         branches: Vec::new(),
@@ -4379,6 +4394,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            by_pattern: None,
             intermediate: false,
             branches: Vec::new(),
         });

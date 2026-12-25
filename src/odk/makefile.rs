@@ -1175,15 +1175,26 @@ impl MakeModel {
     /// The pattern rules `name` is of the shape of, in the order make takes
     /// them: the shortest stem first, and of stems of one length the rule that
     /// is defined first. A pattern with no `/` fits a name in any folder by its
-    /// last part.
+    /// last part. One that is `%` alone is for the names no other pattern fits.
     pub(super) fn pattern_rules_for(&self, name: &str) -> Vec<(&Rule, Stem)> {
-        let mut fits: Vec<(&Rule, Stem)> = self
+        let mut fits: Vec<(&Rule, &String, Stem)> = self
             .pattern_rules
             .iter()
-            .flat_map(|rule| rule.targets.iter().filter_map(move |t| Some((rule, Stem::of(t, "%", name)?))))
+            .flat_map(|rule| rule.targets.iter().filter_map(move |t| Some((rule, t, Stem::of(t, "%", name)?))))
             .collect();
-        fits.sort_by_key(|(_, stem)| stem.whole().len());
-        fits
+        // A rule that gives prerequisites and no recipe makes no name.
+        let makes = |rule: &Rule| !rule.recipe.is_empty() || rule.prereqs.is_empty() || self.states(rule);
+        if fits.iter().any(|(rule, pattern, _)| *pattern != "%" && makes(rule)) {
+            fits.retain(|(_, pattern, _)| *pattern != "%");
+        }
+        fits.sort_by_key(|(_, _, stem)| stem.whole().len());
+        fits.into_iter().map(|(rule, _, stem)| (rule, stem)).collect()
+    }
+
+    /// Whether `rule` stands for a target a plan file states whole, whose steps
+    /// are the file's and no recipe.
+    fn states(&self, rule: &Rule) -> bool {
+        rule.targets.iter().any(|t| self.stated.contains(t))
     }
 
     /// The ways a pattern rule makes `target`, whose own rules give it
@@ -1216,7 +1227,6 @@ impl MakeModel {
     ///
     /// Asked once, when every rule has been read.
     pub(super) fn join_pattern_rules(&mut self) {
-        let states = |rule: &Rule| rule.targets.iter().any(|t| self.stated.contains(t));
         let mut joined = HashMap::new();
         for (target, own) in &self.rules {
             if !own.recipe.is_empty()
@@ -1232,9 +1242,7 @@ impl MakeModel {
                 let Some(by) = self.pattern_rules.iter().position(|r| std::ptr::eq(r, rule)) else { continue };
                 let fits = |t: &&String| Stem::of(t, "%", target).as_ref() == Some(&stem);
                 let Some(pattern) = rule.targets.iter().find(fits) else { continue };
-                // A pattern that is `%` alone is for the names no other fits.
-                let last = pattern == "%" && !ways.is_empty();
-                if (rule.recipe.is_empty() && !states(rule)) || last || self.never_used(by, pattern) {
+                if (rule.recipe.is_empty() && !self.states(rule)) || self.never_used(by, pattern) {
                     continue;
                 }
                 ways.push(Joined { rule: rule.with_own(own, &stem), stem, by });
