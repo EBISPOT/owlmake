@@ -2280,43 +2280,23 @@ fn plan_rule_by(
     // "these two targets", and saying it as a dependency beats spawning owlmake
     // twice to say it.
     //
-    // Only when no assignment can change what the sub-make would see. `ifeq
-    // ($(IMP),true)` decides whether a repo's import rules EXIST, so
-    // `$(MAKE) IMP=true all_imports` is not the same request as `all_imports` and
-    // must stay a step. An assignment to a variable no conditional consults —
-    // EFO's `IMP=false PAT=false`, inherited from the ODK and referenced nowhere
-    // in its Makefile — cannot.
+    // Only where none of them is given an assignment. `$(MAKE) t IMP=false`
+    // starts a build under that value: a conditional may test it, and every
+    // process a recipe of `t` starts has it in its environment, a script of the
+    // repository's among them. So the line stays the step that starts it.
     let all_make = !steps.is_empty()
         && steps.iter().all(|s| matches!(s, Step::OwlmakeCli { name, .. } if name == "make"));
     if all_make {
-        let mut targets = Vec::new();
-        let mut flattenable = true;
-        for s in &steps {
-            let Step::OwlmakeCli { args, .. } = s else { continue };
-            for a in args {
-                match a.split_once('=') {
-                    // Only a rebuild switch no rule is conditional on asks for
-                    // nothing: any other assignment gives the build it starts a
-                    // value, and that build is the one to answer for it.
-                    Some((name, _)) => {
-                        let name = name.trim();
-                        if make.cond_vars.contains_key(name)
-                            || !super::makefile::MakeModel::WORKFLOW_FLAGS.contains(&name)
-                        {
-                            flattenable = false;
-                        }
-                    }
-                    None => targets.push(a.clone()),
-                }
-            }
-        }
-        if flattenable && !targets.is_empty() {
+        let args: Vec<&String> = steps
+            .iter()
+            .flat_map(|s| match s {
+                Step::OwlmakeCli { args, .. } => args.as_slice(),
+                _ => &[],
+            })
+            .collect();
+        if !args.is_empty() && !args.iter().any(|a| a.contains('=')) {
             let already = expanded_prereqs(repo, rule, stem.as_deref(), target);
-            for t in targets {
-                if !already.contains(&t) {
-                    extra_needs.push(t);
-                }
-            }
+            extra_needs.extend(args.into_iter().filter(|t| !already.contains(t)).cloned());
             steps.clear();
         }
     }
