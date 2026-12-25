@@ -1184,9 +1184,7 @@ pub fn materialise_served_asset(path: &str, dir: &Path) -> Option<std::path::Pat
     if Path::new(path).exists() || dir.join(path).exists() {
         return None;
     }
-    let dest = crate::build::made_work_dir(dir).ok()?.join("obo.epm.json");
-    std::fs::write(&dest, crate::sssom::converter::obo_epm()).ok()?;
-    Some(dest)
+    super::run_dirs::shared_file(dir, "obo.epm.json", |file| Ok(std::fs::write(file, crate::sssom::converter::obo_epm())?)).ok()
 }
 
 /// Rewrite every served-asset path a recipe line names to the materialised copy.

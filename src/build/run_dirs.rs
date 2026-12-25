@@ -18,7 +18,10 @@
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
+
+use anyhow::Result;
 
 /// What the name of a run's directory under a build directory starts with.
 const WORK: &str = ".owlmake-work-";
@@ -75,6 +78,57 @@ pub(crate) fn made_work_dir(base: &Path) -> io::Result<PathBuf> {
     let dir = base.join(format!("{WORK}{}", own_suffix()));
     make(&dir, |dir| std::fs::write(dir.join(".gitignore"), "*\n"))?;
     Ok(dir)
+}
+
+/// A file of the run's own that one step writes and nothing but that step reads:
+/// no other step has the same, in this builder or in one working beside it. It
+/// is removed, with its companion, when it is dropped.
+pub(crate) struct StepFile(PathBuf);
+
+impl StepFile {
+    /// A path in the working directory `work` that no other step is given.
+    /// `name` ends it, which says in a log what the file is.
+    pub(crate) fn new(work: &Path, name: &str) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(work.join(format!("{}-{name}", NEXT.fetch_add(1, Ordering::Relaxed))))
+    }
+
+    /// The file, left there until the run ends.
+    pub(crate) fn kept(mut self) -> PathBuf {
+        std::mem::take(&mut self.0)
+    }
+}
+
+impl std::ops::Deref for StepFile {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for StepFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+        if let Some(companion) = crate::io::ofncache::companion_path(&self.0) {
+            let _ = std::fs::remove_file(companion);
+        }
+    }
+}
+
+/// The file `name` of the run's working directory under `base`, which every step
+/// that asks for it shares: `write` writes it for the first, and one that asks
+/// meanwhile waits, so none reads a file that is not whole.
+pub(crate) fn shared_file(base: &Path, name: &str, write: impl FnOnce(&Path) -> Result<()>) -> Result<PathBuf> {
+    static WRITING: Mutex<()> = Mutex::new(());
+    let work = made_work_dir(base)?;
+    let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let path = work.join(name);
+    if !path.exists() {
+        let whole = StepFile::new(&work, name);
+        write(&whole)?;
+        std::fs::rename(&*whole, &path)?;
+    }
+    Ok(path)
 }
 
 /// Whether `path` names a file directly in a run's working directory, which

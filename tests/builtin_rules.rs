@@ -1695,6 +1695,51 @@ fn a_release_built_with_jobs_is_the_same_bytes() {
     );
 }
 
+/// A release built into a directory of its own (`--output-dir`) leaves there, and
+/// at the repository root, the files a build in place leaves at the root: the
+/// first time and each time after it, `-B` or not, what a recipe writes by a
+/// command of its own (a subset's table) as well as what the build writes.
+#[test]
+fn a_release_built_into_a_directory_again_is_the_same_files() {
+    let options = "id: tiny\nuribase: http://example.org\nedit_format: ofn\n\
+                   release_artefacts:\n- base\n- full\nexport_formats:\n- owl\n- obo\n- json\n\
+                   subset_group:\n  products:\n  - id: slim\n\
+                   report:\n  custom_sparql_checks: []\n  custom_sparql_exports: []\n";
+    let released_in = |dir: &Path| {
+        let mut files = BTreeMap::new();
+        for folder in ["", "subsets/"] {
+            for entry in std::fs::read_dir(dir.join(folder)).unwrap().flatten().filter(|e| e.path().is_file()) {
+                let file = format!("{folder}{}", entry.file_name().to_string_lossy());
+                files.insert(file, std::fs::read(entry.path()).unwrap());
+            }
+        }
+        files.remove("owlmake.yaml");
+        files
+    };
+    let in_place = file_repo("placed", options);
+    let (out, said) = om_in(&in_place, &["make", "prepare_release"]);
+    assert!(out.status.success(), "{said}");
+    let expected = released_in(&in_place);
+    assert!(!expected["subsets/slim.tsv"].is_empty(), "{:?}", expected.keys());
+
+    let root = file_repo("directed", options);
+    let into = root.join("released");
+    for (args, how) in [(&[][..], "the first build"), (&[][..], "the second build"), (&["-B"][..], "a build with -B")] {
+        let given = [&["make", "prepare_release", "--output-dir", into.to_str().unwrap()], args].concat();
+        let (out, said) = om_in(&root, &given);
+        assert!(out.status.success(), "{how}:\n{said}");
+        for dir in [&into, &root] {
+            let files = released_in(dir);
+            assert!(files.contains_key("subsets/slim.tsv") && files.len() > 8, "{how}: {:?}", files.keys());
+            let differ: Vec<&String> = files.keys().filter(|f| files.get(*f) != expected.get(*f)).collect();
+            assert!(differ.is_empty(), "{how}: in {}, not what a build in place makes: {differ:?}", dir.display());
+        }
+    }
+    for root in [in_place, root] {
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// A bare build makes the release artefacts in the order GNU Make makes them:
 /// each fixture's `make-order` is every target `make all` remakes, in order
 /// (`scripts/gen_make_order.sh`), and the artefacts among them are built in that

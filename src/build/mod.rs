@@ -23,7 +23,7 @@ pub mod schedule;
 pub use claims::Claims;
 use claims::{circular, claim, Claimed};
 pub(crate) use run_dirs::{is_work_file, RunDirs};
-use run_dirs::made_work_dir;
+use run_dirs::{made_work_dir, shared_file, StepFile};
 
 use crate::plan::made::{goes_on_past, FileUse, Made};
 use crate::plan::{ArtefactPlan, Plan};
@@ -4799,7 +4799,7 @@ fn run_cli_robot_step(
     let terminal = is_terminal_command(name, args);
 
     let unopened = model.unopened;
-    let piped_in = work.join(format!("{name}-chain-in.ofn"));
+    let piped_in = StepFile::new(work, &format!("{name}-chain-in.ofn"));
     crate::io::save_as(&mut model, &piped_in, crate::io::Format::Functional)?;
 
     // The chain files are named relative to OWLMAKE's working directory (`work`
@@ -4871,10 +4871,7 @@ fn run_cli_robot_step(
         argv.push(arg_path(&piped_in));
     }
 
-    let piped_out = work.join(format!("{name}-chain-out.ofn"));
-    if !terminal {
-        let _ = std::fs::remove_file(&piped_out);
-    }
+    let piped_out = StepFile::new(work, &format!("{name}-chain-out.ofn"));
 
     // The handed-over model is written as the root document alone: its
     // `Import(…)` declarations survive, the axioms they stand for do not. The
@@ -7167,7 +7164,10 @@ fn surface_produced(repo: &Repo, target: &str, steps: &[Step], out: &Path) -> Re
         }
         return Ok(());
     }
-    if produced != *out {
+    // An output directory holds a target as a hard link to the file here
+    // ([`mirror_into_ontology_dir`]), so what a step wrote in place is there
+    // already, and copying the file onto itself would empty it.
+    if !recipe::same_file(&produced, out) {
         if let Some(parent) = out.parent() {
             std::fs::create_dir_all(parent).ok();
         }
@@ -8993,22 +8993,21 @@ fn step_input(repo: &Repo, name: &str, what: &str) -> Result<Option<PathBuf>> {
 /// than out of the repo is worth seeing in a log. The file holds the ontology the
 /// import names, so a coded answer is decoded.
 fn fetch_import_iri(iri: &str, dir: &Path) -> Result<PathBuf> {
-    let fetched = made_work_dir(dir)?.join("imports");
-    std::fs::create_dir_all(&fetched)?;
+    // Each IRI has a name of its own: what stands for a character a file name
+    // cannot hold says which character it is.
     let name: String = iri
-        .trim_start_matches("http://")
-        .trim_start_matches("https://")
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+        .map(|c| match c {
+            '.' | '-' => c.to_string(),
+            c if c.is_ascii_alphanumeric() => c.to_string(),
+            c => format!("_{:x}_", u32::from(c)),
+        })
         .collect();
-    let path = fetched.join(name);
-    if path.exists() {
-        return Ok(path);
-    }
-    status!("import: owl:imports <{iri}> (network — not in the catalog)");
-    let bytes = crate::io::http_get(iri, crate::io::Coding::Decoded)?;
-    std::fs::write(&path, &bytes)?;
-    Ok(path)
+    shared_file(dir, &name, |file| {
+        status!("import: owl:imports <{iri}> (network — not in the catalog)");
+        let bytes = crate::io::http_get(iri, crate::io::Coding::Decoded)?;
+        Ok(std::fs::write(file, &bytes)?)
+    })
 }
 
 /// Files imported (`owl:imports`) by the current model, resolved via the catalog.
@@ -9498,8 +9497,7 @@ fn build_seed(repo: &Repo, seed_rel: &str, work: &Path) -> Result<PathBuf> {
 
     // The query input is the merged source (`SRCMERGED`): the edit ontology
     // (imports dropped) plus the components/patterns in `$(OTHER_SRC)`.
-    let srcmerged = build_srcmerged(repo, work)?;
-    let model = crate::io::load(&srcmerged)?;
+    let model = crate::io::load(&build_srcmerged(repo, work)?)?;
     let q = Queryable::from_model(&model)?;
 
     // Gather query files from this target's recorded steps and those of any
@@ -9559,7 +9557,8 @@ fn build_seed(repo: &Repo, seed_rel: &str, work: &Path) -> Result<PathBuf> {
         terms.insert(iri);
     }
 
-    let out = work.join(Path::new(seed_rel).file_name().unwrap_or(std::ffi::OsStr::new("seed.txt")));
+    let name = Path::new(seed_rel).file_name().unwrap_or(std::ffi::OsStr::new("seed.txt"));
+    let out = StepFile::new(work, &name.to_string_lossy()).kept();
     std::fs::write(&out, terms.into_iter().collect::<Vec<_>>().join("\n") + "\n")?;
     status!("import:   built seed {} ({} terms)", out.display(), std::fs::read_to_string(&out)?.lines().count());
     Ok(out)
@@ -9569,17 +9568,17 @@ fn build_seed(repo: &Repo, seed_rel: &str, work: &Path) -> Result<PathBuf> {
 /// `$(OTHER_SRC)`. The OBO edit loader drops `import:` lines, so the result is
 /// already import-free — the same ontology a `remove --select imports` + `merge`
 /// produces.
-fn build_srcmerged(repo: &Repo, work: &Path) -> Result<PathBuf> {
+fn build_srcmerged(repo: &Repo, work: &Path) -> Result<StepFile> {
     let mut inputs = Vec::new();
     if let Some(src) = edit_file(repo) {
         inputs.push(src);
     }
     inputs.extend(other_src(repo, &[])?);
-    let out = work.join("srcmerged.ofn");
+    let out = StepFile::new(work, "srcmerged.ofn");
     cmd::merge::run(cmd::merge::Args {
         inputs,
         input_globs: Vec::new(),
-        output: Some(out.clone()),
+        output: Some(out.to_path_buf()),
         format: None,
         include_annotations: None,
         collapse_import_closure: None,
