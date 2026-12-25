@@ -726,6 +726,59 @@ pub(crate) fn http_send(
     Err(last.unwrap_or_else(|| anyhow::anyhow!("HTTP {method} {url}: no attempt made")))
 }
 
+/// The answer to a [`http_get_unless_current`] that is a document.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct Current {
+    pub(crate) body: Vec<u8>,
+    /// The `ETag` header, verbatim.
+    pub(crate) etag: Option<String>,
+}
+
+/// The document at `url`, with a coding the server gave it undone; `None` where
+/// the server says it is the one the caller has, by the `ETag` and the date the
+/// caller got it with.
+///
+/// Redirects are followed to 30 further addresses. An answer that says the
+/// server is busy or failing (408, 429, 500, 502, 503, 504), and one that stops
+/// coming, is asked for again up to `retries` times; nothing else is. Any
+/// answer but the document (200) or its being unchanged (304) is a failure.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn http_get_unless_current(
+    url: &str,
+    etag: Option<&str>,
+    since: Option<&str>,
+    retries: u32,
+) -> Result<Option<Current>> {
+    const BUSY: [u16; 6] = [408, 429, 500, 502, 503, 504];
+    let sent: Vec<(&str, &str)> = accepted(Coding::Decoded)
+        .into_iter()
+        .chain(since.map(|date| ("If-Modified-Since", date)))
+        .chain(etag.map(|tag| ("If-None-Match", tag)))
+        .collect();
+    let mut tried = 0;
+    loop {
+        let (why, again) = match net::send_through(31, "GET", url, &sent, None, Some(STALLED), false)? {
+            Ok(resp) if resp.status() == 304 => return Ok(None),
+            Ok(resp) if resp.status() == 200 => {
+                let etag = resp.header("ETag").map(str::to_string);
+                return Ok(Some(Current { body: read_body(resp, Coding::Decoded, "GET", url)?, etag }));
+            }
+            Ok(resp) => (anyhow::anyhow!("HTTP status {}", resp.status()), false),
+            Err(ureq::Error::Status(code, _)) => (anyhow::anyhow!("HTTP status {code}"), BUSY.contains(&code)),
+            Err(ureq::Error::Transport(t)) => {
+                let stalled = t.kind() == ureq::ErrorKind::Io;
+                (anyhow::Error::new(ureq::Error::Transport(t)), stalled)
+            }
+        };
+        if !again || tried >= retries {
+            return Err(why);
+        }
+        tried += 1;
+        status!("{url}: {why:#}, asking again ({tried}/{retries})");
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
 /// [`http_get`], but a non-2xx RESPONSE BODY is returned instead of raised.
 ///
 /// `requests.get(url).text` is the body whatever the status, and ODK's

@@ -1,0 +1,11 @@
+format-version: 1.2
+ontology: http://example.org/source.owl
+
+[Term]
+id: TINY:0000001
+name: a thing
+
+[Typedef]
+id: TINY:0000009
+name: relates
+

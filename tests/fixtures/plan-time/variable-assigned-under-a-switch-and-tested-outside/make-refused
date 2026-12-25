@@ -1,0 +1,2 @@
+MERGE=false :: exit 0 :: 
+MERGE=true :: exit 0 :: 

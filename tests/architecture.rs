@@ -849,11 +849,11 @@ fn ingest_starts_no_process() {
         );
     }
     // A directory read under ingest finds files by a convention of the
-    // standard build — the configuration file, the edit file, the mirror
-    // scripts, the workflow files — and is none of a configuration's listings.
+    // standard build — the configuration file, the edit file, the workflow
+    // files — and is none of a configuration's listings.
     // Each file has as many as it has: one more is a new way for a plan to take
     // what a directory holds, and a plan takes that by stating the pattern.
-    const DIRECTORY_READS: [(&str, usize); 2] = [("odk.rs", 5), ("odk/workflows.rs", 2)];
+    const DIRECTORY_READS: [(&str, usize); 2] = [("odk.rs", 4), ("odk/workflows.rs", 2)];
     for file in &files {
         let text = std::fs::read_to_string(file).unwrap();
         let reads =
@@ -874,8 +874,8 @@ fn ingest_starts_no_process() {
 /// A plan that took it while it was written changes when a curator edits a
 /// list or adds a file, and a build from it does what the tree held that day.
 /// So ingest reads the configuration — the Makefile and what it includes, the
-/// configuration file, the repository's `owlmake.yaml`, the workflows and
-/// scripts that say how the repository is built, the configuration's digest
+/// configuration file, the repository's `owlmake.yaml`, the workflows and the
+/// wrapper that name the releases it is built with, the configuration's digest
 /// through the gate — and where the repository and its build files are, and a
 /// path the build reads is named in the plan and read by the build.
 ///
@@ -903,8 +903,8 @@ fn ingest_reads_of_the_tree_are_counted() {
     ];
     const COUNTED: [(&str, usize); 6] = [
         // Where the repository, its configuration and its plan file are; the
-        // configuration; the mirror scripts; a seeded ontology's IRI.
-        ("odk.rs", 24),
+        // configuration; a seeded ontology's IRI.
+        ("odk.rs", 23),
         // The configuration file's digest.
         ("odk/gate.rs", 1),
         // The Makefile and what it includes; whether a pattern rule's
@@ -973,4 +973,32 @@ fn a_steps_shell_is_started_in_one_place() {
          names are the machine's and not owlmake's:\n  {}",
         shells.join("\n  ")
     );
+}
+
+/// **What a step's processes are given.** A process a step starts has the
+/// variables the plan exports in its environment and the run's assignments over
+/// them, and `Repo::environment` puts the two together. The assignments alone
+/// (`run_env`) are what a captured command is given, which runs before any
+/// recipe line does. A step that starts a process with them would leave out
+/// what the build exports, and say nothing.
+#[test]
+fn a_process_a_step_starts_is_given_what_the_plan_exports() {
+    let mut files = Vec::new();
+    rust_files(&src_root().join("build"), &mut files);
+    let mut captures = 0;
+    let mut offenders = Vec::new();
+    for f in files {
+        let text = std::fs::read_to_string(&f).unwrap();
+        for line in text.lines().map(|line| line.split("//").next().unwrap_or("")) {
+            if !line.contains(".run_env)") {
+                continue;
+            }
+            match line.contains("recipe::capture_command(") {
+                true => captures += 1,
+                false => offenders.push(format!("{}: {}", f.display(), line.trim())),
+            }
+        }
+    }
+    assert!(offenders.is_empty(), "started with the run's assignments alone; use `Repo::environment`:\n{}", offenders.join("\n"));
+    assert_eq!(captures, 2, "the captures of the plan and of a target are the two places that take them");
 }

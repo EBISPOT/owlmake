@@ -374,6 +374,7 @@ fn configuration_under(
                         order_only: t.order_only.iter().map(pattern).collect(),
                         recipe: Vec::new(),
                         guards,
+                        double_colon: t.terminal,
                         ..Default::default()
                     });
                     continue;
@@ -625,10 +626,10 @@ impl OdkRepo {
                         "plan: {} is malformed ({e}); using the Makefile instead",
                         yaml_path.display()
                     );
-                    synthesize_yaml_from_make(&make, &dir)
+                    synthesize_yaml_from_make(&make)
                 }
             },
-            Err(_) => synthesize_yaml_from_make(&make, &dir),
+            Err(_) => synthesize_yaml_from_make(&make),
         };
         // An omitted `release_artefacts` key means `[base, full]`, and the plan
         // has to carry that default: the primary `<id>.owl` is built *from*
@@ -1328,72 +1329,6 @@ fn find_owlmake_json(path: &Path) -> Result<Option<PathBuf>> {
     Ok(None)
 }
 
-/// Where each `mirror/<id>.owl` actually comes from, read off the repo's own
-/// fetch script(s).
-///
-/// A repo with no `<id>-odk.yaml` and no `mirror-<id>` rule still has to obtain
-/// its mirrors somehow, and the convention is a shell script beside the Makefile
-/// (EFO's `get_mirrors.sh`). Parsing it is the difference between knowing and
-/// guessing: EFO takes HANCESTRO from `raw.githubusercontent.com/EBISPOT/hancestro`
-/// and FBbt/OBI/GO from the OBO PURLs, and `$(OBOBASE)/<id>.owl` is right for only
-/// some of them.
-///
-/// Recognises the two spellings a fetch script uses:
-///
-/// ```text
-/// curl -L <url> > mirror/<id>.owl
-/// wget -O mirror/<id>.owl <url>
-/// ```
-///
-/// Active lines win. A COMMENTED-OUT fetch is taken only when nothing active
-/// writes that mirror, because it is still the repo's own record of where the file
-/// came from and it beats a synthesised PURL. EFO is exactly this: its MONDO line
-///
-/// ```text
-/// #curl -L http://purl.obolibrary.org/obo/mondo-base.owl > mirror/mondo.owl
-/// ```
-///
-/// is commented out, while the active MONDO line fetches the FULL product to a
-/// different file (`mirror/mondo-owl.owl`). `mirror/mondo.owl` is therefore
-/// mondo-BASE, and guessing `$(OBOBASE)/mondo.owl` for it would overwrite the mirror
-/// with the full product — dragging MONDO's closure (OMO -> IAO -> BFO) into the BOT
-/// module, and BFO's upper-level disjointness with it.
-fn scan_mirror_scripts(dir: &Path) -> BTreeMap<String, String> {
-    let mut active: BTreeMap<String, String> = BTreeMap::new();
-    let mut commented: BTreeMap<String, String> = BTreeMap::new();
-    let Ok(entries) = std::fs::read_dir(dir) else { return active };
-    let mut scripts: Vec<PathBuf> = entries
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("sh"))
-        .collect();
-    scripts.sort();
-    for script in scripts {
-        let Ok(text) = std::fs::read_to_string(&script) else { continue };
-        for line in text.lines() {
-            let raw = line.trim();
-            let is_comment = raw.starts_with('#');
-            let line = raw.trim_start_matches('#').trim();
-            // The mirror this line writes, and the URL it reads.
-            let toks: Vec<&str> = line.split_whitespace().collect();
-            let mirror = toks.iter().find_map(|t| {
-                t.trim_start_matches('>')
-                    .strip_prefix("mirror/")
-                    .and_then(|m| m.strip_suffix(".owl"))
-            });
-            let Some(id) = mirror else { continue };
-            let url = toks.iter().find(|t| t.starts_with("http://") || t.starts_with("https://"));
-            let Some(url) = url else { continue };
-            let into = if is_comment { &mut commented } else { &mut active };
-            // First writer wins, matching the script's own execution order.
-            into.entry(id.to_string()).or_insert_with(|| (*url).to_string());
-        }
-    }
-    for (id, url) in commented {
-        active.entry(id).or_insert(url);
-    }
-    active
-}
-
 /// Whether the configuration reads `ONT`: a conditional tests it, it names the
 /// override file `<ONT>.Makefile` that is read with the configuration, or a
 /// rule, recipe or variable is written with it. A variable defined from it
@@ -1441,60 +1376,23 @@ fn configuration_reads_ont(
 /// `$(COMPONENTS)` (component basenames), and `$(MAIN_PRODUCTS)` (the release
 /// artefacts, named `$(ONT)` and `$(ONT)-<suffix>`). Sufficient for a cached
 /// run, where import modules are read in place rather than re-mirrored.
-fn synthesize_yaml_from_make(make: &makefile::MakeModel, dir: &Path) -> OdkYaml {
-    let script_mirrors = scan_mirror_scripts(dir);
+fn synthesize_yaml_from_make(make: &makefile::MakeModel) -> OdkYaml {
     let words = |var: &str| -> Vec<String> {
         make.expand(var).split_whitespace().map(|s| s.to_string()).collect()
     };
     let id = make.expand("$(ONT)").trim().to_string();
+    // Every product's mirror is a custom one: its own rule says how it is made,
+    // and is replayed. MONDO's `mirror-ncbitaxon` fetches
+    // `ncbitaxon/subsets/taxslim.owl` and removes the external axioms, which no
+    // address made from the product's name would say. Where the configuration has
+    // no rule for the mirror, nothing in the build makes it: it is a file the
+    // repository gets some other way, as EFO gets thirteen of its fourteen from a
+    // `get_mirrors.sh` that no target runs. The plan then names the file and no
+    // address, and a build reads the file where it is there and has no rule for
+    // what is made from it where it is not ([`crate::plan::ImportPlan::has_no_mirror_rule`]).
     let products: Vec<ImportProduct> = words("$(IMPORTS)")
         .into_iter()
-        .map(|id| {
-            // A repo that defines its OWN `mirror-<id>` (or `mirror/<id>.owl`) rule
-            // is a CUSTOM mirror: replay that recipe rather than guessing
-            // `$(OBOBASE)/<id>.owl`. The guess is not merely redundant, it is wrong
-            // — MONDO's `mirror-ncbitaxon` fetches `ncbitaxon/subsets/taxslim.owl`
-            // and `mirror-chebi` a slim, and each recipe post-processes with
-            // `remove --axioms external`. Downloading the full `ncbitaxon.owl`
-            // instead is both a different ontology and gigabytes larger.
-            let has_rule = make.rule_for(&format!("mirror-{id}")).is_some()
-                || make.rule_for(&format!("mirror/{id}.owl")).is_some();
-            if has_rule {
-                return ImportProduct {
-                    id,
-                    mirror_type: Some("custom".to_string()),
-                    ..Default::default()
-                };
-            }
-            // No rule. This function runs only when there is no `<id>-odk.yaml`, so
-            // nothing in the ODK config declares the mirror either — but the repo
-            // usually still says where it comes from, in the fetch script the
-            // Makefile's comments point at. Read it rather than guessing: EFO's
-            // `get_mirrors.sh` names `raw.githubusercontent.com/EBISPOT/hancestro`
-            // for HANCESTRO, which `$(OBOBASE)/hancestro.owl` does not resolve to.
-            if let Some(url) = script_mirrors.get(&id) {
-                return ImportProduct {
-                    id,
-                    mirror_from: Some(url.clone()),
-                    ..Default::default()
-                };
-            }
-            // Not in the script either: something outside the build put the file
-            // there, so owlmake must not invent a URL and overwrite it. EFO's
-            // MONDO line is commented out —
-            //
-            //     #curl -L http://purl.obolibrary.org/obo/mondo-base.owl > mirror/mondo.owl
-            //
-            // the BASE product, while the ACTIVE line fetches the full one to a
-            // different file (`mirror/mondo-owl.owl`). Guessing
-            // `$(OBOBASE)/mondo.owl` would not just pick the wrong URL, it
-            // would OVERWRITE the mirror the repo supplied, dragging MONDO's
-            // closure (OMO -> IAO -> BFO) into the BOT module and BFO's upper-level
-            // disjointness with it. `custom` already means "obtained by a project
-            // script owlmake cannot run — use the committed mirror, and report a
-            // gap if it is absent", which is exactly this.
-            ImportProduct { id, mirror_type: Some("custom".to_string()), ..Default::default() }
-        })
+        .map(|id| ImportProduct { id, mirror_type: Some("custom".to_string()), ..Default::default() })
         .collect();
     // MONDO-style "merged import" projects squash every source into a single
     // committed `imports/merged_import.owl` (the Makefile's `IMPORT_ROOTS` /
