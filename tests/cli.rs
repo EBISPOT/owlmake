@@ -8242,6 +8242,46 @@ fn reason_writes_the_top_and_bottom_nodes_as_robot_does() {
     }
 }
 
+/// `reason --reasoner emr` asserts each class's inferred `p some C` superclasses
+/// beside its named ones, over the object properties and classes the ontology
+/// names: the direct ones — those over a property's equivalents among them — or
+/// with `--include-indirect true` all of them, and those of `owl:Nothing` where
+/// the ontology names it. A restriction several classes get is one node in
+/// RDF/XML. The members of a class's own node are no superclass of it, whichever
+/// reasoner is asked for the indirect ones. As ROBOT 1.9.11 reasons over both
+/// sources, the same twice.
+#[test]
+fn reason_with_emr_asserts_the_restrictions_it_infers() {
+    let text = |path: &std::path::Path| {
+        // A banner names its entity in an order of its own.
+        let text = std::fs::read_to_string(path).unwrap();
+        text.lines().filter(|l| !l.trim_start().starts_with("<!--")).collect::<Vec<_>>().join("\n")
+    };
+    let reason = |source: &str, reasoner: &str, options: &[&str], reference: &str| {
+        let out = tmp(reference);
+        let run = bin()
+            .args(["reason", "--reasoner", reasoner, "--input"])
+            .arg(robot_fixture(&format!("{source}.ofn")))
+            .args(options)
+            .arg("--output")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{reference}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(text(&out), text(&robot_fixture(reference)), "{reference}");
+        let _ = std::fs::remove_file(&out);
+    };
+    let indirect = ["--include-indirect", "true"];
+    for source in ["reason-emr", "reason-emr-nothing"] {
+        for format in ["ofn", "owl"] {
+            reason(source, "emr", &[], &format!("{source}.plain.robot.{format}"));
+            reason(source, "emr", &indirect, &format!("{source}.indirect.robot.{format}"));
+        }
+    }
+    let kept = ["--include-indirect", "true", "--remove-redundant-subclass-axioms", "false"];
+    reason("reason-emr", "elk", &kept, "reason-emr.elk-indirect.robot.ofn");
+}
+
 /// `materialize` asserts the direct superclasses its reasoner infers, the
 /// restrictions over the ontology's object properties among them. The EL
 /// reasoners infer nothing from a universal restriction or a functional

@@ -41,9 +41,11 @@ pub struct Args {
     pub format: Option<String>,
 
     /// Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL,
-    /// UBERON and MONDO classify their releases with; `structural`/`emr`
-    /// likewise. `owlmake` is that same reasoner with sound union-elimination,
-    /// which is more complete on disjunctions. `whelk` uses the whelk-rs EL
+    /// UBERON and MONDO classify their releases with. `emr` is that reasoner over
+    /// superclass expressions too: with the `SubClass` axioms it asserts each
+    /// class's inferred `p some C` superclasses. `owlmake` is it with sound
+    /// union-elimination, which is more complete on disjunctions. `structural`
+    /// takes the hierarchy as it is asserted. `whelk` uses the whelk-rs EL
     /// reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full
     /// SROIQ(D), for non-EL inputs).
     #[arg(short = 'r', long, default_value = "elk")]
@@ -687,10 +689,12 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
 
     // The EL reasoner can release the model before saturating when the model is
     // neither the output (default merge) nor needed for its annotations
-    // (`--create-new-ontology-with-annotations`). Whelk/DL/structural keep `&model`
+    // (`--create-new-ontology-with-annotations`). Whelk/DL/structural keep `&model`,
+    // `emr` classifies it a second time with its restrictions
     // — and so does `-D/--dump-unsatisfiable`, which extracts its debug module
     // out of the input ontology after classification.
     let free_model = kind.is_builtin_el()
+        && kind != ReasonerKind::Emr
         && opts.create_new_ontology
         && !opts.create_new_ontology_with_annotations
         && opts.dump_unsatisfiable.is_none();
@@ -838,7 +842,9 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     // Whether the top node holds `c`'s direct superclasses.
     let top_is_direct = |c: &str| !top_node.contains(c) && !has_named_super.contains(c);
     let mut base: Vec<(String, String)> = if opts.include_indirect {
-        all.clone()
+        // The members of a class's own node are no superclass of it.
+        let pairs: HashSet<(&str, &str)> = all.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        all.iter().filter(|(a, b)| !pairs.contains(&(b.as_str(), a.as_str()))).cloned().collect()
     } else {
         direct.clone()
     };
@@ -890,6 +896,15 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     // `declared` (for --exclude-external-entities) and `existing` (asserted
     // SubClassOf pairs, for O(1) dedupe) were stashed up front so the model could
     // be released before saturation.
+
+    // Beside the classes a classification finds, `emr` gives each class its
+    // superclass expressions.
+    let expressions = (kind == ReasonerKind::Emr && want_subclass).then(|| {
+        let model = model.as_ref().expect("model kept");
+        let stated: HashSet<(String, String, String)> =
+            asserted(model, fresh).filter_map(crate::cmd::materialize::existential).collect();
+        (crate::cmd::materialize::expression_superclasses(model, !opts.include_indirect), stated)
+    });
 
     let mut target = match emptied {
         Some((kept, imported)) => {
@@ -974,6 +989,67 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
                 continue;
             }
             if insert_axiom(&mut target, ax, opts.annotate_inferred_axioms, &infer_prop)? {
+                added += 1;
+            }
+        }
+    }
+
+    if let Some((found, stated)) = expressions {
+        // A subclass of `owl:Nothing` alone says nothing.
+        let of_nothing = signature_classes.contains(OWL_NOTHING) && !exclude_self;
+        let external = |classes: &[&str]| {
+            opts.exclude_external_entities && !classes.iter().any(|c| own_declared.contains(*c))
+        };
+        for sup in found.above_nothing.iter().filter(|_| of_nothing) {
+            let stated = opts.exclude_duplicate_axioms && existing.contains(&(OWL_NOTHING.to_string(), sup.clone()));
+            if external(&[OWL_NOTHING, sup]) || stated {
+                continue;
+            }
+            let ax = Component::SubClassOf(SubClassOf {
+                sub: CE::Class(target.build.class(OWL_NOTHING.to_string())),
+                sup: CE::Class(target.build.class(sup.clone())),
+            });
+            if insert_axiom(&mut target, ax, opts.annotate_inferred_axioms, &infer_prop)? {
+                added += 1;
+            }
+        }
+        let mut restrictions = crate::cmd::materialize::NewRestrictions::of(&target);
+        for (c, r, d) in found.relations {
+            let trivial = c == OWL_NOTHING && !of_nothing;
+            if trivial || !signature_classes.contains(&c) || external(&[&c, &d]) {
+                continue;
+            }
+            let ax = Component::SubClassOf(SubClassOf {
+                sub: CE::Class(target.build.class(c.clone())),
+                sup: CE::ObjectSomeValuesFrom {
+                    ope: horned_owl::model::ObjectPropertyExpression::ObjectProperty(target.build.object_property(r.clone())),
+                    bce: Box::new(CE::Class(target.build.class(d.clone()))),
+                },
+            });
+            if taut_checker.as_ref().is_some_and(|t| t.is_tautology(&ax)) {
+                continue;
+            }
+            let relation = (c, r, d);
+            if opts.exclude_duplicate_axioms && stated.contains(&relation) {
+                continue;
+            }
+            let (c, r, d) = relation;
+            let plain = AnnotatedComponent { component: ax, ann: Default::default() };
+            let imported = target.imported_components.contains(&plain);
+            let ann = if opts.annotate_inferred_axioms {
+                // The annotated copy replaces the root's own; an import's stays the
+                // import's.
+                if !imported {
+                    target.ont.remove(&plain);
+                }
+                inferred(&infer_prop)
+            } else {
+                // An inference the root's imports assert is asserted in the root as
+                // well.
+                target.imported_components.remove(&plain);
+                Default::default()
+            };
+            if restrictions.assert(&mut target, &c, &r, &d, ann) || imported {
                 added += 1;
             }
         }
@@ -1290,13 +1366,6 @@ fn classify(
             let union_elim = kind == ReasonerKind::Owlmake;
             if union_elim {
                 status!("reason: using the built-in EL reasoner with union-elimination");
-            } else if kind == ReasonerKind::Emr {
-                // `emr` adds materialised `∃r.C` superclasses on top of an EL
-                // classification, but classifies named subsumption exactly as the
-                // EL engine does, and `reason` only ever reads the named
-                // hierarchy. So the EL result is the whole answer here — the extra
-                // expressions belong to `om materialize`.
-                status!("note: reasoner 'emr' wraps ELK; classifying with the built-in EL reasoner (use `om materialize` for the ∃-expression closure)");
             }
             crate::reason::el::set_whelk_mode(union_elim);
             let probes = if check == PropertyCheck::Probe { object_property_signature(model) } else { Vec::new() };
@@ -1958,12 +2027,18 @@ fn insert_axiom(
     if !model.imported_components.contains(&plain) {
         model.ont.remove(&plain);
     }
-    let ann = Annotation {
+    Ok(model.ont.insert(AnnotatedComponent { component, ann: inferred(infer_prop) }))
+}
+
+/// The annotation that marks an inferred axiom.
+fn inferred(
+    infer_prop: &horned_owl::model::AnnotationProperty<crate::model::Str>,
+) -> std::collections::BTreeSet<Annotation<crate::model::Str>> {
+    std::collections::BTreeSet::from([Annotation {
         ann: Default::default(),
         ap: infer_prop.clone(),
         av: AnnotationValue::Literal(Literal::Simple { literal: "true".to_string() }),
-    };
-    Ok(model.ont.insert(AnnotatedComponent { component, ann: std::collections::BTreeSet::from([ann]) }))
+    }])
 }
 
 /// The axioms `--exclude-duplicate-axioms` counts as asserted: those of the
