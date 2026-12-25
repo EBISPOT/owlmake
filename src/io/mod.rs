@@ -89,6 +89,7 @@ pub mod manchester_parse;
 pub mod manchester_write;
 pub mod genid;
 pub(crate) mod ftp;
+pub(crate) mod net;
 pub(crate) mod imports;
 pub mod natural_order;
 pub mod obo;
@@ -575,16 +576,22 @@ pub(crate) fn http_get(url: &str, coding: Coding) -> Result<Vec<u8>> {
     http_get_dated(url, coding).map(|(b, _)| b)
 }
 
-/// A `method` request of `url` with the `Accept-Encoding` that `coding` sends.
+/// The `Accept-Encoding` header that `coding` sends.
 #[cfg(not(target_arch = "wasm32"))]
-fn start_request(agent: &ureq::Agent, method: &str, url: &str, coding: Coding) -> ureq::Request {
-    let request = agent.request(method, url);
+fn accepted(coding: Coding) -> Option<(&'static str, &'static str)> {
     match coding {
-        Coding::AsSent => request,
-        Coding::Identity => request.set("Accept-Encoding", "identity"),
-        Coding::Decoded | Coding::DecodedUnlessGzipFile => request.set("Accept-Encoding", "gzip"),
+        Coding::AsSent => None,
+        Coding::Identity => Some(("Accept-Encoding", "identity")),
+        Coding::Decoded | Coding::DecodedUnlessGzipFile => Some(("Accept-Encoding", "gzip")),
     }
 }
+
+/// How long a server may send nothing before a fetch is taken to have stalled.
+/// Without a bound a mirror fetch that stalls mid-body hangs the whole build with
+/// nothing on stdout, one idle socket open and no CPU; with one, a stall is
+/// another attempt rather than a failure.
+#[cfg(not(target_arch = "wasm32"))]
+const STALLED: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// The body of the answer to a `method` request of `url`, with its gzip coding
 /// undone where `coding` says so.
@@ -626,7 +633,7 @@ fn read_body(resp: ureq::Response, coding: Coding, method: &str, url: &str) -> R
 /// Retried, because every mirror fetch depends on it and the PURLs really do
 /// flake: a bare `503` for `envo.owl` on one request is served fine by the next.
 /// Only a transport error or a 5xx is retried; a 404 is an answer, and so is a
-/// URL no request can be made for.
+/// URL no request can be made for, or a proxy that refuses the login it is given.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn http_get_dated(url: &str, coding: Coding) -> Result<(Vec<u8>, Option<String>)> {
     http_fetch_dated(url, coding, &[], None)
@@ -682,31 +689,14 @@ pub(crate) fn http_send(
     headers: &[(&str, &str)],
     form: Option<&[u8]>,
 ) -> Result<Answer> {
+    let form_type = form.map(|_| ("Content-Type", "application/x-www-form-urlencoded"));
+    let sent: Vec<(&str, &str)> = accepted(coding).into_iter().chain(form_type).chain(headers.iter().copied()).collect();
     let mut last: Option<anyhow::Error> = None;
     for attempt in 0..5u32 {
         if attempt > 0 {
             std::thread::sleep(std::time::Duration::from_secs(1u64 << (attempt - 1)));
         }
-        // A READ timeout, not just a connect one. ureq waits forever by default,
-        // so a mirror fetch that stalls mid-body hangs the whole build with nothing
-        // on stdout, one idle socket open and no CPU. The retry above turns a stall
-        // into another attempt rather than a failure.
-        let agent = ureq::builder()
-            .timeout_connect(std::time::Duration::from_secs(60))
-            .timeout_read(std::time::Duration::from_secs(300))
-            .build();
-        let mut request = start_request(&agent, method, url, coding);
-        if form.is_some() {
-            request = request.set("Content-Type", "application/x-www-form-urlencoded");
-        }
-        for (name, value) in headers {
-            request = request.set(name, value);
-        }
-        let answer = match form {
-            Some(body) => request.send_bytes(body),
-            None => request.call(),
-        };
-        match answer {
+        match net::send(method, url, &sent, form, Some(STALLED)).with_context(|| format!("HTTP {method} {url}"))? {
             Ok(resp) if method != "GET" && !(200..300).contains(&resp.status()) => {
                 return Err(anyhow::anyhow!("HTTP {method} {url}: status code {}", resp.status()));
             }
@@ -719,7 +709,10 @@ pub(crate) fn http_send(
                 return Err(anyhow::anyhow!("HTTP {method} {url}: status code {code}"));
             }
             Err(ureq::Error::Transport(t))
-                if matches!(t.kind(), ureq::ErrorKind::InvalidUrl | ureq::ErrorKind::UnknownScheme) =>
+                if matches!(
+                    t.kind(),
+                    ureq::ErrorKind::InvalidUrl | ureq::ErrorKind::UnknownScheme | ureq::ErrorKind::ProxyUnauthorized
+                ) =>
             {
                 return Err(anyhow::Error::new(ureq::Error::Transport(t)).context(format!("HTTP {method} {url}")));
             }
@@ -739,16 +732,13 @@ pub(crate) fn http_send(
 /// The body is the text read, so a coded answer is decoded.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn http_get_body_any_status(url: &str) -> Result<Vec<u8>> {
+    let sent: Vec<(&str, &str)> = accepted(Coding::Decoded).into_iter().collect();
     let mut last: Option<anyhow::Error> = None;
     for attempt in 0..5u32 {
         if attempt > 0 {
             std::thread::sleep(std::time::Duration::from_secs(1u64 << (attempt - 1)));
         }
-        let agent = ureq::builder()
-            .timeout_connect(std::time::Duration::from_secs(60))
-            .timeout_read(std::time::Duration::from_secs(300))
-            .build();
-        let resp = match start_request(&agent, "GET", url, Coding::Decoded).call() {
+        let resp = match net::send("GET", url, &sent, None, Some(STALLED)).with_context(|| format!("HTTP GET {url}"))? {
             Ok(resp) => Some(resp),
             Err(ureq::Error::Status(code, resp)) if !(500..600).contains(&code) => Some(resp),
             Err(e) => {
@@ -826,11 +816,11 @@ pub(crate) fn http_get(url: &str, _coding: Coding) -> Result<Vec<u8>> {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn http_post_json(url: &str, bearer: Option<&str>, body: &[u8]) -> Result<(u16, Vec<u8>)> {
     use std::io::Read as _;
-    let mut req = ureq::post(url).set("Content-Type", "application/json");
-    if let Some(token) = bearer {
-        req = req.set("Authorization", &format!("Bearer {token}"));
-    }
-    let resp = match req.send_bytes(body) {
+    let bearer = bearer.map(|token| format!("Bearer {token}"));
+    let headers: Vec<(&str, &str)> = std::iter::once(("Content-Type", "application/json"))
+        .chain(bearer.as_deref().map(|given| ("Authorization", given)))
+        .collect();
+    let resp = match net::send("POST", url, &headers, Some(body), None).with_context(|| format!("HTTP POST {url}"))? {
         Ok(r) => r,
         Err(ureq::Error::Status(code, r)) => {
             let mut buf = Vec::new();

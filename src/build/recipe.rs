@@ -1357,12 +1357,14 @@ fn run_sub(sub: &str, dir: &Path, exe: &Path, robot_prefix: &str, env: &[(String
 
 /// Environment names an owlmake child is allowed to inherit.
 ///
-/// Every entry either has to be there for the process to work at all, or is
-/// diagnostic. Nothing here can change what a step writes.
+/// Every entry either has to be there for the process to work at all, says how
+/// this machine reaches the network ([`crate::io::net`]), or is diagnostic.
+/// Nothing here can change what a step writes.
 const CHILD_ENV_ALLOWED: &[&str] = &[
     "PATH", "HOME", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "LC_CTYPE",
     "TERM", "NO_COLOR", "OWLMAKE_COLOR", "COLUMNS",
     "OWLMAKE_PROGRESS", "OWLMAKE_TIMING", "OWLMAKE_TIMESTAMPS",
+    "http_proxy", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY",
     "SYSTEMROOT", "USERPROFILE", "APPDATA", // Windows needs these to spawn
 ];
 

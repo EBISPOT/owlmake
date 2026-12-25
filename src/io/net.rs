@@ -1,0 +1,348 @@
+//! The route a download takes out of this machine: straight to the server, or
+//! through a proxy.
+//!
+//! The environment names the proxies: `http_proxy` and `https_proxy` for the
+//! addresses of each scheme, `all_proxy` for a scheme with none of its own, and
+//! `no_proxy` for the hosts reached without one. Every HTTP request owlmake
+//! makes is sent by [`send`], so a `curl` line, a `wget` line, an ontology read
+//! from its IRI and a release upload all leave by the same route.
+//!
+//! A route is an input of the run. It decides how a server is reached and never
+//! what the server is asked for, so no plan holds one and writing a plan reads
+//! none: the variables are read when a request is made. A process a step starts
+//! would find the run's `NAME=value` assignments in its environment, ahead of
+//! what owlmake's own holds, and a download made in this process finds them the
+//! same way ([`set_run_assignments`]).
+
+// wasm has no network, and sends nothing.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
+use anyhow::{bail, Context, Result};
+use std::env::VarError;
+use std::net::IpAddr;
+
+/// The `NAME=value` assignments of this run. Held for the run and not passed to
+/// each of the loaders that may fetch, as [`super::RunOptions`] is: a loader
+/// that was not handed them would take another route and not say so.
+static ASSIGNED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Take the assignments of the run that starts, in place of the last one's.
+pub(crate) fn set_run_assignments(given: &[(String, String)]) {
+    *ASSIGNED.lock().unwrap_or_else(|e| e.into_inner()) = given.to_vec();
+}
+
+/// The variable `name` and its value in this run: the one the run assigns it,
+/// else the one `inherited` from the environment. An empty value is none.
+fn variable(name: &'static str, inherited: Result<String, VarError>) -> Option<(&'static str, String)> {
+    let assigned = ASSIGNED.lock().unwrap_or_else(|e| e.into_inner());
+    let given = assigned.iter().rev().find(|(n, _)| n == name).map(|(_, value)| value.clone());
+    given.or_else(|| inherited.ok()).filter(|value| !value.is_empty()).map(|value| (name, value))
+}
+
+/// The proxy the address of `host` under `scheme` is reached through; `None`
+/// where it is reached directly.
+///
+/// A name is read in lower case first. `HTTP_PROXY` is not read at all: a web
+/// server that runs a program for a request sets it from the request's own
+/// `Proxy` header.
+pub(crate) fn proxy_for(scheme: &str, host: &str) -> Result<Option<Proxy>> {
+    let own = match scheme {
+        "http" => variable("http_proxy", std::env::var("http_proxy")),
+        "https" => variable("https_proxy", std::env::var("https_proxy"))
+            .or_else(|| variable("HTTPS_PROXY", std::env::var("HTTPS_PROXY"))),
+        _ => None,
+    };
+    let named = own
+        .or_else(|| variable("all_proxy", std::env::var("all_proxy")))
+        .or_else(|| variable("ALL_PROXY", std::env::var("ALL_PROXY")));
+    let Some((name, value)) = named else { return Ok(None) };
+    let direct = variable("no_proxy", std::env::var("no_proxy"))
+        .or_else(|| variable("NO_PROXY", std::env::var("NO_PROXY")));
+    if direct.is_some_and(|(_, hosts)| is_listed(host, &hosts)) {
+        return Ok(None);
+    }
+    Proxy::read(&value).with_context(|| format!("reaching {host} through the proxy `{name}` names")).map(Some)
+}
+
+/// Whether `no_proxy`'s value `hosts` — names and addresses separated by commas
+/// or blanks, or `*` for every host — lists `host`. A name lists itself and
+/// every host under it, with or without a leading dot; an address lists itself,
+/// and with a number of bits (`10.0.0.0/8`) its network.
+fn is_listed(host: &str, hosts: &str) -> bool {
+    if hosts == "*" {
+        return true;
+    }
+    let host = host.trim_start_matches('[').trim_end_matches([']', '.']);
+    let address: Option<IpAddr> = host.parse().ok();
+    hosts.split([',', ' ', '\t']).filter(|entry| !entry.is_empty()).any(|entry| match address {
+        Some(address) => is_in_network(address, entry),
+        None => {
+            let entry = entry.strip_suffix('.').unwrap_or(entry);
+            let entry = entry.strip_prefix('.').unwrap_or(entry);
+            let Some(at) = host.len().checked_sub(entry.len()).filter(|_| !entry.is_empty()) else { return false };
+            host.is_char_boundary(at)
+                && host[at..].eq_ignore_ascii_case(entry)
+                && (at == 0 || host[..at].ends_with('.'))
+        }
+    })
+}
+
+/// Whether `network`, an address with or without a number of bits, holds
+/// `address`.
+fn is_in_network(address: IpAddr, network: &str) -> bool {
+    let (network, bits) = match network.split_once('/') {
+        Some((network, bits)) => match bits.parse::<u32>() {
+            Ok(bits) => (network, bits),
+            Err(_) => return false,
+        },
+        None => (network, 0),
+    };
+    let (differs, width) = match (address, network.parse()) {
+        (IpAddr::V4(a), Ok(IpAddr::V4(n))) => (u128::from(u32::from(a) ^ u32::from(n)), 32),
+        (IpAddr::V6(a), Ok(IpAddr::V6(n))) => (u128::from(a) ^ u128::from(n), 128),
+        _ => return false,
+    };
+    // No bits, or none given, compares the whole address.
+    match bits {
+        0 => differs == 0,
+        bits => bits <= width && differs >> (width - bits) == 0,
+    }
+}
+
+/// An HTTP proxy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Proxy {
+    pub(crate) host: String,
+    pub(crate) port: u16,
+    /// The `USER:PASSWORD` it is given.
+    login: Option<String>,
+}
+
+impl Proxy {
+    /// Read a proxy's address, `[http://][USER[:PASSWORD]@]HOST[:PORT][/]`. A
+    /// proxy of any other kind is refused: the servers behind it may be
+    /// reachable no other way, and a request sent straight to them is not what
+    /// was asked for.
+    fn read(address: &str) -> Result<Proxy> {
+        let (scheme, rest) = address.split_once("://").unwrap_or(("http", address));
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        let (login, server) = match authority.rsplit_once('@') {
+            Some((login, server)) => (Some(login), server),
+            None => (None, authority),
+        };
+        // A login is not shown.
+        if !scheme.eq_ignore_ascii_case("http") {
+            bail!(
+                "`{scheme}://{server}` is not an HTTP proxy, which is the kind owlmake goes through; \
+                 name an HTTP proxy, or list the host in `no_proxy` to reach it directly"
+            );
+        }
+        let malformed = || format!("`{scheme}://{server}` is not the address of a proxy");
+        let (host, port) = match server.strip_prefix('[') {
+            Some(v6) => v6.split_once(']').with_context(malformed)?,
+            None => server.split_at(server.find(':').unwrap_or(server.len())),
+        };
+        let port = match port.strip_prefix(':').unwrap_or(port) {
+            "" => 1080,
+            port => port.parse().with_context(malformed)?,
+        };
+        if host.is_empty() {
+            bail!(malformed());
+        }
+        let login = login.map(|login| {
+            let (user, password) = login.split_once(':').unwrap_or((login, ""));
+            format!("{}:{}", crate::build::percent_decode(user), crate::build::percent_decode(password))
+        });
+        Ok(Proxy { host: host.to_string(), port, login })
+    }
+
+    /// The value of the `Proxy-Authorization` header a request to it carries.
+    pub(crate) fn authorization(&self) -> Option<String> {
+        self.login.as_ref().map(|login| basic_authorization(login))
+    }
+}
+
+/// The value of the header that gives a server the login `USER:PASSWORD`.
+pub(crate) fn basic_authorization(login: &str) -> String {
+    format!("Basic {}", base64(login.as_bytes()))
+}
+
+/// `text` as one part of a URL: ASCII letters and digits and `-._~` as they are,
+/// every other byte as `%XX`.
+pub(crate) fn percent_encoded(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => out.push(byte as char),
+            byte => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk.iter().fold(0u32, |n, b| n << 8 | *b as u32) << (8 * (3 - chunk.len()));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// How many addresses one request goes to, the first and those its redirects
+/// lead to.
+#[cfg(not(target_arch = "wasm32"))]
+const MOST_ADDRESSES: usize = 5;
+
+/// Send a `method` request of `url` and follow its redirects, each address by
+/// its own route: an `http` address that redirects to an `https` one is reached
+/// directly where only `https_proxy` is set, and the second through that proxy.
+/// `wait` bounds how long the answer may send nothing.
+///
+/// A request that is no GET or HEAD goes on from a 301, 302 or 303 as a GET
+/// without its body, and not at all from a 307 or 308, which is then the
+/// answer. Credentials the headers give go to the first address alone.
+///
+/// The outer error is a request that could not be sent: a proxy that cannot be
+/// used, or a redirect that leads nowhere.
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::result_large_err)]
+pub(crate) fn send(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    wait: Option<std::time::Duration>,
+) -> Result<std::result::Result<ureq::Response, ureq::Error>> {
+    let (mut method, mut body, mut headers) = (method, body, headers.to_vec());
+    let mut address = url.to_string();
+    for _ in 0..MOST_ADDRESSES {
+        let asked = match ureq::request(method, &address).request_url() {
+            Ok(asked) => asked,
+            Err(e) => return Ok(Err(e)),
+        };
+        let target = asked.as_url();
+        let proxy = proxy_for(target.scheme(), target.host_str().unwrap_or_default())?;
+        let mut agent = ureq::builder().timeout_connect(std::time::Duration::from_secs(60)).redirects(0);
+        if let Some(wait) = wait {
+            agent = agent.timeout_read(wait);
+        }
+        if let Some(Proxy { host, port, login }) = &proxy {
+            let login = login.as_ref().map(|login| format!("{login}@")).unwrap_or_default();
+            // The client reads no IPv6 address in a proxy's: it is given a name
+            // in place of one, and its resolver the address.
+            let name = if host.contains(':') { "proxy" } else { host };
+            let through = ureq::Proxy::new(format!("http://{login}{name}:{port}"))
+                .with_context(|| format!("going through the proxy {host}:{port}"))?;
+            let at = (host.clone(), *port);
+            agent = agent.proxy(through).resolver(move |_: &str| {
+                std::net::ToSocketAddrs::to_socket_addrs(&(at.0.as_str(), at.1)).map(|found| found.collect())
+            });
+        }
+        let mut request = agent.build().request_url(method, target);
+        for (name, value) in &headers {
+            request = request.set(name, value);
+        }
+        // Over https it goes with the request for a tunnel, which the client
+        // makes itself.
+        if let Some(given) = proxy.as_ref().filter(|_| target.scheme() == "http").and_then(Proxy::authorization) {
+            request = request.set("Proxy-Authorization", &given);
+        }
+        let answer = match body {
+            Some(body) => request.send_bytes(body),
+            None => request.call(),
+        };
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(e) => return Ok(Err(e)),
+        };
+        let reads = matches!(method, "GET" | "HEAD");
+        let next = match (answer.status(), answer.header("Location")) {
+            (301..=303, Some(next)) => next,
+            (307 | 308, Some(next)) if reads => next,
+            _ => return Ok(Ok(answer)),
+        };
+        let next = target.join(next).with_context(|| format!("{address} redirects to `{next}`"))?;
+        address = next.to_string();
+        method = if reads { method } else { "GET" };
+        body = None;
+        headers.retain(|(name, _)| {
+            !["Authorization", "Cookie", "Content-Length"].iter().any(|n| name.eq_ignore_ascii_case(n))
+        });
+    }
+    bail!("{url} was redirected more than {} times", MOST_ADDRESSES - 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `no_proxy` is read as curl 8.5.0 reads it: a name with its subdomains
+    /// and nothing that only ends in the same letters, an address or a network
+    /// by its bits, and no ports.
+    #[test]
+    fn no_proxy_lists_hosts_their_subdomains_and_networks() {
+        for (host, hosts, listed) in [
+            ("example.org", "example.org", true),
+            ("www.example.org", "example.org", true),
+            ("www.EXAMPLE.org", "x, .example.ORG", true),
+            ("example.org.", "a b example.org.", true),
+            ("notexample.org", "example.org", false),
+            ("org", "example.org", false),
+            ("example.org", "*", true),
+            ("www.example.org", "*.example.org", false),
+            ("example.org", "example.org:80", false),
+            ("example.org", ", ,.", false),
+            ("127.0.0.1", "localhost,127.0.0.1", true),
+            ("127.0.0.1", "127.0.0.0/8", true),
+            ("128.0.0.1", "127.0.0.0/8", false),
+            ("10.1.2.3", "10.1.2.3/32", true),
+            ("10.1.2.3", "10.1.2.4/33", false),
+            ("10.1.2.3", "2.3", false),
+            ("[::1]", "::1", true),
+            ("[fe80::1]", "fe80::/10", true),
+            ("[::1]", "127.0.0.1", false),
+        ] {
+            assert_eq!(is_listed(host, hosts), listed, "{host} in `{hosts}`");
+        }
+    }
+
+    #[test]
+    fn a_proxys_address_is_read() {
+        let proxy = |host: &str, port, login: Option<&str>| Proxy { host: host.into(), port, login: login.map(str::to_string) };
+        for (address, read) in [
+            ("http://proxy.example.org:3128", proxy("proxy.example.org", 3128, None)),
+            ("HTTP://127.0.0.1:3128/", proxy("127.0.0.1", 3128, None)),
+            ("127.0.0.1:3128", proxy("127.0.0.1", 3128, None)),
+            ("proxy", proxy("proxy", 1080, None)),
+            ("http://[::1]:3128", proxy("::1", 3128, None)),
+            ("http://us%40er:p%3Aw@proxy:80", proxy("proxy", 80, Some("us@er:p:w"))),
+            ("http://user@proxy:80", proxy("proxy", 80, Some("user:"))),
+        ] {
+            assert_eq!(Proxy::read(address).unwrap(), read, "{address}");
+        }
+        for (address, why) in [
+            ("socks5h://me:secret@127.0.0.1:1080", "`socks5h://127.0.0.1:1080` is not an HTTP proxy"),
+            ("https://proxy:443", "`https://proxy:443` is not an HTTP proxy"),
+            ("http://proxy:port", "is not the address of a proxy"),
+            ("http://", "is not the address of a proxy"),
+        ] {
+            let e = format!("{:#}", Proxy::read(address).unwrap_err());
+            assert!(e.contains(why) && !e.contains("secret"), "{address}: {e}");
+        }
+    }
+
+    #[test]
+    fn a_login_is_sent_as_basic_authorization() {
+        assert_eq!(basic_authorization("someone:pw"), "Basic c29tZW9uZTpwdw==");
+        assert_eq!(base64(b"ab"), "YWI=");
+        assert_eq!(base64(b"abc"), "YWJj");
+    }
+}

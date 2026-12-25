@@ -374,7 +374,7 @@ impl FetchLine {
             if !user.contains(':') {
                 bail!("`-u {user}` gives no password, and there is no terminal to ask for one");
             }
-            headers.push(("Authorization".to_string(), format!("Basic {}", base64(user.as_bytes()))));
+            headers.push(("Authorization".to_string(), crate::io::net::basic_authorization(user)));
         }
         for h in &self.headers {
             let (name, value) =
@@ -567,22 +567,6 @@ pub(super) fn write_dated(target: &Path, bytes: &[u8], modified: Option<i64>) ->
         let _ = set_file_mtime(target, t);
     }
     Ok(())
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = chunk.iter().fold(0u32, |n, b| n << 8 | *b as u32) << (8 * (3 - chunk.len()));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 /// The options and values of the `curl` and `wget` commands in a shell line
@@ -782,12 +766,5 @@ mod tests {
         ] {
             assert_eq!(file_name_of(url), name, "{url}");
         }
-    }
-
-    #[test]
-    fn credentials_are_sent_as_basic_authorization() {
-        assert_eq!(base64(b"someone:pw"), "c29tZW9uZTpwdw==");
-        assert_eq!(base64(b"ab"), "YWI=");
-        assert_eq!(base64(b"abc"), "YWJj");
     }
 }
