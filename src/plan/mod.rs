@@ -750,6 +750,16 @@ pub fn bind_params(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -
 /// commands opens with.
 pub const LAUNCHER: &str = "ROBOT";
 
+/// `name` as the name of a target or of a file one needs: without the `./` it opens
+/// with, which names the same file. A `./` that nothing follows is the directory itself.
+pub fn plain_name(name: &str) -> &str {
+    let mut plain = name;
+    while let Some(rest) = plain.strip_prefix("./").map(|rest| rest.trim_start_matches('/')).filter(|rest| !rest.is_empty()) {
+        plain = rest;
+    }
+    plain
+}
+
 /// Whether `given` is the ontology command `planned` is, to every step of a
 /// plan whose catalog is `catalog` (relative to the directory the build runs
 /// in): the same program, by its file name, opening every chain with the
@@ -1522,6 +1532,22 @@ impl fmt::Display for Plan {
 
 #[cfg(test)]
 mod tests {
+    /// As GNU Make 4.3 reads each of these as a goal.
+    #[test]
+    fn a_name_is_read_without_the_folder_it_is_in_anyway() {
+        for (name, plain) in [
+            ("./a.txt", "a.txt"),
+            (".//./a.txt", "a.txt"),
+            ("./", "./"),
+            ("././", "./"),
+            ("../a.txt", "../a.txt"),
+            (".a/b", ".a/b"),
+            ("a/./b", "a/./b"),
+        ] {
+            assert_eq!(super::plain_name(name), plain, "{name}");
+        }
+    }
+
     /// A launcher is the same command to a plan's steps under another path to
     /// the same program, other logging, and a catalog that is the plan's own;
     /// another program, another catalog or another option is another command.

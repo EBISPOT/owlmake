@@ -5720,7 +5720,7 @@ pub(super) fn expanded_prereqs_opt(
             repo.make
                 .expand_prerequisites(&p, &autos, target)
                 .split_whitespace()
-                .map(|word| format!("{folder}{word}"))
+                .map(|word| format!("{folder}{}", crate::plan::plain_name(word)))
                 // A target made from each name of a pattern is named as its
                 // own rule names it.
                 .map(|word| repo.make.ruled_name(&word).unwrap_or(word))

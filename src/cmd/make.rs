@@ -243,9 +243,9 @@ enum Kind {
     /// A repo-scaffolding or housekeeping target owlmake deliberately does not
     /// run; the payload says why.
     Unsupported(&'static str),
-    /// A source file the plan's default build names: nothing makes it, and it
-    /// has to be there when its turn comes, whether the repository holds it or a
-    /// recipe before it wrote it.
+    /// A source file the run or the plan's default build names: nothing makes it,
+    /// and it has to be there when its turn comes, whether the repository holds it
+    /// or a recipe before it wrote it.
     Source,
     /// No matching artefact, special target, or plan rule.
     Unknown,
@@ -413,6 +413,14 @@ fn classify(plan: &Plan, target: &str) -> Kind {
 }
 
 pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
+    build_what_is_asked(args, true)
+}
+
+/// Build what `args` asks for. `files_are_goals` says whether a target may be the name
+/// of a file no rule makes, of which there is nothing to be done: a target named on a
+/// command line is a name of the caller's, and one that a command builds under its own
+/// name (`om test`) is a target the plan has to have.
+fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Model>> {
     // Positional `VAR=value` tokens are variable assignments, not targets:
     // `om make test IMP=false PAT=false MIR=false` is spelled as the build
     // configuration's own tool spells it. Each names a switch or a parameter
@@ -442,6 +450,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         .chain(args.targets.iter().cloned())
         .collect();
     let (targets, mut make_vars) = partition_make_args(&given);
+    let targets: Vec<String> = targets.iter().map(|t| crate::plan::plain_name(t).to_string()).collect();
     // The assignments are NOT written into owlmake's own environment. They belong
     // to the recipes that read them, so they are carried on `ExecOpts` and applied
     // per spawn — a process-global `set_var` would make this run's invocation
@@ -786,12 +795,14 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     };
 
     // Classify and validate every selector up front so a typo or an unsupported
-    // target fails clearly rather than as a confusing empty plan.
+    // target fails clearly rather than as a confusing empty plan. A name nothing
+    // makes is a file that is there, or an error.
+    let is_file = |t: &String| files_are_goals && targets.contains(t) && repo.dir.join(t).exists();
     let kinds: Vec<(String, Kind)> = selection
         .iter()
         .map(|g| match g {
             Goal::Target(t) => match classify(&full_plan, t) {
-                Kind::Unknown if defaulted => (t.clone(), Kind::Source),
+                Kind::Unknown if defaulted || is_file(t) => (t.clone(), Kind::Source),
                 kind => (t.clone(), kind),
             },
             Goal::StepsOf(t, after) => (t.clone(), Kind::Steps { after: after.clone() }),
@@ -929,7 +940,12 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             Kind::ImportModule(id) => build::build_import_module(repo, plan, id, &run_opts),
             Kind::Recipe => build::run_target_recipe(repo, plan, t, &run_opts),
             Kind::Steps { .. } => build::run_target_steps(repo, plan, t, &run_opts),
-            Kind::Source if repo.dir.join(t).exists() => Ok(()),
+            Kind::Source if repo.dir.join(t).exists() => {
+                if !defaulted {
+                    status!("make: nothing to be done for `{t}`");
+                }
+                Ok(())
+            }
             Kind::Source => bail!("no rule to make target `{t}`, needed by the default build"),
             Kind::Unsupported(_) | Kind::Unknown => unreachable!(),
         }
@@ -1091,7 +1107,7 @@ fn make_target(
         common: common.clone(),
     };
     configure(&mut args);
-    step(None, &args).map(|_| ())
+    build_what_is_asked(&args, false).map(|_| ())
 }
 
 /// `prepare-release` / `all`: `om make prepare_release`.

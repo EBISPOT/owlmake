@@ -720,7 +720,7 @@ impl MakeModel {
                 let targets: Vec<String> = self
                     .expand_for(&targets_s, &|| super::gate::Structural::target_names(&targets_s))
                     .split_whitespace()
-                    .map(str::to_string)
+                    .map(|name| crate::plan::plain_name(name).to_string())
                     .collect();
                 // `target: normal… | order-only…` — split on the separator
                 // token. `|` is punctuation, never a filename.
@@ -733,7 +733,8 @@ impl MakeModel {
                     recipe.insert(0, before_comment(needs[at + 1..].trim_start()).to_string());
                     needs.truncate(at);
                 }
-                let all: Vec<String> = needs.split_whitespace().map(str::to_string).collect();
+                let all: Vec<String> =
+                    needs.split_whitespace().map(|name| crate::plan::plain_name(name).to_string()).collect();
                 let bar = all.iter().position(|t| t == "|");
                 let (prereqs, order_only) = match bar {
                     Some(i) => (all[..i].to_vec(), all[i + 1..].to_vec()),

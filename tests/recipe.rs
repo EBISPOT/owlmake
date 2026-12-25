@@ -742,6 +742,37 @@ fn a_pattern_rule_that_needs_its_own_target_makes_it_only_where_it_is_named() {
     }
 }
 
+/// There is nothing to be done for a goal that is a file no rule makes, as GNU Make 4.3
+/// says of it. A name nothing makes and that is no file is refused, and so is what an
+/// option or a command of owlmake's own asks for: a folder `test` is not the
+/// repository's QC.
+#[test]
+fn nothing_is_to_be_done_for_a_file_no_rule_makes() {
+    let dir = workdir("no-rule-goal");
+    std::fs::write(dir.join("Makefile"), "out.txt: in.txt\n\tcp $< $@\n").unwrap();
+    std::fs::write(dir.join("in.txt"), "in\n").unwrap();
+    std::fs::create_dir(dir.join("test")).unwrap();
+    let (ok, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+    assert!(ok, "{said}");
+    let nothing = |name: &str| format!("nothing to be done for `{name}`");
+    for how in ["with the Makefile", "from the plan alone"] {
+        for (args, said_of) in [(&["in.txt", "out.txt"][..], "in.txt"), (&["./test"], "test")] {
+            let (ok, said) = make_within(&dir, args, 30).expect("building");
+            assert!(ok && said.contains(&nothing(said_of)), "`om make {args:?}` {how}:\n{said}");
+        }
+        assert!(std::fs::remove_file(dir.join("out.txt")).is_ok(), "`out.txt` {how}");
+        for args in [&["absent.txt"][..], &["-a", "in.txt"]] {
+            let (ok, said) = make_within(&dir, args, 30).expect("building");
+            assert!(!ok && said.contains("no rule to make target"), "`om make {args:?}` {how}:\n{said}");
+        }
+        let test = std::process::Command::new(BIN).arg("test").current_dir(&dir).output().expect("running om");
+        let said = String::from_utf8_lossy(&test.stderr);
+        assert!(!test.status.success() && said.contains("no rule to make target `test`"), "`om test` {how}:\n{said}");
+        let _ = std::fs::remove_file(dir.join("Makefile"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A target whose build fails is not built again in that run, and nothing that
 /// needs it is built either: the file of its name on disk is not this run's,
 /// however much newer than what needs it. As GNU Make 4.3 builds `all` here, with
