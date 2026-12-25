@@ -874,8 +874,8 @@ fn ingest_starts_no_process() {
 /// A plan that took it while it was written changes when a curator edits a
 /// list or adds a file, and a build from it does what the tree held that day.
 /// So ingest reads the configuration — the Makefile and what it includes, the
-/// configuration file, the repository's `owlmake.yaml`, the workflows and
-/// scripts that say how the repository is built, the configuration's digest
+/// configuration file, the repository's `owlmake.yaml`, the workflows and the
+/// wrapper that name the releases it is built with, the configuration's digest
 /// through the gate — and where the repository and its build files are, and a
 /// path the build reads is named in the plan and read by the build.
 ///

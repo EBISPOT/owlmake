@@ -3212,6 +3212,70 @@ fn came_of_om(ont: &Path, goal: &str) -> (Came, String) {
     (came, said)
 }
 
+/// Naming a file that is there and that no rule makes is no error: there is
+/// nothing to be done for it, and the run goes on to the goals after it, as GNU
+/// make does. A name that is neither a target nor a file has no rule (#396).
+#[test]
+fn a_file_that_is_there_and_no_rule_makes_has_nothing_to_be_done() {
+    let root = scratch("file_without_a_rule");
+    let ont = root.join("src/ontology");
+    let laid_out = |plan: Option<&str>| {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &ont.join("Makefile"),
+            "ONT = x\n\nall: out.txt\n\nout.txt: data.txt\n\tcp $< $@\n\techo $@ >> log.txt\n",
+        );
+        write(&ont.join("x-edit.ofn"), "Ontology(<http://example.org/x.owl>)\n");
+        write(&ont.join("data.txt"), "data\n");
+        write(&ont.join("notes.txt"), "notes\n");
+        write(&ont.join("held/kept.txt"), "kept\n");
+        write(&root.join("README.md"), "read me\n");
+        if let Some(plan) = plan {
+            write(&root.join("owlmake.yaml"), plan);
+        }
+    };
+    let cases = [
+        // Read by a rule, read by none, spelled another way, a directory, and a
+        // file outside the build's own directory.
+        ("data.txt", Came::Made(vec![])),
+        ("notes.txt", Came::Made(vec![])),
+        ("./notes.txt", Came::Made(vec![])),
+        ("held", Came::Made(vec![])),
+        ("../../README.md", Came::Made(vec![])),
+        ("none.txt", Came::NoRule("none.txt".to_string(), None)),
+    ];
+    for (goal, expected) in &cases {
+        laid_out(None);
+        if let Some(came) = came_of_make(&ont, goal) {
+            assert_eq!(&came, expected, "GNU make has something else for `{goal}`");
+        }
+    }
+    laid_out(None);
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    for how in ["with the Makefile", "from the file alone"] {
+        let laid_out = || {
+            laid_out(Some(&plan));
+            if how != "with the Makefile" {
+                std::fs::remove_file(ont.join("Makefile")).unwrap();
+            }
+        };
+        for (goal, expected) in &cases {
+            laid_out();
+            let before = files_under(&root);
+            let (came, said) = came_of_om(&ont, goal);
+            assert_eq!(&came, expected, "{how}: `om make {goal}`\n{said}");
+            assert_eq!(files_under(&root), before, "{how}: `om make {goal}` wrote something");
+        }
+        laid_out();
+        let out = bin().args(["make", "notes.txt", "out.txt", "-C"]).arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{how}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(ont.join("out.txt").exists(), "{how}: the goal after the file was not made");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A mirror no rule makes is a file: what is made from it fails or stands as GNU
 /// make has it, with the Makefile and from the file alone, and nothing fetches
 /// it (EFO, #283). A module a pattern rule makes stands where it is on disk and
