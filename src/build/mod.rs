@@ -125,6 +125,10 @@ pub struct Repo<'a> {
     /// present. `IMP=true` alone only makes the group's rules exist, and a
     /// target of theirs runs when a prerequisite is newer, as any target does.
     pub rebuild_imports: bool,
+    /// The same of the mirrors group (`--rebuild mirrors`). Under `MIR=true` a
+    /// mirror is fetched again, and what is made from the mirrors —
+    /// `mirror/merged.owl` — is made again where one of them is newer.
+    pub rebuild_mirrors: bool,
     /// The mirrors / imports group was pinned EXPLICITLY this run (`MIR=false`,
     /// `IMP=false`, `--keep`). See [`ExecOpts::mirrors_pinned`]: it decides what
     /// a pin means for a file that is absent.
@@ -194,6 +198,7 @@ impl<'a> Repo<'a> {
             refresh_mirrors: opts.refresh_mirrors,
             refresh_imports: matches!(opts.imports_mode, ImportsMode::Fresh),
             rebuild_imports: opts.rebuild_imports,
+            rebuild_mirrors: opts.rebuild_mirrors,
             mirrors_pinned: opts.mirrors_pinned,
             imports_pinned: opts.imports_pinned,
             imports_off: opts.imports_off,
@@ -963,6 +968,9 @@ pub struct ExecOpts {
     /// outputs are present. Not implied by `IMP=true`, which only makes the
     /// group's rules exist.
     pub rebuild_imports: bool,
+    /// `--rebuild mirrors`, the same of the mirrors group: `MIR=true` does not
+    /// imply it.
+    pub rebuild_mirrors: bool,
     /// The artefacts this run was asked for, in the order asked. They are built
     /// in that order, each after what it needs; what the plan holds beyond them
     /// follows by name.
@@ -3386,7 +3394,7 @@ fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
     // are present", so a module already on disk is no answer.
     let forced = repo.always_make
         || (repo.rebuild_imports && is_import_target(repo, target))
-        || (repo.refresh_mirrors && is_mirror_target(repo, target));
+        || (repo.rebuild_mirrors && is_mirror_target(repo, target));
     if forced || repo.plan.is_phony(target) {
         return true;
     }
