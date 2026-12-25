@@ -179,6 +179,16 @@ of other variables refers to them as a step does, and one made of what a command
 prints has the command run when a target's recipe is about to, once for each
 target. A run that assigns the variable gives its own value.
 
+A value made of the target being built (`export AT = $@`), and one a line gives a
+single target (`x.txt: NAME = own`), is stated by that target, as a step that leads
+its recipe (`op: export`). A variable the configuration marks `unexport` is stated
+as `false`: no step's process has it, whatever a run gives it. One that it assigns
+and does not export has its value in a step's environment only where the run's
+environment has the variable, as make has it; the plan states that (`replaces`) for
+the variables a recipe has its shell read (`$$NAME`), and for the ones shells and
+other programs read by themselves (`PATH`, `HOME`, `TZ`, a proxy). A script that
+reads any other one from its environment is given the run's.
+
 The standard build's switches (`IMP`, `MIR`, `PAT`, `COMP`, `IMP_LARGE`) are
 switches only where a conditional tests them. One that only recipes test is a
 variable like any other, so MONDO's `if [ $(IMP) = true ]` is a branch of the

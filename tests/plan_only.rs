@@ -5086,13 +5086,14 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
             "`x.txt` has 2 double-colon rules",
         ),
         (
-            "x.txt: export V = one\nx.txt: need.txt\n\techo $$V > $@\nneed.txt:\n\techo need > $@\n",
-            "puts `V` in the environment of its recipe (`export`)",
+            "x.txt: export V = one\nx.txt: need.txt\n\techo $$V > $@\nneed.txt:\n\techo $$V > $@\n",
+            "gives `V` to all it needs as well, and the recipe of `need.txt` reads it from its environment",
         ),
-        // The build exports `V`, so the recipe of `x.txt` has the value given to it there.
+        // The build exports `V`, so whatever the recipe of `need.txt` starts has the value
+        // given to `x.txt` where that is what asks for it.
         (
-            "export V = all\nx.txt: V = one\nx.txt: need.txt\n\techo $$V > $@\nneed.txt:\n\techo need > $@\n",
-            "puts `V` in the environment of its recipe (`export`)",
+            "export V = all\nx.txt: V = one\nx.txt: need.txt\n\techo $$V > $@\nneed.txt:\n\t./script.sh > $@\n",
+            "gives `V` to all it needs as well, and the recipe of `need.txt` starts `./script.sh`, which may read it",
         ),
         (
             "x.txt: V ?= one\nx.txt: need.txt\n\techo $(V) > $@\nneed.txt:\n\techo need > $@\n",

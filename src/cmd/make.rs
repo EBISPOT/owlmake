@@ -485,7 +485,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     crate::build::set_robot_behaviours(&full_plan);
     // The proxies a download goes through are the ones a process a step starts
     // would find: this run's assignments of them, ahead of the environment's.
-    crate::io::net::set_run_assignments(&make_vars.env);
+    crate::io::net::set_run_assignments(&crate::build::recipe::given(&make_vars.env));
 
     // A switch this plan cannot vary is REFUSED, not ignored. Which rules exist
     // under `ifeq ($(BRI),true)` was decided when the plan was made, and the plan
@@ -761,6 +761,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     };
     let as_this_run_builds = |plan: Plan| -> Result<Plan> {
         let mut plan = spec::bind_switches(plan, &switches);
+        plan.replace_only_what_the_environment_has(&|name| parameter_in_environment(name).is_some());
         let ruleless = crate::build::ruleless(&plan, mirrors_pinned, imports_pinned, &kept_groups(&plan));
         crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir, ruleless, &goals)?;
         if rebuild_what_is_read {

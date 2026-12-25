@@ -785,6 +785,13 @@ pub enum Step {
     /// uses it, each time, and the plan holds the command and never what it
     /// printed on some earlier day.
     Capture { commands: Vec<Capture> },
+    /// What the environment of this target's recipe holds that another's does not:
+    /// a variable the build exports with a value made of the target, or one the
+    /// target has a value of its own for. Each stands in the place of the plan's
+    /// ([`crate::plan::Plan::exported`]) for every process the target's steps start.
+    ///
+    /// It leads a target's steps, after what they capture.
+    Export { exported: std::collections::BTreeMap<String, crate::plan::Exported> },
     /// A subcommand owlmake implements as a CLI command but does not model
     /// as a pipeline [`Op`] — `uberon:create-species-subset`, which writes two
     /// products (the tag set and the pruned view) rather than threading one model
@@ -931,7 +938,7 @@ impl Step {
             Step::UnsupportedOptions { command, options } => unsupported_options(command, options),
             // A refusal is the command's own failure, run when the step is.
             Step::Refused { .. } => vec![],
-            Step::Capture { .. } => vec![],
+            Step::Capture { .. } | Step::Export { .. } => vec![],
             Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().flat_map(|s| s.gaps()).collect(),
 
             // A branch is covered exactly when both of its bodies are.
@@ -979,6 +986,9 @@ impl Step {
                 "capture: {}",
                 commands.iter().map(|c| c.command.as_str()).collect::<Vec<_>>().join(" ; ")
             ),
+            Step::Export { exported } => {
+                format!("export {}", exported.keys().map(String::as_str).collect::<Vec<_>>().join(" "))
+            }
             Step::OwlmakeCli { name, .. } => format!("om {name}"),
             Step::File(f) => f.label(),
             Step::Jq(args) => format!("jq {}", args.join(" ")),

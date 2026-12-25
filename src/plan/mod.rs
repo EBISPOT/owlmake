@@ -212,6 +212,9 @@ pub enum Exported {
     /// The text. It may refer to what a run gives and to what the plan's own
     /// captures printed, as a step does.
     Text(String),
+    /// `false`: no process a step starts has the variable in its environment, though
+    /// the run's own environment has it or its command line gives it (`unexport`).
+    Withheld(#[schemars(with = "bool")] Withheld),
     /// A text with more to say of it.
     Made {
         value: String,
@@ -224,14 +227,53 @@ pub enum Exported {
         /// whatever a run's command line gives the variable.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         overrides: bool,
+        /// The configuration assigns the variable and does not export it. It
+        /// stands in the place of the value the run's environment has for it, and
+        /// where the environment has none no process a step starts has it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        replaces: bool,
     },
+}
+
+/// That a variable is in the environment of no process a step starts, which a file
+/// states as `false` ([`Exported::Withheld`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "bool", into = "bool")]
+pub struct Withheld;
+
+impl TryFrom<bool> for Withheld {
+    type Error = &'static str;
+
+    fn try_from(exported: bool) -> Result<Withheld, &'static str> {
+        match exported {
+            false => Ok(Withheld),
+            true => Err("an exported variable is stated with its value"),
+        }
+    }
+}
+
+impl From<Withheld> for bool {
+    fn from(_: Withheld) -> bool {
+        false
+    }
 }
 
 impl Exported {
     pub fn value(&self) -> &str {
         match self {
             Exported::Text(value) | Exported::Made { value, .. } => value,
+            Exported::Withheld(_) => "",
         }
+    }
+
+    /// Whether the value only stands in the place of one the run's environment has.
+    pub fn replaces(&self) -> bool {
+        matches!(self, Exported::Made { replaces: true, .. })
+    }
+
+    /// Whether no process a step starts has the variable, whatever the run gives it.
+    pub fn is_withheld(&self) -> bool {
+        matches!(self, Exported::Withheld(_))
     }
 
     /// Whether the value stands over one a run's command line gives.
@@ -241,8 +283,8 @@ impl Exported {
 
     pub fn commands(&self) -> &[step::Capture] {
         match self {
-            Exported::Text(_) => &[],
             Exported::Made { commands, .. } => commands,
+            _ => &[],
         }
     }
 }
@@ -338,6 +380,21 @@ impl Plan {
         self.exported_cases = others;
         let selected = answering(&cases, |case| &case.of, on).into_iter().cloned().collect();
         self.export_as(selected);
+    }
+
+    /// Leave out each value that only stands in the place of one the run's
+    /// environment has, where it has none (`has`): of what every target is given, and
+    /// of what one is given itself.
+    pub fn replace_only_what_the_environment_has(&mut self, has: &dyn Fn(&str) -> bool) {
+        let stands = |name: &String, exported: &mut Exported| !exported.replaces() || has(name);
+        self.exported.retain(stands);
+        for a in self.artefacts.iter_mut().chain(&mut self.prerequisites).chain(&mut self.pattern_targets) {
+            for step in &mut a.steps {
+                if let step::Step::Export { exported } = step {
+                    exported.retain(stands);
+                }
+            }
+        }
     }
 
     /// Take the variables of the configuration as they are in a run that turns

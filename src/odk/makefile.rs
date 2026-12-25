@@ -425,6 +425,14 @@ pub struct MakeModel {
     /// of one: the variables a line there names or assigns, and those a conditional
     /// there tests ([`MakeModel::note_what_conditionals_hold`]).
     pub(super) inside_conditionals: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The variables an `unexport` of it names.
+    withheld: std::collections::BTreeSet<String>,
+    /// The variables it exports with a value made of the target being built, once
+    /// asked for ([`MakeModel::exports_of_the_target`]).
+    exports_of_the_target: std::cell::OnceCell<std::collections::BTreeSet<String>>,
+    /// The variables a process is known to read from its environment, once asked for
+    /// ([`MakeModel::read_from_environments`]).
+    environment_reads: std::cell::OnceCell<std::collections::HashSet<String>>,
     /// The variables of the environment the recipes of the targets a
     /// configuration keeps for managing itself read ([`SELF_MANAGEMENT`]).
     read_to_manage: std::collections::BTreeSet<String>,
@@ -884,6 +892,9 @@ impl MakeModel {
                 }
                 let names = self.expand_for(&named, &|| super::gate::Structural::plan_value(trimmed));
                 self.exports.extend(names.split_whitespace().map(|name| (name.to_string(), export)));
+                if !export {
+                    self.withheld.extend(names.split_whitespace().map(str::to_string));
+                }
                 continue;
             }
             // The recipe line a rule's own line holds is the recipe's first, and a
@@ -6023,7 +6034,7 @@ impl MakeModel {
             .flat_map(|rule| rule.recipe.iter())
             .flat_map(|line| references(line))
             .collect();
-        let exported = self.exported_names();
+        let exported = self.names_in_environments();
         named.extend(exported.iter().map(|name| &self.vars[*name]).filter(|var| !var.simple).flat_map(|var| references(&var.value)));
         let mut seen = std::collections::HashSet::new();
         let mut found = std::collections::BTreeMap::new();
@@ -6081,21 +6092,74 @@ impl MakeModel {
             .collect()
     }
 
+    /// The variables a process a step starts has with the configuration's value: the
+    /// ones it exports, and the ones it assigns and does not export that a run's
+    /// environment may have, which the configuration's value stands in the place
+    /// of there.
+    fn names_in_environments(&self) -> std::collections::BTreeSet<&str> {
+        let mut names = self.exported_names();
+        names.extend(self.replacing_names());
+        names
+    }
+
+    /// The variables the configuration assigns and does not export that a process
+    /// is known to read from its environment: one a recipe has its shell read
+    /// (`$$NAME`), and the ones a shell, a text tool, an interpreter or a download
+    /// reads by itself. A default the configuration gives (`?=`) yields to the
+    /// environment, and stands in the place of nothing there.
+    fn replacing_names(&self) -> std::collections::BTreeSet<&str> {
+        let read = self.read_from_environments();
+        let exported = self.exported_names();
+        self.vars
+            .keys()
+            .map(String::as_str)
+            .filter(|name| read.contains(*name))
+            .filter(|name| !exported.contains(name) && self.exports.get(*name) != Some(&false))
+            .filter(|name| !self.defaulted.contains(*name) && !matches!(*name, "MAKE" | "SHELL" | "MAKEFLAGS"))
+            .collect()
+    }
+
+    /// Whether a process is known to read the variable `name` from its environment.
+    pub(super) fn reads_from_an_environment(&self, name: &str) -> bool {
+        self.read_from_environments().contains(name)
+    }
+
+    /// The variables a process is known to read from its environment.
+    fn read_from_environments(&self) -> &std::collections::HashSet<String> {
+        const READ_BY_PROGRAMS: &[&str] = &[
+            "PATH", "HOME", "TZ", "LANG", "LC_ALL", "LC_COLLATE", "LC_CTYPE", "LC_NUMERIC", "PYTHONPATH", "PERL5LIB",
+            "http_proxy", "https_proxy", "HTTPS_PROXY", "ftp_proxy", "FTP_PROXY", "all_proxy", "ALL_PROXY", "no_proxy",
+            "NO_PROXY",
+        ];
+        self.environment_reads.get_or_init(|| {
+            let lines = self.rules.values().chain(&self.pattern_rules).flat_map(|rule| &rule.recipe);
+            let texts = lines.chain(self.vars.values().map(|var| &var.value));
+            let read = texts.flat_map(|text| environment_references(text));
+            read.chain(READ_BY_PROGRAMS.iter().map(|name| name.to_string())).collect()
+        })
+    }
+
     /// Whether the build exports the variable `name` to the commands of its
     /// recipes.
     pub(super) fn exports(&self, name: &str) -> bool {
         self.exported_names().contains(name)
     }
 
-    /// The variables the build exports to the commands of its recipes, each with
-    /// its value ([`crate::plan::Plan::exported`]): what a reference to it gives
-    /// when a recipe is about to run. A value made of the target being built, or
-    /// of the names a listing gives the plan, is none a plan states.
+    /// What the plan states of the environment of the commands its recipes run
+    /// ([`crate::plan::Plan::exported`]): each variable the build exports, or puts
+    /// in the place of one the run's environment has, with its value, which is what
+    /// a reference to it gives when a recipe is about to run; and each it withholds.
+    /// A value made of the target being built is that target's to state
+    /// ([`MakeModel::own_exports`]), and one made of the names a listing gives the
+    /// plan is none a plan states.
     pub(super) fn exported(&self) -> std::collections::BTreeMap<String, crate::plan::Exported> {
         use crate::plan::Exported;
         let autos = Autos::bound();
-        let mut out = std::collections::BTreeMap::new();
-        for name in self.exported_names() {
+        let mut out: std::collections::BTreeMap<String, Exported> = Default::default();
+        let withheld = self.withheld.iter().filter(|name| self.exports.get(*name) == Some(&false));
+        out.extend(withheld.map(|name| (name.clone(), Exported::Withheld(crate::plan::Withheld))));
+        let exports = self.exported_names();
+        for name in self.names_in_environments() {
             // One the configuration only gives a default is the run's.
             let value = match self.defaulted.contains(name) {
                 true => hold(HeldKind::Param, name, ""),
@@ -6105,29 +6169,95 @@ impl MakeModel {
             let value = self.written(&value, &mut captures, Some(""));
             let commands = captures.commands;
             let holds = |held: &dyn Fn(&str) -> bool| held(&value) || commands.iter().any(|c| held(&c.command));
-            let made_of = match (holds(&|text| text.contains(NO_TARGET)), holds(&crate::plan::listing::holds_stand_in)) {
-                (true, _) => "the target being built",
-                (_, true) => "the names of the files a pattern names",
-                _ => {
+            if holds(&|text| text.contains(NO_TARGET)) {
+                continue;
+            }
+            match holds(&crate::plan::listing::holds_stand_in) {
+                true => self.refuse(format!(
+                    "the exported variable `{name}`, whose value is made of the names of the files a pattern names"
+                )),
+                false => {
                     let overrides = self.overriding.contains(name);
-                    let exported = match commands.is_empty() && !overrides {
+                    let replaces = !exports.contains(name);
+                    let exported = match commands.is_empty() && !overrides && !replaces {
                         true => Exported::Text(value),
-                        false => Exported::Made { value, commands, overrides },
+                        false => Exported::Made { value, commands, overrides, replaces },
                     };
                     out.insert(name.to_string(), exported);
-                    continue;
                 }
-            };
-            self.refuse(format!("the exported variable `{name}`, whose value is made of {made_of}"));
+            }
         }
         out
     }
 
-    /// The value of each exported variable as text, for a reader that only looks
-    /// at what it holds.
+    /// The variables whose value in the environment of a recipe is made of its
+    /// target (`export AT = $@`).
+    fn exports_of_the_target(&self) -> &std::collections::BTreeSet<String> {
+        self.exports_of_the_target.get_or_init(|| {
+            let autos = Autos::bound();
+            let made_of_it = |name: &&str| {
+                let var = &self.vars[*name];
+                !var.simple
+                    && var.value.contains('$')
+                    && !self.defaulted.contains(*name)
+                    && self.value_of(var, &autos, 0).contains(NO_TARGET)
+            };
+            self.names_in_environments().into_iter().filter(made_of_it).map(str::to_string).collect()
+        })
+    }
+
+    /// What the environment of the recipe of `target`, the target being read for,
+    /// holds that no other's does ([`Step::Export`]): each variable
+    /// exported with a value made of the target, which `autos` are bound for, and
+    /// each a line gives the target a value of its own for that is exported, or that
+    /// stands in the place of one the run's environment has. The commands that make
+    /// one join `captures`.
+    pub(super) fn own_exports(
+        &self,
+        target: &str,
+        autos: &Autos,
+        captures: &mut Captures,
+    ) -> std::collections::BTreeMap<String, crate::plan::Exported> {
+        use crate::plan::Exported;
+        let own = self.own.borrow().clone();
+        let mut names = self.exports_of_the_target().clone();
+        if !own.is_empty() {
+            let read = self.read_from_environments();
+            let stated = |name: &String, own: &OwnVariable| {
+                own.how.exported
+                    || self.exports(name)
+                    || (read.contains(name) && self.exports.get(name) != Some(&false))
+            };
+            names.extend(own.iter().filter(|(name, own)| stated(name, own)).map(|(name, _)| name.clone()));
+        }
+        // What a command line gives one of these stands in the environment by
+        // itself, so stating it asks nothing of the run.
+        let read = self.own_read.borrow().clone();
+        let exported = names.into_iter().map(|name| {
+            let of_its_own = own.get(&name);
+            let value = match of_its_own {
+                Some(_) => self.own_value(&name, autos, 0).unwrap_or_default(),
+                None => self.value_of(&self.vars[&name], autos, 0),
+            };
+            let value = self.written(&value, captures, Some(target));
+            let overrides = of_its_own.map_or(self.overriding.contains(&name), |own| own.how.overriding);
+            let replaces = !of_its_own.is_some_and(|own| own.how.exported) && !self.exports(&name);
+            let exported = match overrides || replaces {
+                false => Exported::Text(value),
+                true => Exported::Made { value, commands: Vec::new(), overrides, replaces },
+            };
+            (name, exported)
+        });
+        let exported = exported.collect();
+        *self.own_read.borrow_mut() = read;
+        exported
+    }
+
+    /// The value of each variable [`MakeModel::exported`] states one of, as text, for a
+    /// reader that only looks at what it holds.
     pub(super) fn exported_text(&self) -> Vec<String> {
         let autos = Autos::bound();
-        let names = self.exported_names();
+        let names = self.names_in_environments();
         names.iter().map(|name| self.at_defaults(&self.value_of(&self.vars[*name], &autos, 0))).collect()
     }
 

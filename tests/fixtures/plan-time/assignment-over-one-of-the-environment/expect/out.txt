@@ -1,0 +1,2 @@
+[mine] [] [theirs] [there] [UTC+5]
+hello

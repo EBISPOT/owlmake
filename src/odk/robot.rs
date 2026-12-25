@@ -419,7 +419,7 @@ fn runs_without_a_shell(s: &Step) -> bool {
         // option owlmake does not read refuses it in the plan; neither needs a
         // shell.
         Step::Refused { .. } | Step::UnsupportedOptions { .. } => true,
-        Step::Capture { .. } => false,
+        Step::Capture { .. } | Step::Export { .. } => false,
         Step::MayFail(cmd) => cmd.iter().all(runs_without_a_shell),
         // `Shell` is a command line by definition, and so is what an `OrElse`
         // runs where its list fails; an unsupported

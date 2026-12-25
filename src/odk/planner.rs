@@ -2519,6 +2519,12 @@ fn plan_rule_read(
         }
     }
     resolve_build_config_branches(&mut steps, repo);
+    if !steps.is_empty() {
+        let exported = make.own_exports(target, &autos, &mut captures);
+        if !exported.is_empty() {
+            steps.insert(0, Step::Export { exported });
+        }
+    }
     if !steps.is_empty() && !captures.commands.is_empty() {
         steps.insert(0, Step::Capture { commands: captures.commands });
     }
@@ -2594,14 +2600,23 @@ fn not_stated(repo: &OdkRepo, make: &MakeModel, robot_prefix: &str, planned: &Ar
             ));
         }
     }
+    let nothing = Default::default();
+    let exported = planned.steps.iter().find_map(|step| match step {
+        Step::Export { exported } => Some(exported),
+        _ => None,
+    });
+    let exported = exported.unwrap_or(&nothing);
+    for (name, _) in exported.iter().filter(|(_, value)| crate::plan::listing::holds_stand_in(value.value())) {
+        why.push(format!(
+            "its recipe has `{name}` in its environment (`export`) with a value made of the names of the files a \
+             pattern names"
+        ));
+    }
     let own = make.own_variables(target);
     let read = |name: &String| planned.own_variables.contains_key(name);
     for (name, variable) in &own {
         let line = format!("the line `{shown}: … {name} = …`");
-        if variable.how.exported || make.exports(name) {
-            why.push(format!("{line} puts `{name}` in the environment of its recipe (`export`)"));
-        }
-        if variable.how.yields && read(name) {
+        if variable.how.yields && (read(name) || exported.contains_key(name)) {
             why.push(format!("{line} gives it a value only where the run has none (`?=`), its environment included"));
         }
         if MakeModel::is_run_input(name) && read(name) && make.gives_another_value(target, name) {
@@ -2639,10 +2654,38 @@ fn refuse_what_a_line_gives(repo: &OdkRepo, make: &MakeModel, robot_prefix: &str
     }
 }
 
+/// Whether a command line of `steps` has its shell read the variable `name`:
+/// `$NAME` or `${NAME}`.
+fn reads_in_its_environment(steps: &[Step], name: &str) -> bool {
+    let reads = |text: &str| {
+        text.split('$').skip(1).any(|after| {
+            let after = after.strip_prefix('{').unwrap_or(after);
+            let rest = after.strip_prefix(name);
+            rest.is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+        })
+    };
+    crate::spec::step_texts(steps).iter().any(|(_, _, text)| reads(text))
+}
+
+/// The first program `steps` start that is not owlmake's own, or the make they do.
+fn starts_a_program(steps: &[Step]) -> Option<String> {
+    steps.iter().find_map(|step| match step {
+        Step::Shell { requires, .. } => requires.first().cloned(),
+        Step::OwlmakeCli { name, .. } => (name == "make").then(|| name.clone()),
+        Step::MayFail(steps) => starts_a_program(steps),
+        Step::OrElse { steps, requires, .. } => starts_a_program(steps).or_else(|| requires.first().cloned()),
+        Step::Branch { then_steps, else_steps, .. } => starts_a_program(then_steps).or_else(|| starts_a_program(else_steps)),
+        _ => None,
+    })
+}
+
 /// What the variables `own` that `target` is given do to what it needs: make
 /// gives each target those of the one it is made for, so the recipe of something
 /// `target` needs that reads one is another recipe when `target` is what asks for
 /// it. A plan states a target once, whatever it is made for.
+///
+/// A recipe reads one in its text or, where the build exports it, in its
+/// environment, which a program it starts may do without a word of it in the text.
 fn given_to_what_it_needs(
     repo: &OdkRepo,
     make: &MakeModel,
@@ -2659,6 +2702,17 @@ fn given_to_what_it_needs(
         Some((rule, stem)) => expanded_prereqs(repo, rule, stem.as_ref(), target),
         None => Vec::new(),
     };
+    let in_an_environment = |name: &String| make.exports(name) || own.get(name).is_some_and(|own| own.how.exported);
+    let shown = crate::plan::stems::spelled;
+    let gives = |name: &str, need: &str, reads: &str| {
+        format!(
+            "the line `{}: … {name} = …` gives `{name}` to all it needs as well, and the recipe of `{}` {reads}: a plan \
+             states a target once, whatever it is made for (`private` gives it to `{}` alone)",
+            shown(target),
+            shown(need),
+            shown(target),
+        )
+    };
     let mut met: std::collections::HashSet<(String, Vec<String>)> = Default::default();
     let mut queue: Vec<(String, Vec<String>)> = needs_of(target).into_iter().map(|need| (need, handed.clone())).collect();
     while let Some((need, handed)) = queue.pop() {
@@ -2673,14 +2727,19 @@ fn given_to_what_it_needs(
             }
         };
         if let Some(name) = handed.iter().find(|name| read.contains(*name)) {
-            let shown = crate::plan::stems::spelled;
-            return Some(format!(
-                "the line `{}: … {name} = …` gives `{name}` to all it needs as well, and the recipe of `{}` reads it: \
-                 a plan states a target once, whatever it is made for (`private` gives it to `{}` alone)",
-                shown(target),
-                shown(&need),
-                shown(target),
-            ));
+            return Some(gives(name, &need, "reads it"));
+        }
+        if handed.iter().any(|name| make.reads_from_an_environment(name) || in_an_environment(name)) {
+            let steps = plan_rule_read(repo, make, robot_prefix, &need, None).map(|planned| planned.steps);
+            let steps = steps.unwrap_or_default();
+            if let Some(name) = handed.iter().find(|name| reads_in_its_environment(&steps, name)) {
+                return Some(gives(name, &need, "reads it from its environment"));
+            }
+            let exported = handed.iter().find(|name| in_an_environment(name));
+            if let (Some(name), Some(program)) = (exported, starts_a_program(&steps)) {
+                let reads = format!("starts `{program}`, which may read it from its environment (`export`)");
+                return Some(gives(name, &need, &reads));
+            }
         }
         // One with a value of its own hands that on.
         let its_own = make.own_variables(&need);

@@ -1930,6 +1930,10 @@ pub enum StepSpec {
     /// steps; what the N-th prints stands wherever a later step writes
     /// `{capture:N}`.
     Capture { commands: Vec<crate::plan::step::Capture> },
+    /// Variables with the values the processes this target's steps start have them
+    /// with in their environment, in the place of what the plan exports to every
+    /// target.
+    Export { exported: std::collections::BTreeMap<String, crate::plan::Exported> },
     /// An ontology subcommand owlmake implements on its CLI but not as a pipeline
     /// op; executed by invoking the owlmake binary's matching subcommand with
     /// `args` (the invocation's own option tokens, in argv order).
@@ -2489,6 +2493,7 @@ pub fn bind_parameters(mut bound: Plan, values: &[(String, String)], dir: &Path)
         use crate::plan::Exported;
         match exported {
             Exported::Text(value) => *value = line(value)?,
+            Exported::Withheld(_) => {}
             Exported::Made { value, commands, .. } => {
                 *value = line(value)?;
                 commands.iter_mut().try_for_each(|c| line(&c.command).map(|command| c.command = command))?;
@@ -2918,7 +2923,8 @@ pub(crate) enum StepText {
 }
 
 /// The step fields that hold [`StepText::Data`].
-const DATA_FIELDS: [&str; 9] = [
+const DATA_FIELDS: [&str; 10] = [
+    "exported",
     "value",
     "version_iri",
     "ontology_iri",
@@ -3173,6 +3179,7 @@ impl StepSpec {
             }
             Step::Refused { message } => StepSpec::Refused { message: message.clone() },
             Step::Capture { commands } => StepSpec::Capture { commands: commands.clone() },
+            Step::Export { exported } => StepSpec::Export { exported: exported.clone() },
             Step::OwlmakeCli { name, args } => {
                 StepSpec::OwlmakeCli { command: name.clone(), args: args.clone() }
             }
@@ -3863,6 +3870,7 @@ impl StepSpec {
             StepSpec::UnsupportedOptions { command, options } => Step::UnsupportedOptions { command, options },
             StepSpec::Refused { message } => Step::Refused { message },
             StepSpec::Capture { commands } => Step::Capture { commands },
+            StepSpec::Export { exported } => Step::Export { exported },
             StepSpec::OwlmakeCli { command, args } => Step::OwlmakeCli { name: command, args },
 
             StepSpec::Oort { input, outdir, reasoner, simple, relaxed, asserted } => {
@@ -4320,6 +4328,7 @@ fn is_literal_key(key: &str) -> bool {
         key,
         "value"
             | "assigned"
+            | "exported"
             | "name"
             | "excluding"
             | "headers"
@@ -6525,7 +6534,16 @@ mod format_floor_tests {
         // the generation a build that states none follows. The field is as it was.
         // An older build reads the file and writes the frames, which it does for
         // any stated version, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "f805b94658609d89";
+        //
+        // A branch, a goal and a case of what is exported may be for a run that
+        // changes several switches (`groups`), and the file says what the variables
+        // of the configuration are under other values of the switches
+        // (`switch_variables`). A step may put variables in the environment of its
+        // target's recipe (`op: export`), and an exported variable may be stated as
+        // withheld (`false`) or as one that only stands in the place of the run's
+        // own (`replaces`). An older build knows none of these and refuses a file
+        // that states one, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "e6ec63a2fb28e283";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6719,8 +6737,14 @@ mod round_trip_tests {
                             word: false,
                         }],
                         overrides: true,
+                        replaces: false,
                     },
                 ),
+                (
+                    "NAME".to_string(),
+                    Exported::Made { value: "mine".into(), commands: vec![], overrides: false, replaces: true },
+                ),
+                ("SECRET".to_string(), Exported::Withheld(crate::plan::Withheld)),
             ]
             .into_iter()
             .collect(),

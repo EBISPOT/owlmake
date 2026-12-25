@@ -237,7 +237,7 @@ fn the_parts_of_a_line_share_one_shell() {
     run("false; echo status=$? > status.txt", &dir);
     assert_eq!(std::fs::read_to_string(dir.join("status.txt")).unwrap().trim(), "status=1");
     // A parameter is expanded where it stands, as the shell expands it.
-    recipe::run_line("echo x=$X > x.txt", &dir, Path::new(BIN), "robot", &[("X".into(), "1".into())])
+    recipe::run_line("echo x=$X > x.txt", &dir, Path::new(BIN), "robot", &[("X".into(), Some("1".into()))])
         .unwrap();
     assert_eq!(std::fs::read_to_string(dir.join("x.txt")).unwrap().trim(), "x=1");
     run("echo '$X' > literal.txt", &dir);
