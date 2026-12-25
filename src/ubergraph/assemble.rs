@@ -10,9 +10,12 @@
 //! the assembly. The store is then dumped as N-Quads, which keep the graph
 //! names alongside the triples.
 
+use std::cell::Cell;
+use std::collections::HashMap;
+
 use anyhow::{anyhow, Result};
 use oxigraph::io::{RdfFormat, RdfParser};
-use oxigraph::model::{GraphName, NamedNode, NamedNodeRef, QuadRef, Term};
+use oxigraph::model::{BlankNode, GraphName, NamedNode, NamedNodeRef, NamedOrBlankNode, QuadRef, Term};
 use oxigraph::sparql::QueryResults;
 use oxigraph::store::Store;
 
@@ -23,27 +26,51 @@ use crate::ubergraph::IriTriple;
 /// A growing named-graph dataset backed by oxigraph.
 pub struct Dataset {
     store: Store,
+    /// How many blank nodes the documents loaded so far hold.
+    blank_nodes: Cell<usize>,
 }
 
 impl Dataset {
     pub fn new() -> Result<Dataset> {
         Ok(Dataset {
             store: Store::new().map_err(|e| anyhow!("store init: {e}"))?,
+            blank_nodes: Cell::new(0),
         })
     }
 
     /// Load an RDF/XML or Turtle byte blob into the named graph `graph`.
+    ///
+    /// Its blank nodes are `b0`, `b1`, … in the order the document names them,
+    /// counting on from the documents loaded before it: a label is one node of
+    /// one document, and the same documents loaded in the same order give the
+    /// same labels.
     pub fn load_bytes(&self, bytes: &[u8], format: RdfFormat, graph: &str) -> Result<()> {
         let g = NamedNodeRef::new(graph).map_err(|e| anyhow!("bad graph IRI {graph}: {e}"))?;
-        self.store
-            .load_from_slice(
-                RdfParser::from_format(format)
-                    .without_named_graphs()
-                    .with_default_graph(g),
-                bytes,
-            )
-            .map_err(|e| anyhow!("loading into <{graph}>: {e}"))?;
-        Ok(())
+        let failed = |e: &dyn std::fmt::Display| anyhow!("loading into <{graph}>: {e}");
+        let parser = RdfParser::from_format(format).without_named_graphs().with_default_graph(g);
+        let mut labels: HashMap<BlankNode, BlankNode> = HashMap::new();
+        let mut label = |node: BlankNode| {
+            labels
+                .entry(node)
+                .or_insert_with(|| {
+                    let n = self.blank_nodes.get();
+                    self.blank_nodes.set(n + 1);
+                    BlankNode::new_unchecked(format!("b{n}"))
+                })
+                .clone()
+        };
+        let mut transaction = self.store.start_transaction().map_err(|e| failed(&e))?;
+        for quad in parser.for_slice(bytes) {
+            let mut quad = quad.map_err(|e| failed(&e))?;
+            if let NamedOrBlankNode::BlankNode(node) = quad.subject {
+                quad.subject = label(node).into();
+            }
+            if let Term::BlankNode(node) = quad.object {
+                quad.object = label(node).into();
+            }
+            transaction.insert(quad.as_ref());
+        }
+        transaction.commit().map_err(|e| failed(&e))
     }
 
     /// Load N-Triples lines into the named graph `graph`.
@@ -237,6 +264,26 @@ mod tests {
         assert!(nq.contains(&format!("<{}>", graph::REDUNDANT)));
         assert!(nq.contains("CL_0000000"));
         assert_eq!(ds.len(), 1);
+    }
+
+    /// A blank node is labelled by the order the documents name it in, and a
+    /// label two documents share is a node of each.
+    #[test]
+    fn blank_nodes_are_labelled_in_the_order_they_are_named() {
+        let ds = Dataset::new().unwrap();
+        for s in ["a", "b"] {
+            let ttl = format!("<http://ex/{s}> <http://ex/p> _:x, [ <http://ex/q> _:x ] .");
+            ds.load_bytes(ttl.as_bytes(), RdfFormat::Turtle, "http://ex/g").unwrap();
+        }
+        assert_eq!(
+            ds.to_nquads_sorted().unwrap(),
+            "<http://ex/a> <http://ex/p> _:b0 <http://ex/g> .\n\
+             <http://ex/a> <http://ex/p> _:b1 <http://ex/g> .\n\
+             <http://ex/b> <http://ex/p> _:b2 <http://ex/g> .\n\
+             <http://ex/b> <http://ex/p> _:b3 <http://ex/g> .\n\
+             _:b1 <http://ex/q> _:b0 <http://ex/g> .\n\
+             _:b3 <http://ex/q> _:b2 <http://ex/g> .\n"
+        );
     }
 
     #[test]

@@ -1,0 +1,2 @@
+PREFIX : <http://example.org/>
+SELECT ?v (STR(?v) AS ?text) (DATATYPE(?v) AS ?type) (IF(true, ?v, 0) AS ?if) (COALESCE(?none, ?v) AS ?coalesced) (+?v AS ?plus) ?bound WHERE { ?s :p|:r ?v BIND(?v AS ?bound) } ORDER BY STR(?v)

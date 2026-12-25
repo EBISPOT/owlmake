@@ -1,0 +1,8 @@
+?v	?t
+01	<http://example.org/T>
+1	<http://example.org/T>
+1.0	<http://example.org/T>
+1.50	<http://example.org/T>
+"2"^^<http://www.w3.org/2001/XMLSchema#short>	<http://example.org/T>
+"2020-01-01T00:00:00+00:00"^^<http://www.w3.org/2001/XMLSchema#dateTime>	<http://example.org/T>
+"2020-01-01T00:00:00Z"^^<http://www.w3.org/2001/XMLSchema#dateTime>	<http://example.org/T>

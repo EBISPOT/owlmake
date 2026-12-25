@@ -415,13 +415,12 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     // strand an `if` from its `then`/`fi`. Decompose it into a structured
     // [`Step::Branch`] (recursively, for nested `if`s) instead.
     let whole = cmd.trim().trim_start_matches(['@', '+']).trim();
-    // A recipe line that is nothing but a shell comment. make passes it to the
-    // shell, where it is a no-op — EFO has three, tab-indented section headers
-    // sitting inside `trait_reports`' recipe. Recording it as a `shell` step would
-    // make the plan claim work it does not do AND list `#` as a tool the machine
-    // must provide. Nothing in a plan should be inert.
-    if whole.is_empty() || whole.starts_with('#') {
-        return vec![Step::Inert(whole.to_string())];
+    // A recipe line that is nothing but a shell comment is empty once its comment
+    // is off ([`before_comment`]). It does nothing — EFO has three, tab-indented
+    // section headers sitting inside `trait_reports`' recipe — and nothing in a
+    // plan should be inert.
+    if whole.is_empty() {
+        return vec![Step::Inert(String::new())];
     }
     // A line whose parts share the shell they run in stays one command, run by
     // one shell (see [`shares_shell_state`]).
@@ -455,12 +454,20 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     // `||` inverts that, and dropping it would turn every error path into an
     // unconditional step. See `Step::Fallback`.
     let seq = split_shell_seq(cmd);
+    // The list of commands joined by `&&` and `||` that a part belongs to:
+    // where its parts start in `seq`, and its steps in `steps`.
+    let (mut list, mut list_steps) = (0, 0);
     for (idx, (sub, _)) in seq.iter().enumerate() {
-        let after_or = matches!(idx.checked_sub(1).and_then(|p| seq[p].1), Some(ShellSep::Or));
+        let before = idx.checked_sub(1).and_then(|p| seq[p].1);
+        let after_or = matches!(before, Some(ShellSep::Or));
+        if matches!(before, Some(ShellSep::Semi)) {
+            (list, list_steps) = (idx, steps.len());
+        }
+        // Make's per-recipe-line prefixes (`@` silent, `+` always-run) come off,
+        // so e.g. `@echo`/`@rm` are recognised as the underlying command.
+        let unprefixed = |part: &str| part.trim().trim_start_matches(['@', '+']).trim().to_string();
+        let sub = unprefixed(sub);
         let sub = sub.as_str();
-        // Strip make's per-recipe-line prefixes (`@` silent, `+` always-run) so
-        // e.g. `@echo`/`@rm` are recognised as the underlying command.
-        let sub = sub.trim().trim_start_matches(['@', '+']).trim();
         if sub.is_empty() {
             continue;
         }
@@ -468,12 +475,21 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
         // to record; as the tail of `cmd || true` they were folded into the
         // command that precedes them, below.
         if sub == "true" || sub == ":" {
+            // Past an `|| true` the list cannot fail, so what `&&` joins to it
+            // always runs, as the start of a list of its own does.
+            if after_or && matches!(seq[idx].1, Some(ShellSep::And)) {
+                (list, list_steps) = (idx + 1, steps.len());
+            }
             continue;
         }
         // `cmd || true` says cmd MAY FAIL. Dropping the `true` would not express
         // that — it would leave `cmd` an ordinary step whose failure aborts the
         // recipe — so the command is recorded as one that may fail, its steps
         // held together: the first of them that fails ends the command.
+        //
+        // `&&` and `||` bind alike and group from the left, so what may fail is
+        // the whole list before the `|| true`: in `a && b || true` a failing `a`
+        // skips `b`, and the line goes on.
         //
         // Tolerating a failure says nothing about what the command IS, so the
         // command is still parsed. A plan is the whole build once the recipe it
@@ -489,8 +505,11 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
         let tolerated = matches!(seq[idx].1, Some(ShellSep::Or))
             && matches!(seq.get(idx + 1), Some((next, _)) if next.trim() == "true" || next.trim() == ":");
         if tolerated {
+            let mut command = steps.split_off(list_steps);
             let mut parsed = parse_command(sub, robot_prefix);
-            if !parsed.is_empty() && parsed.iter().all(runs_without_a_shell) {
+            // A list that also holds an `||` has steps that run on a failure.
+            let in_order = seq[list..idx].iter().all(|(_, sep)| matches!(sep, Some(ShellSep::And)));
+            if in_order && !parsed.is_empty() && command.iter().chain(&parsed).all(runs_without_a_shell) {
                 // A robot invocation after another on the line opens over its
                 // own input, as an untolerated one does (below) — inside the
                 // command, since reading its input is the first thing it does.
@@ -498,15 +517,21 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
                 let skip = toks.iter().take_while(|t| is_env_assignment(t)).count();
                 if skip < toks.len() && is_robot(&toks[skip..], robot_prefix) {
                     if saw_robot_part {
-                        if let Some(input) = super::planner::first_robot_input(sub, robot_prefix) {
+                        if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
                             parsed.insert(0, Step::Boundary { input: Some(input) });
                         }
                     }
                     saw_robot_part = true;
                 }
-                steps.push(Step::MayFail(parsed));
+                command.extend(parsed);
+                steps.push(Step::MayFail(command));
             } else {
-                steps.push(shell_step(format!("{sub} || true")));
+                let mut line = String::new();
+                for (part, sep) in &seq[list..=idx] {
+                    line.push_str(&unprefixed(part));
+                    line.push_str(if matches!(sep, Some(ShellSep::And)) { " && " } else { " || " });
+                }
+                steps.push(shell_step(line + "true"));
             }
             continue;
         }
@@ -591,7 +616,7 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
                 let skip = words.iter().take_while(|t| is_env_assignment(t)).count();
                 let mut chain = parse_robot_chain(&words[skip..], robot_prefix);
                 if saw_robot_part && !chain.is_empty() {
-                    if let Some(input) = super::planner::first_robot_input(sub, robot_prefix) {
+                    if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
                         chain.insert(0, Step::Boundary { input: Some(input) });
                     }
                 }
@@ -1040,7 +1065,7 @@ pub(crate) fn is_robot(toks: &[String], robot_prefix: &str) -> bool {
 /// A token that begins a new subcommand in a `robot` command line: either a
 /// built-in subcommand or a `prefix:command` plugin invocation (e.g.
 /// `uberon:merge-species`).
-fn is_subcommand_token(t: &str) -> bool {
+pub(super) fn is_subcommand_token(t: &str) -> bool {
     SUBCOMMANDS.contains(&t) || is_plugin_cmd(t)
 }
 
@@ -1239,6 +1264,22 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             };
             i += parsed.consumed;
             opts = parsed.options;
+            // The chain's first command has no ontology but the one it names:
+            // the rule's prerequisites and the line before it are not its input.
+            let given = |key: &str| opts.iter().any(|(k, _)| k == key);
+            let names_input = given("--input") || given("--input-iri");
+            if first_command && !names_input && super::robot_cli::needs_an_ontology(&name, &options) {
+                if !given("--inputs") {
+                    let wanted = if matches!(name.as_str(), "merge" | "unmerge") { "at least one" } else { "an" };
+                    steps.push(Step::Refused {
+                        message: format!("{name}: MISSING INPUT ERROR {wanted} --input is required"),
+                    });
+                    return steps;
+                }
+                // Which file the chain opens is known when the command reads its
+                // pattern: the chain starts from no ontology.
+                steps.push(Step::Boundary { input: None });
+            }
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());
             if let Some(next) = next.filter(|n| !is_subcommand_token(n)) {
                 steps.push(Step::Refused { message: format!("UNKNOWN ARG ERROR unknown command or option: {next}") });
@@ -1726,13 +1767,14 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
         // MONDO's OMIM-gene QC check then grepped `mondo-edit.obo` for the one
         // word its empty report left behind.
         //
-        // `--inputs` names the files a pattern matches when the command runs, and
-        // a plan names every file it reads, so it stays an option no step reads.
+        // `--inputs` names the files a pattern matches when the command runs, so
+        // the plan states the pattern. The first one given is the one read.
         "merge" => Step::Op(Op::Merge {
             inputs: all2("--input", "-i")
                 .into_iter()
                 .chain(all2("--input-iri", "-I"))
                 .collect(),
+            inputs_matching: val("--inputs").into_iter().collect(),
             collapse_import_closure: switch("--collapse-import-closure", true, true),
             include_annotations: switch("--include-annotations", true, false) == Some(true),
             annotate_derived_from: switch("--annotate-derived-from", true, false) == Some(true),
@@ -1834,12 +1876,15 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 annotate_derived_from,
             }))
         }
-        "convert" => Step::Op(Op::Convert {
-            format: val2("--format", "-f"),
-            clean_obo: val("--clean-obo"),
-            output: val2("--output", "-o"),
-            check: switch("--check", true, true),
-        }),
+        "convert" => match val2("--output", "-o") {
+            None => Step::Refused { message: crate::cmd::convert::NO_OUTPUT.into() },
+            output => Step::Op(Op::Convert {
+                format: val2("--format", "-f"),
+                clean_obo: val("--clean-obo"),
+                output,
+                check: switch("--check", true, true),
+            }),
+        },
         "query" => {
             let pairs = |keys: &[&str]| -> Vec<(String, String)> {
                 take(keys)
@@ -2831,6 +2876,75 @@ fn shell_word(chars: &[char], mut i: usize, strict: bool) -> Option<(String, boo
     Some((word, plain, i))
 }
 
+/// The part of a shell line ahead of its comment. A `#` that opens a word —
+/// after a blank or an operator, outside quotes and substitutions — makes the
+/// rest of the line a comment, which the shell reads nothing of: in `convert
+/// -o a.ofn # && mv a.ofn b.ofn` there is no `mv`. A `#` anywhere else is a
+/// character of its word (`http://x.org/a#b`, `"# QC"`, `$#`).
+///
+/// The prefixes make takes off a recipe line (`@`, `+`, `-`) open no word, so
+/// `@# note` is all comment. A text of several lines is given back as it is: a
+/// line of it that starts with `#` may be the text of a here-document.
+pub(crate) fn before_comment(line: &str) -> &str {
+    if line.contains('\n') {
+        return line;
+    }
+    let bytes = line.as_bytes();
+    let mut i = line.len() - line.trim_start_matches([' ', '\t', '@', '+', '-']).len();
+    let mut opens_word = true;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'#' if opens_word => return &line[..i],
+            b' ' | b'\t' | b';' | b'&' | b'|' | b'(' | b')' | b'<' | b'>' => {
+                opens_word = true;
+                i += 1;
+            }
+            _ => {
+                opens_word = false;
+                i = past_character(bytes, i);
+            }
+        }
+    }
+    line
+}
+
+/// Where the text after `bytes[i]` starts, when a shell reads what opens there
+/// whole: a quoted string, a `$(…)`, `${…}` or backquoted substitution, with
+/// the quotes and substitutions inside it, and a backslash with the character
+/// it escapes. Any other character stands for itself.
+fn past_character(bytes: &[u8], i: usize) -> usize {
+    let (mut at, close) = match (bytes[i], bytes.get(i + 1)) {
+        (b'\\', _) => return i + 2,
+        (b'\'', _) => {
+            let quoted = bytes[i + 1..].iter().position(|&b| b == b'\'');
+            return quoted.map_or(bytes.len(), |n| i + n + 2);
+        }
+        (b'"', _) => (i + 1, b'"'),
+        (b'`', _) => (i + 1, b'`'),
+        (b'$', Some(b'(')) => (i + 2, b')'),
+        (b'$', Some(b'{')) => (i + 2, b'}'),
+        _ => return i + 1,
+    };
+    let mut parentheses = 0;
+    while at < bytes.len() {
+        at = match bytes[at] {
+            b if b == close && parentheses == 0 => return at + 1,
+            // An apostrophe in double quotes quotes nothing.
+            b'\'' if close == b'"' => at + 1,
+            b'(' if close == b')' => {
+                parentheses += 1;
+                at + 1
+            }
+            b')' if close == b')' => {
+                parentheses -= 1;
+                at + 1
+            }
+            _ => past_character(bytes, at),
+        };
+    }
+    bytes.len()
+}
+
 /// Quote-aware whitespace tokenizer.
 pub(crate) fn tokenize(s: &str) -> Vec<String> {
     tokenize_quoted(s).into_iter().map(|(t, _)| t).collect()
@@ -2927,7 +3041,7 @@ mod annotate_tests {
     /// forms (`-a`, `-O`, `-V`) the same way it does the long ones.
     #[test]
     fn efo_short_flag_annotate_is_parsed() {
-        let recipe = "robot annotate \
+        let recipe = "robot annotate -i a.owl \
             -a owl:versionInfo 3.90.0 \
             -a rdfs:comment 2026-06-25 \
             -O http://www.ebi.ac.uk/efo/efo.owl \
@@ -2962,7 +3076,7 @@ mod annotate_tests {
     /// The long-form spelling of the same flags parses to the same spec.
     #[test]
     fn long_flag_annotate_still_parsed() {
-        let recipe = "robot annotate --annotation owl:versionInfo 2024-01-01 \
+        let recipe = "robot annotate -i a.owl --annotation owl:versionInfo 2024-01-01 \
             --version-iri http://x/releases/2024-01-01/x.owl --ontology-iri http://x/x.owl";
         let steps = parse_command(recipe, "robot");
         let spec = steps
@@ -3046,6 +3160,39 @@ mod tests {
             let args = given.unwrap_or_else(|| panic!("{line}: {steps:?}"));
             assert!(args.iter().any(|a| a.starts_with("reports/")), "{line}: {args:?}");
             assert!(!steps.iter().any(|s| matches!(s, Step::Op(Op::Write { .. }))), "{line}: {steps:?}");
+        }
+    }
+
+    /// A `#` that opens a word, outside quotes and substitutions, makes the rest
+    /// of a line a comment; any other is a character of its word.
+    #[test]
+    fn a_line_ends_where_its_comment_starts() {
+        for (line, read) in [
+            ("convert -o a.ofn # && mv a.ofn b.ofn", "convert -o a.ofn "),
+            ("echo a > f #glued", "echo a > f "),
+            ("echo a;# after an operator", "echo a;"),
+            ("(echo a)# after a group", "(echo a)"),
+            ("echo $(cat f)# in a word # out of one", "echo $(cat f)# in a word "),
+            ("# the whole line", ""),
+            ("@# the whole line", "@"),
+            ("  -@ # the whole line", "  -@ "),
+            ("echo \"it's\" # don't", "echo \"it's\" "),
+            ("echo \"$(cat \"a # b\")\" # c", "echo \"$(cat \"a # b\")\" "),
+            ("echo é # à", "echo é "),
+        ] {
+            assert_eq!(before_comment(line), read, "{line}");
+        }
+        for line in [
+            "robot annotate -O http://x.org/a#b -o a.ofn",
+            "echo '# a' \"# b\" \\# c",
+            "echo $# ${#x} ${x# y} $((1 # 2))",
+            "echo $(grep -v '#' f | sed 's/ # .*//') `cut -d # f`",
+            "echo \"a `echo \\\" # b` c\"",
+            "cat > f <<EOF\n# a heading\nEOF",
+            "echo 'never closed # b",
+            "echo a\\",
+        ] {
+            assert_eq!(before_comment(line), line);
         }
     }
 
@@ -3224,7 +3371,7 @@ mod tests {
             (false, false)
         );
         assert_eq!(template("robot template -i i.owl -t t.tsv --collapse-import-closure true -o x.owl"), (false, false));
-        assert_eq!(template("robot convert -i i.owl template -t t.tsv --merge-before -o x.owl"), (true, false));
+        assert_eq!(template("robot merge -i i.owl template -t t.tsv --merge-before -o x.owl"), (true, false));
         let annotates = |cmd: &str| parse_command(cmd, "robot").iter().any(|s| matches!(s, Step::Op(Op::Annotate(_))));
         assert!(!annotates("robot template -i i.owl -t t.tsv --merge-before -O http://x/o -V http://x/v -o x.owl"));
         assert!(!annotates("robot template -i i.owl -t t.tsv -M -O http://x/o -o x.owl"));
@@ -3278,11 +3425,11 @@ mod tests {
                 .expect("a materialize step")
         };
         assert_eq!(
-            step("robot materialize --reasoner hermit --create-new-ontology true --term BFO:0000050 -o x.owl"),
+            step("robot materialize -i a.owl --reasoner hermit --create-new-ontology true --term BFO:0000050 -o x.owl"),
             (Some("hermit".to_string()), Some(true), vec!["BFO:0000050".to_string()])
         );
-        assert_eq!(step("robot materialize -r WHELK -n false -o x.owl"), (Some("WHELK".to_string()), Some(false), vec![]));
-        assert_eq!(step("robot materialize --term BFO:0000050 -o x.owl").0, None);
+        assert_eq!(step("robot materialize -i a.owl -r WHELK -n false -o x.owl"), (Some("WHELK".to_string()), Some(false), vec![]));
+        assert_eq!(step("robot materialize -i a.owl --term BFO:0000050 -o x.owl").0, None);
     }
 
     /// A collapse step records its threshold as the recipe writes it, so one
@@ -3299,9 +3446,9 @@ mod tests {
                 })
                 .expect("a collapse step")
         };
-        assert_eq!(threshold("robot collapse --threshold 3 -o x.owl"), Some("3".to_string()));
-        assert_eq!(threshold("robot collapse -t x -o x.owl"), Some("x".to_string()));
-        assert_eq!(threshold("robot collapse --precious EX:1 -o x.owl"), None);
+        assert_eq!(threshold("robot collapse -i a.owl --threshold 3 -o x.owl"), Some("3".to_string()));
+        assert_eq!(threshold("robot collapse -i a.owl -t x -o x.owl"), Some("x".to_string()));
+        assert_eq!(threshold("robot collapse -i a.owl --precious EX:1 -o x.owl"), None);
     }
 
     /// Each command of a chain reads its CURIEs with the prefix options stated
@@ -3459,18 +3606,31 @@ mod tests {
         assert!(
             steps.iter().any(|s| matches!(s, Step::Op(Op::Merge {
                 inputs,
+                inputs_matching,
                 collapse_import_closure: None,
                 include_annotations: true,
                 annotate_defined_by: true,
                 annotate_derived_from: false,
-            }) if inputs == &["a.owl", "http://example.org/b.owl"])),
+            }) if inputs == &["a.owl", "http://example.org/b.owl"] && inputs_matching.is_empty())),
             "{steps:?}"
         );
-        // The files a pattern matches are known when the command runs, and the
-        // plan must name them, so the pattern is a gap.
-        let steps = parse_command("robot merge -i a.owl --inputs 'parts/*.owl' -o y.owl", "robot");
-        let gaps: Vec<String> = steps.iter().flat_map(Step::unrunnable_gaps).collect();
-        assert_eq!(gaps, ["unsupported option `merge --inputs parts/*.owl`"], "{steps:?}");
+        // The files a pattern matches are known when the command runs, so the
+        // step states the pattern: the first, as the command reads one.
+        let steps =
+            parse_command("robot merge -i a.owl --inputs 'parts/*.owl' --inputs 'more/*.owl' -o y.owl", "robot");
+        assert!(steps.iter().all(|s| s.unrunnable_gaps().is_empty()), "{steps:?}");
+        assert!(
+            matches!(steps.first(), Some(Step::Op(Op::Merge { inputs, inputs_matching, .. }))
+                if inputs == &["a.owl"] && inputs_matching == &["parts/*.owl"]),
+            "{steps:?}"
+        );
+        // With no other input the first file it matches is what the chain opens.
+        let steps = parse_command("robot merge --inputs 'parts/*.owl' -o y.owl", "robot");
+        assert!(
+            matches!(steps.as_slice(), [Step::Boundary { input: None }, Step::Op(Op::Merge { inputs, inputs_matching, .. }), _]
+                if inputs.is_empty() && inputs_matching == &["parts/*.owl"]),
+            "{steps:?}"
+        );
     }
 
     /// An option a command is given that its step does not read is a gap that
@@ -3492,6 +3652,8 @@ mod tests {
             ("robot convert -i x.owl --no-check -o y.obo", "UNKNOWN ARG ERROR unknown command or option: --no-check"),
             ("robot convert -i x.owl y.obo", "UNKNOWN ARG ERROR unknown command or option: y.obo"),
             ("robot remove -i x.owl --term", "Missing argument for option: t"),
+            ("robot convert -i x.owl -f obo annotate -O http://x.org/z -o y.owl", "OUTPUT ERROR an output file is required"),
+            ("robot merge -i x.owl -o y.owl convert", "OUTPUT ERROR an output file is required"),
         ] {
             let steps = parse_command(line, "robot");
             assert!(
@@ -3506,6 +3668,48 @@ mod tests {
             "{steps:?}"
         );
         assert!(steps.iter().all(|s| s.unrunnable_gaps().is_empty()), "{steps:?}");
+    }
+
+    /// The command that opens a line works on the ontology it names, so one that
+    /// names none is refused by its name, whatever the commands after it name.
+    /// `template` makes its ontology and `export-prefixes` reads none.
+    #[test]
+    fn a_line_that_opens_with_no_input_is_refused_by_name() {
+        for (line, command) in [
+            ("robot convert -o y.owl", "convert"),
+            ("robot annotate --ontology-iri http://ex.org/x -o y.owl", "annotate"),
+            ("robot reason relax reduce -o y.owl", "reason"),
+            ("robot query --query q.rq out.csv", "query"),
+            ("robot verify --queries q.rq", "verify"),
+            ("robot report -o r.tsv", "report"),
+            ("robot export --header ID --export e.csv", "export"),
+            ("robot --catalog c.xml remove --term ex:A -o y.owl", "remove"),
+            ("robot convert -o x.owl annotate -i a.owl -o y.owl", "convert"),
+        ] {
+            let steps = parse_command(line, "robot");
+            assert!(
+                matches!(steps.as_slice(), [Step::Refused { message }]
+                    if *message == format!("{command}: MISSING INPUT ERROR an --input is required")),
+                "{line}: {steps:?}"
+            );
+        }
+        for (line, command) in [("robot merge -o y.owl", "merge"), ("robot unmerge -o y.owl", "unmerge")] {
+            let steps = parse_command(line, "robot");
+            assert!(
+                matches!(steps.as_slice(), [Step::Refused { message }]
+                    if *message == format!("{command}: MISSING INPUT ERROR at least one --input is required")),
+                "{line}: {steps:?}"
+            );
+        }
+        for line in [
+            "robot template --template t.tsv annotate --ontology-iri http://ex.org/x -o y.owl",
+            "robot export-prefixes -o p.json",
+            "robot merge -I http://ex.org/a.owl reason -o y.owl",
+            "robot convert --input=a.owl -o y.owl",
+        ] {
+            let steps = parse_command(line, "robot");
+            assert!(steps.iter().all(|s| !matches!(s, Step::Refused { .. })), "{line}: {steps:?}");
+        }
     }
 
     /// A switch is read as its command reads it. One the command reads as
@@ -3665,27 +3869,62 @@ mod tests {
         );
     }
 
-    /// A tolerated robot command after another on the line opens over its own
-    /// input, and reading it is the command's first step: a missing input is
-    /// the tolerated command's failure, not the line's.
+    /// A robot command after another in a tolerated list opens over its own
+    /// input, and reading it is that command's first step: a missing input is
+    /// the tolerated list's failure, not the line's.
     #[test]
-    fn a_later_tolerated_command_of_a_line_reads_its_own_input() {
+    fn a_later_command_of_a_tolerated_list_reads_its_own_input() {
         let steps = parse_command(
             "robot convert -i a.owl -o t.owl && robot convert -i missing.owl -o x.owl || true",
             "robot",
         );
-        let [Step::Op(Op::Convert { output: Some(first), .. }), Step::MayFail(cmd)] = steps.as_slice() else {
-            panic!("expected the first command and then one that may fail: {steps:?}")
+        let [Step::MayFail(cmd)] = steps.as_slice() else {
+            panic!("the list is not one step that may fail: {steps:?}")
         };
-        assert_eq!(first, "t.owl");
         assert!(
             matches!(
                 cmd.as_slice(),
-                [Step::Boundary { input: Some(input) }, Step::Op(Op::Convert { output: Some(out), .. })]
-                    if input == "missing.owl" && out == "x.owl"
+                [
+                    Step::Op(Op::Convert { output: Some(first), .. }),
+                    Step::Boundary { input: Some(input) },
+                    Step::Op(Op::Convert { output: Some(out), .. })
+                ] if first == "t.owl" && input == "missing.owl" && out == "x.owl"
             ),
-            "the tolerated command does not open over its own input: {cmd:?}"
+            "the list's second command does not open over its own input: {cmd:?}"
         );
+    }
+
+    /// `&&` and `||` bind alike and group from the left, so an `|| true` lets
+    /// the whole list before it fail: the commands of `a && b || true` are one
+    /// that may fail, held as its steps where owlmake runs them all and as the
+    /// line where a shell runs any. A `;` ends a list, and so does an
+    /// `|| true`, past which what `&&` joins on always runs.
+    #[test]
+    fn an_or_true_lets_the_whole_list_before_it_fail() {
+        fn shown(steps: &[Step]) -> Vec<String> {
+            steps
+                .iter()
+                .map(|s| match s {
+                    Step::MayFail(cmd) => format!("may fail: {}", shown(cmd).join(", ")),
+                    Step::Shell { command, .. } => format!("sh: {command}"),
+                    Step::Fallback { command, .. } => format!("|| {command}"),
+                    other => other.label(),
+                })
+                .collect()
+        }
+        for (line, expected) in [
+            ("mkdir a && mkdir b || true", &["may fail: mkdir a, mkdir b"][..]),
+            ("mkdir a && mkdir b && mkdir c || :", &["may fail: mkdir a, mkdir b, mkdir c"]),
+            ("mkdir a && ./b.sh || true", &["sh: mkdir a && ./b.sh || true"]),
+            ("./a.sh && mkdir b || true", &["sh: ./a.sh && mkdir b || true"]),
+            ("mkdir a ; mkdir b && mkdir c || true", &["mkdir a", "may fail: mkdir b, mkdir c"]),
+            ("mkdir a || true && mkdir b || true", &["may fail: mkdir a", "may fail: mkdir b"]),
+            ("mkdir a && mkdir b || true && mkdir c", &["may fail: mkdir a, mkdir b", "mkdir c"]),
+            ("mkdir a || mkdir b && mkdir c || true", &["sh: mkdir a || mkdir b && mkdir c || true"]),
+            ("mkdir a || true || mkdir b || true", &["sh: mkdir a || true || mkdir b || true"]),
+        ] {
+            assert_eq!(shown(&parse_command(line, "robot")), expected, "{line}");
+        }
     }
 
     /// A tolerated command owlmake does NOT implement stays one shell command.

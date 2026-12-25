@@ -187,6 +187,9 @@ pub struct Model {
     /// that has one, in the order the set of loaded documents is iterated in.
     /// Empty until a pipeline that writes functional syntax starts.
     pub banner_docs: Vec<BannerDoc>,
+    /// Whether this stands for no ontology at all: what a pipeline that names
+    /// no input starts from, until one is read or made ([`Model::unopened`]).
+    pub unopened: bool,
     /// Whether an OBO write of this model refuses a frame that carries a
     /// single-valued tag twice. On by default; `convert --check false` turns it
     /// off for the document it writes.
@@ -261,7 +264,8 @@ pub struct Model {
     /// Classes whose RDF/XML source referenced one `rdf:nodeID` twice in the same
     /// body — positive evidence that two structurally-equal anonymous expressions
     /// really are ONE blank node. Absent that evidence, each occurrence is a node
-    /// of its own.
+    /// of its own. Each class has the keys of the expressions it shares
+    /// (`io::shared_key`), or `*` for one of a form that has none.
     pub owl_shared_owners:
         std::collections::HashMap<String, std::collections::HashSet<String>>,
     /// The import IRIs in document order. The in-memory ontology is an unordered
@@ -380,8 +384,9 @@ pub struct Model {
     /// numbering moves. That is what separates this from `cross_shared`, whose
     /// members render as `rdf:nodeID` references.
     pub span_shared: std::collections::HashMap<String, u64>,
-    /// `owner\u{1}property\u{1}filler -> group` for blank nodes the SOURCE shared
-    /// between several classes (see `io::scan_cross_owner_shared`).
+    /// `owner\u{1}key -> group` for blank nodes the SOURCE shared between several
+    /// classes (see `io::scan_cross_owner_shared`), the key being the node's
+    /// expression's (`io::shared_key`).
     pub cross_shared: std::collections::HashMap<String, u64>,
     /// Per axiom (`genid::axiom_identity`), the class expressions in it that
     /// are ONE object with the other recorded occurrences of the same group:
@@ -461,6 +466,7 @@ impl Model {
             build: Build::new(),
             banner_labels: std::collections::HashMap::new(),
             banner_docs: Vec::new(),
+            unopened: false,
             obo_structure_check: true,
             shared_anon: std::collections::HashMap::new(),
             rdf_shared_anon: std::collections::HashMap::new(),
@@ -493,6 +499,12 @@ impl Model {
         }
     }
 
+    /// No ontology: what a pipeline that names no input starts from. A command
+    /// that works on an ontology has none to work on.
+    pub fn unopened() -> Self {
+        Model { unopened: true, ..Model::new() }
+    }
+
     pub fn from_parts(ont: Onto, prefixes: PrefixMapping) -> Self {
         Model {
             ont,
@@ -500,6 +512,7 @@ impl Model {
             build: Build::new(),
             banner_labels: std::collections::HashMap::new(),
             banner_docs: Vec::new(),
+            unopened: false,
             obo_structure_check: true,
             shared_anon: std::collections::HashMap::new(),
             rdf_shared_anon: std::collections::HashMap::new(),
@@ -683,6 +696,7 @@ impl Clone for Model {
         let mut m = Model::from_parts(self.ont.clone(), clone_prefixes(&self.prefixes));
         m.banner_labels = self.banner_labels.clone();
         m.banner_docs = self.banner_docs.clone();
+        m.unopened = self.unopened;
         m.obo_structure_check = self.obo_structure_check;
         m.shared_anon = self.shared_anon.clone();
         m.rdf_shared_anon = self.rdf_shared_anon.clone();

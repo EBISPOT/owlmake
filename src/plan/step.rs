@@ -16,6 +16,10 @@ pub enum Op {
     /// resolved via the catalog) into the current ontology.
     Merge {
         inputs: Vec<String>,
+        /// `--inputs`: patterns of file names. The files there are of each when
+        /// the step runs, those an earlier step made among them, are read after
+        /// `inputs`, in name order.
+        inputs_matching: Vec<String>,
         /// `--collapse-import-closure` (default true): merge the import
         /// closure in and drop the `owl:imports` declarations. When set to false
         /// the current ontology keeps its imports as declarations and their
@@ -396,6 +400,7 @@ impl Op {
     pub fn plain_merge(inputs: Vec<String>) -> Op {
         Op::Merge {
             inputs,
+            inputs_matching: Vec::new(),
             collapse_import_closure: None,
             include_annotations: false,
             annotate_defined_by: false,
@@ -778,7 +783,8 @@ pub enum Step {
     /// same thing.
     Fallback { command: String, requires: Vec<String> },
     /// One command whose FAILURE is not an error — the shell's `cmd || true` —
-    /// as the steps it is made of, in order.
+    /// as the steps it is made of, in order. The commands of `a && b || true`
+    /// are one here: `|| true` follows the whole list `a && b`.
     ///
     /// The tolerance belongs to the ONE command, not to what precedes it. A
     /// recipe's steps are the concatenation of all its lines, so a tolerance

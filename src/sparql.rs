@@ -8,10 +8,11 @@ use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Result};
 use oxigraph::io::RdfParser;
-use oxigraph::model::{GraphName, Term};
+use oxigraph::model::{GraphName, Term, Variable};
 use oxigraph::sparql::{PreparedSparqlQuery, QueryResults, SparqlEvaluator};
 use oxigraph::store::Store;
-use spargebra::SparqlParser;
+use spargebra::algebra::{Expression, GraphPattern, OrderExpression};
+use spargebra::{Query, SparqlParser};
 
 use crate::io::Format;
 use crate::model::Model;
@@ -24,10 +25,13 @@ mod patterns;
 /// hashes its PARSED value, not its lexical form.
 ///
 /// A language tag, `xsd:string` and `xsd:anyURI` all keep the lexical string; a
-/// boolean is `Boolean.hashCode`; the integer family narrows to the smallest of
-/// `Integer`/`Long` that holds it; `xsd:decimal` strips trailing fractional zeros
-/// and becomes an integer when nothing is left after the point. `None` for
-/// anything else — a value whose hash cannot be reproduced leaves the cell alone.
+/// boolean is `Boolean.hashCode`; the integer family is an `Integer` where one
+/// holds it, a `Long` up to eighteen characters, and a `BigInteger` past them;
+/// `xsd:decimal` strips trailing fractional zeros and becomes an integer when
+/// nothing is left after the point; `xsd:float` and `xsd:double` hash the bits of
+/// the number, and `xsd:date` and `xsd:dateTime` their fields
+/// ([`date_time_hash`]). `None` for anything else — a value whose hash cannot be
+/// reproduced leaves the cell alone.
 pub(crate) fn literal_value_hash(value: &str, datatype: &str, has_lang: bool) -> Option<i32> {
     use crate::sparql::jena_order as jo;
     const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
@@ -37,12 +41,17 @@ pub(crate) fn literal_value_hash(value: &str, datatype: &str, has_lang: bool) ->
     let local = datatype.strip_prefix(XSD)?;
     let int_hash = |v: i128| -> Option<i32> {
         // `suitableInteger`: an `Integer` when it fits strictly inside the int
-        // range, else a `Long`.
+        // range.
         if v > i32::MIN as i128 && v < i32::MAX as i128 {
             Some(v as i32)
+        } else if v.to_string().len() < 19 {
+            Some((v ^ ((v as u64) >> 32) as i128) as i32)
         } else {
-            let l = i64::try_from(v).ok()?;
-            Some(((l ^ ((l as u64) >> 32) as i64) & 0xffff_ffff) as i32)
+            // A `BigInteger` hashes the 32-bit words of its magnitude, highest first.
+            let magnitude = v.unsigned_abs();
+            let words = (0..4).rev().map(|i| (magnitude >> (32 * i)) as u32).skip_while(|w| *w == 0);
+            let h = words.fold(0i32, |h, w| h.wrapping_mul(31).wrapping_add(w as i32));
+            Some(if v < 0 { h.wrapping_neg() } else { h })
         }
     };
     let h = match local {
@@ -88,38 +97,58 @@ pub(crate) fn literal_value_hash(value: &str, datatype: &str, has_lang: bool) ->
                 ih.wrapping_mul(31).wrapping_add(scale)
             }
         }
-        // A date-time parses to its FIELDS — year, month, day, hour, minute,
-        // second, fractional part and its scale, and the zone marker — and hashes
-        // over that array. Only the zoned-UTC form is reproduced; an offset zone
-        // would have to be normalised into the fields first.
-        "dateTime" => {
-            let b = value.as_bytes();
-            if b.len() != 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T'
-                || b[13] != b':' || b[16] != b':' || b[19] != b'Z'
-            {
-                return None;
-            }
-            let num = |a: usize, z: usize| value[a..z].parse::<i32>().ok();
-            let fields = [
-                num(0, 4)?,
-                num(5, 7)?,
-                num(8, 10)?,
-                num(11, 13)?,
-                num(14, 16)?,
-                num(17, 19)?,
-                0,
-                b'Z' as i32,
-                0,
-            ];
-            let mut arr: i32 = 1;
-            for f in fields {
-                arr = arr.wrapping_mul(31).wrapping_add(f);
-            }
-            31i32.wrapping_add(arr)
+        "float" => value.trim().parse::<f32>().ok()?.to_bits() as i32,
+        "double" => {
+            let bits = value.trim().parse::<f64>().ok()?.to_bits();
+            (bits ^ (bits >> 32)) as i32
         }
+        "date" | "dateTime" => date_time_hash(value.trim())?,
         _ => return None,
     };
     Some(h.wrapping_mul(31))
+}
+
+/// The hash of an `xsd:date` or an `xsd:dateTime`: over its fields — year, month,
+/// day, hour, minute, second, the digits of the fraction, the zone marker and how
+/// many digits those are. A zone's offset is carried into the fields, so a zoned
+/// time is the time it is in UTC. `None` for a date with a zone and for a text of
+/// another shape.
+fn date_time_hash(value: &str) -> Option<i32> {
+    let (date, time) = value.split_once('T').unwrap_or((value, "00:00:00"));
+    let digits = |s: &str| {
+        let is_number = (1..10).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+        is_number.then(|| s.parse::<i64>().ok())?
+    };
+    let [year, month, day] = date.split('-').map(digits).collect::<Option<Vec<_>>>()?.try_into().ok()?;
+    let (clock, offset) = match time.find(['Z', '+', '-']) {
+        None => (time, None),
+        Some(at) if &time[at..] == "Z" => (&time[..at], Some(0)),
+        Some(at) => {
+            let (hours, minutes) = time[at + 1..].split_once(':')?;
+            let offset = digits(hours)? * 60 + digits(minutes)?;
+            (&time[..at], Some(if time[at..].starts_with('-') { -offset } else { offset }))
+        }
+    };
+    let (clock, fraction) = clock.split_once('.').unwrap_or((clock, ""));
+    let [hour, minute, second] = clock.split(':').map(digits).collect::<Option<Vec<_>>>()?.try_into().ok()?;
+    let fraction = fraction.trim_end_matches('0');
+    let minutes = hour * 60 + minute - offset.unwrap_or(0);
+    let (year, month, day) =
+        crate::io::obo::civil_from_days(crate::io::obo::days_from_civil(year, month, day) + minutes.div_euclid(24 * 60));
+    let minutes = minutes.rem_euclid(24 * 60);
+    let fields = [
+        year,
+        month,
+        day,
+        minutes / 60,
+        minutes % 60,
+        second,
+        if fraction.is_empty() { 0 } else { digits(fraction)? },
+        if offset.is_some() { i64::from(b'Z') } else { 0 },
+        fraction.len() as i64,
+    ];
+    let over_fields = fields.iter().fold(1i32, |h, f| h.wrapping_mul(31).wrapping_add(*f as i32));
+    Some(31i32.wrapping_add(over_fields))
 }
 
 /// The subjects an RDF/XML document types with each `rdf:type` object, in
@@ -222,12 +251,8 @@ fn scan_object_order(rdf: &[u8]) -> ObjectOrder {
             {
                 if let Some(Frame::Node(s)) = stack.last() {
                     let lex = unescape_xml(&text[text_start..open]);
-                    let h = if has_lang {
-                        literal_value_hash(&lex, "", true)
-                    } else {
-                        literal_value_hash(&lex, dt.as_deref().unwrap_or(XSD_STRING), false)
-                    };
-                    out.push_unkeyed(pred, *s, PObj::Lit(h));
+                    let dt = dt.as_deref().unwrap_or(XSD_STRING);
+                    out.push_unkeyed(pred, *s, PObj::literal(&lex, dt, has_lang));
                 }
             }
             defaults.pop();
@@ -327,12 +352,8 @@ fn scan_object_order(rdf: &[u8]) -> ObjectOrder {
                 // A self-closing property element with no object attribute is an
                 // empty literal.
                 if let Some(Frame::Node(s)) = stack.last() {
-                    let h = if has_lang {
-                        literal_value_hash("", "", true)
-                    } else {
-                        literal_value_hash("", dt.as_deref().unwrap_or(XSD_STRING), false)
-                    };
-                    out.push_unkeyed(pred, *s, PObj::Lit(h));
+                    let dt = dt.as_deref().unwrap_or(XSD_STRING);
+                    out.push_unkeyed(pred, *s, PObj::literal("", dt, has_lang));
                 }
             }
             if !empty {
@@ -478,12 +499,22 @@ struct ObjectOrder {
 
 /// The object of a triple as the predicate index sees it: a named node, a
 /// blank node (no reproducible hash), or a literal with its value hash where
-/// the datatype models one.
+/// the datatype models one, and a digest of how it is written, which tells `01`
+/// from `1`.
 #[derive(Clone, Copy)]
 enum PObj {
     Named(u32),
     Anon,
-    Lit(Option<i32>),
+    Lit(Option<i32>, u32),
+}
+
+impl PObj {
+    fn literal(value: &str, datatype: &str, has_lang: bool) -> PObj {
+        use std::hash::{Hash, Hasher};
+        let mut written = rustc_hash::FxHasher::default();
+        (value, if has_lang { "" } else { datatype }).hash(&mut written);
+        PObj::Lit(literal_value_hash(value, datatype, has_lang), written.finish() as u32)
+    }
 }
 
 impl ObjectOrder {
@@ -677,9 +708,13 @@ mod unthreaded {
 /// drawn fresh every run — so a query that returns one would answer differently
 /// each time it ran. Number them by the order the document introduces them
 /// instead: the same document always gets the same names.
+///
+/// An ontology's graph finds a literal by its value: a pattern that asks for `1`
+/// is answered with `01` too. (`arq` reads its data into a graph of terms, where
+/// `1` finds `1` alone.)
 fn load_rendering(rendering: impl std::io::Read) -> Result<Store> {
     use oxigraph::model::{BlankNode, Quad};
-    let store = Store::new().map_err(|e| anyhow!("store init: {e}"))?;
+    let store = Store::matching_values().map_err(|e| anyhow!("store init: {e}"))?;
     let mut names: std::collections::HashMap<String, BlankNode> = Default::default();
     let mut next = 0usize;
     let mut rename = |b: &BlankNode| -> BlankNode {
@@ -841,7 +876,44 @@ impl Queryable {
     /// row with `true`/`false`; SELECT returns the projected bindings; CONSTRUCT
     /// returns the triples as N-Triples.
     pub fn query_table(&self, sparql: &str) -> Result<QueryTable> {
-        PreparedQuery::parse(sparql)?.evaluate(&self.store, |results| match results {
+        self.table(PreparedQuery::parse(sparql)?)
+    }
+
+    /// The rows of a `GROUP BY` query before its `DISTINCT`, `OFFSET` and
+    /// `LIMIT` leave any out, with a column after the query's own for each
+    /// variable it groups on and does not project.
+    pub(crate) fn grouped_rows(&self, sparql: &str) -> Result<QueryTable> {
+        self.table(PreparedQuery::parse_as(sparql, |pattern| {
+            let mut rows = every_row(pattern);
+            if let GraphPattern::Project { inner, variables } = &mut rows {
+                for key in own_group(inner).map_or(&[][..], |group| group.keys) {
+                    if !variables.contains(key) {
+                        variables.push(key.clone());
+                    }
+                }
+            }
+            rows
+        })?)
+    }
+
+    /// How many groups a `GROUP BY` query forms, those its `HAVING` leaves out
+    /// among them.
+    pub(crate) fn group_count(&self, sparql: &str) -> Result<usize> {
+        let groups = PreparedQuery::parse_as(sparql, |pattern| {
+            let rows = every_row(pattern);
+            let GraphPattern::Project { inner, .. } = &rows else { return rows };
+            let Some(group) = own_group(inner) else { return rows };
+            let (solutions, keys) = (Box::new(group.solutions.clone()), group.keys.to_vec());
+            GraphPattern::Project {
+                inner: Box::new(GraphPattern::Group { inner: solutions, variables: keys.clone(), aggregates: Vec::new() }),
+                variables: keys,
+            }
+        })?;
+        Ok(self.table(groups)?.rows.len())
+    }
+
+    fn table(&self, query: PreparedQuery) -> Result<QueryTable> {
+        query.evaluate(&self.store, |results| match results {
             QueryResults::Boolean(b) => Ok(QueryTable {
                 columns: vec!["result".to_string()],
                 rows: vec![vec![b.to_string()]],
@@ -1021,7 +1093,7 @@ impl Queryable {
                 }
                 let oh = match o {
                     PObj::Named(id) => Some(jo::node_hash(self.object_order.name(*id))),
-                    PObj::Lit(h) => *h,
+                    PObj::Lit(h, _) => *h,
                     PObj::Anon => None,
                 }?;
                 Some(jo::triple_hash(jo::node_hash(self.object_order.name(*s)), ph, oh))
@@ -1045,8 +1117,8 @@ impl Queryable {
     /// [`Queryable::predicate_pairs`] with each object in its solution-table
     /// form (see [`term_to_tsv`]), and literal objects included: a literal is
     /// read back from the store among its subject's values under the predicate,
-    /// by the value hash its slot was placed by. A literal whose value hash is
-    /// not modelled fills its slot but names no pair.
+    /// by how it is written. A literal whose value hash is not modelled fills its
+    /// slot but names no pair.
     pub fn predicate_terms(&self, predicate: &str) -> Option<Vec<(String, String)>> {
         use crate::sparql::jena_order as jo;
         let bunch = self.object_order.pred_bunch(predicate)?;
@@ -1060,15 +1132,15 @@ impl Queryable {
                 }
                 let oh = match o {
                     PObj::Named(id) => Some(jo::node_hash(self.object_order.name(*id))),
-                    PObj::Lit(h) => *h,
+                    PObj::Lit(h, _) => *h,
                     PObj::Anon => None,
                 }?;
                 Some(jo::triple_hash(jo::node_hash(self.object_order.name(*s)), ph, oh))
             })
             .collect();
-        // Each subject's literals under the predicate, as (value hash, form),
-        // handed out as the bunch reaches them.
-        let mut held: std::collections::HashMap<u32, Vec<(Option<i32>, String)>> = Default::default();
+        // Each subject's literals under the predicate, each with its cell, handed
+        // out as the bunch reaches them.
+        let mut held: std::collections::HashMap<u32, Vec<(PObj, String)>> = Default::default();
         let mut out = Vec::new();
         for i in jo::bunch_order(&hashes) {
             let (s, o) = &bunch[i];
@@ -1077,7 +1149,7 @@ impl Queryable {
                 PObj::Named(oid) => {
                     out.push((subject.to_string(), format!("<{}>", self.object_order.name(*oid))))
                 }
-                PObj::Lit(Some(h)) => {
+                PObj::Lit(Some(h), written) => {
                     let values = held.entry(*s).or_insert_with(|| {
                         let Ok(sn) = oxigraph::model::NamedNodeRef::new(subject) else {
                             return Vec::new();
@@ -1087,18 +1159,19 @@ impl Queryable {
                             .filter_map(|q| q.ok())
                             .filter_map(|q| match &q.object {
                                 Term::Literal(l) => Some((
-                                    literal_value_hash(l.value(), l.datatype().as_str(), l.language().is_some()),
+                                    PObj::literal(l.value(), l.datatype().as_str(), l.language().is_some()),
                                     term_to_tsv(&q.object),
                                 )),
                                 _ => None,
                             })
                             .collect()
                     });
-                    if let Some(at) = values.iter().position(|(vh, _)| *vh == Some(*h)) {
+                    let is = |l: &(PObj, String)| matches!(l.0, PObj::Lit(Some(vh), w) if vh == *h && w == *written);
+                    if let Some(at) = values.iter().position(is) {
                         out.push((subject.to_string(), values.remove(at).1));
                     }
                 }
-                PObj::Lit(None) | PObj::Anon => {}
+                PObj::Lit(None, _) | PObj::Anon => {}
             }
         }
         Some(out)
@@ -1469,13 +1542,10 @@ const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 fn jena_bare_literal<'a>(lex: &'a str, datatype: &str) -> Option<&'a str> {
     let Some(local) = datatype.strip_prefix(XSD) else { return None };
     match local {
-        // An optional sign then at least one digit. The derived integer types
-        // (int, long, nonNegativeInteger, …) share that lexical space and
-        // abbreviate the same way, so a `COUNT()` typed as any of them comes out
-        // bare.
-        "integer" | "int" | "long" | "short" | "byte" | "nonNegativeInteger"
-        | "nonPositiveInteger" | "negativeInteger" | "positiveInteger" | "unsignedInt"
-        | "unsignedLong" | "unsignedShort" | "unsignedByte" => {
+        // An optional sign then at least one digit. The datatypes derived from it
+        // (int, long, nonNegativeInteger, …) are not abbreviated: a bare number
+        // would read back as an `xsd:integer`.
+        "integer" => {
             let digits = lex.strip_prefix(['+', '-']).unwrap_or(lex);
             (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some(lex)
         }
@@ -1728,93 +1798,9 @@ pub enum QueryOutput {
     Graph(Vec<u8>),
 }
 
-
-/// Wrap a bare variable inside `GROUP_CONCAT(…)` in `STR(…)`.
-///
-/// SPARQL 1.1 leaves GROUP_CONCAT over a non-string literal to the
-/// implementation, and oxigraph makes the whole aggregate UNBOUND rather than
-/// concatenating the lexical form. Curated queries are written expecting the
-/// lexical form: MONDO's `obsoletioncandidates-withcomment.sparql` concatenates
-/// `IAO:0000233` values, which are `xsd:anyURI`, so without this rewrite all 420
-/// issue links come out blank instead of populating the column. Rewriting
-/// `GROUP_CONCAT(DISTINCT ?issue_)` to `GROUP_CONCAT(DISTINCT STR(?issue_))`
-/// makes the lexical form explicit.
-///
-/// Deliberately narrow: only a bare `?var`/`$var` as the sole argument is
-/// rewritten (optionally after `DISTINCT`, optionally before `;SEPARATOR=…`).
-/// Any more complex expression is left exactly as written. One behaviour
-/// difference remains and is accepted: `DISTINCT` then dedupes on the lexical
-/// form rather than on the term, so two values differing only in datatype
-/// collapse. No MONDO query has such a pair.
-pub fn coerce_group_concat(sparql: &str) -> String {
-    let bytes = sparql.as_bytes();
-    let lower = sparql.to_ascii_lowercase();
-    let mut out = String::with_capacity(sparql.len() + 32);
-    let mut i = 0usize;
-    while let Some(rel) = lower[i..].find("group_concat") {
-        let start = i + rel;
-        // Must be a whole token, not the tail of a longer name.
-        let prev_ok = start == 0 || !is_name_char(bytes[start - 1]);
-        let mut j = start + "group_concat".len();
-        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-            j += 1;
-        }
-        if !prev_ok || j >= bytes.len() || bytes[j] != b'(' {
-            out.push_str(&sparql[i..start + "group_concat".len()]);
-            i = start + "group_concat".len();
-            continue;
-        }
-        j += 1; // past '('
-        let arg_open = j;
-        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-            j += 1;
-        }
-        // Optional DISTINCT.
-        if lower[j..].starts_with("distinct") {
-            let after = j + "distinct".len();
-            if after < bytes.len() && (bytes[after].is_ascii_whitespace() || bytes[after] == b'?' || bytes[after] == b'$') {
-                j = after;
-                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                    j += 1;
-                }
-            }
-        }
-        let var_start = j;
-        if j < bytes.len() && (bytes[j] == b'?' || bytes[j] == b'$') {
-            j += 1;
-            while j < bytes.len() && is_name_char(bytes[j]) {
-                j += 1;
-            }
-            let var_end = j;
-            let mut k = j;
-            while k < bytes.len() && bytes[k].is_ascii_whitespace() {
-                k += 1;
-            }
-            // The variable must be the WHOLE argument: `)` or the separator follows.
-            if var_end > var_start + 1 && k < bytes.len() && (bytes[k] == b')' || bytes[k] == b';') {
-                out.push_str(&sparql[i..arg_open]);
-                out.push_str(&sparql[arg_open..var_start]);
-                out.push_str("STR(");
-                out.push_str(&sparql[var_start..var_end]);
-                out.push(')');
-                i = var_end;
-                continue;
-            }
-        }
-        out.push_str(&sparql[i..arg_open]);
-        i = arg_open;
-    }
-    out.push_str(&sparql[i..]);
-    out
-}
-
-fn is_name_char(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
-}
-
 /// A query parsed the way owlmake evaluates every query: its text through
-/// [`prepare`], and each `REGEX` and `REPLACE` in it evaluated by owlmake
-/// ([`patterns`]).
+/// [`coerce_having_aliases`], and each `REGEX` and `REPLACE` in it evaluated by
+/// owlmake ([`patterns`]).
 /// [`update`] parses an update the same way. No other path hands a query or an
 /// update to the engine (`tests/architecture.rs`), so no command reads one
 /// differently from another.
@@ -1825,8 +1811,19 @@ pub(crate) struct PreparedQuery {
 
 impl PreparedQuery {
     pub(crate) fn parse(sparql: &str) -> Result<PreparedQuery> {
-        let mut query =
-            SparqlParser::new().parse_query(&prepare(sparql)).map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
+        PreparedQuery::parse_as(sparql, |pattern| pattern)
+    }
+
+    /// The query with `rewrite` applied to its pattern.
+    fn parse_as(sparql: &str, rewrite: impl FnOnce(GraphPattern) -> GraphPattern) -> Result<PreparedQuery> {
+        let mut query = SparqlParser::new()
+            .parse_query(&coerce_having_aliases(sparql))
+            .map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
+        let (Query::Select { pattern, .. }
+        | Query::Construct { pattern, .. }
+        | Query::Describe { pattern, .. }
+        | Query::Ask { pattern, .. }) = &mut query;
+        *pattern = rewrite(std::mem::take(pattern));
         patterns::route_query(&mut query).map_err(|why| anyhow!("{why}"))?;
         let patterns = Arc::new(patterns::Patterns::default());
         Ok(PreparedQuery { query: patterns.register(SparqlEvaluator::new()).for_query(query), patterns })
@@ -1858,8 +1855,9 @@ impl PreparedQuery {
 /// Apply the update `sparql` to `store`, parsed as [`PreparedQuery`] parses a
 /// query.
 pub(crate) fn update(store: &Store, sparql: &str) -> Result<()> {
-    let mut update =
-        SparqlParser::new().parse_update(&prepare(sparql)).map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
+    let mut update = SparqlParser::new()
+        .parse_update(&coerce_having_aliases(sparql))
+        .map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
     patterns::route_update(&mut update).map_err(|why| anyhow!("{why}"))?;
     let patterns = Arc::new(patterns::Patterns::default());
     let applied = patterns.register(SparqlEvaluator::new()).for_update(update).on_store(store).execute();
@@ -1867,22 +1865,8 @@ pub(crate) fn update(store: &Store, sparql: &str) -> Result<()> {
     applied.map_err(|e| anyhow!("{e}"))
 }
 
-/// Everything a query or update's text goes through before it is parsed.
-///
-/// Two textual rewrites accept query shapes curated repo queries rely on but
-/// oxigraph reads strictly, and each has its own failure mode without them:
-/// without [`coerce_group_concat`] the rows still come back but the aggregate is
-/// UNBOUND, so the column is blank in every one; without
-/// [`coerce_having_aliases`] the comparison errors, the group is filtered out,
-/// and the query returns no rows at all. Composed here, and reached only
-/// through [`PreparedQuery::parse`] and [`update`], so that no two ways of
-/// running SPARQL can drift apart.
-fn prepare(sparql: &str) -> String {
-    coerce_having_aliases(&coerce_group_concat(sparql))
-}
-
 // ---------------------------------------------------------------------------
-// Lexical scaffolding shared by the textual rewrites
+// Lexical scaffolding for reading a query as text
 // ---------------------------------------------------------------------------
 
 /// Which byte positions of `sparql` are *code* — i.e. outside a string literal,
@@ -2131,6 +2115,11 @@ pub fn coerce_having_aliases(sparql: &str) -> String {
     apply_edits(sparql, edits)
 }
 
+/// A byte of a variable's name.
+fn is_name_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
 /// The `(<expr> AS ?alias)` bindings of one SELECT clause, as `(alias, expr)`.
 fn select_aliases(
     sparql: &str,
@@ -2235,13 +2224,64 @@ pub(crate) struct SolutionModifiers {
     /// implicit group. A key that is an unnamed expression carries a name no
     /// projection can show.
     pub group_by: Vec<String>,
+    /// Whether a `HAVING`, or a `VALUES` after the query, may leave groups out.
+    pub filters_groups: bool,
+    /// Whether the query is a `SELECT DISTINCT`.
+    pub distinct: bool,
+    /// Whether the query is a `SELECT REDUCED`.
+    pub reduced: bool,
+    /// How many rows its `OFFSET` passes over.
+    pub offset: usize,
+    /// How many rows its `LIMIT` keeps.
+    pub limit: Option<usize>,
+}
+
+/// A query's own `GROUP BY`.
+struct OwnGroup<'a> {
+    /// The solutions it groups.
+    solutions: &'a GraphPattern,
+    /// The variables it groups them on.
+    keys: &'a [Variable],
+    /// Whether a `HAVING`, or a `VALUES` after the query, may leave groups out.
+    filtered: bool,
+}
+
+/// The query's own `GROUP BY`, from what its projection reads: the SELECT
+/// bindings, the trailing VALUES join and the HAVING filter wrap the group. A
+/// projection among them belongs to a subquery.
+fn own_group(mut read: &GraphPattern) -> Option<OwnGroup<'_>> {
+    let mut filtered = false;
+    loop {
+        read = match read {
+            GraphPattern::Extend { inner, .. } => inner,
+            GraphPattern::Filter { inner, .. } => {
+                filtered = true;
+                inner
+            }
+            GraphPattern::Join { left, right } if matches!(**right, GraphPattern::Values { .. }) => {
+                filtered = true;
+                left
+            }
+            GraphPattern::Group { inner, variables, .. } => {
+                return Some(OwnGroup { solutions: inner, keys: variables, filtered })
+            }
+            _ => return None,
+        };
+    }
+}
+
+/// A query's pattern without its `DISTINCT`, `OFFSET` and `LIMIT`.
+fn every_row(mut pattern: GraphPattern) -> GraphPattern {
+    while let GraphPattern::Slice { inner, .. } | GraphPattern::Distinct { inner } | GraphPattern::Reduced { inner } =
+        pattern
+    {
+        pattern = *inner;
+    }
+    pattern
 }
 
 /// The [`SolutionModifiers`] of `sparql`. A text that is not a query has none.
 pub(crate) fn solution_modifiers(sparql: &str) -> SolutionModifiers {
-    use spargebra::algebra::{Expression, GraphPattern, OrderExpression};
-    use spargebra::Query;
-
     fn sorts(p: &GraphPattern) -> bool {
         match p {
             GraphPattern::OrderBy { .. } => true,
@@ -2263,11 +2303,9 @@ pub(crate) fn solution_modifiers(sparql: &str) -> SolutionModifiers {
         }
     }
 
-    // The textual rewrite of the aggregates, and not the one that inlines a
-    // SELECT alias into `ORDER BY`: the condition is wanted as the query wrote
-    // it.
-    let text = coerce_group_concat(sparql);
-    let Ok(query) = SparqlParser::new().parse_query(&text) else {
+    // Parsed as it stands, without the rewrite that inlines a SELECT alias into
+    // `ORDER BY`: the condition is wanted as the query wrote it.
+    let Ok(query) = SparqlParser::new().parse_query(sparql) else {
         return SolutionModifiers::default();
     };
     let (Query::Select { pattern, .. }
@@ -2278,13 +2316,15 @@ pub(crate) fn solution_modifiers(sparql: &str) -> SolutionModifiers {
     let mut out = SolutionModifiers { sorts_anywhere: sorts(pattern), ..Default::default() };
     // The query's own modifiers wrap its WHERE clause in a fixed nesting,
     // outermost first: slice, distinct, the projection, the order, then the
-    // SELECT bindings, the trailing VALUES join and the HAVING filter over the
-    // group. A projection below the first one belongs to a subquery.
+    // group ([`own_group`]).
     let mut p = pattern;
-    if let GraphPattern::Slice { inner, .. } = p {
+    if let GraphPattern::Slice { inner, start, length } = p {
+        (out.offset, out.limit) = (*start, *length);
         p = inner;
     }
     if let GraphPattern::Distinct { inner } | GraphPattern::Reduced { inner } = p {
+        out.distinct = matches!(p, GraphPattern::Distinct { .. });
+        out.reduced = !out.distinct;
         p = inner;
     }
     let GraphPattern::Project { inner, .. } = p else { return out };
@@ -2304,16 +2344,9 @@ pub(crate) fn solution_modifiers(sparql: &str) -> SolutionModifiers {
         out.order_by = Some(expression.iter().map(key).collect());
         p = inner;
     }
-    loop {
-        p = match p {
-            GraphPattern::Extend { inner, .. } | GraphPattern::Filter { inner, .. } => inner,
-            GraphPattern::Join { left, right } if matches!(**right, GraphPattern::Values { .. }) => left,
-            GraphPattern::Group { variables, .. } => {
-                out.group_by = variables.iter().map(|v| v.as_str().to_string()).collect();
-                break;
-            }
-            _ => break,
-        };
+    if let Some(group) = own_group(p) {
+        out.group_by = group.keys.iter().map(|v| v.as_str().to_string()).collect();
+        out.filters_groups = group.filtered;
     }
     out
 }
@@ -2433,45 +2466,6 @@ fn escape_csv(s: &str) -> String {
 /// Validate that the SPARQL string is parseable (so callers can fail fast).
 pub fn check_query(sparql: &str) -> Result<()> {
     PreparedQuery::parse(sparql).map(|_| ())
-}
-
-#[cfg(test)]
-mod group_concat_tests {
-    use super::coerce_group_concat;
-
-    #[test]
-    fn wraps_a_bare_variable() {
-        let q = "SELECT (GROUP_CONCAT(DISTINCT ?issue_;SEPARATOR=\"|\") AS ?issue) WHERE {}";
-        assert!(coerce_group_concat(q).contains("GROUP_CONCAT(DISTINCT STR(?issue_);SEPARATOR=\"|\")"));
-    }
-
-    #[test]
-    fn wraps_without_distinct_or_separator() {
-        assert_eq!(
-            coerce_group_concat("(GROUP_CONCAT(?x) AS ?y)"),
-            "(GROUP_CONCAT(STR(?x)) AS ?y)"
-        );
-    }
-
-    #[test]
-    fn leaves_a_complex_argument_alone() {
-        let q = "(GROUP_CONCAT(CONCAT(?a, ?b)) AS ?y)";
-        assert_eq!(coerce_group_concat(q), q);
-        let q2 = "(GROUP_CONCAT(STR(?a)) AS ?y)";
-        assert_eq!(coerce_group_concat(q2), q2);
-    }
-
-    #[test]
-    fn leaves_other_aggregates_and_names_alone() {
-        let q = "SELECT (COUNT(?x) AS ?n) (SUM(?y) AS ?s) WHERE { ?x ?p ?group_concat_thing }";
-        assert_eq!(coerce_group_concat(q), q);
-    }
-
-    #[test]
-    fn handles_several_in_one_query() {
-        let out = coerce_group_concat("(GROUP_CONCAT(DISTINCT ?a;SEPARATOR=\"|\") AS ?x) (GROUP_CONCAT(DISTINCT ?b;SEPARATOR=\"|\") AS ?y)");
-        assert!(out.contains("STR(?a)") && out.contains("STR(?b)"));
-    }
 }
 
 #[cfg(test)]
@@ -2604,7 +2598,6 @@ mod tsv_literal_tests {
     fn numeric_and_boolean_literals_lose_their_datatype() {
         assert_eq!(tsv("2", "http://www.w3.org/2001/XMLSchema#integer"), "2");
         assert_eq!(tsv("-17", "http://www.w3.org/2001/XMLSchema#integer"), "-17");
-        assert_eq!(tsv("16093", "http://www.w3.org/2001/XMLSchema#int"), "16093");
         assert_eq!(tsv("1.5", "http://www.w3.org/2001/XMLSchema#decimal"), "1.5");
         assert_eq!(tsv("1e3", "http://www.w3.org/2001/XMLSchema#double"), "1e3");
         assert_eq!(tsv("true", "http://www.w3.org/2001/XMLSchema#boolean"), "true");
@@ -2632,6 +2625,11 @@ mod tsv_literal_tests {
         assert_eq!(
             tsv("TRUE", "http://www.w3.org/2001/XMLSchema#boolean"),
             "\"TRUE\"^^<http://www.w3.org/2001/XMLSchema#boolean>"
+        );
+        // Neither is a datatype derived from xsd:integer.
+        assert_eq!(
+            tsv("16093", "http://www.w3.org/2001/XMLSchema#int"),
+            "\"16093\"^^<http://www.w3.org/2001/XMLSchema#int>"
         );
         // xsd:string stays quoted but drops the datatype (EFO basic-report.tsv).
         assert_eq!(tsv("a b", "http://www.w3.org/2001/XMLSchema#string"), "\"a b\"");
@@ -2701,6 +2699,20 @@ mod solution_modifier_tests {
         // An implicit group has no key, and neither has a clause in a comment.
         assert!(group("SELECT (COUNT(?o) AS ?n) WHERE { ?s ?p ?o }").is_empty());
         assert!(group("# group by ?s\nSELECT ?s WHERE { ?s ?p \"GROUP BY ?s\" }").is_empty());
+    }
+
+    #[test]
+    fn what_leaves_groups_and_rows_out() {
+        const GROUPED: &str = "(COUNT(?o) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s";
+        let m = solution_modifiers(&format!("SELECT DISTINCT ?s {GROUPED} HAVING (COUNT(?o) > 1) LIMIT 5 OFFSET 2"));
+        assert!(m.filters_groups && m.distinct && !m.reduced);
+        assert_eq!((m.offset, m.limit), (2, Some(5)));
+        let m = solution_modifiers(&format!("SELECT REDUCED ?s {GROUPED}"));
+        assert!(m.reduced && !m.distinct && !m.filters_groups);
+        assert_eq!((m.offset, m.limit), (0, None));
+        // A subquery's are not the query's own.
+        let m = solution_modifiers(&format!("SELECT ?s WHERE {{ {{ SELECT DISTINCT ?s {GROUPED} LIMIT 5 }} }}"));
+        assert!(!m.distinct && m.limit.is_none());
     }
 
     #[test]

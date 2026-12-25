@@ -31,7 +31,13 @@
 //! chain: it is built only when the target that needs it is out of date, and
 //! it is removed once the chain is done unless the pattern target it was made
 //! from is kept ([`Plan::transient_targets`]).
+//!
+//! A plan also states, each as a target of its own, the targets its build asks for
+//! by name and a pattern target makes. Whether there is a rule for one of those is
+//! the same question, and it too is put to the tree when a build runs
+//! ([`PatternMade`]).
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -305,6 +311,126 @@ fn built_otherwise(plan: &Plan, name: &str) -> bool {
         || plan.merged_import.as_deref() == Some(name)
 }
 
+/// The targets of a plan that its pattern targets make, and what decides whether
+/// there is a rule for one.
+///
+/// A plan states every target its build asks for, those only a pattern target
+/// makes among them: MONDO's `p1` needs `dosdp-merge-acute`, which
+/// `dosdp-merge-{stem}` makes, by way of three more, from `acute.tsv`. A pattern
+/// target applies to a name only where each prerequisite it gives that name is
+/// there to build from, so while no `acute.tsv` is there and nothing makes one
+/// the build has no rule for any of the four. That is a fact about the files the
+/// repository holds and not about the build: the plan states the targets either
+/// way, and [`missing_for`](Self::missing_for) reads the tree each time it is
+/// asked, so a curator who adds the table has the targets.
+pub struct PatternMade {
+    /// Each target a pattern target makes, with what the pattern target gives
+    /// it to be made from.
+    made: HashMap<String, Vec<String>>,
+    /// What a target with a rule of its own needs. A name the build spells out
+    /// is one a pattern target counts on, whether or not anything makes it: a
+    /// target made from it has a rule, and fails for want of that file.
+    named: HashSet<String>,
+    /// What there is to build from besides: the targets with a rule of their own
+    /// and the files their recipes write beside them, and what owlmake builds
+    /// itself.
+    provided: HashSet<String>,
+    /// Each file the recipe of a target a pattern target makes writes beside
+    /// that target, with the targets that write it.
+    written: HashMap<String, Vec<String>>,
+}
+
+impl PatternMade {
+    /// The targets of `plan` that are what one of its pattern targets makes for
+    /// their name, and what else the plan has to build from.
+    ///
+    /// A target is told by what it is: made for the name it has, the pattern
+    /// target has the same steps, from the same input. One that needs more than
+    /// that is made by the pattern target all the same.
+    pub fn of(plan: &Plan) -> Result<PatternMade> {
+        let text = |a: &ArtefactPlan| -> Result<serde_json::Value> {
+            let spec = crate::spec::ArtefactSpec::from_plan(a);
+            Ok(serde_json::to_value((&spec.input, &spec.steps, &spec.side_effect_only, &spec.stdout_file, &spec.made_by))?)
+        };
+        let mut found =
+            PatternMade { made: HashMap::new(), named: HashSet::new(), provided: HashSet::new(), written: HashMap::new() };
+        for a in plan.artefacts.iter().chain(&plan.prerequisites).filter(|a| !a.missing_rule) {
+            let mut needs = None;
+            for pattern in plan.pattern_targets.iter().filter(|p| !p.steps.is_empty() && !p.missing_rule) {
+                let Some(stem) = Stem::of(&pattern.target, STEM, &a.target) else { continue };
+                let made = made_for(pattern, &stem)?;
+                if made.needs.iter().all(|n| a.needs.contains(n)) && text(&made)? == text(a)? {
+                    needs = Some(made.needs);
+                    break;
+                }
+            }
+            let beside: Vec<String> = super::gaps::recipe_outputs(&a.steps)
+                .into_iter()
+                .chain(super::gaps::step_outputs(&a.steps))
+                .filter(|f| *f != a.target)
+                .collect();
+            match needs {
+                Some(needs) => {
+                    for file in beside {
+                        found.written.entry(file).or_default().push(a.target.clone());
+                    }
+                    found.made.insert(a.target.clone(), needs);
+                }
+                None => {
+                    found.provided.insert(a.target.clone());
+                    found.provided.extend(beside);
+                    found.named.extend(a.needs.iter().cloned());
+                }
+            }
+        }
+        found.provided.extend(plan.phony.iter().chain(&plan.native_targets).chain(&plan.merged_import).cloned());
+        found.provided.extend(plan.imports.iter().map(|i| i.output.clone()));
+        Ok(found)
+    }
+
+    /// The file for want of which the build has no rule for `target`: one that
+    /// `exists` does not find and nothing makes, where the pattern target that
+    /// makes `target` begins. `None` where there is a rule.
+    pub fn missing_for(&self, target: &str, exists: &dyn Fn(&str) -> bool) -> Option<String> {
+        self.missing(target, exists, &mut Vec::new())
+    }
+
+    fn missing<'s>(
+        &'s self,
+        target: &str,
+        exists: &dyn Fn(&str) -> bool,
+        chain: &mut Vec<&'s str>,
+    ) -> Option<String> {
+        let (target, needs) = self.made.get_key_value(target)?;
+        chain.push(target);
+        let missing = needs.iter().find_map(|need| {
+            // The reference image's plugins and data files are owlmake's own.
+            let served = need == "all_robot_plugins"
+                || need.ends_with(".jar")
+                || crate::build::recipe::is_served_image_asset(need);
+            if served || self.provided.contains(need) || self.named.contains(need) || exists(need) {
+                return None;
+            }
+            // Made by a pattern target in turn, or written beside a target one
+            // makes: the first of these that has a rule will do.
+            let mut wanting = Some(need.clone());
+            for maker in std::iter::once(need).chain(self.written.get(need).into_iter().flatten()) {
+                if !self.made.contains_key(maker) || chain.contains(&maker.as_str()) {
+                    continue;
+                }
+                match self.missing(maker, exists, chain) {
+                    None => return None,
+                    lacked if maker == need => wanting = lacked,
+                    _ => {}
+                }
+            }
+            wanting
+        });
+        chain.pop();
+        missing
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,6 +445,54 @@ mod tests {
 
     fn plan(patterns: Vec<ArtefactPlan>, targets: Vec<ArtefactPlan>) -> Plan {
         Plan { pattern_targets: patterns, prerequisites: targets, ..Default::default() }
+    }
+
+    /// MONDO's chain: `p1` asks for a target three pattern targets make, one from
+    /// another, from a table that is not there.
+    #[test]
+    fn a_target_a_pattern_makes_from_a_file_nothing_makes_has_no_rule_until_the_file_is_there() {
+        let patterns = vec![
+            target("merge-{stem}", &["data/{stem}.owl", "tmp/{stem}.ru"], "merge {stem}"),
+            target("data/{stem}.owl", &["data/{stem}.tsv"], "generate {stem}"),
+            target("tmp/{stem}.ru", &["data/{stem}.owl"], "terms > tmp/{stem}.ru"),
+        ];
+        let mut targets: Vec<ArtefactPlan> = patterns.iter().map(|p| made_for(p, &stem("", "acute")).unwrap()).collect();
+        targets.push(target("p1", &["merge-acute"], ""));
+        // A rule of its own for a name of the same shape, and what is made from it.
+        targets.push(target("data/own.owl", &["data/own.tsv"], "written by hand"));
+        targets.push(made_for(&patterns[2], &stem("", "own")).unwrap());
+        let p = plan(patterns, targets);
+        let made = PatternMade::of(&p).unwrap();
+        let none = |_: &str| false;
+        for name in ["merge-acute", "data/acute.owl", "tmp/acute.ru"] {
+            assert_eq!(made.missing_for(name, &none).as_deref(), Some("data/acute.tsv"), "{name}");
+            assert_eq!(made.missing_for(name, &|f| f == "data/acute.tsv"), None, "{name}");
+        }
+        // `p1` and `data/own.owl` have rules of their own, whatever is missing.
+        for name in ["p1", "data/own.owl", "tmp/own.ru"] {
+            assert_eq!(made.missing_for(name, &none), None, "{name}");
+        }
+    }
+
+    /// A name a rule of its own needs is one a pattern target counts on, and so is
+    /// a file a recipe writes beside its target, while that target has a rule.
+    #[test]
+    fn a_name_the_build_spells_out_or_writes_is_there_to_build_from() {
+        let patterns =
+            vec![target("x-{stem}", &["foo-{stem}"], "x"), target("fix-{stem}", &["raw-{stem}"], "fix > foo-{stem}")];
+        let targets = |more: Vec<ArtefactPlan>| {
+            let mut t = vec![made_for(&patterns[0], &stem("", "a")).unwrap()];
+            t.extend(more);
+            plan(patterns.clone(), t)
+        };
+        let missing = |p: &Plan, exists: &dyn Fn(&str) -> bool| PatternMade::of(p).unwrap().missing_for("x-a", exists);
+        let none = |_: &str| false;
+        assert_eq!(missing(&targets(vec![]), &none).as_deref(), Some("foo-a"));
+        assert_eq!(missing(&targets(vec![target("all", &["foo-a"], "")]), &none), None);
+        assert_eq!(missing(&targets(vec![target("all", &[], "gen > foo-a")]), &none), None);
+        let written = targets(vec![made_for(&patterns[1], &stem("", "a")).unwrap()]);
+        assert_eq!(missing(&written, &none).as_deref(), Some("foo-a"));
+        assert_eq!(missing(&written, &|f| f == "raw-a"), None);
     }
 
     fn empty_dir(test: &str) -> std::path::PathBuf {

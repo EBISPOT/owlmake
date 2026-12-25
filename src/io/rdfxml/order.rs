@@ -832,6 +832,12 @@ impl Order {
         &self.terms.names[t as usize]
     }
 
+    /// Whether `t` is a node of the ontology's header: typed `owl:Ontology`, or
+    /// either end of an `owl:imports`. Known once the document is complete.
+    pub(crate) fn is_ontology(&self, t: Term) -> bool {
+        self.ontologies.contains(&t)
+    }
+
     /// The term the reader takes `t` as: a term of an older vocabulary — OWL
     /// 1.1, DAML+OIL, deprecated OWL 2 names — as the current one.
     pub(crate) fn synonym(&self, t: Term) -> Term {

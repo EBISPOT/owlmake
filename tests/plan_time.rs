@@ -162,6 +162,10 @@ fn stated_patterns(plan: &str) -> Vec<String> {
                     }
                     out.push(line);
                 }
+                // A pattern whose files a step reads as it runs.
+                if let Some(pattern) = value.get("matching").and_then(|m| m.as_str()) {
+                    out.push(pattern.to_string());
+                }
                 fields.iter().for_each(|(_, v)| walk(v, out));
             }
             _ => {}
@@ -345,7 +349,7 @@ fn a_plan_does_not_change_when_files_come_and_go() {
             };
             let (before, after) = (plan(&format!("{change}-before"), false), plan(&format!("{change}-after"), true));
             assert_eq!(before, after, "{label}: the plan changed with the files there are");
-            assert!(before.contains("each:"), "{label}: the plan states no pattern\n{before}");
+            assert!(!stated_patterns(&before).is_empty(), "{label}: the plan states no pattern\n{before}");
             for file in changed_files(fixture, change) {
                 assert!(!before.contains(&file), "{label}: the plan names `{file}`\n{before}");
             }
@@ -579,6 +583,71 @@ fn a_plan_alone_builds_what_make_builds_after_the_world_changed() {
         assert_leaves_what_make_leaves(fixture, &fresh, "from a fresh plan", &stderr);
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// A switch given as an option is the switch given as its assignment: `--keep
+/// imports` is `IMP=false`, for the build and for every make its recipes start,
+/// each of which goes by its own command line first (`$(MAKE) IMP=true`). So
+/// every fixture GNU Make was given switches for is built from its plan alone
+/// under the options that say the same, and writes and leaves what it did.
+#[test]
+fn a_switch_given_as_an_option_builds_what_its_assignment_builds() {
+    let option = |assignment: &str, older: bool| -> Option<[&'static str; 2]> {
+        Some(match (assignment, older) {
+            ("IMP=false", false) => ["--keep", "imports"],
+            ("MIR=false", false) => ["--keep", "mirrors"],
+            ("PAT=false", false) => ["--keep", "patterns"],
+            ("BRI=false", false) => ["--keep", "bridges"],
+            ("IMP=false", true) => ["--imports", "cached"],
+            ("PAT=false", true) => ["--patterns", "cached"],
+            _ => return None,
+        })
+    };
+    let mut built = 0;
+    for fixture in fixtures().iter().filter(|f| !is_refused(f) && !f.join("no-build").is_file()) {
+        let given = lines(fixture, "build-args");
+        for older in [false, true] {
+            let Some(options) = given.iter().map(|a| option(a, older)).collect::<Option<Vec<_>>>() else { continue };
+            if options.is_empty() {
+                continue;
+            }
+            let dir = repository(fixture, "options");
+            let (ok, _, stderr) = om(&dir, &["make", "--regenerate", "--plan-only"]);
+            assert!(ok, "{}: {stderr}", name(fixture));
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+            // A switch no conditional reads is no switch of the build, and its
+            // assignment says nothing.
+            let plan: serde_yaml::Value =
+                serde_yaml::from_str(&std::fs::read_to_string(dir.join("owlmake.yaml")).unwrap()).unwrap();
+            let read = |a: &String| plan.get("gating_flags").and_then(|f| f.get(a.split('=').next().unwrap())).is_some();
+            if !given.iter().all(read) {
+                let _ = std::fs::remove_dir_all(&dir);
+                continue;
+            }
+            change_the_world(fixture, &dir);
+            let targets = targets(fixture);
+            let args: Vec<&str> = ["make"]
+                .into_iter()
+                .chain(targets.iter().map(String::as_str))
+                .chain(options.iter().flatten().copied())
+                .collect();
+            let (ok, _, stderr) = om(&dir, &args);
+            assert!(ok, "{} under {options:?}: {stderr}", name(fixture));
+            let after = files(&dir);
+            for (file, bytes) in &files(&fixture.join("expect")) {
+                assert_eq!(
+                    after.get(file).map(|b| String::from_utf8_lossy(b).into_owned()),
+                    Some(String::from_utf8_lossy(bytes).into_owned()),
+                    "{}: `{file}` built under {options:?}, against GNU Make under {given:?}\n{stderr}",
+                    name(fixture)
+                );
+            }
+            assert_leaves_what_make_leaves(fixture, &after, &format!("under {options:?}"), &stderr);
+            let _ = std::fs::remove_dir_all(&dir);
+            built += 1;
+        }
+    }
+    assert!(built >= 6, "builds under options: {built}");
 }
 
 /// The files a build leaves are the ones GNU Make leaves (`expect-left`): a file

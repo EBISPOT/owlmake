@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+use super::robot::before_comment;
 use crate::plan::stems::Stem;
 use crate::plan::step::Step;
 
@@ -635,7 +636,7 @@ impl MakeModel {
                     let l = &logical[i];
                     if let Some(stripped) = l.strip_prefix('\t') {
                         if cond.iter().all(|c| c.active) {
-                            recipe.push(stripped.to_string());
+                            recipe.push(before_comment(stripped).to_string());
                         }
                         i += 1;
                         continue;
@@ -1942,6 +1943,10 @@ pub(super) fn inert_target(target: &str) -> bool {
 /// Inside double quotes the line goes on as the shell reads it: the
 /// backslash-newline and the tab that opens the next line are taken out, and
 /// the rest of that line is the quoted text.
+///
+/// A backslash at the end of a shell comment is part of the comment, which its
+/// newline ends: what the next line holds is no part of the command before
+/// it. `echo a # note \`, `echo b` is `echo a; echo b`.
 fn join_continuations(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
@@ -1952,6 +1957,12 @@ fn join_continuations(text: &str) -> Vec<String> {
             cur.truncate(cur.trim_end_matches([' ', '\t']).len());
             cur.push(' ');
             cur.push_str(line.trim_start_matches([' ', '\t']));
+        } else if cont && before_comment(&cur).len() < cur.len() {
+            cur.truncate(before_comment(&cur).len());
+            if !expects_more(&cur) {
+                cur.push_str("; ");
+            }
+            cur.push_str(line.trim_start());
         } else if cont && open_double_quote(&cur) {
             cur.push_str(line.strip_prefix('\t').unwrap_or(line));
         } else if cont {
@@ -2009,6 +2020,20 @@ fn without_heap_size(value: &str) -> &str {
         Some((word, rest)) if word.starts_with("OWLTOOLS_MEMORY=") && !rest.trim().is_empty() => rest.trim_start(),
         _ => value,
     }
+}
+
+/// Whether a newline after the recipe line `line` ends no command: `line` holds
+/// none yet, or it ends in an operator, a reserved word or the `)` of a `case`
+/// pattern, which the shell reads a command after.
+fn expects_more(line: &str) -> bool {
+    let line = line.trim_start_matches(['\t', ' ', '@', '+', '-']).trim_end();
+    line.is_empty()
+        || line.ends_with([';', '&', '|', '('])
+        || line.ends_with(')') && line.matches(')').count() > line.matches('(').count()
+        || matches!(
+            line.split_whitespace().next_back(),
+            Some("if" | "then" | "elif" | "else" | "while" | "until" | "do" | "in" | "{" | "!")
+        )
 }
 
 /// Whether the shell, reading `line`, is inside double quotes at its end: a
@@ -2161,9 +2186,9 @@ fn strip_comment(line: &str) -> String {
     // and a query built from it is what reaches the SPARQL endpoint — `owl\#` is
     // not an IRI.
     //
-    // Only non-recipe lines are stripped — every call site passes an assignment,
-    // rule or directive line — so a recipe line keeps any '#' it carries and hands
-    // it to the command intact.
+    // Only non-recipe lines are stripped here — every call site passes an
+    // assignment, rule or directive line. A recipe line is its shell's to read,
+    // whose comments are another matter ([`before_comment`]).
     let mut out = String::new();
     let mut backslashes = 0usize;
     for c in line.chars() {
@@ -2727,6 +2752,9 @@ fn park(expanded: &str, target: &str, listed: Listed) -> Parked {
         line.push_str(&parked_word(held.len()));
         held.push((h.clone(), if single || double { Quoting::Quoted } else { Quoting::Bare }));
     }
+    // A comment that came out of a variable's value, and the commands in it.
+    line.truncate(before_comment(&line).len());
+    held.truncate((0..held.len()).filter(|n| line.contains(&parked_word(*n))).count());
     let alone = held
         .iter()
         .enumerate()
@@ -3686,6 +3714,39 @@ mod tests {
         assert_eq!(r.recipe, ["@echo \"a         b\"", "@echo a  b", "@echo '\"'  b", "@echo \"x y\""]);
     }
 
+    /// A shell comment is no part of a recipe line, and ends with the line it
+    /// stands on, a backslash at the end of it included: the shell reads the next
+    /// line as a command of its own, or as the rest of a construct that is open.
+    /// `a_plan_alone_builds_what_make_builds_after_the_world_changed` holds the
+    /// same lines to what GNU Make builds (`comments-in-recipe-lines`).
+    #[test]
+    fn a_recipe_line_is_read_without_its_comments() {
+        let mut m = MakeModel::default();
+        m.ingest(concat!(
+            "all:\n",
+            "\techo a # && echo b > $@\n",
+            "\t@# note \\\n\techo c\n",
+            "\techo d # note \\\n\techo e\n",
+            "\techo f && # note \\\n\techo g\n",
+            "\tfor i in 1 2; do # note \\\n\t\techo $$i; # don't \\\n\tdone # note\n",
+            "\tcase $@ in # note \\\n\t\ta) # note \\\n\t\techo h ;; \\\n\tesac\n",
+            "\techo $(subst #,x,i # j) k#l\n",
+        ))
+        .unwrap();
+        assert_eq!(
+            m.rules.get("all").expect("the rule").recipe,
+            [
+                "echo a ",
+                "@echo c",
+                "echo d ; echo e",
+                "echo f && echo g",
+                "for i in 1 2; do echo $$i; done ",
+                "case $@ in a) echo h ;;  esac",
+                "echo $(subst #,x,i # j) k#l",
+            ]
+        );
+    }
+
     #[test]
     fn a_guarded_recipe_does_not_swallow_the_next_conditional() {
         // ODK guards `custom_reports`' body with `ifneq ($(SPARQL_EXPORTS_ARGS),)`.
@@ -4079,6 +4140,17 @@ mod tests {
             None
         );
         assert_eq!(super::super::planner::first_robot_input(&line, "robot"), None);
+        // A command reads its files before its IRIs, and the chain opens over
+        // what its first command to name an input reads.
+        for (line, opens_with) in [
+            (format!("robot merge -I {iri} -i a.owl -o out.owl"), "a.owl"),
+            (format!("robot unmerge --input-iri={iri} --input=a.owl -o out.owl"), "a.owl"),
+            (format!("robot merge -i a.owl -I {iri} -o out.owl"), "a.owl"),
+            (format!("robot merge -I {iri} -I http://x.org/b.owl -o out.owl"), iri),
+            (format!("robot merge -I {iri} merge -i a.owl -o out.owl"), iri),
+        ] {
+            assert_eq!(super::super::planner::opening_robot_input(&line, "robot").as_deref(), Some(opens_with), "{line}");
+        }
     }
 
     /// `mint` takes its ID policy from the single `*-idranges.owl` beside the

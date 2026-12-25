@@ -611,18 +611,33 @@ pub fn rename_model(mut model: Model, map: &HashMap<String, String>) -> Result<M
 }
 
 /// Rename the model's blank-node evidence, which is keyed by IRIs — owners,
-/// and the property and filler parts of shared-node keys — so that a renamed
-/// entity's axioms keep the nodes they share.
+/// and the property and filler of a shared node's key — so that a renamed
+/// entity's axioms keep the nodes they share. A key that writes out a larger
+/// expression (`io::shared_key`) goes where the owner or an entity it names is
+/// renamed: each axiom the rename rewrites holds a copy of the expression.
 fn rename_blank_node_keys(model: &mut Model, map: &HashMap<String, String>) {
     if map.is_empty() {
         return;
     }
     let ren = |s: &str| -> String { map.get(s).cloned().unwrap_or_else(|| s.to_string()) };
-    let parts = |k: &str| -> String { k.split('\u{1}').map(&ren).collect::<Vec<_>>().join("\u{1}") };
+    let key = |owner: &str, k: &str| -> Option<String> {
+        match k.split('\u{1}').collect::<Vec<_>>().as_slice() {
+            [p, c] => Some(format!("{}\u{1}{}", ren(p), ren(c))),
+            parts => {
+                (!map.contains_key(owner) && !parts.iter().any(|t| map.contains_key(*t))).then(|| k.to_string())
+            }
+        }
+    };
     model.owl_shared_owners = std::mem::take(&mut model.owl_shared_owners)
         .into_iter()
-        .map(|(owner, keys)| (ren(&owner), keys.into_iter().map(|k| parts(&k)).collect()))
+        .map(|(owner, keys)| (ren(&owner), keys.iter().filter_map(|k| key(&owner, k)).collect()))
         .collect();
     model.shared_anon = std::mem::take(&mut model.shared_anon).into_iter().map(|(owner, v)| (ren(&owner), v)).collect();
-    model.cross_shared = std::mem::take(&mut model.cross_shared).into_iter().map(|(k, g)| (parts(&k), g)).collect();
+    model.cross_shared = std::mem::take(&mut model.cross_shared)
+        .into_iter()
+        .filter_map(|(k, g)| {
+            let (owner, k) = k.split_once('\u{1}')?;
+            Some((format!("{}\u{1}{}", ren(owner), key(owner, k)?), g))
+        })
+        .collect();
 }

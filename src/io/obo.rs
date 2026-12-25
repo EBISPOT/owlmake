@@ -1376,7 +1376,7 @@ pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 }
 
 /// The proleptic Gregorian date `days` after 1970-01-01, as (year, month, day).
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
+pub(crate) fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -1445,69 +1445,47 @@ fn assert_ann_iri_with(
     });
 }
 
-/// Parse the OBO trailing `[xref, xref, ...]` list from the remainder of a
-/// `def:`/`synonym:` value (the part after the quoted string). Each entry's id
-/// is the leading token (an optional quoted description is ignored). Returns the
-/// xref ids in document order.
+/// The xref ids of the `[xref, xref, …]` list in the remainder of a
+/// `def:`/`synonym:` value (the part after the quoted string), in document
+/// order, with their escapes resolved. The list stands before the qualifier
+/// block, and ends at the first `]` that no backslash escapes and no quoted
+/// description holds; a list with none fails the read ([`load`] reports it).
 fn parse_bracket_xrefs(rest: &str) -> Vec<String> {
-    let start = match rest.find('[') {
-        Some(i) => i,
-        None => return Vec::new(),
-    };
-    let end = match rest[start..].find(']') {
-        Some(i) => start + i,
-        None => return Vec::new(),
-    };
-    let inner = &rest[start + 1..end];
-    // Split on *unescaped* commas (an `\,` is part of the id, e.g.
-    // `ISBN:9004086161\,9789004086166` is a single xref), then take each id up to
-    // the first *unescaped* whitespace or `"` (a trailing description) and
-    // unescape OBO escapes (`\:`→`:`, `\,`→`,`, …).
-    let mut parts: Vec<String> = Vec::new();
-    let mut cur = String::new();
-    let mut esc = false;
-    for c in inner.chars() {
-        if esc {
-            cur.push('\\');
-            cur.push(c);
-            esc = false;
-        } else if c == '\\' {
-            esc = true;
-        } else if c == ',' {
-            parts.push(std::mem::take(&mut cur));
-        } else {
-            cur.push(c);
+    let before_quals = &rest[..qualifier_block_start(rest).unwrap_or(rest.len())];
+    let Some(start) = before_quals.find('[') else { return Vec::new() };
+    match read_bracket_xrefs(&mut Cursor::new(&rest[start + 1..])) {
+        Ok(ids) => ids,
+        Err(e) => {
+            READ_ERROR.with(|r| {
+                r.borrow_mut().get_or_insert_with(|| format!("{e}: {rest}"));
+            });
+            Vec::new()
         }
     }
-    parts.push(cur);
-    parts
-        .iter()
-        .filter_map(|part| {
-            // The xref id is everything up to an unescaped `"` (a trailing quoted
-            // description), trimmed. Internal whitespace stays part of the id
-            // (e.g. the erroneous `PMID: 5466382`), so do NOT split on it.
-            let mut id = String::new();
-            let mut esc = false;
-            for c in part.chars() {
-                if esc {
-                    id.push(c);
-                    esc = false;
-                } else if c == '\\' {
-                    esc = true;
-                } else if c == '"' {
-                    break;
-                } else {
-                    id.push(c);
-                }
-            }
-            let id = id.trim().to_string();
-            if id.is_empty() {
-                None
-            } else {
-                Some(id)
-            }
-        })
-        .collect()
+}
+
+/// The ids of an xref list whose `[` the cursor has passed, up to its `]`. An id
+/// runs to the first unescaped `,`, `]` or `"`, so the spaces inside it are its
+/// own (the erroneous `PMID: 5466382`), and a quoted description after it is
+/// read past.
+fn read_bracket_xrefs(list: &mut Cursor) -> Result<Vec<String>> {
+    let mut ids = Vec::new();
+    loop {
+        let id = list.until(",]\"")?;
+        if !id.trim().is_empty() {
+            ids.push(id.trim().to_string());
+        }
+        if list.consume("\"") {
+            list.through("\"")?;
+            list.until(",]")?;
+        }
+        if list.consume("]") {
+            return Ok(ids);
+        }
+        if !list.consume(",") {
+            anyhow::bail!("missing closing ']' for the xref list");
+        }
+    }
 }
 
 /// A single `xref:` line's trailing quoted description (`xref: CARO:0000030

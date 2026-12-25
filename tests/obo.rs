@@ -957,3 +957,29 @@ property_value: IAO:0000233 https://example.org/issue/1 {comment=\"why\"}
         "<https://example.org/issue/1>"
     );
 }
+
+/// An xref list ends at the first `]` that no backslash escapes and no quoted
+/// description holds: `[DOI:…051\[0933\:TEOTWA\]2.0.CO;2, PMID:123]` is two
+/// xrefs, and an escape in an id stands for the character it names. The expected
+/// file is what ROBOT 1.9.10 (ODK v1.6.1) writes for the same document, the same
+/// twice.
+#[test]
+fn an_xref_list_ends_at_its_unescaped_bracket() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/obo-from-obo");
+    let source = std::fs::read_to_string(dir.join("xref-lists.obo")).unwrap();
+    let expected = std::fs::read_to_string(dir.join("xref-lists.robot.obo")).unwrap();
+    let mut written = Vec::new();
+    io::write_to(&mut load_obo(&source), &mut written, Format::Obo).unwrap();
+    assert_eq!(String::from_utf8(written).unwrap(), expected);
+}
+
+/// A list with no closing bracket of its own is refused, not read as no xrefs.
+#[test]
+fn an_xref_list_that_does_not_close_is_refused() {
+    for list in ["[X:a, X:b", "[X:a\\]", "[X:a \"unclosed, X:b]"] {
+        let doc = format!("format-version: 1.2\nontology: x\n\n[Term]\nid: X:1\ndef: \"d\" {list}\n");
+        let read = io::load_from(std::io::Cursor::new(doc.into_bytes()), Format::Obo);
+        let error = format!("{:#}", read.err().unwrap_or_else(|| panic!("read `{list}`")));
+        assert!(error.contains("missing closing ']' for the xref list"), "{list}: {error}");
+    }
+}
