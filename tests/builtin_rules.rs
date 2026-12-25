@@ -1695,49 +1695,113 @@ fn a_release_built_with_jobs_is_the_same_bytes() {
     );
 }
 
-/// A release built into a directory of its own (`--output-dir`) leaves there, and
-/// at the repository root, the files a build in place leaves at the root: the
-/// first time and each time after it, `-B` or not, what a recipe writes by a
-/// command of its own (a subset's table) as well as what the build writes.
+/// A release built into a directory of its own (`--output-dir`) leaves there the
+/// files a build in place leaves at the repository root, and the report, a
+/// target of the release that a build in place leaves in the build directory:
+/// no fewer and no others. The root and the build directory are as that build
+/// leaves them. It is so the first time and each time after it, `-B` or not,
+/// whether the release makes a file, a target before it did, or a recipe writes
+/// it by a command of its own (a subset's table), and for one release product
+/// as for several.
 #[test]
-fn a_release_built_into_a_directory_again_is_the_same_files() {
-    let options = "id: tiny\nuribase: http://example.org\nedit_format: ofn\n\
-                   release_artefacts:\n- base\n- full\nexport_formats:\n- owl\n- obo\n- json\n\
-                   subset_group:\n  products:\n  - id: slim\n\
-                   report:\n  custom_sparql_checks: []\n  custom_sparql_exports: []\n";
-    let released_in = |dir: &Path| {
-        let mut files = BTreeMap::new();
-        for folder in ["", "subsets/"] {
-            for entry in std::fs::read_dir(dir.join(folder)).unwrap().flatten().filter(|e| e.path().is_file()) {
-                let file = format!("{folder}{}", entry.file_name().to_string_lossy());
-                files.insert(file, std::fs::read(entry.path()).unwrap());
+fn a_release_built_into_a_directory_is_what_a_build_in_place_leaves() {
+    fn files(top: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+        for path in std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()) {
+            let name = path.strip_prefix(top).unwrap().display().to_string();
+            if path.is_file() {
+                out.insert(name, std::fs::read(&path).unwrap());
+            } else if !["src", "released", "ontology/tmp"].contains(&name.as_str()) {
+                files(top, &path, out);
             }
         }
-        files.remove("owlmake.yaml");
-        files
+    }
+    let left_in = |dir: &Path| {
+        let mut out = BTreeMap::new();
+        files(dir, dir, &mut out);
+        out.remove("owlmake.yaml");
+        out
     };
-    let in_place = file_repo("placed", options);
-    let (out, said) = om_in(&in_place, &["make", "prepare_release"]);
-    assert!(out.status.success(), "{said}");
-    let expected = released_in(&in_place);
-    assert!(!expected["subsets/slim.tsv"].is_empty(), "{:?}", expected.keys());
+    for (name, products, main) in
+        [("one", "- full\n", "tiny-full.owl"), ("several", "- base\n- full\n- simple\n", "tiny-simple.owl")]
+    {
+        let options = format!(
+            "id: tiny\nuribase: http://example.org\nedit_format: ofn\nrelease_artefacts:\n{products}\
+             export_formats:\n- owl\n- obo\n- json\nsubset_group:\n  products:\n  - id: slim\n\
+             report:\n  custom_sparql_checks: []\n  custom_sparql_exports: []\n"
+        );
+        // The queries the `simple` product takes its terms from.
+        let repo = |which: &str| {
+            let root = file_repo(&format!("{which}_{name}"), &options);
+            std::fs::create_dir_all(root.join("src/sparql")).unwrap();
+            std::fs::write(
+                root.join("src/sparql/tiny_terms.sparql"),
+                "SELECT DISTINCT ?term WHERE { ?term a ?type . FILTER(isIRI(?term) && STRSTARTS(STR(?term), \"http://example.org/tiny/\")) }\n",
+            )
+            .unwrap();
+            std::fs::write(
+                root.join("src/sparql/simple-seed.sparql"),
+                "SELECT DISTINCT ?cls WHERE { ?cls a <http://www.w3.org/2002/07/owl#AnnotationProperty> }\n",
+            )
+            .unwrap();
+            root
+        };
+        let in_place = repo("placed");
+        let (out, said) = om_in(&in_place, &["make", "prepare_release"]);
+        assert!(out.status.success(), "{name}: {said}");
+        let (released, worked_in) = (left_in(&in_place), left_in(&in_place.join("src/ontology")));
+        for file in ["tiny.owl", "tiny.obo", "tiny.json", main, "subsets/slim.tsv"] {
+            assert!(released.get(file).is_some_and(|f| !f.is_empty()), "{name}: no {file} in {:?}", released.keys());
+        }
 
-    let root = file_repo("directed", options);
-    let into = root.join("released");
-    for (args, how) in [(&[][..], "the first build"), (&[][..], "the second build"), (&["-B"][..], "a build with -B")] {
-        let given = [&["make", "prepare_release", "--output-dir", into.to_str().unwrap()], args].concat();
-        let (out, said) = om_in(&root, &given);
-        assert!(out.status.success(), "{how}:\n{said}");
-        for dir in [&into, &root] {
-            let files = released_in(dir);
-            assert!(files.contains_key("subsets/slim.tsv") && files.len() > 8, "{how}: {:?}", files.keys());
-            let differ: Vec<&String> = files.keys().filter(|f| files.get(*f) != expected.get(*f)).collect();
-            assert!(differ.is_empty(), "{how}: in {}, not what a build in place makes: {differ:?}", dir.display());
+        let report = "reports/tiny-edit.ofn-obo-report.tsv".to_string();
+        let mut directed = released.clone();
+        directed.insert(report.clone(), worked_in[&report].clone());
+
+        let root = repo("directed");
+        let into = root.join("released");
+        for (args, how) in [(&[][..], "the first build"), (&[][..], "the second build"), (&["-B"][..], "a build with -B")] {
+            let given = [&["make", "prepare_release", "--output-dir", into.to_str().unwrap()], args].concat();
+            let (out, said) = om_in(&root, &given);
+            assert!(out.status.success(), "{name}, {how}:\n{said}");
+            for (dir, expected) in [(&into, &directed), (&root, &released), (&root.join("src/ontology"), &worked_in)] {
+                let left = left_in(dir);
+                let every: std::collections::BTreeSet<&String> = left.keys().chain(expected.keys()).collect();
+                let differ: Vec<&String> = every.into_iter().filter(|f| left.get(*f) != expected.get(*f)).collect();
+                assert!(differ.is_empty(), "{name}, {how}: {} is not as a build in place leaves it: {differ:?}", dir.display());
+            }
+        }
+        for root in [in_place, root] {
+            let _ = std::fs::remove_dir_all(&root);
         }
     }
-    for root in [in_place, root] {
-        let _ = std::fs::remove_dir_all(&root);
-    }
+}
+
+/// A release file the release does not write itself is in the output directory
+/// too: one another target's steps make (`made_by`), and one a switch keeps as it
+/// stands.
+#[test]
+fn a_release_file_made_elsewhere_is_in_the_output_directory() {
+    let root = file_repo(
+        "made_elsewhere",
+        "id: tiny\nuribase: http://example.org\nedit_format: ofn\nrelease_artefacts:\n- base\n- full\n\
+         export_formats:\n- owl\n- obo\nreport:\n  custom_sparql_checks: []\n  custom_sparql_exports: []\n\
+         refresh_groups:\n- name: bases\n  flag: BASES\n  targets: [src/ontology/tiny-base.obo]\n  default: rebuild\n\
+         targets:\n- target: src/ontology/tiny-full.owl\n  input: src/ontology/tiny-edit.ofn\n\
+         \x20 needs: [src/ontology/tiny-edit.ofn]\n  steps:\n  - op: shell\n\
+         \x20   command: om convert -i tiny-edit.ofn -o tiny-full.owl; echo beside > tiny-full.obo\n\
+         - target: src/ontology/tiny-full.obo\n  needs: [src/ontology/tiny-full.owl]\n  made_by: src/ontology/tiny-full.owl\n",
+    );
+    std::fs::write(root.join("src/ontology/tiny-base.obo"), "committed\n").unwrap();
+    let into = root.join("released");
+    let goals = ["tiny-full.owl", "tiny-full.obo", "tiny-base.obo"];
+    let (out, said) =
+        om_in(&root, &[&["make", "--keep", "bases", "--output-dir", into.to_str().unwrap()], &goals[..]].concat());
+    assert!(out.status.success(), "{said}");
+    let holds = |file: &str| std::fs::read_to_string(into.join(file)).unwrap_or_else(|e| panic!("{file}: {e}\n{said}"));
+    assert!(holds("tiny-full.owl").contains("owl:Ontology"));
+    assert_eq!(holds("tiny-full.obo"), "beside\n");
+    assert_eq!(holds("tiny-base.obo"), "committed\n");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A bare build makes the release artefacts in the order GNU Make makes them:

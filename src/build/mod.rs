@@ -1546,6 +1546,16 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
             // recipe target. An explicit pin holds either way.
             p.explicit || repo.dir.join(&a.target).is_file()
         });
+        // The release did not write the target at `out` itself: its file, where
+        // there is one, is left there too.
+        let stands = |stage: Stage| -> Result<()> {
+            let left = leave_in_output_dir(repo, &a.target, &out);
+            match &left {
+                Ok(()) => stage.finish_ok(),
+                Err(_) => stage.finish_err(),
+            }
+            left
+        };
         if let Some(switch) = pinned {
             if repo.dir.join(&a.target).is_file() {
                 status!("make: `{}` {}", a.target, switch.kept());
@@ -1557,8 +1567,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
                 // instead turned a fetch nothing needed into a failed release.
                 status!("make: `{}` pinned ({switch}), absent — nothing demands it", a.target);
             }
-            stage.finish_ok();
-            return Ok(());
+            return stands(stage);
         }
         // Resolve this artefact's prerequisites now rather than in one pass up
         // front: a prerequisite may itself depend on an *artefact*
@@ -1608,10 +1617,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         // list excludes.
         let mut held = match claim(repo, &a.target) {
             Claimed::Held(held) => held,
-            Claimed::Built => {
-                stage.finish_ok();
-                return Ok(());
-            }
+            Claimed::Built => return stands(stage),
             Claimed::Failed => {
                 stage.finish_err();
                 return Err(Claimed::failed(&a.target));
@@ -1640,8 +1646,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         // and it is among this one's prerequisites.
         if a.made_by.is_some() {
             held.succeed();
-            stage.finish_ok();
-            return Ok(());
+            return stands(stage);
         }
         // A phony target names no file, so it is out of date however old the file
         // that happens to share its name is. `-B`/`--always-make` runs the
@@ -7450,17 +7455,35 @@ pub(crate) fn is_same_entry(a: &Path, b: &Path) -> bool {
 /// where the filesystem refuses one. Best-effort: failing to mirror is not a
 /// build failure, the artefact itself is written either way.
 fn mirror_into_ontology_dir(repo: &Repo, target: &str, out: &Path) {
-    let here = repo.dir.join(target);
-    if !out.is_file() || is_same_entry(&here, out) {
-        return;
+    let _ = leave_also_at(out, &repo.dir.join(target));
+}
+
+/// Leave in the output directory a release artefact the release did not write
+/// there itself: one a target before it made in `src/ontology` (a test that reads
+/// the release), one another target's steps made, or one a switch keeps as it
+/// stands. The output directory then holds the release, whichever of its targets
+/// came first. One that cannot be left there is an error, since the directory is
+/// what the run was asked for.
+fn leave_in_output_dir(repo: &Repo, target: &str, out: &Path) -> Result<()> {
+    leave_also_at(&repo.dir.join(target), out).with_context(|| format!("leaving `{target}` at {}", out.display()))
+}
+
+/// Have `to` be the file `from` is, where there is one and it is not so already:
+/// a hard link, or a copy where the filesystem refuses one.
+fn leave_also_at(from: &Path, to: &Path) -> std::io::Result<()> {
+    if !from.is_file() || recipe::same_file(from, to) {
+        return Ok(());
     }
-    if let Some(parent) = here.parent() {
-        let _ = std::fs::create_dir_all(parent);
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)?;
     }
-    let _ = std::fs::remove_file(&here);
-    if std::fs::hard_link(out, &here).is_err() {
-        let _ = std::fs::copy(out, &here);
+    if to.symlink_metadata().is_ok() {
+        std::fs::remove_file(to)?;
     }
+    if std::fs::hard_link(from, to).is_err() {
+        std::fs::copy(from, to)?;
+    }
+    Ok(())
 }
 
 /// make's up-to-date test: `target` exists and its mtime is at least that of every
