@@ -1491,6 +1491,27 @@ tmp/seed.txt: a.ofn
     }
 }
 
+/// A bare build of a configuration whose first target has nothing to do and nothing it
+/// needs does nothing, and succeeds.
+#[test]
+fn a_default_goal_with_nothing_to_do_succeeds() {
+    for (name, all) in [("empty-recipe", "all: ;"), ("no-recipe", "all:"), ("phony", ".PHONY: all\nall:")] {
+        let dir = workdir(&format!("nothing-to-do-{name}"));
+        std::fs::write(dir.join("Makefile"), format!("{all}\nx.txt:\n\techo x > $@\n")).unwrap();
+        for from in ["the Makefile", "the plan alone"] {
+            if from == "the plan alone" {
+                let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate"], 60).expect("a plan");
+                assert!(wrote, "`{all}`: writing the plan failed:\n{err}");
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+            }
+            let (ok, err) = make_within(&dir, &[], 60).expect("a build that ends");
+            assert!(ok, "`{all}` from {from} failed:\n{err}");
+            assert!(!dir.join("x.txt").exists(), "`{all}` from {from} made another target");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A variable a recipe assigns is read through another one, and by no recipe but its
 /// own, however many times a run plans the configuration: once for the whole of it and
 /// again for each batch of release goals.

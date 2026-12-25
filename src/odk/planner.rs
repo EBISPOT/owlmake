@@ -2864,6 +2864,11 @@ fn default_targets(
             .unwrap_or(0)
     });
 
+    // A goal that names nothing, and has no recipe, is one with nothing to do.
+    if members.is_empty() && planned(&goal).is_some_and(|a| a.steps.is_empty()) {
+        return vec![goal];
+    }
+
     // A goal with a recipe is run itself, after the work it names.
     let goal_runs = artefacts
         .iter()
