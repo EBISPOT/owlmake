@@ -727,6 +727,7 @@ pub(crate) fn http_send(
 }
 
 /// The answer to a [`http_get_unless_current`] that is a document.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct Current {
     pub(crate) body: Vec<u8>,
     /// The `ETag` header, verbatim.
@@ -776,17 +777,6 @@ pub(crate) fn http_get_unless_current(
         status!("{url}: {why:#}, asking again ({tried}/{retries})");
         std::thread::sleep(std::time::Duration::from_secs(1));
     }
-}
-
-/// wasm has no network — see [`http_get`].
-#[cfg(target_arch = "wasm32")]
-pub(crate) fn http_get_unless_current(
-    url: &str,
-    _etag: Option<&str>,
-    _since: Option<&str>,
-    _retries: u32,
-) -> Result<Option<Current>> {
-    Err(anyhow::anyhow!("cannot fetch {url}: no network"))
 }
 
 /// [`http_get`], but a non-2xx RESPONSE BODY is returned instead of raised.
