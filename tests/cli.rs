@@ -5094,14 +5094,14 @@ fn an_import_is_numbered_where_its_importer_names_it() {
     let _ = std::fs::remove_dir_all(&apart);
 }
 
-/// Check what `command` writes of each input under `tests/fixtures/DIR`
-/// against the file recorded for it there.
+/// Check what `command`, with the options it is given after its name, writes of
+/// each input under `tests/fixtures/DIR` against the file recorded for it there.
 fn assert_fixture_writes(dir: &str, cases: &[(&str, &str, &str)]) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(dir);
     let mut wrong = Vec::new();
     for (command, input, expected) in cases {
         let out = tmp(&format!("{}-{expected}", dir.file_name().unwrap().to_string_lossy()));
-        let run = bin().arg(command).arg("-i").arg(dir.join(input)).arg("-o").arg(&out).output().unwrap();
+        let run = bin().args(command.split(' ')).arg("-i").arg(dir.join(input)).arg("-o").arg(&out).output().unwrap();
         assert!(run.status.success(), "{command} {input}: {}", String::from_utf8_lossy(&run.stderr));
         let written = std::fs::read_to_string(&out).unwrap();
         if written == std::fs::read_to_string(dir.join(expected)).unwrap() {
@@ -5172,6 +5172,79 @@ fn the_import_of_a_fetched_document_has_the_base_of_its_own_file() {
         ]
     );
     let _ = std::fs::remove_file(&out);
+}
+
+/// A bare name in an OBO document is one property: the one a `[Typedef]`'s
+/// `xref:` names, whatever the xref is; else the document's own when the name is
+/// used first as an id, and an oboInOwl one when it is first a qualifier or a tag.
+/// The header comes first, then the `[Typedef]`s and the `[Term]`s in the order a
+/// hash map holds them. A subset or a synonym type that is tagged as a metadata
+/// tag has its `[Typedef]` beside its header line. As ROBOT 1.9.11 converts
+/// `obo-names`.
+#[test]
+fn a_bare_name_in_obo_is_one_property() {
+    assert_fixture_writes(
+        "obo-names",
+        &[
+            ("convert", "names.obo", "names.robot.ofn"),
+            ("convert", "first-use.obo", "first-use.robot.ofn"),
+            ("convert --check false", "first-use.obo", "first-use.robot.obo"),
+            ("convert", "tagged-subsets.obo", "tagged-subsets.robot.obo"),
+        ],
+    );
+}
+
+/// The logical definitions of a document with a
+/// `logical-definition-view-relation:` are read under that relation and written
+/// without it, those in its `owl-axioms:` as well as the `intersection_of:` ones.
+/// As ROBOT 1.9.11 converts `obo-view-relation`.
+#[test]
+fn logical_definitions_are_under_the_view_relation_of_their_document() {
+    assert_fixture_writes(
+        "obo-view-relation",
+        &[
+            ("convert", "relation.obo", "relation.robot.ofn"),
+            ("convert", "relation.obo", "relation.robot.obo"),
+            ("convert", "three-operands.obo", "three-operands.robot.obo"),
+            ("convert --check false", "definitions.ofn", "definitions.robot.obo"),
+        ],
+    );
+}
+
+/// A definition that is not under the view relation cannot be stated in the
+/// document, and the command says which one it leaves out.
+#[test]
+fn a_definition_the_view_relation_leaves_out_is_reported() {
+    let out = tmp("view-relation-report.obo");
+    let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/obo-view-relation/definitions.ofn");
+    let run = bin().args(["convert", "--check", "false", "-i"]).arg(input).arg("-o").arg(&out).output().unwrap();
+    let said = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        said.contains("logical-definition-view-relation: has_part") && said.contains("1 are left out of the file: D:1"),
+        "{said}"
+    );
+    let _ = std::fs::remove_file(&out);
+}
+
+/// Every clause of an OBO frame is read: each `def:` and `name:`, the qualifiers
+/// of the relation axioms, `equivalent_to_chain:` as the chain that also holds the
+/// other way, any scope of a synonym type, an xref with spaces or commas in it.
+/// Frames of one id are one frame, an alternate id of an alternate id keeps its
+/// frame, and a byte that is not UTF-8 is U+FFFD. As ROBOT 1.9.11 converts
+/// `obo-clauses`.
+#[test]
+fn every_clause_of_an_obo_frame_is_read() {
+    assert_fixture_writes(
+        "obo-clauses",
+        &[
+            ("convert", "clauses.obo", "clauses.robot.ofn"),
+            ("convert --check false", "clauses.obo", "clauses.robot.obo"),
+            ("convert", "alternate-ids.obo", "alternate-ids.robot.ofn"),
+            ("convert", "alternate-ids.obo", "alternate-ids.robot.obo"),
+            ("convert", "not-utf-8.obo", "not-utf-8.robot.ofn"),
+            ("convert", "not-utf-8.obo", "not-utf-8.robot.obo"),
+        ],
+    );
 }
 
 /// The imports a document names are numbered where its syntax has them: ahead
@@ -12392,6 +12465,36 @@ fn export_parents_sizes_the_superclass_set_with_owl_thing() {
         std::fs::read_to_string(&out).unwrap(),
         std::fs::read_to_string(fixtures.join("thing-sizes.owltools.tsv")).unwrap()
     );
+}
+
+/// `owltools FILE -o -f FORMAT` writes a document with prefixes of its own, and
+/// only functional syntax has those of the file it read. An `owl-axioms:` clause
+/// names each entity by its label, and by its IRI under `--no-check`. As OWLTools
+/// 2020-04-06 writes `owltools-formats/root.ofn`.
+#[test]
+fn owltools_writes_each_format_with_its_own_prefixes() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-formats");
+    let mut wrong = Vec::new();
+    for (options, ending) in [
+        ("-o -f obo", "obo"),
+        ("-o -f obo --no-check", "no-check.obo"),
+        ("-o", "owl"),
+        ("-o -f ofn", "ofn"),
+        ("-o -f ttl", "ttl"),
+        ("-o -f owx", "owx"),
+    ] {
+        let out = tmp(&format!("owltools-formats.{ending}"));
+        let run =
+            bin().arg("owltools").arg(dir.join("root.ofn")).args(options.split(' ')).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{options}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        if written == std::fs::read_to_string(dir.join(format!("root.owltools.{ending}"))).unwrap() {
+            let _ = std::fs::remove_file(&out);
+        } else {
+            wrong.push(format!("{options}: compare root.owltools.{ending} and {}", out.display()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// `owltools --merge-imports-closure` makes the imports' axioms the ontology's

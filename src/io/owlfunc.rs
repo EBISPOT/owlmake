@@ -618,6 +618,7 @@ fn render_component_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io
 pub fn render_owl_axioms(
     untranslatable: &[&AnnotatedComponent<RcStr>],
     plain_literals_typed: bool,
+    labels: Option<&std::collections::HashMap<String, String>>,
 ) -> anyhow::Result<Option<String>> {
     use horned_owl::model::MutableOntology;
     if untranslatable.is_empty() {
@@ -631,7 +632,7 @@ pub fn render_owl_axioms(
     let cm: crate::model::CmOnto = ont.into();
     horned_owl::io::ofn::writer::set_plain_literals_typed(plain_literals_typed);
     let prefixes = crate::io::ofn_prefix_block(&Default::default(), None);
-    let out = horned_owl::io::ofn::writer::write_with_labels(Vec::new(), &cm, Some(&prefixes), None, None)
+    let out = horned_owl::io::ofn::writer::write_with_labels(Vec::new(), &cm, Some(&prefixes), labels, None)
         .map_err(|e| anyhow::anyhow!("Functional Syntax write error: {e}"))?;
     Ok(Some(String::from_utf8(out)?))
 }

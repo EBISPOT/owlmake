@@ -114,6 +114,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     let mut out_format: Option<String> = None;
     let mut acts: Vec<OwltoolsAct> = Vec::new();
     let mut in_output = false;
+    let mut checked = true;
     let mut i = 0;
     while i < args.len() {
         let a = args[i].as_str();
@@ -122,7 +123,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
             // about the output changes. Failing on them (as an unknown `--` op)
             // stopped MONDO's `debug.owl` and `test_nomerge` before their first
             // real operation.
-            "--use-catalog" | "--no-check" | "--silence-elk" | "--no-logging" | "--log-error"
+            "--use-catalog" | "--silence-elk" | "--no-logging" | "--log-error"
             | "--log-warning" | "--log-info" | "--log-debug" | "--no-debug"
             | "--monitor-memory" => {}
             "--merge-support-ontologies" => {
@@ -313,6 +314,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                     i += 1;
                 }
             }
+            "-n" | "--no-check" if in_output => checked = false,
             // An operation owlmake does not implement must FAIL. Silently ignoring
             // it and exiting 0 turns "owlmake cannot do this" into "the check
             // passed": MONDO's test target reaches this parser for `debug.owl`,
@@ -421,6 +423,19 @@ fn owltools_run(args: &[String]) -> Result<i32> {
         // every anonymous class expression is rendered in full at each reference
         // and the document carries no `rdf:nodeID` — see `Model::owlapi_456`.
         model.owlapi_456 = true;
+        // A document is written with a prefix map of its own and not the one of
+        // the file the ontology was read from, but for functional syntax, which
+        // has that file's, its default prefix included.
+        if fmt != crate::io::Format::Functional {
+            model.new_document_format();
+        }
+        // `--no-check` writes an OBO file from its own frames alone: they are not
+        // checked, and nothing but them names what a clause is about.
+        model.obo_structure_check = checked;
+        model.obo_axioms_labelled = checked;
+        if let Some(closure) = model.imports_closure.as_mut().filter(|_| !checked) {
+            closure.labels.clear();
+        }
         // The save writes the ROOT ontology: inlined-closure axioms come back
         // out and the `owl:imports` declarations go back in.
         crate::cmd::restore_root_for_save(&mut model);

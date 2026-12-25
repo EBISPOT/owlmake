@@ -2573,6 +2573,7 @@ fn restore_cm(_model: &mut Model, _cm: CmOnto) {}
 pub fn write_to_ref<W: Write>(model: &Model, writer: W, fmt: Format) -> Result<()> {
     let mut tmp = Model::from_parts(model.ont.clone(), crate::model::clone_prefixes(&model.prefixes));
     tmp.obo_structure_check = model.obo_structure_check;
+    tmp.obo_axioms_labelled = model.obo_axioms_labelled;
     tmp.plain_literals_typed = model.plain_literals_typed;
     write_to_with(&mut tmp, writer, fmt, RdfXmlWriter::Horned)
 }
@@ -2724,18 +2725,7 @@ fn write_to_with<W: Write>(
             // line.
             let default_ns = prefixes_default_ns(model, &document);
             let prefixes = ofn_prefix_block(&document, default_ns.as_deref());
-            // A document merged in after the pipeline opened is one more the
-            // banners draw from, so the labels are settled now, under the
-            // identity the document is written with.
-            let labels = if !model.banner_docs.is_empty() {
-                let (iri, version) = crate::build::model_ontology_id(model);
-                let own = crate::cmd::doc_labels(model);
-                crate::cmd::fold_banner_docs(&model.banner_docs, iri.as_deref(), version.as_deref(), &own)
-            } else if !model.banner_labels.is_empty() {
-                model.banner_labels.clone()
-            } else {
-                crate::cmd::rdfs_labels(model)
-            };
+            let labels = comment_labels(model);
             if let Ok(dbg) = std::env::var("OM_BANNER_DEBUG") {
                 eprintln!(
                     "[banner-write] docs={} labels={} {dbg}={:?}",
@@ -3097,6 +3087,22 @@ pub(crate) fn out_name() -> String {
     OUT_NAME.with(|c| c.borrow().clone())
 }
 
+/// The labels the comments of a functional-syntax document name its entities by.
+pub(crate) fn comment_labels(model: &Model) -> std::collections::HashMap<String, String> {
+    // A document merged in after the pipeline opened is one more the banners draw
+    // from, so the labels are settled now, under the identity the document is
+    // written with.
+    if !model.banner_docs.is_empty() {
+        let (iri, version) = crate::build::model_ontology_id(model);
+        let own = crate::cmd::doc_labels(model);
+        crate::cmd::fold_banner_docs(&model.banner_docs, iri.as_deref(), version.as_deref(), &own)
+    } else if !model.banner_labels.is_empty() {
+        model.banner_labels.clone()
+    } else {
+        crate::cmd::rdfs_labels(model)
+    }
+}
+
 /// The default (`:`) namespace a functional-syntax write binds: the ontology IRI
 /// plus `#`, unless the document already binds one.
 fn prefixes_default_ns(model: &Model, document: &PrefixMapping) -> Option<String> {
@@ -3172,11 +3178,10 @@ fn rdfxml_format_prefixes(model: &Model) -> PrefixMapping {
         let _ = out.add_prefix(p, ns);
     }
     for (p, ns) in &model.rdf_prefixes {
-        // NOT the default: `saveOntology` follows `copyPrefixesFrom` with
-        // `setDefaultPrefix(<the OUTPUT format's>)`, so whatever `:` the input
-        // bound is overwritten — with nothing at all when the ontology is
-        // anonymous. `prefixes_default_ns` supplies the output's own.
-        if p.is_empty() {
+        // NOT the default: whatever `:` the input bound is overwritten — with
+        // nothing at all when the ontology is anonymous. `prefixes_default_ns`
+        // supplies the output's own. The document owltools writes keeps it.
+        if p.is_empty() && !model.owlapi_456 {
             continue;
         }
         let _ = out.add_prefix(p, ns);

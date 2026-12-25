@@ -222,6 +222,10 @@ pub struct Model {
     /// single-valued tag twice. On by default; `convert --check false` turns it
     /// off for the document it writes.
     pub obo_structure_check: bool,
+    /// Whether the comments an OBO write's `owl-axioms:` clause has over each
+    /// entity name it by its label, as those of a functional-syntax document do,
+    /// and not by its IRI.
+    pub obo_axioms_labelled: bool,
     /// Per owning entity, the FNV-1a hashes of the anonymous class-expression
     /// signatures that shared ONE blank node in the RDF/XML this model came from.
     ///
@@ -490,6 +494,7 @@ impl Model {
             banner_docs: Vec::new(),
             unopened: false,
             obo_structure_check: true,
+            obo_axioms_labelled: false,
             shared_anon: std::collections::HashMap::new(),
             rdf_shared_anon: std::collections::HashMap::new(),
             closure_lent: false,
@@ -535,6 +540,7 @@ impl Model {
             banner_docs: Vec::new(),
             unopened: false,
             obo_structure_check: true,
+            obo_axioms_labelled: false,
             shared_anon: std::collections::HashMap::new(),
             rdf_shared_anon: std::collections::HashMap::new(),
             closure_lent: false,
@@ -576,6 +582,7 @@ impl Model {
         self.banner_labels = other.banner_labels.clone();
         self.banner_docs = other.banner_docs.clone();
         self.obo_structure_check = other.obo_structure_check;
+        self.obo_axioms_labelled = other.obo_axioms_labelled;
         self.shared_anon = other.shared_anon.clone();
         self.rdf_shared_anon = other.rdf_shared_anon.clone();
         self.closure_lent = other.closure_lent;
@@ -737,6 +744,7 @@ impl Clone for Model {
         m.banner_docs = self.banner_docs.clone();
         m.unopened = self.unopened;
         m.obo_structure_check = self.obo_structure_check;
+        m.obo_axioms_labelled = self.obo_axioms_labelled;
         m.shared_anon = self.shared_anon.clone();
         m.rdf_shared_anon = self.rdf_shared_anon.clone();
         m.closure_lent = self.closure_lent;
