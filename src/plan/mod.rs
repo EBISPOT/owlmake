@@ -100,6 +100,19 @@ pub struct ArtefactPlan {
     /// ([`stems::choose_for_the_files`]); what this says of the target is true
     /// whichever it is, and is all there is to it where there is none.
     pub own_rule: Option<OwnRule>,
+    /// The target is made each time a run reaches it, however new its file is: its
+    /// rule needs nothing and is run all the same (`log::`, a double colon).
+    pub always: bool,
+    /// Of a pattern target: it is used only for a name whose prerequisites are
+    /// there, or are spelled out by the build, and never for one that another
+    /// pattern target would have to make one of them for.
+    pub terminal: bool,
+    /// The variables the target's steps are written under a value of its own for,
+    /// which other targets do not have (`x: V = 1`), each with that value, or
+    /// `None` for one no command line spells. A command line gives a variable one
+    /// value for every target, so a run that gives one of these another is refused
+    /// where the target would be made.
+    pub own_variables: std::collections::BTreeMap<String, Option<String>>,
     /// What this target is built by where a run does not take the recipe
     /// above: under the other value of a switch, under another case of a
     /// parameter a conditional tests, or under values a recipe of the build
@@ -245,6 +258,9 @@ pub struct Branch {
     pub side_effect_only: bool,
     pub stdout_file: Option<String>,
     pub intermediate: bool,
+    pub always: bool,
+    pub terminal: bool,
+    pub own_variables: std::collections::BTreeMap<String, Option<String>>,
 }
 
 impl Branch {
@@ -260,6 +276,9 @@ impl Branch {
             side_effect_only: plan.side_effect_only,
             stdout_file: plan.stdout_file.clone(),
             intermediate: plan.intermediate,
+            always: plan.always,
+            terminal: plan.terminal,
+            own_variables: plan.own_variables.clone(),
         }
     }
 
@@ -329,6 +348,9 @@ impl ArtefactPlan {
         self.side_effect_only = branch.side_effect_only;
         self.stdout_file = branch.stdout_file;
         self.intermediate = branch.intermediate;
+        self.always = branch.always;
+        self.terminal = branch.terminal;
+        self.own_variables = branch.own_variables;
         // A branch says the whole of what the target needs.
         self.own_rule = None;
     }
@@ -1027,6 +1049,18 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// The values of the switch `flag` the plan has a branch of a target, or of
+    /// what a bare build makes, for.
+    pub fn switch_values(&self, flag: &str) -> std::collections::BTreeSet<&str> {
+        let targets = self.artefacts.iter().chain(&self.prerequisites).chain(&self.pattern_targets);
+        targets
+            .flat_map(|a| a.branches.iter().filter_map(Branch::switch))
+            .chain(self.default_target_cases.iter().filter_map(GoalCase::switch))
+            .filter(|(name, _)| *name == flag)
+            .map(|(_, value)| value)
+            .collect()
+    }
+
     /// Whether `target` names a file on disk, as opposed to being a phony name
     /// that only guarantees its recipe ran.
     ///

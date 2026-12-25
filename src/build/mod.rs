@@ -127,6 +127,8 @@ pub struct Repo<'a> {
     /// a pin means for a file that is absent.
     pub mirrors_pinned: bool,
     pub imports_pinned: bool,
+    /// The switch of the imports is off in this run ([`ExecOpts::imports_off`]).
+    pub imports_off: bool,
     /// ODK `PAT`. FALSE means the DOSDP products are the committed ones, and the
     /// import seed's pattern half is extracted from `definitions.owl` rather than
     /// from the per-pattern term files — a different derivation, not a skipped
@@ -190,6 +192,7 @@ impl<'a> Repo<'a> {
             rebuild_imports: opts.rebuild_imports,
             mirrors_pinned: opts.mirrors_pinned,
             imports_pinned: opts.imports_pinned,
+            imports_off: opts.imports_off,
             regenerate_patterns: opts.patterns_mode == PatternsMode::Regenerate,
             kept_groups: plan
                 .refresh_groups
@@ -376,6 +379,28 @@ impl<'a> Repo<'a> {
         Ok(())
     }
 
+    /// Refuse `a` where the run's command line gives a variable another value than
+    /// the one its steps are written under for it alone
+    /// ([`ArtefactPlan::own_variables`]).
+    fn own_variables_hold(&self, a: &ArtefactPlan) -> Result<()> {
+        for (name, value) in &a.own_variables {
+            let Some((_, given)) = self.run_env.iter().rev().find(|(n, _)| n == name) else { continue };
+            if value.as_deref().map(str::trim) == Some(given.trim()) {
+                continue;
+            }
+            bail!(
+                "`{name}={given}` asks for a build of `{}` this plan does not describe: the build gives it a value \
+                 of its own for `{name}`, {}, and its steps are written under that",
+                a.target,
+                match value {
+                    Some(value) => format!("`{value}`"),
+                    None => "which it works out as it runs".to_string(),
+                },
+            );
+        }
+        Ok(())
+    }
+
     /// The scratch directory the plan's `TMPDIR` names, resolved under the
     /// ontology directory. `tmp` is the value assumed when the plan carries no
     /// `TMPDIR`, and it is the ONLY case in which the recorded value is not used:
@@ -471,7 +496,17 @@ fn pinned_by(repo: &Repo, target: &str) -> Option<Pin> {
     {
         return Some(Pin { flag: "MIR".into(), group: "mirrors".into(), explicit: repo.mirrors_pinned });
     }
-    if !repo.refresh_imports && is_import_target(repo, target) {
+    // Kept by default, the imports are the modules and what else is made from a
+    // mirror: an ordinary build fetches no mirror to cut them from again. Any
+    // other target of the group is in it because its rule stands under the
+    // switch, and while the run leaves that on the rule is an ordinary one.
+    let made_from_a_mirror = || {
+        let mirrors = Path::new(mirror_dir_name(repo));
+        repo.target(target).is_none_or(|a| a.needs.iter().any(|n| Path::new(n).parent() == Some(mirrors)))
+            || repo.plan.merged_import.as_deref().is_some_and(|m| names_one_file(repo, m, target))
+            || repo.plan.imports.iter().any(|i| names_one_file(repo, &i.output, target))
+    };
+    if !repo.refresh_imports && is_import_target(repo, target) && (repo.imports_off || made_from_a_mirror()) {
         return Some(Pin { flag: "IMP".into(), group: "imports".into(), explicit: repo.imports_pinned });
     }
     // A group of a repository's own invention is a plain list of targets, so
@@ -688,6 +723,9 @@ fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
             return true;
         }
         for p in a.needs.iter().filter(|n| !a.order_only.contains(n)) {
+            if assumed_new(repo, p) || repo.plan.is_phony(p) {
+                return true;
+            }
             match std::fs::metadata(repo.dir.join(p)).and_then(|m| m.modified()) {
                 Ok(m) => {
                     if m > tm {
@@ -708,6 +746,46 @@ fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
         false
     }
     !out_of_date(repo, tm, na, 8)
+}
+
+/// What is brought up to date before `target` is looked at: each thing its rule
+/// `a` needs, in order, and in the place of a missing intermediate the target
+/// does not need built ([`skip_missing_intermediate`]) the files that
+/// intermediate is made from, through any further one of its kind. Those files
+/// may be made by this run, and until they are nothing says whether the target
+/// is out of date by them: `a.out` needs a missing `a.mid`, made from `a.src`,
+/// which is made again when `raw.txt` is newer.
+///
+/// With them come the missing intermediates among what the rule itself needs.
+/// They are asked about again once the others are made, and are made themselves
+/// only where the target is.
+///
+/// Nothing is looked at behind an intermediate the run has no rule for: one its
+/// caller pinned, or one made from a mirror this run cannot make.
+fn looked_at_before<'r>(repo: &Repo<'r>, target: &str, a: &'r ArtefactPlan) -> (Vec<&'r String>, Vec<&'r String>) {
+    let mut first: Vec<&'r String> = Vec::new();
+    let mut unmade: Vec<&'r String> = Vec::new();
+    let mut behind: std::collections::HashSet<&'r str> = Default::default();
+    let mut waiting: Vec<(&'r String, bool)> = a.needs.iter().rev().map(|need| (need, true)).collect();
+    while let Some((need, own)) = waiting.pop() {
+        if assumed_new(repo, need) || !skip_missing_intermediate(repo, target, need) {
+            if own || !first.contains(&need) {
+                first.push(need);
+            }
+            continue;
+        }
+        if own {
+            unmade.push(need);
+        }
+        let Some(made_from) = repo.target(need).map(|rule| &rule.needs) else { continue };
+        let no_rule = pinned_by(repo, need).is_some_and(|pin| pin.explicit)
+            || made_from.iter().any(|n| repo.mirrors_pinned && mirror_import_for(repo, n).is_some())
+            || mirror_nothing_makes(repo, made_from).is_some();
+        if !no_rule && behind.insert(need) {
+            waiting.extend(made_from.iter().rev().map(|n| (n, false)));
+        }
+    }
+    (first, unmade)
 }
 
 /// The up-to-date test: does `target` exist and is no prerequisite newer?
@@ -821,6 +899,10 @@ pub struct ExecOpts {
     /// module rules are not defined. Forcing the rebuild regardless re-mirrored
     /// every upstream and overwrote the committed merged import.
     pub imports_pinned: bool,
+    /// The switch of the imports (`IMP`) is off in this run, by whatever says so:
+    /// a pin, `--imports cached`, or the value the plan is written under. A group
+    /// kept by default leaves the switch on.
+    pub imports_off: bool,
     /// The run pinned the MIRRORS group explicitly (`MIR=false`, `--keep
     /// mirrors`), as against the plan's `default: keep`. The two pins hold
     /// different promises for a file that is ABSENT: an explicit pin was stated
@@ -1497,6 +1579,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         // that happens to share its name is. `-B`/`--always-make` runs the
         // recipe regardless, here as on the target-recipe path.
         if !opts.always_make
+            && !a.always
             && !plan.is_phony(&a.target)
             && !repo.needs_what_is_no_file(a)
             && std::iter::once(&out).chain(&repo.made_with(&a.target)).all(|made| {
@@ -2965,9 +3048,10 @@ fn visit_target_recipe(
     let mut failures: Vec<(String, anyhow::Error)> = Vec::new();
     // The prerequisites this target builds, after the ones it leaves alone.
     let mut to_build: Vec<&String> = Vec::new();
-    // Missing intermediates the target needs only if it is made again.
-    let mut unmade_intermediates: Vec<&String> = Vec::new();
-    for pre in &a.needs {
+    // What is looked at first, and the missing intermediates the target needs
+    // only if it is made again.
+    let (looked_at, unmade_intermediates) = looked_at_before(repo, target, a);
+    for pre in looked_at.iter().copied() {
         // `all_robot_plugins` provisions plugin JARs (kgcl, uberon, …) into a
         // plugin directory. owlmake implements every one of those commands itself
         // (`kgcl:mint`→`mint`, `uberon:*`, …) and loads no JARs — skip the target
@@ -2987,10 +3071,6 @@ fn visit_target_recipe(
         // An `--assume-new` file is treated as just modified: dependents run,
         // and the file itself is neither rebuilt nor touched.
         if assumed_new(repo, pre) {
-            continue;
-        }
-        if skip_missing_intermediate(repo, target, pre) {
-            unmade_intermediates.push(pre);
             continue;
         }
         to_build.push(pre);
@@ -3089,10 +3169,9 @@ fn visit_target_recipe(
             .any(|a| a.target == n && !a.missing_rule)
     };
     let definitions = |n: &str| n.ends_with(".ofn") || n.ends_with("definitions.owl");
-    let wanted: Vec<&str> = a
-        .needs
+    let wanted: Vec<&str> = looked_at
         .iter()
-        .map(String::as_str)
+        .map(|n| n.as_str())
         .filter(|n| is_native_pattern_product(repo, n) && !ruled(n))
         .filter(|n| (repo.regenerate_patterns && definitions(n)) || !repo.dir.join(n).exists())
         .collect();
@@ -3111,7 +3190,7 @@ fn visit_target_recipe(
     // because the import's own `source` + `mirror_steps` ARE the mirror. Build it
     // here, or the rule below runs its whole pipeline over a file that is not
     // there — producing nine import modules holding nothing but their version IRI.
-    for pre in &a.needs {
+    for pre in looked_at.iter().copied() {
         if let Some(imp) = mirror_import_for(repo, pre) {
             ensure_mirror(repo, imp, repo.refresh_mirrors)
                 .with_context(|| format!("building prerequisite `{pre}` of `{target}`"))?;
@@ -3123,13 +3202,19 @@ fn visit_target_recipe(
     // `qc/diff_efo.owl_entities.txt` is made again from a newer
     // `qc/current_efo.owl_entities.txt`, and reads `qc/latest_efo.owl_entities.txt`,
     // which depends on nothing and so never made the diff out of date itself.
-    if !unmade_intermediates.is_empty() && remade(repo, target, a) {
+    //
+    // What one is made from is up to date by now, and it is by those files that
+    // the target may be out of date: it is then made again whatever age the
+    // intermediate made from them turns out to have.
+    let out_of_date = remade(repo, target, a)
+        || unmade_intermediates.iter().any(|pre| !skip_missing_intermediate(repo, target, pre));
+    if out_of_date {
         for pre in unmade_intermediates {
             run_target_recipe_inner(repo, pre, seen)
                 .with_context(|| format!("building prerequisite `{pre}` of `{target}`"))?;
         }
     }
-    run_own_steps(repo, target, a)
+    run_own_steps(repo, target, a, out_of_date)
 }
 
 /// Run the steps of `target` alone, its prerequisites being made: the part of
@@ -3157,7 +3242,7 @@ pub fn run_target_steps(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOp
             crate::spec::PLAN_FILE
         )
     })?;
-    let ran = run_own_steps(&repo, target, a);
+    let ran = run_own_steps(&repo, target, a, false);
     if ran.is_err() {
         repo.failed.lock().unwrap().insert(target.to_string());
     }
@@ -3180,7 +3265,8 @@ fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
         return true;
     }
     let Some(made) = repo.made_at(target) else { return true };
-    repo.needs_what_is_no_file(a)
+    a.always
+        || repo.needs_what_is_no_file(a)
         || a.needs
             .iter()
             .any(|pre| assumed_new(repo, pre) || (!a.order_only.contains(pre) && newer_than(repo, pre, made)))
@@ -3188,8 +3274,9 @@ fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
 
 /// What a target's rule does once its prerequisites are made: refuse a step
 /// the plan could not model, leave a file target that is up to date, and
-/// otherwise run its steps.
-fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan) -> Result<()> {
+/// otherwise run its steps. `out_of_date` says that the target is to be made
+/// again whatever its file and theirs say of each other.
+fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool) -> Result<()> {
     // A step owlmake cannot model is a planning failure, not a build failure:
     // say so before running anything, with the gaps the planner recorded. (The
     // release path refuses the same way, via `Plan::blocking_gaps`.)
@@ -3208,7 +3295,7 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan) -> Result<()> {
     // A phony target names no file and is always out of date; a file target is
     // skipped when it exists and is newer than every prerequisite that is itself
     // a file. `-B`/`--always-make` overrides that ([`remade`]).
-    if !a.steps.is_empty() && !remade(repo, target, a) {
+    if !a.steps.is_empty() && !out_of_date && !remade(repo, target, a) {
         status!("make: `{target}` is up to date");
         return Ok(());
     }
@@ -5904,6 +5991,7 @@ fn run_artefact_steps(
     out_dir: &Path,
     out: &Path,
 ) -> Result<()> {
+    repo.own_variables_hold(a)?;
     // The commands whose output this target's steps take run first, now that
     // its prerequisites are made, and the steps run as they read with it.
     let captured;
@@ -6871,13 +6959,9 @@ fn visit_prerequisite(
     // set eight months stale, with 893 obsolete terms labelled `"OBSOLETE"@ja` that
     // the release must not carry. Building the tsv first makes it newer, so the
     // translation is regenerated every run.
-    let mut unmade_intermediates: Vec<&String> = Vec::new();
-    for need in &p.needs {
+    let (looked_at, unmade_intermediates) = looked_at_before(repo, target, p);
+    for need in looked_at {
         if assumed_new(repo, need) {
-            continue;
-        }
-        if skip_missing_intermediate(repo, target, need) {
-            unmade_intermediates.push(need);
             continue;
         }
         needed_by(target, ensure_prerequisite(repo, need, by_target, catalog, work, opts))?;
@@ -6890,9 +6974,11 @@ fn visit_prerequisite(
         return Ok(());
     }
     if !repo.always_make
+        && !p.always
         && repo.target_file(target).is_some()
         && repo.made_with(target).iter().all(|f| f.exists())
         && !prereq_is_newer(repo, p)
+        && unmade_intermediates.iter().all(|need| skip_missing_intermediate(repo, target, need))
     {
         return Ok(());
     }
@@ -9528,6 +9614,9 @@ mod aggregate_tests {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            always: false,
+            terminal: false,
+            own_variables: Default::default(),
             intermediate: false,
             branches: vec![],
         }
@@ -9667,6 +9756,9 @@ mod sequence_tests {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            always: false,
+            terminal: false,
+            own_variables: Default::default(),
             branches: Vec::new(),
         }
     }
