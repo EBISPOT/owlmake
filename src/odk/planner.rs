@@ -2110,7 +2110,8 @@ fn made_by_a_pattern(make: &MakeModel, target: &str) -> bool {
 /// Say of each of `targets`, and of each branch of one, whether a pattern target of
 /// `patterns` makes it, where the steps would tell it wrong
 /// ([`ArtefactPlan::by_pattern`]): as the plan is written, or in a run that gives a
-/// switch its other value, which may have other pattern targets.
+/// switch its other value, which may have other pattern targets. Of one with no
+/// steps there is nothing to say: no pattern target makes a name by none.
 fn say_what_steps_do_not<'a>(
     make: &MakeModel,
     targets: impl Iterator<Item = &'a mut ArtefactPlan>,
@@ -2145,7 +2146,7 @@ fn say_what_steps_do_not<'a>(
             for (_, patterns) in there.iter().filter(|(of, _)| !a.branches.iter().any(|b| b.of == **of)) {
                 wrong |= by_a_pattern != made_as_stated(patterns, a)?.is_some();
             }
-            a.by_pattern = wrong.then_some(by_a_pattern);
+            a.by_pattern = (wrong && !a.steps.is_empty()).then_some(by_a_pattern);
         }
         for i in 0..a.branches.len() {
             let branch = a.branches[i].clone();
@@ -2153,7 +2154,7 @@ fn say_what_steps_do_not<'a>(
             let patterns = there.iter().find(|(of, _)| **of == branch.of).map_or(patterns, |(_, patterns)| patterns);
             let mut as_built = a.clone();
             as_built.take(branch);
-            if by_a_pattern == made_as_stated(patterns, &as_built)?.is_some() {
+            if as_built.steps.is_empty() || by_a_pattern == made_as_stated(patterns, &as_built)?.is_some() {
                 a.branches[i].by_pattern = None;
             }
         }
