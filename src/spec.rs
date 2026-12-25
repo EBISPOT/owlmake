@@ -441,6 +441,8 @@ pub struct ImportSpec {
     /// mirror steps run, and those the repository holds (EFO's
     /// `mondo_mirror_version.txt`). A mirror kept by default is made again when
     /// one of them is newer than it.
+    /// A phony target whose recipe downloads such a file is named in the
+    /// file's place, and is run before the mirror steps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mirror_inputs: Vec<String>,
 }
@@ -2405,6 +2407,24 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, String)]) -> Plan {
         for g in plan.refresh_groups.iter_mut().filter(|g| g.flag == flag) {
             g.targets.retain(|t| t != &target);
         }
+    }
+    // A plan written under a switch turned off states the rules there are with
+    // it off. A run that leaves it off has every one of them, so its group
+    // keeps only what the plan has no rule for.
+    let off = |flag: &str| {
+        plan.gating_flags.get(flag).is_some_and(|v| !crate::plan::is_on(v))
+            && switches.iter().any(|(f, v)| f == flag && !crate::plan::is_on(v))
+    };
+    let with_a_rule: std::collections::HashSet<&str> = plan
+        .artefacts
+        .iter()
+        .chain(&plan.prerequisites)
+        .chain(&plan.pattern_targets)
+        .filter(|a| !a.missing_rule)
+        .map(|a| a.target.as_str())
+        .collect();
+    for g in plan.refresh_groups.iter_mut().filter(|g| off(&g.flag)) {
+        g.targets.retain(|t| !with_a_rule.contains(t.as_str()));
     }
     // What a bare build makes under the value this run gives a switch.
     let (of_switches, of_cases): (Vec<_>, Vec<_>) =
@@ -5952,7 +5972,18 @@ mod format_floor_tests {
         // stated the command alone and left which steps it answers for unsaid.
         // An older build refuses an `or-else` step as an operation it does not
         // know, loudly, and this one a `fallback`, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "1c0e8088578aa0e8";
+        //
+        // A capture may say that what its command prints is used with one blank
+        // between its words (`strip`). 0.5.0 ignores the key and uses the text as
+        // it was printed, which is the same to a shell that reads it unquoted and
+        // other text inside quotes. As for `netrc`, no released build reads the
+        // field, so the floor stays, and the release that ships it is the version
+        // to raise it to.
+        //
+        // An import's `mirror_inputs` may name a phony target that downloads what
+        // the mirror is made from. An older build runs each target the field
+        // names, as this one does, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "c14d191442a6e83b";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

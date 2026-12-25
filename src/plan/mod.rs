@@ -291,7 +291,8 @@ pub struct ImportPlan {
     /// script owlmake cannot synthesize from the product's flags.
     pub mirror_steps: Vec<Step>,
     /// The FILES the mirror's rule is made from: those another rule makes, and
-    /// those the repository holds.
+    /// those the repository holds. A phony target that writes such a file is
+    /// named in its place, and is run before the mirror's own steps.
     ///
     /// A mirror recipe usually fetches its own input, and that fetch is one of
     /// `mirror_steps`. Two of MONDO's do not: `mirror-hgnc` merges

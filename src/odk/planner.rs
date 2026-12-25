@@ -898,6 +898,10 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 // `mirror_input_iri`.
                 mirror_input_iri(repo, &p.id)
                     .unwrap_or_else(|| "<custom mirror script>".to_string())
+            } else if downloaded_by_another_target(repo, &p.id) {
+                // The rule of that target says what is downloaded, and the
+                // address the configuration gives is not read for it.
+                "<custom mirror script>".to_string()
             } else if let Some(m) = &p.mirror_from {
                 m.clone()
             } else if p.use_base {
@@ -1517,7 +1521,7 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan, to_make: &dyn Fn
     };
     let opens_closure = |a: &crate::plan::ArtefactPlan| {
         let opens_edit = a.input.as_deref().is_some_and(|i| same_file(i, &edit_path))
-            || a.steps.iter().any(|s| match s {
+            || Step::flattened(&a.steps).any(|s| match s {
                 Step::Op(Op::Merge { inputs, .. }) | Step::Partial { op: Op::Merge { inputs, .. }, .. } => {
                     inputs.iter().any(|i| same_file(i, &edit_path))
                 }
@@ -1531,7 +1535,7 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan, to_make: &dyn Fn
             _ => true,
         };
         opens_edit
-            && a.steps.iter().any(|s| match s {
+            && Step::flattened(&a.steps).any(|s| match s {
                 Step::Op(op) | Step::Partial { op, .. } => reads_closure(op),
                 Step::OwlmakeCli { name, .. } => !matches!(
                     name.as_str(),
@@ -4527,9 +4531,11 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
 ///
 /// The phony `mirror-<id>` prerequisite of `mirror/<id>.owl` is the recipe
 /// itself, not an input, so of the prerequisites a rule makes only those that
-/// look like paths are kept. A prerequisite no rule makes is a file of the
-/// repository whether or not it is there when the plan is written: the build
-/// reads it, and whether it is there is a question for the build.
+/// look like paths are kept, and any other phony one with a recipe, which
+/// writes what the mirror is made from (`mirror/envo.owl: download-mirror-envo`).
+/// A prerequisite no rule makes is a file of the repository whether or not it
+/// is there when the plan is written: the build reads it, and whether it is
+/// there is a question for the build.
 fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
@@ -4543,7 +4549,7 @@ fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
             if p.is_empty() || p.starts_with("mirror-") {
                 continue;
             }
-            let made = p.contains('/') && repo.make.rule_for(&p).is_some();
+            let made = p.contains('/') && repo.make.rule_for(&p).is_some() || makes_no_file(repo, &p);
             let held = repo.make.rule_for(&p).is_none();
             if (made || held) && !out.contains(&p) {
                 out.push(p);
@@ -4551,6 +4557,21 @@ fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// Whether `name` is a phony target with a recipe: one that writes a file, if
+/// it writes any, under another name.
+fn makes_no_file(repo: &OdkRepo, name: &str) -> bool {
+    repo.make.phony.contains(name) && repo.make.rule_for(name).is_some_and(|(rule, _)| !rule.recipe.is_empty())
+}
+
+/// Whether a mirror's download is the recipe of a target other than the
+/// mirror's own `mirror-<id>`: the mirror is then made from what that target
+/// writes, and its own rule fetches nothing.
+fn downloaded_by_another_target(repo: &OdkRepo, id: &str) -> bool {
+    use crate::build::recipe::FileOp;
+    mirror_inputs(repo, id).iter().any(|input| makes_no_file(repo, input))
+        && !Step::flattened(&mirror_steps(repo, id)).any(|s| matches!(s, Step::File(FileOp::Fetch { .. })))
 }
 
 /// The steps of a custom mirror rule (`mirror-<id>` or `mirror/<id>.owl`), so a
@@ -4679,8 +4700,7 @@ fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> V
         if steps.is_empty() {
             continue;
         }
-        let source = steps
-            .iter()
+        let source = Step::flattened(&steps)
             .find_map(|s| match s {
                 Step::File(FileOp::Fetch { url, .. }) => Some(url.clone()),
                 _ => None,
@@ -4866,11 +4886,16 @@ fn first_opened(step: &Step) -> Option<&str> {
 
 /// The steps of a line of something owlmake builds with an engine of its own —
 /// a mirror, an import module, the pattern products — which gives the line's
-/// first command the ontology it works on. An `if` decided as the line was read
-/// leaves that command saying which file it opens, and the engine has it open.
+/// first command the ontology it works on. An `if` decided as the line was read,
+/// or a command that answers for the line's, leaves that command saying which
+/// file it opens, and the engine has it open.
 fn on_the_engines_ontology(mut steps: Vec<Step>) -> Vec<Step> {
-    if matches!(steps.first(), Some(Step::Boundary { input: Some(_) })) {
-        steps.remove(0);
+    match steps.first_mut() {
+        Some(Step::Boundary { input: Some(_) }) => {
+            steps.remove(0);
+        }
+        Some(Step::OrElse { steps: list, .. }) => *list = on_the_engines_ontology(std::mem::take(list)),
+        _ => {}
     }
     steps
 }

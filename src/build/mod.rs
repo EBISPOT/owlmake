@@ -460,7 +460,14 @@ fn is_mirror_target(repo: &Repo, target: &str) -> bool {
 /// are asked here in one place and the answer names the switch, which is what a
 /// message about a pinned file has to say.
 fn pinned_by(repo: &Repo, target: &str) -> Option<Pin> {
-    if !repo.refresh_mirrors && is_mirror_target(repo, target) {
+    // Kept by default, the mirrors are the files of the imports, which owlmake
+    // fetches itself. A target of the group the plan has a rule for is made by
+    // that rule while the run leaves the switch on: an ordinary target, made when
+    // it is absent or out of date.
+    if !repo.refresh_mirrors
+        && is_mirror_target(repo, target)
+        && (repo.mirrors_pinned || repo.target(target).is_none())
+    {
         return Some(Pin { flag: "MIR".into(), group: "mirrors".into(), explicit: repo.mirrors_pinned });
     }
     if !repo.refresh_imports && is_import_target(repo, target) {
@@ -736,13 +743,14 @@ fn mirror_import_for<'p>(repo: &Repo<'p>, path: &str) -> Option<&'p crate::plan:
     repo.plan.imports.iter().find(|i| parts(&format!("{dir}/{}.owl", i.id)) == want)
 }
 
-/// Whether `a` is made from the mirror of an import whose mirror the build makes
-/// by a rule of its own (the plan records the rule's steps): EFO's
-/// `mirror/mondo.owl: mondo_mirror_version.txt`.
+/// Whether `a` is made from a mirror the build makes by a rule of its own: the
+/// mirror of an import, whose rule's steps the plan records with it (EFO's
+/// `mirror/mondo.owl: mondo_mirror_version.txt`), or a target of the plan.
 fn made_from_a_mirror_with_a_rule(repo: &Repo, a: &ArtefactPlan) -> bool {
-    a.needs
-        .iter()
-        .any(|n| mirror_import_for(repo, n).is_some_and(|imp| !imp.mirror_steps.is_empty()))
+    a.needs.iter().any(|n| {
+        mirror_import_for(repo, n).is_some_and(|imp| !imp.mirror_steps.is_empty())
+            || (is_mirror_target(repo, n) && repo.target(n).is_some())
+    })
 }
 
 /// Whether a path names one of the DOSDP products owlmake writes natively
@@ -4115,8 +4123,10 @@ fn plan_captures(repo: &Repo) -> Result<std::sync::Arc<Vec<(String, String)>>> {
             values.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone())
         });
         let printed = match capture.words.is_empty() {
-            true => recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
-                .with_context(|| format!("capture `{name}`"))?,
+            true => capture.given(
+                recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
+                    .with_context(|| format!("capture `{name}`"))?,
+            ),
             false => capture.listed(&repo.dir).with_context(|| format!("capture `{name}`"))?,
         };
         values.push((name.clone(), printed));
@@ -4173,8 +4183,10 @@ fn steps_with_captures(repo: &Repo, target: &str, steps: &[Step]) -> Result<Opti
             Err(_) => named.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()),
         });
         let text = match capture.words.is_empty() {
-            true => recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
-                .with_context(|| format!("target `{target}`: capturing what `{command}` prints"))?,
+            true => capture.given(
+                recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
+                    .with_context(|| format!("target `{target}`: capturing what `{command}` prints"))?,
+            ),
             // The files a pattern names, read now: the recipe is about to run.
             false => capture.listed(&repo.dir).with_context(|| format!("target `{target}`"))?,
         };
@@ -5260,10 +5272,12 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
 
     let mut rest = imp.mirror_steps.as_slice();
     let mut fetched: Option<PathBuf> = None;
-    while let Some(Step::File(op)) = rest.first() {
-        run_file_op(repo, op)?;
-        if let FileOp::Fetch { dst, .. } = op {
-            fetched = Some(repo.dir.join(dst));
+    while let Some(step) = rest.first().filter(|s| matches!(s, Step::File(_) | Step::OrElse { .. }) && !works_on_model(s)) {
+        run_on_its_own(repo, step, &catalog, &work)?;
+        for op in fetches(step) {
+            if let FileOp::Fetch { dst, .. } = op {
+                fetched = Some(repo.dir.join(dst));
+            }
         }
         rest = &rest[1..];
     }
@@ -5271,14 +5285,8 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     // A recipe that threads no model at all — MONDO's `mirror-ncbigene` is one
     // SPARQL line over the raw triples and one `cp` — has no pipeline input to
     // resolve. Run it as it stands rather than inventing one.
-    if rest.iter().all(|s| matches!(s, Step::Shell { .. } | Step::File(_))) {
-        for step in rest {
-            match step {
-                Step::File(op) => run_file_op(repo, op)?,
-                s => run_shell_step(repo, s)?,
-            }
-        }
-        return Ok(());
+    if rest.iter().all(|s| matches!(s, Step::Shell { .. } | Step::File(_) | Step::OrElse { .. }) && !works_on_model(s)) {
+        return rest.iter().try_for_each(|step| run_on_its_own(repo, step, &catalog, &work));
     }
 
     // A recipe whose first model step is a template that merges into nothing
@@ -5339,6 +5347,28 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
         crate::io::save(&mut model, &staged)?;
     }
     Ok(())
+}
+
+/// Run a step that works on no ontology, outside any pipeline.
+fn run_on_its_own(repo: &Repo, step: &Step, catalog: &BTreeMap<String, PathBuf>, work: &Path) -> Result<()> {
+    match step {
+        Step::File(op) => run_file_op(repo, op),
+        Step::OrElse { .. } => {
+            let none = crate::model::Model::unopened();
+            run_steps(repo, std::slice::from_ref(step), none, catalog, work, None, false, false, None, &mut Made::OnDisk)?;
+            Ok(())
+        }
+        s => run_shell_step(repo, s),
+    }
+}
+
+/// The downloads `step` makes, on its own or in a list another command answers
+/// for.
+fn fetches(step: &Step) -> impl Iterator<Item = &recipe::FileOp> {
+    Step::flattened(std::slice::from_ref(step)).filter_map(|s| match s {
+        Step::File(op @ recipe::FileOp::Fetch { .. }) => Some(op),
+        _ => None,
+    })
 }
 
 /// Where a mirror's steps stage their result before it is installed.
@@ -5893,6 +5923,10 @@ fn step_writes_target(steps: &[Step], target: &str) -> bool {
         // reports are read out of it: written over with an empty ontology, the
         // diff sees no previous release and calls all 22,000 terms new.
         Step::File(crate::build::recipe::FileOp::Fetch { dst, .. }) => dst == target,
+        Step::OrElse { steps, command, .. } => {
+            step_writes_target(steps, target)
+                || step_writes_target(&[crate::odk::robot::answering_step(command)], target)
+        }
         // A `mv`/`cp` onto the target whose SOURCE an earlier step of this same
         // recipe wrote is a real move: the file it names exists because the recipe
         // put it there, and moving it is how the target gets its content.
