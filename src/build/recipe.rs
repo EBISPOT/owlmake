@@ -127,6 +127,11 @@ pub enum FileOp {
         /// only curl does, with `-R`.
         #[serde(default, skip_serializing_if = "is_false")]
         server_time: bool,
+        /// The folder `dst` goes in is made where it is missing (`curl
+        /// --create-dirs`). Otherwise a missing folder fails the fetch, before
+        /// anything is asked of the server.
+        #[serde(default, skip_serializing_if = "is_false")]
+        create_dirs: bool,
     },
     /// `babelon merge A.tsv B.tsv … -o OUT` — concatenate babelon translation
     /// tables. A file-to-file op rather than a model op: the result is a TSV that
@@ -481,9 +486,13 @@ impl FileOp {
                 }
                 (!paths.is_empty()).then_some(FileOp::Mkdir { paths, parents })
             }
+            // An option gives the files another date than now (`-d DATE`,
+            // `-r FILE`), or makes none (`-c`): the shell's `touch` to do.
             "touch" => {
-                let paths: Vec<String> = rest.iter().filter(|a| !a.starts_with('-')).cloned().collect();
-                (!paths.is_empty()).then_some(FileOp::Touch { paths })
+                if rest.is_empty() || rest.iter().any(|a| a.starts_with('-')) {
+                    return None;
+                }
+                Some(FileOp::Touch { paths: rest.to_vec() })
             }
             // `wget URL -O DST` / `curl URL -o DST`, or either with `> DST`: one
             // URL to one file, with curl's request headers and url-encoded form
@@ -497,10 +506,15 @@ impl FileOp {
                 line.as_file_op(to)
             }
             // `cat SRC... >|>> DST` — concatenate into a file. Without a redirect
-            // `cat` just streams to stdout, which isn't a file operation.
+            // `cat` just streams to stdout, which isn't a file operation. With an
+            // option (`-n` numbers the lines) or `-` for standard input it writes
+            // something other than its files' bytes, which is the shell's to do.
             "cat" => {
                 let (dst, append) = stdout?;
-                (!rest.is_empty()).then(|| FileOp::Concat { src: rest.to_vec(), dst: dst.to_string(), append })
+                if rest.is_empty() || rest.iter().any(|a| a.starts_with('-')) {
+                    return None;
+                }
+                Some(FileOp::Concat { src: rest.to_vec(), dst: dst.to_string(), append })
             }
             // `sort [-u] [-o OUT] [IN]` (or `sort … > OUT`). Modelled only when an
             // output target is given (a `-o`/redirect); a sort to stdout is not a
@@ -796,7 +810,10 @@ impl FileOp {
                     }
                 }
             }
-            FileOp::Fetch { url, dst, coding, headers, form, server_time } => {
+            FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs } => {
+                if !create_dirs {
+                    super::fetch::folder_is_there(dir, dst)?;
+                }
                 let headers = headers
                     .iter()
                     .map(|h| header_parts(h).with_context(|| format!("`{h}` is not a request header (`Name: value`)")))
@@ -814,7 +831,7 @@ impl FileOp {
                 // committed `reports/mondo_base_last_release-report.tsv` made
                 // from it, and a file dated when it is written has what is made
                 // from it remade.
-                super::fetch::write_dated(&p(dst), &bytes, modified)?;
+                super::fetch::write_dated(&p(dst), &bytes, modified, *create_dirs)?;
                 status!("fetched {url} → {dst} ({} bytes)", bytes.len());
             }
             FileOp::Touch { paths } => {
@@ -1366,6 +1383,11 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
         if k.to_str().is_some_and(|k| CHILD_ENV_ALLOWED.contains(&k)) {
             cmd.env(k, v);
         }
+    }
+    // A file the recipe keeps standard error in holds what the command has to
+    // say, and the same for the same build: no progress, and no clock.
+    if redir.stderr.is_some() {
+        cmd.env("OWLMAKE_PROGRESS", "0").env("OWLMAKE_TIMESTAMPS", "0");
     }
     // This run's `VAR=value` assignments are an explicit run input, so they DO
     // reach the child: a variable given on the command line is exported into
@@ -2348,13 +2370,14 @@ mod tests {
              --data-urlencode 'query={}' -o tmp/sl_subclassof.ttl",
             one_line_ref("tmp/sl_subclassof.sparql")
         );
-        let Some(FileOp::Fetch { url, dst, coding, headers, form, server_time }) = FileOp::parse(&tok(&line)) else {
+        let Some(FileOp::Fetch { url, dst, coding, headers, form, server_time, create_dirs }) = FileOp::parse(&tok(&line)) else {
             panic!("not a fetch: {line}")
         };
         assert_eq!(url, "https://beta.sparql.swisslipids.org/sparql/");
         assert_eq!(dst, "tmp/sl_subclassof.ttl");
         assert_eq!(coding, crate::io::Coding::AsSent, "the answer is written as sent");
         assert!(!server_time, "and dated when it is written");
+        assert!(!create_dirs, "into a folder that is there");
         assert_eq!(headers, ["accept:text/turtle"]);
         let query = FormField {
             name: "query".into(),
@@ -2546,7 +2569,7 @@ mod tests {
     /// A file operation takes a command's redirections only where it does what
     /// they say: its standard output written to one file, by an operation
     /// whose output is what it prints. Anything else leaves the command to the
-    /// shell.
+    /// shell, and so does an option of `cat`, whose words are otherwise files.
     #[test]
     fn a_file_operation_takes_only_the_redirections_it_does() {
         let op = |line: &str| {
@@ -2566,6 +2589,9 @@ mod tests {
             "echo hi 2> b.txt",
             "cat a",
             "cat < a > b",
+            "cat -n a > b",
+            "cat a - > b",
+            "cat -- a >> b",
             "sort a >> b",
             "sort -o a b > c",
             "sort < a > b",

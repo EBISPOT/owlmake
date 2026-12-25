@@ -159,6 +159,70 @@ fn a_lines_redirections_are_applied_as_the_shell_applies_them() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `robot … 2> FILE` makes FILE and writes there what the command says on
+/// standard error: nothing when it has nothing to say, whatever progress it
+/// would show a terminal, and otherwise its errors, with no time of day. What
+/// the recipe builds is what it builds without the redirection, byte for byte,
+/// whether it is one command or several and whichever of them is redirected.
+/// Built from the plan alone, with the Makefile gone.
+#[test]
+fn an_ontology_command_writes_its_errors_to_the_file_it_is_given() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/hermit_faithfulness/bfo.owl");
+    let build = |name: &str, target: &str, recipe: &str| {
+        let dir = workdir(name);
+        std::fs::copy(&source, dir.join("in.owl")).unwrap();
+        std::fs::write(dir.join("classes.rq"), "SELECT ?c WHERE { ?c a <http://www.w3.org/2002/07/owl#Class> }\n").unwrap();
+        make_from_makefile(&dir, &format!("{target}: in.owl\n{recipe}"), &["--regenerate", "--plan-only"]);
+        std::fs::remove_file(dir.join("Makefile")).unwrap();
+        let out = std::process::Command::new(BIN).args(["make", target]).current_dir(&dir).output().unwrap();
+        (dir, out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    // (the target, its recipe, how many error files the recipe makes)
+    let cases = [
+        ("one.owl", "\trobot convert -i in.owl -o $@ 2> 1.log\n", 1),
+        ("appended.owl", "\trobot convert -i in.owl -o $@ 2>> 1.log\n", 1),
+        ("printed.txt", "\trobot convert -i in.owl -o printed.owl > $@ 2> 1.log\n", 1),
+        ("staged.owl", "\trobot convert -i in.owl -o $@.tmp.owl 2> 1.log && mv $@.tmp.owl $@\n", 1),
+        ("last.obo", "\trobot annotate -i in.owl --annotation rdfs:comment hi -o t.owl\n\trobot remove -i t.owl --select individuals -o $@ 2> 1.log\n", 1),
+        ("last.ttl", "\trobot annotate -i in.owl --annotation rdfs:comment hi -o t.owl && robot convert -i t.owl -o $@ 2> 1.log\n", 1),
+        ("first.ttl", "\trobot annotate -i in.owl --annotation rdfs:comment hi -o t.owl 2> 1.log\n\trobot convert -i t.owl -o $@\n", 1),
+        ("both.json", "\trobot convert -i in.owl -o t.ttl 2> 1.log && robot convert -i t.ttl -o $@ 2> 2.log\n", 2),
+        ("branch.owl", "\tif [ -f in.owl ]; then robot convert -i in.owl -o $@ 2> 1.log; fi\n", 1),
+    ];
+    for (i, (target, recipe, logs)) in cases.into_iter().enumerate() {
+        let (dir, ok, err) = build(&format!("errors-{i}"), target, recipe);
+        assert!(ok, "`{recipe}`:\n{err}");
+        for log in 1..=logs {
+            let said = std::fs::read_to_string(dir.join(format!("{log}.log")));
+            assert_eq!(said.ok().as_deref(), Some(""), "`{recipe}`: {log}.log\n{err}");
+        }
+        let plain = regex::Regex::new(r" 2>>? \d\.log").unwrap().replace_all(recipe, "").into_owned();
+        let (plain_dir, ok, err) = build(&format!("errors-{i}-plain"), target, &plain);
+        assert!(ok, "`{plain}`:\n{err}");
+        assert!(
+            std::fs::read(dir.join(target)).unwrap() == std::fs::read(plain_dir.join(target)).unwrap(),
+            "`{recipe}` builds {target} differently from the recipe without the redirection"
+        );
+        for d in [dir, plain_dir] {
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    let log = |dir: &Path| std::fs::read_to_string(dir.join("1.log")).unwrap_or_default();
+    let (dir, ok, err) = build("errors-failed", "out.owl", "\trobot convert -i nosuch.owl -o $@ 2> 1.log\n");
+    assert!(!ok && log(&dir).contains("nosuch.owl"), "the error is not in the file: {:?}\n{err}", log(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+    let recipe = "\trobot verify -i in.owl --queries classes.rq --output-dir . 2> 1.log || true\n\techo done > $@\n";
+    let (dir, ok, err) = build("errors-verify", "out.txt", recipe);
+    assert!(ok, "{err}");
+    assert!(
+        log(&dir).contains("http://purl.obolibrary.org/obo/BFO_0000001") && !log(&dir).starts_with('['),
+        "the file does not hold the violations, or holds the time of day: {:?}\n{err}",
+        log(&dir)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A line's parts share one shell, as make runs them: a `cd` reaches every
 /// part after it, and so do a variable set or exported, and the status `$?`
 /// reads.
@@ -2686,6 +2750,46 @@ fn wget_compression_undoes_a_gzip_coding_unless_the_answer_is_a_gzip_file() {
         "wget asks for gzip with --compression=auto|gzip and for identity otherwise"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A fetch into a folder that is not there makes it only where its line says
+/// to: with `curl --create-dirs`, and for the folder a `wget -P` names. A
+/// `wget -O`, a `curl -o` and the shell's `>` fail, make no folder and ask the
+/// server for nothing. Each line does so as a step of the plan, with the
+/// Makefile gone, and as a command of a shell line. As GNU Make 4.3 runs them
+/// with wget 1.21.4 and curl 8.5.0.
+#[test]
+fn a_fetch_makes_a_missing_folder_only_where_its_line_says_to() {
+    let (port, _, asked) = serve_coded();
+    let url = format!("http://127.0.0.1:{port}/plain/up.owl");
+    // (the line, whether it succeeds; what it fetches is `new/sub/up.owl`)
+    let cases = [
+        (format!("wget -q {url} -O new/sub/up.owl"), false),
+        (format!("wget -q {url} {url} -O new/sub/up.owl"), false),
+        (format!("wget -q {url} -P new/sub"), true),
+        (format!("curl -sSL {url} -o new/sub/up.owl"), false),
+        (format!("curl -sSL {url} > new/sub/up.owl"), false),
+        (format!("curl -sSL {url} --create-dirs -o new/sub/up.owl"), true),
+        (format!("curl -sSL --create-dirs {url} -o new/sub/up.owl {url} -o new/two/up.owl"), true),
+    ];
+    for (i, (line, succeeds)) in cases.iter().enumerate() {
+        for recipe in [line.clone(), format!("if true; then {line}; fi")] {
+            let dir = workdir(&format!("fetch-folder-{i}"));
+            let makefile = format!("all: out.txt\n\nout.txt:\n\t{recipe}\n\techo done > $@\n");
+            make_from_makefile(&dir, &makefile, &["--regenerate", "--plan-only"]);
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+            asked.lock().unwrap().clear();
+            let out = std::process::Command::new(BIN).args(["make", "out.txt"]).current_dir(&dir).output().unwrap();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.success(), *succeeds, "`{recipe}`:\n{err}");
+            assert_eq!(dir.join("new/sub/up.owl").is_file(), *succeeds, "`{recipe}`:\n{err}");
+            assert_eq!(dir.join("new").exists(), *succeeds, "`{recipe}` made the folder:\n{err}");
+            if !succeeds {
+                assert_eq!(asked.lock().unwrap().clone(), Vec::<String>::new(), "`{recipe}` asked the server");
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
 }
 
 /// A plan's fetch steps do what they say with the Makefile gone: one keeps the

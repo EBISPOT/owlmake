@@ -310,6 +310,7 @@ mod tests {
                 headers: Vec::new(),
                 form: Vec::new(),
                 server_time: false,
+                create_dirs: false,
             })],
             mirror_inputs: vec!["src/ontology/mondo_mirror_version.txt".into()],
         };

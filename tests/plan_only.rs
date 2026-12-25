@@ -5577,6 +5577,8 @@ fn a_plan_only_repo_retrieves_files_over_ftp() {
              \twget -q $(F)/pub/ -O $@\n"
         ),
     );
+    // The folder the first of them is written into: wget makes none.
+    std::fs::create_dir(root.join("mirror")).unwrap();
     let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
     let log = |out: &std::process::Output| {
         format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))

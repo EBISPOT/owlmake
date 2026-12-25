@@ -2073,6 +2073,7 @@ fn plan_rule_by(
     // recipe that never does produces only side files — see
     // `ArtefactPlan::side_effect_only`.
     let mut names_target = false;
+    let as_lines = runs_as_lines(make, &rule.recipe, &autos, target, robot_prefix);
     for line in &rule.recipe {
         // A recipe-time `$(eval VAR := VALUE)` assignment produces no command. It
         // is resolved HERE, at ingest, so the recorded step carries the real command
@@ -2089,7 +2090,7 @@ fn plan_rule_by(
             line,
             &autos,
             target,
-            &|line| reading_files_when_run(recorded_steps(line, robot_prefix), line),
+            &|line| steps_of_line(line, robot_prefix, as_lines),
             &|line| is_robot_line(line, robot_prefix),
         );
         let expanded = parked.line.clone();
@@ -2128,7 +2129,7 @@ fn plan_rule_by(
             saw_robot_line = true;
             recipe_input = first_robot_input(&expanded, robot_prefix);
         }
-        if stdout_file.is_none() {
+        if stdout_file.is_none() && !as_lines {
             stdout_file = robot::chain_stdout_file(&expanded, robot_prefix);
         }
         let mut line_steps = if shell_line { vec![robot::shell_step(expanded.trim().to_string())] } else { read };
@@ -2155,12 +2156,14 @@ fn plan_rule_by(
         //    — uPheno's bridge, OBA's PATO construct, EFO's legal_diseases — names
         //    its input explicitly.
         //
+        // A recipe whose commands run as the lines they are opens none.
+        //
         // A line that opens over a REMOTE ontology is a boundary on ANY line,
         // including the first: an IRI cannot become the rule's `$<`, which is
         // resolved to a path, so the boundary is how the plan names it. Only
         // the input the line opens WITH counts: `merge -I <b> -i a.owl` opens
         // over `a.owl`, and `<b>` is one more input merged into it.
-        if !shell_line && !line_steps.is_empty() && is_robot_line(&expanded, robot_prefix) {
+        if !shell_line && !as_lines && !line_steps.is_empty() && is_robot_line(&expanded, robot_prefix) {
             let opens_with = match first_robot_iri_input(&expanded, robot_prefix) {
                 Some(iri) => Some(iri),
                 // Where the line opens over the names of a listing, it opens
@@ -4524,6 +4527,7 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
         // switches into a plan meant to be portable: generated under `MIR=false` it
         // would freeze to `[ false = true ]`, and every fetch beneath it would be
         // unreachable however the plan was later invoked.
+        let as_lines = runs_as_lines(&repo.make, &rule.recipe, &autos, &target, &robot_prefix);
         for line in &rule.recipe {
             // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
             if let Some((name, value)) = parse_eval_assignment(line.trim(), &repo.make, &autos) {
@@ -4539,7 +4543,7 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
             // runs natively. Recording them as opaque shell would make a mirror
             // "custom" in practice as well as in name.
             steps.extend(repo.make.engine_steps(line, &autos, &format!("the mirror of `{id}`"), &|line| {
-                reading_files_when_run(recorded_steps(line, &robot_prefix), line)
+                steps_of_line(line, &robot_prefix, as_lines)
             }));
         }
     }
@@ -4737,6 +4741,51 @@ fn recorded_steps(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     let mut steps = fold_static_branches(robot::parse_command(cmd, robot_prefix));
     drop_inert(&mut steps);
     steps
+}
+
+/// The steps one line of a recipe contributes to the plan, as owlmake's own
+/// steps or, where the recipe runs `as_lines` ([`runs_as_lines`]) and the line
+/// works on an ontology, as the line it is.
+fn steps_of_line(line: &str, robot_prefix: &str, as_lines: bool) -> Vec<Step> {
+    fn works_on_an_ontology(steps: &[Step]) -> bool {
+        steps.iter().any(|s| match s {
+            Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
+            Step::OwlmakeCli { name, .. } => name != "make",
+            Step::MayFail(cmd) => works_on_an_ontology(cmd),
+            Step::Branch { then_steps, else_steps, .. } => {
+                works_on_an_ontology(then_steps) || works_on_an_ontology(else_steps)
+            }
+            _ => false,
+        })
+    }
+    let steps = reading_files_when_run(recorded_steps(line, robot_prefix), line);
+    if as_lines && works_on_an_ontology(&steps) && steps.iter().all(|s| s.gaps().is_empty()) {
+        return vec![robot::shell_step(line.trim().to_string())];
+    }
+    steps
+}
+
+/// Whether a recipe's ontology commands run as the lines they are, each in a
+/// process of its own that reads its input and writes its output itself. They
+/// do when one of them keeps its errors in a file (`robot … 2> err.log`), which
+/// takes a process: a command that ran in owlmake's own beside it would hold an
+/// ontology in memory that the other neither reads nor writes.
+fn runs_as_lines(
+    make: &MakeModel,
+    recipe: &[String],
+    autos: &Autos,
+    target: &str,
+    robot_prefix: &str,
+) -> bool {
+    let mut autos = autos.clone();
+    recipe.iter().any(|line| {
+        if let Some((name, value)) = parse_eval_assignment(line.trim(), make, &autos) {
+            autos.set(&name, &value);
+            return false;
+        }
+        let line = make.line_words(line, &autos, target);
+        line.contains("2>") && robot::keep_errors(&recorded_steps(&line, robot_prefix), robot_prefix)
+    })
 }
 
 /// Remove the steps the executor would skip, inside conditional branches too.
@@ -5019,7 +5068,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
     chain.reverse();
     let mut steps = Vec::new();
     let mut captures = super::makefile::Captures::default();
-    for (recipe, prereqs, tgt, stem) in &chain {
+    let bound = |(_, prereqs, tgt, stem): &(Vec<String>, Vec<String>, String, Option<String>)| {
         let mut autos = Autos::default();
         autos.set("@", tgt);
         if let Some(first) = prereqs.first() {
@@ -5029,6 +5078,12 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
         if let Some(s) = stem {
             autos.set("*", s);
         }
+        autos
+    };
+    // The recipes of the chain are one pipeline, so they run one way.
+    let as_lines = chain.iter().any(|link| runs_as_lines(make, &link.0, &bound(link), &target, &robot_prefix));
+    for link in &chain {
+        let (recipe, mut autos) = (&link.0, bound(link));
         // Same reasoning as `plan_rule`: this chain builds an import module, so the
         // flags that gate importing are settled before it is reached.
         for line in recipe {
@@ -5041,7 +5096,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 line,
                 &autos,
                 &target,
-                &|line| reading_files_when_run(recorded_steps(line, &robot_prefix), line),
+                &|line| steps_of_line(line, &robot_prefix, as_lines),
                 &|_| true,
             );
             if parked.runs_backticks() {
