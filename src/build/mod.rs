@@ -422,6 +422,15 @@ impl Pin {
             self.group,
         )
     }
+
+    /// What the log says of a file the pin keeps. It names the switch only where
+    /// the run gave it: a run that said nothing is told whose default it is.
+    fn kept(&self) -> String {
+        match self.explicit {
+            true => format!("pinned ({self})"),
+            false => format!("kept by default ({})", self.group),
+        }
+    }
 }
 
 /// The import product whose module `target` names, when the plan records that
@@ -1249,7 +1258,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         });
         if let Some(switch) = pinned {
             if repo.dir.join(&a.target).is_file() {
-                status!("make: `{}` pinned ({switch})", a.target);
+                status!("make: `{}` {}", a.target, switch.kept());
             } else {
                 // An absent pinned INTERMEDIATE is simply never visited: under
                 // the switch its rule does not exist, and nothing here demands
@@ -2647,7 +2656,7 @@ fn visit_target_recipe(
     let pin = pinned_by(repo, target).filter(|pin| pin.explicit || !made_from_a_mirror_with_a_rule(repo, a));
     if let Some(pin) = pin {
         if repo.dir.join(target).exists() {
-            status!("make: `{target}` pinned ({pin})");
+            status!("make: `{target}` {}", pin.kept());
             return Ok(());
         }
         if pin.explicit {
@@ -2660,8 +2669,8 @@ fn visit_target_recipe(
         // unable to build at all. Said out loud, so the run reads as what it
         // did; an explicit `{flag}=false` still refuses above.
         status!(
-            "make: `{target}` is kept by default ({pin}) but absent — building it this once",
-            pin = pin
+            "make: `{target}` is {} but absent — building it this once",
+            pin.kept()
         );
     }
 
@@ -4738,7 +4747,8 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     };
     if dest.exists() && (!refresh || held.is_none()) && outdated.is_none() {
         if !refresh && !crate::progress::stage_active() {
-            status!("mirror: {} pinned (MIR=false), reusing {}", imp.id, dest.display());
+            let why = if repo.mirrors_pinned { "pinned (MIR=false)" } else { "is up to date" };
+            status!("mirror: {} {why}, reusing {}", imp.id, dest.display());
         }
         return Ok(dest);
     }

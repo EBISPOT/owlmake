@@ -4317,7 +4317,10 @@ fn a_plan_only_repo_remakes_what_its_mirror_is_made_from() {
 
 /// A mirror made from a file another rule makes from a source, in a build file
 /// at the repository root: editing the source remakes the file and then the
-/// mirror, whether the mirrors are rebuilt or the mirror is only asked for.
+/// mirror, whether the mirrors are rebuilt or the mirror is only asked for —
+/// and under `MIR=false`, which is no switch of a build that never reads `MIR`.
+/// A mirror kept because it is current is reported as that: the log names a
+/// switch only where the run gave one the build has.
 #[test]
 fn a_plan_only_repo_remakes_a_mirror_input_from_its_edited_source() {
     let root = scratch("mirror_input_source");
@@ -4371,6 +4374,7 @@ fn a_plan_only_repo_remakes_a_mirror_input_from_its_edited_source() {
         ("second", &["--rebuild", "mirrors", "mirror/x.owl"][..]),
         ("third", &["mirror/x.owl"][..]),
         ("fourth", &["--imports", "fresh", "imports/x_import.owl"][..]),
+        ("fifth", &["MIR=false", "mirror/x.owl"][..]),
     ] {
         age(&root.join("tmp/x.ttl"), 60);
         age(&root.join("mirror/x.owl"), 60);
@@ -4381,6 +4385,15 @@ fn a_plan_only_repo_remakes_a_mirror_input_from_its_edited_source() {
         holds("mirror/x.owl", label, &how);
     }
     holds("imports/x_import.owl", "fourth", "--imports fresh imports/x_import.owl");
+
+    for (args, reports) in [
+        (&["mirror/x.owl"][..], "mirror: x is up to date"),
+        (&["MIR=false", "mirror/x.owl"][..], "mirror: x is up to date"),
+        (&["--keep", "mirrors", "mirror/x.owl"][..], "mirror: x pinned (MIR=false)"),
+    ] {
+        let said = ok(args);
+        assert!(said.contains(reports), "`om make {}` does not say `{reports}`:\n{said}", args.join(" "));
+    }
 
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&stash);
