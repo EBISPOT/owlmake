@@ -1209,6 +1209,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     drop(unknown);
 
     make.settle_what_recipes_assign();
+    make.refuse_a_recipe_ignored_for_some();
     refuse_uncarried(make)?;
 
     // The paths the plan produces WITHOUT a rule of its own, recorded because
@@ -4525,6 +4526,8 @@ fn plan_prerequisites(
         .keys()
         // And each a pattern rule makes that a line gives a variable by name.
         .chain(make.given_variables().filter(|t| !make.rules.contains_key(*t)))
+        // Or that `.IGNORE` names.
+        .chain(make.ignored_names().filter(|t| !make.rules.contains_key(*t)))
         .filter(|t| !super::makefile::declares_about_targets(t))
         .collect();
     others.sort();

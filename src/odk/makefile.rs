@@ -4290,8 +4290,45 @@ impl MakeModel {
         read: &dyn Fn(&str) -> Vec<Step>,
         ontology: &dyn Fn(&str) -> bool,
     ) -> (Parked, Vec<Step>) {
-        let held = self.word_parameters_fixed(&self.expand_with(line, autos), target, read, ontology);
+        let line = self.marked_as_ignored(self.expand_with(line, autos), autos.target().unwrap_or(target));
+        let held = self.word_parameters_fixed(&line, target, read, ontology);
         self.park_line(&held, target, read)
+    }
+
+    /// The recipe line `line` of `target` with the mark of a line a recipe goes on
+    /// past (`-`), where the configuration says so of the target's whole recipe:
+    /// `.IGNORE: TARGET…` of those it names, and a `.IGNORE:` that names none of
+    /// every target.
+    fn marked_as_ignored(&self, line: String, target: &str) -> String {
+        let of_all = self.rules.get(".IGNORE").is_some_and(|ignored| ignored.prereqs.is_empty());
+        if of_all || self.ignored_names().any(|name| name == target) {
+            format!("-{line}")
+        } else {
+            line
+        }
+    }
+
+    /// The targets whose recipes go on past what fails in them, as the configuration
+    /// names them (`.IGNORE: TARGET…`).
+    pub(super) fn ignored_names(&self) -> impl Iterator<Item = &String> {
+        self.rules.get(".IGNORE").into_iter().flat_map(|ignored| &ignored.prereqs)
+    }
+
+    /// Refuse a `.IGNORE` that names some of the targets one recipe makes and not
+    /// the others: whether the recipe goes on past what fails would depend on which
+    /// of them a run asks for.
+    pub(super) fn refuse_a_recipe_ignored_for_some(&self) {
+        let named: Vec<&String> = self.ignored_names().collect();
+        for (target, lead) in &self.made_by {
+            let of_one = named.contains(&target);
+            if !named.is_empty() && of_one != named.contains(&lead) {
+                let (one, other) = if of_one { (target, lead) } else { (lead, target) };
+                self.refuse(format!(
+                    "`.IGNORE` names `{one}` and not `{other}`, which the same recipe makes: whether it goes on past \
+                     what fails depends on which of the two a run asks for"
+                ));
+            }
+        }
     }
 
     /// The words of a recipe line of `target`, for a reader that takes no
@@ -4369,9 +4406,9 @@ impl MakeModel {
         read: &dyn Fn(&str) -> Vec<Step>,
     ) -> Vec<Step> {
         // An engine is given no value by a run: a parameter stands at its default.
-        let expanded = self.expand_with(line, autos);
-        let expanded = self.settle_parameters(&expanded, &|| super::gate::Structural::engine_recipe(what));
         let target = autos.target().unwrap_or("");
+        let expanded = self.marked_as_ignored(self.expand_with(line, autos), target);
+        let expanded = self.settle_parameters(&expanded, &|| super::gate::Structural::engine_recipe(what));
         let mut parked = park(&expanded, target, Listed::Text);
         if parked.is_blank() {
             return Vec::new();
