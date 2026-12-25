@@ -1,0 +1,56 @@
+format-version: 1.2
+subsetdef: other "Another"
+subsetdef: slim "A slim"
+ontology: tiny/subsets/slim
+
+[Term]
+id: TINY:0000001
+name: a
+subset: slim
+
+[Term]
+id: TINY:0000003
+name: c
+subset: other
+subset: slim
+is_a: TINY:0000001 ! a
+
+[Term]
+id: TINY:0000004
+name: d
+subset: slim
+relationship: part_of TINY:0000001 ! a
+
+[Term]
+id: TINY:0000006
+name: f
+subset: other
+subset: slim
+relationship: part_of TINY:0000004 ! d
+
+[Term]
+id: TINY:0000007
+name: g
+subset: slim
+relationship: near TINY:0000004 ! d
+
+[Term]
+id: TINY:0000008
+name: h
+subset: slim
+is_a: TINY:0000001 ! a
+intersection_of: TINY:0000001 ! a
+intersection_of: part_of TINY:0000003 ! c
+relationship: part_of TINY:0000003 ! c
+
+[Typedef]
+id: near
+name: near
+transitive_over: part_of ! part of
+
+[Typedef]
+id: part_of
+name: part of
+xref: BFO:0000050
+is_transitive: true
+

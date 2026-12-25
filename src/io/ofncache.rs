@@ -1,26 +1,24 @@
-//! The state an `*.ofn` cache carries about the document it stands in for, held
-//! in a companion file rather than in the document's own bytes.
+//! The state an `*.ofn` file one command of a build hands another carries about
+//! the ontology it stands in for, held in a companion file rather than in the
+//! document's own bytes.
 //!
-//! A functional-syntax cache has to carry things the syntax cannot say: the
-//! xmlns block of the RDF/XML it stands for, which anonymous expressions were
-//! ONE blank node, whether the prefix map was cleared. Writing them into the
-//! document as `#…` lines makes every such file differ from what the reference
-//! writes, and a repo's own declared intermediates are exactly the files that
-//! must not — `tmp/merged-cl-edit.ofn` and `tmp/validate.ofn` are targets a
-//! build compares, not owlmake's scratch.
+//! Such a file has to carry things the syntax cannot say: the xmlns block of the
+//! RDF/XML the ontology was read from, which anonymous expressions were ONE
+//! blank node, whether the prefix map was cleared.
+//!
+//! Only a file of the run's own has a companion ([`companion_path`]): one in the
+//! directory the run works in, which is removed when the run ends. A file a step
+//! names is a document of the repository's and says what its text says, no more:
+//! a step that reads one reads the same whichever command wrote it, and nothing
+//! is left beside it.
 //!
 //! # What makes a companion honest
 //!
 //! State kept beside a file is a lie the moment something else rewrites the
-//! file. The directory a path sits in cannot tell owlmake that: a repo's `tmp/`
-//! holds both its own declared intermediates and owlmake's caches, and the same
-//! path can be rewritten by a later step in the same build.
-//!
-//! So the companion names the exact bytes it describes. A rewrite by any other
-//! step — ROBOT, a shell redirect, a later owlmake write — changes those bytes
+//! file, and one path is written by a later step of the same build. So the
+//! companion names the exact bytes it describes. A rewrite changes those bytes
 //! and the fingerprint no longer matches, and a companion that does not match is
-//! not consulted. The failure mode is a cache MISS, which is the behaviour the
-//! build had before any of this existed; it is never a stale answer.
+//! not consulted; it is never a stale answer.
 //!
 //! A rewrite that produces byte-identical output leaves the companion valid, and
 //! that is correct rather than lucky: it describes the same document.
@@ -28,7 +26,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-/// The `#…` state a cache used to carry inline.
+/// The state a companion carries.
 #[derive(Default, Debug, Clone)]
 pub struct Markers {
     pub prefixes_cleared: bool,
@@ -52,10 +50,12 @@ impl Markers {
     }
 }
 
-/// Where a document's companion lives: a hidden directory beside it, so the
-/// repository tree gains no file next to its own intermediates and a comparison
-/// that walks the tree can skip one name.
+/// Where a document's companion lives: a directory beside it. `None` for a
+/// document that is not a file of the run's own, which has none.
 pub fn companion_path(doc: &Path) -> Option<PathBuf> {
+    if !crate::build::is_work_file(doc) {
+        return None;
+    }
     let dir = doc.parent()?;
     let name = doc.file_name()?.to_str()?;
     Some(dir.join(".omcache").join(format!("{name}.omcache")))
@@ -204,7 +204,7 @@ mod tests {
     fn scratch(tag: &str) -> PathBuf {
         let d = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")
-            .join(format!("omcache-test-{tag}-{}", std::process::id()));
+            .join(format!(".owlmake-work-omcache-test-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -259,5 +259,14 @@ mod tests {
         assert!(companion_path(&doc).unwrap().exists());
         write(&doc, bytes, &Markers::default());
         assert!(!companion_path(&doc).unwrap().exists(), "a stale companion is removed");
+    }
+
+    /// A file a step names is a document of the repository's, whatever its name
+    /// and directory: it has no companion, to write or to read.
+    #[test]
+    fn a_file_of_the_repository_has_no_companion() {
+        for doc in ["tmp/mondo.owl.ofn", "efo-edit.owl.ofn", "x.ofn", "tmp/.owlmake-work-1.ofn"] {
+            assert_eq!(companion_path(Path::new(doc)), None, "{doc}");
+        }
     }
 }

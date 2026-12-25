@@ -660,7 +660,7 @@ fn every_step_variant_reaches_both_dispatch_loops() {
         // `Op` is matched as `Step::Op(op)`; the shell-shaped variants are routed
         // through the `is_shell_step` guard rather than by name.
         let shell_routed =
-            ["Shell", "Jq", "Sssom", "Oort", "OwlmakeCli", "UnsupportedSubcommand"];
+            ["Shell", "Jq", "Sssom", "OwlmakeCli", "UnsupportedSubcommand"];
         let in_prereq = prereq_loop.contains(&pat)
             || (shell_routed.contains(&v.as_str()) && prereq_loop.contains("is_shell_step"));
         let in_artefact = artefact_loop.contains(&pat)
@@ -973,4 +973,32 @@ fn a_steps_shell_is_started_in_one_place() {
          names are the machine's and not owlmake's:\n  {}",
         shells.join("\n  ")
     );
+}
+
+/// **What a step's processes are given.** A process a step starts has the
+/// variables the plan exports in its environment and the run's assignments over
+/// them, and `Repo::environment` puts the two together. The assignments alone
+/// (`run_env`) are what a captured command is given, which runs before any
+/// recipe line does. A step that starts a process with them would leave out
+/// what the build exports, and say nothing.
+#[test]
+fn a_process_a_step_starts_is_given_what_the_plan_exports() {
+    let mut files = Vec::new();
+    rust_files(&src_root().join("build"), &mut files);
+    let mut captures = 0;
+    let mut offenders = Vec::new();
+    for f in files {
+        let text = std::fs::read_to_string(&f).unwrap();
+        for line in text.lines().map(|line| line.split("//").next().unwrap_or("")) {
+            if !line.contains(".run_env)") {
+                continue;
+            }
+            match line.contains("recipe::capture_command(") {
+                true => captures += 1,
+                false => offenders.push(format!("{}: {}", f.display(), line.trim())),
+            }
+        }
+    }
+    assert!(offenders.is_empty(), "started with the run's assignments alone; use `Repo::environment`:\n{}", offenders.join("\n"));
+    assert_eq!(captures, 2, "the captures of the plan and of a target are the two places that take them");
 }

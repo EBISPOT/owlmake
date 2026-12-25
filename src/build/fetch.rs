@@ -95,6 +95,10 @@ pub(crate) struct FetchLine {
     /// Without it the answer is written to the first of `NAME.1`, `NAME.2`, …
     /// that does not exist.
     backups: u32,
+    /// The value of an option that says how the answer is fetched or kept
+    /// (`--compression`, `--backups`) is known only when the line runs, so the
+    /// line is read again then.
+    late_option: bool,
 }
 
 /// Whether the shell, not the recipe, gives a word its value.
@@ -103,10 +107,11 @@ fn is_dynamic(word: &str) -> bool {
 }
 
 /// Whether a word's value is known only when the line runs: the shell gives
-/// it, or a command the recipe line holds, or a file of the repository
-/// (`{file:PATH}`).
+/// it, a file of the repository does (`{file:PATH}`), or the run does — a
+/// parameter's value, or what a command prints — in whose place a line read
+/// while a plan is written holds a mark ([`crate::plan::step::HELD_OPEN`]).
 fn is_late(word: &str) -> bool {
-    is_dynamic(word) || word.contains("{file:") || crate::odk::makefile::holds_command(word)
+    is_dynamic(word) || word.contains("{file:") || word.contains(crate::plan::step::HELD_OPEN)
 }
 
 impl FetchLine {
@@ -114,8 +119,8 @@ impl FetchLine {
     /// owlmake does not read, and each value it cannot use, as the line writes
     /// it.
     ///
-    /// A word whose value the shell computes is taken for what its place makes
-    /// it — an option's value, or a URL — and is checked when the line runs.
+    /// A word whose value is known only when the line runs is taken for what its
+    /// place makes it — an option's value, or a URL — and is checked then.
     pub(crate) fn read(tool: Tool, args: &[String]) -> std::result::Result<FetchLine, Vec<String>> {
         let mut line = FetchLine {
             tool,
@@ -132,6 +137,7 @@ impl FetchLine {
             url_list: None,
             prefix: None,
             backups: 0,
+            late_option: false,
         };
         let mut unread: Vec<String> = Vec::new();
         let mut dynamic = false;
@@ -258,14 +264,14 @@ impl FetchLine {
             "-o" | "--output" | "-O" | "--output-document" => self.outputs.push(value.to_string()),
             "-X" | "--request" => self.method = Some(value.to_string()),
             "-H" | "--header" => {
-                if !is_dynamic(value) && header_parts(value).is_none() {
+                if !is_late(value) && header_parts(value).is_none() {
                     return refused();
                 }
                 self.headers.push(value.to_string());
             }
             "-u" | "--user" => {
                 // A user with no password is one curl asks the terminal for.
-                if !is_dynamic(value) && !value.contains(':') {
+                if !is_late(value) && !value.contains(':') {
                     return refused();
                 }
                 self.user = Some(value.to_string());
@@ -290,6 +296,10 @@ impl FetchLine {
                 self.compressed = match value.to_ascii_lowercase().as_str() {
                     "auto" | "gzip" => true,
                     "none" => false,
+                    _ if is_late(value) => {
+                        self.late_option = true;
+                        false
+                    }
                     _ => return refused(),
                 }
             }
@@ -305,7 +315,7 @@ impl FetchLine {
             "-P" | "--directory-prefix" => self.prefix = Some(value.to_string()),
             "--backups" => match value.parse() {
                 Ok(n) => self.backups = n,
-                Err(_) if is_dynamic(value) => {}
+                Err(_) if is_late(value) => self.late_option = true,
                 Err(_) => return refused(),
             },
             _ => {}
@@ -350,6 +360,7 @@ impl FetchLine {
             || self.url_list.is_some()
             || self.prefix.is_some()
             || self.backups != 0
+            || self.late_option
         {
             return None;
         }
@@ -645,19 +656,25 @@ pub(super) fn write_dated(target: &Path, bytes: &[u8], modified: Option<i64>, cr
 /// known when the plan is made.
 pub(crate) fn unread_in_shell_line(commands: &[Vec<String>]) -> Option<(Tool, Vec<String>)> {
     commands.iter().find_map(|words| {
-        // The command word follows the reserved words that lead into it and
-        // the assignments made for it.
-        let lead = words
-            .iter()
-            .take_while(|w| {
-                matches!(w.as_str(), "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "{" | "(" | "time")
-                    || is_assignment(w)
-            })
-            .count();
-        let (word, args) = words[lead..].split_first()?;
-        let tool = Tool::named(word.trim_start_matches(['@', '+', '-', '(']))?;
-        FetchLine::read(tool, &without_redirections(args)).err().map(|unread| (tool, unread))
+        let (word, args) = command_of(words)?;
+        let tool = Tool::named(word)?;
+        FetchLine::read(tool, &args).err().map(|unread| (tool, unread))
     })
+}
+
+/// The command word and the arguments of one command of a shell line: the word
+/// follows the reserved words that lead into it and the assignments made for
+/// it, and the shell's redirections are no arguments.
+pub(crate) fn command_of(words: &[String]) -> Option<(&str, Vec<String>)> {
+    let lead = words
+        .iter()
+        .take_while(|w| {
+            matches!(w.as_str(), "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "{" | "(" | "time")
+                || is_assignment(w)
+        })
+        .count();
+    let (word, args) = words[lead..].split_first()?;
+    Some((word.trim_start_matches(['@', '+', '-', '(']), without_redirections(args)))
 }
 
 pub(super) fn is_assignment(word: &str) -> bool {

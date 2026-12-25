@@ -279,7 +279,7 @@ pub fn step(
         .count();
     let provenance = crate::cmd::explain_markdown::Provenance {
         root: crate::build::model_ontology_id(&model).0,
-        import: if model.inlined_imports.len() == 1 { model.inlined_imports.first().cloned() } else { None },
+        import: Some(model.imports()).filter(|imports| imports.len() == 1).and_then(|mut one| one.pop()),
         imported: std::mem::take(&mut model.imported_components),
     };
     // The subsumption each target states as the ontology does, unannotated:

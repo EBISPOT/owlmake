@@ -878,7 +878,8 @@ fn default_sparql_exports() -> Vec<String> {
 impl Config {
     /// Read an ODK configuration: its options, under owlmake's names.
     pub fn parse_odk(text: &str) -> Result<Config> {
-        let raw: serde_json::Value = serde_yaml::from_str(text).context("not a YAML document")?;
+        let raw = serde_json::to_value(super::odk_document(text).context("not a YAML document")?)
+            .context("not a document of options")?;
         Self::from_options(from_odk_options(raw, false))
     }
 
@@ -1181,6 +1182,7 @@ impl Build<'_> {
 
     /// Whether a switch is on for this run, recording that the rules consult it.
     fn switch(&mut self, name: &str) -> bool {
+        self.m.take_for_a_switch(name);
         let value = self.m.expand(&format!("$({name})")).trim().to_string();
         self.m.switch_vars.insert(name.to_string());
         self.m.cond_vars.entry(name.to_string()).or_insert_with(|| value.clone());
@@ -1322,10 +1324,15 @@ fn variables(b: &mut Build, c: &Config) {
     b.var("SPARQLDIR", "../sparql");
     b.var("COMPONENTSDIR", "components");
     b.var("EXTENDED_PREFIX_MAP", "$(TMPDIR)/obo.epm.json");
+    // The workflows a run may switch off, each on until it does.
+    for flag in MakeModel::WORKFLOW_FLAGS {
+        b.var(flag, "true");
+    }
     // Where a reasoner tool would look for plugins. owlmake loads none — every
     // command one supplies is its own — so nothing installs any; the variable
     // stays for a repository's rules that name it.
     b.var("ROBOT_PLUGINS_DIRECTORY", "$(TMPDIR)/plugins");
+    b.m.export("ROBOT_PLUGINS_DIRECTORY");
     b.var("REPORT_FAIL_ON", c.report.fail_on.as_deref().unwrap_or("None"));
     b.var("REPORT_LABEL", if c.report.use_labels { "-l true" } else { "" });
     // A repository's own report profile, kept beside the edit file.

@@ -1,0 +1,18 @@
+extensions/
+staging/
+subsets/
+tiny-metadata.txt
+tiny-reasoner-report.txt
+tiny.json
+tiny.obo
+tiny.owl
+tiny.owx
+releases/
+releases/DATE/
+releases/DATE/extensions/
+releases/DATE/subsets/
+releases/DATE/tiny-metadata.txt = tiny-metadata.txt
+releases/DATE/tiny.json = tiny.json
+releases/DATE/tiny.obo = tiny.obo
+releases/DATE/tiny.owl = tiny.owl
+releases/DATE/tiny.owx = tiny.owx
