@@ -961,6 +961,26 @@ fn a_mirror_only_a_pattern_rule_makes_goes_when_the_build_is_done() {
     }
 }
 
+/// A mirror that a pattern rule makes from files, with `mirror-<id>` only made before it, is
+/// a file on the way to another: it goes once that is made, and is not made again while
+/// what needs it is newer than the files. The files are GNU Make 4.3's.
+#[test]
+fn a_mirror_made_from_files_is_a_file_like_any_other() {
+    let rules = "all: n.txt\n%.txt: mirror/%.owl\n\tcp $< $@\nmirror/%.owl: %.src | mirror-%\n\tmkdir -p mirror\n\tcp $< $@\n\
+                 mirror-n:\n\techo ran >> log\n.PHONY: all mirror-n\n";
+    let (src, made, old) = (("n.src", "new"), ("n.txt", "new"), ("n.txt", "old"));
+    for (name, files, left) in [
+        ("mirror-of-files", &[src][..], &[("log", "ran\n"), src, made][..]),
+        ("mirror-of-older-files", &[src, old], &[("log", "ran\n"), src, old]),
+        ("mirror-of-newer-files", &[old, src], &[("log", "ran\n"), src, made]),
+    ] {
+        let left: Vec<(String, String)> = left.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect();
+        for (how, there) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, rules, files, &["all"])) {
+            assert_eq!(there, left, "{name}, {how}");
+        }
+    }
+}
+
 /// The recipe of a `mirror-<id>` runs for any target that needs the name, once in a
 /// build, and the mirror is made from what it leaves. The files are GNU Make 4.3's.
 #[test]

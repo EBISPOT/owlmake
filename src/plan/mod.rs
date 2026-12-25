@@ -651,6 +651,10 @@ const DAY_FORMAT: &str = "%Y-%m-%d";
 /// Where `sought` stands in `text`, a name or a pattern, the first time it is none of
 /// the format of a date the run computes (`{clock:%Y%m%d}`).
 pub(crate) fn outside_dates(text: &str, sought: char) -> Option<usize> {
+    let first = text.find(sought)?;
+    if !text[..first + sought.len_utf8()].contains(CLOCK_REF_OPEN) {
+        return Some(first);
+    }
     let mut at = 0;
     while let Some(next) = text[at..].find([sought, '{']) {
         at += next;

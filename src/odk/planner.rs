@@ -5280,7 +5280,8 @@ fn installs_staged_mirror(rule: &super::makefile::Rule) -> bool {
 /// by its rules and made into no module. UBERON has nineteen, feeding its
 /// composite pipeline. Each is recorded as an import with `mirror_steps` alone, so
 /// the executor fetches, processes and installs it as it does every mirror, and
-/// its switch group pins it as it pins theirs.
+/// its switch group pins it as it pins theirs. A mirror whose rule is not made from
+/// that name is none of them ([`made_from_its_name`]).
 fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> Vec<ImportPlan> {
     use crate::build::recipe::FileOp;
     let mirrordir = mirror_dir(&repo.make);
@@ -5305,7 +5306,7 @@ fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> V
     ids.dedup();
     for id in ids {
         let steps = mirror_steps(repo, id);
-        if steps.is_empty() {
+        if steps.is_empty() || !made_from_its_name(repo, id) {
             continue;
         }
         let source = Step::flattened(&steps)
@@ -5318,6 +5319,17 @@ fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> V
         out.push(mirror_only(repo, id, source, steps));
     }
     out
+}
+
+/// Whether the mirror `mirror/<id>.owl` is made from what `mirror-<id>` leaves, or has no
+/// rule of its own. One whose rule names no such prerequisite, or needs it made before
+/// the mirror and no more (`mirror/%.owl: %.src | mirror-%`), is a file target like any
+/// other, and so is the name.
+fn made_from_its_name(repo: &OdkRepo, id: &str) -> bool {
+    let mirror = format!("{}/{id}.owl", mirror_dir(&repo.make));
+    repo.make.rule_for(&mirror).is_none_or(|(rule, stem)| {
+        expanded_prereqs_opt(repo, rule, stem.as_ref(), &mirror, false).contains(&format!("mirror-{id}"))
+    })
 }
 
 /// Whether the module `module` of the import `id` is made from its mirror: the
