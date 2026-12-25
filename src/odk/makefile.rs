@@ -1257,11 +1257,11 @@ impl MakeModel {
     }
 
     /// Whether the `nth` pattern rule makes no name by `pattern`, whatever files
-    /// there are: a rule defined before it for the same pattern needs no file
-    /// that it does not need too.
+    /// there are and whatever switches a run gives: a rule defined before it for
+    /// the same pattern needs no file that it does not need too.
     pub(super) fn never_used(&self, nth: usize, pattern: &str) -> bool {
         let needs = |rule: &Rule| -> std::collections::BTreeSet<String> {
-            let of_the_name = |p: &&String| p.contains('%') || !self.is_named(p);
+            let of_the_name = |p: &&String| p.contains('%') || !self.is_named_under_every_switch(p);
             rule.prereqs.iter().chain(&rule.order_only).filter(of_the_name).cloned().collect()
         };
         let wanted = needs(&self.pattern_rules[nth]);
@@ -1276,6 +1276,16 @@ impl MakeModel {
     /// phony target, or in an explicit rule.
     pub(super) fn is_named(&self, file: &str) -> bool {
         self.phony.contains(file) || self.mentioned_explicitly(file)
+    }
+
+    /// Whether the configuration names `file` outside the pattern rules
+    /// ([`MakeModel::is_named`]) whichever value a run gives each switch: a rule
+    /// that stands inside a conditional names nothing under the other value.
+    fn is_named_under_every_switch(&self, file: &str) -> bool {
+        self.phony.contains(file)
+            || self.rules.iter().any(|(target, rule)| {
+                rule.guards.is_empty() && (target == file || rule.prereqs.iter().chain(&rule.order_only).any(|p| p == file))
+            })
     }
 
     /// The target a rule of the configuration states that `name` names,

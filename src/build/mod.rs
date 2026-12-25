@@ -216,7 +216,9 @@ impl<'a> Repo<'a> {
         let made = match self.pattern_made.get() {
             Some(made) => made,
             None => {
-                let made = crate::plan::stems::PatternMade::of(self.plan)?;
+                let kept: Vec<String> = self.kept_groups.iter().map(|g| g.name.clone()).collect();
+                let ruleless = ruleless(self.plan, self.mirrors_pinned, self.imports_pinned, &kept);
+                let made = crate::plan::stems::PatternMade::of(self.plan, ruleless)?;
                 self.pattern_made.get_or_init(|| made)
             }
         };
@@ -228,12 +230,11 @@ impl<'a> Repo<'a> {
     /// an error ([`NoRule`]).
     fn has_rule(&self, target: &str) -> Result<bool> {
         let Some(missing) = self.missing_for(target)? else { return Ok(true) };
+        let under = pinned_by(self, &missing).filter(|pin| pin.explicit).map(|pin| pin.to_string());
         if self.target_file(target).is_none() {
-            return Err(NoRule { target: target.to_string(), needed_by: None, missing }.into());
+            return Err(NoRule { target: target.to_string(), needed_by: None, missing, under }.into());
         }
-        status!(
-            "make: `{target}` stands: it would be made from `{missing}`, which is not there and which nothing makes"
-        );
+        status!("make: `{target}` stands: it would be made from {}", wanting(&missing, under.as_deref()));
         Ok(false)
     }
 
@@ -415,6 +416,14 @@ struct NoRule {
     /// The target that asked for it, where one did.
     needed_by: Option<String>,
     missing: String,
+    /// The switch that leaves the run no rule for that file, where one does.
+    under: Option<String>,
+}
+
+/// `missing`, a file that is not there and that nothing makes, as a message names it.
+fn wanting(missing: &str, under: Option<&str>) -> String {
+    let under = under.map(|switch| format!(" under {switch}")).unwrap_or_default();
+    format!("`{missing}`, which is not there and which nothing makes{under}")
 }
 
 impl std::fmt::Display for NoRule {
@@ -423,7 +432,7 @@ impl std::fmt::Display for NoRule {
         if let Some(by) = &self.needed_by {
             write!(f, ", needed by `{by}`")?;
         }
-        write!(f, ": it would be made from `{}`, which is not there and which nothing makes", self.missing)
+        write!(f, ": it would be made from {}", wanting(&self.missing, self.under.as_deref()))
     }
 }
 
@@ -491,6 +500,33 @@ fn pinned_by(repo: &Repo, target: &str) -> Option<Pin> {
         // the run, so default and explicit are not distinguished here; treated
         // as explicit, which keeps the strict answer for its absent files.
         .map(|g| Pin { flag: g.flag.clone(), group: g.name.clone(), explicit: true })
+}
+
+/// The targets of `plan` a run has no rule for: the members of each group it was
+/// told to keep. The rules that make them stand under the switch the run turned
+/// off, so each is a file of the repository or nothing at all, and what a pattern
+/// target makes from one that is not there has no rule either. The mirrors and the
+/// import modules owlmake makes by its own engines are members of their groups.
+pub fn ruleless(
+    plan: &Plan,
+    mirrors_pinned: bool,
+    imports_pinned: bool,
+    kept_groups: &[String],
+) -> std::collections::HashSet<String> {
+    let kept = |name: &str| match name {
+        "mirrors" => mirrors_pinned,
+        "imports" => imports_pinned,
+        _ => kept_groups.iter().any(|g| g == name),
+    };
+    let groups = plan.refresh_groups.iter().filter(|g| kept(&g.name));
+    let mut out: std::collections::HashSet<String> = groups.flat_map(|g| g.targets.iter().cloned()).collect();
+    if mirrors_pinned {
+        out.extend(plan.imports.iter().map(|i| format!("mirror-{}", i.id)));
+    }
+    if imports_pinned {
+        out.extend(plan.imports.iter().map(|i| i.output.clone()).chain(plan.merged_import.clone()));
+    }
+    out
 }
 
 /// Why a target is pinned: the switch that turned its rules off, and the group
