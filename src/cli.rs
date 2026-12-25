@@ -632,7 +632,7 @@ pub fn print_robot_help() {
 fn answer_robot(args: &[String]) -> Option<i32> {
     let mut at = 0;
     while let Some(option) = args.get(at) {
-        match GLOBAL_OPTIONS.iter().find(|(name, _)| option.split('=').next() == Some(name)) {
+        match crate::cmd::GLOBAL_OPTIONS.iter().find(|(name, _)| option.split('=').next() == Some(name)) {
             Some((name, takes_value)) => at += if *takes_value && option == name { 2 } else { 1 },
             None => break,
         }
@@ -714,7 +714,7 @@ pub fn run_chain(argv: &[String]) -> Result<()> {
     // `subsets/mondo-rare.*` artefact differs.
     //
     // Hoist the leading globals onto the first command instead. Only the tokens
-    // listed in `GLOBAL_OPTIONS` move — the long forms and the `-v`/`-vv`/`-vvv`
+    // listed in `crate::cmd::GLOBAL_OPTIONS` move — the long forms and the `-v`/`-vv`/`-vvv`
     // short forms alike — and only when a recognised command follows them, so
     // `om --help` / `om --version` and a bare `om` are left alone. The prefix
     // options among them are given to every later command too (see
@@ -1044,25 +1044,6 @@ fn is_sssom_command(token: &str) -> bool {
 
 const PLUGIN_CHAIN_STEPS: &[&str] = &["rename", "inject", "xref-extract"];
 
-/// The global options, which may precede the first command. Each maps to a
-/// field of owlmake's per-command `CommonArgs`, so they are hoisted onto the
-/// first command; the prefix options are given to every later command as well
-/// ([`leading_prefix_options`]).
-pub(crate) const GLOBAL_OPTIONS: &[(&str, bool)] = &[
-    ("--catalog", true),
-    ("--prefix", true),
-    ("--prefixes", true),
-    ("--add-prefix", true),
-    ("--add-prefixes", true),
-    ("--noprefixes", false),
-    ("--strict", false),
-    ("--xml-entities", false),
-    ("--verbose", false),
-    ("-v", false),
-    ("-vv", false),
-    ("-vvv", false),
-];
-
 /// The prefix options among the global options that precede the first command,
 /// as they are written.
 fn leading_prefix_options(argv: &[String]) -> Vec<String> {
@@ -1076,7 +1057,7 @@ fn leading_prefix_options(argv: &[String]) -> Vec<String> {
             Some((n, _)) => (n, true),
             None => (tok, false),
         };
-        let Some((_, takes_value)) = GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
+        let Some((_, takes_value)) = crate::cmd::GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
             break;
         };
         let end = if *takes_value && !inline { i + 2 } else { i + 1 };
@@ -1100,7 +1081,7 @@ fn hoist_global_options(argv: &[String], names: &HashMap<String, ()>) -> Option<
             Some((n, _)) => (n, true),
             None => (tok, false),
         };
-        let Some((_, takes_value)) = GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
+        let Some((_, takes_value)) = crate::cmd::GLOBAL_OPTIONS.iter().find(|(g, _)| *g == name) else {
             break;
         };
         globals.push(argv[i].clone());

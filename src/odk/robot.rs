@@ -1081,7 +1081,7 @@ pub(crate) fn is_env_assignment(t: &str) -> bool {
 /// `$(ROBOT)`, or a word that names `robot` or `run.sh` — whose first word past
 /// its own options is a command. `robot --version`, `robot help merge` and a
 /// line whose first word names no command read no ontology and make none. The
-/// step's shell runs those, and [`crate::cli`] answers them.
+/// step's shell runs those, and the command line answers them.
 pub(crate) fn is_robot(toks: &[String], robot_prefix: &str) -> bool {
     let prefix_toks: Vec<String> = tokenize(robot_prefix);
     let mut i = if !prefix_toks.is_empty() && toks.starts_with(&prefix_toks) {
@@ -1095,7 +1095,7 @@ pub(crate) fn is_robot(toks: &[String], robot_prefix: &str) -> bool {
         if matches!(option.as_str(), "--version" | "-V" | "--help" | "-h") {
             return false;
         }
-        i += if crate::cli::GLOBAL_OPTIONS.contains(&(option, true)) { 2 } else { 1 };
+        i += if crate::cmd::GLOBAL_OPTIONS.contains(&(option, true)) { 2 } else { 1 };
     }
     toks.get(i).is_some_and(|t| is_subcommand_token(t))
 }
