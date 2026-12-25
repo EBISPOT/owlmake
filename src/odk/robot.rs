@@ -49,9 +49,9 @@ const RUNNABLE_SHELL: &[&str] = &[
     "if", "then", "else", "elif", "fi", "for", "while", "do", "done", "case", "esac",
 ];
 
-/// Whether a command does nothing but print, whatever the tree holds, so that a
-/// recipe loses nothing without it. `toks` are the words of a command with no
-/// redirection.
+/// Whether a command does nothing, or nothing but print, whatever the tree
+/// holds, so that a recipe loses nothing without it. `toks` are the words of a
+/// command with no redirection.
 ///
 /// A command that names a file it reads is not one: it fails where the file is
 /// not there, and the recipe stops at it. So `ls` prints and `ls -alt $@` asks
@@ -62,6 +62,11 @@ fn only_prints(toks: &[String]) -> bool {
         "true" | ":" | "pwd" | "printf" => true,
         "ls" => args.all(|t| t.starts_with('-')),
         "date" => args.all(|t| t.starts_with('+') || t == "-u"),
+        // `rm -f $(CLEANFILES)` with nothing to remove; without `-f` it fails.
+        "rm" => {
+            let forced = |t: &String| t == "--force" || (!t.starts_with("--") && t.contains('f'));
+            args.clone().all(|t| t.starts_with('-')) && args.any(forced)
+        }
         // A version banner: `odk-info` prints tool versions and has no build
         // effect. owlmake serves the command word itself, which keeps a repo
         // that spells it inside another command from being refused.

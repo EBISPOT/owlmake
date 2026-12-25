@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use super::robot::before_comment;
+use crate::plan::stems::Stem;
 use crate::plan::step::Step;
 
 /// The names `text` refers to as `$(NAME)` or `${NAME}`, in the order it
@@ -711,6 +712,12 @@ impl MakeModel {
             self.phony.extend(rule.prereqs.iter().cloned());
         }
         if rule.targets.iter().any(|t| t.contains('%')) {
+            // A pattern rule defined again, with the same prerequisites, takes
+            // the place of the one before it. One with others is a second rule
+            // for the same names.
+            self.pattern_rules.retain(|r| {
+                (&r.targets, &r.prereqs, &r.order_only) != (&rule.targets, &rule.prereqs, &rule.order_only)
+            });
             self.pattern_rules.push(rule);
         } else {
             if rule.grouped {
@@ -1091,23 +1098,63 @@ impl MakeModel {
             })
     }
 
-    /// Look up the effective rule for a concrete target: explicit first, then
-    /// the last matching pattern rule.
-    pub fn rule_for<'a>(&'a self, target: &str) -> Option<(&'a Rule, Option<String>)> {
+    /// The rule that makes a target, with what the `%` of a pattern rule stands
+    /// for in its name: an explicit rule first, then the first of the pattern
+    /// rules its name fits ([`MakeModel::pattern_rules_for`]).
+    pub fn rule_for<'a>(&'a self, target: &str) -> Option<(&'a Rule, Option<Stem>)> {
         if let Some(r) = self.rules.get(target) {
             return Some((r, None));
         }
         if let Some(r) = self.ruled_name(target).and_then(|name| self.rules.get(&name)) {
             return Some((r, None));
         }
-        for r in self.pattern_rules.iter().rev() {
-            for t in &r.targets {
-                if let Some(stem) = match_pattern(t, target) {
-                    return Some((r, Some(stem)));
-                }
-            }
-        }
-        None
+        self.pattern_rules_for(target).into_iter().next().map(|(rule, stem)| (rule, Some(stem)))
+    }
+
+    /// The pattern rules `name` is of the shape of, in the order make takes
+    /// them: the shortest stem first, and of stems of one length the rule that
+    /// is defined first. A pattern with no `/` fits a name in any folder by its
+    /// last part.
+    pub(super) fn pattern_rules_for(&self, name: &str) -> Vec<(&Rule, Stem)> {
+        let mut fits: Vec<(&Rule, Stem)> = self
+            .pattern_rules
+            .iter()
+            .flat_map(|rule| rule.targets.iter().filter_map(move |t| Some((rule, Stem::of(t, "%", name)?))))
+            .collect();
+        fits.sort_by_key(|(_, stem)| stem.whole().len());
+        fits
+    }
+
+    /// Whether no rule is for `name` but pattern rules for names in no folder,
+    /// which it fits by its last part: `sub/diffr-x` and `diffr-%`. It may as
+    /// well be a file of the repository.
+    pub(super) fn fits_by_its_last_part(&self, name: &str) -> bool {
+        !self.rules.contains_key(name)
+            && self.pattern_rules_for(name).first().is_some_and(|(rule, _)| {
+                rule.targets.iter().any(|t| Stem::by_the_last_part(t, "%", name))
+            })
+    }
+
+    /// Whether the `nth` pattern rule makes no name by `pattern`, whatever files
+    /// there are: a rule defined before it for the same pattern needs no file
+    /// that it does not need too.
+    pub(super) fn never_used(&self, nth: usize, pattern: &str) -> bool {
+        let needs = |rule: &Rule| -> std::collections::BTreeSet<String> {
+            let of_the_name = |p: &&String| p.contains('%') || !self.is_named(p);
+            rule.prereqs.iter().chain(&rule.order_only).filter(of_the_name).cloned().collect()
+        };
+        let wanted = needs(&self.pattern_rules[nth]);
+        self.pattern_rules[..nth]
+            .iter()
+            .filter(|earlier| !earlier.recipe.is_empty() && earlier.targets.iter().any(|t| t == pattern))
+            .any(|earlier| needs(earlier).is_subset(&wanted))
+    }
+
+    /// Whether the configuration names `file` outside the pattern rules, so that
+    /// a rule that needs it can be used whether or not it is there yet: as a
+    /// phony target, or in an explicit rule.
+    pub(super) fn is_named(&self, file: &str) -> bool {
+        self.phony.contains(file) || self.mentioned_explicitly(file)
     }
 
     /// The target a rule of the configuration states that `name` names,
@@ -1299,8 +1346,8 @@ impl MakeModel {
         };
         self.pattern_rules.iter().filter(|r| !r.recipe.is_empty()).any(|r| {
             r.targets.iter().filter(|t| t.as_str() != "%").any(|t| {
-                match_pattern(t, file).is_some_and(|stem| {
-                    r.prereqs.iter().filter(|p| p.contains('%')).all(|p| there(&p.replacen('%', &stem, 1)))
+                Stem::of(t, "%", file).is_some_and(|stem| {
+                    r.prereqs.iter().filter(|p| p.contains('%')).all(|p| there(&stem.names(p, "%")))
                 })
             })
         })
@@ -1363,7 +1410,7 @@ impl MakeModel {
                 }
             }
             // Everything up to the next `$` is text, copied as it is.
-            let next = s[i + 1..].find('$').map_or(s.len(), |p| i + 1 + p);
+            let next = s[i..].char_indices().skip(1).find(|(_, c)| *c == '$').map_or(s.len(), |(p, _)| i + p);
             out.push_str(&s[i..next]);
             i = next;
         }
@@ -1390,6 +1437,12 @@ impl MakeModel {
         let name = self.settle_parameters(&name, &|| super::gate::Structural::variable_name(inner));
         if let Some(v) = autos.get(&name) {
             return self.automatic(&name, v, autos);
+        }
+        // `$(@D)` and `$(@F)`: the folder of each name an automatic variable
+        // gives, with no slash at its end, and the name in that folder.
+        if let Some(of) = name.strip_suffix(['D', 'F']).filter(|of| of.chars().count() == 1 && autos.get(of).is_some()) {
+            let made = if name.ends_with('D') { format!("$(patsubst %/,%,$(dir $({of})))") } else { format!("$(notdir $({of}))") };
+            return self.expand_inner(&made, autos, depth + 1);
         }
         if name.contains(crate::plan::stems::MARK) {
             self.stem_use(format!("names the variable `$({name})`"));

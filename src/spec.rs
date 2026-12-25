@@ -676,6 +676,11 @@ pub struct ArtefactSpec {
     /// This entry ADDS its `needs` to the standard target of the same name, whose
     /// steps stand. Without it an entry is the whole of how the target is built,
     /// steps or none.
+    ///
+    /// Where the name holds `{stem}`, the entry is one more target for the names
+    /// of that pattern, with `needs` and `steps` of its own: a run uses it for a
+    /// name the standard one's `needs` are not there for. Without it, it stands
+    /// in place of the standard one.
     #[serde(default, skip_serializing_if = "is_false")]
     pub extends: bool,
     /// The rebuild groups this target exists under (`mirrors`, `imports`,
@@ -4267,14 +4272,29 @@ impl OwlmakeSpec {
             }
         }
         // A pattern target names every target of one shape, so it is no one
-        // release artefact, and no one standard target it could add to.
+        // release artefact. One that `extends` is used beside the standard ones
+        // for its pattern, so there have to be some, and it has to do something.
         for t in self.targets.iter().filter(|t| crate::plan::stems::holds_stem(&t.target)) {
-            if let Some(field) = [("artefact", t.artefact), ("extends", t.extends)].iter().find(|(_, says)| *says) {
+            if t.artefact {
                 bail!(
-                    "target `{}` says `{}`, and a target whose name holds `{}` is one for every name \
-                     of its shape: it is neither one release artefact nor one standard target to add to",
+                    "target `{}` says `artefact`, and a target whose name holds `{}` is one for every name \
+                     of its shape: it is no one release artefact",
                     t.target,
-                    field.0,
+                    crate::plan::stems::STEM
+                );
+            }
+            if t.extends && !self.use_builtin_rules {
+                bail!(
+                    "target `{}` says `extends`, and this file does not use the standard build's rules \
+                     (`use_builtin_rules: false`): there is no standard target for its pattern",
+                    t.target
+                );
+            }
+            if t.extends && t.steps.is_empty() {
+                bail!(
+                    "target `{}` says `extends` but states no `steps`: a target whose name holds `{}` is \
+                     used beside the standard one, not joined to it",
+                    t.target,
                     crate::plan::stems::STEM
                 );
             }
@@ -4473,13 +4493,27 @@ impl OwlmakeSpec {
             self.targets.push(own);
         }
         // A pattern target the base does not have, or has built otherwise, is
-        // stated whole: it is no one target that another's prerequisites join.
+        // stated whole. One the repository has besides the standard ones for its
+        // pattern, which come first and are as they were, `extends` them, and
+        // they are left to the standard build. Any other stands, with all there
+        // are for its pattern, in place of the standard ones.
+        let of_pattern = |plan: &Plan, pattern: &str| -> Vec<ArtefactSpec> {
+            plan.pattern_targets.iter().filter(|t| t.target == pattern).map(ArtefactSpec::from_plan).collect()
+        };
+        let mut met: HashMap<&str, usize> = HashMap::new();
         for t in &mine.pattern_targets {
-            let own = ArtefactSpec::from_plan(t);
-            if base.pattern_targets.iter().any(|b| b.target == t.target && same(&ArtefactSpec::from_plan(b), &own)) {
+            let (all, standard) = (of_pattern(mine, &t.target), of_pattern(base, &t.target));
+            let stands = all.len() >= standard.len() && all.iter().zip(&standard).all(|(a, b)| same(a, b));
+            let nth = met.entry(&t.target).or_default();
+            *nth += 1;
+            if stands && *nth <= standard.len() {
                 continue;
             }
-            self.targets.push(ArtefactSpec { when: switches(&t.target), ..own });
+            self.targets.push(ArtefactSpec {
+                extends: stands && !standard.is_empty(),
+                when: switches(&t.target),
+                ..ArtefactSpec::from_plan(t)
+            });
         }
         self.phony = mine.phony.iter().filter(|p| !base.phony.contains(p)).cloned().collect();
         // What its own rules decide beyond their targets: the switches they test,
@@ -4985,8 +5019,9 @@ imports:
     }
 
     /// A pattern target is one for every name of its shape: `check` refuses
-    /// one that says it is a release artefact, or that it adds to a standard
-    /// target, and one whose name holds the stem twice.
+    /// one that says it is a release artefact, one that says it is used beside
+    /// the standard one and does nothing or has none, and one whose name holds
+    /// the stem twice.
     #[test]
     fn a_pattern_target_is_no_one_target() {
         let yaml = |targets: &str| -> OwlmakeSpec {
@@ -5001,6 +5036,13 @@ imports:
             let err = yaml(&format!("- target: diffr-{{stem}}\n{says}")).check().unwrap_err().to_string();
             assert!(err.contains(refused), "{err}");
         }
+        let beside = "- target: diffr-{stem}\n  extends: true\n  steps:\n  - {op: shell, command: 'diff {stem}'}\n";
+        let mut file = yaml(beside);
+        file.check().expect("a pattern target beside the standard one is well-formed");
+        (file.use_builtin_rules, file.version, file.ontology_iri, file.reasoner) =
+            (false, "1".into(), "http://example.org/tiny.owl".into(), "ELK".into());
+        let err = file.check().unwrap_err().to_string();
+        assert!(err.contains("no standard target"), "{err}");
         let err = yaml("- target: d-{stem}-{stem}\n").check().unwrap_err().to_string();
         assert!(err.contains("more than once"), "{err}");
     }
@@ -5892,7 +5934,12 @@ mod format_floor_tests {
         // reads the field, and a floor above this build's own version would
         // refuse the plans it writes, so the floor stays; the release that ships
         // `netrc` is the version to raise it to.
-        const PLAN_SCHEMA_DIGEST: &str = "dedd80687ae08e81";
+        //
+        // `extends` may be said of a target whose name holds `{stem}`: one more
+        // target for the names of that pattern, beside the standard one. The
+        // field is as it was and its description says so. An older build refuses
+        // such an entry by name, so the floor stays put.
+        const PLAN_SCHEMA_DIGEST: &str = "3d20f4dd46bcd899";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

@@ -849,6 +849,72 @@ fn without_build_files(root: &Path) -> std::path::PathBuf {
     scratch
 }
 
+/// The names a target of `plan` needs that one of its pattern targets makes and
+/// the plan has no target for, none being a file under `dir`: what a run can
+/// only find out it lacks. A pattern target is not used again on the way to a
+/// name it makes, so one that makes the target is not one that makes what it
+/// needs.
+fn unstated_needs(plan: &owlmake::plan::Plan, dir: &Path) -> Vec<String> {
+    use owlmake::plan::stems::{Stem, STEM};
+    let targets = || plan.artefacts.iter().chain(&plan.prerequisites);
+    let otherwise = |name: &String| {
+        plan.phony.contains(name)
+            || plan.native_targets.contains(name)
+            || plan.merged_import.as_ref() == Some(name)
+            || plan.imports.iter().any(|i| i.output == *name)
+            || dir.join(name).exists()
+    };
+    let mut out: Vec<String> = targets()
+        .flat_map(|a| a.needs.iter().map(move |need| (&a.target, need)))
+        .filter(|(target, need)| {
+            let makes = |pattern: &str, name: &str| Stem::of(pattern, STEM, name).is_some();
+            plan.pattern_targets.iter().any(|p| makes(&p.target, need) && !makes(&p.target, target))
+        })
+        .filter(|(_, need)| !targets().any(|a| a.target == **need) && !otherwise(need))
+        .map(|(target, need)| format!("`{need}`, which `{target}` needs"))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// A plan states a target for every name its targets need that a pattern rule
+/// makes, so that what the name needs in turn, and the rule for it where no
+/// pattern target can state that, are in the plan too. Comparing the plan of a
+/// Makefile with the plan of its `owlmake.yaml` does not show one is missing:
+/// both lack it. Over every ODK and plan-time fixture that has a plan, and each
+/// repository `OM_ORACLE_REPOS` names.
+#[test]
+fn a_plan_states_each_name_a_pattern_rule_makes_for_its_targets() {
+    let mut failed = Vec::new();
+    let mut compared = 0;
+    let mut check = |name: String, root: &Path| {
+        let Ok(repo) = OdkRepo::load(root) else { return };
+        let Ok(plan) = repo.plan(&[]) else { return };
+        compared += 1;
+        let unstated = unstated_needs(&plan, &repo.dir);
+        if !unstated.is_empty() {
+            failed.push(format!("{name}: {}", unstated.join("; ")));
+        }
+    };
+    for release in ["odk-1.5.4", "odk-1.6", "odk-1.6.1"] {
+        for fixture in fixtures_of(release) {
+            let root = repository_for(&fixture, "stated");
+            check(fixture.file_name().unwrap().to_string_lossy().into_owned(), &root);
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+    let plan_time = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plan-time");
+    for fixture in std::fs::read_dir(plan_time).unwrap().flatten() {
+        check(fixture.file_name().to_string_lossy().into_owned(), &fixture.path().join("tree"));
+    }
+    for root in std::env::var("OM_ORACLE_REPOS").unwrap_or_default().split(':').filter(|r| !r.is_empty()) {
+        check(root.to_string(), Path::new(root));
+    }
+    assert!(compared > 100, "only {compared} plans were looked at");
+    assert!(failed.is_empty(), "plans that lack a target:\n{}", failed.join("\n"));
+}
+
 /// The same acceptance test over working repositories, which hold what no
 /// fixture does: rules of their own for an import, a mirror, the pattern merge.
 /// For every repository, whichever kind of file it has, the plan its file was

@@ -1038,8 +1038,10 @@ impl Config {
 /// name so that a difference names the target it is in, and the order the plan
 /// lists them in as an entry of its own. A target's entry says whether it is a
 /// release artefact, so a plan that releases what another only builds differs
-/// there.
+/// there. Two pattern targets may have one name: its entry is then the list of
+/// them, in the order the plan has them.
 pub fn comparable(plan: &crate::plan::Plan) -> std::collections::BTreeMap<String, serde_json::Value> {
+    use std::collections::btree_map::Entry;
     let spec = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan)).unwrap_or_default();
     let mut out = std::collections::BTreeMap::new();
     for (key, value) in spec.as_object().into_iter().flatten() {
@@ -1048,7 +1050,15 @@ pub fn comparable(plan: &crate::plan::Plan) -> std::collections::BTreeMap<String
                 let mut order = Vec::new();
                 for t in targets {
                     let name = t.get("target").and_then(|n| n.as_str()).unwrap_or_default();
-                    out.insert(format!("target {name}"), t.clone());
+                    match out.entry(format!("target {name}")) {
+                        Entry::Vacant(entry) => {
+                            entry.insert(t.clone());
+                        }
+                        Entry::Occupied(mut entry) => match entry.get_mut() {
+                            serde_json::Value::Array(all) => all.push(t.clone()),
+                            one => *one = serde_json::Value::Array(vec![one.take(), t.clone()]),
+                        },
+                    }
                     order.push(serde_json::Value::from(name));
                 }
                 out.insert("order of targets".to_string(), serde_json::Value::Array(order));
@@ -3202,4 +3212,30 @@ fn utilities(b: &mut Build, c: &Config) {
     );
     clean.push("rm -f $(CLEANFILES)");
     b.phony("clean", "", "", &clean, &[]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two pattern targets of one name are both compared: plans that differ in
+    /// the first alone differ, and the name is said once.
+    #[test]
+    fn two_targets_of_one_name_are_both_compared() {
+        let pattern = |need: &str, command: &str| {
+            let mut t = crate::spec::ArtefactSpec::named("{stem}.res").into_plan();
+            t.needs = vec![need.to_string()];
+            t.steps = vec![crate::plan::step::Step::Shell { command: command.to_string(), requires: Vec::new() }];
+            t
+        };
+        let plan = |first: &str| crate::plan::Plan {
+            pattern_targets: vec![pattern("{stem}.one", first), pattern("{stem}.two", "second")],
+            ..Default::default()
+        };
+        let (a, b) = (plan("first"), plan("other"));
+        assert_eq!(differences(&comparable(&a), &comparable(&a), ("a", "a")), Vec::<String>::new());
+        let found = differences(&comparable(&a), &comparable(&b), ("a", "b"));
+        assert!(matches!(&found[..], [one] if one.starts_with("DIFFERS: target {stem}.res")), "{found:?}");
+        assert_eq!(targets_changed_in_generated(&a, &b), ["{stem}.res"]);
+    }
 }

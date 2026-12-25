@@ -907,6 +907,10 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // would leave `om make` unable to produce any artefact on a repo with a single
     // failing check (HPO: `hp_error`, `fastobo`; OBA: `check_children_oba`).
     let mut failures: Vec<String> = Vec::new();
+    // A file that is there before anything is built is not one the build made on
+    // its way to something else, whatever the plan says of its name.
+    let there_before: Vec<String> =
+        full_plan.transient_targets.iter().filter(|t| repo.dir.join(t).exists()).cloned().collect();
     // The artefacts of a batch that failed before the pipeline reached any one
     // of them: none of them is made.
     let mut unmade: Vec<String> = Vec::new();
@@ -994,7 +998,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // excluding the targets the caller actually asked for, which are goals rather
     // than intermediates however the plan classifies them.
     let goals: Vec<String> = kinds.iter().map(|(t, _)| t.clone()).collect();
-    build::sweep_transients(&repo, &full_plan, &goals);
+    build::sweep_transients(&repo, &full_plan, &goals, &there_before);
     if !failures.is_empty() || artefact_err.is_some() {
         let mut parts: Vec<String> = Vec::new();
         if let Some(e) = &artefact_err {
@@ -1218,7 +1222,11 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
 /// the clock are the run's. The one way a plan becomes one a build runs, so no
 /// plan reaches a build with a reference nothing gave a value. A parameter's
 /// value comes first, since its default may be the day or the time of the build.
-fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
+///
+/// Which pattern target makes each target one makes is settled first, for the
+/// files there are, so each target is bound as it will be built.
+fn bind_run_inputs(repo: &OdkRepo, mut plan: Plan, run: &MakeVars) -> Result<Plan> {
+    crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir)?;
     let values = run_parameters(&plan, &run.all)?;
     // Which recipe a target has is settled by the case of each value before
     // the value itself is given to the steps of that recipe.

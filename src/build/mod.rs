@@ -308,6 +308,27 @@ impl<'a> Repo<'a> {
         Some(oldest)
     }
 
+    /// Whether `a` needs a target that is no file once it is made: a phony one,
+    /// or one whose rule leaves nothing of its name (`FORCE:`). No file is as
+    /// new as that, so what needs it is made again on every run. Asked once what
+    /// `a` needs is up to date.
+    ///
+    /// An order-only prerequisite says when `a` may be made and never that it
+    /// must be. A missing intermediate is made only for a target that is out of
+    /// date without it, and a circular prerequisite is dropped.
+    fn needs_what_is_no_file(&self, a: &ArtefactPlan) -> bool {
+        let leaves_none = |need: &String| {
+            self.plan.is_phony(need)
+                || (self.target(need).is_some_and(|t| !t.missing_rule && !t.intermediate)
+                    && !self.plan.transient_targets.contains(need)
+                    && self.target_file(need).is_none())
+        };
+        a.needs
+            .iter()
+            .filter(|need| !a.order_only.contains(need))
+            .any(|need| leaves_none(need) && circular(self, need).is_none())
+    }
+
     /// A build-time variable the plan recorded (`SRC`, `OTHER_SRC`, `ROBOT`,
     /// `OBOBASE`, …); `""` when the plan does not carry it.
     fn var(&self, name: &str) -> &str {
@@ -1450,6 +1471,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         // recipe regardless, here as on the target-recipe path.
         if !opts.always_make
             && !plan.is_phony(&a.target)
+            && !repo.needs_what_is_no_file(a)
             && std::iter::once(&out).chain(&repo.made_with(&a.target)).all(|made| {
                 is_up_to_date(repo, made, &a.needs, &a.order_only, a.input.as_deref())
             })
@@ -3103,8 +3125,9 @@ pub fn run_target_steps(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOp
 
 /// Whether `target` is made again, once what it needs is up to date: a phony
 /// target, one `-B` or a rebuild of its group forces, a file target that does
-/// not exist, and one older than a prerequisite that exists or is assumed new.
-/// The age of an order-only prerequisite says nothing.
+/// not exist, one that needs a target that is no file, and one older than a
+/// prerequisite that exists or is assumed new. The age of an order-only
+/// prerequisite says nothing.
 fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
     // Asking for a group to be rebuilt is asking for its recipes to run, not for
     // them to be considered: `--rebuild imports` says "even where their outputs
@@ -3116,9 +3139,10 @@ fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
         return true;
     }
     let Some(made) = repo.made_at(target) else { return true };
-    a.needs
-        .iter()
-        .any(|pre| assumed_new(repo, pre) || (!a.order_only.contains(pre) && newer_than(repo, pre, made)))
+    repo.needs_what_is_no_file(a)
+        || a.needs
+            .iter()
+            .any(|pre| assumed_new(repo, pre) || (!a.order_only.contains(pre) && newer_than(repo, pre, made)))
 }
 
 /// What a target's rule does once its prerequisites are made: refuse a step
@@ -3880,12 +3904,13 @@ fn remove_transient(repo: &Repo, path: &str) {
 /// Remove the transient targets this run BUILT, once every target that needed
 /// them is done.
 ///
-/// A run that did not remake one leaves it where it found it: the build removes
-/// what it wrote, not what was already there.
-pub fn sweep_transients(repo: &crate::odk::OdkRepo, plan: &Plan, goals: &[String]) {
+/// A file of that name that was there before the run (`there_before`) stays,
+/// whether the run made it again or left it as it was: the build removes what it
+/// put there, and the other may be a file the repository holds.
+pub fn sweep_transients(repo: &crate::odk::OdkRepo, plan: &Plan, goals: &[String], there_before: &[String]) {
     let built = repo.built.lock().unwrap();
     for target in &plan.transient_targets {
-        if !built.iter().any(|b| same_path(b, target)) {
+        if there_before.contains(target) || !built.iter().any(|b| same_path(b, target)) {
             continue;
         }
         // An intermediate the CALLER ASKED FOR is not an intermediate. GNU make
@@ -6948,17 +6973,19 @@ fn visit_prerequisite(
 /// "neurocirculatory asthenia" where the `mondo-base.owl` built moments earlier
 /// says "orthostatic intolerance").
 ///
-/// A prerequisite that does not exist contributes nothing here — but only
-/// because `ensure_prerequisite` has already built every prerequisite that has a
-/// rule, so anything still absent is one nothing can build. Absence is not
+/// A prerequisite whose rule made no file of its name is one no file is as new
+/// as ([`Repo::needs_what_is_no_file`]). Any other that does not exist contributes
+/// nothing here — but only because `ensure_prerequisite` has already built every
+/// prerequisite that has a rule, so it is one nothing can build. Absence is not
 /// a licence to skip the rule: read that way, MP's committed `mp-ja.babelon.owl`
 /// never gets rebuilt.
 fn prereq_is_newer(repo: &Repo, p: &ArtefactPlan) -> bool {
     let own = repo.target_file(&p.target).and_then(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok());
     let Some(made) = repo.made_at(&p.target).or(own) else { return false };
-    p.needs.iter().chain(&p.input).any(|need| {
-        assumed_new(repo, need) || (!p.order_only.contains(need) && newer_than(repo, need, made))
-    })
+    repo.needs_what_is_no_file(p)
+        || p.needs.iter().chain(&p.input).any(|need| {
+            assumed_new(repo, need) || (!p.order_only.contains(need) && newer_than(repo, need, made))
+        })
 }
 
 /// Whether the file `need` names exists and is newer than `made`. A release
