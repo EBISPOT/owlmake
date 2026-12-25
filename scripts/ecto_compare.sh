@@ -2,9 +2,8 @@
 # Compare every file an ECTO build writes, between the ODK reference tree and
 # the owlmake tree. Usage: compare_all.sh [ref-root] [om-root]
 #
-# The ODK leaves the main release files in src/ontology/ and copies them to the
-# repo root only in `prepare_release`; om publishes them to the root as it goes.
-# So the nine are compared ref:src/ontology/<f> against om:<f>.
+# Both sides leave the main release files in src/ontology/; `prepare_release` is
+# what copies them to the repo root, and neither side has run it here.
 REF=${1:-/home/user/ecto-ref}
 OM=${2:-/home/user/ecto-om}
 
@@ -44,6 +43,6 @@ report() { # name a b
 
 fail=0
 printf '%-52s %10s %10s  %s\n' FILE REF OM STATUS
-for f in "${main[@]}"; do report "$f (release)" "$REF/src/ontology/$f" "$OM/$f"; done
+for f in "${main[@]}"; do report "$f (release)" "$REF/src/ontology/$f" "$OM/src/ontology/$f"; done
 for f in "${same[@]}"; do report "${f#src/}" "$REF/$f" "$OM/$f"; done
 exit $fail
