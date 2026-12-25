@@ -11,6 +11,8 @@
 //!   check).
 //! - [`extract_properties`] — `--extract-properties [-s] --list PROP… //` (RO's
 //!   `subsets/ro-*.owl`).
+//! - [`remove_tbox`] and [`keep_annotations`] — `--remove-tbox` and
+//!   `--remove-annotation-assertions -r -l -s -d` (RO's `subsets/ro-chado.obo`).
 //!
 //! Subset extraction here is a different operation from [`crate::cmd::subset`]:
 //! it keeps the tagged slice ∪ its full graph-ancestor closure and then prunes
@@ -110,6 +112,11 @@ enum OwltoolsAct {
     /// `--extract-properties [-s|--subproperties] [--no-shorthand] [-p PROP]…
     /// [--list PROP… //]`.
     ExtractProperties { props: Vec<NamedProperty>, subproperties: bool, shorthand: bool },
+    /// `--remove-tbox`.
+    RemoveTbox,
+    /// `--remove-annotation-assertions -r [-l] [-s] [-d]`: the properties whose
+    /// assertions stay.
+    KeepAnnotations(Vec<&'static str>),
     /// `--set-ontology-id [-v|--version-iri IRI] IRI`.
     SetOntologyId { iri: String, version: Option<String> },
     /// `--export-parents [-p LIST] [-o FILE]`: a table of every class's direct
@@ -325,6 +332,28 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 acts.push(OwltoolsAct::ExtractProperties { props, subproperties, shorthand });
                 continue;
             }
+            "--remove-tbox" => acts.push(OwltoolsAct::RemoveTbox),
+            "--remove-annotation-assertions" => {
+                let mut kept = OBSOLESCENCE.to_vec();
+                let mut relations = false;
+                while let Some(option) = args.get(i + 1) {
+                    match option.as_str() {
+                        "-r" | "--preserve-relations" => relations = true,
+                        "-l" | "--preserve-labels" => kept.push(RDFS_LABEL),
+                        "-s" | "--preserve-synonyms" => kept.extend(SYNONYMS),
+                        "-d" | "--preserve-definitions" => kept.push("http://purl.obolibrary.org/obo/IAO_0000115"),
+                        "-p" | "--preserve-property" => {
+                            anyhow::bail!("owltools --remove-annotation-assertions {option} is not supported")
+                        }
+                        _ => break,
+                    }
+                    i += 1;
+                }
+                if !relations {
+                    anyhow::bail!("owltools --remove-annotation-assertions is supported with -r alone");
+                }
+                acts.push(OwltoolsAct::KeepAnnotations(kept));
+            }
             "--set-ontology-id" => {
                 let mut version = None;
                 if args.get(i + 1).is_some_and(|a| a == "-v" || a == "--version-iri") {
@@ -427,6 +456,8 @@ fn owltools_run(args: &[String]) -> Result<i32> {
             OwltoolsAct::ExtractProperties { props, subproperties, shorthand } => {
                 extract_properties(&model, &props, subproperties, shorthand)?
             }
+            OwltoolsAct::RemoveTbox => remove_tbox(model),
+            OwltoolsAct::KeepAnnotations(kept) => keep_annotations(model, &kept),
             OwltoolsAct::SetOntologyId { iri, version } => {
                 set_ontology_id(&mut model, &iri, version.as_deref());
                 model
@@ -498,6 +529,9 @@ fn owltools_run(args: &[String]) -> Result<i32> {
 /// merged, with the number of its axioms.
 fn merge_imports_closure(mut model: Model) -> Result<Model> {
     use anyhow::Context;
+    if model.import_sources.is_empty() {
+        return Ok(model);
+    }
     let mut comments: Vec<String> = Vec::new();
     for source in std::mem::take(&mut model.import_sources) {
         let imported = match &source.path {
@@ -544,6 +578,65 @@ fn set_ontology_id(model: &mut Model, iri: &str, version: Option<&str>) {
         iri: Some(model.build.iri(iri)),
         viri: version.map(|v| model.build.iri(v)),
     }));
+}
+
+/// `owltools --remove-tbox`: `model` without its classes — their declarations,
+/// their annotations and the axioms that relate one class expression to another.
+/// What a property, an individual or a key says of a class stays.
+fn remove_tbox(mut model: Model) -> Model {
+    let classes = crate::cmd::select::entities(&model).classes;
+    let gone: Vec<_> = model
+        .ont
+        .iter()
+        .filter(|ac| match &ac.component {
+            Component::DeclareClass(_)
+            | Component::SubClassOf(_)
+            | Component::EquivalentClasses(_)
+            | Component::DisjointClasses(_)
+            | Component::DisjointUnion(_) => true,
+            Component::AnnotationAssertion(a) => {
+                matches!(&a.subject, AnnotationSubject::IRI(iri) if classes.contains(&**iri))
+            }
+            _ => false,
+        })
+        .cloned()
+        .collect();
+    for ac in gone {
+        model.ont.remove(&ac);
+    }
+    model
+}
+
+/// What `--remove-annotation-assertions` always keeps: that an entity is obsolete
+/// and what to use for it.
+const OBSOLESCENCE: [&str; 3] = [
+    "http://www.w3.org/2002/07/owl#deprecated",
+    "http://purl.obolibrary.org/obo/IAO_0100001",
+    "http://www.geneontology.org/formats/oboInOwl#consider",
+];
+
+/// The synonyms `--remove-annotation-assertions -s` keeps.
+const SYNONYMS: [&str; 4] = [
+    "http://www.geneontology.org/formats/oboInOwl#hasExactSynonym",
+    "http://www.geneontology.org/formats/oboInOwl#hasRelatedSynonym",
+    "http://www.geneontology.org/formats/oboInOwl#hasBroadSynonym",
+    "http://www.geneontology.org/formats/oboInOwl#hasNarrowSynonym",
+];
+
+/// `owltools --remove-annotation-assertions -r`: `model` with no annotation of an
+/// entity but those of the properties `kept`, each with the annotations it
+/// carries itself. The ontology's own annotations stay.
+fn keep_annotations(mut model: Model, kept: &[&str]) -> Model {
+    let gone: Vec<_> = model
+        .ont
+        .iter()
+        .filter(|ac| matches!(&ac.component, Component::AnnotationAssertion(a) if !kept.contains(&&*a.ann.ap.0)))
+        .cloned()
+        .collect();
+    for ac in gone {
+        model.ont.remove(&ac);
+    }
+    model
 }
 
 /// The IRI of an ontology `--extract-properties` makes, until

@@ -2518,14 +2518,18 @@ fn typedef_to_owl(
             assert_ann_iri(b, ont, &alt, IAO_OBSOLESCENCE_REASON, IAO_TERMS_MERGED);
         }
     }
-    for parent in st.all("is_a") {
-        let parent = parent.split_whitespace().next().unwrap_or(parent);
-        ont.insert(Component::SubObjectPropertyOf(SubObjectPropertyOf {
-            sub: horned_owl::model::SubObjectPropertyExpression::ObjectPropertyExpression(
-                OPE::ObjectProperty(b.object_property(iri.clone())),
-            ),
-            sup: OPE::ObjectProperty(b.object_property(resolve_rel(parent, rel_map))),
-        }));
+    for line in st.all("is_a") {
+        let parent = line.split_whitespace().next().unwrap_or(line);
+        insert_annotated(
+            ont,
+            Component::SubObjectPropertyOf(SubObjectPropertyOf {
+                sub: horned_owl::model::SubObjectPropertyExpression::ObjectPropertyExpression(
+                    OPE::ObjectProperty(b.object_property(iri.clone())),
+                ),
+                sup: OPE::ObjectProperty(b.object_property(resolve_rel(parent, rel_map))),
+            }),
+            qualifier_anns(b, line),
+        );
     }
     for rel in st.all("relationship") {
         let (head, quals) = split_qualifier_block(rel);
@@ -2597,39 +2601,55 @@ fn typedef_to_owl(
             qualifier_anns(b, quals),
         );
     }
-    for inv in st.all("inverse_of") {
-        let inv = inv.split_whitespace().next().unwrap_or(inv);
-        ont.insert(Component::InverseObjectProperties(InverseObjectProperties(
-            OPE::ObjectProperty(b.object_property(iri.clone())),
-            OPE::ObjectProperty(b.object_property(resolve_rel(inv, rel_map))),
-        )));
+    for line in st.all("inverse_of") {
+        let inv = line.split_whitespace().next().unwrap_or(line);
+        insert_annotated(
+            ont,
+            Component::InverseObjectProperties(InverseObjectProperties(
+                OPE::ObjectProperty(b.object_property(iri.clone())),
+                OPE::ObjectProperty(b.object_property(resolve_rel(inv, rel_map))),
+            )),
+            qualifier_anns(b, line),
+        );
     }
     // `holds_over_chain: R1 R2` → `R1 ∘ R2 ⊑ this`, a SubObjectPropertyOf over a
-    // property chain. `equivalent_to_chain` adds the same axiom (the reverse
-    // direction is not OWL-expressible).
-    for chain in st.all("holds_over_chain").chain(st.all("equivalent_to_chain")) {
+    // property chain. `equivalent_to_chain` adds the same axiom, annotated as a
+    // chain that holds in the other direction too, which no OWL axiom says.
+    let reversible = || ann(b, REVERSIBLE_CHAIN, "true");
+    let held = st.all("holds_over_chain").map(|chain| (chain, None));
+    for (chain, reversible) in held.chain(st.all("equivalent_to_chain").map(|chain| (chain, Some(reversible())))) {
         let links: Vec<OPE<RcStr>> = chain
             .split_whitespace()
             .take_while(|t| !t.starts_with('{') && !t.starts_with('!'))
             .map(|t| OPE::ObjectProperty(b.object_property(resolve_rel(t, rel_map))))
             .collect();
         if links.len() >= 2 {
-            ont.insert(Component::SubObjectPropertyOf(SubObjectPropertyOf {
-                sub: horned_owl::model::SubObjectPropertyExpression::ObjectPropertyChain(links),
-                sup: OPE::ObjectProperty(b.object_property(iri.clone())),
-            }));
+            let mut anns = qualifier_anns(b, chain);
+            anns.extend(reversible);
+            insert_annotated(
+                ont,
+                Component::SubObjectPropertyOf(SubObjectPropertyOf {
+                    sub: horned_owl::model::SubObjectPropertyExpression::ObjectPropertyChain(links),
+                    sup: OPE::ObjectProperty(b.object_property(iri.clone())),
+                }),
+                anns,
+            );
         }
     }
     // `transitive_over: R` → `this ∘ R ⊑ this`.
-    for to in st.all("transitive_over") {
-        let to = to.split_whitespace().next().unwrap_or(to);
-        ont.insert(Component::SubObjectPropertyOf(SubObjectPropertyOf {
-            sub: horned_owl::model::SubObjectPropertyExpression::ObjectPropertyChain(vec![
-                OPE::ObjectProperty(b.object_property(iri.clone())),
-                OPE::ObjectProperty(b.object_property(resolve_rel(to, rel_map))),
-            ]),
-            sup: OPE::ObjectProperty(b.object_property(iri.clone())),
-        }));
+    for line in st.all("transitive_over") {
+        let to = line.split_whitespace().next().unwrap_or(line);
+        insert_annotated(
+            ont,
+            Component::SubObjectPropertyOf(SubObjectPropertyOf {
+                sub: horned_owl::model::SubObjectPropertyExpression::ObjectPropertyChain(vec![
+                    OPE::ObjectProperty(b.object_property(iri.clone())),
+                    OPE::ObjectProperty(b.object_property(resolve_rel(to, rel_map))),
+                ]),
+                sup: OPE::ObjectProperty(b.object_property(iri.clone())),
+            }),
+            qualifier_anns(b, line),
+        );
     }
 }
 
@@ -2699,6 +2719,8 @@ const OWL_DEPRECATED_W: &str = "http://www.w3.org/2002/07/owl#deprecated";
 const IAO_REPLACED_BY_W: &str = "http://purl.obolibrary.org/obo/IAO_0100001";
 const RDFS_SEEALSO: &str = "http://www.w3.org/2000/01/rdf-schema#seeAlso";
 const OWL_NS: &str = "http://www.w3.org/2002/07/owl#";
+/// What annotates the axiom of an `equivalent_to_chain:`.
+const REVERSIBLE_CHAIN: &str = "http://purl.obolibrary.org/obo/IAO_isReversiblePropertyChain";
 const IAO_EXPAND_EXPRESSION_TO: &str = "http://purl.obolibrary.org/obo/IAO_0000424";
 const IAO_EXPAND_ASSERTION_TO: &str = "http://purl.obolibrary.org/obo/IAO_0000425";
 
@@ -7344,19 +7366,26 @@ fn write_stanza<W: Write>(
         let chain_cap = property_caps.get("holds_over_chain").copied().unwrap_or(16);
         let mut chains: Vec<(String, String)> = Vec::new();
         let mut transitive_over: Vec<(String, String)> = Vec::new();
+        let mut equivalent_to_chain: Vec<(String, String)> = Vec::new();
         for (chain, anns, hash) in &sd.chains {
             let [first, second] = chain.as_slice() else { continue };
-            let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
+            let transitive = *first == self_ref || *first == id;
+            // One annotated as reversible is `equivalent_to_chain:`, which says so.
+            let reversible = !transitive && anns.iter().any(|a| &*a.ap.0 == REVERSIBLE_CHAIN);
+            let said: BTreeSet<_> =
+                anns.iter().filter(|a| !(reversible && &*a.ap.0 == REVERSIBLE_CHAIN)).cloned().collect();
+            let (dbxrefs, quals) = ax_ann_pieces(ctx, &said);
             let quals = render_quals(&quals_with_xrefs(&dbxrefs, &quals));
             let bucket = owlapi_aa_bucket(*hash, chain_cap);
-            if *first == self_ref || *first == id {
+            if transitive {
                 transitive_over.push((
                     format!("{}\u{0}{second}\u{1}{bucket:020}", fold(second)),
                     format!("{second}{quals}{}", label_comment(labels, &[second])),
                 ));
             } else {
                 let value = format!("{first} {second}");
-                chains.push((format!("{}\u{0}{value}\u{1}{bucket:020}", fold(&value)), format!("{value}{quals}")));
+                let clauses = if reversible { &mut equivalent_to_chain } else { &mut chains };
+                clauses.push((format!("{}\u{0}{value}\u{1}{bucket:020}", fold(&value)), format!("{value}{quals}")));
             }
         }
         chains.extend(tag_value_clauses(ctx, labels, sd, "holds_over_chain"));
@@ -7397,7 +7426,8 @@ fn write_stanza<W: Write>(
         }).chain(tag_value_clauses(ctx, labels, sd, "inverse_of")).collect())?;
         transitive_over.extend(tag_value_clauses(ctx, labels, sd, "transitive_over"));
         write_sorted(writer, "transitive_over", transitive_over)?;
-        write_sorted(writer, "equivalent_to_chain", tag_value_clauses(ctx, labels, sd, "equivalent_to_chain"))?;
+        equivalent_to_chain.extend(tag_value_clauses(ctx, labels, sd, "equivalent_to_chain"));
+        write_sorted(writer, "equivalent_to_chain", equivalent_to_chain)?;
         write_sorted(writer, "disjoint_over", disjoint_over_clauses(ctx, labels, sd))?;
         write_sorted(writer, "relationship", tag_value_clauses(ctx, labels, sd, "relationship"))?;
     } else {

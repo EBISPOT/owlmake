@@ -1560,8 +1560,8 @@ fn shim_dir(exe: &Path) -> Result<PathBuf> {
 }
 
 /// Write tiny `robot`/`jq`/`sssom`/`sed`/`grep`/`comm` shell scripts that re-exec
-/// `exe`'s matching subcommand into `dir`. Each starts `exe` with `emulation` ahead of the subcommand, so a script a recipe
-/// runs writes as the build does.
+/// `exe`'s matching subcommand into `dir`. Each starts `exe` with `emulation`
+/// ahead of the subcommand, so a script a recipe runs writes as the build does.
 fn install_shims(dir: &Path, exe: &Path, emulation: &[String]) -> std::io::Result<()> {
     let exe = format!("{exe:?}{}", emulation.iter().map(|a| format!(" {a}")).collect::<String>());
     // The machine's program `name`: the first on the `PATH` after this

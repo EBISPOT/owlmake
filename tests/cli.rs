@@ -13952,3 +13952,41 @@ fn owltools_extracts_properties() {
         let _ = std::fs::remove_file(&out);
     }
 }
+
+/// `owltools --remove-tbox` takes the classes out of an ontology and
+/// `--remove-annotation-assertions -r` every annotation of an entity but the ones
+/// the options after it name, and that it is obsolete. An ontology that imports
+/// nothing has no closure to merge. `tests/fixtures/owltools-remove-tbox` holds
+/// what the `owltools` of the ODK 1.6.1 image writes for each command line.
+#[test]
+fn owltools_removes_the_classes_and_the_annotations_of_an_ontology() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-remove-tbox");
+    let run = |options: &[&str], out: &std::path::Path| {
+        bin().arg("owltools").arg(fixtures.join("relations.ofn")).args(options).arg(out).output().unwrap()
+    };
+    let relations = "--merge-imports-closure --remove-tbox --remove-annotation-assertions -r -l -s -d \
+                     --remove-dangling --set-ontology-id http://purl.obolibrary.org/obo/x/relations.obo -o -f obo";
+    for (options, expected) in [
+        (relations, "relations.owltools.obo"),
+        ("--remove-tbox -o", "tbox.owltools.owl"),
+        ("--remove-annotation-assertions -r -o", "bare.owltools.owl"),
+    ] {
+        let out = tmp(expected);
+        let ran = run(&options.split_whitespace().collect::<Vec<_>>(), &out);
+        assert!(ran.status.success(), "{expected}: {}", String::from_utf8_lossy(&ran.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(expected)).unwrap(),
+            "{expected}"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+    // What it does without `-r`, and with `-p`, owlmake does not do and says so.
+    let out = tmp("tbox-refused.owl");
+    for options in [&["--remove-annotation-assertions", "-l", "-o"][..], &["--remove-annotation-assertions", "-r", "-p", "X:a", "-o"]] {
+        let ran = run(options, &out);
+        assert_eq!(ran.status.code(), Some(1), "{options:?}");
+        assert!(String::from_utf8_lossy(&ran.stderr).contains("--remove-annotation-assertions"), "{options:?}");
+        assert!(!out.exists(), "{options:?}");
+    }
+}

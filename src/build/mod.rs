@@ -2746,15 +2746,14 @@ fn names_one_file(repo: &Repo, a: &str, b: &str) -> bool {
 /// whose build runs in `dir`, under `root`.
 ///
 /// The rule of such a file makes what it needs and runs no step: the file is taken
-/// to be new as it is, there or not, and is left so. That it is not there is no
-/// reason not to make a target that needs it, whose recipe then does without it or
-/// fails for it.
+/// to be new as it is, there or not, and is left so. A target that needs it is made
+/// all the same where it is not there: its recipe does without the file, or fails.
 pub(crate) fn assume_new(plan: &mut Plan, files: &[String], dir: &Path, root: &Path) {
-    let dir_rel = dir_within(dir, root);
-    let is_new = |name: &str| files.iter().any(|file| same_target(file, name, &dir_rel));
     if files.is_empty() {
         return;
     }
+    let dir_rel = dir_within(dir, root);
+    let is_new = |name: &str| files.iter().any(|file| same_target(file, name, &dir_rel));
     let (new, artefacts) = std::mem::take(&mut plan.artefacts).into_iter().partition(|a| is_new(&a.target));
     plan.artefacts = artefacts;
     plan.prerequisites.extend::<Vec<ArtefactPlan>>(new);

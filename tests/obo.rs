@@ -973,6 +973,23 @@ fn an_xref_list_ends_at_its_unescaped_bracket() {
     assert_eq!(String::from_utf8(written).unwrap(), expected);
 }
 
+/// The `{…}` qualifiers of a `[Typedef]`'s `is_a:`, `inverse_of:`,
+/// `transitive_over:` and chain clauses annotate the axioms they make, and an
+/// `equivalent_to_chain:` is an axiom annotated as reversible, which OBO writes as
+/// that tag again. The expected files are what ROBOT 1.9.10 (ODK v1.6.1) writes for
+/// the same document.
+#[test]
+fn a_typedefs_qualifiers_annotate_its_axioms() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/obo-from-obo");
+    let source = std::fs::read_to_string(dir.join("typedef-qualifiers.obo")).unwrap();
+    for (extension, format) in [("ofn", Format::Functional), ("obo", Format::Obo)] {
+        let expected = std::fs::read_to_string(dir.join(format!("typedef-qualifiers.robot.{extension}"))).unwrap();
+        let mut written = Vec::new();
+        io::write_to(&mut load_obo(&source), &mut written, format).unwrap();
+        assert_eq!(String::from_utf8(written).unwrap(), expected, "{extension}");
+    }
+}
+
 /// A list with no closing bracket of its own is refused, not read as no xrefs.
 #[test]
 fn an_xref_list_that_does_not_close_is_refused() {
