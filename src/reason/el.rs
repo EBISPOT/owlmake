@@ -1851,7 +1851,7 @@ impl Builder {
         // Choose the saturation engine. The parallel engine reproduces the serial
         // result exactly (confluent Horn EL), so it is used for any large
         // ontology — except under WHELK union-elimination, which is non-confluent
-        // and stays serial. `OWLMAKE_PARALLEL=0|1` forces the choice.
+        // and stays serial.
         let workers = workers_for(n_classes);
         // The engine is chosen from the ONTOLOGY, deterministically. There is no
         // `OWLMAKE_PARALLEL` override: the parallel saturation reproduces the

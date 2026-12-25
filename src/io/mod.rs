@@ -2517,13 +2517,10 @@ pub(crate) fn rendering(model: &mut Model) -> Result<Vec<u8>> {
 /// thread can follow the renderer.
 pub(crate) fn rendering_to<W: Write>(model: &mut Model, writer: W) -> Result<()> {
     let normalized = Normalized::normalize(model);
-    // A rendering is numbered without what the source could say of its blank
-    // nodes, and the nodes it shares are not the ones a file written next does.
-    let source_identity = std::mem::take(&mut model.rdf_blank_node_identity);
+    // The nodes a rendering shares are no record of those a file shares.
     let shared_in_file = std::mem::take(&mut model.rdf_shared_anon);
     let written =
         owlrdf::read_as_graph(|| write_to_with(model, writer, Format::RdfXml, RdfXmlWriter::Owlapi));
-    model.rdf_blank_node_identity = source_identity;
     model.rdf_shared_anon = shared_in_file;
     normalized.undo(model);
     written
@@ -3305,5 +3302,46 @@ mod coding_tests {
         for (content_type, url, expected) in cases {
             assert_eq!(is_gzip_file(content_type, url), expected, "{content_type:?} {url}");
         }
+    }
+}
+
+#[cfg(test)]
+mod rendering_tests {
+    use super::*;
+
+    /// The model as a file of it, or why it cannot be written.
+    fn written(model: &mut Model) -> std::result::Result<String, String> {
+        let mut out = Vec::new();
+        write_to_with(model, &mut out, Format::RdfXml, RdfXmlWriter::Owlapi).map_err(|e| e.to_string())?;
+        Ok(String::from_utf8(out).unwrap())
+    }
+
+    /// A model a rendering is made of holds afterwards what it held before:
+    /// written to a file, it gives the file it gives with no rendering made.
+    #[test]
+    fn a_model_lent_to_a_rendering_comes_back_as_it_was() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/robot-1.9.11");
+        let mut compared = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap().to_string();
+            if name.contains(".robot.") || !(name.ends_with(".ofn") || name.ends_with(".owl")) {
+                continue;
+            }
+            let read = || {
+                reset_anon_counter();
+                load(&path)
+            };
+            let Ok(mut kept) = read() else { continue };
+            let kept = written(&mut kept);
+            let mut lent = read().unwrap();
+            if rendering(&mut lent).is_err() {
+                continue;
+            }
+            let lent = written(&mut lent);
+            assert_eq!(kept, lent, "{name}");
+            compared += 1;
+        }
+        assert!(compared > 100, "{compared} fixtures compared");
     }
 }
