@@ -1949,7 +1949,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // `#prefixes-cleared`: this document's prefix map is the bare default
             // set because the ontology it stands for came out of a `query --update`
             // (see `Model::format_prefixes_cleared`). Without carrying the flag, a
-            // round trip through the OFN cache would look like an ordinary 6-prefix
+            // hand-over in OFN would look like an ordinary 6-prefix
             // document and the RDF/XML writer would rebuild an xmlns block the
             // artefact must not carry.
             let mut prefixes_cleared = text.lines().any(|l| l.trim_end() == "#prefixes-cleared");
@@ -2325,8 +2325,8 @@ pub fn save_as(model: &mut Model, path: &Path, fmt: Format) -> Result<()> {
     OUT_NAME.with(|c| *c.borrow_mut() = display_name(path));
     if is_gzipped_path(path) {
         // Serialise in memory, then gzip to disk. The serialisers stream through
-        // a `Write`, so the gzip could wrap the file directly — but the OFN cache
-        // markers below read the written bytes back, and a gzipped output carries
+        // a `Write`, so the gzip could wrap the file directly — but the companion
+        // below is made from the written bytes, and a gzipped output carries
         // none, so the plain bytes are kept in hand instead.
         PENDING_MARKERS.with(|c| *c.borrow_mut() = None);
         let mut buf: Vec<u8> = Vec::new();
@@ -2392,7 +2392,7 @@ pub(crate) fn rendering_to<W: Write>(model: &Model, writer: W) -> Result<()> {
 /// `ComponentMappedOntology → SetOntology` a move-based restore needs
 /// DROPS a `Declaration(NamedIndividual)` that is also named in a
 /// `DifferentIndividuals` axiom — silently stripping those individuals from the
-/// model (and any OFN cache written afterwards). Cloning leaves `model.ont`
+/// model (and any file written afterwards). Cloning leaves `model.ont`
 /// untouched, so the model is exactly as it was; [`restore_cm`] is a no-op.
 /// (Components are `Rc`-shared, so the clone is a pointer copy, not a deep copy.)
 fn take_cm(model: &mut Model) -> CmOnto {
@@ -2416,8 +2416,8 @@ pub fn write_to_ref<W: Write>(model: &Model, writer: W, fmt: Format) -> Result<(
 }
 
 /// FNV-1a over a `ce_sig` string. Stable across builds (unlike the default
-/// hasher), which matters because these values are written into the OFN cache and
-/// read back by a later process.
+/// hasher), which matters because these values are written into a companion file
+/// ([`ofncache`]) and read back by another process.
 pub fn anon_sig_hash(sig: &str) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in sig.as_bytes() {
@@ -2574,17 +2574,13 @@ fn write_to_with<W: Write>(
             let order = model.import_order.clone();
             let order_opt = if order.is_empty() { None } else { Some(order.as_slice()) };
             // Carry the RDF/XML document prefixes (the verbatim input xmlns, incl.
-            // unused ones like `its`/`swrl`) through the OFN cache as a leading
-            // `#rdfxmlns` comment. The owlrdf writer builds its xmlns block from
+            // unused ones like `its`/`swrl`) to the command a build hands this file
+            // to. The owlrdf writer builds its xmlns block from
             // `model.rdf_prefixes`, which is only populated when reading RDF/XML
-            // directly; without this, a pipeline hop through OFN (e.g. mondo-base.owl
-            // fed by reasoned.owl.ofn) loses them. The reader strips this line before
-            // parsing, so horned never sees it and nothing downstream is affected.
-            // The cache state this document stands in for does NOT go into the
-            // document. It is collected here and put in a companion file by
-            // `save_as`, which has the path and the finished bytes: a repo's own
-            // declared intermediates live in `tmp/` next to owlmake's caches, and
-            // a `#…` line in one of those is a byte the reference never writes.
+            // directly; without this, the hand-over in OFN loses them. What the
+            // syntax cannot say does NOT go into the document. It is collected here
+            // and put in a companion file by `save_as`, which has the path and the
+            // finished bytes.
             if ofn_cache() {
                 // The prefixes this write adds (`--add-prefixes`) are declared by
                 // the document like its own, and whatever reads it back takes them

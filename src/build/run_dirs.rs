@@ -3,9 +3,9 @@
 //! A build leaves on disk what its steps make and nothing of its own. What it
 //! works with is in directories of the run's: the ontology one command hands
 //! the next and a document an import names by its IRI, under the repository's
-//! build directory ([`made_work_dir`]), and the commands a step's shell finds, under
-//! the system's temporary directory ([`shims_dir`]). Each is made when it is
-//! first needed and removed when the run ends ([`RunDirs`]), and none is read
+//! build directory ([`made_work_dir`]), and the commands a step's shell finds,
+//! under the system's temporary directory ([`shims_dir`]). Each is made when it
+//! is first needed and removed when the run ends ([`RunDirs`]), and none is read
 //! by another run, so a build reads the same files whether or not one came
 //! before it.
 //!
@@ -33,6 +33,13 @@ struct Held {
     /// `None` where the filesystem has no locks: the directory then holds no
     /// lock file, and no other run takes it for one that nobody holds.
     lock: Option<File>,
+}
+
+impl Held {
+    fn remove(self) {
+        drop(self.lock);
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
 }
 
 #[derive(Default)]
@@ -90,7 +97,8 @@ pub(crate) fn shims_dir(kind: u64, fill: impl FnOnce(&Path) -> io::Result<()>) -
 }
 
 /// Make `dir`, hold it, and have `fill` write what it opens with, unless this
-/// process holds it already. One that a step has removed is made again.
+/// process holds it already. One that a step has removed is made again, and one
+/// that `fill` could not write is not kept.
 fn make(dir: &Path, fill: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
     let mut state = state();
     if state.held.iter().any(|held| held.dir == dir) {
@@ -100,8 +108,13 @@ fn make(dir: &Path, fill: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()
         state.held.retain(|held| held.dir != dir);
     }
     std::fs::create_dir_all(dir)?;
-    state.held.push(Held { dir: dir.to_path_buf(), lock: lock(dir) });
-    fill(dir)
+    let held = Held { dir: dir.to_path_buf(), lock: lock(dir) };
+    if let Err(e) = fill(dir) {
+        held.remove();
+        return Err(e);
+    }
+    state.held.push(held);
+    Ok(())
 }
 
 /// Lock `dir` as this process's. The file has its name only once it is locked,
@@ -156,10 +169,7 @@ impl Drop for RunDirs {
         if state.runs > 0 {
             return;
         }
-        for Held { dir, lock } in state.held.drain(..) {
-            drop(lock);
-            let _ = std::fs::remove_dir_all(&dir);
-        }
+        state.held.drain(..).for_each(Held::remove);
     }
 }
 
