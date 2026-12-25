@@ -1,0 +1,38 @@
+extensions/
+staging/
+subsets/
+subsets/other-metadata.txt
+subsets/other.json
+subsets/other.obo
+subsets/other.owl
+subsets/other.owx
+subsets/slim-metadata.txt = subsets/other-metadata.txt
+subsets/slim.json
+subsets/slim.obo
+subsets/slim.owl
+subsets/slim.owx
+tiny-metadata.txt = subsets/other-metadata.txt
+tiny-reasoner-report.txt
+tiny.json
+tiny.obo
+tiny.owl
+tiny.owx
+releases/
+releases/2020-01-02/
+releases/2020-01-02/extensions/
+releases/2020-01-02/subsets/
+releases/2020-01-02/subsets/other-metadata.txt = subsets/other-metadata.txt
+releases/2020-01-02/subsets/other.json = subsets/other.json
+releases/2020-01-02/subsets/other.obo = subsets/other.obo
+releases/2020-01-02/subsets/other.owl = subsets/other.owl
+releases/2020-01-02/subsets/other.owx = subsets/other.owx
+releases/2020-01-02/subsets/slim-metadata.txt = subsets/other-metadata.txt
+releases/2020-01-02/subsets/slim.json = subsets/slim.json
+releases/2020-01-02/subsets/slim.obo = subsets/slim.obo
+releases/2020-01-02/subsets/slim.owl = subsets/slim.owl
+releases/2020-01-02/subsets/slim.owx = subsets/slim.owx
+releases/2020-01-02/tiny-metadata.txt = subsets/other-metadata.txt
+releases/2020-01-02/tiny.json = tiny.json
+releases/2020-01-02/tiny.obo = tiny.obo
+releases/2020-01-02/tiny.owl = tiny.owl
+releases/2020-01-02/tiny.owx = tiny.owx

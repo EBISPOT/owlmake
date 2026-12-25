@@ -13,7 +13,6 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::Args as ClapArgs;
-use horned_owl::model::Component;
 
 #[derive(ClapArgs)]
 pub struct Args {
@@ -42,16 +41,7 @@ pub fn step(
     args.common.apply(&mut model)?;
     std::fs::create_dir_all(&args.directory)?;
 
-    let imports: Vec<String> = model
-        .ont
-        .iter()
-        .filter_map(|ac| match &ac.component {
-            Component::Import(iri) => Some(iri.0.as_ref().to_string()),
-            _ => None,
-        })
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
+    let imports: HashSet<String> = model.imports().into_iter().collect();
 
     if imports.is_empty() {
         status!("mirror: no owl:imports found");

@@ -2153,6 +2153,13 @@ pub fn step(
             crate::model::clone_prefixes(&model.prefixes),
         );
         out.carry_meta_from(&model);
+        // The store holds an ontology and what its imports lent it, and not that
+        // it imports them ([`Model::closure_lent`](crate::model::Model)).
+        if model.closure_lent {
+            for import in model.drop_imports() {
+                horned_owl::model::MutableOntology::insert(&mut out.ont, import);
+            }
+        }
         // The updated ontology is read back, as a document is: it is as read.
         out.mark_root_as_read();
         // The round trip retypes every untyped literal: a literal with no datatype

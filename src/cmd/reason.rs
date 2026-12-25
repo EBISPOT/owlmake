@@ -297,6 +297,34 @@ pub(crate) fn coherence(model: &Model, kind: ReasonerKind) -> Result<(bool, Vec<
     Ok((cls.consistent, cls.unsat))
 }
 
+/// What a reasoner finds of an ontology's named classes ([`named_superclasses`]).
+pub(crate) struct NamedSuperclasses {
+    pub consistent: bool,
+    pub unsatisfiable: Vec<String>,
+    /// Every pair of distinct named classes the first of which is a subclass of
+    /// the second, equivalent classes both ways round and neither `owl:Thing`
+    /// nor `owl:Nothing` in any.
+    pub pairs: Vec<(String, String)>,
+    /// The named classes equivalent to `owl:Thing`.
+    pub top: Vec<String>,
+}
+
+/// Every named superclass `kind` finds each named class of `model` to have.
+pub(crate) fn named_superclasses(model: &Model, kind: ReasonerKind) -> Result<NamedSuperclasses> {
+    let cls = classify(
+        model,
+        kind,
+        true,
+        false,
+        Types::None,
+        false,
+        &HashSet::new(),
+        PropertyCheck::None,
+        kind.datatypes(false),
+    )?;
+    Ok(NamedSuperclasses { consistent: cls.consistent, unsatisfiable: cls.unsat, pairs: cls.all, top: cls.top })
+}
+
 /// How a reasoner finds the object properties that are unsatisfiable — those
 /// whose every use makes a class unsatisfiable.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1143,10 +1171,8 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     target.carry_meta_from(&meta_src);
     target.imported_components = imported;
     if fresh {
-        // The emptied root imports nothing: its imports' axioms stay loaded,
-        // and declare what they declare, but no import is written.
-        target.inlined_imports.clear();
-        target.import_order.clear();
+        // The emptied root imports nothing ([`emptied_root`]): its imports' axioms
+        // stay loaded, and declare what they declare, but no import is written.
         if let Some(closure) = target.imports_closure.as_mut() {
             closure.outlives_imports = true;
         }

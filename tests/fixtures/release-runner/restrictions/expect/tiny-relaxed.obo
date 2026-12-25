@@ -1,0 +1,27 @@
+format-version: 1.2
+data-version: releases/2020-01-02
+ontology: tiny
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(Class(<http://purl.obolibrary.org/obo/TINY_0000001>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/TINY_0000002>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/TINY_0000003>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/TINY_0000004>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/TINY_0000005>))\nDeclaration(Class(<http://purl.obolibrary.org/obo/TINY_0000007>))\nDeclaration(DataProperty(<http://purl.obolibrary.org/obo/TINY_0000090>))\n\n\n############################\n#   Classes\n############################\n\n# Class: <http://purl.obolibrary.org/obo/TINY_0000002> (<http://purl.obolibrary.org/obo/TINY_0000002>)\n\nSubClassOf(<http://purl.obolibrary.org/obo/TINY_0000002> ObjectComplementOf(<http://purl.obolibrary.org/obo/TINY_0000007>))\n\n# Class: <http://purl.obolibrary.org/obo/TINY_0000003> (<http://purl.obolibrary.org/obo/TINY_0000003>)\n\n\n# Class: <http://purl.obolibrary.org/obo/TINY_0000004> (<http://purl.obolibrary.org/obo/TINY_0000004>)\n\n\n# Class: <http://purl.obolibrary.org/obo/TINY_0000007> (<http://purl.obolibrary.org/obo/TINY_0000007>)\n\nSubClassOf(<http://purl.obolibrary.org/obo/TINY_0000007> DataHasValue(<http://purl.obolibrary.org/obo/TINY_0000090> \"3\"^^xsd:integer))\n\n\nSubClassOf(ObjectIntersectionOf(<http://purl.obolibrary.org/obo/TINY_0000002> <http://purl.obolibrary.org/obo/TINY_0000005>) <http://purl.obolibrary.org/obo/TINY_0000001>)\nDisjointClasses(<http://purl.obolibrary.org/obo/TINY_0000002> <http://purl.obolibrary.org/obo/TINY_0000003> <http://purl.obolibrary.org/obo/TINY_0000004>)\n)
+
+[Term]
+id: TINY:0000001
+is_a: TINY:0000002
+is_a: TINY:0000005
+relationship: RO:0000001 TINY:0000003
+relationship: RO:0000002 TINY:0000004
+
+[Term]
+id: TINY:0000002
+is_a: TINY:0000006
+disjoint_from: TINY:0000003
+
+[Term]
+id: TINY:0000003
+is_a: TINY:0000006
+
+[Term]
+id: TINY:0000007
+is_a: TINY:0000004
+is_a: TINY:0000005
+relationship: RO:0000001 TINY:0000003 {minCardinality="2"}
+

@@ -2038,7 +2038,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // `#prefixes-cleared`: this document's prefix map is the bare default
             // set because the ontology it stands for came out of a `query --update`
             // (see `Model::format_prefixes_cleared`). Without carrying the flag, a
-            // round trip through the OFN cache would look like an ordinary 6-prefix
+            // hand-over in OFN would look like an ordinary 6-prefix
             // document and the RDF/XML writer would rebuild an xmlns block the
             // artefact must not carry.
             let mut prefixes_cleared = text.lines().any(|l| l.trim_end() == "#prefixes-cleared");
@@ -2426,39 +2426,20 @@ pub fn save_as(model: &mut Model, path: &Path, fmt: Format) -> Result<()> {
     // `DisjointClasses(UBERON_0000001 GO_0110165)` twice, once per member's
     // frame, in every artefact of the recipe route.
     normalize_set_operands(model);
-    // The `#…` marker lines the Functional writer uses to carry source state
-    // (xmlns block, shared blank nodes, cleared prefixes) belong to owlmake's
-    // own `*.ofn` cache files, never to a released artefact: MONDO's
-    // `imports/merged_import.owl` is written by `convert -f ofn` under a `.owl`
-    // name, and a released document carries no such lines.
-    // …and only for owlmake's OWN cache, which is named for the target it stands
-    // in for: the cache for `mondo.owl` is `mondo.owl.ofn`, so the stem still
-    // carries an ontology extension. A `.ofn` a REPO names as a target has no
-    // such second extension and is that repo's own artefact — uPheno's
-    // `$(SRCMERGED)` is `tmp/merged-upheno-edit.ofn`, written by `convert -f ofn`
-    // and read back by the term queries and the edit report, and OBA builds
-    // `patterns/definitions.owl` through a `definitions.ofn` in `src/ontology`.
-    // Neither may gain a marker line. Anything under `.owlmake-odk-tmp` is
-    // owlmake's by construction, whatever it is called.
-    let cache_name = path
-        .file_stem()
-        .map(Path::new)
-        .and_then(|s| s.extension())
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| matches!(e, "owl" | "obo" | "ofn" | "omn" | "owx" | "ttl" | "json"));
+    // The source state the Functional writer can carry beside a document (xmlns
+    // block, shared blank nodes, cleared prefixes) goes with a file one command
+    // of a build hands another, in the run's working directory, and with no
+    // other. A file a step names is the document it holds and nothing more,
+    // whatever its name: MONDO's `tmp/mondo.owl.ofn` and EFO's staged
+    // `efo-edit.owl.ofn` are read as what their text says.
     OFN_CACHE.with(|c| {
-        c.set(
-            path.extension().and_then(|e| e.to_str()) == Some("ofn")
-                && (cache_name
-                    || path.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str())
-                        == Some(".owlmake-odk-tmp")),
-        )
+        c.set(path.extension().and_then(|e| e.to_str()) == Some("ofn") && crate::build::is_work_file(path))
     });
     OUT_NAME.with(|c| *c.borrow_mut() = display_name(path));
     if is_gzipped_path(path) {
         // Serialise in memory, then gzip to disk. The serialisers stream through
-        // a `Write`, so the gzip could wrap the file directly — but the OFN cache
-        // markers below read the written bytes back, and a gzipped output carries
+        // a `Write`, so the gzip could wrap the file directly — but the companion
+        // below is made from the written bytes, and a gzipped output carries
         // none, so the plain bytes are kept in hand instead.
         PENDING_MARKERS.with(|c| *c.borrow_mut() = None);
         let mut buf: Vec<u8> = Vec::new();
@@ -2532,7 +2513,7 @@ pub(crate) fn rendering_to<W: Write>(model: &mut Model, writer: W) -> Result<()>
 /// `ComponentMappedOntology → SetOntology` a move-based restore needs
 /// DROPS a `Declaration(NamedIndividual)` that is also named in a
 /// `DifferentIndividuals` axiom — silently stripping those individuals from the
-/// model (and any OFN cache written afterwards). Cloning leaves `model.ont`
+/// model (and any file written afterwards). Cloning leaves `model.ont`
 /// untouched, so the model is exactly as it was; [`restore_cm`] is a no-op.
 /// (Components are `Rc`-shared, so the clone is a pointer copy, not a deep copy.)
 fn take_cm(model: &mut Model) -> CmOnto {
@@ -2556,8 +2537,8 @@ pub fn write_to_ref<W: Write>(model: &Model, writer: W, fmt: Format) -> Result<(
 }
 
 /// FNV-1a over a `ce_sig` string. Stable across builds (unlike the default
-/// hasher), which matters because these values are written into the OFN cache and
-/// read back by a later process.
+/// hasher), which matters because these values are written into a companion file
+/// ([`ofncache`]) and read back by another process.
 pub fn anon_sig_hash(sig: &str) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in sig.as_bytes() {
@@ -2608,6 +2589,18 @@ fn write_to_with<W: Write>(
     fmt: Format,
     rdfxml: RdfXmlWriter,
 ) -> Result<()> {
+    // An ontology that holds what its imports lent it is written with it, and
+    // states none of the imports that content stands for.
+    if std::mem::take(&mut model.closure_lent) {
+        use horned_owl::model::MutableOntology;
+        let imports = model.drop_imports();
+        let written = write_to_with(model, writer, fmt, rdfxml);
+        for import in imports {
+            model.ont.insert(import);
+        }
+        model.closure_lent = true;
+        return written;
+    }
     match fmt {
         Format::RdfXml if rdfxml == RdfXmlWriter::Owlapi => {
             // An axiom the layout cannot state sends the whole document through
@@ -2714,17 +2707,13 @@ fn write_to_with<W: Write>(
             let order = model.import_order.clone();
             let order_opt = if order.is_empty() { None } else { Some(order.as_slice()) };
             // Carry the RDF/XML document prefixes (the verbatim input xmlns, incl.
-            // unused ones like `its`/`swrl`) through the OFN cache as a leading
-            // `#rdfxmlns` comment. The owlrdf writer builds its xmlns block from
+            // unused ones like `its`/`swrl`) to the command a build hands this file
+            // to. The owlrdf writer builds its xmlns block from
             // `model.rdf_prefixes`, which is only populated when reading RDF/XML
-            // directly; without this, a pipeline hop through OFN (e.g. mondo-base.owl
-            // fed by reasoned.owl.ofn) loses them. The reader strips this line before
-            // parsing, so horned never sees it and nothing downstream is affected.
-            // The cache state this document stands in for does NOT go into the
-            // document. It is collected here and put in a companion file by
-            // `save_as`, which has the path and the finished bytes: a repo's own
-            // declared intermediates live in `tmp/` next to owlmake's caches, and
-            // a `#…` line in one of those is a byte the reference never writes.
+            // directly; without this, the hand-over in OFN loses them. What the
+            // syntax cannot say does NOT go into the document. It is collected here
+            // and put in a companion file by `save_as`, which has the path and the
+            // finished bytes.
             if ofn_cache() {
                 // The prefixes this write adds (`--add-prefixes`) are declared by
                 // the document like its own, and whatever reads it back takes them
@@ -2901,9 +2890,9 @@ pub fn robot_ofn_prefixes(model: &Model) -> PrefixMapping {
 }
 
 thread_local! {
-    /// Whether the Functional writer is currently producing owlmake's own
-    /// `*.ofn` cache (rather than a released `.owl`/stdout document), and may
-    /// therefore prepend its `#…` state markers. Set by [`save_as`].
+    /// Whether the Functional writer is currently producing a file one command of
+    /// a build hands another (rather than a document a step or a caller names),
+    /// whose source state goes in a companion. Set by [`save_as`].
     static OFN_CACHE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 

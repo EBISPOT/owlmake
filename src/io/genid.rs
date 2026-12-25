@@ -365,7 +365,7 @@ pub struct Genids {
     /// NOT reuse.
     sub_sigs: std::collections::HashSet<String>,
     /// Signature hashes that shared ONE blank node in the RDF this model came from,
-    /// carried across the OFN cache hop (`Model::shared_anon`). Structural equality
+    /// carried across a hand-over in OFN (`Model::shared_anon`). Structural equality
     /// alone cannot decide this — see the note on that field.
     carried_shared: std::collections::HashSet<u64>,
     /// True when THIS owner's RDF source referenced one `rdf:nodeID` twice — see
@@ -1511,10 +1511,15 @@ pub fn compute(
         let keep_ap = |i: &String| bodied(i) || (undeclared("ap", i) && !builtin(i));
         let keep_class = |i: &String| bodied(i) || (undeclared("class", i) && !builtin(i));
         ann_props.extend(sig.annotation_properties.iter().filter(|i| keep_ap(i)).cloned());
-        obj_props.extend(sig.object_properties.iter().filter(|i| undeclared("op", i) && !builtin(i)).cloned());
-        data_props.extend(sig.data_properties.iter().filter(|i| undeclared("dp", i) && !builtin(i)).cloned());
+        // A property or an individual that an imported ontology has is walked for
+        // the axioms this one states about it: RO's edit file states chains of
+        // properties its components declare.
+        let stated = |i: &String| bodied(i) || by_entity.contains_key(i);
+        let keep = |kind: &str, i: &String| (undeclared(kind, i) || stated(i)) && !builtin(i);
+        obj_props.extend(sig.object_properties.iter().filter(|i| keep("op", i)).cloned());
+        data_props.extend(sig.data_properties.iter().filter(|i| keep("dp", i)).cloned());
         classes.extend(sig.classes.iter().filter(|i| keep_class(i)).cloned());
-        individuals.extend(sig.individuals.iter().filter(|i| undeclared("ni", i) && !builtin(i)).cloned());
+        individuals.extend(sig.individuals.iter().filter(|i| keep("ni", i)).cloned());
         datatypes.extend(
             sig.datatypes
                 .iter()
@@ -1615,8 +1620,8 @@ pub fn compute(
                 // identity, not merely when some owner happened to use it — an
                 // RDF/XML module that shares nothing still says every occurrence
                 // is its own node. The `owl_shared_owners` fallback keeps models
-                // that acquired sharing facts without the flag (the OFN cache
-                // hop restores `shared_anon`/`#sharedowner` but parses as OFN).
+                // that acquired sharing facts without the flag (a hand-over in OFN
+                // restores `shared_anon`/`#sharedowner` but parses as OFN).
                 g.have_scan_evidence =
                     model.rdf_blank_node_identity || !model.owl_shared_owners.is_empty();
                 for ac in axioms {
