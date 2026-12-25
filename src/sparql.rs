@@ -251,12 +251,8 @@ fn scan_object_order(rdf: &[u8]) -> ObjectOrder {
             {
                 if let Some(Frame::Node(s)) = stack.last() {
                     let lex = unescape_xml(&text[text_start..open]);
-                    let h = if has_lang {
-                        literal_value_hash(&lex, "", true)
-                    } else {
-                        literal_value_hash(&lex, dt.as_deref().unwrap_or(XSD_STRING), false)
-                    };
-                    out.push_unkeyed(pred, *s, PObj::Lit(h));
+                    let dt = dt.as_deref().unwrap_or(XSD_STRING);
+                    out.push_unkeyed(pred, *s, PObj::literal(&lex, dt, has_lang));
                 }
             }
             defaults.pop();
@@ -356,12 +352,8 @@ fn scan_object_order(rdf: &[u8]) -> ObjectOrder {
                 // A self-closing property element with no object attribute is an
                 // empty literal.
                 if let Some(Frame::Node(s)) = stack.last() {
-                    let h = if has_lang {
-                        literal_value_hash("", "", true)
-                    } else {
-                        literal_value_hash("", dt.as_deref().unwrap_or(XSD_STRING), false)
-                    };
-                    out.push_unkeyed(pred, *s, PObj::Lit(h));
+                    let dt = dt.as_deref().unwrap_or(XSD_STRING);
+                    out.push_unkeyed(pred, *s, PObj::literal("", dt, has_lang));
                 }
             }
             if !empty {
@@ -507,12 +499,22 @@ struct ObjectOrder {
 
 /// The object of a triple as the predicate index sees it: a named node, a
 /// blank node (no reproducible hash), or a literal with its value hash where
-/// the datatype models one.
+/// the datatype models one, and a digest of how it is written, which tells `01`
+/// from `1`.
 #[derive(Clone, Copy)]
 enum PObj {
     Named(u32),
     Anon,
-    Lit(Option<i32>),
+    Lit(Option<i32>, u32),
+}
+
+impl PObj {
+    fn literal(value: &str, datatype: &str, has_lang: bool) -> PObj {
+        use std::hash::{Hash, Hasher};
+        let mut written = rustc_hash::FxHasher::default();
+        (value, if has_lang { "" } else { datatype }).hash(&mut written);
+        PObj::Lit(literal_value_hash(value, datatype, has_lang), written.finish() as u32)
+    }
 }
 
 impl ObjectOrder {
@@ -706,9 +708,13 @@ mod unthreaded {
 /// drawn fresh every run — so a query that returns one would answer differently
 /// each time it ran. Number them by the order the document introduces them
 /// instead: the same document always gets the same names.
+///
+/// An ontology's graph finds a literal by its value: a pattern that asks for `1`
+/// is answered with `01` too. (`arq` reads its data into a graph of terms, where
+/// `1` finds `1` alone.)
 fn load_rendering(rendering: impl std::io::Read) -> Result<Store> {
     use oxigraph::model::{BlankNode, Quad};
-    let store = Store::new().map_err(|e| anyhow!("store init: {e}"))?;
+    let store = Store::matching_values().map_err(|e| anyhow!("store init: {e}"))?;
     let mut names: std::collections::HashMap<String, BlankNode> = Default::default();
     let mut next = 0usize;
     let mut rename = |b: &BlankNode| -> BlankNode {
@@ -1087,7 +1093,7 @@ impl Queryable {
                 }
                 let oh = match o {
                     PObj::Named(id) => Some(jo::node_hash(self.object_order.name(*id))),
-                    PObj::Lit(h) => *h,
+                    PObj::Lit(h, _) => *h,
                     PObj::Anon => None,
                 }?;
                 Some(jo::triple_hash(jo::node_hash(self.object_order.name(*s)), ph, oh))
@@ -1111,8 +1117,8 @@ impl Queryable {
     /// [`Queryable::predicate_pairs`] with each object in its solution-table
     /// form (see [`term_to_tsv`]), and literal objects included: a literal is
     /// read back from the store among its subject's values under the predicate,
-    /// by the value hash its slot was placed by. A literal whose value hash is
-    /// not modelled fills its slot but names no pair.
+    /// by how it is written. A literal whose value hash is not modelled fills its
+    /// slot but names no pair.
     pub fn predicate_terms(&self, predicate: &str) -> Option<Vec<(String, String)>> {
         use crate::sparql::jena_order as jo;
         let bunch = self.object_order.pred_bunch(predicate)?;
@@ -1126,15 +1132,15 @@ impl Queryable {
                 }
                 let oh = match o {
                     PObj::Named(id) => Some(jo::node_hash(self.object_order.name(*id))),
-                    PObj::Lit(h) => *h,
+                    PObj::Lit(h, _) => *h,
                     PObj::Anon => None,
                 }?;
                 Some(jo::triple_hash(jo::node_hash(self.object_order.name(*s)), ph, oh))
             })
             .collect();
-        // Each subject's literals under the predicate, as (value hash, form),
-        // handed out as the bunch reaches them.
-        let mut held: std::collections::HashMap<u32, Vec<(Option<i32>, String)>> = Default::default();
+        // Each subject's literals under the predicate, each with its cell, handed
+        // out as the bunch reaches them.
+        let mut held: std::collections::HashMap<u32, Vec<(PObj, String)>> = Default::default();
         let mut out = Vec::new();
         for i in jo::bunch_order(&hashes) {
             let (s, o) = &bunch[i];
@@ -1143,7 +1149,7 @@ impl Queryable {
                 PObj::Named(oid) => {
                     out.push((subject.to_string(), format!("<{}>", self.object_order.name(*oid))))
                 }
-                PObj::Lit(Some(h)) => {
+                PObj::Lit(Some(h), written) => {
                     let values = held.entry(*s).or_insert_with(|| {
                         let Ok(sn) = oxigraph::model::NamedNodeRef::new(subject) else {
                             return Vec::new();
@@ -1153,18 +1159,19 @@ impl Queryable {
                             .filter_map(|q| q.ok())
                             .filter_map(|q| match &q.object {
                                 Term::Literal(l) => Some((
-                                    literal_value_hash(l.value(), l.datatype().as_str(), l.language().is_some()),
+                                    PObj::literal(l.value(), l.datatype().as_str(), l.language().is_some()),
                                     term_to_tsv(&q.object),
                                 )),
                                 _ => None,
                             })
                             .collect()
                     });
-                    if let Some(at) = values.iter().position(|(vh, _)| *vh == Some(*h)) {
+                    let is = |l: &(PObj, String)| matches!(l.0, PObj::Lit(Some(vh), w) if vh == *h && w == *written);
+                    if let Some(at) = values.iter().position(is) {
                         out.push((subject.to_string(), values.remove(at).1));
                     }
                 }
-                PObj::Lit(None) | PObj::Anon => {}
+                PObj::Lit(None, _) | PObj::Anon => {}
             }
         }
         Some(out)
@@ -1535,13 +1542,10 @@ const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 fn jena_bare_literal<'a>(lex: &'a str, datatype: &str) -> Option<&'a str> {
     let Some(local) = datatype.strip_prefix(XSD) else { return None };
     match local {
-        // An optional sign then at least one digit. The derived integer types
-        // (int, long, nonNegativeInteger, …) share that lexical space and
-        // abbreviate the same way, so a `COUNT()` typed as any of them comes out
-        // bare.
-        "integer" | "int" | "long" | "short" | "byte" | "nonNegativeInteger"
-        | "nonPositiveInteger" | "negativeInteger" | "positiveInteger" | "unsignedInt"
-        | "unsignedLong" | "unsignedShort" | "unsignedByte" => {
+        // An optional sign then at least one digit. The datatypes derived from it
+        // (int, long, nonNegativeInteger, …) are not abbreviated: a bare number
+        // would read back as an `xsd:integer`.
+        "integer" => {
             let digits = lex.strip_prefix(['+', '-']).unwrap_or(lex);
             (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some(lex)
         }
@@ -2594,7 +2598,6 @@ mod tsv_literal_tests {
     fn numeric_and_boolean_literals_lose_their_datatype() {
         assert_eq!(tsv("2", "http://www.w3.org/2001/XMLSchema#integer"), "2");
         assert_eq!(tsv("-17", "http://www.w3.org/2001/XMLSchema#integer"), "-17");
-        assert_eq!(tsv("16093", "http://www.w3.org/2001/XMLSchema#int"), "16093");
         assert_eq!(tsv("1.5", "http://www.w3.org/2001/XMLSchema#decimal"), "1.5");
         assert_eq!(tsv("1e3", "http://www.w3.org/2001/XMLSchema#double"), "1e3");
         assert_eq!(tsv("true", "http://www.w3.org/2001/XMLSchema#boolean"), "true");
@@ -2622,6 +2625,11 @@ mod tsv_literal_tests {
         assert_eq!(
             tsv("TRUE", "http://www.w3.org/2001/XMLSchema#boolean"),
             "\"TRUE\"^^<http://www.w3.org/2001/XMLSchema#boolean>"
+        );
+        // Neither is a datatype derived from xsd:integer.
+        assert_eq!(
+            tsv("16093", "http://www.w3.org/2001/XMLSchema#int"),
+            "\"16093\"^^<http://www.w3.org/2001/XMLSchema#int>"
         );
         // xsd:string stays quoted but drops the datatype (EFO basic-report.tsv).
         assert_eq!(tsv("a b", "http://www.w3.org/2001/XMLSchema#string"), "\"a b\"");

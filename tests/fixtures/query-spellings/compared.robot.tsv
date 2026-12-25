@@ -1,0 +1,8 @@
+?v	?equal	?less	?in	?same
+007	false	false	true	false
+01	true	true	true	false
+1	true	true	true	true
+1.0	true	true	true	false
+1.50	false	true	false	false
+"2"^^<http://www.w3.org/2001/XMLSchema#short>	false	false	false	false
+"2.5"^^<http://www.w3.org/2001/XMLSchema#double>	false	false	false	false

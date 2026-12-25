@@ -10182,6 +10182,111 @@ fn query_writes_groups_in_the_order_the_grouping_table_holds_them() {
     }
 }
 
+/// A literal keeps the spelling and the datatype it has in the document, and two
+/// spellings of one number or time are two terms: two rows, two groups, two to
+/// `DISTINCT` and to `MINUS`, and in a `VALUES` or a subquery's join. An operator
+/// compares their value, and so does a triple pattern whose object is known, be it
+/// written in the query or bound by the pattern before it. The expected files are
+/// ROBOT 1.9.10's (ODK v1.6.1), the same three times over.
+#[test]
+fn query_keeps_the_spelling_of_a_number_and_matches_its_value() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-spellings");
+    for name in [
+        "rows",
+        "counts",
+        "distinct",
+        "grouped",
+        "sorted",
+        "handed-on",
+        "aggregated",
+        "compared",
+        "constant",
+        "constants",
+        "joined",
+        "joined-back",
+        "optional",
+        "not-exists",
+        "minus",
+        "values",
+        "subquery",
+    ] {
+        let out = tmp(&format!("spellings-{name}.tsv"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("spellings.ofn"))
+            .arg("--query")
+            .arg(fixtures.join(format!("{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("{name}.robot.tsv"))).unwrap(),
+            "{name}"
+        );
+    }
+}
+
+/// An update reads a number by its value however the document writes it, and
+/// writes every literal it leaves alone as it was, as ROBOT 1.9.10 does.
+#[test]
+fn an_update_reads_the_value_of_a_spelled_number() {
+    let (input, out) = (tmp("spelled-update.ofn"), tmp("spelled-update.out.ofn"));
+    std::fs::write(
+        &input,
+        r#"Prefix(:=<http://example.org/>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Ontology(<http://example.org/n.owl>
+Declaration(Class(:T))
+AnnotationAssertion(:r :T "007"^^xsd:integer)
+AnnotationAssertion(:r :T "1.50"^^xsd:decimal)
+AnnotationAssertion(:r :T "2"^^xsd:short)
+)"#,
+    )
+    .unwrap();
+    let update = tmp("spelled-update.ru");
+    std::fs::write(
+        &update,
+        "PREFIX : <http://example.org/> INSERT { ?s :next ?w } WHERE { ?s :r ?v FILTER(?v = 7) BIND(?v + 1 AS ?w) }",
+    )
+    .unwrap();
+    let run = bin().args(["query", "-i"]).arg(&input).arg("--update").arg(&update).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let text = std::fs::read_to_string(&out).unwrap();
+    for (property, value) in [
+        ("next", r#""8"^^xsd:integer"#),
+        ("r", r#""007"^^xsd:integer"#),
+        ("r", r#""1.50"^^xsd:decimal"#),
+        ("r", r#""2"^^xsd:short"#),
+    ] {
+        let axiom = format!("AnnotationAssertion(<http://example.org/{property}> <http://example.org/T> {value})");
+        assert!(text.contains(&axiom), "no {axiom} in\n{text}");
+    }
+}
+
+/// `arq` keeps the spelling of a number and compares its value, and its triple
+/// patterns match terms: `1` in one finds `1` alone. As Jena arq 4.9.0 does.
+#[test]
+fn arq_keeps_the_spelling_of_a_number_and_matches_the_term() {
+    let data = tmp("spelled-arq.nt");
+    let triple = |s: &str, v: &str| {
+        format!("<http://example.org/{s}> <http://example.org/{}> \"{v}\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n", s.to_lowercase())
+    };
+    std::fs::write(&data, format!("{}{}{}", triple("S", "01"), triple("S", "1"), triple("T", "001"))).unwrap();
+    for (pattern, want) in [
+        ("?s :s ?v", "\"01\"\n\"1\"\n"),
+        ("?s :s ?v FILTER(?v = 1)", "\"01\"\n\"1\"\n"),
+        ("?s :s 1 , ?v", "\"01\"\n\"1\"\n"),
+        ("?s :s ?v VALUES ?v { 1 001 }", "\"1\"\n"),
+    ] {
+        let query = format!("PREFIX : <http://example.org/> SELECT (STR(?v) AS ?text) WHERE {{ {pattern} }} ORDER BY ?text");
+        let run = bin().args(["arq", "--data"]).arg(&data).args(["-e", &query]).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(String::from_utf8_lossy(&run.stdout), format!("?text\n{want}"), "{pattern}");
+    }
+}
+
 /// Numbers sort by value among themselves and as written against a string, so
 /// over values of several kinds the comparison is no total order: `2` comes
 /// before `10`, `10` before `"1x"`, and `"1x"` before `2`. Such a query is

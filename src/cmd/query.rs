@@ -138,123 +138,6 @@ enum ResultFormat {
     Txt,
 }
 
-/// The marker prefixed to a literal's datatype IRI while it sits in the store.
-const LITERAL_MASK: &str = "urn:owlmake:lexical:";
-
-/// The datatypes oxigraph's storage layer encodes as a parsed VALUE rather than
-/// as a lexical form (`EncodedTerm::{Float,Double,Integer,Decimal,DateTime,…}`),
-/// so that `"0.0"^^xsd:float` comes back out of the store as `"0"^^xsd:float` and
-/// `"0"^^xsd:short` as `"0"^^xsd:integer`.
-fn value_encoded_datatype(dt: &str) -> bool {
-    matches!(
-        dt.strip_prefix("http://www.w3.org/2001/XMLSchema#"),
-        Some(
-            "float"
-                | "double"
-                | "integer"
-                | "byte"
-                | "short"
-                | "int"
-                | "long"
-                | "unsignedByte"
-                | "unsignedShort"
-                | "unsignedInt"
-                | "unsignedLong"
-                | "positiveInteger"
-                | "negativeInteger"
-                | "nonPositiveInteger"
-                | "nonNegativeInteger"
-                | "decimal"
-                | "dateTime"
-                | "dateTimeStamp"
-                | "time"
-                | "date"
-                | "gYearMonth"
-                | "gYear"
-                | "gMonthDay"
-                | "gDay"
-                | "gMonth"
-                | "duration"
-                | "yearMonthDuration"
-                | "dayTimeDuration"
-        )
-    )
-}
-
-/// Load `rdf` into `store` with every literal's exact lexical form and datatype
-/// intact: a SPARQL UPDATE that never mentions a literal must leave its spelling
-/// alone.
-///
-/// oxigraph stores the datatypes above as parsed values, so the lexical form is
-/// whatever its writer chooses to print — `"0.0"^^xsd:float` becomes `"0"`, and
-/// `"0"^^xsd:short` loses `short` for `integer`. A literal whose spelling the
-/// store would not give back is therefore stored under a MARKED datatype the
-/// encoder has no native form for, so it is kept as a lexical form; the marker
-/// comes back off the dumped bytes in [`unmask_literals`]. Literals the store
-/// does reproduce exactly are left as they are, so SPARQL keeps its numeric and
-/// date semantics for every value that is written canonically.
-fn load_preserving_literals(store: &Store, rdf: &[u8]) -> anyhow::Result<()> {
-    use oxigraph::model::{Literal, NamedNode, Quad, Term};
-    use std::collections::HashMap;
-
-    let probe = Store::new().map_err(|e| anyhow!("store init: {e}"))?;
-    let subj = NamedNode::new_unchecked(format!("{LITERAL_MASK}probe"));
-    let pred = NamedNode::new_unchecked(format!("{LITERAL_MASK}probe"));
-    // (datatype, lexical form) -> does the store give the same spelling back?
-    let mut preserved: HashMap<(String, String), bool> = HashMap::new();
-    let mut roundtrips = |lex: &str, dt: &str| -> anyhow::Result<bool> {
-        let k = (dt.to_string(), lex.to_string());
-        if let Some(&hit) = preserved.get(&k) {
-            return Ok(hit);
-        }
-        let lit = Literal::new_typed_literal(lex, NamedNode::new_unchecked(dt));
-        let q = Quad::new(subj.clone(), pred.clone(), lit, GraphNameRef::DefaultGraph);
-        probe.insert(&q).map_err(|e| anyhow!("literal probe: {e}"))?;
-        let back = probe
-            .iter()
-            .next()
-            .transpose()
-            .map_err(|e| anyhow!("literal probe: {e}"))?;
-        let same = match back.as_ref().map(|q| &q.object) {
-            Some(Term::Literal(l)) => l.value() == lex && l.datatype().as_str() == dt,
-            _ => false,
-        };
-        probe.clear().map_err(|e| anyhow!("literal probe: {e}"))?;
-        preserved.insert(k, same);
-        Ok(same)
-    };
-
-    for quad in RdfParser::from_format(RdfFormat::RdfXml).for_slice(rdf) {
-        let mut quad = quad.map_err(|e| anyhow!("loading ontology triples: {e}"))?;
-        if let Term::Literal(l) = &quad.object {
-            let dt = l.datatype().as_str().to_string();
-            if value_encoded_datatype(&dt) && !roundtrips(l.value(), &dt)? {
-                quad.object = Literal::new_typed_literal(
-                    l.value(),
-                    NamedNode::new_unchecked(format!("{LITERAL_MASK}{dt}")),
-                )
-                .into();
-            }
-        }
-        store.insert(&quad).map_err(|e| anyhow!("loading ontology triples: {e}"))?;
-    }
-    Ok(())
-}
-
-/// Strip the datatype marker [`load_preserving_literals`] applied, restoring each
-/// masked literal's original datatype IRI in the dumped RDF/XML. Only the
-/// `rdf:datatype` attribute is rewritten, so a literal whose own text happens to
-/// contain the marker is left alone.
-fn unmask_literals(dumped: Vec<u8>) -> Vec<u8> {
-    let marked = format!("rdf:datatype=\"{LITERAL_MASK}");
-    if !dumped.windows(marked.len()).any(|w| w == marked.as_bytes()) {
-        return dumped;
-    }
-    String::from_utf8_lossy(&dumped)
-        .replace(marked.as_str(), "rdf:datatype=\"")
-        .into_bytes()
-}
-
 /// A `GROUP_CONCAT` column: which output column it is, the separator, and the
 /// predicate whose objects it concatenates.
 struct ConcatCol {
@@ -2210,8 +2093,11 @@ pub fn step(
     // oxigraph store: load triples, apply updates, dump back, reparse.
     if !args.update.is_empty() {
         let rdf = crate::io::rendering(&model)?;
-        let store = Store::new().map_err(|e| anyhow!("store init: {e}"))?;
-        load_preserving_literals(&store, &rdf)?;
+        let store = Store::matching_values().map_err(|e| anyhow!("store init: {e}"))?;
+        for quad in RdfParser::from_format(RdfFormat::RdfXml).for_slice(&rdf) {
+            let quad = quad.map_err(|e| anyhow!("loading ontology triples: {e}"))?;
+            store.insert(&quad).map_err(|e| anyhow!("loading ontology triples: {e}"))?;
+        }
         crate::sparql::type_list_cells(&store)?;
         for upath in &args.update {
             let sparql = std::fs::read_to_string(upath)
@@ -2256,7 +2142,6 @@ pub fn step(
         store
             .dump_graph_to_writer(GraphNameRef::DefaultGraph, RdfFormat::RdfXml, &mut dumped)
             .map_err(|e| anyhow!("dumping updated store: {e}"))?;
-        let dumped = unmask_literals(dumped);
         let updated = crate::io::load_from(std::io::Cursor::new(dumped), Format::RdfXml)?;
         // Preserve the original prefix map and document metadata for downstream
         // serialization — `from_parts` alone would drop the scanned xmlns/idspaces

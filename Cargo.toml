@@ -307,14 +307,26 @@ sparopt = { path = "deps/sparopt" }
 # that appear in real query files and a repo's own QC query still runs. See
 # deps/spargebra/src/parser.rs.
 spargebra = { path = "deps/spargebra" }
-# spareval (the SPARQL evaluator) — vendored for two things, both in
-# deps/spareval/src/eval.rs. The order `ORDER BY`, `MIN` and `MAX` put terms in
-# (`cmp_terms`): by value within one kind of literal, as written across kinds (a
-# plain string before a language-tagged one before a typed one), sorted by a
-# merge sort that takes a comparison which is not a total order. And
-# `GROUP_CONCAT` (`GroupConcatAccumulator`), which joins the text of an IRI or of
-# any literal.
+# spareval (the SPARQL evaluator) — vendored for three things. The order `ORDER BY`, `MIN` and `MAX` put terms in
+# (`cmp_terms` in deps/spareval/src/eval.rs): by value within one kind of
+# literal, as written across kinds (a plain string before a language-tagged one
+# before a typed one), sorted by a merge sort that takes a comparison which is
+# not a total order. `GROUP_CONCAT` (`GroupConcatAccumulator`, there too), which
+# joins the text of an IRI or of any literal. And the spelling of a literal,
+# which whatever hands a term on unchanged keeps (`build_term_evaluator` in
+# deps/spareval/src/expression.rs).
 spareval = { path = "deps/spareval" }
+# oxigraph (the triple store) — vendored to keep each literal as it is written.
+# Upstream holds a number or a date as its value, so `"01"^^xsd:integer` and
+# `"1"^^xsd:integer` are one term, `"1.50"` comes back as `1.5` and an
+# `xsd:short` as an `xsd:integer`. Here a literal is held as a value only where
+# the value is written the same way (`restores` in
+# deps/oxigraph/src/storage/numeric_encoder.rs). A store made with
+# `Store::matching_values` still finds a literal under every spelling of its
+# value when a query's pattern asks for one (`same_value` in
+# deps/oxigraph/src/storage/memory.rs). RocksDB and HTTP, which owlmake does not
+# build, are kept as upstream has them.
+oxigraph = { path = "deps/oxigraph" }
 # sed (uutils' POSIX/GNU sed; embedded for recipe steps, see src/util/mod.rs).
 # Kept in-tree under deps/sed solely to drop sed 0.1.1's unused `sysinfo` dependency,
 # which on macOS pulls in the CoreFoundation/IOKit frameworks (objc2-io-kit) that
