@@ -2120,6 +2120,66 @@ fn a_mirror_is_made_from_the_file_its_command_names() {
     }
 }
 
+/// **The acceptance test applied to a module that has no mirror.**
+///
+/// The configuration says there is none (`mirror_type: no_mirror`) and the
+/// repository writes the module by a rule that reads none, as RO keeps its
+/// `imports/other_import.owl`. The rule is run when the module is not there or
+/// is asked for again, nothing is fetched, and the mirror is no target.
+#[test]
+fn a_module_without_a_mirror_is_made_by_its_rule_alone() {
+    let root = scratch("no_mirror");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("nm-odk.yaml"),
+        "id: nm\nimport_group:\n  products:\n    - {id: own, module_type: custom, mirror_type: no_mirror}\n",
+    );
+    write(&ont.join("nm-edit.ofn"), "Ontology(<http://example.org/nm.owl>)\n");
+    write(
+        &ont.join("Makefile"),
+        "ONT = nm\n\
+         SRC = nm-edit.ofn\n\
+         ROBOT = robot\n\
+         OBOBASE = http://127.0.0.1:9\n\
+         MIR = true\n\
+         IMP = true\n\
+         \n\
+         ifeq ($(IMP),true)\n\
+         imports/own_import.owl:\n\
+         \techo made >> log.txt && touch $@\n\
+         endif\n",
+    );
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).to_string())
+    };
+    let (planned, log) = om(&["--plan-only", "--regenerate"]);
+    assert!(planned, "{log}");
+    for file in ["Makefile", "nm-odk.yaml"] {
+        std::fs::rename(ont.join(file), root.join(format!("{file}.stash"))).unwrap();
+    }
+    let module = "imports/own_import.owl";
+    write(&ont.join(module), "");
+    for (there, args, made) in [
+        (true, &[module][..], ""),
+        (true, &[module, "MIR=true", "IMP=true"][..], ""),
+        (true, &["-B", module, "MIR=true", "IMP=true"][..], "made\n"),
+        (false, &[module, "MIR=true", "IMP=true"][..], "made\n"),
+    ] {
+        let _ = std::fs::remove_file(ont.join("log.txt"));
+        if !there {
+            std::fs::remove_file(ont.join(module)).unwrap();
+        }
+        let (built, log) = om(args);
+        assert!(built, "`om make {}` failed:\n{log}", args.join(" "));
+        assert_eq!(std::fs::read_to_string(ont.join("log.txt")).unwrap_or_default(), made, "`om make {}`", args.join(" "));
+        assert!(ont.join(module).exists(), "`om make {}`", args.join(" "));
+    }
+    let (built, log) = om(&["mirror/own.owl"]);
+    assert!(!built && log.contains("no rule to make target `mirror/own.owl`"), "{log}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// **The acceptance test applied to a mirror `odk-helper` downloads.**
 ///
 /// ODK 1.7's rules for a mirror: one target downloads what is newer than the

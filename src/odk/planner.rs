@@ -898,6 +898,10 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 // `use_base` mirrors the upstream `-base` product directly (no local
                 // base-reduction step needed).
                 format!("{obobase}/{0}/{0}-base.owl", p.id)
+            } else if p.mirror_type.as_deref() == Some("no_mirror") && mirror_steps(repo, &p.id).is_empty() {
+                // The configuration says there is no mirror and has no rule for
+                // one, so there is no address to fetch it from.
+                "<custom mirror script>".to_string()
             } else {
                 format!("{obobase}/{}.owl", p.id)
             };
@@ -4240,11 +4244,12 @@ fn mirror_dir(make: &super::makefile::MakeModel) -> String {
 /// Only what the build has a way to make is here. A mirror nothing makes is a
 /// file ([`ImportPlan::has_no_mirror_rule`]). And `mirror-<id>` names the phony
 /// that fetches a mirror: one whose own rule writes `mirror/<id>.owl` from files
-/// (EFO's `mirror/mondo.owl: mondo_mirror_version.txt`) is an ordinary file
-/// target, asked for by its path alone. The plan tells the two apart by what the
-/// steps write, since the steps of a `mirror-<id>` leave a staged copy for the
-/// build to install, and by whether the mirror is made from a phony; a name they
-/// do not tell of is one the file states (`native_targets`).
+/// (EFO's `mirror/mondo.owl: mondo_mirror_version.txt`), or from a download a
+/// phony of another name makes (`mirror/cob.owl: download-mirror-cob`), is an
+/// ordinary file target, asked for by its path alone. The plan tells the two
+/// apart by what the steps write: those of a `mirror-<id>` leave a staged copy,
+/// `mirror-<id>.owl` in the working directory, for the build to install. A
+/// phony whose steps do not is one the file states (`native_targets`).
 pub(crate) fn native_mirror_targets(
     make: &super::makefile::MakeModel,
     imports: &[ImportPlan],
@@ -4253,10 +4258,9 @@ pub(crate) fn native_mirror_targets(
     let mut out = std::collections::HashSet::new();
     for i in imports.iter().filter(|i| !i.has_no_mirror_rule()) {
         let (file, name) = (format!("{mirrordir}/{}.owl", i.id), format!("mirror-{}", i.id));
-        let is_file = |path: &str| crate::build::same_path(path, &file);
-        let made_from_files = i.mirror_steps.iter().any(|s| puts_file(s, &is_file) || writes_file(s, &is_file))
-            && !i.mirror_inputs.iter().any(|input| make.phony.contains(input));
-        if !made_from_files || make.phony.contains(&name) || make.rule_for(&name).is_some() {
+        let is_staged = |path: &str| Path::new(path).file_name().is_some_and(|f| f == format!("{name}.owl").as_str());
+        let stages = i.mirror_steps.iter().any(|s| puts_file(s, &is_staged) || writes_file(s, &is_staged));
+        if stages || make.phony.contains(&name) || make.rule_for(&name).is_some() {
             out.insert(name);
         }
         out.insert(file);
