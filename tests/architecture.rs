@@ -1014,15 +1014,14 @@ fn a_process_a_step_starts_is_given_what_the_plan_exports() {
 /// decides what is built does not belong among them.
 #[test]
 fn the_walk_of_a_build_asks_after_files_in_one_way() {
-    const CARRIES_OUT_A_RECIPE: [&str; 25] = [
+    const CARRIES_OUT_A_RECIPE: [&str; 24] = [
         "build_seed",
         "cached_module",
         "edit_file",
         "eval_condition",
-        "fetch_import_iri",
         "import_closure",
         "install_staged_mirror",
-        "mirror_into_ontology_dir",
+        "leave_also_at",
         "other_src",
         "read_catalog",
         "require_edit_file",
@@ -1056,6 +1055,8 @@ fn the_walk_of_a_build_asks_after_files_in_one_way() {
             asks.entry(function.clone()).or_insert(n + 1);
         }
     }
+    let idle: Vec<_> = CARRIES_OUT_A_RECIPE.iter().filter(|function| !asks.contains_key(**function)).collect();
+    assert!(idle.is_empty(), "named in this test and asking nothing of the disk: {idle:?}");
     let new: Vec<String> = asks
         .iter()
         .filter(|(function, _)| !CARRIES_OUT_A_RECIPE.contains(&function.as_str()))

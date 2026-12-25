@@ -161,7 +161,7 @@ fn a_mirror_and_the_module_cut_from_it_are_said_once_and_in_order() {
     let extract = "robot extract --input mirror/a.owl --method BOT --term-file terms/a.txt annotate \
                    --ontology-iri http://example.org/x/imports/a_import.owl --output imports/a_import.owl\n";
     assert_eq!(
-        dry_run(&ont, &["mirror/a.owl", "imports/a_import.owl", "mirror-a"]),
+        dry_run(&ont, &["mirror/a.owl", "imports/a_import.owl", "mirror/a.owl"]),
         format!("mkdir -p mirror\ncurl http://example.org/a.owl -o mirror/a.owl\n{extract}")
     );
     // A run that keeps the mirror that is there says the module alone.
@@ -263,6 +263,35 @@ fn a_dry_run_says_what_is_left_to_do() {
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
     std::fs::File::open(ont.join("x-edit.ofn")).unwrap().set_modified(later).unwrap();
     assert_eq!(dry_run(&ont, &["x.obo"]), format!("{owl}{obo}"));
+}
+
+/// A build leaves in `--output-dir` a release file that is here and that it does not make
+/// again. A dry run leaves nothing there.
+#[test]
+fn a_dry_run_leaves_nothing_in_the_output_directory() {
+    let root = scratch("output_dir");
+    let ont = root.join("src/ontology");
+    write(&ont.join("x-edit.ofn"), EMPTY);
+    write(&ont.join("x.owl"), EMPTY);
+    write(
+        &root.join("owlmake.yaml"),
+        "use_builtin_rules: false\n\
+         id: x\n\
+         version: '1'\n\
+         edit_file: src/ontology/x-edit.ofn\n\
+         default_targets: [src/ontology/x.owl]\n\
+         targets:\n\
+         - target: src/ontology/x.owl\n\
+         \x20 input: src/ontology/x-edit.ofn\n\
+         \x20 needs: [src/ontology/x-edit.ofn]\n\
+         \x20 steps: [{op: convert}]\n\
+         \x20 when: [imports]\n\
+         \x20 artefact: true\n",
+    );
+    let args = ["--keep", "imports", "x.owl", "--output-dir", "../../out"];
+    assert_eq!(dry_run(&ont, &args), "");
+    let built = om(&ont, &[&["make"], &args[..]].concat());
+    assert!(built.status.success() && root.join("out/x.owl").is_file(), "{}", err(&built));
 }
 
 /// `-n` by each of its names, and handed down by the make that starts this one, which is

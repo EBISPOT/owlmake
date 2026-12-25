@@ -5022,6 +5022,24 @@ impl OwlmakeSpec {
             .filter(|_| mine.emulate_robot_version != implied_robot_version(mine.emulate_odk_version))
             .map(format_version);
     }
+
+    /// State in this file, which is `whole` without the switches its targets
+    /// exist under and without its variables, those of them that `implied`, the
+    /// plan it resolves to as it stands, does not hold.
+    pub fn state_what_is_not_implied(&mut self, whole: &OwlmakeSpec, implied: &Plan) {
+        for (target, said) in self.targets.iter_mut().zip(&whole.targets) {
+            let covered = |group: &String| {
+                implied.refresh_groups.iter().any(|g| g.name == *group && g.targets.contains(&target.target))
+            };
+            target.when = said.when.iter().filter(|group| !covered(group)).cloned().collect();
+        }
+        self.variables = whole
+            .variables
+            .iter()
+            .filter(|(name, value)| implied.variables.get(*name) != Some(*value))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+    }
 }
 
 /// Comparing two recorded things by what they would write.
