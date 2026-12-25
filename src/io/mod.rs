@@ -478,7 +478,7 @@ pub fn load_iri(iri: &str, format: Option<&str>) -> Result<Model> {
     }
     let asks_for_gzip_file = iri.ends_with(".gz");
     let coding = if asks_for_gzip_file { Coding::AsSent } else { Coding::Decoded };
-    let answer = http_send("GET", iri, coding, &[], None).with_context(|| format!("fetching {iri}"))?;
+    let answer = http_send("GET", iri, coding, &[], None, false).with_context(|| format!("fetching {iri}"))?;
     let gzip_file = asks_for_gzip_file || ends_in_gz(&answer.url);
     let bytes = if gzip_file {
         use std::io::Read as _;
@@ -653,11 +653,12 @@ pub(crate) fn http_fetch_dated(
     headers: &[(&str, &str)],
     form: Option<&[u8]>,
 ) -> Result<(Vec<u8>, Option<String>)> {
-    http_send_dated(if form.is_some() { "POST" } else { "GET" }, url, coding, headers, form)
+    http_send_dated(if form.is_some() { "POST" } else { "GET" }, url, coding, headers, form, false)
 }
 
 /// [`http_fetch_dated`] as a `method` request. A body goes as
-/// `application/x-www-form-urlencoded` unless `headers` give its type.
+/// `application/x-www-form-urlencoded` unless `headers` give its type. With
+/// `netrc`, a server the request gives no login is sent the one `~/.netrc` does.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn http_send_dated(
     method: &str,
@@ -665,8 +666,9 @@ pub(crate) fn http_send_dated(
     coding: Coding,
     headers: &[(&str, &str)],
     form: Option<&[u8]>,
+    netrc: bool,
 ) -> Result<(Vec<u8>, Option<String>)> {
-    http_send(method, url, coding, headers, form).map(|a| (a.body, a.last_modified))
+    http_send(method, url, coding, headers, form, netrc).map(|a| (a.body, a.last_modified))
 }
 
 /// The answer to a fetch.
@@ -688,6 +690,7 @@ pub(crate) fn http_send(
     coding: Coding,
     headers: &[(&str, &str)],
     form: Option<&[u8]>,
+    netrc: bool,
 ) -> Result<Answer> {
     let form_type = form.map(|_| ("Content-Type", "application/x-www-form-urlencoded"));
     let sent: Vec<(&str, &str)> = accepted(coding).into_iter().chain(form_type).chain(headers.iter().copied()).collect();
@@ -696,7 +699,7 @@ pub(crate) fn http_send(
         if attempt > 0 {
             std::thread::sleep(std::time::Duration::from_secs(1u64 << (attempt - 1)));
         }
-        match net::send(method, url, &sent, form, Some(STALLED)).with_context(|| format!("HTTP {method} {url}"))? {
+        match net::send(method, url, &sent, form, Some(STALLED), netrc).with_context(|| format!("HTTP {method} {url}"))? {
             Ok(resp) if method != "GET" && !(200..300).contains(&resp.status()) => {
                 return Err(anyhow::anyhow!("HTTP {method} {url}: status code {}", resp.status()));
             }
@@ -738,7 +741,7 @@ pub(crate) fn http_get_body_any_status(url: &str) -> Result<Vec<u8>> {
         if attempt > 0 {
             std::thread::sleep(std::time::Duration::from_secs(1u64 << (attempt - 1)));
         }
-        let resp = match net::send("GET", url, &sent, None, Some(STALLED)).with_context(|| format!("HTTP GET {url}"))? {
+        let resp = match net::send("GET", url, &sent, None, Some(STALLED), false).with_context(|| format!("HTTP GET {url}"))? {
             Ok(resp) => Some(resp),
             Err(ureq::Error::Status(code, resp)) if !(500..600).contains(&code) => Some(resp),
             Err(e) => {
@@ -773,6 +776,7 @@ pub(crate) fn http_send(
     _coding: Coding,
     _headers: &[(&str, &str)],
     _form: Option<&[u8]>,
+    _netrc: bool,
 ) -> Result<Answer> {
     anyhow::bail!("fetching <{url}> over the network is not supported in the wasm build")
 }
@@ -785,6 +789,7 @@ pub(crate) fn http_send_dated(
     _coding: Coding,
     _headers: &[(&str, &str)],
     _form: Option<&[u8]>,
+    _netrc: bool,
 ) -> Result<(Vec<u8>, Option<String>)> {
     anyhow::bail!("fetching <{url}> over the network is not supported in the wasm build")
 }
@@ -820,7 +825,7 @@ pub(crate) fn http_post_json(url: &str, bearer: Option<&str>, body: &[u8]) -> Re
     let headers: Vec<(&str, &str)> = std::iter::once(("Content-Type", "application/json"))
         .chain(bearer.as_deref().map(|given| ("Authorization", given)))
         .collect();
-    let resp = match net::send("POST", url, &headers, Some(body), None).with_context(|| format!("HTTP POST {url}"))? {
+    let resp = match net::send("POST", url, &headers, Some(body), None, false).with_context(|| format!("HTTP POST {url}"))? {
         Ok(r) => r,
         Err(ureq::Error::Status(code, r)) => {
             let mut buf = Vec::new();

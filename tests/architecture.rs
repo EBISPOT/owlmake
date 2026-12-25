@@ -380,6 +380,8 @@ fn no_new_environment_variables_decide_output() {
         "http_proxy",
         "https_proxy",
         "HTTPS_PROXY",
+        "ftp_proxy",
+        "FTP_PROXY",
         "all_proxy",
         "ALL_PROXY",
         "no_proxy",

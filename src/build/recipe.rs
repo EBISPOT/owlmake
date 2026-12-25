@@ -127,6 +127,12 @@ pub enum FileOp {
         /// only curl does, with `-R`.
         #[serde(default, skip_serializing_if = "is_false")]
         server_time: bool,
+        /// A server the URL gives no login is given the one `~/.netrc` has for
+        /// it, where it has one: over FTP what wget does, and anywhere what
+        /// `curl --netrc` does. The login is whoever runs the build's, so the
+        /// file is read when the step runs and no plan holds what it says.
+        #[serde(default, skip_serializing_if = "is_false")]
+        netrc: bool,
     },
     /// `babelon merge A.tsv B.tsv … -o OUT` — concatenate babelon translation
     /// tables. A file-to-file op rather than a model op: the result is a TSV that
@@ -594,13 +600,14 @@ impl FileOp {
                 format!("mkdir{} {}", if *parents { " -p" } else { "" }, paths.join(" "))
             }
             FileOp::Touch { paths } => format!("touch {}", paths.join(" ")),
-            FileOp::Fetch { url, dst, coding, form, .. } => {
+            FileOp::Fetch { url, dst, coding, form, netrc, .. } => {
                 let coding = match coding {
                     crate::io::Coding::AsSent => "",
                     crate::io::Coding::Identity => "[identity]",
                     crate::io::Coding::Decoded => "[decoded]",
                     crate::io::Coding::DecodedUnlessGzipFile => "[decoded unless gzip file]",
                 };
+                let coding = format!("{coding}{}", if *netrc { "[netrc]" } else { "" });
                 if form.is_empty() {
                     format!("fetch{coding} {url} → {dst}")
                 } else {
@@ -821,7 +828,7 @@ impl FileOp {
                     }
                 }
             }
-            FileOp::Fetch { url, dst, coding, headers, form, server_time } => {
+            FileOp::Fetch { url, dst, coding, headers, form, server_time, netrc } => {
                 let headers = headers
                     .iter()
                     .map(|h| header_parts(h).with_context(|| format!("`{h}` is not a request header (`Name: value`)")))
@@ -830,8 +837,9 @@ impl FileOp {
                 // that writes one has run before this step by then.
                 let body = if form.is_empty() { None } else { Some(form_body(form, dir)?) };
                 let method = if body.is_some() { "POST" } else { "GET" };
+                let login = if *netrc { super::fetch::Login::Netrc } else { super::fetch::Login::Anonymous };
                 let (bytes, modified) =
-                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), None, *server_time)
+                    super::fetch::fetch(method, url, *coding, &headers, body.as_deref(), login, *server_time)
                         .with_context(|| format!("fetching {url}"))?;
                 // Up-to-date checks compare dates, so the file carries the one
                 // its recipe's tool gives it: the server's `Last-Modified` keeps
@@ -922,7 +930,7 @@ impl FileOp {
 
 /// Seconds since the Unix epoch for an RFC 7231 HTTP date
 /// (`Wed, 07 Jul 2026 14:00:00 GMT`), or `None` if it does not parse.
-pub(super) fn http_date_secs(s: &str) -> Option<i64> {
+pub(crate) fn http_date_secs(s: &str) -> Option<i64> {
     const MONTHS: [&str; 12] =
         ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     // `Day, DD Mon YYYY HH:MM:SS GMT`
@@ -1364,7 +1372,7 @@ const CHILD_ENV_ALLOWED: &[&str] = &[
     "PATH", "HOME", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "LC_CTYPE",
     "TERM", "NO_COLOR", "OWLMAKE_COLOR", "COLUMNS",
     "OWLMAKE_PROGRESS", "OWLMAKE_TIMING", "OWLMAKE_TIMESTAMPS",
-    "http_proxy", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY",
+    "http_proxy", "https_proxy", "HTTPS_PROXY", "ftp_proxy", "FTP_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY",
     "SYSTEMROOT", "USERPROFILE", "APPDATA", // Windows needs these to spawn
 ];
 
@@ -2226,6 +2234,23 @@ mod tests {
         }
     }
 
+    /// A fetch logs in with `~/.netrc` where its tool does: wget over FTP, and
+    /// curl where it says so, unless the line gives a login of its own.
+    #[test]
+    fn a_fetch_says_whether_it_logs_in_from_the_netrc() {
+        for (line, expected) in [
+            ("wget ftp://x/a.obo -O a.obo", true),
+            ("wget http://x/a.owl -O a.owl", false),
+            ("curl ftp://x/a.obo -o a.obo", false),
+            ("curl -sSn ftp://x/a.obo -o a.obo", true),
+            ("curl --netrc http://x/a.owl -o a.owl", true),
+            ("curl --netrc-optional https://x/a.owl -o a.owl", true),
+        ] {
+            let Some(FileOp::Fetch { netrc, .. }) = FileOp::parse(&tok(line)) else { panic!("not a fetch: {line}") };
+            assert_eq!(netrc, expected, "{line}");
+        }
+    }
+
     /// Every command word the shim directory serves is one a plan's `requires`
     /// counts as served, so a shell step that names one asks the machine for
     /// nothing.
@@ -2330,7 +2355,7 @@ mod tests {
              --data-urlencode 'query={}' -o tmp/sl_subclassof.ttl",
             one_line_ref("tmp/sl_subclassof.sparql")
         );
-        let Some(FileOp::Fetch { url, dst, coding, headers, form, server_time }) = FileOp::parse(&tok(&line)) else {
+        let Some(FileOp::Fetch { url, dst, coding, headers, form, server_time, netrc: false }) = FileOp::parse(&tok(&line)) else {
             panic!("not a fetch: {line}")
         };
         assert_eq!(url, "https://beta.sparql.swisslipids.org/sparql/");

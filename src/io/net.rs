@@ -1,11 +1,17 @@
 //! The route a download takes out of this machine: straight to the server, or
 //! through a proxy.
 //!
-//! The environment names the proxies: `http_proxy` and `https_proxy` for the
-//! addresses of each scheme, `all_proxy` for a scheme with none of its own, and
-//! `no_proxy` for the hosts reached without one. Every HTTP request owlmake
-//! makes is sent by [`send`], so a `curl` line, a `wget` line, an ontology read
-//! from its IRI and a release upload all leave by the same route.
+//! The environment names the proxies: `http_proxy`, `https_proxy` and
+//! `ftp_proxy` for the addresses of each scheme, `all_proxy` for a scheme with
+//! none of its own, and `no_proxy` for the hosts reached without one. Every HTTP
+//! request owlmake makes is sent by [`send`], so a `curl` line, a `wget` line, an
+//! ontology read from its IRI and a release upload all leave by the same route;
+//! a file on an FTP server is retrieved by [`super::ftp`], which looks its proxy
+//! up here.
+//!
+//! Whoever runs a build keeps the logins of servers in `~/.netrc`. A step that
+//! logs in with them says so, and never with what: the file is read when the
+//! step fetches ([`netrc_login`]).
 //!
 //! A route is an input of the run. It decides how a server is reached and never
 //! what the server is asked for, so no plan holds one and writing a plan reads
@@ -50,6 +56,8 @@ pub(crate) fn proxy_for(scheme: &str, host: &str) -> Result<Option<Proxy>> {
         "http" => variable("http_proxy", std::env::var("http_proxy")),
         "https" => variable("https_proxy", std::env::var("https_proxy"))
             .or_else(|| variable("HTTPS_PROXY", std::env::var("HTTPS_PROXY"))),
+        "ftp" => variable("ftp_proxy", std::env::var("ftp_proxy"))
+            .or_else(|| variable("FTP_PROXY", std::env::var("FTP_PROXY"))),
         _ => None,
     };
     let named = own
@@ -158,20 +166,87 @@ impl Proxy {
 
     /// The value of the `Proxy-Authorization` header a request to it carries.
     pub(crate) fn authorization(&self) -> Option<String> {
-        self.login.as_ref().map(|login| basic_authorization(login))
+        self.login.as_ref().map(|login| basic_authorization(login.as_bytes()))
+    }
+}
+
+/// The login `~/.netrc` gives `host`, as `USER:PASSWORD`; `None` where it gives
+/// none, or where there is no such file.
+pub(crate) fn netrc_login(host: &str) -> Result<Option<String>> {
+    let Some((_, home)) = variable("HOME", std::env::var("HOME")) else { return Ok(None) };
+    let path = std::path::Path::new(&home).join(".netrc");
+    match std::fs::read(&path) {
+        Ok(text) => Ok(login_in(&String::from_utf8_lossy(&text), host)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("reading the login of {host} from {}", path.display())),
+    }
+}
+
+/// The login the first entry of `netrc` for `host` gives: one that names it
+/// (`machine HOST`), or one for any host (`default`). An entry that names no
+/// user gives none, and one that names a user alone gives an empty password.
+fn login_in(netrc: &str, host: &str) -> Option<String> {
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let mut words = Vec::new();
+    let mut lines = netrc.lines();
+    while let Some(line) = lines.next() {
+        let from = words.len();
+        read_words(line, &mut words);
+        // The body of a macro is every line to a blank one.
+        if let Some(at) = words[from..].iter().position(|word| word == "macdef") {
+            words.truncate(from + at);
+            lines.by_ref().find(|line| line.trim().is_empty());
+        }
+    }
+    let mut words = words.into_iter();
+    let (mut its_own, mut user, mut password) = (false, None, None);
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "machine" | "default" if its_own => break,
+            "machine" => its_own = words.next().is_some_and(|name| name.eq_ignore_ascii_case(host)),
+            "default" => its_own = true,
+            "login" => user = words.next().filter(|_| its_own),
+            "password" => password = words.next().filter(|_| its_own),
+            "account" => drop(words.next()),
+            _ => {}
+        }
+    }
+    user.map(|user| format!("{user}:{}", password.unwrap_or_default()))
+}
+
+/// Add the words of one line of a `.netrc` to `words`: separated by blanks, or
+/// in double quotes, where `\\` takes the next character as it is. A `#` that
+/// opens a word opens a comment.
+fn read_words(line: &str, words: &mut Vec<String>) {
+    let mut rest = line.trim_start();
+    while !rest.is_empty() && !rest.starts_with('#') {
+        let mut word = String::new();
+        if let Some(quoted) = rest.strip_prefix('"') {
+            let mut chars = quoted.chars();
+            while let Some(c) = chars.next().filter(|c| *c != '"') {
+                word.extend(if c == '\\' { chars.next() } else { Some(c) });
+            }
+            rest = chars.as_str();
+        } else {
+            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            word.push_str(&rest[..end]);
+            rest = &rest[end..];
+        }
+        words.push(word);
+        rest = rest.trim_start();
     }
 }
 
 /// The value of the header that gives a server the login `USER:PASSWORD`.
-pub(crate) fn basic_authorization(login: &str) -> String {
-    format!("Basic {}", base64(login.as_bytes()))
+pub(crate) fn basic_authorization(login: &[u8]) -> String {
+    format!("Basic {}", base64(login))
 }
 
-/// `text` as one part of a URL: ASCII letters and digits and `-._~` as they are,
+/// `bytes` as one part of a URL: ASCII letters and digits and `-._~` as they are,
 /// every other byte as `%XX`.
-pub(crate) fn percent_encoded(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for byte in text.bytes() {
+pub(crate) fn percent_encoded(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len());
+    for &byte in bytes {
         match byte {
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => out.push(byte as char),
             byte => out.push_str(&format!("%{byte:02X}")),
@@ -208,7 +283,9 @@ const MOST_ADDRESSES: usize = 5;
 ///
 /// A request that is no GET or HEAD goes on from a 301, 302 or 303 as a GET
 /// without its body, and not at all from a 307 or 308, which is then the
-/// answer. Credentials the headers give go to the first address alone.
+/// answer. Credentials the headers give go to the first address alone. With
+/// `netrc`, each address that is given none is sent the login `~/.netrc` gives
+/// its host.
 ///
 /// The outer error is a request that could not be sent: a proxy that cannot be
 /// used, or a redirect that leads nowhere.
@@ -220,6 +297,7 @@ pub(crate) fn send(
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
     wait: Option<std::time::Duration>,
+    netrc: bool,
 ) -> Result<std::result::Result<ureq::Response, ureq::Error>> {
     let (mut method, mut body, mut headers) = (method, body, headers.to_vec());
     let mut address = url.to_string();
@@ -249,6 +327,12 @@ pub(crate) fn send(
         let mut request = agent.build().request_url(method, target);
         for (name, value) in &headers {
             request = request.set(name, value);
+        }
+        let logged_in = !target.username().is_empty() || headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("Authorization"));
+        if netrc && !logged_in {
+            if let Some(login) = netrc_login(target.host_str().unwrap_or_default())? {
+                request = request.set("Authorization", &basic_authorization(login.as_bytes()));
+            }
         }
         // Over https it goes with the request for a tunnel, which the client
         // makes itself.
@@ -339,9 +423,33 @@ mod tests {
         }
     }
 
+    /// A `.netrc` is read as curl 8.5.0 reads it: the first entry for the host,
+    /// over as many lines as it takes, past comments and macros.
+    #[test]
+    fn a_netrc_gives_a_host_its_login() {
+        let one = "machine other login no password no\nmachine ftp.example.org login someone password s3cret\n";
+        let spread = "# machine ftp.example.org login no password no\n\
+                      macdef init\nmachine ftp.example.org login no password no\n\n\
+                      machine ftp.example.org\n\tlogin someone # who\n\taccount login\n\tpassword \"s3 \\\"c\\\\ret\"\n\
+                      machine ftp.example.org login second password second\n";
+        for (netrc, login) in [
+            (one, Some("someone:s3cret")),
+            (spread, Some("someone:s3 \"c\\ret")),
+            ("machine FTP.Example.ORG login a password b", Some("a:b")),
+            ("machine other login no password no default login anyone password p", Some("anyone:p")),
+            ("machine ftp.example.org password p login a", Some("a:p")),
+            ("machine ftp.example.org login a", Some("a:")),
+            ("machine ftp.example.org password p", None),
+            ("machine example.org login a password b", None),
+            ("", None),
+        ] {
+            assert_eq!(login_in(netrc, "ftp.example.org").as_deref(), login, "{netrc}");
+        }
+    }
+
     #[test]
     fn a_login_is_sent_as_basic_authorization() {
-        assert_eq!(basic_authorization("someone:pw"), "Basic c29tZW9uZTpwdw==");
+        assert_eq!(basic_authorization(b"someone:pw"), "Basic c29tZW9uZTpwdw==");
         assert_eq!(base64(b"ab"), "YWI=");
         assert_eq!(base64(b"abc"), "YWJj");
     }

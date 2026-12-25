@@ -1596,6 +1596,12 @@ pub enum StepSpec {
         /// so whatever is made from it is remade.
         #[serde(default, skip_serializing_if = "is_false")]
         server_time: bool,
+        /// Log in to a server the URL gives no login with the one the
+        /// `~/.netrc` of whoever runs the build has for it (wget over FTP, and
+        /// `curl --netrc`). Absent, or where it has none: log in to an FTP
+        /// server as `anonymous`, and give an HTTP server no login.
+        #[serde(default, skip_serializing_if = "is_false")]
+        netrc: bool,
     },
     /// `babelon merge` — concatenate translation tables into one TSV.
     #[serde(rename = "babelon-merge")]
@@ -2782,13 +2788,14 @@ impl StepSpec {
             },
             FileOp::Mkdir { paths, parents } => StepSpec::Mkdir { paths: paths.clone(), parents: *parents },
             FileOp::Touch { paths } => StepSpec::Touch { paths: paths.clone() },
-            FileOp::Fetch { url, dst, coding, headers, form, server_time } => StepSpec::Fetch {
+            FileOp::Fetch { url, dst, coding, headers, form, server_time, netrc } => StepSpec::Fetch {
                 url: url.clone(),
                 dst: dst.clone(),
                 coding: *coding,
                 headers: headers.clone(),
                 form: form.clone(),
                 server_time: *server_time,
+                netrc: *netrc,
             },
             // Both babelon table ops round-trip through the plan verbatim: the
             // spec mirrors the op field for field.
@@ -3361,8 +3368,8 @@ impl StepSpec {
             }
             StepSpec::Mkdir { paths, parents } => Step::File(FileOp::Mkdir { paths, parents }),
             StepSpec::Touch { paths } => Step::File(FileOp::Touch { paths }),
-            StepSpec::Fetch { url, dst, coding, headers, form, server_time } => {
-                Step::File(FileOp::Fetch { url, dst, coding, headers, form, server_time })
+            StepSpec::Fetch { url, dst, coding, headers, form, server_time, netrc } => {
+                Step::File(FileOp::Fetch { url, dst, coding, headers, form, server_time, netrc })
             }
             StepSpec::BabelonMerge {
                 inputs,
@@ -4717,6 +4724,7 @@ mod tests {
                 headers: Vec::new(),
                 form: Vec::new(),
                 server_time: false,
+                netrc: false,
             })],
         )];
         plan
@@ -4804,6 +4812,7 @@ mod tests {
             headers: headers.clone(),
             form: form.clone(),
             server_time: true,
+            netrc: true,
         })];
         let path = dir.join("owlmake.yaml");
         save(&OwlmakeSpec::from_plan(&plan), &path).unwrap();
@@ -4815,11 +4824,12 @@ mod tests {
             "value: g/data.ttl",
             "Accept: text/turtle",
             "server_time: true",
+            "netrc: true",
         ] {
             assert!(text.contains(written), "{written}:\n{text}");
         }
         let back = load(&path).unwrap().into_plan(&dir.join("src/ontology"));
-        let Some(Step::File(FileOp::Fetch { headers: h, form: f, dst, server_time: true, .. })) = back
+        let Some(Step::File(FileOp::Fetch { headers: h, form: f, dst, server_time: true, netrc: true, .. })) = back
             .prerequisites
             .iter()
             .find(|p| p.target == "mirror/up.owl")
@@ -5746,7 +5756,15 @@ mod format_floor_tests {
         // build makes included, and no longer the lists that one is made from.
         // Only the description changes, and an older build reads the field as
         // this one does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a1e6003ffdf3c213";
+        //
+        // A fetch step may log in with what `~/.netrc` gives its server
+        // (`netrc`). A step's unknown keys are ignored, so 0.5.0 runs the step
+        // and logs in as `anonymous`: a server that asks for a login refuses
+        // it, and one that does not may serve another file. No released build
+        // reads the field, and a floor above this build's own version would
+        // refuse the plans it writes, so the floor stays; the release that ships
+        // `netrc` is the version to raise it to.
+        const PLAN_SCHEMA_DIGEST: &str = "b16a22a3d61e2226";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6104,7 +6122,7 @@ mod round_trip_tests {
             (Coding::Decoded, Some("coding: decoded")),
             (Coding::DecodedUnlessGzipFile, Some("coding: decoded_unless_gzip_file")),
         ] {
-            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new(), server_time: false });
+            let step = Step::File(FileOp::Fetch { url: "http://x/a.owl.gz".into(), dst: "a.owl.gz".into(), coding, headers: Vec::new(), form: Vec::new(), server_time: false, netrc: false });
             let spec = StepSpec::from_step(&step);
             let text = serde_yaml::to_string(&spec).unwrap();
             match written {

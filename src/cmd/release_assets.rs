@@ -45,7 +45,7 @@ impl Api {
         headers.extend(content.map(|(media_type, _)| ("Content-Type", media_type)));
         let body = content.map(|(_, body)| body);
         let wait = std::time::Duration::from_secs(600);
-        match crate::io::net::send(method, url, &headers, body, Some(wait)).with_context(|| what.to_string())? {
+        match crate::io::net::send(method, url, &headers, body, Some(wait), false).with_context(|| what.to_string())? {
             Ok(r) => {
                 let mut text = String::new();
                 r.into_reader().read_to_string(&mut text)?;
@@ -213,7 +213,7 @@ fn run(argv: &[String]) -> Result<()> {
         let uploaded = api.send(
             &format!("uploading {path}"),
             "POST",
-            &format!("{upload_url}?name={}&label=", crate::io::net::percent_encoded(name)),
+            &format!("{upload_url}?name={}&label=", crate::io::net::percent_encoded(name.as_bytes())),
             Some((media_type(file), &bytes)),
         )?;
         println!("Uploaded: {} {} from {path}", uploaded["name"].as_str().unwrap_or_default(), uploaded["size"]);
