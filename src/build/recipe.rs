@@ -1645,7 +1645,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
          {}",
         machines("perl")
     );
-    let shims: [(&str, String); 33] = [
+    let shims: [(&str, String); 34] = [
         ("java", java),
         ("perl", perl),
         // A recipe's fetches, which owlmake makes itself.
@@ -1700,6 +1700,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
         // Helpers of ODK's own that the standard build's recipes name.
         ("tsvalid", format!("#!/bin/sh\nexec {exe} tsvalid \"$@\"\n")),
         ("context2csv", format!("#!/bin/sh\nexec {exe} context2csv \"$@\"\n")),
+        ("odk-helper", format!("#!/bin/sh\nexec {exe} odk-helper \"$@\"\n")),
         (
             "make-release-assets.py",
             format!("#!/bin/sh\nexec {exe} make-release-assets.py \"$@\"\n"),
@@ -1882,7 +1883,7 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
     out = replace_command_word(&out, "semsql", &format!("{exe} semsql"));
     // A recursive `make` builds from this repository's plan.
     out = replace_command_word(&out, "make", &format!("{exe} make"));
-    for tool in ["tsvalid", "context2csv", "make-release-assets.py"] {
+    for tool in ["tsvalid", "context2csv", "odk-helper", "make-release-assets.py"] {
         out = replace_command_word(&out, tool, &format!("{exe} {tool}"));
     }
     // A repository's `obo-grep.pl`, called bare or by path (`../scripts/obo-grep.pl`),
@@ -2711,7 +2712,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let first = Path::new(path.split(':').next().unwrap());
-        for tool in ["robot", "jq", "sssom", "sed", "grep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "make-release-assets.py", "obo-grep.pl", "java", "perl"] {
+        for tool in ["robot", "jq", "sssom", "sed", "grep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "odk-helper", "make-release-assets.py", "obo-grep.pl", "java", "perl"] {
             assert!(first.join(tool).is_file(), "shim dir missing {tool}");
         }
     }
