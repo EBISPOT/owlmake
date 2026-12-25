@@ -3154,7 +3154,7 @@ fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
     let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
     assert!(
         plan.contains(
-            "default_targets: [src/ontology/slim.owl, src/ontology/prep.owl, qc, all_things]\n"
+            "default_targets: [src/ontology/slim.owl, qc, all_things]\n"
         ),
         "the plan does not list the release ahead of the goal's other members:\n{plan}"
     );
@@ -5104,6 +5104,158 @@ fn a_file_at_the_repository_root_is_not_the_target_of_the_build_directory() {
     check("with the Makefile");
     std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
     check("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// What a release artefact is made from is no release artefact, wherever it is:
+/// `prep.owl`, beside the two products made from it, is built and not published,
+/// and the plan marks the products alone. It is built as any target is — once in
+/// a run, for both products and on several threads; again under `-B`; not again
+/// because the folder it waits for (`| tmp`) is newer — and where it fails, no
+/// product is made from the file an earlier run left. With the Makefile and from
+/// the file alone.
+#[test]
+fn what_a_release_artefact_is_made_from_is_built_and_not_released() {
+    let root = scratch("unreleased_intermediate");
+    let ont = root.join("src/ontology");
+    let source = "Prefix(:=<http://example.org/slim/>)\n\
+         Ontology(<http://example.org/source.owl>\n\
+         Declaration(Class(<http://example.org/slim/SLIM_0000001>))\n\
+         )\n";
+    write(&ont.join("source.ofn"), source);
+    write(
+        &ont.join("Makefile"),
+        "ONT = slim\n\
+         ROBOT = robot\n\
+         MAIN_PRODUCTS = $(ONT) $(ONT)-base\n\
+         \n\
+         all: $(ONT).owl $(ONT)-base.owl\n\
+         \n\
+         prep.owl: source.ofn | tmp\n\
+         \techo prep >> runs.log\n\
+         \t$(ROBOT) convert -i $< -o $@\n\
+         \n\
+         tmp:\n\
+         \tmkdir -p $@\n\
+         \n\
+         $(ONT).owl $(ONT)-base.owl: prep.owl\n\
+         \t$(ROBOT) convert -i $< -o $@\n",
+    );
+    let om = |args: &[&str]| bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+    let runs = || std::fs::read_to_string(ont.join("runs.log")).unwrap_or_default().lines().count();
+    let products = ["slim.owl", "slim-base.owl"];
+
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    // The entry a target is stated in: its own, or the products' one.
+    let entry = |name: &str| {
+        plan.split("\n- ").find(|t| t.contains(&format!("target: {name}\n"))).unwrap_or_else(|| panic!("no {name}:\n{plan}"))
+    };
+    assert!(entry("src/ontology/{each:name}.owl").contains("artefact: true"), "the products are not marked:\n{plan}");
+    assert!(!entry("src/ontology/prep.owl").contains("artefact: true"), "`prep.owl` is marked as released:\n{plan}");
+
+    let release = |how: &str| {
+        for dir in [&ont, &root] {
+            for name in products.iter().chain(&["prep.owl", "runs.log"]) {
+                let _ = std::fs::remove_file(dir.join(name));
+            }
+        }
+        write(&ont.join("source.ofn"), source);
+        let make = |what: &str, args: &[&str], made: usize| {
+            let out = om(args);
+            let log = err(&out);
+            assert!(out.status.success(), "{how}, {what}: the release failed:\n{log}");
+            assert_eq!(runs(), made, "{how}, {what}: `prep.owl` was not made as often as it should be:\n{log}");
+            for name in products {
+                let text = std::fs::read_to_string(root.join(name)).unwrap_or_default();
+                assert!(text.contains("SLIM_0000001"), "{how}, {what}: `{name}` was not published:\n{log}");
+            }
+            assert!(ont.join("prep.owl").is_file(), "{how}, {what}: `prep.owl` was not built:\n{log}");
+            assert!(!root.join("prep.owl").exists(), "{how}, {what}: `prep.owl` was published:\n{log}");
+        };
+        make("the first time", &["prepare_release"], 1);
+        // A file written into the folder makes the folder newer than `prep.owl`.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        write(&ont.join("tmp/newer.txt"), "");
+        make("up to date", &["prepare_release"], 1);
+        make("by its name, up to date", &["prep.owl"], 1);
+        make("under `-B`", &["-B", "prepare_release"], 2);
+        make("under `-B` on four threads", &["-B", "-j4", "prepare_release"], 3);
+
+        // The next build of `prep.owl` fails, and the one before it is still there.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        write(&ont.join("source.ofn"), "Ontology(<http://example.org/source.owl>\nnot an axiom\n");
+        for name in products {
+            std::fs::remove_file(ont.join(name)).unwrap();
+        }
+        let out = om(&["-k", "prepare_release"]);
+        let log = err(&out);
+        assert!(!out.status.success(), "{how}: a release whose input failed succeeded:\n{log}");
+        for name in products {
+            assert!(
+                !ont.join(name).exists(),
+                "{how}: `{name}` was made from the `prep.owl` of an earlier run:\n{log}"
+            );
+        }
+
+        // With nothing to make `prep.owl` from, the release is refused before
+        // anything is built.
+        std::fs::remove_file(ont.join("source.ofn")).unwrap();
+        let out = om(&["prepare_release"]);
+        let log = err(&out);
+        assert!(
+            !out.status.success() && log.contains("prep.owl: needs `source.ofn`, which is absent"),
+            "{how}: a release that cannot make its input was not refused:\n{log}"
+        );
+    };
+    release("with the Makefile");
+    std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+    release("from the file alone");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A product copied out of the directory a release rule writes
+/// (`tiny-simple.owl: oort`, `cp oort/tiny-simple.owl $@`) is planned as the
+/// steps that make it from the source ontology. The directory is what the
+/// product is made from, and is no artefact itself.
+#[test]
+fn a_product_copied_out_of_a_release_directory_is_planned_from_its_source() {
+    let root = scratch("release_directory");
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("Makefile"),
+        "ONT = tiny\n\
+         MAIN_PRODUCTS = $(ONT) $(ONT)-simple\n\
+         \n\
+         all: $(ONT).owl $(ONT)-simple.owl\n\
+         \n\
+         oort: tiny-edit.obo\n\
+         \tontology-release-runner --reasoner elk $< --simple --asserted --allow-overwrite --outdir oort\n\
+         \n\
+         $(ONT).owl: oort\n\
+         \tcp oort/$(ONT).owl $@\n\
+         \n\
+         $(ONT)-simple.owl: oort\n\
+         \tcp oort/$(ONT)-simple.owl $@\n",
+    );
+    write(&ont.join("tiny-edit.obo"), "format-version: 1.2\nontology: tiny\n\n[Term]\nid: TINY:0000001\nname: a\n");
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let entry = |name: &str| {
+        plan.split("- target: ").find(|t| t.starts_with(&format!("{name}\n"))).unwrap_or_else(|| panic!("no {name}:\n{plan}"))
+    };
+    for name in ["src/ontology/tiny.owl", "src/ontology/tiny-simple.owl"] {
+        let entry = entry(name);
+        assert!(
+            entry.contains("input: src/ontology/tiny-edit.obo\n") && entry.contains("op: reason") && !entry.contains("op: copy-file"),
+            "`{name}` is not planned from the source ontology:\n{plan}"
+        );
+    }
 
     let _ = std::fs::remove_dir_all(&root);
 }

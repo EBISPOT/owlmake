@@ -1114,7 +1114,10 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
     // Build artefacts source-fed first, then those fed by another artefact (e.g.
     // `<id>.owl` ⟵ `<id>-full.owl`), so inputs exist when needed.
     set_planned_targets(plan);
-    let order = artefact_order(plan, &opts.goals);
+    // A target of a kept group is not made, so its prerequisites order nothing.
+    let stands = |t: &str| pinned_by(repo, t).is_some_and(|pin| pin.explicit || repo.dir.join(t).is_file());
+    let makers = artefact_makers(plan, &stands);
+    let order = artefact_order(plan, &makers, &opts.goals);
     let buildable: Vec<usize> = order
         .iter()
         .copied()
@@ -1202,7 +1205,6 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         .filter(|a| !a.missing_rule)
         .map(|p| (p.target.as_str(), p))
         .collect();
-    let prereq_done: std::sync::Mutex<std::collections::HashSet<String>> = Default::default();
 
     // --- Release artefacts -------------------------------------------------
     let failed: std::sync::Mutex<Vec<String>> = Default::default();
@@ -1252,7 +1254,6 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
                     repo,
                     need,
                     &prereq_index,
-                    &prereq_done,
                     &catalog,
                     &tmp,
                     opts,
@@ -1336,7 +1337,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         if !opts.always_make
             && !plan.is_phony(&a.target)
             && std::iter::once(&out).chain(&repo.made_with(&a.target)).all(|made| {
-                is_up_to_date(made, &a.needs, &a.order_only, a.input.as_deref(), &opts.output_dir)
+                is_up_to_date(repo, made, &a.needs, &a.order_only, a.input.as_deref())
             })
         {
             status!("make: `{}` is up to date", a.target);
@@ -1374,7 +1375,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
             e.context(format!("building {target}"))
         })
     };
-    let graph = artefact_graph(plan, &buildable);
+    let graph = artefact_graph(plan, &makers, &buildable);
     crate::progress::set_parallel(repo.jobs > 1);
     let outcomes = schedule::run(&graph, repo.jobs, opts.keep_going, &job);
     crate::progress::set_parallel(false);
@@ -1419,53 +1420,79 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
 /// order it lists its needs.
 ///
 /// An artefact makes its target and every file its recipe writes beside it. A
-/// need is made by the artefacts that make exactly that path. Where none does,
-/// it is made by those making a path the need ends with after a separator — a
-/// need spelled from another directory — and never on a bare suffix, which
-/// would tie `imports/x.owl` to an unrelated `x.owl`. Several makers of one need
-/// stand by name. Nothing here reads where an artefact stands in the plan.
+/// need is made by the artefacts that make exactly that path. One another target
+/// of the plan makes stands for what that target needs, in the order it lists
+/// them: MONDO's `mondo.obo` is made from `tmp/mondo.owl.ofn`, which is no
+/// artefact and is made from `mondo.owl`, which is one. Where nothing makes the
+/// need, it is made by the artefacts making a path the need ends with after a
+/// separator — a need spelled from another directory — and never on a bare
+/// suffix, which would tie `imports/x.owl` to an unrelated `x.owl`. Several
+/// makers of one need stand by name. Nothing here reads where an artefact stands
+/// in the plan.
 ///
-/// EVERY prerequisite counts, not just the pipeline input. `ensure_prerequisite`
-/// only knows about `plan.prerequisites`, so an artefact needed by another
-/// artefact has to be ordered ahead of it or it is never built in time:
-/// MONDO's `reports/mondo_release_diff_changed_terms.tsv` takes
+/// EVERY prerequisite counts, not just the pipeline input: MONDO's
+/// `reports/mondo_release_diff_changed_terms.tsv` takes
 /// `reports/mondo_base_last_release-report.tsv` as its `$<` and
 /// `reports/mondo_obsoletioncandidates.tsv` — an artefact in its own right —
 /// only as a further prerequisite, so following `input` alone leaves the python
 /// script reading a file that does not exist yet.
-fn artefact_makers(plan: &Plan) -> Vec<Vec<usize>> {
+///
+/// `stands` says of a target that this run takes its file as it is: nothing
+/// makes it, so what it would be made from is not looked at.
+fn artefact_makers(plan: &Plan, stands: &dyn Fn(&str) -> bool) -> Vec<Vec<usize>> {
+    use std::collections::{HashMap, HashSet};
     let n = plan.artefacts.len();
-    let makes: Vec<Vec<String>> = plan
-        .artefacts
-        .iter()
-        .map(|a| {
-            let mut v = vec![a.target.clone()];
-            v.extend(crate::plan::gaps::recipe_outputs(&a.steps));
-            v
-        })
-        .collect();
     let mut by_name: Vec<usize> = (0..n).collect();
     by_name.sort_by(|&a, &b| plan.artefacts[a].target.cmp(&plan.artefacts[b].target));
-    let from_another_directory =
-        |need: &str, made: &str| need.strip_suffix(made).is_some_and(|dir| dir.ends_with('/'));
+    let mut makes: HashMap<String, Vec<usize>> = HashMap::new();
+    for &i in &by_name {
+        let a = &plan.artefacts[i];
+        let written = crate::plan::gaps::recipe_outputs(&a.steps);
+        for made in std::iter::once(a.target.clone()).chain(written) {
+            let makers = makes.entry(made).or_default();
+            if !makers.contains(&i) {
+                makers.push(i);
+            }
+        }
+    }
+    let others: HashMap<&str, &ArtefactPlan> =
+        plan.prerequisites.iter().filter(|p| !p.missing_rule).map(|p| (p.target.as_str(), p)).collect();
+    let stands: HashSet<&str> = others.keys().copied().filter(|t| stands(t)).collect();
+    // The artefacts making a path `need` ends with, `need` spelled from another
+    // directory.
+    let from_another_directory = |need: &str| -> Vec<usize> {
+        let mut found: Vec<usize> = need
+            .match_indices('/')
+            .filter_map(|(at, _)| makes.get(&need[at + 1..]))
+            .flatten()
+            .copied()
+            .collect();
+        found.sort_by_key(|i| by_name.iter().position(|b| b == i));
+        found.dedup();
+        found
+    };
     (0..n)
         .map(|i| {
-            let a = &plan.artefacts[i];
             let mut makers: Vec<usize> = Vec::new();
-            for need in a.needs.iter().chain(a.input.iter()) {
-                let making = |matches: &dyn Fn(&str) -> bool| -> Vec<usize> {
-                    by_name
-                        .iter()
-                        .copied()
-                        .filter(|&b| b != i && makes[b].iter().any(|made| matches(made)))
-                        .collect()
-                };
-                let mut found = making(&|made| made == need);
-                if found.is_empty() {
-                    found = making(&|made| from_another_directory(need, made));
+            let mut seen: HashSet<&str> = HashSet::new();
+            // What is still to be looked at, the next one last.
+            let mut todo: Vec<&str> = needed(&plan.artefacts[i]).rev().collect();
+            while let Some(need) = todo.pop() {
+                if !seen.insert(need) {
+                    continue;
                 }
+                let found = match (makes.get(need), others.get(need)) {
+                    (Some(exactly), _) if exactly.iter().any(|b| *b != i) => exactly.clone(),
+                    (_, Some(other)) => {
+                        if !stands.contains(need) {
+                            todo.extend(needed(other).rev());
+                        }
+                        continue;
+                    }
+                    _ => from_another_directory(need),
+                };
                 for b in found {
-                    if !makers.contains(&b) {
+                    if b != i && !makers.contains(&b) {
                         makers.push(b);
                     }
                 }
@@ -1475,12 +1502,16 @@ fn artefact_makers(plan: &Plan) -> Vec<Vec<usize>> {
         .collect()
 }
 
+/// What `a` is made from, in the order it lists it.
+fn needed(a: &ArtefactPlan) -> impl DoubleEndedIterator<Item = &str> {
+    a.needs.iter().chain(a.input.iter()).map(String::as_str)
+}
+
 /// The build order among `buildable` artefacts (plan indices, in build order)
 /// as a graph for the scheduler: an artefact depends on every other one that
-/// makes something it needs ([`artefact_makers`]), so the two are never built
+/// makes something it needs (`makers`, from [`artefact_makers`]), so the two are never built
 /// side by side.
-fn artefact_graph(plan: &Plan, buildable: &[usize]) -> schedule::Graph {
-    let makers = artefact_makers(plan);
+fn artefact_graph(plan: &Plan, makers: &[Vec<usize>], buildable: &[usize]) -> schedule::Graph {
     let deps = buildable
         .iter()
         .map(|&i| {
@@ -1502,26 +1533,26 @@ fn artefact_graph(plan: &Plan, buildable: &[usize]) -> schedule::Graph {
 /// says it needs, and from nothing else — two plans that list the same targets
 /// in another order build in the same sequence.
 pub fn artefact_sequence(plan: &Plan, goals: &[String]) -> Vec<String> {
-    let buildable: Vec<usize> = artefact_order(plan, goals)
+    let makers = artefact_makers(plan, &|_| false);
+    let buildable: Vec<usize> = artefact_order(plan, &makers, goals)
         .into_iter()
         .filter(|&i| {
             let a = &plan.artefacts[i];
             !a.missing_rule && a.gaps.is_empty()
         })
         .collect();
-    let graph = artefact_graph(plan, &buildable);
+    let graph = artefact_graph(plan, &makers, &buildable);
     schedule::one_at_a_time(&graph).into_iter().map(|pos| graph.names[pos].clone()).collect()
 }
 
 /// Order artefact indices so every artefact is built after the artefacts that
-/// make what it needs ([`artefact_makers`]): the goals in the order given, then
+/// make what it needs (`deps`, from [`artefact_makers`]): the goals in the order given, then
 /// what no goal reaches, by name. Handles chains deeper than one (e.g.
 /// `mondo-international.owl ⟵ mondo.owl ⟵ reasoned.owl`) and inputs shared by
 /// several artefacts (`reasoned.owl` feeds both `mondo.owl` and
 /// `mondo-base.owl`).
-fn artefact_order(plan: &Plan, goals: &[String]) -> Vec<usize> {
+fn artefact_order(plan: &Plan, deps: &[Vec<usize>], goals: &[String]) -> Vec<usize> {
     let n = plan.artefacts.len();
-    let deps = artefact_makers(plan);
 
     // The goals come first, in the order they were asked for: a target that
     // reads a file the plan builds without declaring it — an import module
@@ -2898,6 +2929,7 @@ pub fn run_target_steps(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOp
 /// Whether `target` is made again, once what it needs is up to date: a phony
 /// target, one `-B` or a rebuild of its group forces, a file target that does
 /// not exist, and one older than a prerequisite that exists or is assumed new.
+/// The age of an order-only prerequisite says nothing.
 fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
     // Asking for a group to be rebuilt is asking for its recipes to run, not for
     // them to be considered: `--rebuild imports` says "even where their outputs
@@ -2909,11 +2941,9 @@ fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
         return true;
     }
     let Some(made) = repo.made_at(target) else { return true };
-    a.needs.iter().any(|pre| assumed_new(repo, pre))
-        || a.needs.iter().any(|pre| {
-            let p = repo.target_file(pre).unwrap_or_else(|| repo.dir.join(pre));
-            std::fs::metadata(&p).and_then(|m| m.modified()).is_ok_and(|pm| pm > made)
-        })
+    a.needs
+        .iter()
+        .any(|pre| assumed_new(repo, pre) || (!a.order_only.contains(pre) && newer_than(repo, pre, made)))
 }
 
 /// What a target's rule does once its prerequisites are made: refuse a step
@@ -6540,19 +6570,33 @@ fn ensure_built(repo: &Repo, rel: &str, depth: usize) -> Result<bool> {
 /// `imports/merged_import.owl`, so the walk stops there and never descends into
 /// the fourteen upstream mirrors that would otherwise be re-downloaded on every
 /// run. A phony target (no file ever appears) runs each time.
+///
+/// A build that fails is recorded as failed (`Repo::failed`), so that the next
+/// artefact that needs the target is told so, and is not made from whatever file
+/// an earlier run left under its name.
 fn ensure_prerequisite(
     repo: &Repo,
     target: &str,
     by_target: &std::collections::HashMap<&str, &crate::plan::ArtefactPlan>,
-    done: &std::sync::Mutex<std::collections::HashSet<String>>,
     catalog: &BTreeMap<String, PathBuf>,
     work: &Path,
     opts: &ExecOpts,
 ) -> Result<()> {
-    if done.lock().unwrap().contains(target) {
-        report_circular(repo, target);
-        return Ok(());
+    let made = visit_prerequisite(repo, target, by_target, catalog, work, opts);
+    if made.is_err() {
+        repo.failed.lock().unwrap().insert(target.to_string());
     }
+    made
+}
+
+fn visit_prerequisite(
+    repo: &Repo,
+    target: &str,
+    by_target: &std::collections::HashMap<&str, &crate::plan::ArtefactPlan>,
+    catalog: &BTreeMap<String, PathBuf>,
+    work: &Path,
+    opts: &ExecOpts,
+) -> Result<()> {
     // A target whose recipe already ran — or was already judged up to date — earlier
     // in THIS invocation is settled and is never revisited. HPO reaches `hp.obo`
     // three times in one build: `test_obo` writes it as a redirect side effect,
@@ -6572,7 +6616,6 @@ fn ensure_prerequisite(
         }
     };
     held.succeed();
-    done.lock().unwrap().insert(target.to_string());
     // A pinned target's rules are not in play, so the file on disk is final and
     // the walk must not descend through it. It has to be
     // decided HERE, before the recursion below — `imports/merged_import.owl` is
@@ -6606,23 +6649,24 @@ fn ensure_prerequisite(
             unmade_intermediates.push(need);
             continue;
         }
-        ensure_prerequisite(repo, need, by_target, done, catalog, work, opts)?;
+        ensure_prerequisite(repo, need, by_target, catalog, work, opts)?;
     }
     // A file another target's steps write is made when that target is, and it
     // was just brought up to date.
     if p.made_by.is_some() {
         return Ok(());
     }
-    if repo.target_file(target).is_some()
+    if !repo.always_make
+        && repo.target_file(target).is_some()
         && repo.made_with(target).iter().all(|f| f.exists())
-        && !prereq_is_newer(repo, target, by_target, &opts.output_dir)
+        && !prereq_is_newer(repo, p)
     {
         return Ok(());
     }
     // The target is made again, so the missing intermediates it depends on are
     // made first, as in `run_target_recipe_inner`.
     for need in unmade_intermediates {
-        ensure_prerequisite(repo, need, by_target, done, catalog, work, opts)?;
+        ensure_prerequisite(repo, need, by_target, catalog, work, opts)?;
     }
     build_prerequisite(repo, p, catalog, work, &opts.output_dir)
         .with_context(|| format!("building prerequisite {target}"))
@@ -6643,38 +6687,19 @@ fn ensure_prerequisite(
 /// rule, so anything still absent is one nothing can build. Absence is not
 /// a licence to skip the rule: read that way, MP's committed `mp-ja.babelon.owl`
 /// never gets rebuilt.
-fn prereq_is_newer(
-    repo: &Repo,
-    target: &str,
-    by_target: &std::collections::HashMap<&str, &crate::plan::ArtefactPlan>,
-    output_dir: &Path,
-) -> bool {
-    let Some(p) = by_target.get(target) else { return false };
-    let own = repo.target_file(target).and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
-    let Some(t) = repo.made_at(target).or(own) else {
-        return false;
-    };
-    for need in p.needs.iter().map(String::as_str).chain(p.input.as_deref()) {
-        if assumed_new(repo, need) {
-            return true;
-        }
-        // A release artefact is written to the OUTPUT dir, not the ontology dir,
-        // so look in both — `mondo-base.owl` lives at the repo root by the time
-        // this report's turn comes.
-        let candidates = [
-            repo.dir.join(need),
-            output_dir.join(need),
-            Path::new(need).file_name().map(|n| output_dir.join(n)).unwrap_or_default(),
-        ];
-        for c in candidates {
-            if let Ok(m) = std::fs::metadata(&c).and_then(|m| m.modified()) {
-                if m > t {
-                    return true;
-                }
-            }
-        }
-    }
-    false
+fn prereq_is_newer(repo: &Repo, p: &ArtefactPlan) -> bool {
+    let own = repo.target_file(&p.target).and_then(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok());
+    let Some(made) = repo.made_at(&p.target).or(own) else { return false };
+    p.needs.iter().chain(&p.input).any(|need| {
+        assumed_new(repo, need) || (!p.order_only.contains(need) && newer_than(repo, need, made))
+    })
+}
+
+/// Whether the file `need` names exists and is newer than `made`. A release
+/// artefact is looked for where this run writes it too ([`Repo::target_file`]).
+fn newer_than(repo: &Repo, need: &str, made: std::time::SystemTime) -> bool {
+    let Some(file) = repo.target_file(need) else { return false };
+    std::fs::metadata(file).and_then(|m| m.modified()).is_ok_and(|m| m > made)
 }
 
 /// Build one planned prerequisite, from its recorded steps alone.
@@ -6794,12 +6819,15 @@ fn mirror_into_ontology_dir(repo: &Repo, target: &str, out: &Path) {
 /// nothing but `wget` of a live upstream file, and re-fetching it replaced the
 /// committed revision with whatever upstream published today — the ODK's own run
 /// says `'reports/source-versions.tsv' is up to date`.
+///
+/// A prerequisite that does not exist yet will be built, and is newer than
+/// nothing.
 fn is_up_to_date(
+    repo: &Repo,
     target: &Path,
     needs: &[String],
     order_only: &[String],
     input: Option<&str>,
-    dir: &Path,
 ) -> bool {
     let Ok(t) = std::fs::metadata(target).and_then(|m| m.modified()) else {
         return false;
@@ -6813,11 +6841,7 @@ fn is_up_to_date(
         if order_only.iter().any(|o| o == need) {
             continue;
         }
-        let p = dir.join(need);
-        let Ok(m) = std::fs::metadata(&p).and_then(|m| m.modified()) else {
-            continue; // a prerequisite that does not exist yet will be built
-        };
-        if m > t {
+        if newer_than(repo, need, t) {
             return false;
         }
     }
@@ -9400,7 +9424,8 @@ mod sequence_tests {
             target("x-full.owl", &["tmp/pre.owl", "tmp/extra.owl"]),
             target("x-base.owl", &["tmp/pre.owl"]),
             target("x.obo", &["x.owl"]),
-            target("x.json", &["x.owl"]),
+            // `tmp/x.ofn` is no artefact, and is made from one.
+            target("x.json", &["tmp/x.ofn"]),
             // `zeta` lists `late` before `early`, so `late` is made first.
             target("zeta.owl", &["tmp/late.owl", "tmp/early.owl"]),
             target("tmp/pre.owl", &[]),
@@ -9440,7 +9465,8 @@ mod sequence_tests {
                 if reversed {
                     listed.reverse();
                 }
-                let plan = Plan { artefacts: listed, ..Plan::default() };
+                let prerequisites = vec![target("tmp/x.ofn", &["x.owl"])];
+                let plan = Plan { artefacts: listed, prerequisites, ..Plan::default() };
                 assert_eq!(
                     artefact_sequence(&plan, &goals),
                     expected,

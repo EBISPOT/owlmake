@@ -1014,7 +1014,8 @@ impl Plan {
         self.phony.iter().any(|p| p == target)
     }
 
-    /// All gaps that block the requested release (imports + on-path artefacts).
+    /// All gaps that block the requested release: the imports', the components',
+    /// and those of the release path.
     pub fn blocking_gaps(&self) -> Vec<String> {
         let mut g = Vec::new();
         for imp in &self.imports {
@@ -1026,15 +1027,13 @@ impl Plan {
             g.push(gap.clone());
         }
         let mut any_on_path = false;
-        for a in &self.artefacts {
-            {
-                any_on_path = true;
-                if a.missing_rule {
-                    g.push(format!("{}: {}", a.target, no_rule_gap()));
-                }
-                for gap in &a.gaps {
-                    g.push(format!("{}: {gap}", a.target));
-                }
+        for a in release_path(&self.artefacts, &self.prerequisites) {
+            any_on_path = true;
+            if a.missing_rule {
+                g.push(format!("{}: {}", a.target, no_rule_gap()));
+            }
+            for gap in &a.gaps {
+                g.push(format!("{}: {gap}", a.target));
             }
         }
         // A release that builds *nothing* is not "covered". With no release
@@ -1054,6 +1053,25 @@ impl Plan {
         }
         g
     }
+}
+
+/// The release artefacts, and after them what their pipelines are fed: the
+/// target that makes the input of each, the one that makes that target's input,
+/// and so on to a file no target makes. A release that cannot build one of these
+/// builds no artefact made from it.
+pub fn release_path<'a>(artefacts: &'a [ArtefactPlan], prerequisites: &'a [ArtefactPlan]) -> Vec<&'a ArtefactPlan> {
+    let mut out: Vec<&ArtefactPlan> = artefacts.iter().collect();
+    let mut at = 0;
+    while let Some(a) = out.get(at) {
+        at += 1;
+        let feeds = |p: &&ArtefactPlan| Some(&p.target) == a.input.as_ref();
+        if let Some(p) = prerequisites.iter().find(feeds) {
+            if !out.iter().any(|o| o.target == p.target) {
+                out.push(p);
+            }
+        }
+    }
+    out
 }
 
 /// What is wrong with a target the build names and has no rule for, and where

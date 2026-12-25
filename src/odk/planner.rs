@@ -956,54 +956,24 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     // Every candidate with a rule is planned; `only` selects afterwards, over
     // the planned artefacts and what each of them needs.
-    let mut targets: Vec<(String, bool)> = candidates.into_iter().map(|t| (t, true)).collect();
+    //
+    // What an artefact is made from is no artefact: `tmp/<id>-preprocess.owl`,
+    // MONDO's `reasoned.owl` beside the `mondo.owl` made from it. The
+    // configuration releases neither, so each is a prerequisite, planned with
+    // the others below ([`plan_prerequisites`]) and built where an artefact
+    // needs it.
+    let mut targets = candidates;
 
-    // A named target that is not a release product but has a rule of its own is
-    // an on-path intermediate — `tmp/<id>-preprocess.owl`, `components/<x>.owl`,
-    // MONDO's `reasoned.owl`. The plan records those (the walk below adds them
-    // for a full release), so they can be NAMED; naming one on its own has to
-    // plan it, or a target the plan carries could not be run.
+    // A target `only` names that is no release product but has a rule of its
+    // own is what this plan is asked to make.
     for o in only {
-        if !targets.iter().any(|(t, _)| t == o) && make.rule_for(o).is_some() {
-            targets.push((o.clone(), true));
-        }
-    }
-
-    // Transitively pull in intermediate targets referenced as a pipeline input
-    // (`$<`) that have their own Makefile rule — e.g. MONDO's `reasoned.owl` (the
-    // merge→reason→relax→reduce product the primary `mondo.owl` is built from), or
-    // ECTO's `<id>-full.owl`. They are not release artefacts themselves but must
-    // be built before whatever consumes them, and their coverage gaps block the
-    // release just the same. The walk stops at source files (no rule).
-    {
-        use std::collections::{HashSet, VecDeque};
-        let mut seen: HashSet<String> = targets.iter().map(|(t, _)| t.clone()).collect();
-        let mut queue: VecDeque<String> = targets.iter().map(|(t, _)| t.clone()).collect();
-        while let Some(t) = queue.pop_front() {
-            if let Some((rule, stem)) = make.rule_for(&t) {
-                if let Some(input) = rule.prereqs.first() {
-                    // Substitute the pattern stem so a pattern rule's prereq names a
-                    // concrete file (`tmp/composite-%.owl`'s prereq `tmp/collected-%.owl`
-                    // → `tmp/collected-lifestages.owl`), not the literal `%` template.
-                    let input = match &stem {
-                        Some(s) => input.replace('%', s),
-                        None => input.clone(),
-                    };
-                    if !input.contains('%')
-                        && !seen.contains(&input)
-                        && make.rule_for(&input).is_some()
-                    {
-                        seen.insert(input.clone());
-                        targets.push((input.clone(), true));
-                        queue.push_back(input);
-                    }
-                }
-            }
+        if !targets.contains(o) && make.rule_for(o).is_some() {
+            targets.push(o.clone());
         }
     }
     // A pattern-rule target (`tmp/collected-%.owl`) is a template, never a concrete
     // release artefact — drop any that slipped in.
-    let targets: Vec<_> = targets.into_iter().filter(|(t, _)| !t.contains('%')).collect();
+    targets.retain(|t| !t.contains('%'));
 
     let robot_prefix = {
         let p = make.expand("$(ROBOT)");
@@ -1026,11 +996,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
 
     let mut artefacts = Vec::new();
-    for (target, on_path) in targets {
+    for target in targets {
         match make.rule_for(&target) {
             Some(_) => {
                 artefacts.push(
-                    plan_rule(repo, make, &robot_prefix, &target, on_path)
+                    plan_rule(repo, make, &robot_prefix, &target, true)
                         .expect("rule_for matched immediately above"),
                 );
             }
@@ -1066,7 +1036,9 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         }
     }
 
-    rewrite_oort(&mut artefacts, &id, version, &ontbase);
+    rewrite_oort(&mut artefacts, &id, version, &ontbase, &|input| {
+        plan_rule(repo, make, &robot_prefix, input, false)
+    });
 
     // Everything the artefacts depend on, resolved *now*, at plan time, into
     // ordinary step lists. The Makefile is read here and nowhere else: execution
@@ -1074,10 +1046,9 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // point of owlmake replacing make rather than driving it. Anything that can
     // only be expressed as a shell command is recorded as one.
     // Pattern products are built natively (see `native_pattern_targets`), so they
-    // must not survive as ARTEFACTS either — the transitive `$<` walk above pulls
-    // `patterns/definitions.owl`, `patterns/pattern.owl` and the per-pattern
-    // `data/*/*.ofn` in as intermediates, and a planned recipe for them competes
-    // with the DOSDP engine that `PatternsMode` drives.
+    // must not survive as ARTEFACTS either — a repository releases
+    // `patterns/definitions.owl` and `patterns/pattern.owl`, and a planned recipe
+    // for them competes with the DOSDP engine that `PatternsMode` drives.
     let mut native_patterns = native_patterns(repo, make);
     native_patterns.extend(native_import_targets(make, &imports, merged_import.as_deref()));
     let mut artefacts: Vec<ArtefactPlan> =
@@ -1085,10 +1056,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
 
     // The `--artefact` filter: an entry matches by target filename, by
     // `<id>-<entry>.owl`, or by `<id>.<entry>`. Naming a release product names
-    // the artefacts that make its inputs too. `mp-base.owl` is built from
-    // `tmp/mp-preprocess.owl`, which the plan records as an artefact of its own;
-    // keeping only the named targets leaves that one out, and the subset plan
-    // then reports its own prerequisite as a file it has no way to build.
+    // the artefacts it is made from too: `mp.obo` is made from `mp.owl`, an
+    // artefact of its own.
     if !only.is_empty() {
         let matches = |target: &str| -> bool {
             only.iter().any(|o| {
@@ -2413,7 +2382,7 @@ fn default_targets(
     // Targets the release build already covers, so a default build must not run
     // them a second time (or, worse, run them FIRST and rebuild the world).
     let mut covered: HashSet<&str> = HashSet::new();
-    for a in artefacts {
+    for a in crate::plan::release_path(artefacts, prerequisites) {
         covered.insert(a.target.as_str());
         for n in &a.needs {
             covered.insert(n.as_str());
@@ -4008,18 +3977,32 @@ fn component_build_gaps(make: &super::makefile::MakeModel, robot_prefix: &str, f
 /// directly from the source ontology, and the now-absorbed `oort` target is
 /// dropped. The variant (main/relaxed/simple) is read from the consumer's own
 /// filename suffix.
-fn rewrite_oort(artefacts: &mut Vec<ArtefactPlan>, id: &str, version: &str, ontbase: &str) {
+///
+/// The directory is no artefact: it is the input of the artefacts copied out of
+/// it, and `planned` plans the rule that makes an input.
+fn rewrite_oort(
+    artefacts: &mut Vec<ArtefactPlan>,
+    id: &str,
+    version: &str,
+    ontbase: &str,
+    planned: &dyn Fn(&str) -> Option<ArtefactPlan>,
+) {
     use crate::cmd::oort::Variant;
     use super::robot::{AnnotateSpec, Op, OortSpec, SelectionSpec};
     use std::collections::HashMap;
 
     let mut oort_targets: HashMap<String, OortSpec> = HashMap::new();
-    for a in artefacts.iter() {
+    let mut collect = |a: &ArtefactPlan| {
         for s in &a.steps {
             if let Step::Oort(spec) = s {
                 oort_targets.insert(a.target.clone(), spec.clone());
             }
         }
+    };
+    artefacts.iter().for_each(&mut collect);
+    let inputs: std::collections::BTreeSet<&str> = artefacts.iter().filter_map(|a| a.input.as_deref()).collect();
+    for input in inputs.into_iter().filter(|i| !artefacts.iter().any(|a| a.target == *i)) {
+        planned(input).iter().for_each(&mut collect);
     }
     if oort_targets.is_empty() {
         return;

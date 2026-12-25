@@ -1938,18 +1938,16 @@ fn build_plan(repo: &OdkRepo, plan: &Plan, opts: &ExecOpts, publish: bool) -> Re
 
 /// Publish the built release products to the repository root: a release is
 /// published from the root, not from `src/ontology`, so each product gains a
-/// second name there and keeps the one it was built under. Only on-release-path
-/// artefacts are published; intermediates (`tmp/`, `imports/`, …) are not.
+/// second name there and keeps the one it was built under. What a product is made
+/// from is no artefact and is not published, wherever it is.
 fn publish_release(repo: &OdkRepo, plan: &Plan, output_dir: &Path) -> Result<()> {
     let mut n = 0;
     for a in &plan.artefacts {
         if a.missing_rule {
             continue;
         }
-        // Only top-level release products are published to the repo root.
-        // On-path intermediates live in subdirs (`tmp/<id>-preprocess.owl`,
-        // `components/…`, `imports/…`) — they aren't release artefacts, and their
-        // destination dir wouldn't exist under the root, so skip anything with a `/`.
+        // An artefact in a folder of the build directory (`subsets/…`,
+        // `reports/…`) stays there: the root has no folder for it.
         if a.target.contains('/') {
             continue;
         }
