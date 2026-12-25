@@ -4687,6 +4687,56 @@ fn added_prefixes_are_declared_and_used_by_every_prefix_format() {
     );
 }
 
+/// Of the prefixes a document has for one namespace, RDF/XML declares and is
+/// written with the last by length and then by name, wherever each was declared.
+/// Every line is what ROBOT 1.9.10 writes.
+#[test]
+fn rdfxml_declares_the_last_prefix_of_a_namespace() {
+    let input = tmp("two-prefixes.ofn");
+    let out = tmp("two-prefixes.owl");
+    for (given, added, declared) in [
+        (&["a", "b"][..], &[][..], "b"),
+        (&["b", "a"], &[], "b"),
+        (&["n", "longer"], &[], "longer"),
+        (&["longer", "n"], &[], "longer"),
+        (&["ns", "NS"], &[], "ns"),
+        (&["n1", "n10", "n2"], &[], "n10"),
+        (&["n.a", "n-b", "n_c"], &[], "n_c"),
+        (&["ICD11", "icd11.foundation"], &[], "icd11.foundation"),
+        (&["terms"], &["dcterms"], "dcterms"),
+        (&["dcterms"], &["terms"], "dcterms"),
+        (&[], &["ICD10CM", "icd10cm"], "icd10cm"),
+    ] {
+        let mut text = String::from("Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\n");
+        for prefix in given {
+            text.push_str(&format!("Prefix({prefix}:=<http://n.org/v#>)\n"));
+        }
+        text.push_str(
+            "Ontology(<http://e.org/o>\nDeclaration(AnnotationProperty(<http://n.org/v#p>))\n\
+             Declaration(Class(<http://e.org/A>))\n\
+             AnnotationAssertion(<http://n.org/v#p> <http://e.org/A> \"x\")\n)\n",
+        );
+        std::fs::write(&input, text).unwrap();
+        let mut om = bin();
+        for prefix in added {
+            om.arg("--add-prefix").arg(format!("{prefix}: http://n.org/v#"));
+        }
+        let ran = om.arg("convert").arg("-i").arg(&input).arg("-o").arg(&out).output().unwrap();
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let names: Vec<&str> = written
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("xmlns:")?.split_once("=\"http://n.org/v#\""))
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, [declared], "{given:?} and {added:?}:\n{written}");
+        assert!(written.contains(&format!("<{declared}:p>x</{declared}:p>")), "{written}");
+    }
+    for file in [input, out] {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
 /// OWL/XML names an IRI by prefix only in `abbreviatedIRI`, and only with a
 /// prefix whose namespace is the IRI's own. An `IRI` value is an IRI — absolute,
 /// or relative to `xml:base` — and one that looks like a CURIE names the IRI it
