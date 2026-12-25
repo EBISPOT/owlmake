@@ -2882,7 +2882,7 @@ const DATA_FIELDS: [&str; 9] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 102] = [
+const STATED_FIELDS: [&str; 103] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -2940,6 +2940,7 @@ const STATED_FIELDS: [&str; 102] = [
     "method",
     "name",
     "new",
+    "newer",
     "no_expand_term_files",
     "no_expand_terms",
     "oak_adapter",
@@ -6488,7 +6489,11 @@ mod format_floor_tests {
         // A branch may say which of its needs a rule of the target's own gives
         // (`own_rule`), as a target does. A branch takes no key an older build does not
         // know, so that build refuses the file, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "c82427d263defcaf";
+        //
+        // A capture may state those of its words that name a file newer than the target
+        // (`newer`). A word of a capture is one of the shapes a build knows, so an older
+        // one refuses the file, and the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "f9de71673d592f0f";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

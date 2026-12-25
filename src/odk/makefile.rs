@@ -2133,7 +2133,7 @@ impl MakeModel {
         }
         match name {
             "<" => first_prerequisite(value, autos.target().unwrap_or("")),
-            "^" | "+" | "?" | "|" => hold(HeldKind::Computed, &format!("$({name})"), value),
+            "^" | "+" | "|" => hold(HeldKind::Computed, &format!("$({name})"), value),
             _ => value.to_string(),
         }
     }
@@ -2565,11 +2565,14 @@ impl Autos {
         autos
     }
     /// Bind what the target needs, those of its prerequisites that are not
-    /// order-only: `$^` has each name once, `$+` every name its rule gives.
+    /// order-only: `$^` has each name once, `$+` every name its rule gives, and `$?` is
+    /// the build's to say ([`HeldKind::Newer`]).
     pub(super) fn set_needs(&mut self, needs: &Needed) {
         self.set("<", needs.once.first().map_or("", String::as_str));
         self.set("^", &needs.once.join(" "));
         self.set("+", &needs.every.join(" "));
+        let newer = if needs.once.is_empty() { String::new() } else { hold(HeldKind::Newer, "$?", &needs.once.join(" ")) };
+        self.set("?", &newer);
     }
     pub fn set(&mut self, k: &str, v: &str) {
         self.map.insert(k.to_string(), v.to_string());
@@ -3321,6 +3324,9 @@ enum HeldKind {
     /// plan says it ([`MakeModel::park_line`]). Its key is how the
     /// configuration wrote it and its command the text.
     Computed,
+    /// No command: `$?`, those of the prerequisites its command names that are newer
+    /// than the target, which the build finds out as the recipe is about to run.
+    Newer,
 }
 
 /// A command an expansion holds.
@@ -3343,6 +3349,7 @@ fn hold(kind: HeldKind, key: &str, command: &str) -> String {
         HeldKind::Param => 'p',
         HeldKind::Computed => 'c',
         HeldKind::Wildcard => 'w',
+        HeldKind::Newer => 'q',
     };
     format!("{HELD_OPEN}{kind}{key}{HELD_SEP}{command}{HELD_CLOSE}")
 }
@@ -3389,6 +3396,7 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
             Some('p') => HeldKind::Param,
             Some('c') => HeldKind::Computed,
             Some('w') => HeldKind::Wildcard,
+            Some('q') => HeldKind::Newer,
             _ => break,
         };
         let Some((key, command)) = body[1..].split_once(HELD_SEP) else { break };
@@ -3761,7 +3769,7 @@ impl MakeModel {
         let command = match h.kind {
             HeldKind::Expanded | HeldKind::Stripped | HeldKind::Backticks => h.command.clone(),
             HeldKind::Named => self.named_command(&h.key),
-            HeldKind::Param | HeldKind::Computed | HeldKind::Wildcard => return None,
+            HeldKind::Param | HeldKind::Computed | HeldKind::Wildcard | HeldKind::Newer => return None,
         };
         let file = read_file_command(&command)?;
         (!self.makes(file) && !file.contains(crate::plan::stems::MARK)).then(|| file.to_string())
@@ -3877,6 +3885,14 @@ impl MakeModel {
                     continue;
                 }
                 out.push_str(&self.settle(&held.command, why));
+                continue;
+            }
+            if held.kind == HeldKind::Newer {
+                self.refuse(format!(
+                    "`$?`, where {}: which prerequisites are newer than the target is known when the build is about \
+                     to make it, and a plan states them only as words of a recipe",
+                    why().decides()
+                ));
                 continue;
             }
             // A name that is what a file of the repository holds is stated as that,
@@ -4103,7 +4119,7 @@ impl MakeModel {
                 Piece::Held(h) if h.kind == HeldKind::Backticks => {
                     format!("`{}`", self.written(&h.command, captures, target))
                 }
-                Piece::Held(h) if h.kind == HeldKind::Computed && target.is_none() => {
+                Piece::Held(h) if matches!(h.kind, HeldKind::Computed | HeldKind::Newer) && target.is_none() => {
                     self.uncarried.borrow_mut().insert(format!(
                         "what `{}` makes of a listing, as part of a command the build runs once when it \
                          starts: the files are listed when a recipe runs",
@@ -4134,7 +4150,9 @@ impl MakeModel {
         // What was made of a listing is told from another by what it is, not
         // by how the configuration wrote it.
         let key = match h.kind {
-            HeldKind::Computed => format!("{}{HELD_SEP}{}", h.key, crate::plan::listing::shown(&h.command)),
+            HeldKind::Computed | HeldKind::Newer => {
+                format!("{}{HELD_SEP}{}", h.key, crate::plan::listing::shown(&h.command))
+            }
             _ => h.key.clone(),
         };
         let n = match captures.numbered.get(&key) {
@@ -4142,6 +4160,11 @@ impl MakeModel {
             None => {
                 let capture = match h.kind {
                     HeldKind::Computed => self.listed_capture(h, target),
+                    HeldKind::Newer => {
+                        let mut capture = self.listed_capture(h, target);
+                        capture.words = vec![crate::plan::step::CaptureWord::Newer { newer: capture.words }];
+                        capture
+                    }
                     _ => {
                         let command = match h.kind {
                             HeldKind::Wildcard => {

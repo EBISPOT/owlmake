@@ -2740,6 +2740,14 @@ fn names_one_file(repo: &Repo, a: &str, b: &str) -> bool {
     same_target(a, b, &dir_rel)
 }
 
+/// Whether `need` is a reason to make `target`, whose recipe is about to run: it is
+/// newer, or taken to be, or names no file, or the target is made whatever its age.
+fn is_newer_than(repo: &Repo, need: &str, target: &str) -> bool {
+    let written = |name: &str| repo.target_file(name).and_then(|file| std::fs::metadata(file).ok()?.modified().ok());
+    let (Some(made), Some(need_made)) = (written(target), written(need)) else { return true };
+    repo.always_make || repo.plan.is_phony(need) || assumed_new(repo, need) || need_made > made
+}
+
 /// Whether this run `--assume-new`s the file `name` names (either spelling —
 /// plan-relative or build-directory-relative).
 fn assumed_new(repo: &Repo, name: &str) -> bool {
@@ -4443,7 +4451,7 @@ fn plan_captures(repo: &Repo) -> Result<std::sync::Arc<Vec<(String, String)>>> {
                 recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
                     .with_context(|| format!("capture `{name}`"))?,
             ),
-            false => capture.listed(&repo.dir).with_context(|| format!("capture `{name}`"))?,
+            false => capture.listed(&repo.dir, &|_| true).with_context(|| format!("capture `{name}`"))?,
         };
         values.push((name.clone(), printed));
     }
@@ -4482,8 +4490,11 @@ fn run_captures(
                 recipe::capture_command(&command, &repo.dir, repo.launcher(&command)?, &repo.run_env)
                     .with_context(|| format!("target `{target}`: capturing what `{command}` prints"))?,
             ),
-            // The files a pattern names, read now: the recipe is about to run.
-            false => capture.listed(&repo.dir).with_context(|| format!("target `{target}`"))?,
+            // The files a pattern names and those that are newer, read now: the recipe
+            // is about to run.
+            false => capture
+                .listed(&repo.dir, &|need| is_newer_than(repo, need, target))
+                .with_context(|| format!("target `{target}`"))?,
         };
         let command = capture.shown();
         if capture.as_assignment && text.contains(['#', '$', '\\']) {

@@ -637,6 +637,8 @@ fn listed_value(value: &str, capture: Option<&[Capture]>) -> Option<String> {
     let mut out = Vec::with_capacity(words.len());
     for (at, word) in words.iter().enumerate() {
         match word {
+            // Which they are, the build finds out when it makes the target.
+            CaptureWord::Newer { .. } => return None,
             CaptureWord::Plain(text) => out.push(text.clone()),
             CaptureWord::Each { each, excluding, except, required, r#as } => {
                 let [one] = &r#as[..] else { return None };

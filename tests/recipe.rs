@@ -902,6 +902,31 @@ fn nothing_is_to_be_done_for_a_file_no_rule_makes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `$?` is the prerequisites that are newer than the target as its recipe is about to
+/// run: all of them where the target is not there or is made under `-B`, each once, and
+/// always a phony one and one that names no file. The texts are GNU Make 4.3's.
+#[test]
+fn newer_prerequisites_are_told_when_the_recipe_runs() {
+    let rules = "all: out\n.PHONY: all ph\nout: a b a none ph | c\n\t@echo \"[$?]\" >> $@\n\t@echo \"[$?]\" >> $@\nph none c:\n\t@:\n";
+    let plain = "all: out\n.PHONY: all\nout: a b\n\tcat $? >> $@\n";
+    let by_pattern = "all: x.o\n.PHONY: all\n%.o: %.c $(wildcard *.h)\n\techo \"$?\" >> $@\n";
+    for (name, makefile, files, args, file, made) in [
+        ("missing", rules, &[("a", ""), ("b", "")][..], &["all"][..], "out", "[a b none ph]\n[a b none ph]\n"),
+        ("one-newer", rules, &[("a", ""), ("out", ""), ("b", "")], &["all"], "out", "[b none ph]\n[b none ph]\n"),
+        ("one-newer-read", plain, &[("a", "a"), ("out", "out "), ("b", "b")], &["all"], "out", "out b"),
+        ("none-newer", plain, &[("a", "a"), ("b", "b"), ("out", "out ")], &["all"], "out", "out "),
+        ("all-again", plain, &[("a", "a"), ("b", "b"), ("out", "out ")], &["-B", "all"], "out", "out ab"),
+        ("assumed-new", plain, &[("a", "a"), ("b", "b"), ("out", "out ")], &["-W", "b", "all"], "out", "out b"),
+        ("listed", by_pattern, &[("a.h", ""), ("x.c", ""), ("x.o", ""), ("b.h", "")], &["all"], "x.o", "b.h\n"),
+        ("goal", by_pattern, &[("a.h", ""), ("y.c", ""), ("y.o", ""), ("b.h", "")], &["y.o"], "y.o", "b.h\n"),
+    ] {
+        for (how, left) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, makefile, files, args)) {
+            let text = left.iter().find(|(name, _)| name == file).map(|(_, text)| text.as_str());
+            assert_eq!(text, Some(made), "{name}, {how}: {left:?}");
+        }
+    }
+}
+
 /// A function of what `date` prints is a function of the time the build runs at, which
 /// `CLOCK=` names here as no option of GNU Make does.
 #[test]
