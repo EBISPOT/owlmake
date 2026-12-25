@@ -1,0 +1,2 @@
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+CONSTRUCT { ?c a owl:Thing } WHERE { ?c a owl:Class FILTER(?c = <http://example.org/x/A>) }

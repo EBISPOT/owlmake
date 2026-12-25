@@ -1129,7 +1129,6 @@ fn a_cached_custom_module_is_kept_whole_by_the_merged_import() {
              id: x\n\
              version: '1'\n\
              ontology_iri: http://example.org/x.owl\n\
-             reasoner: elk\n\
              use_base_merging: true\n\
              merged_import: src/ontology/imports/merged_import.owl\n\
              merged_import_iri: http://example.org/x/imports/merged_import.owl\n\
@@ -1238,7 +1237,6 @@ fn the_merged_import_makes_a_seed_list_before_it_reads_it() {
              id: x\n\
              version: '1'\n\
              ontology_iri: http://example.org/x.owl\n\
-             reasoner: elk\n\
              use_base_merging: true\n\
              merged_import: src/ontology/imports/merged_import.owl\n\
              merged_import_iri: http://example.org/x/imports/merged_import.owl\n\
@@ -1552,7 +1550,6 @@ fn a_merged_import_stops_at_a_term_list_that_is_not_there() {
              id: x\n\
              version: '1'\n\
              ontology_iri: http://example.org/x.owl\n\
-             reasoner: elk\n\
              use_base_merging: true\n\
              merged_import: src/ontology/imports/merged_import.owl\n\
              edit_file: src/ontology/x-edit.ofn\n\
@@ -1634,7 +1631,6 @@ fn a_sharded_merged_import_is_one_document_per_source_behind_an_index() {
              id: x\n\
              version: '1'\n\
              ontology_iri: http://example.org/x.owl\n\
-             reasoner: elk\n\
              use_base_merging: true\n\
              merged_import: src/ontology/imports/merged_import.owl\n\
              merged_import_iri: http://example.org/x/imports/merged_import.owl\n\
@@ -2168,8 +2164,8 @@ fn a_plan_only_repo_reads_what_its_files_hold_when_it_runs() {
         "the address the file held when the plan was written is in the plan:\n{plan_text}"
     );
     assert!(
-        plan_text.contains("version_file: src/ontology/version.txt") && plan_text.contains("version: 1.2.3"),
-        "the file the release is stamped from is the version file, and no other:\n{plan_text}"
+        plan_text.contains("version_file: src/ontology/version.txt") && !plan_text.contains("1.2.3"),
+        "the plan names the file the release is stamped from, and nothing of what it holds:\n{plan_text}"
     );
     assert!(
         plan_text.contains("version_iri: http://example.org/pin/releases/v{version}/pin.owl")
@@ -2263,6 +2259,92 @@ fn a_plan_only_repo_reads_what_its_files_hold_when_it_runs() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// A plan names the file its release version is read from and holds nothing it
+/// said. So where the file is missing, or holds nothing, a target that uses the
+/// version fails and names the file; every other target is built, the plan is
+/// shown and its targets are listed; and a run may name the version itself. A
+/// plan file that states a version beside the file is refused, since no run
+/// would read it.
+#[test]
+fn a_version_file_that_gives_no_version_fails_the_targets_that_use_it() {
+    let root = scratch("version_file");
+    write(&root.join("version.txt"), "1.0\n");
+    write(
+        &root.join("Makefile"),
+        "VERSION := $(shell cat version.txt)\n\
+         out.txt:\n\techo \"v$(VERSION)\" > $@\n\
+         note.txt:\n\techo noted > $@\n",
+    );
+    let run = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    assert!(run(&["--plan-only", "--regenerate"]).0);
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(plan.contains("version_file: version.txt") && !plan.contains("1.0"), "{plan}");
+
+    for held in [None, Some("\n")] {
+        match held {
+            None => std::fs::remove_file(root.join("version.txt")).unwrap(),
+            Some(text) => write(&root.join("version.txt"), text),
+        }
+        let (ok, log) = run(&["out.txt"]);
+        assert!(!ok && log.contains("target `out.txt` uses the release version"), "version.txt holds {held:?}:\n{log}");
+        assert!(log.contains("version.txt") && log.contains("VERSION="), "version.txt holds {held:?}:\n{log}");
+        assert!(!root.join("out.txt").exists(), "a target was written without its version:\n{log}");
+        for args in [["note.txt"], ["--plan-only"], ["--list-targets"]] {
+            let (ok, log) = run(&args);
+            assert!(ok, "{args:?}, which uses no version, with version.txt holding {held:?}:\n{log}");
+        }
+        std::fs::remove_file(root.join("note.txt")).unwrap();
+        let (ok, log) = run(&["out.txt", "VERSION=2.0"]);
+        assert!(ok, "{log}");
+        assert_eq!(std::fs::read_to_string(root.join("out.txt")).unwrap(), "v2.0\n");
+        std::fs::remove_file(root.join("out.txt")).unwrap();
+    }
+
+    write(&root.join("version.txt"), "1.0\n");
+    write(&root.join("owlmake.yaml"), &format!("{plan}version: \"1.0\"\n"));
+    let (ok, log) = run(&["out.txt"]);
+    assert!(!ok && log.contains("both a `version` and a `version_file`"), "{log}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The file of a build that is all the repository's own holds what its
+/// configuration says. No IRI of the ontology is made up for it, since only a
+/// merged import is named after one, and the reasoner is stated by the step
+/// that runs it.
+#[test]
+fn a_file_states_no_iri_and_no_reasoner_beside_its_steps() {
+    let root = scratch("own_identity");
+    write(
+        &root.join("Makefile"),
+        "ONT = t\nREASONER = ELK\n\
+         $(ONT).owl: $(ONT)-edit.ofn\n\
+         \trobot reason -i $< --reasoner $(REASONER) annotate -O http://example.org/$(ONT).owl -o $@\n",
+    );
+    write(
+        &root.join("t-edit.ofn"),
+        "Ontology(<http://example.org/t-edit.owl>\nDeclaration(Class(<http://example.org/t#A>))\n)\n",
+    );
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        assert!(out.status.success(), "om make {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["--plan-only", "--regenerate"]);
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let text = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    let file: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+    for key in ["ontology_iri", "reasoner"] {
+        assert!(file.get(key).is_none(), "the file states `{key}`:\n{text}");
+    }
+    assert!(text.contains("ELK") && text.contains("http://example.org/t.owl"), "{text}");
+    om(&["t.owl"]);
+    assert!(std::fs::read_to_string(root.join("t.owl")).unwrap().contains("http://example.org/t.owl"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A repository with an edit file and no build configuration releases every
 /// component file it holds. Its plan file states the folder and not the files
 /// there were, so a component added after it was written is in the release and
@@ -2298,6 +2380,81 @@ fn a_component_file_added_after_the_plan_is_in_the_release() {
     assert!(released.contains("TINY_0000003"), "the component added after the plan is not released:\n{released}");
     assert!(!released.contains("TINY_0000002"), "a component that is gone is released:\n{released}");
     assert_eq!(plan, std::fs::read_to_string(root.join("owlmake.yaml")).unwrap(), "the build rewrote the plan file");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// What an edit file imports, and where the catalog says each import is, are a
+/// curator's to edit. A repository with an edit file and no build configuration
+/// has neither in its plan file: an import added after it was written is in the
+/// release, and one whose file is not there fails the build by its name.
+#[test]
+fn an_import_added_to_the_edit_file_after_the_plan_is_in_the_release() {
+    let root = scratch("edit_imports");
+    let ont = root.join("src/ontology");
+    let holding = |modules: &[&str]| {
+        let iri = |m: &str| format!("http://purl.obolibrary.org/obo/tiny/{m}.owl");
+        let class = |id: &str| format!("Declaration(Class(<http://purl.obolibrary.org/obo/{id}_0000001>))");
+        let imports: String = modules.iter().map(|m| format!("Import(<{}>)\n", iri(m))).collect();
+        write(
+            &ont.join("tiny-edit.ofn"),
+            &format!("Ontology(<http://purl.obolibrary.org/obo/tiny.owl>\n{imports}{}\n)\n", class("TINY")),
+        );
+        let entries: String =
+            modules.iter().map(|m| format!("  <uri name=\"{}\" uri=\"modules/{m}.ofn\"/>\n", iri(m))).collect();
+        write(
+            &ont.join("catalog-v001.xml"),
+            &format!("<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n{entries}</catalog>\n"),
+        );
+        for m in modules {
+            write(&ont.join(format!("modules/{m}.ofn")), &format!("Ontology(<{}>\n{}\n)\n", iri(m), class(m)));
+        }
+    };
+    let om = |args: &[&str]| {
+        let out = bin().args(args).arg("-C").arg(&root).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    holding(&["ONE"]);
+    let (ok, said) = om(&["make", "--regenerate", "--plan-only"]);
+    assert!(ok, "{said}");
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(!plan.contains("ONE") && !plan.contains("imports:"), "the plan names what the edit file imports:\n{plan}");
+
+    holding(&["ONE", "TWO"]);
+    let (ok, said) = om(&["make", "tiny.owl"]);
+    assert!(ok, "{said}");
+    let released = std::fs::read_to_string(ont.join("tiny.owl")).unwrap();
+    for class in ["TINY_0000001", "ONE_0000001", "TWO_0000001"] {
+        assert!(released.contains(class), "the release lacks {class}:\n{released}");
+    }
+
+    std::fs::remove_file(ont.join("tiny.owl")).unwrap();
+    std::fs::remove_file(ont.join("modules/TWO.ofn")).unwrap();
+    let (ok, said) = om(&["make", "tiny.owl"]);
+    assert!(!ok && said.contains("tiny/TWO.owl") && !ont.join("tiny.owl").exists(), "{said}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A configuration names a component by its file name, and the file is the one
+/// in `components/`. The plan names it there whether or not it is there yet,
+/// and whatever file of that name stands elsewhere.
+#[test]
+fn a_declared_component_is_named_whatever_files_there_are() {
+    let root = scratch("declared-component");
+    let ont = root.join("src/ontology");
+    write(&ont.join("tiny-edit.ofn"), "Ontology(<http://purl.obolibrary.org/obo/tiny.owl>)\n");
+    write(&ont.join("tiny-odk.yaml"), "id: tiny\ncomponents:\n  products:\n    - filename: made.owl\n");
+    let plan = || {
+        let out = bin().args(["make", "--regenerate", "--plan-only", "-C"]).arg(&root).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        std::fs::read_to_string(root.join("owlmake.yaml")).unwrap()
+    };
+    let absent = plan();
+    assert!(absent.contains("components/made.owl"), "{absent}");
+    let component = "Ontology(<http://purl.obolibrary.org/obo/tiny/made.owl>)\n";
+    write(&ont.join("made.owl"), component);
+    assert_eq!(plan(), absent, "the plan changed with a file beside the edit file");
+    write(&ont.join("components/made.owl"), component);
+    assert_eq!(plan(), absent, "the plan changed with the component");
     let _ = std::fs::remove_dir_all(&root);
 }
 

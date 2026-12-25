@@ -226,8 +226,8 @@ impl Made {
                     }
                 }
                 Op::Convert { .. } => self,
-                Op::Query { updates, selects, constructs, .. } => {
-                    if selects.iter().chain(constructs).any(|(_, out)| is_target(out)) {
+                Op::Query { updates, .. } => {
+                    if op.query_outputs().iter().any(|out| is_target(out)) {
                         Made::Put
                     } else if updates.is_empty() {
                         self
@@ -399,5 +399,9 @@ mod tests {
         ] {
             assert!(!closing(on_disk), "{on_disk:?}");
         }
+        // A query that names no output writes a file of its own name.
+        let queried = steps(&["robot query -i a.ofn --queries q/t.rq --output-dir made/"]);
+        assert!(!closing_write_follows(&queried, &|f| f == "made/t.csv"));
+        assert!(closing_write_follows(&queried, &|f| f == "made/other.csv"));
     }
 }
