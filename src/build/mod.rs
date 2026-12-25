@@ -4227,7 +4227,9 @@ fn model_read_by(steps: &[Step]) -> bool {
     for step in steps {
         match step {
             Step::Boundary { .. } => return false,
-            Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. } => return true,
+            Step::Op(_) | Step::Partial { .. } => return true,
+            Step::OwlmakeCli { name, .. } if is_sub_make(name) => {}
+            Step::OwlmakeCli { .. } => return true,
             Step::Branch { then_steps, else_steps, .. } => {
                 if model_read_by(then_steps) || model_read_by(else_steps) {
                     return true;
@@ -5573,11 +5575,18 @@ fn command_writes(cmd: &[Step], target: &str) -> bool {
 /// lets fail that holds one of them.
 fn works_on_model(step: &Step) -> bool {
     match step {
-        Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. } | Step::Boundary { .. } => true,
+        Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
+        Step::OwlmakeCli { name, .. } => !is_sub_make(name),
         Step::MayFail(cmd) => cmd.iter().any(works_on_model),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(works_on_model),
         _ => false,
     }
+}
+
+/// Whether the command `name` is a sub-make: it runs targets, and neither reads
+/// the ontology in memory nor leaves one.
+fn is_sub_make(name: &str) -> bool {
+    name == "make"
 }
 
 /// The paths this recipe's steps write by building something, as against by
@@ -5793,10 +5802,12 @@ fn run_artefact_steps(
         Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. } => true,
         _ => false,
     });
-    // A recipe of file operations alone builds no model, so no write stands in
-    // for anything: `cp $< $@` is what makes the target, a byte copy of a file
-    // that is never parsed, whatever its name says it holds.
-    let file_ops_only = a.steps.iter().all(|s| matches!(s, Step::File(_) | Step::Inert(_)));
+    // A recipe none of whose steps works on an ontology — file operations, shell
+    // lines, `jq` — opens none and builds none, so no write stands in for
+    // anything. Its files are data to its commands, whatever their names say they
+    // hold: `cp $< $@` is a byte copy of a file that is never parsed, and the
+    // `in.json` of `jq . $< > $@` is any JSON at all.
+    let needs_model = a.steps.iter().any(works_on_model);
     // A *source* op (`babelon convert`) reads a non-OWL input — `$<` is a TSV — and
     // builds the model itself, so `!input_is_ontology` must NOT divert it into the
     // branch below. That branch writes the target only when it does not already
@@ -5815,17 +5826,9 @@ fn run_artefact_steps(
         && (!input_is_ontology
             || !target_is_ontology
             || !threads_model
-            || file_ops_only
+            || !needs_model
             || step_writes_target(&a.steps, &a.target))
     {
-        // A rule whose whole recipe is file operations never looks at an ontology,
-        // so do not parse one: `release: … ; cp $^ $(RELEASEDIR)` names
-        // `build/efo.owl` as its first prerequisite and was reading all 349 MB of
-        // it to copy four files.
-        let needs_model = a
-            .steps
-            .iter()
-            .any(|s| !matches!(s, Step::File(_) | Step::Inert(_)));
         let mut model = match &input_path {
             Some(p) if input_is_ontology && needs_model => crate::io::load(p)?,
             _ => crate::model::Model::new(),
@@ -5888,10 +5891,9 @@ fn run_artefact_steps(
         // model built from a TSV, and every one of those files is committed — so
         // a presence test skips the write and the release ships the previous
         // release's translation under this release's version IRI.
-        // …and only when there is a model to write. A recipe made entirely of file
-        // operations threads nothing: `needs_model` is false, so the model here is
-        // the empty one, and serializing it over the target replaces whatever the
-        // recipe produced with an empty ontology.
+        // …and only when there is a model to write. Where `needs_model` is false
+        // the model here is the empty one, and serializing it over the target
+        // replaces whatever the recipe produced with an empty ontology.
         //
         // …and never for a phony target. A phony names no file, so the model a
         // rule like `component-download-<x>.owl` threads belongs wherever its own
