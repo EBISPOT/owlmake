@@ -11650,6 +11650,30 @@ fn export_parents_sizes_the_superclass_set_with_owl_thing() {
     );
 }
 
+/// `owltools --merge-imports-closure` makes the imports' axioms the ontology's
+/// own, drops the import and names what it merged in a comment;
+/// `--merge-axiom-annotations` then makes one axiom of the two that state one
+/// xref. The expected document is owltools 2020-04-06's (ODK v1.6), the same
+/// twice.
+#[test]
+fn owltools_merges_the_imports_closure_and_axiom_annotations() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-merge-imports");
+    let out = tmp("merged-imports.obo");
+    let run = bin()
+        .arg("owltools")
+        .arg("--use-catalog")
+        .arg(fixtures.join("main.obo"))
+        .args(["--merge-imports-closure", "--merge-axiom-annotations", "-o", "-f", "obo"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        std::fs::read_to_string(fixtures.join("merged.owltools.obo")).unwrap()
+    );
+}
+
 /// A class frame that states one xref twice — as a plain literal from an
 /// imported mapping, with provenance, and as `xsd:string` from the OBO edit file
 /// — writes it once, where the first of the two sorts. The frame's order is a
