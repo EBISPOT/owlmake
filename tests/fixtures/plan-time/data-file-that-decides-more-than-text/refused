@@ -1,0 +1,2 @@
+the conditional on `$(shell cat mode.txt)` tests it
+`$(word 2,$(shell cat words.txt))` computes names the plan states out of it

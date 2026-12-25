@@ -1217,47 +1217,22 @@ pub fn run_line(
     env: &[(String, String)],
 ) -> Result<()> {
     let line = &serve_image_assets(robot::before_comment(line), dir);
-    // Strip the per-line recipe prefixes: `@` (silent), `+` (always run), and a
-    // leading `-` (ignore errors).
-    let mut l = line.trim();
-    let mut ignore_err = false;
-    loop {
-        match l.chars().next() {
-            Some('@') | Some('+') => l = l[1..].trim_start(),
-            Some('-') => {
-                ignore_err = true;
-                l = l[1..].trim_start();
-            }
-            _ => break,
-        }
-    }
+    // The per-line recipe prefixes `@` (silent) and `+` (always run) come off. A
+    // line that may fail, which a recipe marks with a `-`, is a step that says so.
+    let l = line.trim().trim_start_matches([' ', '\t', '@', '+']);
     // A line containing a shell control construct (`if … then … fi`,
     // `for … do … done`, `case … esac`) must run as a whole through the shell;
     // splitting it on `;`/`&&`/`||` would tear the construct apart.
     if l.split_whitespace().any(is_control_keyword) {
-        let r = run_shell(l, dir, exe, robot_prefix, env);
-        if let Err(e) = r {
-            if ignore_err {
-                status!("make:   (ignored) {e:#}");
-            } else {
-                return Err(e);
-            }
-        }
-        return Ok(());
+        return run_shell(l, dir, exe, robot_prefix, env);
     }
 
     // A line whose parts share the shell they run in — an `exit`, a `cd`, an
     // assignment, a `$?` — runs as one shell, as make runs it (see
-    // `robot::shares_shell_state`).
-    if robot::shares_shell_state(l) {
-        let r = run_shell(l, dir, exe, robot_prefix, env);
-        return match r {
-            Err(e) if ignore_err => {
-                status!("make:   (ignored) {e:#}");
-                Ok(())
-            }
-            other => other,
-        };
+    // `robot::shares_shell_state`). One that shell refuses is given to it whole,
+    // so that no part of it runs.
+    if robot::shares_shell_state(l) || robot::is_refused_by_the_shell(l) {
+        return run_shell(l, dir, exe, robot_prefix, env);
     }
     // Otherwise each part runs on its own, natively where owlmake has the
     // command, with `&&`/`||`/`;` short-circuiting as a shell applies it.
@@ -1288,14 +1263,7 @@ pub fn run_line(
             }
         }
     }
-    if let Some(e) = pending_err {
-        if ignore_err {
-            status!("make:   (ignored) {e:#}");
-        } else {
-            return Err(e);
-        }
-    }
-    Ok(())
+    pending_err.map_or(Ok(()), Err)
 }
 
 /// Execute one `;`/`&&`/`||`-delimited command.
@@ -1677,7 +1645,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
          {}",
         machines("perl")
     );
-    let shims: [(&str, String); 33] = [
+    let shims: [(&str, String); 34] = [
         ("java", java),
         ("perl", perl),
         // A recipe's fetches, which owlmake makes itself.
@@ -1732,6 +1700,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
         // Helpers of ODK's own that the standard build's recipes name.
         ("tsvalid", format!("#!/bin/sh\nexec {exe} tsvalid \"$@\"\n")),
         ("context2csv", format!("#!/bin/sh\nexec {exe} context2csv \"$@\"\n")),
+        ("odk-helper", format!("#!/bin/sh\nexec {exe} odk-helper \"$@\"\n")),
         (
             "make-release-assets.py",
             format!("#!/bin/sh\nexec {exe} make-release-assets.py \"$@\"\n"),
@@ -1914,7 +1883,7 @@ pub fn rewrite_tools(sub: &str, exe: &Path, robot_prefix: &str) -> String {
     out = replace_command_word(&out, "semsql", &format!("{exe} semsql"));
     // A recursive `make` builds from this repository's plan.
     out = replace_command_word(&out, "make", &format!("{exe} make"));
-    for tool in ["tsvalid", "context2csv", "make-release-assets.py"] {
+    for tool in ["tsvalid", "context2csv", "odk-helper", "make-release-assets.py"] {
         out = replace_command_word(&out, tool, &format!("{exe} {tool}"));
     }
     // A repository's `obo-grep.pl`, called bare or by path (`../scripts/obo-grep.pl`),
@@ -2743,7 +2712,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let first = Path::new(path.split(':').next().unwrap());
-        for tool in ["robot", "jq", "sssom", "sed", "grep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "make-release-assets.py", "obo-grep.pl", "java", "perl"] {
+        for tool in ["robot", "jq", "sssom", "sed", "grep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "odk-helper", "make-release-assets.py", "obo-grep.pl", "java", "perl"] {
             assert!(first.join(tool).is_file(), "shim dir missing {tool}");
         }
     }
