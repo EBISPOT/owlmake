@@ -4641,7 +4641,8 @@ mod redirection_tests {
         }
         assert!(matches!(
             one_step("sort in.txt >c.txt"),
-            Step::File(FileOp::Sort { input: Some(i), output, unique: false }) if i == "in.txt" && output == "c.txt"
+            Step::File(FileOp::Sort { input, output, unique: false, reads_first: false })
+                if input == ["in.txt"] && output == "c.txt"
         ));
         assert!(matches!(
             one_step("cat in.txt >c.txt"),
