@@ -26,6 +26,7 @@
 
 use std::ffi::OsString;
 
+pub(crate) mod bunzip2;
 pub mod grep;
 mod gzip;
 pub use gzip::gzip_main;
