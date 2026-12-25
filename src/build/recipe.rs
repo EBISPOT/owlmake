@@ -1631,9 +1631,10 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
     // its main class on a class path) is this binary given ARGS, the `owltools`
     // launcher's (its main class on a class path) is this binary's `owltools`,
     // and the release runner's (`java … -jar …/owltools-oort-all.jar ARGS`, or
-    // its main class) is this binary's `ontology-release-runner`. A program of those names that a script reaches by a path no
-    // command line of a step names is such a launcher, and comes here. Any
-    // other use of `java` is the machine's.
+    // its main class on a class path) is this binary's
+    // `ontology-release-runner`. A program of those names that a script reaches
+    // by a path no command line of a step names is such a launcher, and comes
+    // here. Any other use of `java` is the machine's.
     let java = format!(
         "#!/bin/sh\n\
          n=0\n\
