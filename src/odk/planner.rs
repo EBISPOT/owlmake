@@ -5812,6 +5812,21 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
     chain.reverse();
     let mut steps = Vec::new();
     let mut captures = super::makefile::Captures::default();
+    // What a command of the pipeline opens is the ontology in hand, but for the first
+    // one where it opens a file that is neither the mirror nor what a recipe of the
+    // chain makes: MONDO's module is cut from `mirror/merged.owl`, and says so.
+    let mirror = format!("{}/{}.owl", mirror_dir(make), p.id);
+    let in_hand = |file: &str| {
+        std::iter::once(&mirror).chain(&visited).any(|f| crate::plan::plain_name(f) == crate::plan::plain_name(file))
+    };
+    let opening = |line: &str, line_steps: Vec<Step>, before: &[Step]| {
+        let first = !before.iter().any(works_on_an_ontology) && line_steps.iter().any(works_on_an_ontology);
+        let stated = line_steps.iter().find_map(first_opened).map(str::to_string);
+        match stated.or_else(|| opening_robot_input(line, &robot_prefix)) {
+            Some(file) if first && !in_hand(&file) => opening_its_own_files(line_steps, line, &robot_prefix),
+            _ => on_the_engines_ontology(line_steps),
+        }
+    };
     // The recipes of the chain are one pipeline, so they run one way.
     let as_lines = chain.iter().any(|link| runs_as_lines(make, &link.0, &link.1, &target, &robot_prefix));
     for (recipe, mut autos) in chain {
@@ -5825,7 +5840,7 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 line,
                 &autos,
                 &target,
-                &|line| on_the_engines_ontology(steps_of_line(line, &robot_prefix, as_lines)),
+                &|line| opening(line, steps_of_line(line, &robot_prefix, as_lines), &steps),
                 &|_| true,
             );
             make.name_the_files_read(&mut parked, &line_steps, &steps, false);

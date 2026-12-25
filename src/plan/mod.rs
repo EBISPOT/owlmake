@@ -546,6 +546,17 @@ impl ImportPlan {
         self.source == "<custom mirror script>" && self.mirror_steps.is_empty()
     }
 
+    /// The file the first command of the module's pipeline opens, where that is not
+    /// the mirror: MONDO's rule for `imports/%_import.owl` reads
+    /// `mirror/merged.owl`, every mirror in one.
+    pub fn opens(&self) -> Option<&str> {
+        let first = self.steps.iter().find(|s| matches!(s, Step::Boundary { .. } | Step::Op(_) | Step::MayFail(_)))?;
+        match first {
+            Step::Boundary { input } => input.as_deref(),
+            _ => None,
+        }
+    }
+
     /// The seed term-file path(s) this import extracts over — the `--term-file`
     /// arguments of its first `extract`/`filter` step. Used for the human stage
     /// description ("…terms listed in <file>…") and the merged-import seed union.

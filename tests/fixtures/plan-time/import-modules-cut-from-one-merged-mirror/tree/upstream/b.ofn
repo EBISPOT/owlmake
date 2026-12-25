@@ -1,0 +1,10 @@
+Prefix(:=<http://e.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://e.org/b.owl>
+Declaration(Class(:b))
+Declaration(Class(:shared))
+AnnotationAssertion(rdfs:label :b "b")
+AnnotationAssertion(rdfs:label :shared "shared, by b")
+SubClassOf(:b :shared)
+)

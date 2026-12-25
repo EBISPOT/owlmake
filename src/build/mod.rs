@@ -2904,14 +2904,15 @@ fn mirror_not_there(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<String
 
 /// Whether the import module `name` is made as any other target of the plan is,
 /// by the rule the plan states for it, and not by its product's pipeline. The
-/// pipeline begins with the mirror, so this is so where the mirror is not there
-/// and nothing makes it. The rule then says what comes of the module: EFO's
+/// pipeline begins with the mirror, so this is so where its first command opens
+/// another file ([`crate::plan::ImportPlan::opens`]), and where the mirror is not
+/// there and nothing makes it. The rule then says what comes of the module: EFO's
 /// `imports/hp_import.owl` is made by a pattern rule, for which there is no such
 /// module without `mirror/hp.owl`, and stands where it is on disk; its
 /// `imports/pr_import.owl` has a rule of its own that names `mirror/pr.owl`, and
 /// fails for want of it.
 fn made_by_its_rule(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str) -> bool {
-    repo.target(name).is_some() && mirror_not_there(repo, imp).is_some()
+    repo.target(name).is_some() && (imp.opens().is_some() || mirror_not_there(repo, imp).is_some())
 }
 
 /// Bring the import module `name` into being for a build that reads it, and say
