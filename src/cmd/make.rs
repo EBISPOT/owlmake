@@ -594,9 +594,14 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         None if args.keep.iter().any(|g| g == "mirrors") => false,
         None => plan_refreshes_mirrors,
     };
+    // `PAT=` is the assignment spelling, `--rebuild patterns` / `--keep
+    // patterns` the group spelling and `--patterns` the older one.
+    let flag_patterns = parse_patterns(&args.patterns)?;
     let patterns_mode = match make_vars.patterns {
         Some(m) => m,
-        None => parse_patterns(&args.patterns)?,
+        None if args.rebuild.iter().any(|g| g == "patterns") => PatternsMode::Regenerate,
+        None if args.keep.iter().any(|g| g == "patterns") => PatternsMode::Cached,
+        None => flag_patterns,
     };
     // Which recipe each target takes, decided from those same switches.
     //
@@ -781,9 +786,9 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         }
     }
 
-    // Every OTHER group the plan declares — the ones a repository invented, like
-    // UBERON's `bridges` — that this run KEEPS. `mirrors`, `imports` and
-    // `patterns` are above; they steer the import machinery as well as the pins,
+    // Every OTHER group the plan declares — `patterns`, and the ones a repository
+    // invented, like UBERON's `bridges` — that this run KEEPS. `mirrors` and
+    // `imports` are above; they steer the import machinery as well as the pins,
     // so they keep their own fields rather than becoming names in a list.
     //
     // Read off the same resolution the branch selection used, so a switch cannot
@@ -791,7 +796,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let kept_groups: Vec<String> = full_plan
         .refresh_groups
         .iter()
-        .filter(|g| !["mirrors", "imports", "patterns"].contains(&g.name.as_str()))
+        .filter(|g| !["mirrors", "imports"].contains(&g.name.as_str()))
         .filter(|g| {
             switches.iter().any(|(f, v)| *f == g.flag && !crate::plan::is_on(v))
         })

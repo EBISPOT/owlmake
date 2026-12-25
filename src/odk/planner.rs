@@ -2892,14 +2892,6 @@ fn refresh_groups(
         }
     }
 
-    // A configuration that never reads `PAT` has no target `PAT` covers, whatever
-    // the targets are called.
-    let pattern_targets: Vec<String> = prerequisites
-        .iter()
-        .map(|a| a.target.clone())
-        .filter(|t| make.reads_variable("PAT") && (t.contains("pattern") || t.ends_with("definitions.owl")))
-        .collect();
-
     // Whether an ORDINARY build re-fetches the mirrors — a different question
     // from whether owlmake CAN, which is what membership above answers.
     //
@@ -2971,7 +2963,6 @@ fn refresh_groups(
     let mut groups: Vec<RefreshGroup> = [
         ("mirrors", "MIR", mirrors, mirrors_default),
         ("imports", "IMP", import_targets, imports_default),
-        ("patterns", "PAT", pattern_targets, Freshness::Rebuild),
     ]
     .into_iter()
     .filter(|(_, _, t, _)| !t.is_empty())
@@ -3011,10 +3002,16 @@ fn refresh_groups(
 /// or its prerequisites may name a variable that only the conditional defines.
 /// `pattern_clean` removes `$(PATTERN_CLEAN_FILES)`, which lists the pattern
 /// modules only while `PAT` is on, so under `PAT=false` it removes
-/// `all_pattern_terms.txt` alone. So a target is read under the other value
-/// when the switch guards its rule, and when its rule names a variable the
-/// switch changes ([`changed_variables`]); no other rule can come out
-/// differently.
+/// `all_pattern_terms.txt` alone. And a line inside the conditional may give a
+/// rule outside it a prerequisite (`test: pattern_schema_checks`), which it has
+/// under that value alone. So a target is read under the other value when the
+/// switch guards its rule, when its rule names a variable the switch changes
+/// ([`changed_variables`]), and when the configuration gives it another rule
+/// there; no other rule can come out differently.
+///
+/// A target with no rule on the other side is its refresh group's to keep, as a
+/// file that stands — unless it is declared phony there. A phony name with no
+/// rule is made by doing nothing, and that is its branch.
 ///
 /// The other branch is read by resolving the SAME configuration again with the
 /// switch bound to its other value, so the two models differ by that binding and
@@ -3056,18 +3053,23 @@ fn attach_branches(
                 // variable at all.
                 text.contains("$($") || text.contains("${$") || super::makefile::references(text).any(|r| changed.contains(r))
             });
-            if !rule.guards.iter().any(|g| *g == flag) && !names_changed {
+            let redefined = alt.rule_for(&a.target).is_some_and(|(other, _)| {
+                (&other.prereqs, &other.order_only, &other.recipe) != (&rule.prereqs, &rule.order_only, &rule.recipe)
+            });
+            if !rule.guards.iter().any(|g| *g == flag) && !names_changed && !redefined {
                 continue;
             }
             // `plan_rule` is the same seam ingest used for the branch that was
             // taken, so a branch's steps are built exactly as the recorded ones
             // were and cannot drift from them.
-            let Some(alt_plan) = plan_rule(repo, &alt, robot_prefix, &a.target, false) else {
+            let alt_plan = match plan_rule(repo, &alt, robot_prefix, &a.target, false) {
+                Some(alt_plan) => alt_plan,
+                None if alt.phony.contains(&a.target) => crate::spec::ArtefactSpec::named(&a.target).into_plan(),
                 // No rule on the other side: the target is not built under that
                 // value, which is what its refresh group already says.
-                continue;
+                None => continue,
             };
-            if !crate::spec::steps_differ(&alt_plan.steps, &a.steps) && alt_plan.needs == a.needs {
+            if built_alike(&alt_plan, a) {
                 continue;
             }
             a.branches.push(crate::plan::Branch::of(
@@ -3078,6 +3080,19 @@ fn attach_branches(
         read.push((flag, other.to_string(), alt));
     }
     read
+}
+
+/// Whether two resolutions of the configuration build a target from the same
+/// prerequisites by the same steps, as a plan writes both. A folder each lists
+/// is one listing, whatever number each gave its reading of it.
+fn built_alike(a: &ArtefactPlan, b: &ArtefactPlan) -> bool {
+    let written = |a: &ArtefactPlan| {
+        let spec = crate::spec::ArtefactSpec::from_plan(a);
+        let mut said = serde_json::json!([a.needs, spec.steps]);
+        crate::plan::listing::canonical(&mut said);
+        said
+    };
+    written(a) == written(b)
 }
 
 /// The variables a switch changes: those `make` and `alt` (the configuration
@@ -3149,8 +3164,9 @@ fn switch_goals(
     goals
 }
 
-/// The switch groups above are the three the ODK layout always has; a repository
-/// invents its own, and they are found the same way.
+/// `mirrors` and `imports`, above, cover what is made from an import's mirror as
+/// well as what their switch guards. Every other switch — `PAT`, and each one a
+/// repository invents — covers exactly the targets it guards.
 ///
 /// A switch is a variable a conditional tests against a boolean word
 /// (`MakeModel::switch_vars`), and its group is the targets whose RECIPE exists
@@ -3158,8 +3174,14 @@ fn switch_goals(
 /// that regenerate the bridges — `tmp/bridges.rules`, `tmp/bridges` and the two
 /// externally-curated `bridge/uberon-bridge-to-*.owl` — and under `BRI=false`
 /// none of them exists and the committed `bridge/*.owl` are used as they stand.
-/// That is "refresh this group or keep it", the same question the other three
-/// answer, so it is recorded as the same kind of answer.
+/// That is "refresh this group or keep it", the same question the mirrors and the
+/// imports answer, so it is recorded as the same kind of answer.
+///
+/// What a target is called decides nothing. A README under `src/patterns/` whose
+/// rule stands outside `ifeq ($(PAT),true)` is made under `PAT=false`, and a file
+/// of any name whose rule stands inside it is not. Nor is a target covered for
+/// being made from one that is: its own rule exists under either value, and
+/// makes it again when the kept file is newer than it.
 ///
 /// The default is what the configuration's own value says: UBERON sets
 /// `BRI = true`, so an ordinary build regenerates and only a run that says
@@ -3208,8 +3230,8 @@ fn switch_groups(
 /// What a switch's group is CALLED. The abbreviations are the build
 /// configuration's; the group name is what a person types, so the three whose
 /// meaning is established are spelled out and anything else keeps its own name,
-/// lowercased. (`MIR`, `IMP` and `PAT` never reach here — their groups are built
-/// above, from more than the guards alone.)
+/// lowercased. (`MIR` and `IMP` never reach here — their groups are built above,
+/// from more than the guards alone.)
 ///
 /// A name in this table is not a promise that the group EXISTS. A switch earns a
 /// group by gating a rule, and `IMP_LARGE` is the case where none is earned:

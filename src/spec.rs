@@ -792,18 +792,6 @@ impl ArtefactSpec {
     }
 }
 
-/// Whether two step lists are the same pipeline.
-///
-/// Compared through the serialized form, which is the definition of what a plan
-/// says a step IS — two steps that write the same plan are the same step, and no
-/// structural equality has to be maintained alongside the serializer to say so.
-pub(crate) fn steps_differ(a: &[Step], b: &[Step]) -> bool {
-    let text = |v: &[Step]| {
-        serde_json::to_string(&v.iter().map(StepSpec::from_step).collect::<Vec<_>>()).ok()
-    };
-    text(a) != text(b)
-}
-
 /// A value a recipe of the build gives a variable the configuration assigns,
 /// as a file states it: the text, or, where it is made of the names of the
 /// files a pattern names (`TSV="$^"`), its words, among them an `each` that

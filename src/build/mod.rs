@@ -410,6 +410,20 @@ impl std::fmt::Display for Pin {
     }
 }
 
+impl Pin {
+    /// The error of a run that needs `target`, which this pin keeps, where
+    /// there is no such file to keep.
+    fn absent(&self, target: &str) -> anyhow::Error {
+        anyhow::anyhow!(
+            "`{target}` is pinned by {self} but is not present. \
+             Under {self} the rules that build it do not exist, so there is nothing to \
+             build it from — re-run with {}=true (or `--rebuild {}`) to rebuild it",
+            self.flag,
+            self.group,
+        )
+    }
+}
+
 /// The import product whose module `target` names, when the plan records that
 /// product's own pipeline (`ImportPlan::steps`). The plan spells outputs
 /// repo-relative (`src/ontology/imports/x_import.owl`) while a caller names them
@@ -873,12 +887,22 @@ fn refresh_make(repo: &Repo, target: &str) -> Option<(Vec<String>, Vec<String>)>
 /// the modules and the definitions for `definitions.owl` or one of its modules,
 /// the prototype for `pattern.owl`, both for `patterns` and `dosdp`, and every
 /// file of the import seed's pattern half for a term file beside a table.
-/// `Ok(false)` when the plan generates no patterns.
+/// `Ok(false)` when the plan generates no patterns. With patterns kept
+/// (`PAT=false`) none of these rules exists: the file there is stands, and one
+/// that is absent is an error, as for any target its switch keeps.
 pub fn build_pattern_product(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOpts) -> Result<bool> {
     let r = Repo::of_with(repo, plan, opts);
     let Some(dosdp) = plan.dosdp.as_ref().filter(|d| !d.patterns.is_empty()) else {
         return Ok(false);
     };
+    if !r.regenerate_patterns {
+        let pin = Pin { flag: "PAT".into(), group: "patterns".into(), explicit: true };
+        if !r.dir.join(target).exists() {
+            return Err(pin.absent(target));
+        }
+        status!("make: `{target}` pinned ({pin})");
+        return Ok(true);
+    }
     let named = |p: &Path| Path::new(target) == p;
     if named(&Path::new(&dosdp.output).with_file_name("pattern.owl")) {
         prototype_patterns(&r, dosdp)?;
@@ -2627,13 +2651,7 @@ fn visit_target_recipe(
             return Ok(());
         }
         if pin.explicit {
-            bail!(
-                "`{target}` is pinned by {pin} but is not present. \
-                 Under {pin} the rules that build it do not exist, so there is nothing to \
-                 build it from — re-run with {}=true (or `--rebuild {}`) to rebuild it",
-                pin.flag,
-                pin.group,
-            );
+            return Err(pin.absent(target));
         }
         // Kept only by the group's DEFAULT, and absent. The default pins the
         // content of a file that exists; a target nothing committed (EFO
