@@ -576,7 +576,7 @@ impl Search<'_> {
     /// on the way to `name`, none of which is used again below it.
     fn makes(&self, name: &str, chain: &mut Vec<usize>, made: &mut Vec<(ArtefactPlan, usize)>) -> Result<bool> {
         let mut fits = self.fits(name);
-        if !chain.is_empty() || (self.is_named(name) && !self.known.goals.contains(name)) {
+        if !chain.is_empty() {
             fits.retain(|(i, _)| !is_for_any_name(&self.plan.pattern_targets[*i]));
         }
         fits.retain(|(i, _)| !chain.contains(i));

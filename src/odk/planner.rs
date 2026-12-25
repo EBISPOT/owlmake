@@ -1254,18 +1254,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
 
     let stated_patterns: Vec<ArtefactPlan> =
         pattern_targets.iter().map(crate::plan::stems::spelled_target).collect::<Result<_>>()?;
-    for a in artefacts.iter_mut().chain(&mut prerequisites).filter(|a| !make.joined_rules(&a.target).is_empty()) {
-        a.own_rule = own_rule_beside(repo, make, &robot_prefix, &a.target, &stated_patterns);
-    }
-    for a in artefacts.iter_mut().chain(&mut prerequisites).filter(|a| a.own_rule.is_none() && !a.missing_rule) {
-        // What the repository's file states of a target it says itself.
-        if make.stated.contains(&a.target) {
-            continue;
-        }
-        let by_a_pattern = !make.rules.contains_key(&a.target) && make.rule_for(&a.target).is_some();
-        if by_a_pattern != crate::plan::stems::made_as_stated(&stated_patterns, a)?.is_some() {
-            a.by_pattern = Some(by_a_pattern);
-        }
+    for a in artefacts.iter_mut().chain(&mut prerequisites) {
+        say_what_makes(repo, make, &robot_prefix, a, &stated_patterns)?;
     }
 
     // The switches that cover a pattern target, and whether the build keeps
@@ -2026,6 +2016,30 @@ fn own_rule_of(repo: &OdkRepo, make: &super::makefile::MakeModel, target: &str) 
     let needs = expanded_prereqs(repo, rule, None, target);
     let order_only = order_only_of(&needs, &normal);
     crate::plan::OwnRule { needs, order_only, first_only: false }
+}
+
+/// Say of `target`, planned from `make`, which has the pattern targets `among`, what
+/// its steps do not of the rule that makes it: which prerequisites a rule of its own
+/// beside a pattern rule gives it, and whether a pattern rule makes it.
+fn say_what_makes(
+    repo: &OdkRepo,
+    make: &super::makefile::MakeModel,
+    robot_prefix: &str,
+    target: &mut ArtefactPlan,
+    among: &[ArtefactPlan],
+) -> Result<()> {
+    if !make.joined_rules(&target.target).is_empty() {
+        target.own_rule = own_rule_beside(repo, make, robot_prefix, &target.target, among);
+    }
+    // What the repository's file states of a target it says itself.
+    if target.own_rule.is_some() || target.missing_rule || make.stated.contains(&target.target) {
+        return Ok(());
+    }
+    let by_a_pattern = !make.rules.contains_key(&target.target) && make.rule_for(&target.target).is_some();
+    if by_a_pattern != crate::plan::stems::made_as_stated(among, target)?.is_some() {
+        target.by_pattern = Some(by_a_pattern);
+    }
+    Ok(())
 }
 
 /// What the plan says of the rule of its own a target has beside the pattern
@@ -3373,7 +3387,7 @@ fn attach_branches(
             if by_a_pattern && alt.pattern_rules_for(&a.target).into_iter().filter_map(by).any(|t| built_alike(&t, a)) {
                 continue;
             }
-            a.branches.push(half.branch_of(&half.as_stated(alt_plan, robot_prefix)));
+            a.branches.push(half.branch_of(&half.made_there(half.as_stated(alt_plan, robot_prefix), robot_prefix)));
             let stands_under = |rule: &super::makefile::Rule| rule.guards.iter().any(|g| *g == flag);
             let stands_there = given_another || alt.rule_for(&a.target).is_some_and(|(rule, _)| stands_under(rule));
             if !stands_under(rule) && stands_there {
@@ -3464,10 +3478,10 @@ fn targets_only_there(
             let target = half.as_stated(target, robot_prefix);
             let mut stated =
                 plan_rule(repo, make, robot_prefix, &target.target, false).unwrap_or_else(|| with_no_rule(&target.target));
-            if stated.missing_rule || !built_alike(&stated, &target) || stated.intermediate != target.intermediate {
-                stated.branches.push(half.branch_of(&target));
-            }
             let guards = alt.rule_for(&target.target).map(|(rule, _)| rule.guards.clone()).unwrap_or_default();
+            if stated.missing_rule || !built_alike(&stated, &target) || stated.intermediate != target.intermediate {
+                stated.branches.push(half.branch_of(&half.made_there(target, robot_prefix)));
+            }
             out.push(half.only_there(stated, guards));
         }
     }
@@ -3572,6 +3586,22 @@ impl OtherHalf {
             intermediate: planned.intermediate,
             ..crate::spec::ArtefactSpec::named(&planned.target).into_plan()
         }
+    }
+
+    /// `target`, planned from this half, with what its steps do not say of the rule
+    /// that makes it ([`say_what_makes`]). A pattern target is that rule.
+    fn made_there(&self, mut target: ArtefactPlan, robot_prefix: &str) -> ArtefactPlan {
+        if target.target.contains(crate::plan::stems::MARK) {
+            return target;
+        }
+        let among: Result<Vec<ArtefactPlan>> =
+            self.patterns.iter().map(|p| crate::plan::stems::spelled_target(&p.target)).collect();
+        let said =
+            among.and_then(|among| say_what_makes(&self.repo, &self.repo.make, robot_prefix, &mut target, &among));
+        if let Err(e) = said {
+            self.repo.make.refuse(format!("{e:#}"));
+        }
+        target
     }
 
     /// The branch that makes a target as this half does, which `target` says.

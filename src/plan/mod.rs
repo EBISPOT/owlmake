@@ -269,6 +269,11 @@ pub struct Branch {
     pub missing_rule: bool,
     pub side_effect_only: bool,
     pub stdout_file: Option<String>,
+    /// The rule of its own the target has under this branch beside the pattern
+    /// target that makes it there ([`ArtefactPlan::own_rule`]).
+    pub own_rule: Option<OwnRule>,
+    /// Whether a pattern target makes it there ([`ArtefactPlan::by_pattern`]).
+    pub by_pattern: Option<bool>,
     pub intermediate: bool,
     pub always: bool,
     pub terminal: bool,
@@ -287,6 +292,8 @@ impl Branch {
             missing_rule: plan.missing_rule,
             side_effect_only: plan.side_effect_only,
             stdout_file: plan.stdout_file.clone(),
+            own_rule: plan.own_rule.clone(),
+            by_pattern: plan.by_pattern,
             intermediate: plan.intermediate,
             always: plan.always,
             terminal: plan.terminal,
@@ -363,9 +370,8 @@ impl ArtefactPlan {
         self.always = branch.always;
         self.terminal = branch.terminal;
         self.own_variables = branch.own_variables;
-        // A branch says the whole of what the target needs. Whether a pattern
-        // target makes it is asked of the needs the branch gives it.
-        self.own_rule = None;
+        self.own_rule = branch.own_rule;
+        self.by_pattern = branch.by_pattern;
     }
 }
 
