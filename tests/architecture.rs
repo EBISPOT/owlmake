@@ -960,7 +960,7 @@ fn a_steps_shell_is_started_in_one_place() {
         let lines: Vec<&str> = text.lines().collect();
         for (n, line) in lines.iter().enumerate() {
             let code = line.trim_start();
-            if code.starts_with("//") || !code.contains("Command::new(\"sh\")") {
+            if code.starts_with("//") || !programs_started(code).iter().any(|p| names_a_shell(p)) {
                 continue;
             }
             let within = lines[..n].iter().rev().find(|l| l.contains("fn ")).copied().unwrap_or("").trim();
@@ -973,6 +973,62 @@ fn a_steps_shell_is_started_in_one_place() {
          names are the machine's and not owlmake's:\n  {}",
         shells.join("\n  ")
     );
+}
+
+/// The program each `Command::new(…)` of a line starts, as the source names it.
+fn programs_started(line: &str) -> Vec<&str> {
+    line.match_indices("Command::new(").filter_map(|(at, call)| line[at + call.len()..].split(')').next()).collect()
+}
+
+/// Whether the source names a shell so: by the constant, or by its name or a path.
+fn names_a_shell(program: &str) -> bool {
+    let name = program.trim_matches('"').rsplit('/').next().unwrap_or("");
+    program == "SHELL" || matches!(name, "sh" | "bash" | "dash" | "zsh")
+}
+
+/// **No process is started by copying this one.** Each thread of a build reserves
+/// gigabytes for its stack, and a system refuses to copy a process that has a
+/// mapping larger than its memory, as stacks beside each other can be. The standard
+/// library copies the process where a command has something to do between the copy
+/// and the program (`pre_exec`, another user or group), and where its program is a
+/// bare name while its environment is changed, since that name is then looked up on
+/// the `PATH` it is given. A program named by its path is started without a copy,
+/// and so is a bare name with the environment as it is.
+#[test]
+fn no_process_is_started_by_copying_this_one() {
+    let src = src_root();
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let (mut started, mut copied) = (0, Vec::new());
+    for file in &files {
+        let text = std::fs::read_to_string(file).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        let place = |n: usize| format!("{}:{}: {}", file.strip_prefix(&src).unwrap().display(), n + 1, lines[n].trim());
+        for (n, line) in lines.iter().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            if ["CommandExt", ".pre_exec(", "libc::fork"].iter().any(|copies| code.contains(copies)) {
+                copied.push(place(n));
+            }
+            for program in programs_started(code) {
+                started += 1;
+                // The function that starts it, down to the brace that closes it.
+                let indent = |l: &str| l.len() - l.trim_start().len();
+                let head = (0..n).rev().find(|&i| lines[i].contains("fn ") && indent(lines[i]) < indent(line)).unwrap_or(0);
+                let tail = (n..lines.len()).find(|&i| lines[i].trim() == "}" && indent(lines[i]) == indent(lines[head]));
+                let body = lines[head..tail.unwrap_or(lines.len())].join("\n");
+                let environment_changed = [".env(", ".envs(", ".env_clear("].iter().any(|changes| body.contains(changes));
+                // Named by a literal, by a constant of the file, or `exe`: this binary, by its path.
+                let constant = format!("const {program}: &str = \"");
+                assert!(program.starts_with('"') || program == "exe" || text.contains(&constant), "what program is it? {}", place(n));
+                let by_path = program == "exe" || program.starts_with("\"/") || text.contains(&format!("{constant}/"));
+                if environment_changed && !by_path {
+                    copied.push(place(n));
+                }
+            }
+        }
+    }
+    assert!(started >= 3, "{started} processes are started in `src`: this looks for them the wrong way");
+    assert!(copied.is_empty(), "started by copying this process; name the program by its path:\n  {}", copied.join("\n  "));
 }
 
 /// **What a step's processes are given.** A process a step starts has the
