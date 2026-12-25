@@ -794,6 +794,33 @@ fn a_release_that_fails_is_not_published() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A target a release artefact is made from may be there and newer than all it is
+/// made from. A file it needs that is not there and that nothing makes fails the
+/// release all the same, order-only or not, as GNU Make does with `No rule to make
+/// target`.
+#[test]
+fn a_release_fails_for_want_of_a_file_an_up_to_date_prerequisite_needs() {
+    for (name, order_only) in [("wanting", ""), ("wanting_order_only", "\n  order_only: [src/ontology/notes.txt]")] {
+        let root = tiny_repo(
+            name,
+            &format!(
+                "- target: src/ontology/seed.txt\n  needs: [src/ontology/notes.txt]{order_only}\n  steps:\n  \
+                 - {{op: print, message: made, dst: src/ontology/seed.txt}}\n\
+                 - target: src/ontology/tiny.owl\n  extends: true\n  needs: [src/ontology/seed.txt]\n"
+            ),
+        );
+        let at = |file: &str| root.join("src/ontology").join(file);
+        std::fs::write(at("seed.txt"), "there").unwrap();
+        let (out, said) = om_in(&root, &["make", "tiny.owl"]);
+        assert!(!out.status.success(), "{name}: the release was built without `notes.txt`:\n{said}");
+        assert!(said.contains("no rule to make target `notes.txt`, needed by `seed.txt`"), "{name}:\n{said}");
+        std::fs::write(at("notes.txt"), "").unwrap();
+        let (out, said) = om_in(&root, &["make", "tiny.owl"]);
+        assert!(out.status.success() && at("tiny.owl").is_file(), "{name}, with `notes.txt`:\n{said}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// The time a release is stamped with is a run input, as its version is: the
 /// plan refers to the clock in the stamp's format, the run prints the time it
 /// builds at there, and `CLOCK=` names that time.

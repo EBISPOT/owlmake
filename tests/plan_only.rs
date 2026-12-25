@@ -3237,16 +3237,24 @@ fn a_release_built_at_the_root_keeps_its_product() {
 /// from the plan alone as with the Makefile, since the plan names the file whether
 /// or not the tree held it when the plan was written. A file a recipe of the goal
 /// writes on the way is there in its turn, and a phony name with no rule is made of
-/// nothing.
+/// nothing. What the goal needs after a `|` is asked for, and made, as the rest is.
 #[test]
 fn a_default_goal_asks_for_its_source_files_and_nothing_is_said_of_them() {
     let made = "out.txt:\n\techo made > $@\n";
     // The Makefile, the source files, and the one the build is then left without.
-    let cases: [(&str, String, &[&str], Option<&str>); 6] = [
+    let cases: [(&str, String, &[&str], Option<&str>); 9] = [
         ("recipe", "out.txt: input.txt\n\tcp input.txt out.txt\n".into(), &["input.txt"], Some("input.txt")),
         ("recipe-of-two", "out.txt: a.txt b.txt\n\tcat $^ > $@\n".into(), &["a.txt", "b.txt"], Some("b.txt")),
         ("group", format!("all: out.txt notes.txt\n\n{made}"), &["notes.txt"], Some("notes.txt")),
         ("alias", format!("all: every\n\nevery: out.txt notes.txt\n\n{made}"), &["notes.txt"], Some("notes.txt")),
+        ("order-only", format!("all: out.txt | notes.txt\n\n{made}"), &["notes.txt"], Some("notes.txt")),
+        (
+            "order-only-under-an-alias",
+            format!("all: every\n\nevery: out.txt | notes.txt\n\n{made}"),
+            &["notes.txt"],
+            Some("notes.txt"),
+        ),
+        ("order-only-made", format!("all: first.txt | out.txt\n\nfirst.txt:\n\techo first > $@\n\n{made}"), &[], None),
         (
             "listing",
             format!("all: out.txt $(patsubst parts/%.a,parts/%.b,$(wildcard parts/*.a))\n\n{made}"),

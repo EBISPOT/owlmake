@@ -2778,6 +2778,28 @@ fn import_rule_prerequisites(
     Ok(())
 }
 
+/// Refuse `a` where something it needs, order-only or not, is not there and
+/// nothing makes it. What owlmake makes by its own engines and serves from its own
+/// bytes is no such thing, nor is a phony name, or a file the run takes as given
+/// (`--assume-new`).
+fn refuse_without_its_prerequisites(repo: &Repo, a: &ArtefactPlan) -> Result<()> {
+    let is_there = |need: &str| {
+        need == "all_robot_plugins"
+            || need.ends_with(".jar")
+            || repo.dir.join(need).exists()
+            || repo.target(need).is_some()
+            || repo.plan.is_phony(need)
+            || recipe::is_served_image_asset(need)
+            || assumed_new(repo, need)
+            || is_native_pattern_product(repo, need)
+            || mirror_import_for(repo, need).is_some()
+    };
+    match a.needs.iter().find(|need| !is_there(need)) {
+        Some(need) => bail!("no rule to make target `{need}`, needed by `{}`", a.target),
+        None => Ok(()),
+    }
+}
+
 /// Build `target` by its recipe, once per run. A build that fails is recorded
 /// as failed (`Repo::failed`), so a later path that reaches the target is told
 /// it failed rather than finding it built.
@@ -3016,22 +3038,7 @@ fn visit_target_recipe(
     // redirect and staging files on a build that can only fail. ECTO's
     // `old_modules/%.omn` needs `syns.json`, which is absent and has no rule:
     // the target fails here, with the missing file named, and writes nothing.
-    for pre in &a.needs {
-        if pre == "all_robot_plugins" || pre.ends_with(".jar") {
-            continue;
-        }
-        if repo.dir.join(pre).exists()
-            || repo.target(pre).is_some()
-            || repo.plan.is_phony(pre)
-            || recipe::is_served_image_asset(pre)
-            || assumed_new(repo, pre)
-            || is_native_pattern_product(repo, pre)
-            || mirror_import_for(repo, pre).is_some()
-        {
-            continue;
-        }
-        bail!("no rule to make target `{pre}`, needed by `{target}`");
-    }
+    refuse_without_its_prerequisites(repo, a)?;
 
     // Patterns are native, so their products carry no plan rule — but a target
     // that NEEDS one has it made first, as it has any prerequisite. `execute_plan`
@@ -6954,6 +6961,8 @@ fn visit_prerequisite(
         }
         needed_by(target, ensure_prerequisite(repo, need, by_target, catalog, work, opts))?;
     }
+    // A prerequisite nothing makes fails the target however new its own file is.
+    refuse_without_its_prerequisites(repo, p)?;
     // A file another target's steps write is made when that target is, and it
     // was just brought up to date.
     if p.made_by.is_some() {
@@ -9611,6 +9620,7 @@ mod aggregate_tests {
             side_effect_only: false,
             stdout_file: None,
             made_by: None,
+            own_rule: None,
             intermediate: false,
             branches: vec![],
         }
@@ -9749,6 +9759,7 @@ mod sequence_tests {
             side_effect_only: false,
             stdout_file: None,
             made_by: None,
+            own_rule: None,
             branches: Vec::new(),
         }
     }
