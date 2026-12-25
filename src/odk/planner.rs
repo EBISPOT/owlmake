@@ -5850,6 +5850,7 @@ mod recipe_only_tests {
             named(&[])
         );
         assert_eq!(told("HEAP = 20G\nout.owl: in.owl\n\tOWLTOOLS_MEMORY=$(HEAP) owltools $< -o $@\n"), named(&[]));
+        assert_eq!(told("KIND = elk\noort: in.owl\n\tontology-release-runner --reasoner $(KIND) $< --outdir $@\n"), named(&[]));
         // Whatever names the program a line runs, the line runs it.
         assert_eq!(
             told("QELK = --silence-elk\nOWLTOOLS = owltools --use-catalog\nout.txt: in.owl\n\t$(OWLTOOLS) $< $(QELK) -u > $@\n"),

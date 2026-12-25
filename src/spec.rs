@@ -6007,7 +6007,7 @@ mod format_floor_tests {
         // refused. This build refuses a file that states one as an operation it
         // does not know. An older build has no command of the name the line starts
         // and stops at the step, as it stops at an `oort`, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "155e5ba0a7afbbe2";
+        const PLAN_SCHEMA_DIGEST: &str = "a89d1e2b73f4ac5d";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

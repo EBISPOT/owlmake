@@ -3127,10 +3127,28 @@ mod tests {
             "../bin/owltools x.owl --remove-axiom-annotations --extract-mingraph -o y.owl",
             "OWLTOOLS_MEMORY=20G owltools x.owl --merge-imports-closure -o y.owl",
             "owltools x.owl -o -f obo y.obo",
+            "ontology-release-runner --reasoner elk x.owl --no-subsets --simple --allow-overwrite --outdir oort",
+            "../bin/ontology-release-runner x.owl --outdir oort --ignore-selected-equivalent-pairs X:1 X:2 // --force",
         ] {
             let steps = parse_command(line, "robot");
-            assert!(matches!(&steps[..], [Step::Shell { command, .. }] if command == line), "{steps:?}");
+            assert!(matches!(&steps[..], [Step::Shell { command, requires }] if command == line && requires.is_empty()), "{steps:?}");
         }
+    }
+
+    /// A line in which an `ontology-release-runner` has options the command
+    /// does not implement is refused in the plan by each of them, wherever the
+    /// command stands on the line.
+    #[test]
+    fn an_option_the_release_runner_does_not_implement_is_refused_in_the_plan() {
+        let refused = |line: &str| match &parse_command(line, "robot")[..] {
+            [Step::UnsupportedOptions { command, options }] => {
+                assert_eq!(command, "ontology-release-runner");
+                options.clone()
+            }
+            other => panic!("{line}: {other:?}"),
+        };
+        assert_eq!(refused("ontology-release-runner x.owl --makeEL --outdir oort --justify > log"), ["--makeEL", "--justify"]);
+        assert_eq!(refused("cd x && bin/ontology-release-runner --reasoner jfact x.owl 2>&1 | tee log"), ["--reasoner jfact"]);
     }
 
     /// An ontology command opens its own input where a command before it on the

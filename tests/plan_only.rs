@@ -6588,9 +6588,107 @@ fn what_a_release_artefact_is_made_from_is_built_and_not_released() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// `ontology-release-runner` writes a directory of release files, and owlmake has
-/// no implementation of it. A build that reaches one is refused by the command's
-/// name: a release with a product copied out of that directory before anything of
+/// A release directory is a target like any other, made by an
+/// `ontology-release-runner`, and a product is a copy of a file in it. The
+/// runner runs where the directory is missing or older than its input; a product
+/// is copied again where the directory is newer; a file of the directory changed
+/// in place is what is copied, and one that is not there fails the copy. Each
+/// step's outcome is the one GNU Make has with the real runner, and the file
+/// alone builds as the Makefile does.
+#[test]
+fn a_product_is_copied_out_of_a_release_directory_as_make_copies_it() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/release-runner/variants-from-obo");
+    let real = |file: &str| std::fs::read(fixture.join("expect").join(file)).unwrap();
+    for from_the_file_alone in [false, true] {
+        let root = scratch(&format!("release_directory_{from_the_file_alone}"));
+        let ont = root.join("src/ontology");
+        write(
+            &ont.join("Makefile"),
+            "ONT = tiny\n\
+             \n\
+             all: $(ONT)-simple.owl\n\
+             \n\
+             oort: tiny-edit.obo\n\
+             \tontology-release-runner --reasoner elk $< --no-subsets --asserted --relaxed --simple --allow-overwrite --outdir oort\n\
+             \n\
+             $(ONT)-simple.owl: oort\n\
+             \tcp oort/$@ $@\n\
+             \n\
+             $(ONT)-simple.obo: oort\n\
+             \tcp oort/$@ $@\n\
+             \n\
+             build-using-oort: tiny-edit.obo\n\
+             \tontology-release-runner --outdir build --simple --allow-overwrite --reasoner elk tiny-edit.obo\n\
+             \ttouch $@\n",
+        );
+        std::fs::copy(fixture.join("tree/tiny-edit.obo"), ont.join("tiny-edit.obo")).unwrap();
+        let om = |args: &[&str]| {
+            let out = bin().args(["make"]).args(args).arg("-C").arg(&ont).output().unwrap();
+            (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+        };
+        let (ok, said) = om(&["--plan-only", "--regenerate"]);
+        assert!(ok, "the build did not plan:\n{said}");
+        if from_the_file_alone {
+            std::fs::rename(ont.join("Makefile"), root.join("Makefile.stash")).unwrap();
+        }
+        let modified = |file: &str| std::fs::metadata(ont.join(file)).and_then(|m| m.modified()).ok();
+        let watched = ["oort/tiny.owl", "tiny-simple.owl", "tiny-simple.obo", "build/tiny.owl", "build-using-oort"];
+        // Which of the watched files a build makes, and whether it succeeds.
+        let step = |what: &str, goals: &[&str], made: &[&str], succeeds: bool| {
+            let before = watched.map(modified);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let (ok, said) = om(goals);
+            assert_eq!(ok, succeeds, "{what}:\n{said}");
+            let after = watched.map(modified);
+            let remade: Vec<&str> = (0..watched.len()).filter(|&i| before[i] != after[i]).map(|i| watched[i]).collect();
+            assert_eq!(remade, made, "{what}:\n{said}");
+        };
+        let at = |file: &str, seconds: i64| {
+            let time = std::time::SystemTime::now() - std::time::Duration::from_secs(1000) + std::time::Duration::from_secs(seconds as u64);
+            std::fs::File::open(ont.join(file)).unwrap().set_modified(time).unwrap();
+        };
+        at("tiny-edit.obo", 0);
+        step("nothing there", &["tiny-simple.owl"], &["oort/tiny.owl", "tiny-simple.owl"], true);
+        assert!(std::fs::read(ont.join("tiny-simple.owl")).unwrap() == real("tiny-simple.owl"), "not the real runner's file");
+        step("all of it there", &["tiny-simple.owl"], &[], true);
+        step("another product", &["tiny-simple.obo"], &["tiny-simple.obo"], true);
+        assert!(std::fs::read(ont.join("tiny-simple.obo")).unwrap() == real("tiny-simple.obo"), "not the real runner's file");
+
+        std::fs::remove_file(ont.join("tiny-simple.owl")).unwrap();
+        std::fs::write(ont.join("oort/tiny-simple.owl"), "by hand\n").unwrap();
+        step("a file of the directory changed in place", &["tiny-simple.owl"], &["tiny-simple.owl"], true);
+        assert_eq!(std::fs::read_to_string(ont.join("tiny-simple.owl")).unwrap(), "by hand\n");
+
+        std::fs::File::open(ont.join("tiny-edit.obo")).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
+        step(
+            "an input newer than the directory",
+            &["tiny-simple.owl", "tiny-simple.obo"],
+            &["oort/tiny.owl", "tiny-simple.owl", "tiny-simple.obo"],
+            true,
+        );
+        assert!(std::fs::read(ont.join("tiny-simple.owl")).unwrap() == real("tiny-simple.owl"), "not the real runner's file");
+
+        std::fs::remove_file(ont.join("oort/tiny-simple.owl")).unwrap();
+        std::fs::remove_file(ont.join("tiny-simple.owl")).unwrap();
+        step("a directory without the file", &["tiny-simple.owl"], &[], false);
+
+        std::fs::remove_dir_all(ont.join("oort")).unwrap();
+        std::fs::create_dir(ont.join("oort")).unwrap();
+        at("oort", 0);
+        step("an old empty directory", &["tiny-simple.owl"], &["oort/tiny.owl", "tiny-simple.owl"], true);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(ont.join("oort/another.txt"), "").unwrap();
+        step("a file put in the directory", &["tiny-simple.owl"], &["tiny-simple.owl"], true);
+
+        step("a release recorded by a stamp", &["build-using-oort"], &["build/tiny.owl", "build-using-oort"], true);
+        step("the stamp there", &["build-using-oort"], &[], true);
+        step("the default goal", &[], &[], true);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// An `ontology-release-runner` with an option owlmake does not implement writes
+/// nothing. A build that reaches one is refused by the option's name: a release with a product copied out of that directory before anything of
 /// it is built, and any other target when the run comes to the directory. Each
 /// product is planned as its recipe says, the copy of a file of the directory, and
 /// a target that needs none of it is built. The same from the file alone.
@@ -6606,7 +6704,7 @@ fn a_release_directory_owlmake_cannot_write_is_refused_by_name() {
          all: $(ONT)-base.owl $(ONT)-simple.owl\n\
          \n\
          oort: tiny-edit.obo\n\
-         \tontology-release-runner --reasoner elk $< --simple --asserted --allow-overwrite --outdir oort\n\
+         \tontology-release-runner --reasoner elk $< --simple --makeEL --allow-overwrite --outdir oort\n\
          \n\
          $(ONT)-simple.owl: oort\n\
          \tcp oort/$(ONT)-simple.owl $@\n\
@@ -6635,7 +6733,7 @@ fn a_release_directory_owlmake_cannot_write_is_refused_by_name() {
         "the product is not planned as its recipe says:\n{plan}"
     );
 
-    let refusal = "owlmake does not implement `ontology-release-runner`";
+    let refusal = "unsupported option `ontology-release-runner --makeEL`";
     let refused = |how: &str| {
         let (_, said) = om(&["--plan-only"]);
         assert!(said.contains(refusal), "{how}: the plan does not say what it cannot build:\n{said}");

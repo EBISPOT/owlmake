@@ -2674,12 +2674,13 @@ mod tests {
         assert_eq!(r, "cp sed.txt grep.bak");
     }
 
-    /// A file called `robot` is the ontology command under any path, and one
-    /// called `owltools` is this binary's `owltools`: as a command word,
+    /// A file called `robot` is the ontology command under any path, one called
+    /// `owltools` is this binary's `owltools`, and one called
+    /// `ontology-release-runner` its release runner: as a command word,
     /// whatever the launcher is. An assignment ahead of a command is no
     /// command word.
     #[test]
-    fn a_command_called_robot_or_owltools_is_this_binary_under_any_path() {
+    fn a_command_owlmake_serves_by_name_is_this_binary_under_any_path() {
         let exe = Path::new("/opt/owlmake");
         for (line, launcher, expected) in [
             ("../../bin/robot merge -i a.owl -o b.owl", "robot", "/opt/owlmake merge -i a.owl -o b.owl"),
@@ -2692,6 +2693,11 @@ mod tests {
             ("../../bin/owltools a.owl -o b.owl", "robot", "/opt/owlmake owltools a.owl -o b.owl"),
             ("OWLTOOLS_MEMORY=20G owltools a.owl -o b.owl", "robot", "OWLTOOLS_MEMORY=20G /opt/owlmake owltools a.owl -o b.owl"),
             ("OWLTOOLS=../../bin/owltools sh x.sh", "robot", "OWLTOOLS=../../bin/owltools sh x.sh"),
+            (
+                "mkdir -p oort && /tools/ontology-release-runner a.owl --outdir oort",
+                "robot",
+                "mkdir -p oort && /opt/owlmake ontology-release-runner a.owl --outdir oort",
+            ),
         ] {
             assert_eq!(rewrite_tools(line, exe, launcher), expected, "{line}");
         }
@@ -2723,6 +2729,7 @@ mod tests {
         let given = |value: &str| exported(&[("ROBOT".to_string(), value.to_string())], &dir, shims)[0].1.clone();
         assert_eq!(given("../../bin/robot"), "/shims/robot");
         assert_eq!(given("../../bin/owltools"), "/shims/owltools");
+        assert_eq!(given("bin/ontology-release-runner"), "/shims/ontology-release-runner");
         assert_eq!(given("bin/robot --catalog catalog-v001.xml"), "/shims/robot --catalog catalog-v001.xml");
         assert_eq!(given("robot --catalog catalog-v001.xml"), "robot --catalog catalog-v001.xml");
         assert_eq!(given("reports/robot"), "reports/robot");
@@ -2741,7 +2748,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let first = Path::new(path.split(':').next().unwrap());
-        for tool in ["robot", "jq", "sssom", "sed", "grep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "make-release-assets.py", "obo-grep.pl", "java", "perl"] {
+        for tool in ["robot", "jq", "sssom", "sed", "grep", "comm", "dicer-cli", "dosdp", "check-rdfxml", "odk-info", "sha256sum", "tsvalid", "context2csv", "make-release-assets.py", "obo-grep.pl", "java", "perl", "owltools", "ontology-release-runner"] {
             assert!(first.join(tool).is_file(), "shim dir missing {tool}");
         }
     }
