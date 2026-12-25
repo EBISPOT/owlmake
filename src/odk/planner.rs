@@ -4645,7 +4645,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
     artefacts.push(ArtefactPlan {
         target: full_target.clone(),
         input: Some(edit.clone()),
-        needs: vec![],
+        needs: vec![edit.clone()],
         order_only: vec![],
         steps: vec![
             Step::Op(merge()),
@@ -4679,7 +4679,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
     artefacts.push(ArtefactPlan {
         target: base_target.clone(),
         input: Some(edit.clone()),
-        needs: vec![],
+        needs: vec![edit.clone()],
         order_only: vec![],
         steps: vec![
             Step::Op(merge()),
@@ -4716,7 +4716,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         artefacts.push(ArtefactPlan {
             target: target.clone(),
             input: Some(full_target.clone()),
-        needs: vec![],
+        needs: vec![full_target.clone()],
         order_only: vec![],
         steps: vec![Step::Op(Op::Convert { format: Some(fmt.clone()), clean_obo: None, output: None, check: None })],
             gaps: vec![],

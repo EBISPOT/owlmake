@@ -615,7 +615,9 @@ pub struct ArtefactSpec {
     /// an ontology only when a later step of the rule works on the model — so a
     /// `.json` data product is not parsed as OBO Graphs JSON.
     pub target: String,
-    /// The pipeline input: the file the first step reads.
+    /// The pipeline input: the file the first step reads. It is made first, and
+    /// its age compared with the target's, where it is among `needs`; any other
+    /// is read as it stands, and is an error where it is not there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
     /// Everything this target depends on. Execution builds a prerequisite only
@@ -6327,7 +6329,11 @@ mod format_floor_tests {
         // whether they are read before its output is opened (`reads_first`), which
         // `> OUT` opens first. An older build refuses the list, and this one a
         // single name, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "cdc6da4b6aaffb16";
+        //
+        // `input` says that it is made first only where it is among `needs`. The
+        // field is as it was. An older build makes it first all the same, and so
+        // builds a target this one fails for want of the file, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "26b0d13f4d51fcf8";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

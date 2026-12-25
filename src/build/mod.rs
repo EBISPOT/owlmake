@@ -1036,6 +1036,42 @@ thread_local! {
     /// Where a step's console output goes while a target redirects it: the file
     /// the recipe's `> $@` names. Unset, it goes to standard output.
     static CONSOLE_FILE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+    /// The target whose recipe this thread runs, with what its rule says it needs
+    /// ([`as_the_recipe_of`]).
+    static RECIPE_OF: std::cell::RefCell<Option<(String, Vec<String>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run `steps` as the recipe of `a`. What a rule says its target needs is made
+/// before the recipe runs, and nothing else is: a step that reads a file which
+/// is not there and which the rule does not name fails, though another rule makes
+/// it ([`undeclared`]).
+///
+/// `None` runs them for an engine of the build's own, an import module's or the
+/// pattern products', which no rule lists the files of: what its steps read is
+/// made when they ask for it.
+fn as_the_recipe_of<T>(a: Option<&ArtefactPlan>, steps: impl FnOnce() -> T) -> T {
+    struct Before(Option<(String, Vec<String>)>);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            RECIPE_OF.with(|r| *r.borrow_mut() = self.0.take());
+        }
+    }
+    let of = a.map(|a| (a.target.clone(), a.needs.clone()));
+    let _before = Before(RECIPE_OF.with(|r| std::mem::replace(&mut *r.borrow_mut(), of)));
+    steps()
+}
+
+/// Why the file `name`, which is not there, is not made for the step that reads it:
+/// the recipe running is that of a target that does not say it needs it. `None`
+/// where it does, and where the step is an engine's.
+fn undeclared(repo: &Repo, name: &str) -> Option<String> {
+    RECIPE_OF.with(|r| {
+        let r = r.borrow();
+        let (target, needs) = r.as_ref()?;
+        let declared = needs.iter().any(|need| need == name || names_one_file(repo, need, name));
+        (!declared && target != name)
+            .then(|| format!("`{target}` does not say it needs it, so nothing makes it first"))
+    })
 }
 
 /// Print one line of a step's console output — to the file the target
@@ -1693,7 +1729,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
             && !plan.is_phony(&a.target)
             && !repo.needs_what_is_no_file(a)
             && std::iter::once(&out).chain(&repo.made_with(&a.target)).all(|made| {
-                is_up_to_date(repo, made, &a.needs, &a.order_only, a.input.as_deref())
+                is_up_to_date(repo, made, &a.needs, &a.order_only)
             })
         {
             status!("make: `{}` is up to date", a.target);
@@ -1858,9 +1894,10 @@ fn artefact_makers(plan: &Plan, stands: &dyn Fn(&str) -> bool) -> Vec<Vec<usize>
         .collect()
 }
 
-/// What `a` is made from, in the order it lists it.
+/// What `a` needs, in the order it lists it. The file its first step reads is among
+/// them where its rule says so, and is otherwise read as it stands.
 fn needed(a: &ArtefactPlan) -> impl DoubleEndedIterator<Item = &str> {
-    a.needs.iter().chain(a.input.iter()).map(String::as_str)
+    a.needs.iter().map(String::as_str)
 }
 
 /// The build order among `buildable` artefacts (plan indices, in build order)
@@ -1961,7 +1998,7 @@ fn modules_named<'p>(
     let mut seen: std::collections::HashSet<&str> = Default::default();
     let mut queue: Vec<&ArtefactPlan> = targets.collect();
     while let Some(a) = queue.pop() {
-        for need in a.needs.iter().chain(&a.input) {
+        for need in &a.needs {
             if seen.insert(need) {
                 queue.extend(repo.target(need));
             }
@@ -2366,7 +2403,9 @@ fn generate_patterns(repo: &Repo, plan: &Plan) -> Result<bool> {
         dosdp.steps.iter().cloned().map(crate::spec::StepSpec::into_step).collect();
     let steps = steps_with_files(repo, &steps)?.unwrap_or(steps);
     let work = made_work_dir(&repo.dir).unwrap_or_else(|_| work_dir(&repo.dir));
-    let mut defs = run_steps(repo, &steps, defs, &catalog, &work, Some(&dosdp.output), true, true, None, &mut Made::Nowhere)?;
+    let mut defs = as_the_recipe_of(None, || {
+        run_steps(repo, &steps, defs, &catalog, &work, Some(&dosdp.output), true, true, None, &mut Made::Nowhere)
+    })?;
     // `definitions.owl` declares only the default prefixes (`:` bound to the
     // ontology IRI plus `owl`/`rdf`/`xml`/`xsd`/`rdfs`), so OBO entity IRIs render
     // in full. That is the shape released pattern files carry; changing it would
@@ -4126,7 +4165,9 @@ fn build_one_import(
     if made_by_its_rule(repo, imp, &imp.output) {
         return run_target_recipe_inner(repo, &imp.output, &mut Default::default());
     }
-    crate::io::imports::through(catalog, || build_import_module_steps(repo, plan, imp, catalog, work))
+    crate::io::imports::through(catalog, || {
+        as_the_recipe_of(None, || build_import_module_steps(repo, plan, imp, catalog, work))
+    })
 }
 
 fn build_import_module_steps(
@@ -5439,7 +5480,7 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     };
     held.succeed();
     if !imp.mirror_steps.is_empty() {
-        if run_mirror_pipeline(repo, imp, &dest)? {
+        if as_the_recipe_of(None, || run_mirror_pipeline(repo, imp, &dest))? {
             install_staged_mirror(repo, &imp.id, &dest)?;
         }
         if !dest.exists() {
@@ -6337,7 +6378,9 @@ fn run_artefact(
 ) -> Result<()> {
     // The plan's catalog is where every document these steps read finds its
     // imports, when it names them as much as when they are read.
-    crate::io::imports::through(catalog, || run_artefact_steps(repo, a, catalog, work, out_dir, out))
+    crate::io::imports::through(catalog, || {
+        as_the_recipe_of(Some(a), || run_artefact_steps(repo, a, catalog, work, out_dir, out))
+    })
 }
 
 fn run_artefact_steps(
@@ -6430,8 +6473,10 @@ fn run_artefact_steps(
                 assumed_new(repo, i) || skip_missing_intermediate(repo, &a.target, i);
             // A mirror is as buildable as a planned target — `resolve_input`
             // fetches it — so reaching here with one means that fetch FAILED,
-            // and carrying on from an empty model would bury the failure.
-            let buildable = repo.target(i).is_some() || mirror_import_for(repo, i).is_some();
+            // and carrying on from an empty model would bury the failure. What the
+            // target does not say it needs is made for it by neither.
+            let undeclared = undeclared(repo, i);
+            let buildable = undeclared.is_none() && (repo.target(i).is_some() || mirror_import_for(repo, i).is_some());
             // An input whose build waits for this one, a target this one is
             // built on the way to, is read as it stands: nothing makes it before
             // the recipe reads it.
@@ -6453,9 +6498,10 @@ fn run_artefact_steps(
                 && !not_built_this_run
                 && (!buildable || circular.is_some())
                 && !repo.plan.is_phony(i);
-            let why = match &circular {
-                Some(c) => format!(": {}", c.unmade()),
-                None => ", and no rule builds it".to_string(),
+            let why = match (&circular, &undeclared) {
+                (Some(c), _) => format!(": {}", c.unmade()),
+                (None, Some(why)) if repo.target(i).is_some() => format!(", and {why}"),
+                (None, _) => ", and no rule builds it".to_string(),
             };
             if absent && opens_on_input(&a.steps, i) {
                 bail!("input `{i}` of `{}` does not exist{why}", a.target);
@@ -7376,7 +7422,7 @@ fn prereq_is_newer(repo: &Repo, p: &ArtefactPlan) -> bool {
     let own = repo.target_file(&p.target).and_then(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok());
     let Some(made) = repo.made_at(&p.target).or(own) else { return false };
     repo.needs_what_is_no_file(p)
-        || p.needs.iter().chain(&p.input).any(|need| {
+        || p.needs.iter().any(|need| {
             assumed_new(repo, need) || (!p.order_only.contains(need) && newer_than(repo, need, made))
         })
 }
@@ -7513,12 +7559,11 @@ fn is_up_to_date(
     target: &Path,
     needs: &[String],
     order_only: &[String],
-    input: Option<&str>,
 ) -> bool {
     let Ok(t) = std::fs::metadata(target).and_then(|m| m.modified()) else {
         return false;
     };
-    for need in needs.iter().map(String::as_str).chain(input) {
+    for need in needs {
         // An order-only prerequisite decides WHEN a rule may run, never whether it
         // must: it is built first if it is missing, and its age says nothing about
         // the target's. `tmp/stamp-component-<x>.owl: | $(TMPDIR)` is the shape,
@@ -9007,7 +9052,8 @@ fn resolve_repo_file(repo: &Repo, rel: &str, work: &Path) -> Option<PathBuf> {
 
 /// The file a step reads as `name` (a `what`, for messages): made first where it
 /// is absent and a rule of the plan makes it, and `None` where it is absent and
-/// no rule does.
+/// no rule does. A recipe reads one that its target does not say it needs as it
+/// stands, and fails naming it where it is absent ([`undeclared`]).
 ///
 /// A file whose build waits for this step is not made first: the target the
 /// step builds, or a target it is built on the way to. Nothing makes such a
@@ -9015,6 +9061,9 @@ fn resolve_repo_file(repo: &Repo, rel: &str, work: &Path) -> Option<PathBuf> {
 /// naming it where it is absent.
 fn step_input(repo: &Repo, name: &str, work: &Path, what: &str) -> Result<Option<PathBuf>> {
     if resolve_repo_file(repo, name, work).is_none() && repo.target(name).is_some() && circular(repo, name).is_none() {
+        if let Some(why) = undeclared(repo, name) {
+            bail!("{what} `{name}` does not exist, and {why}");
+        }
         let mut seen = std::collections::HashSet::new();
         run_target_recipe_inner(repo, name, &mut seen).with_context(|| format!("building {what} {name}"))?;
     }
@@ -9367,6 +9416,9 @@ fn resolve_input(
     if let Some(c) = circular(repo, inp) {
         bail!("input `{inp}` of `{target}` does not exist: {}", c.unmade());
     }
+    if let Some(why) = undeclared(repo, inp) {
+        bail!("input `{inp}` does not exist, and {why}");
+    }
     if let Some(planned) = repo.target(inp) {
         // An `--assume-new` input is treated as just modified and is never
         // rebuilt; a pattern-chain intermediate the target does not need stays
@@ -9530,13 +9582,16 @@ fn selection_options(repo: &Repo, spec: &SelectionSpec, work: &Path) -> Result<c
 }
 
 /// Resolve `--term-file` arguments to concrete paths, building a generated
-/// SPARQL seed (e.g. `simple_seed.txt`) from its rule when it isn't present.
+/// SPARQL seed (e.g. `simple_seed.txt`) from its rule when it isn't present and is
+/// not one the recipe reads without its target saying so ([`undeclared`]).
 fn resolve_term_files(repo: &Repo, files: &[String], work: &Path) -> Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     for f in files {
         let p = repo.dir.join(f);
         if p.exists() {
             out.push(p);
+        } else if let Some(why) = undeclared(repo, f).filter(|_| repo.target(f).is_some()) {
+            bail!("term file `{f}` does not exist, and {why}");
         } else if repo.target(f).is_some() {
             out.push(build_seed(repo, f, work)?);
         } else {
