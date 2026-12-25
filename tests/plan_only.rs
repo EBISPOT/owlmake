@@ -8902,3 +8902,49 @@ fn a_plan_only_repo_logs_in_with_the_netrc_of_whoever_runs_it() {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+/// A recipe may ask `robot` for its version or its help, or name no command it
+/// has, on a line of its own, after the options its launcher holds, or inside a
+/// shell line. From the plan alone each target is what the same Makefile makes
+/// with ROBOT 1.9.10: the version the plan emulates, status 0 for help, and
+/// status 1 for a word that is no command, which is never a target to build.
+#[test]
+fn a_plan_only_repo_asks_robot_for_its_version_and_its_help() {
+    let root = scratch("robot_questions");
+    write(
+        &root.join("Makefile"),
+        "ROBOT = robot --catalog catalog-v001.xml\n\
+         all: version.txt options.txt looped.txt word.txt help.txt command.txt unknown.txt unknown-help.txt\n\n\
+         version.txt:\n\trobot --version > $@\n\
+         options.txt:\n\t$(ROBOT) --version > $@\n\
+         looped.txt:\n\tfor x in 1 2; do robot -V; done > $@\n\
+         word.txt:\n\trobot version | cat > $@\n\
+         help.txt:\n\tfor x in 1; do robot help > /dev/null || exit 1; done; echo helped > $@\n\
+         command.txt:\n\t$(ROBOT) help merge > /dev/null && echo helped > $@\n\
+         unknown.txt:\n\trobot nosuch > /dev/null 2>&1; echo $$? > $@\n\
+         unknown-help.txt:\n\trobot help nosuch > /dev/null 2>&1; echo $$? > $@\n",
+    );
+    write(&root.join("catalog-v001.xml"), "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"/>\n");
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).current_dir(&root).output().unwrap();
+        assert!(out.status.success(), "{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["--plan-only", "--regenerate"]);
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    write(&root.join("owlmake.yaml"), &format!("emulate_robot_version: 1.9.10\n{plan}"));
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    om(&["all"]);
+    for (file, text) in [
+        ("version.txt", "ROBOT version 1.9.10\n"),
+        ("options.txt", "ROBOT version 1.9.10\n"),
+        ("looped.txt", "ROBOT version 1.9.10\nROBOT version 1.9.10\n"),
+        ("word.txt", "ROBOT version 1.9.10\n"),
+        ("help.txt", "helped\n"),
+        ("command.txt", "helped\n"),
+        ("unknown.txt", "1\n"),
+        ("unknown-help.txt", "1\n"),
+    ] {
+        assert_eq!(std::fs::read_to_string(root.join(file)).unwrap(), text, "{file}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
