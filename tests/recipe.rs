@@ -684,11 +684,13 @@ const A_OWL: &str = r#"<?xml version="1.0"?>
 /// its steps to fail ends it, nothing it had still to do is done, its target
 /// included, and the build goes on. A command whose input is missing fails for
 /// want of it, on the first line or a later one, and one whose input is there
-/// writes what it names. The same from the plan alone, with the Makefile gone.
+/// writes what it names. The commands of a list (`a && b || true`) are one that
+/// may fail: where the first fails, the second does not run and the build goes
+/// on. The same from the plan alone, with the Makefile gone.
 ///
 /// As GNU Make 4.3 builds each goal with ROBOT 1.9.8 (odkfull v1.6) and ROBOT
-/// 1.9.10 (odklite v1.6.1), which agree, three runs each: whether the build
-/// succeeds, and the files it leaves.
+/// 1.9.10 (odklite v1.6.1), which agree, three runs each, and c36 to c42 with
+/// the second alone: whether the build succeeds, and the files it leaves.
 #[test]
 fn a_command_that_may_fail_fails_whole_and_the_build_goes_on() {
     let makefile = "\
@@ -718,9 +720,23 @@ c35.owl: a.owl
 \trobot convert -i a.owl -o $@.tmp.owl
 \trobot query -i $@.tmp.owl -q missing.sparql $@.tsv 2>/dev/null || true
 \trobot convert -i $@.tmp.owl -o $@
+c36.owl:
+\trobot convert -i missing.owl -o tmp36.owl && robot convert -i a.owl -o $@ || true
+c37.owl: a.owl
+\trobot convert -i a.owl -o tmp37.owl && robot merge -i tmp37.owl -i missing.owl -o $@ || true
+c38.owl: a.owl
+\trobot convert -i a.owl -o $@ && robot convert -i missing.owl -o other38.owl || true
+c39.owl: a.owl
+\tmkdir none/d39 && robot convert -i a.owl -o $@ || true
+c40.owl: a.owl
+\trobot convert -i a.owl -o $@
+\trobot convert -i missing.owl -o one40.owl && robot convert -i a.owl -o two40.owl || true
+c42.owl: a.owl
+\trobot convert -i missing.owl -o tmp42.owl && mv tmp42.owl $@ || true
+\trobot convert -i a.owl -o $@
 ";
     // (goal, whether the build succeeds, the files it leaves besides its inputs)
-    let cases: [(&str, bool, &[&str]); 10] = [
+    let cases: [(&str, bool, &[&str]); 16] = [
         ("c20.owl", true, &[]),
         ("c26.owl", true, &[]),
         ("c27.owl", true, &["c27.owl"]),
@@ -731,6 +747,12 @@ c35.owl: a.owl
         ("c33.owl", true, &["tmp33.owl"]),
         ("c34.owl", true, &["c34.owl"]),
         ("c35.owl", true, &["c35.owl", "c35.owl.tmp.owl"]),
+        ("c36.owl", true, &[]),
+        ("c37.owl", true, &["tmp37.owl"]),
+        ("c38.owl", true, &["c38.owl"]),
+        ("c39.owl", true, &[]),
+        ("c40.owl", true, &["c40.owl"]),
+        ("c42.owl", true, &["c42.owl"]),
     ];
     let left = |dir: &Path| -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(dir)
@@ -774,6 +796,43 @@ c35.owl: a.owl
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&plan_only);
     }
+}
+
+/// A comment at the end of an ontology command is no part of it: what it says
+/// is neither an argument nor a command, and a target only it names is not
+/// written. As GNU Make 4.3 builds each goal with ROBOT 1.9.10 (odklite v1.6.1):
+/// the files it leaves.
+#[test]
+fn a_comment_after_an_ontology_command_is_no_part_of_it() {
+    let makefile = "\
+c1.owl: a.owl
+\trobot convert -i a.owl -o $@ # && mv $@ moved1.owl
+c2.owl: a.owl
+\trobot convert -i a.owl -o other2.owl # -o $@
+c3.owl: a.owl
+\trobot convert -i a.owl -o $@ || true # it may fail
+";
+    for (goal, leaves) in [("c1.owl", "c1.owl"), ("c2.owl", "other2.owl"), ("c3.owl", "c3.owl")] {
+        let dir = workdir(&format!("comment-{goal}"));
+        std::fs::write(dir.join("a.owl"), A_OWL).unwrap();
+        let (ok, err) = make_from_makefile(&dir, makefile, &[goal]);
+        assert!(ok, "`{goal}`: {err}");
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".owl") && n != "a.owl")
+            .collect();
+        left.sort();
+        assert_eq!(left, [leaves], "`{goal}`: {err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The command line of a step a plan states is read the same way.
+    let dir = workdir("comment-in-a-step");
+    std::fs::write(dir.join("a.txt"), "a\n").unwrap();
+    run("cp a.txt b.txt # && mv a.txt c.txt", &dir);
+    assert!(dir.join("a.txt").is_file() && dir.join("b.txt").is_file() && !dir.join("c.txt").exists());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A release artefact the build has published at the repository root is one
