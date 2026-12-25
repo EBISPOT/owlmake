@@ -14,10 +14,9 @@
 //! folder and what follows it ([`Stem`]).
 //!
 //! A plan holds them in [`Plan::pattern_targets`], in the order the build
-//! defines them. A run that names a target the plan states nowhere else, or
-//! builds one that needs it, builds it from them ([`add_targets_for`],
-//! [`add_needed_targets`]), choosing as the planner of every other target
-//! chooses a rule for a name:
+//! defines them. A run that names a target the plan states nowhere else
+//! builds it from them ([`add_targets_for`]), choosing as make chooses a
+//! pattern rule for a name:
 //!
 //! * a pattern target applies to a name it fits only where each prerequisite
 //!   it gives that name is there to build from — a file the repository
@@ -33,9 +32,11 @@
 //! from is kept ([`Plan::transient_targets`]).
 //!
 //! A plan also states, each as a target of its own, the targets its build asks for
-//! by name and a pattern target makes. Whether there is a rule for one of those is
-//! the same question, and it too is put to the tree when a build runs
-//! ([`PatternMade`]).
+//! by name and a pattern target makes, as the first pattern target the name fits
+//! makes it. Whether there is a rule for one of those, and whether it is that one,
+//! is the same question, and it too is put to the tree when a build runs
+//! ([`PatternMade`], [`choose_for_the_files`]). So no name the build asks for is
+//! missing from a plan, whatever files there were when it was written.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -86,6 +87,12 @@ impl Stem {
             folder: folder.to_string(),
             text: last[opens.len()..last.len() - closes.len()].to_string(),
         })
+    }
+
+    /// Whether `name` fits `pattern` by its last part alone, the pattern being
+    /// one for names in no folder: `sub/diffr-x` and `diffr-%`.
+    pub fn by_the_last_part(pattern: &str, any: &str, name: &str) -> bool {
+        !pattern.starts_with(any) && Stem::of(pattern, any, name).is_some_and(|stem| !stem.folder.is_empty())
     }
 
     /// The whole of it: the folder and the text. Its length is what decides
@@ -169,68 +176,105 @@ pub fn add_targets_for(plan: &mut Plan, goal: &str, dir: &Path) -> Result<Option
     if plan.pattern_targets.is_empty() || target_of(plan, goal).is_some() {
         return Ok(None);
     }
+    let known = PatternMade::of(plan)?;
     let mut made: Vec<(ArtefactPlan, usize)> = Vec::new();
-    if !search(plan, goal, dir, &mut Vec::new(), &mut made)? {
+    if !(Search { plan, dir, known: &known }).makes(goal, &mut Vec::new(), &mut made)? {
         return Ok(None);
     }
-    let mut names = Vec::with_capacity(made.len());
-    for (mut target, from) in made {
-        let pattern = plan.pattern_targets[from].target.clone();
+    let names = made.iter().map(|(target, _)| target.target.clone()).collect();
+    for (target, from) in made {
         // The target that was asked for is a goal, never an intermediate.
-        target.intermediate = target.target != goal;
-        if target.intermediate && plan.transient_targets.contains(&pattern) {
-            plan.transient_targets.push(target.target.clone());
-        }
-        // A switch that covers the pattern target covers each target made from it.
-        for group in plan.refresh_groups.iter_mut().filter(|g| g.targets.contains(&pattern)) {
-            group.targets.push(target.target.clone());
-        }
-        names.push(target.target.clone());
-        plan.prerequisites.push(target);
+        let intermediate = target.target != goal;
+        add(plan, target, from, intermediate);
     }
     Ok(Some(names))
 }
 
-/// Add to `plan` what builds each name its targets need and it has no target
-/// for, where a pattern target builds it ([`add_targets_for`]): one the plan
-/// leaves to the files there are when it runs. A name owlmake builds itself is
-/// not one of these.
-pub fn add_needed_targets(plan: &mut Plan, dir: &Path) -> Result<()> {
+/// Add `target`, which the pattern target at `from` made.
+fn add(plan: &mut Plan, mut target: ArtefactPlan, from: usize, intermediate: bool) {
+    let pattern = plan.pattern_targets[from].target.clone();
+    target.intermediate = intermediate;
+    if intermediate && plan.transient_targets.contains(&pattern) {
+        plan.transient_targets.push(target.target.clone());
+    }
+    // A switch that covers the pattern target covers each target made from it.
+    for group in plan.refresh_groups.iter_mut().filter(|g| g.targets.contains(&pattern)) {
+        group.targets.push(target.target.clone());
+    }
+    plan.prerequisites.push(target);
+}
+
+/// Settle which pattern target makes each target of `plan` that one makes, for
+/// the files there are under `dir`.
+///
+/// A plan states such a target as the first pattern target its name fits makes
+/// it. That one is passed over where what it needs is not there, or has to be
+/// made by a pattern target in turn while a later one needs nothing that is not
+/// there: the target is then what the later one makes, and what that needs is
+/// added with it. Where none can be used the target stands as the plan states
+/// it, and the build says what is missing ([`PatternMade::missing_for`]). One
+/// that `is_refused` is never taken in place of a target the plan states.
+///
+/// A name a target needs and the plan has no target for is made where a pattern
+/// target makes it, as a goal is.
+pub fn choose_for_the_files(plan: &mut Plan, dir: &Path) -> Result<()> {
     if plan.pattern_targets.is_empty() {
         return Ok(());
     }
-    let mut asked = std::collections::HashSet::new();
-    loop {
-        // What is added needs names of its own.
-        let needed: Vec<String> = plan
-            .artefacts
-            .iter()
-            .chain(&plan.prerequisites)
-            .flat_map(|a| a.needs.iter().chain(a.branches.iter().flat_map(|branch| &branch.needs)))
-            .filter(|need| !built_otherwise(plan, need) && !asked.contains(*need))
-            .cloned()
-            .collect();
-        if needed.is_empty() {
-            return Ok(());
+    let known = PatternMade::of(plan)?;
+    let mut changed: Vec<(String, usize, Vec<(ArtefactPlan, usize)>)> = Vec::new();
+    let search = Search { plan, dir, known: &known };
+    for stated in plan.artefacts.iter().chain(&plan.prerequisites) {
+        let Some(&(from, ref needs)) = known.made.get(&stated.target) else { continue };
+        if let Some(made) = search.choice_for(&stated.target, from, needs)? {
+            changed.push((stated.target.clone(), from, made));
         }
-        for need in needed {
-            if asked.insert(need.clone()) {
-                add_targets_for(plan, &need, dir)?;
+    }
+    for (name, was, made) in changed {
+        for (target, from) in made {
+            if target.target != name {
+                if target_of(plan, &target.target).is_none() {
+                    add(plan, target, from, true);
+                }
+                continue;
+            }
+            let (old, new) = (plan.pattern_targets[was].target.clone(), plan.pattern_targets[from].target.clone());
+            for group in &mut plan.refresh_groups {
+                match (group.targets.contains(&old), group.targets.contains(&new)) {
+                    (true, false) => group.targets.retain(|t| *t != name),
+                    (false, true) => group.targets.push(name.clone()),
+                    _ => {}
+                }
+            }
+            if let Some(stated) = plan.artefacts.iter_mut().chain(&mut plan.prerequisites).find(|a| a.target == name) {
+                *stated = ArtefactPlan { intermediate: stated.intermediate, ..target };
             }
         }
     }
+    // What a target with a rule of its own needs is looked for afresh.
+    let mut unstated: Vec<String> = known
+        .named
+        .iter()
+        .filter(|need| !built_otherwise(plan, need) && target_of(plan, need).is_none())
+        .filter(|need| fits(plan, need).first().is_some_and(|(i, _)| !is_refused(&plan.pattern_targets[*i])))
+        .cloned()
+        .collect();
+    unstated.sort();
+    for need in unstated {
+        add_targets_for(plan, &need, dir)?;
+    }
+    Ok(())
 }
 
-/// Find the pattern target that builds `name`, pushing onto `made` what it
-/// makes, after what that needs in turn. `chain` is the pattern targets used
-/// on the way to `name`, none of which is used again below it.
-fn search(
-    plan: &Plan,
-    name: &str,
-    dir: &Path,
-    chain: &mut Vec<usize>,
-    made: &mut Vec<(ArtefactPlan, usize)>,
-) -> Result<bool> {
+/// Whether `pattern` is one the plan cannot state for every name of its shape,
+/// and says so.
+fn is_refused(pattern: &ArtefactPlan) -> bool {
+    matches!(&pattern.steps[..], [crate::plan::step::Step::Refused { .. }])
+}
+
+/// The pattern targets `name` fits, as indices into the plan's, in the order
+/// they are tried: the shortest stem first, then the first the plan states.
+fn fits(plan: &Plan, name: &str) -> Vec<(usize, Stem)> {
     let mut fits: Vec<(usize, Stem)> = plan
         .pattern_targets
         .iter()
@@ -240,66 +284,142 @@ fn search(
         .filter_map(|(i, p)| Stem::of(&p.target, STEM, name).map(|stem| (i, stem)))
         .collect();
     // A pattern target that is the text alone fits every name, and is left for
-    // the names nothing more particular fits and the plan does not name.
+    // the names nothing more particular fits.
     let any_name = |i: usize| plan.pattern_targets[i].target == STEM;
-    if fits.iter().any(|(i, _)| !any_name(*i)) || named_by_the_plan(plan, name) {
+    if fits.iter().any(|(i, _)| !any_name(*i)) {
         fits.retain(|(i, _)| !any_name(*i));
     }
     fits.sort_by_key(|(i, stem)| (stem.whole().len(), *i));
-    for (i, stem) in &fits {
-        let target = made_for(&plan.pattern_targets[*i], stem)?;
-        if target.needs.iter().all(|n| there(plan, dir, n, made)) {
-            made.push((target, *i));
-            return Ok(true);
+    fits
+}
+
+/// The search for the pattern target that builds a name, over the files there
+/// are.
+struct Search<'p> {
+    plan: &'p Plan,
+    dir: &'p Path,
+    known: &'p PatternMade,
+}
+
+impl Search<'_> {
+    /// Find the pattern target that builds `name`, pushing onto `made` what it
+    /// makes, after what that needs in turn. `chain` is the pattern targets used
+    /// on the way to `name`, none of which is used again below it.
+    fn makes(&self, name: &str, chain: &mut Vec<usize>, made: &mut Vec<(ArtefactPlan, usize)>) -> Result<bool> {
+        let mut fits = fits(self.plan, name);
+        if self.is_named(name) {
+            fits.retain(|(i, _)| self.plan.pattern_targets[*i].target != STEM);
         }
+        fits.retain(|(i, _)| !chain.contains(i));
+        for (i, stem) in &fits {
+            let target = made_for(&self.plan.pattern_targets[*i], stem)?;
+            if target.needs.iter().all(|n| self.is_there(n, made)) {
+                made.push((target, *i));
+                return Ok(true);
+            }
+        }
+        for (i, stem) in &fits {
+            let target = made_for(&self.plan.pattern_targets[*i], stem)?;
+            if self.can_be_made(&target.needs, *i, chain, made)? {
+                made.push((target, *i));
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
-    for (i, stem) in &fits {
-        if chain.contains(i) {
-            continue;
+
+    /// What there is to add for `name`, which the plan states as the pattern
+    /// target at `from` makes it out of `needs`: the target another makes in its
+    /// place, after what that needs in turn; or, where it is that one, what it
+    /// needs and the plan has no target for. `None` where there is nothing to
+    /// add, and where none can be used.
+    fn choice_for(&self, name: &str, from: usize, needs: &[String]) -> Result<Option<Vec<(ArtefactPlan, usize)>>> {
+        let mut others = fits(self.plan, name);
+        others.retain(|(i, _)| *i == from || !is_refused(&self.plan.pattern_targets[*i]));
+        let mut made = Vec::new();
+        for (i, stem) in &others {
+            if *i == from {
+                if needs.iter().all(|n| self.is_there(n, &made)) {
+                    return Ok(None);
+                }
+                continue;
+            }
+            let target = made_for(&self.plan.pattern_targets[*i], stem)?;
+            if target.needs.iter().all(|n| self.is_there(n, &made)) {
+                return Ok(Some(vec![(target, *i)]));
+            }
         }
-        let target = made_for(&plan.pattern_targets[*i], stem)?;
+        for (i, stem) in &others {
+            if *i == from {
+                if self.can_be_made(needs, *i, &mut Vec::new(), &mut made)? {
+                    return Ok((!made.is_empty()).then_some(made));
+                }
+                continue;
+            }
+            let target = made_for(&self.plan.pattern_targets[*i], stem)?;
+            if self.can_be_made(&target.needs, *i, &mut Vec::new(), &mut made)? {
+                made.push((target, *i));
+                return Ok(Some(made));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Whether each of `needs`, what the pattern target at `by` gives a name, is
+    /// there or can be made: by the target the plan states for it, beside
+    /// another target, or by another pattern target, pushed onto `made`. Nothing
+    /// is pushed where one cannot.
+    fn can_be_made(
+        &self,
+        needs: &[String],
+        by: usize,
+        chain: &mut Vec<usize>,
+        made: &mut Vec<(ArtefactPlan, usize)>,
+    ) -> Result<bool> {
         let before = made.len();
-        chain.push(*i);
-        let mut built = true;
-        for need in &target.needs {
-            let held = there(plan, dir, need, made) || target_of(plan, need).is_some();
-            if !held && !search(plan, need, dir, chain, made)? {
-                built = false;
+        chain.push(by);
+        let mut all = true;
+        for need in needs {
+            let stated = || {
+                let written = self.known.provided.contains(need) || self.known.written.contains_key(need);
+                (written || target_of(self.plan, need).is_some())
+                    && self.known.missing_for(need, &|file| self.dir.join(file).exists()).is_none()
+            };
+            if !self.is_there(need, made) && !stated() && !self.makes(need, chain, made)? {
+                all = false;
                 break;
             }
         }
         chain.pop();
-        if built {
-            made.push((target, *i));
-            return Ok(true);
+        if !all {
+            made.truncate(before);
         }
-        made.truncate(before);
+        Ok(all)
     }
-    Ok(false)
+
+    /// Whether `name` is there to build from: a file, a name the build spells
+    /// out, a path owlmake builds itself, or a target this search has made.
+    fn is_there(&self, name: &str, made: &[(ArtefactPlan, usize)]) -> bool {
+        self.dir.join(name).exists()
+            || self.is_named(name)
+            || built_otherwise(self.plan, name)
+            || made.iter().any(|(t, _)| t.target == name)
+    }
+
+    /// Whether the build spells `name` out: a target with a rule of its own, a
+    /// prerequisite of one, or a target a pattern target makes that is named
+    /// besides. An intermediate is on the way to another name.
+    fn is_named(&self, name: &str) -> bool {
+        match target_of(self.plan, name) {
+            Some(target) => !target.intermediate,
+            None => self.known.named.contains(name),
+        }
+    }
 }
 
 /// The plan's own target `name`.
 fn target_of<'p>(plan: &'p Plan, name: &str) -> Option<&'p ArtefactPlan> {
     plan.artefacts.iter().chain(&plan.prerequisites).find(|a| a.target == name)
-}
-
-/// Whether the plan names `name`: as a target, or as a prerequisite of one. An
-/// intermediate is on the way to another name and is named by nothing.
-fn named_by_the_plan(plan: &Plan, name: &str) -> bool {
-    match target_of(plan, name) {
-        Some(target) => !target.intermediate,
-        None => plan.artefacts.iter().chain(&plan.prerequisites).any(|a| a.needs.iter().any(|n| n == name)),
-    }
-}
-
-/// Whether `name` is there to build from: a file under `dir`, a name the plan
-/// states or a target of it needs, a path owlmake builds itself, or a target
-/// this search has made already.
-fn there(plan: &Plan, dir: &Path, name: &str, made: &[(ArtefactPlan, usize)]) -> bool {
-    dir.join(name).exists()
-        || named_by_the_plan(plan, name)
-        || built_otherwise(plan, name)
-        || made.iter().any(|(t, _)| t.target == name)
 }
 
 /// Whether `name` is one no pattern target is for: a phony name, or a path
@@ -324,9 +444,9 @@ fn built_otherwise(plan: &Plan, name: &str) -> bool {
 /// way, and [`missing_for`](Self::missing_for) reads the tree each time it is
 /// asked, so a curator who adds the table has the targets.
 pub struct PatternMade {
-    /// Each target a pattern target makes, with what the pattern target gives
-    /// it to be made from.
-    made: HashMap<String, Vec<String>>,
+    /// Each target a pattern target makes, with which of the plan's that is and
+    /// what it gives the target to be made from.
+    made: HashMap<String, (usize, Vec<String>)>,
     /// What a target with a rule of its own needs. A name the build spells out
     /// is one a pattern target counts on, whether or not anything makes it: a
     /// target made from it has a rule, and fails for want of that file.
@@ -346,7 +466,11 @@ impl PatternMade {
     ///
     /// A target is told by what it is: made for the name it has, the pattern
     /// target has the same steps, from the same input. One that needs more than
-    /// that is made by the pattern target all the same.
+    /// that is made by the pattern target all the same. A pattern target the plan
+    /// cannot state for every name has no steps to tell by. A target it makes is
+    /// told by being an intermediate, which no target with a rule of its own is,
+    /// or by a name in a folder that fits by its last part, and by needing what
+    /// the pattern target gives it. Any other has a rule of its own here.
     pub fn of(plan: &Plan) -> Result<PatternMade> {
         let text = |a: &ArtefactPlan| -> Result<serde_json::Value> {
             let spec = crate::spec::ArtefactSpec::from_plan(a);
@@ -356,11 +480,20 @@ impl PatternMade {
             PatternMade { made: HashMap::new(), named: HashSet::new(), provided: HashSet::new(), written: HashMap::new() };
         for a in plan.artefacts.iter().chain(&plan.prerequisites).filter(|a| !a.missing_rule) {
             let mut needs = None;
-            for pattern in plan.pattern_targets.iter().filter(|p| !p.steps.is_empty() && !p.missing_rule) {
-                let Some(stem) = Stem::of(&pattern.target, STEM, &a.target) else { continue };
+            for (i, stem) in fits(plan, &a.target) {
+                let pattern = &plan.pattern_targets[i];
                 let made = made_for(pattern, &stem)?;
-                if made.needs.iter().all(|n| a.needs.contains(n)) && text(&made)? == text(a)? {
-                    needs = Some(made.needs);
+                if !made.needs.iter().all(|n| a.needs.contains(n)) {
+                    continue;
+                }
+                if is_refused(pattern) {
+                    let by_the_last_part = Stem::by_the_last_part(&pattern.target, STEM, &a.target);
+                    if a.intermediate || (by_the_last_part && !made.needs.is_empty()) {
+                        needs = Some((i, a.needs.clone()));
+                        break;
+                    }
+                } else if text(&made)? == text(a)? {
+                    needs = Some((i, made.needs));
                     break;
                 }
             }
@@ -401,7 +534,7 @@ impl PatternMade {
         exists: &dyn Fn(&str) -> bool,
         chain: &mut Vec<&'s str>,
     ) -> Option<String> {
-        let (target, needs) = self.made.get_key_value(target)?;
+        let (target, (_, needs)) = self.made.get_key_value(target)?;
         chain.push(target);
         let missing = needs.iter().find_map(|need| {
             // The reference image's plugins and data files are owlmake's own.
@@ -552,7 +685,7 @@ mod tests {
             vec![target("{stem}.res", &["{stem}.nowhere"], "first"), target("{stem}.res", &["{stem}.here"], "second")],
             vec![target("all", &["a.res", "b.res", "source.txt"], "")],
         );
-        add_needed_targets(&mut p, &dir).unwrap();
+        choose_for_the_files(&mut p, &dir).unwrap();
         let made: Vec<(&str, &[String])> =
             p.prerequisites[1..].iter().map(|t| (t.target.as_str(), t.needs.as_slice())).collect();
         assert_eq!(made, [("a.res", &["a.here".to_string()][..])]);

@@ -1199,8 +1199,7 @@ enum Kept {
 
 /// Add to `plan` what builds each of `goals` that it names nowhere else and
 /// that is of the shape of one of its pattern targets: the target made for the
-/// name, and the intermediates it is built from ([`crate::plan::stems`]). So
-/// with each name its targets need that it leaves to the pattern targets.
+/// name, and the intermediates it is built from ([`crate::plan::stems`]).
 ///
 /// Done before the run's inputs are bound, so each target made here is bound
 /// as every other target is.
@@ -1214,7 +1213,7 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
             crate::plan::stems::add_targets_for(plan, goal, &repo.dir)?;
         }
     }
-    crate::plan::stems::add_needed_targets(plan, &repo.dir)
+    Ok(())
 }
 
 /// `plan` as this run builds it: each target is built as the cases of the
@@ -1223,7 +1222,11 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
 /// the clock are the run's. The one way a plan becomes one a build runs, so no
 /// plan reaches a build with a reference nothing gave a value. A parameter's
 /// value comes first, since its default may be the day or the time of the build.
-fn bind_run_inputs(repo: &OdkRepo, plan: Plan, run: &MakeVars) -> Result<Plan> {
+///
+/// Which pattern target makes each target one makes is settled first, for the
+/// files there are, so each target is bound as it will be built.
+fn bind_run_inputs(repo: &OdkRepo, mut plan: Plan, run: &MakeVars) -> Result<Plan> {
+    crate::plan::stems::choose_for_the_files(&mut plan, &repo.dir)?;
     let values = run_parameters(&plan, &run.all)?;
     // Which recipe a target has is settled by the case of each value before
     // the value itself is given to the steps of that recipe.

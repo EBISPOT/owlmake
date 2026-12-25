@@ -983,15 +983,6 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // its switch and whether the build keeps what it makes are found as theirs
     // are — so that a name nothing here asks for is one a run can still build.
     let patterned = pattern_targets(repo, make, &robot_prefix);
-    // The names a run makes from those, where which of them makes a name is told
-    // by the files there are: the plan has no target for such a name.
-    let refused: Vec<String> = patterned
-        .iter()
-        .filter(|(_, refused)| *refused)
-        .map(|(t, _)| t.target.replace(crate::plan::stems::MARK, "%"))
-        .collect();
-    let left = |name: &str| depends_on_the_files(repo, make, name, &refused);
-
     // A pattern-rule target (`tmp/collected-%.owl`) is a template, never a concrete
     // release artefact — drop any that slipped in.
     targets.retain(|t| !t.contains('%'));
@@ -1104,8 +1095,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         artefacts.retain(|a| keep.contains(&a.target));
     }
 
-    let (mut prerequisites, goals) =
-        plan_prerequisites(repo, make, &robot_prefix, &artefacts, &imports, merged_import.as_deref(), &left);
+    let (mut prerequisites, goals, files) =
+        plan_prerequisites(repo, make, &robot_prefix, &artefacts, &imports, merged_import.as_deref());
 
     let first_pattern = prerequisites.len();
     prerequisites.extend(patterned.iter().filter(|(_, refused)| !refused).map(|(t, _)| t.clone()));
@@ -1150,7 +1141,9 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         // though no rule NAMES it — see `recipe_outputs`.
         for a in artefacts.iter().chain(prerequisites.iter()) {
             planned.extend(crate::plan::gaps::recipe_outputs(&a.steps));
-            planned.extend(a.needs.iter().filter(|need| left(need)).cloned());
+            // Whether a pattern rule makes a name in a folder that fits it by its
+            // last part, or it is a file, is known when the plan is run.
+            planned.extend(a.needs.iter().filter(|n| make.fits_by_its_last_part(n)).cloned());
         }
         let products: Vec<String> =
             imports.iter().filter(|i| !i.steps.is_empty()).map(|i| i.output.clone()).collect();
@@ -1167,9 +1160,9 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // targets themselves then stand by name, as in every plan ([`by_name`]), so
     // that each list derived from them below — the members of a switch group
     // among them — is in an order that follows from the targets alone.
-    let default_targets = default_targets(repo, make, &artefacts, &prerequisites, &left);
+    let default_targets = default_targets(repo, make, &artefacts, &prerequisites, &files);
     let default_target_cases =
-        switch_goals(repo, make, &under_other_values, &artefacts, &prerequisites, &default_targets, &left);
+        switch_goals(repo, make, &under_other_values, &artefacts, &prerequisites, &default_targets, &files);
     drop(under_other_values);
     by_name(&mut artefacts);
     by_name(&mut prerequisites);
@@ -1976,56 +1969,6 @@ fn pattern_targets(
     out
 }
 
-/// Whether it depends on the files there are which pattern rule makes `name`, or
-/// whether one does. A rule makes a name only where what it needs is there, so
-/// one that needs a file the configuration names nowhere gives way to a later
-/// rule that does not need that file; and a name in a folder that a rule for
-/// names in none fits by its last part may be a file of the repository. A plan
-/// states no target for such a name: a run makes it from the pattern targets
-/// ([`crate::plan::stems::add_needed_targets`]).
-///
-/// Where one of several rules is for a pattern no pattern target states
-/// (`refused`), the name is planned by the first of them.
-fn depends_on_the_files(repo: &OdkRepo, make: &MakeModel, name: &str, refused: &[String]) -> bool {
-    use super::makefile::{match_pattern, Rule};
-    if make.rules.contains_key(name) || make.ruled_name(name).is_some() {
-        return false;
-    }
-    let fits = make.pattern_rules_for(name);
-    let Some(((first, stem), others)) = fits.split_first() else { return false };
-    let by_its_last_part =
-        !stem.folder.is_empty() && !first.targets.iter().any(|t| match_pattern(t, name).is_some());
-    let stated = fits.iter().all(|(rule, _)| !rule.targets.iter().any(|t| refused.contains(t)));
-    if !by_its_last_part && (others.is_empty() || !stated) {
-        return false;
-    }
-    // The files a rule needs for a name that the configuration names nowhere. An
-    // intermediate the repository's file states is on the way to another name,
-    // and is one of them.
-    let intermediate = |p: &str| repo.own_targets().iter().any(|t| t.intermediate && t.target == p);
-    let files = |rule: &Rule, stem: &Stem, name: &str| -> std::collections::BTreeSet<String> {
-        let needs = expanded_prereqs(repo, rule, Some(stem), name);
-        needs.into_iter().filter(|p| !make.is_named(p) || intermediate(p)).collect()
-    };
-    let needs = files(first, stem, name);
-    if !others.is_empty() {
-        return !needs.is_empty()
-            && (by_its_last_part || others.iter().any(|(rule, stem)| !needs.is_subset(&files(rule, stem, name))));
-    }
-    // The one rule it fits makes it where pattern rules make all it needs, out
-    // of what the configuration names.
-    let mut unmade: Vec<(String, usize)> = needs.into_iter().map(|need| (need, 4)).collect();
-    while let Some((need, chain)) = unmade.pop() {
-        match &make.pattern_rules_for(&need)[..] {
-            [(rule, stem)] if chain > 0 && (!rule.recipe.is_empty() || repo.own_pattern_target(rule).is_some()) => {
-                unmade.extend(files(rule, stem, &need).into_iter().map(|need| (need, chain - 1)));
-            }
-            _ => return true,
-        }
-    }
-    false
-}
-
 /// [`plan_rule`], by `by` — a rule and the stem it matches `target` with —
 /// where it is given, and otherwise by the rule the configuration has for
 /// `target`.
@@ -2403,7 +2346,7 @@ fn default_targets(
     make: &super::makefile::MakeModel,
     artefacts: &[ArtefactPlan],
     prerequisites: &[ArtefactPlan],
-    left: &dyn Fn(&str) -> bool,
+    files: &std::collections::HashSet<String>,
 ) -> Vec<String> {
     use std::collections::HashSet;
 
@@ -2465,6 +2408,8 @@ fn default_targets(
     let needs_of = |t: &str| -> Vec<String> {
         match planned(t) {
             Some(a) => a.needs.clone(),
+            // A name a pattern rule fits and the plan has no target for.
+            None if files.contains(t) || make.fits_by_its_last_part(t) => Vec::new(),
             None => make
                 .rule_for(t)
                 .map(|(r, stem)| expanded_prereqs(repo, r, stem.as_ref(), t))
@@ -2605,7 +2550,7 @@ fn default_targets(
         if names_release && covered.contains(m.as_str()) {
             continue;
         }
-        if !nameable.contains(m.as_str()) && !left(&m) {
+        if !nameable.contains(m.as_str()) {
             // The goal's own run asks for what it needs, a phony name with no
             // rule stands for no file, and a target the configuration keeps for
             // managing itself is none of the build's.
@@ -3179,14 +3124,14 @@ fn switch_goals(
     artefacts: &[ArtefactPlan],
     prerequisites: &[ArtefactPlan],
     default: &[String],
-    left: &dyn Fn(&str) -> bool,
+    files: &std::collections::HashSet<String>,
 ) -> Vec<crate::plan::GoalCase> {
     let mut goals = Vec::new();
     for (flag, value, alt) in under_other_values {
         if alt.default_goal == make.default_goal {
             continue;
         }
-        let targets = default_targets(repo, alt, artefacts, prerequisites, left);
+        let targets = default_targets(repo, alt, artefacts, prerequisites, files);
         if targets != default {
             goals.push(crate::plan::GoalCase {
                 of: crate::plan::BranchOf::Switch { flag: flag.clone(), value: value.clone() },
@@ -3833,8 +3778,7 @@ fn plan_prerequisites(
     artefacts: &[ArtefactPlan],
     imports: &[ImportPlan],
     merged_import: Option<&str>,
-    left: &dyn Fn(&str) -> bool,
-) -> (Vec<ArtefactPlan>, std::collections::HashSet<String>) {
+) -> (Vec<ArtefactPlan>, std::collections::HashSet<String>, std::collections::HashSet<String>) {
     use std::collections::HashSet;
 
     // A target made from each name of a pattern is one target, however many
@@ -3847,6 +3791,8 @@ fn plan_prerequisites(
     // The targets a recipe of nothing but recursive makes runs, each a goal of
     // the build it starts.
     let mut goals: HashSet<String> = HashSet::new();
+    // The names a pattern rule fits and none makes: files, for all the plan says.
+    let mut files: HashSet<String> = HashSet::new();
     // A pathological or cyclic graph must not spin: bound total work, and bound
     // recursion depth.
     let mut budget = 4000usize;
@@ -3876,15 +3822,11 @@ fn plan_prerequisites(
         out: &mut Vec<ArtefactPlan>,
         budget: &mut usize,
         goals: &mut HashSet<String>,
-        left: &dyn Fn(&str) -> bool,
+        files: &mut HashSet<String>,
+        using: &[&super::makefile::Rule],
     ) {
         // Served natively from the ImportPlan — see the note where `native` is built.
         if native.contains(target) {
-            return;
-        }
-        // Made when the plan is run, from the pattern target its files are there
-        // for.
-        if left(target) {
             return;
         }
         let one = crate::plan::listing::of_any_reading(target);
@@ -3900,12 +3842,43 @@ fn plan_prerequisites(
             }
             return;
         }
+        let (rule, stem) = match make.rule_for(target) {
+            Some((rule, None)) => (rule, None),
+            // A pattern rule is not used again to make what it needs, so a file a
+            // rule reads from another folder (`x-%: cache/x-%`) is no target of
+            // the same rule.
+            Some(_) => match make.pattern_rules_for(target).into_iter().find(|(r, _)| !using.iter().any(|u| std::ptr::eq(*u, *r))) {
+                Some((rule, stem)) => (rule, Some(stem)),
+                None => {
+                    files.insert(target.to_string());
+                    return;
+                }
+            },
+            None => return,
+        };
         *budget -= 1;
         planned.insert(one);
-        let Some((rule, stem)) = make.rule_for(target) else { return };
         let prereqs = expanded_prereqs(repo, rule, stem.as_ref(), target);
+        // The file of a repository states every target of its own, those pattern
+        // rules make among them.
+        let stated = stem.is_none() && repo.own_targets().iter().any(|t| t.target == target && !t.extends);
+        // The pattern rules in use while what `target` needs is planned: those on
+        // the way to it, or the ones that may have made it what its file states.
+        let in_use: Vec<&super::makefile::Rule> = match &stem {
+            Some(_) => using.iter().copied().chain([rule]).collect(),
+            None if stated => make.pattern_rules_for(target).into_iter().map(|(rule, _)| rule).collect(),
+            None => Vec::new(),
+        };
         for pre in &prereqs {
-            visit(repo, make, robot_prefix, pre, depth - 1, is_artefact, native, planned, out, budget, goals, left);
+            // A name it needs that fits a pattern by its last part and is not
+            // stated is a file, as far as its file says.
+            if stated && !make.rules.contains_key(pre) && make.fits_by_its_last_part(pre) {
+                files.insert(pre.clone());
+                continue;
+            }
+            // A name the configuration spells out is looked for afresh.
+            let using = if !stated && make.is_named(pre) { &[][..] } else { &in_use[..] };
+            visit(repo, make, robot_prefix, pre, depth - 1, is_artefact, native, planned, out, budget, goals, files, using);
         }
         // A rule with no recipe still gets an entry. It contributes nothing to
         // RUN — `qc: sparql_test all_reports …` is pure grouping, and its
@@ -3913,7 +3886,8 @@ fn plan_prerequisites(
         // only way to NAME a target now, and one that is not written down cannot
         // be asked for: without the entry `om qc` fails with "no rule to make
         // target" while the four targets it groups are all present.
-        let planned_ok = plan_rule(repo, make, robot_prefix, target, false);
+        let by = stem.is_some().then(|| (rule, stem));
+        let planned_ok = plan_rule_by(repo, make, robot_prefix, target, false, by);
         if std::env::var("OM_PLAN_DEBUG").is_ok() {
             eprintln!(
                 "plan-visit: {target}  prereqs={prereqs:?}  plan_rule={}",
@@ -3928,7 +3902,7 @@ fn plan_prerequisites(
             let ruled = |n: &String| make.ruled_name(n).unwrap_or_else(|| n.clone());
             for goal in p.needs.iter().map(ruled).filter(|n| !prereqs.contains(n)) {
                 goals.insert(goal.clone());
-                visit(repo, make, robot_prefix, &goal, depth - 1, is_artefact, native, planned, out, budget, goals, left);
+                visit(repo, make, robot_prefix, &goal, depth - 1, is_artefact, native, planned, out, budget, goals, files, &[]);
             }
             out.push(p);
         }
@@ -3975,7 +3949,8 @@ fn plan_prerequisites(
             &mut out,
             &mut budget,
             &mut goals,
-            left,
+            &mut files,
+            &[],
         );
     }
 
@@ -4007,14 +3982,15 @@ fn plan_prerequisites(
             &mut out,
             &mut budget,
             &mut goals,
-            left,
+            &mut files,
+            &[],
         );
     }
     // A goal is no intermediate, whatever rule makes it.
     for p in out.iter_mut().filter(|p| goals.contains(&p.target)) {
         p.intermediate = false;
     }
-    (out, goals)
+    (out, goals, files)
 }
 
 /// Inspect the Makefile rule that builds a declared `component` (and its
@@ -4086,7 +4062,9 @@ fn component_build_gaps(make: &super::makefile::MakeModel, robot_prefix: &str, f
             }
         }
         for p in prereqs {
-            if seen.len() < 500 && !seen.contains(&p) && make.rule_for(&p).is_some() {
+            // A pattern rule does not make what it needs itself.
+            let made = make.rule_for(&p).is_some_and(|(r, _)| !std::ptr::eq(r, rule));
+            if seen.len() < 500 && !seen.contains(&p) && made {
                 seen.insert(p.clone());
                 queue.push_back(p);
             }

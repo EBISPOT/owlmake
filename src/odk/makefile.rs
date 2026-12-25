@@ -1125,6 +1125,16 @@ impl MakeModel {
         fits
     }
 
+    /// Whether no rule is for `name` but pattern rules for names in no folder,
+    /// which it fits by its last part: `sub/diffr-x` and `diffr-%`. It may as
+    /// well be a file of the repository.
+    pub(super) fn fits_by_its_last_part(&self, name: &str) -> bool {
+        !self.rules.contains_key(name)
+            && self.pattern_rules_for(name).first().is_some_and(|(rule, _)| {
+                rule.targets.iter().any(|t| Stem::by_the_last_part(t, "%", name))
+            })
+    }
+
     /// Whether the `nth` pattern rule makes no name by `pattern`, whatever files
     /// there are: a rule defined before it for the same pattern needs no file
     /// that it does not need too.
