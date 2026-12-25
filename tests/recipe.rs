@@ -1208,6 +1208,59 @@ fn a_failed_command_is_reported_by_its_exit_status_or_its_signal() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A build that fails exits 2, whatever it fails at, as GNU Make 4.3 does for
+/// each of these; a recipe that starts a make reads that status. It is so from
+/// the plan alone, and under the name of a target that is a command of its own.
+/// An ontology command that fails exits 1.
+#[test]
+fn a_build_that_fails_exits_2() {
+    let makefile = "x.txt:\n\tfalse\n\n\
+                    seven:\n\texit 7\n\n\
+                    nested:\n\t$(MAKE) x.txt\n\n\
+                    told:\n\t$(MAKE) x.txt; echo $$? > told.txt\n\n\
+                    ok:\n\ttrue\n\n\
+                    two: x.txt ok\n\n\
+                    test: x.txt\n\n\
+                    lacks: absent.txt\n\ttrue\n\n\
+                    .PHONY: seven nested told ok two test lacks\n";
+    let runs: [(&[&str], i32); 13] = [
+        (&["make", "x.txt"], 2),
+        (&["make"], 2),
+        (&[], 2),
+        (&["make", "seven"], 2),
+        (&["make", "nested"], 2),
+        (&["make", "lacks"], 2),
+        (&["make", "no-such-target"], 2),
+        (&["make", "-k", "two"], 2),
+        (&["make", "-j2", "two"], 2),
+        (&["make", "-C", "no-such-directory"], 2),
+        (&["test"], 2),
+        (&["make", "ok"], 0),
+        (&["convert", "-i", "absent.owl", "-o", "out.owl"], 1),
+    ];
+    for plan_alone in [false, true] {
+        let dir = workdir(&format!("build-status-{plan_alone}"));
+        std::fs::write(dir.join("Makefile"), makefile).unwrap();
+        let om = |args: &[&str]| {
+            let out = std::process::Command::new(BIN).args(args).current_dir(&dir).output().expect("running om");
+            (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+        };
+        if plan_alone {
+            let (status, said) = om(&["make", "--plan-only", "--regenerate"]);
+            assert_eq!(status, Some(0), "writing the plan failed:\n{said}");
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        for (args, expected) in runs {
+            let (status, said) = om(args);
+            assert_eq!(status, Some(expected), "`om {}`, plan alone {plan_alone}:\n{said}", args.join(" "));
+        }
+        let (status, said) = om(&["make", "told"]);
+        assert_eq!(status, Some(0), "{said}");
+        assert_eq!(std::fs::read_to_string(dir.join("told.txt")).unwrap(), "2\n", "the status a recipe's make gave:\n{said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A target that failed is reported failed by every path that reaches it in the
 /// same run, and is not built again. `broken.obo` is made by the recipe of
 /// `broken.txt` (`made_by`), as chebi_obo_slim's `chebi_slim.obo` is by that of

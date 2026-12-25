@@ -3082,6 +3082,88 @@ fn a_release_built_at_the_root_keeps_its_product() {
     let _ = std::fs::remove_dir_all(&stash);
 }
 
+/// A source file the default goal names has no rule and needs none, so planning
+/// says nothing of it and a bare build only asks for it to be there. Where it is
+/// not, the build fails and names it, after the work the goal names before it, as
+/// GNU Make 4.3 does for each of these (`No rule to make target`, status 2) — and
+/// from the plan alone as with the Makefile, since the plan names the file whether
+/// or not the tree held it when the plan was written. A file a recipe of the goal
+/// writes on the way is there in its turn, and a phony name with no rule is made of
+/// nothing.
+#[test]
+fn a_default_goal_asks_for_its_source_files_and_nothing_is_said_of_them() {
+    let made = "out.txt:\n\techo made > $@\n";
+    // The Makefile, the source files, and the one the build is then left without.
+    let cases: [(&str, String, &[&str], Option<&str>); 6] = [
+        ("recipe", "out.txt: input.txt\n\tcp input.txt out.txt\n".into(), &["input.txt"], Some("input.txt")),
+        ("recipe-of-two", "out.txt: a.txt b.txt\n\tcat $^ > $@\n".into(), &["a.txt", "b.txt"], Some("b.txt")),
+        ("group", format!("all: out.txt notes.txt\n\n{made}"), &["notes.txt"], Some("notes.txt")),
+        ("alias", format!("all: every\n\nevery: out.txt notes.txt\n\n{made}"), &["notes.txt"], Some("notes.txt")),
+        (
+            "listing",
+            format!("all: out.txt $(patsubst parts/%.a,parts/%.b,$(wildcard parts/*.a))\n\n{made}"),
+            &["parts/x.a", "parts/y.a", "parts/x.b", "parts/y.b"],
+            Some("parts/y.b"),
+        ),
+        (
+            "made-on-the-way",
+            ".PHONY: all step nothing\nall: step out.txt nothing\n\nstep:\n\techo made > out.txt\n".into(),
+            &[],
+            None,
+        ),
+    ];
+    for (name, makefile, sources, taken) in &cases {
+        let root = scratch(&format!("default_goal_sources_{name}"));
+        let om = |args: &[&str]| {
+            let out = bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+            (out.status.code(), String::from_utf8_lossy(&out.stderr).to_string())
+        };
+        let plan = || {
+            let (status, said) = om(&["--plan-only", "--regenerate"]);
+            assert_eq!(status, Some(0), "{name}: the plan was not written:\n{said}");
+            assert!(!said.contains("skipped"), "{name}: planning says something is skipped:\n{said}");
+            std::fs::read_to_string(root.join("owlmake.yaml")).unwrap()
+        };
+        let builds = |how: &str| {
+            let _ = std::fs::remove_file(root.join("out.txt"));
+            let (status, said) = om(&[]);
+            assert_eq!(status, Some(0), "{name}, {how}:\n{said}");
+            assert!(root.join("out.txt").is_file(), "{name}, {how}: `out.txt` was not made:\n{said}");
+            assert!(!said.contains("skipped"), "{name}, {how}: the build says something is skipped:\n{said}");
+        };
+        let fails = |how: &str, without: &str| {
+            let _ = std::fs::remove_file(root.join("out.txt"));
+            let (status, said) = om(&[]);
+            assert_eq!(status, Some(2), "{name}, {how}, without `{without}`:\n{said}");
+            assert!(said.contains(&format!("no rule to make target `{without}`")), "{name}, {how}:\n{said}");
+            assert_eq!(
+                root.join("out.txt").exists(),
+                !name.starts_with("recipe"),
+                "{name}, {how}: what the goal names before `{without}` is built, and no recipe that reads it runs:\n{said}"
+            );
+        };
+
+        write(&root.join("Makefile"), makefile);
+        for source in *sources {
+            write(&root.join(source), source);
+        }
+        let planned = plan();
+        builds("with the Makefile");
+        if let Some(without) = taken {
+            std::fs::remove_file(root.join(without)).unwrap();
+            assert_eq!(plan(), planned, "{name}: the plan holds whether `{without}` is there");
+            fails("with the Makefile", without);
+        }
+        std::fs::remove_file(root.join("Makefile")).unwrap();
+        if let Some(without) = taken {
+            fails("from the plan alone", without);
+            write(&root.join(without), without);
+        }
+        builds("from the plan alone");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// A default goal that is one of the release's products is built as that
 /// product: the first rule makes the input of the file named after `ONT`, so a
 /// bare build makes that input and stops. `all`, which names the product

@@ -242,6 +242,10 @@ enum Kind {
     /// A repo-scaffolding or housekeeping target owlmake deliberately does not
     /// run; the payload says why.
     Unsupported(&'static str),
+    /// A source file the plan's default build names: nothing makes it, and it
+    /// has to be there when its turn comes, whether the repository holds it or a
+    /// recipe before it wrote it.
+    Source,
     /// No matching artefact, special target, or plan rule.
     Unknown,
 }
@@ -727,7 +731,10 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let kinds: Vec<(String, Kind)> = selection
         .iter()
         .map(|g| match g {
-            Goal::Target(t) => (t.clone(), classify(&full_plan, t)),
+            Goal::Target(t) => match classify(&full_plan, t) {
+                Kind::Unknown if defaulted => (t.clone(), Kind::Source),
+                kind => (t.clone(), kind),
+            },
             Goal::StepsOf(t, after) => (t.clone(), Kind::Steps { after: after.clone() }),
         })
         .collect();
@@ -755,7 +762,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         println!("{plan}");
         for (t, kind) in &kinds {
             match kind {
-                Kind::Artefact | Kind::Release => {}
+                Kind::Artefact | Kind::Release | Kind::Source => {}
                 Kind::Steps { .. } => status!("make: `{t}` would run its own steps once what it needs is made"),
                 _ => status!("make: `{t}` would run as a non-artefact target"),
             }
@@ -884,6 +891,8 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             Kind::ImportModule(id) => build::build_import_module(repo, plan, id, &run_opts),
             Kind::Recipe => build::run_target_recipe(repo, plan, t, &run_opts),
             Kind::Steps { .. } => build::run_target_steps(repo, plan, t, &run_opts),
+            Kind::Source if repo.dir.join(t).exists() => Ok(()),
+            Kind::Source => bail!("no rule to make target `{t}`, needed by the default build"),
             Kind::Unsupported(_) | Kind::Unknown => unreachable!(),
         }
     };

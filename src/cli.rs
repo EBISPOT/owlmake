@@ -277,6 +277,30 @@ fn is_help_token(tok: Option<&String>) -> bool {
     matches!(tok.map(String::as_str), Some("--help" | "-h" | "help"))
 }
 
+/// The exit code of a build that fails, whatever it fails at: a recipe, a target
+/// with no rule, a plan that is refused, an argument it does not take. It is the
+/// code `make` gives, so a script or a recipe that tells a failed build by its
+/// status reads the same one here.
+const BUILD_FAILED: i32 = 2;
+
+/// The failure of a command that builds targets ([`Command::builds_targets`]),
+/// which ends the run with [`BUILD_FAILED`]. It is told and read as the failure
+/// it holds.
+#[derive(Debug)]
+struct BuildFailed(anyhow::Error);
+
+impl std::fmt::Display for BuildFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl std::error::Error for BuildFailed {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.0.source()
+    }
+}
+
 /// In-process owlmake entry point: dispatch one full argv (without the program
 /// name) and return the process exit code. This is what both the binary
 /// (`src/main.rs`) and the Python extension call — the single place command
@@ -287,7 +311,8 @@ fn is_help_token(tok: Option<&String>) -> bool {
 /// own exit code; everything else flows through the command-chaining harness.
 /// Errors from the chain are printed to stderr (as the binary would), except
 /// one the command has already reported on the console ([`crate::cmd::Reported`]),
-/// and mapped to exit code 1. Unlike a bare binary, nothing here calls
+/// and mapped to an exit code: [`BUILD_FAILED`] where the command that failed is
+/// a build, 1 for any other. Unlike a bare binary, nothing here calls
 /// `process::exit`, so an embedding host (Python) keeps control.
 pub fn run_argv(mut argv: Vec<String>) -> i32 {
     // One invocation starts from the defaults, always. The options a run settles
@@ -442,12 +467,16 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
     match run_chain(&argv) {
         Ok(()) => 0,
         Err(e) => {
+            let (status, e) = match e.downcast::<BuildFailed>() {
+                Ok(failed) => (BUILD_FAILED, failed.0),
+                Err(e) => (1, e),
+            };
             // Match the binary's anyhow error rendering on stderr. A failure the
             // command has already reported on the console is not reported again.
             if !e.chain().any(|c| c.is::<crate::cmd::Reported>()) {
                 eprintln!("Error: {e:?}");
             }
-            1
+            status
         }
     }
 }
@@ -762,7 +791,8 @@ fn run_clap_chain(
             Ok(cli) => cli,
             Err(e) => e.exit(),
         };
-        state = dispatch(state, cli.command)?;
+        let builds = cli.command.builds_targets();
+        state = dispatch(state, cli.command).map_err(|e| if builds { BuildFailed(e).into() } else { e })?;
     }
     Ok(state)
 }
@@ -1126,6 +1156,22 @@ fn flag_arity(cmd_flags: &CommandFlags, tok: &str) -> FlagArity {
     }
     // `-rELK` → short flag with attached value: consumes nothing extra.
     FlagArity { max: 0, greedy: false }
+}
+
+impl Command {
+    /// Whether the command builds a repository's targets: `make`, or one of the
+    /// targets that are commands of their own.
+    fn builds_targets(&self) -> bool {
+        matches!(
+            self,
+            Command::Make(_)
+                | Command::PrepareRelease(_)
+                | Command::RefreshImports(_)
+                | Command::AllImports(_)
+                | Command::Test(_)
+                | Command::UpdateRepo(_)
+        )
+    }
 }
 
 /// Run one parsed command on the threaded state, returning the model to pass on.

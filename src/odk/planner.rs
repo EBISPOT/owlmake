@@ -2339,9 +2339,15 @@ fn plan_rule_by(
 ///     otherwise expands to fourteen `imports/%_import.owl` whose mirrors are
 ///     gitignored, so a bare `om` would start re-downloading upstream ontologies;
 ///   * the ODK aggregate names are dropped for the same reason;
-///   * a member the plan cannot name is dropped with a note, since a plan that
-///     advertises a default build it cannot perform is the "nothing in a plan
-///     should be inert" failure.
+///   * a member that has a rule but no entry in the plan is dropped with a note,
+///     since a plan that advertises a default build it cannot perform is the
+///     "nothing in a plan should be inert" failure.
+///
+/// A member no rule makes is a source file: nothing builds it, and the build
+/// fails without it. A goal with a recipe is a target of its own, which asks for
+/// what it reads when it runs. A goal without one runs nothing, so the file
+/// stands in the list where the goal names it, and the run asks for it there.
+/// Whether it exists is not a question for the plan.
 ///
 /// The release artefacts and what they need are built by the release pipeline
 /// only where the goal is the release: it names it (`release`, `all`,
@@ -2481,6 +2487,12 @@ fn default_targets(
             .unwrap_or(0)
     });
 
+    // A goal with a recipe is run itself, after the work it names.
+    let goal_runs = artefacts
+        .iter()
+        .chain(prerequisites.iter())
+        .any(|p| p.target == goal && !p.steps.is_empty());
+
     let mut out: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut pushed_release = false;
@@ -2553,10 +2565,20 @@ fn default_targets(
             continue;
         }
         if !nameable.contains(m.as_str()) {
-            // A source file an artefact reads has no rule and needs none, and a
-            // target the configuration keeps for managing itself is none of the
-            // build's.
-            if covered.contains(m.as_str()) || super::makefile::inert_target(&m) {
+            // The goal's own run asks for what it needs, a phony name with no
+            // rule stands for no file, and a target the configuration keeps for
+            // managing itself is none of the build's.
+            if goal_runs || make.phony.contains(&m) || super::makefile::inert_target(&m) {
+                continue;
+            }
+            // A source file, which the run asks for in its turn.
+            if make.rule_for(&m).is_none() {
+                if seen.insert(m.clone()) {
+                    out.push(m);
+                }
+                continue;
+            }
+            if covered.contains(m.as_str()) {
                 continue;
             }
             status!(
@@ -2576,10 +2598,6 @@ fn default_targets(
     // named nowhere. Such a build would produce every artefact and publish none of
     // them. (EFO's `all` lists five prerequisites and carries no recipe, so it does
     // not reach this; a stock `all: release` does.)
-    let goal_runs = artefacts
-        .iter()
-        .chain(prerequisites.iter())
-        .any(|p| p.target == goal && !p.steps.is_empty());
     if out.is_empty() && !goal_runs {
         return release;
     }
