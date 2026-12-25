@@ -732,12 +732,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
         let target = rule.targets.first().map(String::as_str).unwrap_or_default();
         let _own = make.reading_for(target);
         // A line is read as the rule's recipe reads it: with what it needs.
-        let mut autos = Autos::default();
-        autos.set("@", target);
-        if let Some(first) = rule.prereqs.first() {
-            autos.set("<", first);
-        }
-        autos.set("^", &rule.prereqs.join(" "));
+        let mut autos = Autos::of_rule(target, &rule.prereqs, &rule.order_only, rule.stem.as_ref());
         for line in &rule.recipe {
             let words = make.line_words(line, &autos, target);
             if !words.contains(MARK) {
@@ -1032,6 +1027,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     stdout_file: None,
                     made_by: None,
                     own_rule: None,
+                    by_pattern: None,
                     always: false,
                     terminal: false,
                     own_variables: Default::default(),
@@ -1258,6 +1254,16 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         pattern_targets.iter().map(crate::plan::stems::spelled_target).collect::<Result<_>>()?;
     for a in artefacts.iter_mut().chain(&mut prerequisites).filter(|a| !make.joined_rules(&a.target).is_empty()) {
         a.own_rule = own_rule_beside(repo, make, &robot_prefix, &a.target, &stated_patterns);
+    }
+    for a in artefacts.iter_mut().chain(&mut prerequisites).filter(|a| a.own_rule.is_none() && !a.missing_rule) {
+        // What the repository's file states of a target it says itself.
+        if make.stated.contains(&a.target) {
+            continue;
+        }
+        let by_a_pattern = !make.rules.contains_key(&a.target) && make.rule_for(&a.target).is_some();
+        if by_a_pattern != crate::plan::stems::made_as_stated(&stated_patterns, a)?.is_some() {
+            a.by_pattern = Some(by_a_pattern);
+        }
     }
 
     // The switches that cover a pattern target, and whether the build keeps
@@ -2139,6 +2145,7 @@ fn plan_rule_read(
             stdout_file: None,
             made_by: Some(lead.clone()),
             own_rule: None,
+            by_pattern: None,
             always: false,
             terminal: false,
             own_variables: Default::default(),
@@ -2147,8 +2154,6 @@ fn plan_rule_read(
         });
     }
     let _own = make.reading_for(target);
-    let mut autos = Autos::default();
-    autos.set("@", target);
     // For a pattern rule, make substitutes the stem for `%` in the prerequisites
     // before they reach `$<`/`$^` — AND, under `.SECONDEXPANSION`, expands what
     // the stem substitution exposes. `expanded_prereqs` is the one place that
@@ -2168,21 +2173,28 @@ fn plan_rule_read(
     // `needs` below takes the full set, order-only included, because the graph
     // wants those edges.
     let prereqs: Vec<String> = expanded_prereqs_opt(repo, rule, stem.as_ref(), target, false);
-    let set_needs = |autos: &mut Autos, prereqs: &[String]| {
-        autos.set("<", prereqs.first().map_or("", String::as_str));
-        autos.set("^", &prereqs.join(" "));
-    };
-    set_needs(&mut autos, &prereqs);
-    if let Some(s) = stem.as_ref().or(rule.stem.as_ref()) {
-        autos.set("*", &s.whole());
-    }
+    // The order-only half of the same expansion. It is recorded separately because
+    // the two answer different questions: everything here is a dependency the
+    // graph must satisfy, and none of it decides whether this target is stale.
+    let order_only: Vec<String> = expanded_prereqs(repo, rule, stem.as_ref(), target)
+        .into_iter()
+        .filter(|p| !prereqs.contains(p))
+        .collect();
+    // A target that needs itself is made without: the dependency is dropped when the
+    // rule is used, so none of its lines reads the name as something it is made
+    // from. It stays among `needs`, where it says which names a pattern rule is for:
+    // `%.y: a.y` makes `a.y` only where `a.y` is there or named.
+    let prereq_input = prereqs.first().filter(|first| *first != target).map(|first| first_prerequisite(first, target));
+    let without_itself = |names: Vec<String>| -> Vec<String> { names.into_iter().filter(|n| n != target).collect() };
+    let (prereqs, order_only) = (without_itself(prereqs), without_itself(order_only));
+    let mut autos = Autos::of_rule(target, &prereqs, &order_only, stem.as_ref().or(rule.stem.as_ref()));
     // Where the target has several double-colon rules, the recipe holds the lines
     // of each in turn, and each has what that rule needs: the line each begins at.
     let mut begins: std::collections::BTreeMap<usize, Vec<String>> = Default::default();
     let mut at = 0;
     for (lines, needs) in &rule.several {
         let one = super::makefile::Rule { prereqs: needs.clone(), order_only: Vec::new(), ..rule.clone() };
-        begins.insert(at, expanded_prereqs_opt(repo, &one, stem.as_ref(), target, false));
+        begins.insert(at, without_itself(expanded_prereqs_opt(repo, &one, stem.as_ref(), target, false)));
         at += lines;
     }
     // A recorded recipe says HOW to build this target; WHETHER to build it is the
@@ -2192,7 +2204,6 @@ fn plan_rule_read(
     // one run's switches into a plan meant to be portable: planned under `MIR=false`,
     // MONDO's recipes would record the permanently-dead `[ false = true ]`, with
     // every fetch beneath it unreachable however the plan was later invoked.
-    let prereq_input = prereqs.first().map(|first| first_prerequisite(first, target));
     // What the recipe's FIRST invocation opens its pipeline with, which is what
     // the pipeline actually reads. A rule's first prerequisite is a dependency
     // edge; only a recipe that spells `$<` also makes it the input.
@@ -2229,7 +2240,7 @@ fn plan_rule_read(
     let as_lines = runs_as_lines(make, &rule.recipe, &autos, target, robot_prefix);
     for (at, line) in rule.recipe.iter().enumerate() {
         if let Some(needs) = begins.get(&at) {
-            set_needs(&mut autos, needs);
+            autos.set_needs(needs);
         }
         // A recipe-time `$(eval VAR := VALUE)` assignment produces no command. It
         // is resolved HERE, at ingest, so the recorded step carries the real command
@@ -2440,14 +2451,6 @@ fn plan_rule_read(
     // by `crate::plan::gaps::term_file_gaps`, the same function the loader calls,
     // so a plan cannot report different gaps depending on how it was obtained.
     let gaps: Vec<String> = steps.iter().flat_map(|s| s.gaps()).collect();
-    // The order-only half of the same expansion. It is recorded separately because
-    // the two answer different questions: everything here is a dependency the
-    // graph must satisfy, and none of it decides whether this target is stale.
-    let order_only: Vec<String> = {
-        let all = expanded_prereqs(repo, rule, stem.as_ref(), target);
-        let normal = expanded_prereqs_opt(repo, rule, stem.as_ref(), target, false);
-        all.into_iter().filter(|p| !normal.contains(p)).collect()
-    };
     // Only a recipe that THREADS A MODEL can be side-effect only in the sense
     // the executor asks about: whether the pipeline's final model may be
     // materialised at the target path. A rule of shell commands alone owns its
@@ -2479,6 +2482,7 @@ fn plan_rule_read(
         stdout_file,
         made_by: None,
         own_rule: None,
+        by_pattern: None,
         // Filled in once every target is known, by `attach_branches`.
         branches: Vec::new(),
         // A pattern-rule instantiation whose concrete name the configuration
@@ -2710,8 +2714,9 @@ fn default_targets(
     let needs_of = |t: &str| -> Vec<String> {
         match planned(t) {
             Some(a) => a.needs.clone(),
-            // A name a pattern rule fits and the plan has no target for.
-            None if files.contains(t) || make.fits_by_its_last_part(t) => Vec::new(),
+            // A name a pattern rule fits and the plan has no target for. A rule for any
+            // name at all would give one more for each it is asked of.
+            None if files.contains(t) || make.fits_by_its_last_part(t) || make.fits_as_any_name(t) => Vec::new(),
             None => make
                 .rule_for(t)
                 .map(|(r, stem)| expanded_prereqs(repo, r, stem.as_ref(), t))
@@ -4680,6 +4685,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         stdout_file: None,
         made_by: None,
         own_rule: None,
+        by_pattern: None,
         always: false,
         terminal: false,
         own_variables: Default::default(),
@@ -4712,6 +4718,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         stdout_file: None,
         made_by: None,
         own_rule: None,
+        by_pattern: None,
         always: false,
         terminal: false,
         own_variables: Default::default(),
@@ -4738,6 +4745,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             stdout_file: None,
             made_by: None,
             own_rule: None,
+            by_pattern: None,
             always: false,
             terminal: false,
             own_variables: Default::default(),
@@ -4846,6 +4854,13 @@ pub(crate) const EXEC_VARS: [&str; 7] = [
     "MIRRORDIR",
 ];
 
+/// What a recipe line of `rule`, the rule for `target`, reads its prerequisites and
+/// its name as.
+fn bound_for(repo: &OdkRepo, rule: &super::makefile::Rule, stem: Option<&Stem>, target: &str) -> Autos {
+    let prereqs = expanded_prereqs_opt(repo, rule, stem, target, false);
+    Autos::of_rule(target, &prereqs, &expanded_prereqs(repo, rule, stem, target), stem.or(rule.stem.as_ref()))
+}
+
 /// The IRI a mirror recipe reads DIRECTLY, if it reads one.
 ///
 /// Most ODK mirror rules download to a file first (`curl … -o mirror/<id>.owl`),
@@ -4860,16 +4875,7 @@ pub(crate) const EXEC_VARS: [&str; 7] = [
 fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
     for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
-        let mut autos = Autos::default();
-        autos.set("@", &target);
-        let prereqs = expanded_prereqs_opt(repo, rule, stem.as_ref(), &target, false);
-        if let Some(first) = prereqs.first() {
-            autos.set("<", first);
-        }
-        autos.set("^", &prereqs.join(" "));
-        if let Some(s) = &stem {
-            autos.set("*", &s.whole());
-        }
+        let mut autos = bound_for(repo, rule, stem.as_ref(), &target);
         for line in &rule.recipe {
             // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
             if let Some((name, value)) = parse_eval_assignment(line.trim(), &repo.make, &autos) {
@@ -4960,20 +4966,11 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
         if installs_staged_mirror(rule) {
             continue;
         }
-        let mut autos = Autos::default();
-        autos.set("@", &target);
-        let prereqs = expanded_prereqs_opt(repo, rule, stem.as_ref(), &target, false);
-        if let Some(first) = prereqs.first() {
-            autos.set("<", first);
-        }
-        autos.set("^", &prereqs.join(" "));
-        // The pattern stem. Without it MONDO's copy guard
+        // With the pattern stem, or MONDO's copy guard
         // `[ -f $(TMPDIR)/mirror-$*.owl ]` would expand to `tmp/mirror-.owl`, a
         // file that never exists — so the test would silently fail and the mirror
         // would never be updated.
-        if let Some(s) = &stem {
-            autos.set("*", &s.whole());
-        }
+        let mut autos = bound_for(repo, rule, stem.as_ref(), &target);
         // Inside a mirror recipe the ODK build-mode flags are TRUE by construction.
         // These steps are recorded as `imports[].mirror_steps`, and the executor
         // reaches them only from `build_imports_fresh` — i.e. `--imports fresh`.
@@ -5539,14 +5536,18 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
     let target = format!("imports/{}_import.owl", p.id);
     let mut visited = std::collections::HashSet::new();
     let mut cur = target.clone();
-    let mut chain: Vec<(Vec<String>, Vec<String>, String, Option<Stem>)> = Vec::new();
+    // Each recipe, with what its lines read.
+    let mut chain: Vec<(Vec<String>, Autos)> = Vec::new();
     while visited.insert(cur.clone()) && chain.len() < 16 {
         let Some((rule, stem)) = make.rule_for(&cur) else { break };
-        let prereqs: Vec<String> = match &stem {
-            Some(s) => rule.prereqs.iter().map(|q| s.names(q, "%")).collect(),
-            None => rule.prereqs.clone(),
+        let named = |list: &[String]| -> Vec<String> {
+            match &stem {
+                Some(s) => list.iter().map(|q| s.names(q, "%")).collect(),
+                None => list.to_vec(),
+            }
         };
-        chain.push((rule.recipe.clone(), prereqs.clone(), cur.clone(), stem.clone()));
+        let prereqs = named(&rule.prereqs);
+        chain.push((rule.recipe.clone(), Autos::of_rule(&cur, &prereqs, &named(&rule.order_only), stem.as_ref().or(rule.stem.as_ref()))));
         match prereqs.first() {
             Some(inp)
                 if inp.starts_with("imports/")
@@ -5568,25 +5569,12 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
     chain.reverse();
     let mut steps = Vec::new();
     let mut captures = super::makefile::Captures::default();
-    let bound = |(_, prereqs, tgt, stem): &(Vec<String>, Vec<String>, String, Option<Stem>)| {
-        let mut autos = Autos::default();
-        autos.set("@", tgt);
-        if let Some(first) = prereqs.first() {
-            autos.set("<", first);
-        }
-        autos.set("^", &prereqs.join(" "));
-        if let Some(s) = stem {
-            autos.set("*", &s.whole());
-        }
-        autos
-    };
     // The recipes of the chain are one pipeline, so they run one way.
-    let as_lines = chain.iter().any(|link| runs_as_lines(make, &link.0, &bound(link), &target, &robot_prefix));
-    for link in &chain {
-        let (recipe, mut autos) = (&link.0, bound(link));
+    let as_lines = chain.iter().any(|link| runs_as_lines(make, &link.0, &link.1, &target, &robot_prefix));
+    for (recipe, mut autos) in chain {
         // Same reasoning as `plan_rule`: this chain builds an import module, so the
         // flags that gate importing are settled before it is reached.
-        for line in recipe {
+        for line in &recipe {
             // As in `plan_rule`: an `$(eval)` assignment is consumed, not expanded.
             if let Some((name, value)) = parse_eval_assignment(line.trim(), make, &autos) {
                 autos.set(&name, &value);
@@ -6148,7 +6136,7 @@ pub(super) fn expanded_prereqs_opt(
             repo.make
                 .expand_prerequisites(&p, &autos, target)
                 .split_whitespace()
-                .map(|word| format!("{folder}{word}"))
+                .map(|word| format!("{folder}{}", crate::plan::plain_name(word)))
                 // A target made from each name of a pattern is named as its
                 // own rule names it.
                 .map(|word| repo.make.ruled_name(&word).unwrap_or(word))

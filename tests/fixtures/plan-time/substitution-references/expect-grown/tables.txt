@@ -1,0 +1,4 @@
+tables/a.was for a.made
+tables/b.was for b.made
+tables/c.was for c.made
+-i a -i b -i c
