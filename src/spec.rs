@@ -6105,7 +6105,7 @@ mod format_floor_tests {
         // the generation a build that states none follows. The field is as it was.
         // An older build reads the file and writes the frames, which it does for
         // any stated version, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "cebd46637ba3cae0";
+        const PLAN_SCHEMA_DIGEST: &str = "c878a9c2991ed1d4";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
