@@ -4517,10 +4517,11 @@ fn mirror_input_iri(repo: &OdkRepo, id: &str) -> Option<String> {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
         let mut autos = Autos::default();
         autos.set("@", &target);
-        if let Some(first) = rule.prereqs.first() {
+        let prereqs = expanded_prereqs_opt(repo, rule, stem.as_ref(), &target, false);
+        if let Some(first) = prereqs.first() {
             autos.set("<", first);
         }
-        autos.set("^", &rule.prereqs.join(" "));
+        autos.set("^", &prereqs.join(" "));
         if let Some(s) = &stem {
             autos.set("*", &s.whole());
         }
@@ -4561,12 +4562,8 @@ fn mirror_inputs(repo: &OdkRepo, id: &str) -> Vec<String> {
     for target in [format!("mirror-{id}"), format!("mirror/{id}.owl")] {
         let Some((rule, stem)) = repo.make.rule_for(&target) else { continue };
         // Order-only prerequisites (`| $(TMPDIR)`) are none of these.
-        for p in &rule.prereqs {
-            let p = match &stem {
-                Some(s) => s.names(p.trim(), "%"),
-                None => p.trim().to_string(),
-            };
-            if p.is_empty() || p.starts_with("mirror-") {
+        for p in expanded_prereqs_opt(repo, rule, stem.as_ref(), &target, false) {
+            if p.starts_with("mirror-") {
                 continue;
             }
             let made = p.contains('/') && repo.make.rule_for(&p).is_some() || makes_no_file(repo, &p);
@@ -4620,10 +4617,11 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
         }
         let mut autos = Autos::default();
         autos.set("@", &target);
-        if let Some(first) = rule.prereqs.first() {
+        let prereqs = expanded_prereqs_opt(repo, rule, stem.as_ref(), &target, false);
+        if let Some(first) = prereqs.first() {
             autos.set("<", first);
         }
-        autos.set("^", &rule.prereqs.join(" "));
+        autos.set("^", &prereqs.join(" "));
         // The pattern stem. Without it MONDO's copy guard
         // `[ -f $(TMPDIR)/mirror-$*.owl ]` would expand to `tmp/mirror-.owl`, a
         // file that never exists — so the test would silently fail and the mirror
