@@ -28,6 +28,10 @@ use horned_owl::model::{
 
 use crate::model::Model;
 
+mod define;
+
+pub use define::{Definable, Defined};
+
 /// Concept-name id. `TOP` and `BOT` are reserved.
 pub type CId = u32;
 /// Object-property (role) id.
@@ -121,6 +125,7 @@ struct Axioms {
 }
 
 /// Mutable saturation state.
+#[derive(Default)]
 struct State {
     /// S(C): the set of concept names subsuming C, indexed by C.
     s: Vec<HashSet<CId>>,
@@ -650,6 +655,46 @@ impl Reasoner {
         if timing {
             status!("el: direct-subsumptions {:.1}s ({} edges)", t0.elapsed().as_secs_f64(), out.len());
         }
+        out
+    }
+
+    /// [`Reasoner::direct_subsumptions`] of the classes `subs` alone.
+    pub fn direct_subsumptions_of(&self, subs: &[String]) -> Vec<(String, String)> {
+        let ids: Vec<CId> = subs.iter().filter_map(|c| self.named_id(c)).collect();
+        let mut out = self.direct_subsumptions_chunk(&ids);
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// The id of the named class `iri`, neither ⊤ nor ⊥.
+    fn named_id(&self, iri: &str) -> Option<CId> {
+        let &c = self.iri_to_cid.get(iri)?;
+        (c != TOP && c != BOT && self.is_named[c as usize]).then_some(c)
+    }
+
+    /// The named classes that subsume `iri`, itself, ⊤ and ⊥ left out: what
+    /// [`Reasoner::all_subsumptions`] pairs it with.
+    pub fn superclasses(&self, iri: &str) -> impl Iterator<Item = &str> + '_ {
+        let sub = self.named_id(iri);
+        sub.into_iter().flat_map(move |c| {
+            self.state.s[c as usize]
+                .iter()
+                .filter(move |&&d| d != c && d != TOP && d != BOT && self.is_named[d as usize])
+                .filter_map(|&d| self.class_iri[d as usize].as_deref())
+        })
+    }
+
+    /// The named classes `iri` subsumes, itself, ⊤ and ⊥ left out, sorted.
+    pub fn subclasses(&self, iri: &str) -> Vec<String> {
+        let Some(d) = self.named_id(iri) else { return Vec::new() };
+        let mut out: Vec<String> = self
+            .named
+            .iter()
+            .filter(|&&c| c != d && c != TOP && c != BOT && self.state.s[c as usize].contains(&d))
+            .filter_map(|&c| self.class_iri[c as usize].clone())
+            .collect();
+        out.sort();
         out
     }
 
@@ -1666,13 +1711,8 @@ impl Builder {
         }
     }
 
-    fn finish(mut self, timing: bool, t0: crate::time::Instant) -> Reasoner {
-        // Conjunction optimization: don't materialize "definition" conjunction
-        // concepts as subsumers; fire their targets directly.
-        self.inline_passthrough_conjunctions(timing);
-        let n_classes = self.class_iri.len();
-
-        // Build axiom indexes.
+    /// The axiom indexes saturation reads the normal forms from.
+    fn index(&self) -> Axioms {
         let mut ax = Axioms::default();
         for nf in &self.nfs {
             match *nf {
@@ -1721,30 +1761,24 @@ impl Builder {
                 ax.member_unions.entry(m).or_default().push(*u);
             }
         }
+        ax
+    }
 
-        let mut state = State {
-            s: Vec::new(),
-            r_succ: HashMap::default(),
-            r_pred: HashMap::default(),
-            union_subs: HashMap::default(),
-            agenda: Vec::new(),
-            scratch: Vec::new(),
-        };
+    fn finish(mut self, timing: bool, t0: crate::time::Instant) -> Reasoner {
+        // Conjunction optimization: don't materialize "definition" conjunction
+        // concepts as subsumers; fire their targets directly.
+        self.inline_passthrough_conjunctions(timing);
+        let n_classes = self.class_iri.len();
+        let ax = self.index();
+
+        let mut state = State::default();
 
         // Choose the saturation engine. The parallel engine reproduces the serial
         // result exactly (confluent Horn EL), so it is used for any large
         // ontology — except under WHELK union-elimination, which is non-confluent
         // and stays serial. `OWLMAKE_PARALLEL=0|1` forces the choice.
         let whelk = WHELK_MODE.with(|m| m.get());
-        // Worker count. Peak memory grows with the parallel frontier (≈ worker
-        // count × ontology size), so cap workers by the RAM actually available so
-        // a big ontology can't OOM. `OWLMAKE_WORKERS` overrides outright.
-        let cores = std::thread::available_parallelism().map(|p| p.get()).unwrap_or(1);
-        let workers = std::env::var("OWLMAKE_WORKERS")
-            .ok()
-            .and_then(|s| s.parse::<usize>().ok())
-            .filter(|&w| w >= 1)
-            .unwrap_or_else(|| worker_budget(cores, n_classes));
+        let workers = workers_for(n_classes);
         // The engine is chosen from the ONTOLOGY, deterministically. There is no
         // `OWLMAKE_PARALLEL` override: the parallel saturation reproduces the
         // serial result exactly only for confluent Horn EL, so an environment
@@ -1752,7 +1786,7 @@ impl Builder {
         // INFERS — the one class of difference a plan can never account for. If
         // the two engines can disagree on an input owlmake accepts, that is a bug
         // to fix, not a knob to expose.
-        let parallel = !whelk && workers > 1 && n_classes >= 20_000;
+        let parallel = !whelk && workers > 1;
 
         if timing {
             status!(
@@ -1769,7 +1803,7 @@ impl Builder {
                 v.sort_unstable();
                 v
             };
-            let (s, r_succ) = saturate_parallel(
+            let (s, r_succ) = subsumers_and_links(saturate_parallel(
                 &ax,
                 n_classes,
                 &self.reflexive,
@@ -1777,7 +1811,7 @@ impl Builder {
                 &self.top_roles,
                 &individuals,
                 workers,
-            );
+            ));
             state.s = s;
             state.r_succ = r_succ;
         } else {
@@ -1885,6 +1919,12 @@ impl Builder {
             );
         }
 
+        self.classified(state)
+    }
+
+    /// The classification `state` holds, taking the names out of the builder.
+    fn classified(&mut self, state: State) -> Reasoner {
+        let n_classes = self.class_iri.len();
         let named: Vec<CId> = (0..n_classes as CId)
             .filter(|&c| self.class_iri[c as usize].is_some() && !self.individuals.contains(&c))
             .collect();
@@ -1896,15 +1936,15 @@ impl Builder {
         individuals.sort_unstable();
 
         Reasoner {
-            class_iri: self.class_iri,
-            iri_to_cid: self.iri_to_cid,
-            role_iri: self.role_iri,
+            class_iri: std::mem::take(&mut self.class_iri),
+            iri_to_cid: std::mem::take(&mut self.iri_to_cid),
+            role_iri: std::mem::take(&mut self.role_iri),
             state,
             ignored: self.ignored,
             named,
             is_named,
             individuals,
-            probes: self.probes,
+            probes: std::mem::take(&mut self.probes),
         }
     }
 }
@@ -2045,6 +2085,23 @@ fn spawn_mem_watchdog() -> MemGuard {
     MemGuard(())
 }
 
+/// How many workers saturate an ontology of `n_classes` concepts: one for a
+/// small one, which is saturated before more could be put to work, and as many
+/// as the machine affords for any other. Peak memory grows with the parallel
+/// frontier (≈ worker count × ontology size), so the count is capped by the RAM
+/// actually available. `OWLMAKE_WORKERS` overrides the cap.
+fn workers_for(n_classes: usize) -> usize {
+    if n_classes < 20_000 {
+        return 1;
+    }
+    let cores = std::thread::available_parallelism().map(|p| p.get()).unwrap_or(1);
+    std::env::var("OWLMAKE_WORKERS")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .filter(|&w| w >= 1)
+        .unwrap_or_else(|| worker_budget(cores, n_classes))
+}
+
 /// Choose a worker count. The parallel engine's peak memory is dominated by the
 /// saturation *wavefront* (≈ the real work) and the shared `S`-sets/links, which
 /// are essentially independent of the worker count — so throttling workers loses
@@ -2136,9 +2193,66 @@ impl Shared {
     }
 }
 
-/// Classify in parallel. Returns the saturated `S`-sets and a `r_succ` map (rebuilt
-/// from forward links, for `materialize`). Mirrors the seeding done in `finish`.
-#[allow(clippy::too_many_arguments)]
+/// The conclusions the contexts `contexts` start from: `S(c) ⊇ {c, ⊤}`, and the
+/// self-loop of every reflexive role with the range it gives.
+fn seed_contexts(
+    ax: &Axioms,
+    contexts: std::ops::Range<CId>,
+    reflexive: &[RId],
+    eff_range: &HashMap<RId, Vec<CId>>,
+    push: &mut impl FnMut(PMsg),
+) {
+    for c in contexts.clone() {
+        push(PMsg::Sub(c, c));
+        if c != TOP {
+            push(PMsg::Sub(c, TOP));
+        }
+    }
+    // Reflexive roles: (c,c) ∈ R(r) for every c, plus range(r) ⊑ c.
+    for &r in reflexive {
+        let rng = eff_range.get(&r).map(|v| v.as_slice()).unwrap_or(&[]);
+        for c in contexts.clone() {
+            for &s in role_supers(ax, r) {
+                push(PMsg::Back(c, s, c));
+                if ax.chain_second_roles.contains(&s) {
+                    push(PMsg::Fwd(c, s, c));
+                }
+            }
+            for &rc in rng {
+                push(PMsg::Sub(c, rc));
+            }
+        }
+    }
+}
+
+/// The links the universal role starts from: ⊤ →rt a for every individual a.
+fn seed_universal_role(
+    ax: &Axioms,
+    top_roles: &HashSet<RId>,
+    individuals: &[CId],
+    push: &mut impl FnMut(PMsg),
+) {
+    for &rt in top_roles {
+        for &a in individuals {
+            for &s in role_supers(ax, rt) {
+                push(PMsg::Back(a, s, TOP));
+                if ax.chain_second_roles.contains(&s) {
+                    push(PMsg::Fwd(TOP, s, a));
+                }
+            }
+        }
+    }
+}
+
+/// The super-roles of `r`, itself among them: `role_sub` holds every role's
+/// reflexive-transitive super-set, so this is empty for no role the role box
+/// was closed over.
+fn role_supers(ax: &Axioms, r: RId) -> &[RId] {
+    ax.role_sub.get(&r).map(|v| v.as_slice()).unwrap_or(&[])
+}
+
+/// Classify in parallel: every context's subsumers and links, saturated.
+/// Mirrors the seeding done in `finish`.
 fn saturate_parallel(
     ax: &Axioms,
     n_classes: usize,
@@ -2147,7 +2261,7 @@ fn saturate_parallel(
     top_roles: &HashSet<RId>,
     individuals: &[CId],
     n_workers: usize,
-) -> (Vec<HashSet<CId>>, HashMap<(RId, CId), HashSet<CId>>) {
+) -> Shared {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     use std::sync::Mutex;
 
@@ -2166,9 +2280,6 @@ fn saturate_parallel(
     let linked = AtomicUsize::new(0);
 
     // Seed: route each initial conclusion to the inbox of its owning worker.
-    // `role_sub` holds every role's reflexive-transitive super-set (incl. itself),
-    // so this is never empty for a real role id.
-    let role_supers = |r: RId| ax.role_sub.get(&r).map(|v| v.as_slice()).unwrap_or(&[]);
     if !matches!(std::env::var("OWLMAKE_PROGRESS").ok().as_deref(), Some("0")) {
         status!("seed: building initial frontier ({n_classes} contexts, ×{n} workers)…");
     }
@@ -2177,39 +2288,8 @@ fn saturate_parallel(
         let mut push = |m: PMsg| {
             guards[pmsg_target(&m) as usize % n].push(m);
         };
-        // S(c) ⊇ {c, ⊤}
-        for c in 0..n_classes as CId {
-            push(PMsg::Sub(c, c));
-            if c != TOP {
-                push(PMsg::Sub(c, TOP));
-            }
-        }
-        // Reflexive roles: (c,c) ∈ R(r) for every c, plus range(r) ⊑ c.
-        for &r in reflexive {
-            let rng = eff_range.get(&r).cloned().unwrap_or_default();
-            for c in 0..n_classes as CId {
-                for &s in role_supers(r) {
-                    push(PMsg::Back(c, s, c));
-                    if ax.chain_second_roles.contains(&s) {
-                        push(PMsg::Fwd(c, s, c));
-                    }
-                }
-                for &rc in &rng {
-                    push(PMsg::Sub(c, rc));
-                }
-            }
-        }
-        // Universal role: ⊤ →rt a for every individual a.
-        for &rt in top_roles {
-            for &a in individuals {
-                for &s in role_supers(rt) {
-                    push(PMsg::Back(a, s, TOP));
-                    if ax.chain_second_roles.contains(&s) {
-                        push(PMsg::Fwd(TOP, s, a));
-                    }
-                }
-            }
-        }
+        seed_contexts(ax, 0..n_classes as CId, reflexive, eff_range, &mut push);
+        seed_universal_role(ax, top_roles, individuals, &mut push);
         let total: usize = guards.iter().map(|g| g.len()).sum();
         pending.store(total, SeqCst);
     }
@@ -2323,7 +2403,7 @@ fn saturate_parallel(
                                 Some(m) => {
                                     process_pmsg(
                                         m, w, n, shared, ax, &mut local, &mut out, &mut inserted,
-                                        &mut links,
+                                        &mut links, &mut (),
                                     );
                                     steps += 1;
                                 }
@@ -2388,11 +2468,16 @@ fn saturate_parallel(
         );
     }
 
-    // Move S-sets out of the cells and rebuild r_succ by inverting the backward
-    // links. The backward store carries every link of every role — the forward
-    // store holds only the roles the chain rule consumes — and `materialize`
-    // reads r_succ for arbitrary roles, so the rebuild must come from the
-    // complete side.
+    shared
+}
+
+/// The subsumer sets of a saturated state, and its links by role and subject.
+///
+/// The links are the backward ones inverted. The backward store carries every
+/// link of every role — the forward store holds only the roles the chain rule
+/// consumes — and `materialize` reads links of arbitrary roles, so they come
+/// from the complete side.
+fn subsumers_and_links(shared: Shared) -> (Vec<HashSet<CId>>, HashMap<(RId, CId), HashSet<CId>>) {
     let s: Vec<HashSet<CId>> = shared.s.into_iter().map(|c| c.into_inner()).collect();
     let mut r_succ: HashMap<(RId, CId), HashSet<CId>> = HashMap::default();
     for (c, cell) in shared.back.into_iter().enumerate() {
@@ -2405,8 +2490,25 @@ fn saturate_parallel(
     (s, r_succ)
 }
 
+/// Told of every conclusion [`process_pmsg`] adds to the state. `()` keeps none.
+trait Additions {
+    /// `d` was added to S(c).
+    fn subsumer(&mut self, _c: CId, _d: CId) {}
+    /// A filler was appended to `fillsubs[c]`.
+    fn filler(&mut self, _c: CId) {}
+    /// `x` was added to the `r`-predecessors of `c`.
+    fn back(&mut self, _c: CId, _r: RId, _x: CId) {}
+    /// `z` was added to the `r`-successors of `c`.
+    fn fwd(&mut self, _c: CId, _r: RId, _z: CId) {}
+    /// `x` was registered under the union `d`.
+    fn union_sub(&mut self, _d: CId, _x: CId) {}
+}
+
+impl Additions for () {}
+
 /// Apply one completion message to its (owner-exclusive) context, emitting
 /// follow-on conclusions to `local` (same worker) or to peer inboxes.
+#[allow(clippy::too_many_arguments)]
 fn process_pmsg(
     m: PMsg,
     w: usize,
@@ -2417,6 +2519,7 @@ fn process_pmsg(
     out: &mut [Vec<PMsg>],
     inserted: &mut usize,
     links: &mut usize,
+    added: &mut impl Additions,
 ) {
     macro_rules! emit {
         ($msg:expr) => {{
@@ -2461,6 +2564,7 @@ fn process_pmsg(
                 return;
             }
             *inserted += 1;
+            added.subsumer(c, d);
             // CR1: d ⊑ e
             if let Some(es) = ax.sub.get(&d) {
                 for &e in es {
@@ -2508,6 +2612,7 @@ fn process_pmsg(
                 // inserted into S(c), so it isn't already here — no dedup needed.)
                 let fs = unsafe { &mut *shared.fillsubs[ci].get() };
                 fs.push(d);
+                added.filler(c);
             }
             if d == BOT || d_is_filler {
                 let back_c = unsafe { &*shared.back[ci].get() };
@@ -2553,6 +2658,7 @@ fn process_pmsg(
                 return;
             }
             *links += 1;
+            added.back(c, r, x);
             let s_c = unsafe { &*shared.s[ci].get() };
             // CR5: ⊥ ∈ S(c) ⇒ ⊥ ∈ S(x)
             if s_c.contains(&BOT) {
@@ -2613,6 +2719,7 @@ fn process_pmsg(
                 return;
             }
             *links += 1;
+            added.fwd(c, r, z);
             // CR7 (c is the middle node, c →r z is the second edge).
             if let Some(chs) = ax.chain_by_second.get(&r) {
                 let back_c = unsafe { &*shared.back[ci].get() };
@@ -2631,6 +2738,7 @@ fn process_pmsg(
             if !us.insert(x) {
                 return;
             }
+            added.union_sub(d, x);
             let s_d = unsafe { &*shared.s[di].get() };
             for &e in s_d.iter() {
                 emit!(PMsg::Sub(x, e));

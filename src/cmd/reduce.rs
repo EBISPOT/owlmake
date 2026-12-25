@@ -225,27 +225,77 @@ fn redundant_over_expressions(model: &Model, opts: &ReduceOptions) -> Result<Has
     for eq in equivalences {
         ont.insert(eq);
     }
+    status!("reduce: classifying the hierarchy of {} axiom(s)", tested.len());
     let classified =
         Classification::of(&Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes)), opts.reasoner)?;
     if !classified.consistent() {
         status!("reduce: the ontology is inconsistent; no axiom is removed");
         return Ok(HashSet::new());
     }
+    let total = tested.len();
+    let mut bar = crate::progress::Progress::new("reduce", 0);
     let mut redundant = HashSet::new();
-    for (ac, sub, sup, anonymous) in tested {
+    let betweens = Betweens::new(&classified, asserted.keys().map(String::as_str).collect());
+    // The asserted subclasses above an anonymous one, which several axioms can
+    // be about.
+    let mut above_sub: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (n, (ac, sub, sup, anonymous)) in tested.iter().enumerate() {
+        if n % 1024 == 0 {
+            bar.line(&format!("reduce: checked {n} of {total} axioms"));
+        }
         if opts.preserve_annotated && !ac.ann.is_empty() {
             continue;
         }
-        let mut is_redundant = asserted[&sub].iter().any(|y| classified.above(y, &sup));
-        if !is_redundant && anonymous {
-            is_redundant =
-                asserted.keys().any(|between| classified.above(&sub, between) && classified.above(between, &sup));
+        let mut is_redundant = asserted[sub].iter().any(|y| classified.above(y, sup));
+        if !is_redundant && *anonymous {
+            is_redundant = above_sub
+                .entry(sub)
+                .or_insert_with(|| betweens.above(sub))
+                .iter()
+                .any(|between| classified.above(between, sup));
         }
         if is_redundant {
-            redundant.insert(ac.clone());
+            redundant.insert((*ac).clone());
         }
     }
+    status!("reduce: {} of {total} axiom(s) are redundant", redundant.len());
     Ok(redundant)
+}
+
+/// The classes a root `SubClassOf` is asserted of, asked for those that lie
+/// strictly above a class.
+struct Betweens<'a> {
+    classified: &'a Classification,
+    classes: HashSet<&'a str>,
+    /// Those `owl:Thing` is a subclass of, which lie above a class whether or
+    /// not its own superclasses record them.
+    top: Vec<&'a str>,
+}
+
+impl<'a> Betweens<'a> {
+    fn new(classified: &'a Classification, classes: HashSet<&'a str>) -> Self {
+        let top = classes.iter().copied().filter(|c| classified.is_top(c)).collect();
+        Betweens { classified, classes, top }
+    }
+
+    /// Those strictly above `sub`: looked for among its superclasses where the
+    /// classification lists them, and one by one where it does not.
+    fn above(&self, sub: &str) -> Vec<&'a str> {
+        match self.classified.superclasses(sub) {
+            Some(sups) => {
+                let mut out: Vec<&str> = sups
+                    .into_iter()
+                    .filter_map(|c| self.classes.get(c).copied())
+                    .chain(self.top.iter().copied())
+                    .filter(|c| self.classified.above(sub, c))
+                    .collect();
+                out.sort_unstable();
+                out.dedup();
+                out
+            }
+            None => self.classes.iter().copied().filter(|c| self.classified.above(sub, c)).collect(),
+        }
+    }
 }
 
 /// The redundant `SubClassOf` axioms of the root between named classes: every
@@ -387,6 +437,34 @@ impl Classification {
             Classification::Dl { consistent, .. } => *consistent,
             Classification::Whelk(w) => w.is_consistent(),
             Classification::Told(_) => true,
+        }
+    }
+
+    /// Whether `c` is `owl:Thing`, for a classification that lists superclasses
+    /// ([`Self::superclasses`]).
+    fn is_top(&self, c: &str) -> bool {
+        c == OWL_THING
+            || match self {
+                Classification::El { reasoner, .. } => reasoner.is_subsumed(OWL_THING, c),
+                Classification::Dl { top, .. } => top.contains(c),
+                Classification::Whelk(_) | Classification::Told(_) => false,
+            }
+    }
+
+    /// The superclasses recorded for `y`. With the classes that are `owl:Thing`
+    /// they are all that can lie above it. `None` for a class that is
+    /// `owl:Nothing`, below every other, and for a classification that keeps no
+    /// such list.
+    fn superclasses(&self, y: &str) -> Option<Vec<&str>> {
+        match self {
+            _ if y == OWL_NOTHING => None,
+            Classification::El { reasoner, unsatisfiable } if !unsatisfiable.contains(y) => {
+                Some(reasoner.superclasses(y).collect())
+            }
+            Classification::Dl { unsatisfiable, supers, .. } if !unsatisfiable.contains(y) => {
+                Some(supers.get(y).into_iter().flatten().map(String::as_str).collect())
+            }
+            _ => None,
         }
     }
 

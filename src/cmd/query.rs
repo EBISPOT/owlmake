@@ -2238,7 +2238,46 @@ pub fn step(
         model = out;
     }
 
-    let mut q = Queryable::from_model(&model)?;
+    if asks_a_query(args) {
+        run_queries(&model, args, explicit_fmt, use_graphs, on_disk)?;
+    } else if args.update.is_empty() {
+        bail!("query requires --query/--query-string, --construct, --select, --query-pair, --queries, or --update");
+    }
+
+    // If only updates ran (no query wrote to --output), save the updated model.
+    // Only a *single*-form query (no dedicated OUTPUT) consumes --output — which,
+    // since `--select`/`--construct` chunk in twos, is an ODD-length list.
+    let wrote_output = args.query.len() == 1
+        || args.query_string.is_some()
+        || args.construct.len() % 2 == 1
+        || args.select.len() % 2 == 1;
+    if !wrote_output {
+        crate::cmd::maybe_save(&mut model, args.output.as_deref(), None)?;
+    }
+
+    // Remove the on-disk TDB dataset unless --keep-tdb-mappings was given.
+    crate::cmd::cleanup_tdb(tdb, keep_tdb_mappings);
+
+    Ok(Some(model))
+}
+
+/// Whether the command line gives a query to run, beside the updates.
+fn asks_a_query(args: &Args) -> bool {
+    args.query_string.is_some()
+        || [&args.query, &args.query_pairs, &args.queries, &args.construct, &args.select]
+            .iter()
+            .any(|given| !given.is_empty())
+}
+
+/// Run every query `args` gives over `model`, each to its own output.
+fn run_queries(
+    model: &crate::model::Model,
+    args: &Args,
+    explicit_fmt: Option<&str>,
+    use_graphs: bool,
+    on_disk: bool,
+) -> anyhow::Result<()> {
+    let mut q = Queryable::from_model(model)?;
     // `--use-graphs`: the root and each ontology it imports directly are graphs of
     // their own, and the default graph is their union.
     if use_graphs {
@@ -2263,8 +2302,6 @@ pub fn step(
     // re-ordered.
     let tdb_order: Option<std::collections::HashMap<String, usize>> =
         if on_disk { args.input.as_deref().and_then(first_appearance_order) } else { None };
-
-    let mut ran_any = false;
 
     // `-q,--query <FILE> <OUTPUT>` pairs (repeatable), via either the canonical
     // `--query` (when given an OUTPUT) or the explicit `--query-pair`. A lone
@@ -2299,7 +2336,6 @@ pub fn step(
                 std::fs::write(out, render_table(&table, fmt))?
             }
         }
-        ran_any = true;
     }
 
     // `-Q,--queries <FILE>...`: each to output-dir or stdout. These have no
@@ -2338,7 +2374,6 @@ pub fn step(
             }
             None => std::io::Write::write_all(&mut std::io::stdout(), &rendered)?,
         }
-        ran_any = true;
     }
 
     // `-c,--construct <FILE> <OUTPUT>` (repeatable): run each CONSTRUCT and
@@ -2360,7 +2395,6 @@ pub fn step(
             Some(p) => std::fs::write(p, rdf)?,
             None => std::io::Write::write_all(&mut std::io::stdout(), &rdf)?,
         }
-        ran_any = true;
     }
 
     // `-s,--select <FILE> <OUTPUT>` (repeatable): run each SELECT and write
@@ -2378,7 +2412,6 @@ pub fn step(
             Some(p) => std::fs::write(p, rendered)?,
             None => print!("{rendered}"),
         }
-        ran_any = true;
     }
 
     // Single query (a lone `--query <FILE>`, or an inline string) → --output/stdout.
@@ -2400,28 +2433,8 @@ pub fn step(
             Some(p) => std::fs::write(p, rendered)?,
             None => std::io::Write::write_all(&mut std::io::stdout(), &rendered)?,
         }
-        ran_any = true;
     }
-
-    if !ran_any && args.update.is_empty() {
-        bail!("query requires --query/--query-string, --construct, --select, --query-pair, --queries, or --update");
-    }
-
-    // If only updates ran (no query wrote to --output), save the updated model.
-    // Only a *single*-form query (no dedicated OUTPUT) consumes --output — which,
-    // since `--select`/`--construct` chunk in twos, is an ODD-length list.
-    let wrote_output = args.query.len() == 1
-        || args.query_string.is_some()
-        || args.construct.len() % 2 == 1
-        || args.select.len() % 2 == 1;
-    if !wrote_output {
-        crate::cmd::maybe_save(&mut model, args.output.as_deref(), None)?;
-    }
-
-    // Remove the on-disk TDB dataset unless --keep-tdb-mappings was given.
-    crate::cmd::cleanup_tdb(tdb, keep_tdb_mappings);
-
-    Ok(Some(model))
+    Ok(())
 }
 
 /// The `CONSTRUCT { … }` template block, braces included.
