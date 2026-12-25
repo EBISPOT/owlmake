@@ -2192,15 +2192,10 @@ fn generate_patterns(repo: &Repo, plan: &Plan) -> Result<bool> {
     }
     let mut seen = std::collections::HashSet::new();
     for need in &needs {
-        // An `--assume-new` file is treated as just modified: the modules are
-        // generated again, and the file itself is neither rebuilt nor touched.
-        if assumed_new(repo, need) {
-            continue;
-        }
         if repo.target(need).is_some() {
             run_target_recipe_inner(repo, need, &mut seen)
                 .with_context(|| format!("building `{need}`, which the pattern modules are made from"))?;
-        } else if !repo.dir.join(need).exists() {
+        } else if !repo.dir.join(need).exists() && !assumed_new(repo, need) {
             bail!("no rule to make target `{need}`, needed by the pattern modules");
         }
     }
@@ -2747,18 +2742,54 @@ fn names_one_file(repo: &Repo, a: &str, b: &str) -> bool {
     same_target(a, b, &dir_rel)
 }
 
+/// `plan` as a run given these `--assume-new` files builds it, in a repository
+/// whose build runs in `dir`, under `root`.
+///
+/// The rule of such a file makes what it needs and runs no step: the file is taken
+/// to be new as it is, there or not, and is left so. That it is not there is no
+/// reason not to make a target that needs it, whose recipe then does without it or
+/// fails for it.
+pub(crate) fn assume_new(plan: &mut Plan, files: &[String], dir: &Path, root: &Path) {
+    let dir_rel = dir_within(dir, root);
+    let is_new = |name: &str| files.iter().any(|file| same_target(file, name, &dir_rel));
+    if files.is_empty() {
+        return;
+    }
+    let (new, artefacts) = std::mem::take(&mut plan.artefacts).into_iter().partition(|a| is_new(&a.target));
+    plan.artefacts = artefacts;
+    plan.prerequisites.extend::<Vec<ArtefactPlan>>(new);
+    for a in plan.prerequisites.iter_mut().filter(|a| is_new(&a.target)) {
+        *a = ArtefactPlan {
+            input: None,
+            steps: Vec::new(),
+            gaps: Vec::new(),
+            side_effect_only: false,
+            stdout_file: None,
+            made_by: None,
+            branches: Vec::new(),
+            ..a.clone()
+        };
+    }
+    for a in plan.artefacts.iter_mut().chain(&mut plan.prerequisites) {
+        let there: Vec<String> =
+            a.needs.iter().filter(|n| is_new(n)).map(|n| crate::plan::gaps::absent_prerequisite(n)).collect();
+        a.gaps.retain(|gap| !there.contains(gap));
+    }
+}
+
+/// The directory a build runs in, from the repository's root: empty where it is
+/// the root or not under it.
+fn dir_within(dir: &Path, root: &Path) -> String {
+    dir.strip_prefix(root).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 /// Whether this run `--assume-new`s the file `name` names (either spelling —
 /// plan-relative or build-directory-relative).
 fn assumed_new(repo: &Repo, name: &str) -> bool {
     if repo.assume_new.is_empty() {
         return false;
     }
-    let dir_rel = repo
-        .dir
-        .strip_prefix(&repo.root)
-        .ok()
-        .map(|d| d.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let dir_rel = dir_within(&repo.dir, &repo.root);
     repo.assume_new.iter().any(|w| same_target(w, name, &dir_rel))
 }
 
@@ -2899,6 +2930,9 @@ fn ensure_import_module(
     name: &str,
     seen: &mut std::collections::HashSet<String>,
 ) -> Result<bool> {
+    if assumed_new(repo, name) {
+        return Ok(false);
+    }
     if made_by_its_rule(repo, imp, name) {
         let before = repo.made_at(name);
         run_target_recipe_inner(repo, name, seen)?;
@@ -3236,11 +3270,6 @@ fn visit_target_recipe(
             }
             continue;
         }
-        // An `--assume-new` file is treated as just modified: dependents run,
-        // and the file itself is neither rebuilt nor touched.
-        if assumed_new(repo, pre) {
-            continue;
-        }
         to_build.push(pre);
     }
     if repo.jobs > 1 && to_build.len() > 1 {
@@ -3439,7 +3468,7 @@ fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
         || repo.needs_what_is_no_file(a)
         || a.needs
             .iter()
-            .any(|pre| assumed_new(repo, pre) || (!a.order_only.contains(pre) && newer_than(repo, pre, made)))
+            .any(|pre| !a.order_only.contains(pre) && newer_than(repo, pre, made))
 }
 
 /// What a target's rule does once its prerequisites are made: leave a file
@@ -5575,9 +5604,7 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
         return None;
     }
     let made = std::fs::metadata(dest).and_then(|m| m.modified()).ok()?;
-    imp.mirror_inputs.iter().map(|i| mirror_input_path(i)).find(|rel| {
-        std::fs::metadata(repo.dir.join(rel)).and_then(|m| m.modified()).is_ok_and(|t| t > made)
-    })
+    imp.mirror_inputs.iter().map(|i| mirror_input_path(i)).find(|rel| newer_than(repo, rel, made))
 }
 
 /// Bring up to date each file a mirror's rule is made from that a rule of the
@@ -7301,9 +7328,6 @@ fn visit_prerequisite(
     // translation is regenerated every run.
     let (looked_at, unmade_intermediates) = looked_at_before(repo, target, p);
     for need in looked_at {
-        if assumed_new(repo, need) {
-            continue;
-        }
         // A prerequisite nothing makes fails the target however new its own file
         // is, and what stands after it is not made.
         if !can_be_had(repo, need) {
@@ -7355,14 +7379,16 @@ fn prereq_is_newer(repo: &Repo, p: &ArtefactPlan) -> bool {
     let own = repo.target_file(&p.target).and_then(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok());
     let Some(made) = repo.made_at(&p.target).or(own) else { return false };
     repo.needs_what_is_no_file(p)
-        || p.needs.iter().chain(&p.input).any(|need| {
-            assumed_new(repo, need) || (!p.order_only.contains(need) && newer_than(repo, need, made))
-        })
+        || p.needs.iter().chain(&p.input).any(|need| !p.order_only.contains(need) && newer_than(repo, need, made))
 }
 
-/// Whether the file `need` names exists and is newer than `made`. A release
-/// artefact is looked for where this run writes it too ([`Repo::target_file`]).
+/// Whether the file `need` names is newer than `made`, as one the run takes to be
+/// new (`--assume-new`) is, there or not. A release artefact is looked for where
+/// this run writes it too ([`Repo::target_file`]).
 fn newer_than(repo: &Repo, need: &str, made: std::time::SystemTime) -> bool {
+    if assumed_new(repo, need) {
+        return true;
+    }
     let Some(file) = repo.target_file(need) else { return false };
     std::fs::metadata(file).and_then(|m| m.modified()).is_ok_and(|m| m > made)
 }

@@ -8948,3 +8948,66 @@ fn a_plan_only_repo_asks_robot_for_its_version_and_its_help() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The rule of a file the run takes as new (`--assume-new`) makes what the file is
+/// made from and does not run: whether the file is there or not, as a goal and on
+/// the way to one, and what needs it is made again. A file with no rule may be
+/// taken as new without being there. Each line leaves what GNU Make 4.3 leaves.
+#[test]
+fn a_file_taken_as_new_is_not_made_and_what_needs_it_is() {
+    let root = scratch("taken_as_new");
+    write(
+        &root.join("Makefile"),
+        "all: c.txt\n\
+         a.txt:\n\techo a > $@\n\
+         b.txt: a.txt\n\tcat a.txt > $@ || echo without > $@\n\
+         c.txt: b.txt\n\techo c > $@\n\
+         s.txt: src.txt\n\techo s > $@\n\
+         after.txt: | a.txt\n\techo after > $@\n\
+         .PHONY: said\n\
+         said:\n\techo said\n\
+         p.txt: said\n\techo p > $@\n",
+    );
+    let om = |args: &[&str]| {
+        let out = bin().arg("make").args(args).current_dir(&root).output().unwrap();
+        assert!(out.status.success(), "{args:?}:\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    om(&["--plan-only", "--regenerate"]);
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let files = ["a.txt", "b.txt", "c.txt", "s.txt", "after.txt", "p.txt"];
+    for (there, args, leaves) in [
+        ("", "-W a.txt a.txt", ""),
+        ("", "-W a.txt c.txt", "b=without c=c"),
+        ("", "-W b.txt b.txt", "a=a"),
+        ("", "-W b.txt c.txt", "a=a c=c"),
+        ("", "-W c.txt all", "a=a b=a"),
+        ("", "-W src.txt s.txt", "s=s"),
+        ("", "-W said p.txt", "p=p"),
+        ("", "-W a.txt after.txt", "after=after"),
+        ("", "-k -W a.txt c.txt after.txt", "b=without c=c after=after"),
+        ("b.txt c.txt", "-W b.txt c.txt", "a=a b=old c=c"),
+        ("b.txt c.txt", "-W b.txt b.txt", "a=a b=old c=old"),
+        ("a.txt b.txt c.txt", "-W a.txt c.txt", "a=old b=old c=c"),
+        ("a.txt b.txt c.txt", "-W ./b.txt c.txt", "a=old b=old c=c"),
+        ("a.txt b.txt c.txt", "-W c.txt c.txt", "a=old b=old c=old"),
+        ("a.txt after.txt", "-W a.txt after.txt", "a=old after=old"),
+        ("s.txt", "-W src.txt s.txt", "s=s"),
+    ] {
+        for file in files {
+            let _ = std::fs::remove_file(root.join(file));
+        }
+        for file in there.split_whitespace() {
+            write(&root.join(file), "old\n");
+        }
+        om(&args.split(' ').collect::<Vec<_>>());
+        let left: Vec<String> = files
+            .iter()
+            .filter_map(|f| {
+                let text = std::fs::read_to_string(root.join(f)).ok()?;
+                Some(format!("{}={}", f.trim_end_matches(".txt"), text.trim_end()))
+            })
+            .collect();
+        assert_eq!(left.join(" "), leaves, "with [{there}], make {args}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
