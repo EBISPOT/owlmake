@@ -2759,8 +2759,7 @@ fn robot_global_flag(make: &super::makefile::MakeModel, names: &[&str]) -> bool 
 /// existed, let alone which targets it gated.
 ///
 /// A group with no targets is not recorded: a switch that gates nothing is inert
-/// plan content, and EFO is the case (its mirrors come from `get_mirrors.sh`, so
-/// it has no `mirrors` group at all).
+/// plan content.
 fn refresh_groups(
     make: &super::makefile::MakeModel,
     imports: &[ImportPlan],
@@ -2771,24 +2770,17 @@ fn refresh_groups(
     use crate::plan::{Freshness, RefreshGroup};
     let mirrordir = mirror_dir(make);
 
-    // Every import owlmake can actually re-fetch, at the path it fetches into.
-    //
-    // NOT `make.rule_for(...)`: a repo does not need a mirror RULE for owlmake to
-    // know where its mirrors come from. EFO has none — it fetches with a
-    // `get_mirrors.sh` beside the Makefile, which ingest reads
-    // (`crate::odk::scan_mirror_scripts`), and that is why the plan records
-    // `mondo <- .../mondo/mondo-base.owl` rather than a guessed PURL. Keying the
-    // group on make rules would throw that knowledge away and leave EFO with no
-    // `mirrors` group at all, refusing `--rebuild mirrors` on a repo whose
-    // mirrors owlmake can fetch perfectly well.
-    //
-    // Every import, however its mirror is obtained. A custom mirror is fetched by
-    // replaying the repo's own recipe rather than by a single GET, and `MIR` gates
-    // it exactly as it gates a URL one — so it belongs in the list that enumerates
-    // what the switch reaches. ECTO's `mirror/foodon.owl` is the case: eighteen
-    // imports, one of them custom, and `--rebuild mirrors` covers all eighteen.
+    // The mirror of every import the build makes one for, at the path it is made
+    // at. A custom mirror is made by replaying the repo's own recipe rather than
+    // by a single GET, and `MIR` gates it exactly as it gates a URL one — so it
+    // belongs in the list that enumerates what the switch reaches. ECTO's
+    // `mirror/foodon.owl` is the case: eighteen imports, one of them custom, and
+    // `--rebuild mirrors` covers all eighteen. A mirror nothing in the build makes
+    // is a file, and no switch reaches it: of EFO's fourteen, the group holds the
+    // one its Makefile has a rule for.
     let mut mirrors: Vec<String> = imports
         .iter()
+        .filter(|i| !i.has_no_mirror_rule())
         .map(|i| format!("{mirrordir}/{}.owl", i.id))
         .collect();
     // A rule's own guard decides its group. The merged mirror is the case in
@@ -2927,20 +2919,18 @@ fn refresh_groups(
     // The release depends on it, so `make all` re-fetches and `Rebuild` is what
     // the build does.
     //
-    // A mirror with no rule is never fetched by a build: EFO's come from a
-    // `get_mirrors.sh` that no target invokes, so `make all` builds from what is
-    // on disk. And a mirror whose rule is made from FILES is an ordinary file
-    // target, fetched when it is absent or older than one of them — EFO's
+    // A mirror whose rule is made from FILES is an ordinary file target, fetched
+    // when it is absent or older than one of them — EFO's
     // `mirror/mondo.owl: mondo_mirror_version.txt`, the one MONDO release its
-    // import is cut from. Neither is fetched again by a build that finds it in
-    // place, so for both the default is `Keep`; the files a rule is made from
-    // are recorded with the mirror (`ImportPlan::mirror_inputs`), and a mirror
-    // kept by default is still made again when one of them is newer than it.
+    // import is cut from. A build that finds it in place does not fetch it again,
+    // so the default is `Keep`; the files a rule is made from are recorded with
+    // the mirror (`ImportPlan::mirror_inputs`), and a mirror kept by default is
+    // still made again when one of them is newer than it.
     //
     // Recording the wrong one silently changes what a release CONTAINS, because
-    // the mirrors are its upstream input — a `Rebuild` default on EFO rebuilt
-    // every import module against whatever upstream had published that morning,
-    // where the build its rules describe used the mirrors on disk.
+    // the mirrors are its upstream input: under `Rebuild` a module is cut from
+    // whatever upstream has published that morning, where the build its rules
+    // describe uses the mirror on disk.
     //
     // A name is no file when the configuration declares it phony, or when it is
     // a bare word with a rule of its own (`mirror-ro`, a `FORCE`).
@@ -2974,8 +2964,8 @@ fn refresh_groups(
     // rebuilds them exactly when it re-fetches those: ECTO's Makefile defaults
     // `MIR = true` and `IMP = true`, so `make all` downloads the mirrors and the
     // merged module — older than what it is extracted from — is rebuilt against
-    // them. EFO downloads nothing, so its committed modules are up to date and
-    // stand.
+    // them. EFO downloads one mirror, and that only when its pin moves, so its
+    // modules are made again when they are older than what they are made from.
     //
     // Recording `keep` unconditionally made a bare build re-fetch every mirror
     // and then publish a release from the committed import anyway: fresh inputs
@@ -3733,15 +3723,32 @@ fn mirror_dir(make: &super::makefile::MakeModel) -> String {
 /// gap: `imports/<id>_import.owl: mirror/<id>.owl` is every ODK import rule, and
 /// treating that prerequisite as unbuildable would make the whole import chain
 /// unrunnable from the plan.
+///
+/// Only what the build has a way to make is here. A mirror nothing makes is a
+/// file ([`ImportPlan::has_no_mirror_rule`]). And `mirror-<id>` names the phony
+/// that fetches a mirror: one whose own rule writes `mirror/<id>.owl` from files
+/// (EFO's `mirror/mondo.owl: mondo_mirror_version.txt`) is an ordinary file
+/// target, asked for by its path alone. The plan tells the two apart by what the
+/// steps write, since the steps of a `mirror-<id>` leave a staged copy for the
+/// build to install, and by whether the mirror is made from a phony; a name they
+/// do not tell of is one the file states (`native_targets`).
 pub(crate) fn native_mirror_targets(
     make: &super::makefile::MakeModel,
     imports: &[ImportPlan],
 ) -> std::collections::HashSet<String> {
     let mirrordir = mirror_dir(make);
-    imports
-        .iter()
-        .flat_map(|i| [format!("mirror-{}", i.id), format!("{mirrordir}/{}.owl", i.id)])
-        .collect()
+    let mut out = std::collections::HashSet::new();
+    for i in imports.iter().filter(|i| !i.has_no_mirror_rule()) {
+        let (file, name) = (format!("{mirrordir}/{}.owl", i.id), format!("mirror-{}", i.id));
+        let is_file = |path: &str| crate::build::same_path(path, &file);
+        let made_from_files = i.mirror_steps.iter().any(|s| puts_file(s, &is_file) || writes_file(s, &is_file))
+            && !i.mirror_inputs.iter().any(|input| make.phony.contains(input));
+        if !made_from_files || make.phony.contains(&name) || make.rule_for(&name).is_some() {
+            out.insert(name);
+        }
+        out.insert(file);
+    }
+    out
 }
 
 /// The pattern products owlmake builds NATIVELY, so they are not plan content.

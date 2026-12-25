@@ -261,7 +261,7 @@ fn mirror_targets(plan: &Plan) -> Vec<String> {
     for t in &g.targets {
         if let Some(id) = mirror_target_id(plan, t) {
             out.push(t.clone());
-            out.push(format!("mirror-{id}"));
+            out.extend(Some(format!("mirror-{id}")).filter(|name| mirror_target_id(plan, name).is_some()));
         }
     }
     out
@@ -293,17 +293,23 @@ fn pattern_product_targets(plan: &Plan) -> Vec<String> {
 /// The import id `target` names, when it is one of that import's mirror targets:
 /// `mirror-<id>`, or `<mirrordir>/<id>.owl` under whichever directory the plan's
 /// `mirrors` group puts them in. The merged mirror is NOT one of these — it has a
-/// rule of its own and runs as an ordinary recipe.
+/// rule of its own and runs as an ordinary recipe. Neither is a mirror nothing in
+/// the build makes, which is a file, nor the `mirror-<id>` of a mirror that no
+/// phony fetches: the plan's `native_targets` hold each one that it has steps for.
 fn mirror_target_id(plan: &Plan, target: &str) -> Option<String> {
     let name = std::path::Path::new(target).file_name()?.to_str()?;
-    let id = match name.strip_prefix("mirror-") {
-        Some(rest) if target == name => rest.to_string(),
-        _ => name.strip_suffix(".owl")?.to_string(),
+    let (id, phony) = match name.strip_prefix("mirror-") {
+        Some(rest) if target == name => (rest.to_string(), true),
+        _ => (name.strip_suffix(".owl")?.to_string(), false),
     };
     if id == "merged" {
         return None;
     }
-    plan.imports.iter().any(|i| i.id == id).then_some(id)
+    let made = |i: &crate::plan::ImportPlan| {
+        !i.has_no_mirror_rule()
+            && (!phony || i.mirror_steps.is_empty() || plan.native_targets.iter().any(|t| t == target))
+    };
+    plan.imports.iter().any(|i| i.id == id && made(i)).then_some(id)
 }
 
 /// Whether `target` names one of the DOSDP products the pattern stage writes.
@@ -766,6 +772,8 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         .collect();
     for (t, kind) in &kinds {
         match kind {
+            // A file with no rule is there for the asking.
+            Kind::Unknown if repo.dir.join(t).exists() => {}
             Kind::Unknown => bail!(
                 "no rule to make target `{t}`\navailable targets: {}",
                 known_targets(&repo, &full_plan)?
@@ -809,10 +817,8 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     // cannot satisfy. Asking to KEEP one is a no-op with a note: preserving
     // something the plan cannot rebuild is trivially satisfied, and refusing it
     // would break `MIR=false` on a repo that declares no such group at all.
-    // (EFO does declare a `mirrors` group — owlmake knows its URLs from
-    // `get_mirrors.sh` — but with `default: keep`, since no make rule fetches
-    // them. Membership says what CAN be re-fetched, the default says whether an
-    // ordinary build DOES.)
+    // Membership says what CAN be re-fetched, the default says whether an
+    // ordinary build DOES.
     // `--rebuild imports` and `--imports fresh` are one request.
     let mut rebuild_groups = args.rebuild.clone();
     if matches!(imports_mode, ImportsMode::Fresh)
@@ -919,7 +925,11 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             Kind::Steps { .. } => build::run_target_steps(repo, plan, t, &run_opts),
             Kind::Source if repo.dir.join(t).exists() => Ok(()),
             Kind::Source => bail!("no rule to make target `{t}`, needed by the default build"),
-            Kind::Unsupported(_) | Kind::Unknown => unreachable!(),
+            Kind::Unknown => {
+                status!("make: nothing to be done for `{t}`: it is there, and no rule makes it");
+                Ok(())
+            }
+            Kind::Unsupported(_) => unreachable!(),
         }
     };
 
@@ -971,6 +981,15 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
             if let Err(e) = run_one(t, kind, &repo, &full_plan) {
                 status!("make: [FAIL] {t}: {e:#}");
                 failures.push(t.to_string());
+                // A check that fails says nothing of whether the release can be
+                // built. A target there is no rule for does: the build is not
+                // made as the plan states it, and nothing after it is.
+                if !keep_going && (matches!(kind, Kind::Source) || build::lacks_a_rule(&e)) {
+                    if i < kinds.len() {
+                        status!("make: stopping here: what comes after it is not made (`-k` goes on)");
+                    }
+                    break;
+                }
             }
             continue;
         }

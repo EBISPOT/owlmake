@@ -2633,6 +2633,261 @@ fn a_module_is_not_made_again_from_a_mirror_no_rule_fetches() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// EFO's imports in small, laid out afresh at `root`: every way its Makefile
+/// makes a module, a ⊥-module or a table from a mirror that no rule makes.
+///
+/// A script no target runs (`get_mirrors.sh`) fetches every mirror but
+/// `pinned`'s, whose rule fetches it. `pat` and `new` are made by the pattern
+/// rules alone, and only `pat`'s module is committed; `own` has a rule of its own
+/// that names its mirror, and `bot` one that names its ⊥-module; `used` is made
+/// by the pattern rules, and another rule names its ⊥-module. `there` lists what
+/// is on disk besides: files newer than everything else.
+fn ruleless_mirrors_fixture(root: &Path, plan: Option<&str>, there: &[&str]) {
+    let _ = std::fs::remove_dir_all(root);
+    let ont = root.join("src/ontology");
+    write(
+        &ont.join("Makefile"),
+        "ONT = x\n\
+         SRC = x-edit.ofn\n\
+         ROBOT = robot\n\
+         BASE = http://example.org/x\n\
+         IMPORTS = pat new own bot used pinned\n\
+         \n\
+         all: all_imports after.txt\n\
+         \n\
+         tables: qc/own_terms.txt after.txt\n\
+         \n\
+         after.txt: $(SRC)\n\
+         \tcp $< $@\n\
+         \techo $@ >> log.txt\n\
+         \n\
+         all_imports: $(patsubst %, imports/%_import.owl,$(IMPORTS))\n\
+         \n\
+         mirror/pinned.owl: pinned_version.txt\n\
+         \tmkdir -p mirror\n\
+         \tcurl -sfL `cat $<` -o $@\n\
+         \n\
+         imports/%_terms.txt: lists/%.txt\n\
+         \tcat $^ | sort | uniq > $@\n\
+         \tsed -n '1s|.*|$@|p' $@ >> log.txt\n\
+         \n\
+         imports/%_bot.owl: mirror/%.owl imports/%_terms.txt\n\
+         \t$(ROBOT) extract -i $< -T imports/$*_terms.txt --method BOT -O $(BASE)/$@ -o $@\n\
+         \techo $@ >> log.txt\n\
+         \n\
+         imports/%_import.owl: imports/%_bot.owl imports/%_terms.txt $(SRC)\n\
+         \t$(ROBOT) filter -i $< --term-file imports/$*_terms.txt --select \"annotations self\" -O $(BASE)/$@ -o $@\n\
+         \techo $@ >> log.txt\n\
+         .PRECIOUS: imports/%_import.owl\n\
+         \n\
+         imports/own_import.owl: mirror/own.owl imports/own_terms.txt $(SRC)\n\
+         \t$(ROBOT) extract -i $< -T imports/own_terms.txt --method BOT -O $(BASE)/$@ -o $@\n\
+         \techo $@ >> log.txt\n\
+         \n\
+         imports/bot_import.owl: imports/bot_bot.owl imports/bot_terms.txt $(SRC)\n\
+         \t$(ROBOT) filter -i $< --term-file imports/bot_terms.txt --term RO:0000052 --select \"annotations self\" -O $(BASE)/$@ -o $@\n\
+         \techo $@ >> log.txt\n\
+         \n\
+         used.txt: imports/used_bot.owl\n\
+         \t$(ROBOT) query --input $< --select terms.sparql $@\n\
+         \techo $@ >> log.txt\n\
+         \n\
+         qc/%_terms.txt: mirror/%.owl\n\
+         \t$(ROBOT) query --input $< --select terms.sparql $@\n\
+         \techo $@ >> log.txt\n",
+    );
+    let ontology = |iri: &str, id: &str| {
+        format!(
+            "Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+             Ontology(<http://example.org/{iri}>\n\
+             Declaration(Class(<http://example.org/{id}/1>))\n\
+             AnnotationAssertion(rdfs:label <http://example.org/{id}/1> \"{id} one\")\n\
+             )\n"
+        )
+    };
+    let mut script = String::from("#!/bin/bash\nmkdir -p mirror\n");
+    for id in ["pat", "new", "own", "bot", "used", "pinned"] {
+        write(&ont.join(format!("lists/{id}.txt")), &format!("http://example.org/{id}/1\n"));
+        if id != "new" {
+            write(&ont.join(format!("imports/{id}_import.owl")), &ontology(&format!("x/imports/{id}_import.owl"), id));
+        }
+        if id != "own" {
+            write(&ont.join(format!("imports/{id}_terms.txt")), &format!("http://example.org/{id}/1\n"));
+        }
+        if id != "pinned" {
+            // An address nothing answers at: a run that fetches from it fails.
+            script.push_str(&format!("curl -L http://127.0.0.1:9/{id}.owl > mirror/{id}.owl\n"));
+        }
+    }
+    write(&ont.join("get_mirrors.sh"), &script);
+    write(&ont.join("pinned_version.txt"), "http://127.0.0.1:9/pinned.owl\n");
+    for table in ["qc/pat_terms.txt", "qc/own_terms.txt"] {
+        write(&ont.join(table), "committed\n");
+    }
+    write(&ont.join("terms.sparql"), "SELECT ?term WHERE { ?term a ?type }\n");
+    write(&ont.join("x-edit.ofn"), "Ontology(<http://example.org/x-edit.owl>)\n");
+    if let Some(plan) = plan {
+        write(&root.join("owlmake.yaml"), plan);
+    }
+    dated(root, std::time::SystemTime::now() - std::time::Duration::from_secs(3600));
+    for file in there {
+        let id = Path::new(file).file_stem().unwrap().to_str().unwrap().trim_end_matches("_bot");
+        write(&ont.join(file), &ontology(file, id));
+    }
+}
+
+/// Every file under `dir` with what it holds, but owlmake's own working files.
+fn files_under(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            out.insert(path.clone(), std::fs::read(&path).unwrap());
+        } else if entry.file_name() != ".owlmake-odk-tmp" {
+            out.extend(files_under(&path));
+        }
+    }
+    out
+}
+
+/// What came of a goal: what was made for it, in the order it was made, or the
+/// target there is no rule for and the target that needs it.
+#[derive(Debug, PartialEq, Clone)]
+enum Came {
+    Made(Vec<String>),
+    NoRule(String, Option<String>),
+}
+
+/// A mirror no rule makes is a file: what is made from it fails or stands as GNU
+/// make has it, with the Makefile and from the file alone, and nothing fetches
+/// it (EFO, #283). A module a pattern rule makes stands where it is on disk and
+/// is no target where it is not; one whose own rule names the mirror or the
+/// ⊥-module fails for want of that, and so does one whose ⊥-module another rule
+/// names; none of them is touched, nothing is written on the way, and a run or a
+/// roll-up of targets makes nothing after the one that failed so. Once the
+/// mirrors are there, or a ⊥-module is, the same plan makes the modules.
+#[test]
+fn a_mirror_no_rule_makes_is_a_file_that_modules_are_made_from() {
+    let root = scratch("ruleless_mirror_forms");
+    let ont = root.join("src/ontology");
+    let made = |names: &[&str]| Came::Made(names.iter().map(|n| n.to_string()).collect());
+    let none = |name: &str, by: &str| Came::NoRule(name.to_string(), (!by.is_empty()).then(|| by.to_string()));
+    const MIRRORS: [&str; 5] = ["mirror/pat.owl", "mirror/new.owl", "mirror/own.owl", "mirror/bot.owl", "mirror/used.owl"];
+    const BOT: [&str; 1] = ["imports/pat_bot.owl"];
+    let cases: Vec<(&[&str], &str, Came)> = vec![
+        (&[], "imports/pat_import.owl", made(&[])),
+        (&[], "imports/new_import.owl", none("imports/new_import.owl", "")),
+        (&[], "imports/own_import.owl", none("mirror/own.owl", "imports/own_import.owl")),
+        (&[], "imports/bot_import.owl", none("imports/bot_bot.owl", "imports/bot_import.owl")),
+        (&[], "imports/used_import.owl", none("imports/used_bot.owl", "imports/used_import.owl")),
+        (&[], "imports/pat_bot.owl", none("imports/pat_bot.owl", "")),
+        (&[], "imports/own_bot.owl", none("mirror/own.owl", "imports/own_bot.owl")),
+        (&[], "used.txt", none("imports/used_bot.owl", "used.txt")),
+        (&[], "qc/pat_terms.txt", made(&[])),
+        (&[], "qc/own_terms.txt", none("mirror/own.owl", "qc/own_terms.txt")),
+        (&[], "mirror/pat.owl", none("mirror/pat.owl", "")),
+        (&[], "mirror-pat", none("mirror-pat", "")),
+        (&[], "mirror-pinned", none("mirror-pinned", "")),
+        (&[], "all_imports", none("imports/new_import.owl", "all_imports")),
+        (&[], "all", none("imports/new_import.owl", "all_imports")),
+        (&[], "tables", none("mirror/own.owl", "qc/own_terms.txt")),
+        (&BOT, "imports/pat_import.owl", made(&["imports/pat_import.owl"])),
+        (&MIRRORS, "imports/pat_import.owl", made(&["imports/pat_bot.owl", "imports/pat_import.owl"])),
+        (&MIRRORS, "imports/new_import.owl", made(&["imports/new_bot.owl", "imports/new_import.owl"])),
+        (&MIRRORS, "imports/own_import.owl", made(&["imports/own_terms.txt", "imports/own_import.owl"])),
+        (&MIRRORS, "imports/bot_import.owl", made(&["imports/bot_bot.owl", "imports/bot_import.owl"])),
+        (&MIRRORS, "imports/used_import.owl", made(&["imports/used_bot.owl", "imports/used_import.owl"])),
+        (&MIRRORS, "imports/pat_bot.owl", made(&["imports/pat_bot.owl"])),
+        (&MIRRORS, "qc/own_terms.txt", made(&["qc/own_terms.txt"])),
+        (&MIRRORS, "mirror/pat.owl", made(&[])),
+        (&MIRRORS, "mirror-pat", none("mirror-pat", "")),
+    ];
+
+    // GNU make, where it is installed, says the same of each.
+    for (there, goal, expected) in &cases {
+        ruleless_mirrors_fixture(&root, None, there);
+        if let Ok(out) = Command::new("make").args(["-n", goal, "-C"]).arg(&ont).env("LC_ALL", "C").output() {
+            let said = String::from_utf8_lossy(&out.stderr).to_string();
+            let came = match said.split_once("No rule to make target '") {
+                Some((_, rest)) => {
+                    let (name, rest) = rest.split_once('\'').unwrap();
+                    let by = rest.strip_prefix(", needed by '").and_then(|r| r.split_once('\''));
+                    Came::NoRule(name.to_string(), by.map(|(by, _)| by.to_string()))
+                }
+                None => Came::Made(made_by_gnu_make(&ont, goal).unwrap_or_else(|| panic!("make -n {goal}: {said}"))),
+            };
+            assert_eq!(&came, expected, "GNU make has something else for `{goal}` with {there:?} there");
+        }
+    }
+
+    ruleless_mirrors_fixture(&root, None, &[]);
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(!plan.contains("127.0.0.1"), "the plan holds an address of a script no target runs:\n{plan}");
+    ruleless_mirrors_fixture(&root, None, &MIRRORS);
+    let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+    assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(plan, std::fs::read_to_string(root.join("owlmake.yaml")).unwrap(), "the plan depends on the mirrors there are");
+
+    for how in ["with the Makefile", "from the file alone"] {
+        for (there, goal, expected) in &cases {
+            ruleless_mirrors_fixture(&root, Some(&plan), there);
+            if how != "with the Makefile" {
+                std::fs::remove_file(ont.join("Makefile")).unwrap();
+            }
+            let before = files_under(&root);
+            let out = bin().args(["make", goal, "-C"]).arg(&ont).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr).to_string();
+            let came = match said.split_once("no rule to make target `") {
+                Some((_, rest)) => {
+                    let (name, rest) = rest.split_once('`').unwrap();
+                    let by = rest.strip_prefix(", needed by `").and_then(|r| r.split_once('`'));
+                    assert!(!out.status.success(), "{how}: `om make {goal}` succeeded:\n{said}");
+                    Came::NoRule(name.to_string(), by.map(|(by, _)| by.to_string()))
+                }
+                None => {
+                    assert!(out.status.success(), "{how}, {there:?}: `om make {goal}` failed:\n{said}");
+                    let log = std::fs::read_to_string(ont.join("log.txt")).unwrap_or_default();
+                    Came::Made(log.lines().map(str::to_string).collect())
+                }
+            };
+            assert_eq!(&came, expected, "{how}, with {there:?} there: `om make {goal}`\n{said}");
+            if !matches!(expected, Came::Made(names) if !names.is_empty()) {
+                assert_eq!(before, files_under(&root), "{how}: `om make {goal}` made nothing and wrote something:\n{said}");
+            }
+        }
+        // Told to keep going, a run makes what does not need the missing file.
+        for goal in ["all", "tables"] {
+            ruleless_mirrors_fixture(&root, Some(&plan), &[]);
+            let out = bin().args(["make", "-k", goal, "-C"]).arg(&ont).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stderr).to_string();
+            assert!(!out.status.success() && ont.join("after.txt").exists(), "{how}: `om make -k {goal}`:\n{said}");
+        }
+        // Rebuilding the group fails too, and what is committed is as it was.
+        ruleless_mirrors_fixture(&root, Some(&plan), &[]);
+        let committed = |id: &str| std::fs::read(ont.join(format!("imports/{id}_import.owl"))).unwrap();
+        let before: Vec<Vec<u8>> = ["pat", "own", "bot", "used"].map(committed).to_vec();
+        for args in [&["make", "all_imports", "-C"][..], &["make", "all_imports", "--rebuild", "imports", "-C"]] {
+            let out = bin().args(args).arg(&ont).output().unwrap();
+            assert!(!out.status.success(), "{how}: `om {}` succeeded", args.join(" "));
+            assert_eq!(before, ["pat", "own", "bot", "used"].map(committed).to_vec(), "{how}: `om {}`", args.join(" "));
+        }
+    }
+
+    // No target is a mirror nothing makes, nor what a pattern rule makes from one.
+    let out = bin().args(["make", "--list-targets", "-C"]).arg(&ont).output().unwrap();
+    let listed = String::from_utf8_lossy(&out.stdout).to_string();
+    let listed: Vec<&str> = listed.lines().collect();
+    for name in ["mirror/pinned.owl", "imports/own_import.owl", "imports/pat_terms.txt"] {
+        assert!(listed.contains(&name), "`{name}` is not listed: {listed:?}");
+    }
+    for name in ["mirror/pat.owl", "mirror-pat", "mirror-pinned", "mirror/own.owl", "imports/pat_bot.owl", "imports/new_import.owl"] {
+        assert!(!listed.contains(&name), "`{name}` is listed, and nothing makes it: {listed:?}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// An import module follows the release its mirror is pinned to: once the file
 /// that names the release holds another address, the mirror is fetched again
 /// and the module cut from it, whether the module is named or a target needs
@@ -6091,7 +6346,7 @@ fn an_import_is_cut_from_a_mirror_the_repository_holds() {
         }
     };
     let release = |how: &str| {
-        for args in [vec!["tiny.owl"], vec!["tiny.owl", "--rebuild", "mirrors"]] {
+        for args in [vec!["tiny.owl"], vec!["tiny.owl", "MIR=true"]] {
             clear();
             let out = om(&args);
             let log = err(&out);
@@ -6104,6 +6359,9 @@ fn an_import_is_cut_from_a_mirror_the_repository_holds() {
             assert!(std::fs::read_to_string(ont.join("tiny.owl")).unwrap().contains("X_1"), "{how}, {args:?}:\n{log}");
             assert_eq!(std::fs::read_to_string(ont.join("upstream/x.owl")).unwrap(), mirror, "{how}, {args:?}");
         }
+        // The plan has no mirror to make, so there is no such group to rebuild.
+        let out = om(&["tiny.owl", "--rebuild", "mirrors"]);
+        assert!(!out.status.success() && err(&out).contains("declares no `mirrors` group"), "{how}:\n{}", err(&out));
         clear();
         std::fs::rename(ont.join("upstream/x.owl"), root.join("x.stash")).unwrap();
         let out = om(&["tiny.owl"]);

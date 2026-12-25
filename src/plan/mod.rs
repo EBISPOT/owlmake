@@ -372,8 +372,9 @@ impl ImportPlan {
 
     /// Whether nothing in the build makes this import's mirror: the
     /// configuration has no rule for it and names no source. EFO's
-    /// `mirror/hp.owl` is put there by a script outside the build, and the
-    /// build reads the file as it stands.
+    /// `mirror/hp.owl` is put there by a script outside the build, so it is a
+    /// file like any other the repository holds: a build reads it as it stands,
+    /// never fetches it, and has no target of its name.
     pub fn has_no_mirror_rule(&self) -> bool {
         self.source == "<custom mirror script>" && self.mirror_steps.is_empty()
     }

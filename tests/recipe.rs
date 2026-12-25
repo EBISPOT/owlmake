@@ -693,10 +693,13 @@ fn a_target_that_needs_one_that_failed_is_not_remade() {
                 "old obo\n",
                 "{case}: `product.obo` was made from a `product.owl` this run failed to make:\n{err}"
             );
-            assert!(
-                err.contains("`product.owl` failed earlier in this run"),
-                "{case}: the build does not say why `product.obo` is not made:\n{err}"
-            );
+            // Without `-k` the run ends there, as make's does; with it, the run comes
+            // to `product.obo` and says why it is not made.
+            let why = match args.contains(&"-k") {
+                true => "`product.owl` failed earlier in this run",
+                false => "make: stopping here",
+            };
+            assert!(err.contains(why), "{case}: the build does not say why `product.obo` is not made:\n{err}");
             let _ = std::fs::remove_dir_all(&dir);
         }
     }
