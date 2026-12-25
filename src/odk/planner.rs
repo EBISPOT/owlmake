@@ -2255,18 +2255,22 @@ fn plan_rule_by(
         // resolved to a path, so the boundary is how the plan names it. Only
         // the input the line opens WITH counts: `merge -I <b> -i a.owl` opens
         // over `a.owl`, and `<b>` is one more input merged into it.
+        //
+        // So is a first line that opens over the target itself (`robot annotate
+        // -i $@ … -o $@`), which edits the file an earlier build or the
+        // repository left there: a target is no input of its own rule, and the
+        // boundary reads it as it stands when the line runs.
         if !shell_line
             && !as_lines
             && owlmakes_own
             && is_robot_line(&expanded, robot_prefix)
             && opens_its_input(&line_steps) != Some(true)
         {
-            let opens_with = match first_robot_iri_input(&expanded, robot_prefix) {
-                Some(iri) => Some(iri),
-                None if command_lines > 0 => first_robot_input(&expanded, robot_prefix)
-                    .map(|file| super::makefile::first_prerequisite(&file, target)),
-                None => None,
-            };
+            let opens_with = first_robot_iri_input(&expanded, robot_prefix).or_else(|| {
+                first_robot_input(&expanded, robot_prefix)
+                    .map(|file| super::makefile::first_prerequisite(&file, target))
+                    .filter(|file| command_lines > 0 || file == target)
+            });
             if let Some(input) = opens_with {
                 first_command(&mut line_steps).insert(0, Step::Boundary { input: Some(input) });
             }
