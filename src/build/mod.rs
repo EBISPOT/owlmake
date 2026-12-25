@@ -4572,8 +4572,8 @@ fn model_read_by(steps: &[Step]) -> bool {
                     return true;
                 }
             }
-            Step::MayFail(cmd) => {
-                if model_read_by(cmd) {
+            Step::MayFail(steps) | Step::OrElse { steps, .. } => {
+                if model_read_by(steps) {
                     return true;
                 }
             }
@@ -4760,51 +4760,6 @@ fn run_steps(
     // these leave it.
     made: &mut Made,
 ) -> Result<crate::model::Model> {
-    // A `Fallback` runs only when what precedes it failed (shell `||`). Split there
-    // and recurse: the head is the "try" block, and its failure — not its success —
-    // is what reaches the fallback. Rare enough that cloning the model to keep a
-    // continuation available costs nothing on the common path.
-    if let Some(pos) = steps.iter().position(|s| matches!(s, Step::Fallback { .. })) {
-        let (head, rest) = steps.split_at(pos);
-        let Step::Fallback { command, .. } = &rest[0] else { unreachable!() };
-        let spare = model.clone();
-        let spare_made = *made;
-        let after = match run_steps(
-            repo,
-            head,
-            model,
-            catalog,
-            work,
-            target,
-            writes_model_after,
-            model_read_after || model_read_by(&rest[1..]),
-            pipeline_input,
-            made,
-        ) {
-            Ok(m) => m,
-            Err(head_err) => {
-                // The fallback IS the error path, so its own exit status decides the
-                // outcome: a `|| { cat $@ && exit 1; }` re-raises, while a
-                // `|| <recovery>` that succeeds means the recipe line succeeded.
-                recipe::run_step_command(command, &repo.dir, repo.launcher(command)?, &repo.run_env)
-                    .map_err(|_| head_err)?;
-                *made = spare_made;
-                spare
-            }
-        };
-        return run_steps(
-            repo,
-            &rest[1..],
-            after,
-            catalog,
-            work,
-            target,
-            writes_model_after,
-            model_read_after,
-            pipeline_input,
-            made,
-        );
-    }
     let mut model = model;
     if let Some(t) = target {
         prime_banner_docs(repo, &mut model, catalog, t, steps)?;
@@ -4908,6 +4863,52 @@ fn run_steps(
                         status!("(tolerated) {}: {e:#}", what.join(", "));
                         *made = before;
                         spare
+                    }
+                };
+                continue;
+            }
+            // `LIST || command`: the list is one command, as a tolerated one is,
+            // and where one of its steps fails `command` runs in its place. That
+            // IS the error path, so its own exit status decides the outcome: a
+            // `|| { cat $@ && exit 1; }` re-raises, while a `|| <recovery>` that
+            // succeeds means the recipe line succeeded.
+            Step::OrElse { steps: list, command, .. } => {
+                let spare = model.clone();
+                let read_back = model_read_after || model_read_by(&steps[step_ix + 1..]);
+                model = match run_steps(
+                    repo,
+                    list,
+                    model,
+                    catalog,
+                    work,
+                    target,
+                    false,
+                    read_back,
+                    pipe.as_deref(),
+                    made,
+                ) {
+                    Ok(m) => m,
+                    Err(failed) => {
+                        if list.iter().any(works_on_model) {
+                            let what: Vec<String> = list.iter().map(Step::label).collect();
+                            status!("(answered by `{command}`) {}: {failed:#}", what.join(", "));
+                        }
+                        *made = before;
+                        match run_steps(
+                            repo,
+                            &[crate::odk::robot::answering_step(command)],
+                            spare,
+                            catalog,
+                            work,
+                            target,
+                            false,
+                            read_back,
+                            pipe.as_deref(),
+                            made,
+                        ) {
+                            Ok(m) => m,
+                            Err(e) => return Err(failed.context(format!("`{command}`, which answers for it, failed too ({e:#})"))),
+                        }
                     }
                 };
                 continue;
@@ -5844,13 +5845,14 @@ fn target_written_at(target: &str, steps: &[Step]) -> Option<usize> {
 /// template output it was built from, losing all 20,047 constructed triples and
 /// with them every `gwas_trait` assertion in `components/gwas_import.owl`.
 fn step_writes_target(steps: &[Step], target: &str) -> bool {
-    // A command the recipe lets fail (`cmd || true`) writes each file it names
-    // itself, so that a command that fails writes none it did not reach (see
-    // `Step::MayFail`). Where it is the recipe's last command to work on an
+    // A command the recipe lets fail (`cmd || true`), or has another answer for
+    // (`cmd || other`), writes each file it names itself, so that a command that
+    // fails writes none it did not reach (see `Step::MayFail`). Where it is the
+    // recipe's last command to work on an
     // ontology and it names the target, the target is its own write; a closing
     // write in its place would make the target from the model as it was before
     // the command, when the command fails.
-    if let Some(Step::MayFail(cmd)) = steps.iter().rev().find(|s| works_on_model(s)) {
+    if let Some(Step::MayFail(cmd) | Step::OrElse { steps: cmd, .. }) = steps.iter().rev().find(|s| works_on_model(s)) {
         if command_writes(cmd, target) {
             return true;
         }
@@ -5935,7 +5937,7 @@ fn works_on_model(step: &Step) -> bool {
     match step {
         Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
         Step::OwlmakeCli { name, .. } => !is_sub_make(name),
-        Step::MayFail(cmd) => cmd.iter().any(works_on_model),
+        Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(works_on_model),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(works_on_model),
         _ => false,
     }
@@ -5983,7 +5985,7 @@ fn step_built_paths(steps: &[Step]) -> Vec<String> {
             }
             Step::File(crate::build::recipe::FileOp::Fetch { dst, .. }) => out.push(dst.clone()),
             // A shell line's `> FILE` redirect is the file that line builds.
-            Step::Shell { .. } | Step::Fallback { .. } => {
+            Step::Shell { .. } | Step::OrElse { .. } => {
                 out.extend(crate::plan::gaps::recipe_outputs(std::slice::from_ref(s)));
             }
             _ => {}
@@ -6536,9 +6538,9 @@ fn run_artefact_steps(
                 )?;
                 continue;
             }
-            // `cmd || true` — handed to `run_steps`, which owns the one
-            // implementation of tolerating a failure.
-            Step::MayFail(_) => {
+            // `cmd || true` and `cmd || other` — handed to `run_steps`, which owns
+            // the one implementation of going on from a failure.
+            Step::MayFail(_) | Step::OrElse { .. } => {
                 model = run_steps(
                     repo,
                     std::slice::from_ref(step),
@@ -6551,6 +6553,9 @@ fn run_artefact_steps(
                     threaded_from.as_deref(),
                     &mut made,
                 )?;
+                // A file the command puts at the target is the target, as one a
+                // step on its own puts there is.
+                put_on_disk |= made == Made::Put;
                 continue;
             }
             // An out-of-pipeline step (perl/sed/jq/`report`/…) runs where it

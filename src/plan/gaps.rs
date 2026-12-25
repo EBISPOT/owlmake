@@ -130,8 +130,9 @@ pub fn recipe_outputs(steps: &[crate::plan::step::Step]) -> Vec<String> {
     let mut out = Vec::new();
     for step in Step::flattened(steps) {
         match step {
-            Step::Shell { command, .. } | Step::Fallback { command, .. } => {
-                out.extend(redirect_targets(command));
+            Step::Shell { command, .. } => out.extend(redirect_targets(command)),
+            Step::OrElse { command, .. } => {
+                out.extend(recipe_outputs(&[crate::odk::robot::answering_step(command)]));
             }
             Step::File(FileOp::Move { dst, .. } | FileOp::Copy { dst, .. }) => out.push(dst.clone()),
             Step::File(FileOp::Print { dst: Some(dst), .. }) => out.push(dst.clone()),

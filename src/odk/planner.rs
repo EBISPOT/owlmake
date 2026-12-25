@@ -551,7 +551,7 @@ fn started_makes(plan: &Plan, goals: Option<&[String]>) -> Vec<Vec<String>> {
                     walk(then_steps, capture, out);
                     walk(else_steps, capture, out);
                 }
-                Step::MayFail(cmd) => walk(cmd, capture, out),
+                Step::MayFail(steps) | Step::OrElse { steps, .. } => walk(steps, capture, out),
                 _ => {}
             }
         }
@@ -706,7 +706,12 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                     landings(else_steps, ontology, landed, tests);
                 }
                 Step::MayFail(cmd) => landings(cmd, ontology, landed, tests),
-                Step::Shell { .. } | Step::Fallback { .. } | Step::Inert(_) if !ontology => {
+                Step::OrElse { steps, command, requires } => {
+                    landings(steps, ontology, landed, tests);
+                    let answer = Step::OrElse { steps: vec![], command: command.clone(), requires: requires.clone() };
+                    strings(&answer, &|_, field| !ontology && field != "requires", landed);
+                }
+                Step::Shell { .. } | Step::Inert(_) if !ontology => {
                     strings(step, &|_, field| field != "requires", landed);
                 }
                 Step::File(op) if !ontology && as_its_shell_runs_it(op) => strings(step, &|_, _| true, landed),
@@ -799,6 +804,7 @@ fn shape(steps: &[Step]) -> Vec<String> {
         .map(|step| match step {
             Step::Branch { then_steps, else_steps, .. } => format!("if {:?} else {:?}", shape(then_steps), shape(else_steps)),
             Step::MayFail(cmd) => format!("may fail {:?}", shape(cmd)),
+            Step::OrElse { steps, .. } => format!("{:?} or else", shape(steps)),
             Step::Op(op) | Step::Partial { op, .. } => {
                 format!("{:?} {:?}", std::mem::discriminant(step), std::mem::discriminant(op))
             }
@@ -1838,7 +1844,7 @@ fn read_own_catalog(plan: &mut Plan) {
                 read(else_steps, names_own);
                 true
             }
-            Step::MayFail(steps) => {
+            Step::MayFail(steps) | Step::OrElse { steps, .. } => {
                 read(steps, names_own);
                 true
             }
@@ -2303,7 +2309,10 @@ fn plan_rule_by(
         && !names_target
         && steps
             .iter()
-            .any(|s| matches!(s, Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. }))
+            .any(|s| match s {
+                Step::OrElse { steps, .. } => steps.iter().any(works_on_an_ontology),
+                s => matches!(s, Step::Op(_) | Step::Partial { .. } | Step::OwlmakeCli { .. }),
+            })
         && !crate::plan::gaps::recipe_outputs(&steps).iter().any(|o| o == target);
     Some(ArtefactPlan {
         target: target.to_string(),
@@ -4821,7 +4830,7 @@ fn works_on_an_ontology(step: &Step) -> bool {
     match step {
         Step::Op(_) | Step::Partial { .. } | Step::Boundary { .. } => true,
         Step::OwlmakeCli { name, .. } => name != "make",
-        Step::MayFail(cmd) => cmd.iter().any(works_on_an_ontology),
+        Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(works_on_an_ontology),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(works_on_an_ontology),
         _ => false,
     }
@@ -4834,7 +4843,7 @@ fn open_the_first_listed(steps: &mut [Step], target: &str) {
     for step in steps {
         match step {
             Step::Boundary { input: Some(file) } => *file = super::makefile::first_prerequisite(file, target),
-            Step::MayFail(cmd) => open_the_first_listed(cmd, target),
+            Step::MayFail(steps) | Step::OrElse { steps, .. } => open_the_first_listed(steps, target),
             Step::Branch { then_steps, else_steps, .. } => {
                 open_the_first_listed(then_steps, target);
                 open_the_first_listed(else_steps, target);
@@ -4849,7 +4858,7 @@ fn open_the_first_listed(steps: &mut [Step], target: &str) {
 fn first_opened(step: &Step) -> Option<&str> {
     match step {
         Step::Boundary { input } => input.as_deref(),
-        Step::MayFail(steps) => steps.iter().find_map(first_opened),
+        Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().find_map(first_opened),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).find_map(first_opened),
         _ => None,
     }
@@ -4904,11 +4913,17 @@ fn runs_as_lines(
 fn drop_inert(steps: &mut Vec<Step>) {
     steps.retain(|s| !matches!(s, Step::Inert(_)));
     for s in steps.iter_mut() {
-        if let Step::Branch { then_steps, else_steps, .. } = s {
-            drop_inert(then_steps);
-            drop_inert(else_steps);
+        match s {
+            Step::Branch { then_steps, else_steps, .. } => {
+                drop_inert(then_steps);
+                drop_inert(else_steps);
+            }
+            Step::OrElse { steps, .. } => drop_inert(steps),
+            _ => {}
         }
     }
+    // What answers for a list with nothing in it to fail never runs.
+    steps.retain(|s| !matches!(s, Step::OrElse { steps, .. } if steps.is_empty()));
 }
 
 /// Replace every branch whose condition is already decided by the body that will
@@ -4932,6 +4947,9 @@ fn fold_static_branches(steps: Vec<Step>) -> Vec<Step> {
                     else_steps: fold_static_branches(else_steps),
                 }),
             },
+            Step::OrElse { steps, command, requires } => {
+                out.push(Step::OrElse { steps: fold_static_branches(steps), command, requires });
+            }
             s => out.push(s),
         }
     }
@@ -5022,6 +5040,12 @@ fn resolve_build_config_branches(steps: &mut Vec<Step>, repo: &OdkRepo) {
                         ));
                         out.push(Step::Branch { condition, then_steps, else_steps });
                     }
+                }
+            }
+            Step::OrElse { steps: mut list, command, requires } => {
+                resolve_build_config_branches(&mut list, repo);
+                if !list.is_empty() {
+                    out.push(Step::OrElse { steps: list, command, requires });
                 }
             }
             s => out.push(s),
@@ -5371,13 +5395,14 @@ fn first_command(line_steps: &mut Vec<Step>) -> &mut Vec<Step> {
 
 /// Whether the first step of a line that works on an ontology opens the file it
 /// reads (`true`) or goes on from the ontology in hand; `None` where none does.
-/// Each command in a branch opens its own ([`robot::parse_command`]).
+/// Each command in a branch, or in a list another command answers for, opens
+/// its own ([`robot::parse_command`]).
 fn opens_its_input(line_steps: &[Step]) -> Option<bool> {
     line_steps.iter().find_map(|step| match step {
         Step::Boundary { .. } => Some(true),
         Step::Branch { .. } if works_on_an_ontology(step) => Some(true),
         Step::Op(_) | Step::Partial { .. } => Some(false),
-        Step::MayFail(cmd) => opens_its_input(cmd),
+        Step::MayFail(steps) | Step::OrElse { steps, .. } => opens_its_input(steps),
         _ => None,
     })
 }
@@ -5422,7 +5447,7 @@ fn drop_target_write(steps: &mut Vec<Step>, target: &str) {
             Step::Branch { then_steps, else_steps, .. } => {
                 then_steps.iter().chain(else_steps).any(|s| copies(s, same_file))
             }
-            Step::MayFail(cmd) => cmd.iter().any(|s| copies(s, same_file)),
+            Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(|s| copies(s, same_file)),
             _ => false,
         }
     }
@@ -5467,6 +5492,9 @@ fn writes_file(step: &Step, is_file: &dyn Fn(&str) -> bool) -> bool {
             then_steps.iter().chain(else_steps).any(|s| writes_file(s, is_file))
         }
         Step::MayFail(cmd) => cmd.iter().any(|s| writes_file(s, is_file)),
+        Step::OrElse { steps, command, .. } => {
+            steps.iter().any(|s| writes_file(s, is_file)) || writes_file(&robot::answering_step(command), is_file)
+        }
         s => crate::plan::gaps::recipe_outputs(std::slice::from_ref(s)).iter().any(|o| is_file(o)),
     }
 }
@@ -5482,7 +5510,10 @@ fn puts_file(step: &Step, is_file: &dyn Fn(&str) -> bool) -> bool {
         Step::Op(robot::Op::Query { selects, constructs, .. }) => {
             selects.iter().chain(constructs).any(|(_, out)| is_file(out))
         }
-        Step::Shell { .. } | Step::Fallback { .. } => writes_file(step, is_file),
+        Step::Shell { .. } => writes_file(step, is_file),
+        Step::OrElse { steps, command, .. } => {
+            steps.iter().any(|s| puts_file(s, is_file)) || puts_file(&robot::answering_step(command), is_file)
+        }
         Step::Branch { then_steps, else_steps, .. } => {
             then_steps.iter().chain(else_steps).any(|s| puts_file(s, is_file))
         }
@@ -5501,7 +5532,7 @@ fn changes_model(step: &Step) -> bool {
         }
         Step::Boundary { .. } => true,
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).any(changes_model),
-        Step::MayFail(cmd) => cmd.iter().any(changes_model),
+        Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(changes_model),
         _ => false,
     }
 }
@@ -5663,7 +5694,7 @@ fn reading_files_when_run(steps: Vec<Step>, line: &str) -> Vec<Step> {
             .map(|s| match s {
                 Step::File(FileOp::Fetch { form, .. }) => form.iter().filter(|f| f.join_lines).count(),
                 Step::Branch { then_steps, else_steps, .. } => read(then_steps) + read(else_steps),
-                Step::MayFail(cmd) => read(cmd),
+                Step::MayFail(steps) | Step::OrElse { steps, .. } => read(steps),
                 _ => 0,
             })
             .sum()

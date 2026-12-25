@@ -191,7 +191,7 @@ fn unvouched_tools(line: &str) -> Vec<String> {
 /// runs them.
 pub(super) fn require_backtick_tools(step: &mut Step) {
     match step {
-        Step::Shell { command, requires } | Step::Fallback { command, requires } => {
+        Step::Shell { command, requires } | Step::OrElse { command, requires, .. } => {
             let mut inside = false;
             for part in command.split('`') {
                 if inside {
@@ -207,7 +207,10 @@ pub(super) fn require_backtick_tools(step: &mut Step) {
                 inside = !inside;
             }
         }
-        Step::MayFail(cmd) => cmd.iter_mut().for_each(require_backtick_tools),
+        _ => {}
+    }
+    match step {
+        Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter_mut().for_each(require_backtick_tools),
         Step::Branch { then_steps, else_steps, .. } => {
             then_steps.iter_mut().chain(else_steps).for_each(require_backtick_tools);
         }
@@ -387,11 +390,12 @@ fn runs_without_a_shell(s: &Step) -> bool {
         Step::Refused { .. } | Step::UnsupportedOptions { .. } => true,
         Step::Capture { .. } => false,
         Step::MayFail(cmd) => cmd.iter().all(runs_without_a_shell),
-        // `Shell`/`Fallback` are command lines by definition; an unsupported
+        // `Shell` is a command line by definition, and so is what an `OrElse`
+        // runs where its list fails; an unsupported
         // subcommand is one owlmake has no implementation for, and `Branch`/`Oort`
         // are replayed rather than threaded. `Inert` alone is not work to keep.
         Step::Shell { .. }
-        | Step::Fallback { .. }
+        | Step::OrElse { .. }
         | Step::UnsupportedSubcommand(_)
         | Step::Branch { .. }
         | Step::Oort(_)
@@ -409,7 +413,9 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
 ///
 /// The ontology a recipe opens is the target's input, which the plan states
 /// beside its steps. What a branch opens is known when its test is answered, so
-/// each ontology command in one says itself which file or IRI it reads.
+/// each ontology command in one says itself which file or IRI it reads. So does
+/// one in a list another command answers for (`robot … || touch $@`), which has
+/// failed where it finds no input.
 fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
     // A shell `if … then … [else …] fi` construct is one logical command whose
     // internal `;` separators bind the block together — splitting it on `;` would
@@ -454,14 +460,18 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
     // that governs a part is its predecessor's. `&&` and `;`
     // need nothing recorded — steps already run in order and abort on failure — but
     // `||` inverts that, and dropping it would turn every error path into an
-    // unconditional step. See `Step::Fallback`.
+    // unconditional step. See `Step::OrElse`.
     let seq = split_shell_seq(cmd);
+    if goes_on_to_an_answered_list(&seq) {
+        return vec![shell_step(whole.to_string())];
+    }
     // The list of commands joined by `&&` and `||` that a part belongs to:
     // where its parts start in `seq`, and its steps in `steps`.
     let (mut list, mut list_steps) = (0, 0);
     for (idx, (sub, _)) in seq.iter().enumerate() {
         let before = idx.checked_sub(1).and_then(|p| seq[p].1);
         let after_or = matches!(before, Some(ShellSep::Or));
+        let opens_its_own = in_branch || answered_for(&seq[idx..]);
         if matches!(before, Some(ShellSep::Semi)) {
             (list, list_steps) = (idx, steps.len());
         }
@@ -518,7 +528,7 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
                 let toks = tokenize(sub);
                 let skip = toks.iter().take_while(|t| is_env_assignment(t)).count();
                 if skip < toks.len() && is_robot(&toks[skip..], robot_prefix) {
-                    if in_branch || steps.iter().chain(&command).any(may_write_a_file) {
+                    if opens_its_own || steps.iter().chain(&command).any(may_write_a_file) {
                         if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
                             parsed.insert(0, Step::Boundary { input: Some(input) });
                         }
@@ -537,14 +547,18 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
             continue;
         }
         // The right-hand side of `||` runs only on failure, whatever it parses as,
-        // so it is recorded verbatim rather than decomposed.
+        // so it is recorded verbatim rather than decomposed, with the steps of
+        // the list it answers for. A list that holds no step has nothing to fail.
         if after_or {
             if let Some(refused) = unread_fetch(sub) {
                 steps.push(refused);
                 continue;
             }
-            let requires = unvouched_tools(sub);
-            steps.push(Step::Fallback { command: sub.to_string(), requires });
+            let list = steps.split_off(list_steps);
+            if !list.is_empty() {
+                let requires = unvouched_tools(sub);
+                steps.push(Step::OrElse { steps: list, command: sub.to_string(), requires });
+            }
             continue;
         }
         // A compound command is one command of the line, read as a line that is
@@ -622,7 +636,7 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
                 // that file. One the plan cannot carry out is still named as such.
                 if errors_go_to_a_file(&command.redirections) && chain.iter().all(|s| s.gaps().is_empty()) {
                     chain = vec![shell_step(sub.to_string())];
-                } else if (in_branch || steps.iter().any(may_write_a_file)) && !chain.is_empty() {
+                } else if (opens_its_own || steps.iter().any(may_write_a_file)) && !chain.is_empty() {
                     if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
                         chain.insert(0, Step::Boundary { input: Some(input) });
                     }
@@ -703,6 +717,37 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
         }
     }
     steps
+}
+
+/// The step that runs `command`, which answers for a list that failed
+/// ([`Step::OrElse`]): the file operation it is, or the line its shell runs.
+pub(crate) fn answering_step(command: &str) -> Step {
+    use crate::build::recipe::{has_pipe, has_shell_expansion};
+    let op = SimpleCommand::read(command)
+        .filter(|_| !has_pipe(command) && !has_shell_expansion(command))
+        .and_then(|line| FileOp::of_command(&line.words, &line.redirections));
+    match op {
+        Some(op) => Step::File(op),
+        None => Step::Shell { command: command.to_string(), requires: Vec::new() },
+    }
+}
+
+/// Whether the first command of `seq`, the rest of a line, is in a list that a
+/// command after an `||` answers for: one that runs where the list fails. The
+/// no-ops of `|| true` answer for nothing ([`Step::MayFail`]).
+fn answered_for(seq: &[(String, Option<ShellSep>)]) -> bool {
+    let or = seq.iter().position(|(_, sep)| !matches!(sep, Some(ShellSep::And)));
+    or.is_some_and(|or| {
+        matches!(seq[or].1, Some(ShellSep::Or)) && !matches!(seq.get(or + 1), Some((next, _)) if matches!(next.trim(), "true" | ":"))
+    })
+}
+
+/// Whether a `;` in `seq` stands before a list another command answers for:
+/// `A; B || C`. The shell goes on past an `A` that fails, and what the line
+/// comes to is `B || C`'s to say, so the line is its shell's, whole.
+fn goes_on_to_an_answered_list(seq: &[(String, Option<ShellSep>)]) -> bool {
+    let ended = seq.iter().position(|(_, sep)| matches!(sep, Some(ShellSep::Semi)));
+    ended.is_some_and(|ended| (ended + 1..seq.len()).any(|at| answered_for(&seq[at..])))
 }
 
 /// Whether a recipe line is a shell `if`.
@@ -2469,6 +2514,9 @@ fn parse_if_body(toks: &[IfTok], pos: &mut usize, robot_prefix: &str) -> Option<
         match tok {
             IfTok::Else | IfTok::Fi => break,
             IfTok::If => steps.push(parse_if_at(toks, pos, robot_prefix)?),
+            // The shell goes on past a command of the body that fails to a list
+            // another command answers for ([`goes_on_to_an_answered_list`]).
+            IfTok::Stmt(s) if !steps.is_empty() && answered_for(&split_shell_seq(s)) => return None,
             IfTok::Stmt(s) => {
                 steps.extend(parse_commands(s, robot_prefix, true));
                 *pos += 1;
@@ -2526,6 +2574,7 @@ pub(crate) fn keep_errors(steps: &[Step], robot_prefix: &str) -> bool {
         Step::Branch { then_steps, else_steps, .. } => {
             keep_errors(then_steps, robot_prefix) || keep_errors(else_steps, robot_prefix)
         }
+        Step::OrElse { steps, .. } => keep_errors(steps, robot_prefix),
         _ => false,
     })
 }
@@ -2992,13 +3041,14 @@ mod tests {
     use crate::plan::step::Op;
 
     /// A test's exit status is what `||` and `&&` act on, so it is a step that
-    /// runs, and the fallback stays a fallback.
+    /// runs, and the command after the `||` answers for it.
     #[test]
-    fn a_test_command_runs_so_its_fallback_can_fire() {
+    fn a_test_command_runs_so_that_another_can_answer_for_it() {
         let steps = parse_command("test -f components/x.owl || touch components/x.owl", "robot");
         assert!(
-            matches!(&steps[..], [Step::Shell { command, .. }, Step::Fallback { command: fallback, .. }]
-                if command == "test -f components/x.owl" && fallback == "touch components/x.owl"),
+            matches!(&steps[..], [Step::OrElse { steps, command, .. }]
+                if command == "touch components/x.owl"
+                    && matches!(&steps[..], [Step::Shell { command, .. }] if command == "test -f components/x.owl")),
             "{steps:?}"
         );
         let steps = parse_command("[ -s reports/x.tsv ] && echo found", "robot");
@@ -3110,17 +3160,18 @@ mod tests {
         assert!(matches!(&steps[..], [Step::MayFail(list)] if matches!(&list[1], Step::Boundary { input: Some(i) } if i == "x.obo")), "{steps:?}");
     }
 
-    /// An ontology command in a branch says which file it opens, wherever it
-    /// stands there: a branch that is not taken opens none.
+    /// An ontology command in a branch, or in a list another command answers
+    /// for, says which file it opens, wherever it stands there: a branch that is
+    /// not taken opens none, and a list whose input is missing has failed.
     #[test]
-    fn a_command_of_a_branch_opens_its_own_file() {
+    fn a_command_of_a_branch_or_an_answered_list_opens_its_own_file() {
         fn opened(steps: &[Step]) -> Vec<&str> {
             steps
                 .iter()
                 .flat_map(|s| match s {
                     Step::Boundary { input } => vec![input.as_deref().unwrap_or("nothing")],
                     Step::Branch { then_steps, else_steps, .. } => [opened(then_steps), opened(else_steps)].concat(),
-                    Step::MayFail(steps) => opened(steps),
+                    Step::MayFail(steps) | Step::OrElse { steps, .. } => opened(steps),
                     _ => vec![],
                 })
                 .collect()
@@ -3131,6 +3182,8 @@ mod tests {
             ("if [ -f f ]; then robot convert -i a.owl -o t.owl; robot merge -i t.owl -i b.owl -o x.owl; fi", &["a.owl", "t.owl"]),
             ("if [ -f f ]; then robot convert -I http://example.org/a.owl -o x.owl; fi", &["http://example.org/a.owl"]),
             ("if [ -f f ]; then robot convert -i a.owl -o x.owl || true; fi", &["a.owl"]),
+            ("robot convert -i a.owl -o x.owl || touch x.owl", &["a.owl"]),
+            ("robot convert -i a.owl -o t.owl && robot convert -i t.owl -o x.owl || touch x.owl", &["a.owl", "t.owl"]),
             ("robot convert -i a.owl -o x.owl || true", &[]),
         ] {
             assert_eq!(opened(&parse_command(line, "robot")), expected, "{line}");
@@ -3904,7 +3957,7 @@ mod tests {
                 .map(|s| match s {
                     Step::MayFail(cmd) => format!("may fail: {}", shown(cmd).join(", ")),
                     Step::Shell { command, .. } => format!("sh: {command}"),
-                    Step::Fallback { command, .. } => format!("|| {command}"),
+                    Step::OrElse { steps, command, .. } => format!("{{{}}} || {command}", shown(steps).join(", ")),
                     other => other.label(),
                 })
                 .collect()
@@ -3919,6 +3972,16 @@ mod tests {
             ("mkdir a && mkdir b || true && mkdir c", &["may fail: mkdir a, mkdir b", "mkdir c"]),
             ("mkdir a || mkdir b && mkdir c || true", &["sh: mkdir a || mkdir b && mkdir c || true"]),
             ("mkdir a || true || mkdir b || true", &["sh: mkdir a || true || mkdir b || true"]),
+            // A command that is no no-op answers for the list the same way.
+            ("mkdir a && mkdir b || touch c", &["{mkdir a, mkdir b} || touch c"]),
+            ("mkdir a || mkdir b && mkdir c", &["{mkdir a} || mkdir b", "mkdir c"]),
+            ("mkdir a || mkdir b || touch c", &["{{mkdir a} || mkdir b} || touch c"]),
+            ("mkdir a || touch b ; mkdir c", &["{mkdir a} || touch b", "mkdir c"]),
+            ("mkdir a || true && mkdir b || touch c", &["may fail: mkdir a", "{mkdir b} || touch c"]),
+            // Nothing before it can fail, so it never runs.
+            ("true || touch c", &[]),
+            // The shell goes on past an `a` that fails.
+            ("mkdir a ; mkdir b || touch c", &["sh: mkdir a ; mkdir b || touch c"]),
         ] {
             assert_eq!(shown(&parse_command(line, "robot")), expected, "{line}");
         }
@@ -4396,7 +4459,7 @@ mod redirection_tests {
     #[test]
     fn a_descriptor_is_no_program() {
         let requires = |line: &str| match parse_command(line, "robot").as_slice() {
-            [Step::Shell { requires, .. }] | [Step::Fallback { requires, .. }] => requires.clone(),
+            [Step::Shell { requires, .. }] => requires.clone(),
             other => panic!("{line}: expected one shell step, got {other:?}"),
         };
         let none: [&str; 0] = [];
