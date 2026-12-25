@@ -12451,8 +12451,8 @@
             "false"
           ],
           "defaults": [],
-          "hidden": true,
-          "help": "Accepted for `dicer-cli policy` compatibility and ignored: it selects a Manchester loading path, which is the only syntax owlmake reads anyway"
+          "hidden": false,
+          "help": "Read each file as OWL Manchester syntax, whatever its name and first lines say it is"
         },
         {
           "id": "show_owlapi_error",
@@ -12474,7 +12474,7 @@
           ],
           "defaults": [],
           "hidden": true,
-          "help": "Accepted for `dicer-cli policy` compatibility and ignored: owlmake reports its own diagnostics rather than a loader stack trace"
+          "help": "Accepted and changes nothing: why a file cannot be read is always said"
         },
         {
           "id": "json",
@@ -16842,7 +16842,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "`-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; the file itself is neither rebuilt nor touched. This is how `recreate-components` forces the component recipes over their stamps"
+          "help": "`-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; what it is made from is brought up to date, and the file itself is neither made nor touched. This is how `recreate-components` forces the component recipes over their stamps"
         },
         {
           "id": "repo",

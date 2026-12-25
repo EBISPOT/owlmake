@@ -13893,3 +13893,62 @@ fn owltools_reads_and_writes_in_its_own_profile() {
         }
     }
 }
+
+/// `owltools --extract-properties` makes an ontology of the properties it is
+/// given and every property they are described with, and `--set-ontology-id`
+/// names it. `tests/fixtures/owltools-extract-properties` holds what the
+/// `owltools` of the ODK 1.6.1 image writes for each of these command lines. A
+/// name no property has fails, but for an identifier in a list.
+#[test]
+fn owltools_extracts_properties() {
+    let fixtures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-extract-properties");
+    let base = "http://purl.obolibrary.org/obo/x";
+    let run = |options: &[&str], out: &std::path::Path| {
+        bin()
+            .args(["owltools", "--use-catalog"])
+            .arg(fixtures.join("relations.ofn"))
+            .arg("--extract-properties")
+            .args(options)
+            .arg("-o")
+            .arg(out)
+            .output()
+            .unwrap()
+    };
+    let (subproperties, bare) = (format!("{base}/subproperties.owl"), format!("{base}/bare.owl"));
+    let (listed, version) = (format!("{base}/listed.owl"), format!("{base}/1/listed.owl"));
+    for (name, options) in [
+        ("subproperties", &["-s", "--list", "a rel", "//", "--set-ontology-id", &subproperties][..]),
+        (
+            "listed",
+            &["--list", "e rel", "X:plainfirst", "imported rel", "//", "--set-ontology-id", "-v", &version, &listed],
+        ),
+        ("bare", &["--no-shorthand", "-p", "b_rel", "-p", "X:d", "--set-ontology-id", &bare]),
+    ] {
+        let out = tmp(&format!("extracted-{name}.owl"));
+        let ran = run(options, &out);
+        assert!(ran.status.success(), "{name}: {}", String::from_utf8_lossy(&ran.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("{name}.owltools.owl"))).unwrap(),
+            "{name}"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+    let out = tmp("extracted-none.owl");
+    for (options, status) in [
+        (&["-p", "a rel"][..], 0),
+        (&["-p", "a_rel"], 1),
+        (&["-p", "X:K"], 1),
+        (&["-p", "http://purl.obolibrary.org/obo/X_zzz"], 0),
+        (&["--list", "X:K", "//"], 0),
+        (&["--list", "a  rel", "//"], 1),
+        (&["--list", "//"], 0),
+        (&[], 1),
+    ] {
+        let ran = run(options, &out);
+        assert_eq!(ran.status.code(), Some(status), "{options:?}: {}", String::from_utf8_lossy(&ran.stderr));
+        assert_eq!(out.exists(), status == 0, "{options:?}");
+        let _ = std::fs::remove_file(&out);
+    }
+}

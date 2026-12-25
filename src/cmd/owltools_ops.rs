@@ -79,6 +79,13 @@ pub fn owltools_main(args: &[String]) -> i32 {
     }
 }
 
+/// A property `--extract-properties` is given, by its label, its shorthand or its
+/// identifier, and whether it is one of a `--list`.
+struct NamedProperty {
+    name: String,
+    listed: bool,
+}
+
 enum OwltoolsAct {
     Mingraph,
     RemoveAxiomAnnotations,
@@ -102,7 +109,7 @@ enum OwltoolsAct {
     ListCycles { fail: bool },
     /// `--extract-properties [-s|--subproperties] [--no-shorthand] [-p PROP]…
     /// [--list PROP… //]`.
-    ExtractProperties { props: Vec<String>, subproperties: bool, shorthand: bool },
+    ExtractProperties { props: Vec<NamedProperty>, subproperties: bool, shorthand: bool },
     /// `--set-ontology-id [-v|--version-iri IRI] IRI`.
     SetOntologyId { iri: String, version: Option<String> },
     /// `--export-parents [-p LIST] [-o FILE]`: a table of every class's direct
@@ -293,15 +300,17 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                     match option.as_str() {
                         "-p" | "--prop" => {
                             named = true;
-                            props.push(args.get(i + 1).context("owltools --extract-properties -p names no property")?.clone());
+                            let name = args.get(i + 1).context("owltools --extract-properties -p names no property")?;
+                            props.push(NamedProperty { name: name.clone(), listed: false });
                             i += 1;
                         }
                         // A list ends at `//` or at the next option.
                         "--list" => {
                             named = true;
-                            let list = args[i + 1..].iter().take_while(|a| *a != "//" && !a.starts_with('-'));
-                            props.extend(list.cloned());
-                            i += args[i + 1..].iter().take_while(|a| *a != "//" && !a.starts_with('-')).count();
+                            while let Some(name) = args.get(i + 1).filter(|a| *a != "//" && !a.starts_with('-')) {
+                                props.push(NamedProperty { name: name.clone(), listed: true });
+                                i += 1;
+                            }
                             i += usize::from(args.get(i + 1).is_some_and(|a| a == "//"));
                         }
                         "-s" | "--subproperties" => subproperties = true,
@@ -555,7 +564,7 @@ const EXTRACTED_PROPERTIES: &str = "http://purl.obolibrary.org/obo/temporary/pro
 /// With `shorthand`, a property that has a label is given the identifier it has
 /// in OBO as an `oboInOwl:hasDbXref`, and, unless it has an `oboInOwl:shorthand`,
 /// its label with `_` for each space as that: OBO output then names it so.
-fn extract_properties(model: &Model, names: &[String], subproperties: bool, shorthand: bool) -> Result<Model> {
+fn extract_properties(model: &Model, names: &[NamedProperty], subproperties: bool, shorthand: bool) -> Result<Model> {
     use std::collections::{BTreeMap, BTreeSet};
     const SHORTHAND: &str = "http://www.geneontology.org/formats/oboInOwl#shorthand";
     const HAS_DBXREF: &str = "http://www.geneontology.org/formats/oboInOwl#hasDbXref";
@@ -612,15 +621,16 @@ fn extract_properties(model: &Model, names: &[String], subproperties: bool, shor
     let known = crate::cmd::select::entities(model).object_properties;
     let is_property = |iri: &String| known.contains(iri.as_str());
     let mut waiting: Vec<String> = Vec::new();
-    for name in names {
+    for NamedProperty { name, listed } in names {
         let named = resolve_property(model, name).filter(is_property);
         match named.or_else(|| Some(crate::io::obo::expand_obo_id(name)).filter(is_property)) {
             Some(iri) => waiting.push(iri),
-            None if name.contains(' ') => {
-                anyhow::bail!("owltools --extract-properties: no object property is called `{name}`")
+            // An IRI, or an identifier in a list, that no property has is one
+            // nothing is said of.
+            None if name.starts_with("http") || (*listed && !name.contains(' ')) => {
+                eprintln!("warning: owltools --extract-properties: no object property is called `{name}`");
             }
-            // An identifier no property has is one nothing is said of.
-            None => eprintln!("warning: owltools --extract-properties: no object property is called `{name}`"),
+            None => anyhow::bail!("owltools --extract-properties: no object property is called `{name}`"),
         }
     }
     let mut properties: BTreeSet<String> = BTreeSet::new();
