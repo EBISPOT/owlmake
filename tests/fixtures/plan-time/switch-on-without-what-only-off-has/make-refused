@@ -1,0 +1,1 @@
+MIR=true :: exit 2 :: make: *** No rule to make target 'a.out'.  Stop.

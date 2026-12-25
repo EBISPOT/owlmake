@@ -1,0 +1,3 @@
+first in.txt in.txt
+second  
+more
