@@ -3246,20 +3246,11 @@ fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
             .any(|pre| assumed_new(repo, pre) || (!a.order_only.contains(pre) && newer_than(repo, pre, made)))
 }
 
-/// What a target's rule does once its prerequisites are made: refuse a step
-/// the plan could not model, leave a file target that is up to date, and
+/// What a target's rule does once its prerequisites are made: leave a file
+/// target that is up to date, refuse a step owlmake cannot perform, and
 /// otherwise run its steps. `out_of_date` says that the target is to be made
 /// again whatever its file and theirs say of each other.
 fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool) -> Result<()> {
-    // A step owlmake cannot model is a planning failure, not a build failure:
-    // say so before running anything, with the gaps the planner recorded. (The
-    // release path refuses the same way, via `Plan::blocking_gaps`.)
-    if !a.gaps.is_empty() {
-        bail!(
-            "cannot run target `{target}`: {}",
-            a.gaps.join("; ")
-        );
-    }
     // The up-to-date rule, on the step-replay path. The artefact loop uses
     // `is_up_to_date` and the prerequisite walk uses `prereq_is_newer`; without the
     // same check here a replayed target runs its recipe unconditionally, and a
@@ -3272,6 +3263,17 @@ fn run_own_steps(repo: &Repo, target: &str, a: &ArtefactPlan, out_of_date: bool)
     if !a.steps.is_empty() && !out_of_date && !remade(repo, target, a) {
         status!("make: `{target}` is up to date");
         return Ok(());
+    }
+
+    // A step owlmake cannot perform is known before anything runs: say so with
+    // the gaps the plan has. (The release path refuses the same way, via
+    // `Plan::blocking_gaps`.) A file that is there and up to date needs none of
+    // its steps.
+    if !a.gaps.is_empty() {
+        bail!(
+            "cannot run target `{target}`: {}",
+            a.gaps.join("; ")
+        );
     }
 
     // Run this target's own steps (a no-op for pure aggregate targets that only
@@ -3339,6 +3341,8 @@ fn build_imports_fresh(
     if plan.imports.is_empty() {
         return Ok(());
     }
+    // It is stamped with the release version.
+    refuse_without_a_version(repo, plan.merged_import.as_deref().unwrap_or("imports/merged_import.owl"))?;
 
     // The plan's `$(MIRRORDIR)` when the repo sets one; the conventional
     // `mirror/` otherwise.
@@ -3903,6 +3907,7 @@ fn build_import_module_steps(
 ) -> Result<()> {
     use crate::plan::step::{Op, Step};
 
+    refuse_steps_without_a_version(repo, &imp.output, &imp.steps)?;
     let out = repo.dir.join(&imp.output);
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent)?;
@@ -4188,6 +4193,36 @@ fn run_shell_step_of(repo: &Repo, step: &Step, target: Option<&str>) -> Result<(
             let _ = std::fs::remove_file(&file);
         }
     })
+}
+
+/// Fail `target` where this run has no release version to give it: the plan
+/// names the file the version is read from, that file gave none when the build
+/// started, and the run named none itself.
+fn refuse_without_a_version(repo: &Repo, target: &str) -> Result<()> {
+    if !repo.plan.version.is_empty() {
+        return Ok(());
+    }
+    let Some(file) = &repo.plan.version_file else { return Ok(()) };
+    let path = repo.dir.join(file);
+    let why = match std::fs::read_to_string(&path) {
+        Ok(_) => "holds nothing".to_string(),
+        Err(e) => format!("cannot be read: {e}"),
+    };
+    bail!(
+        "target `{target}` uses the release version, which is what {} holds (the plan's `version_file`), and \
+         that file {why}. A run can name the version itself, with VERSION=",
+        path.display()
+    )
+}
+
+/// [`refuse_without_a_version`], where one of `steps` refers to the version.
+fn refuse_steps_without_a_version(repo: &Repo, target: &str, steps: &[Step]) -> Result<()> {
+    let mut refers = false;
+    crate::spec::rewrite_step_strings(steps, &mut |_, _, text| {
+        refers |= text.contains(crate::plan::VERSION_REF);
+        Ok(None)
+    })?;
+    if refers { refuse_without_a_version(repo, target) } else { Ok(()) }
 }
 
 /// What the plan's own captures printed for this run, each by its name: run
@@ -4604,8 +4639,8 @@ impl Made {
                     Some(path) if !is_target(path) => self,
                     _ => Made::InModel,
                 },
-                Op::Query { updates, selects, constructs, .. } => {
-                    if selects.iter().chain(constructs).any(|(_, out)| is_target(out)) {
+                Op::Query { updates, .. } => {
+                    if op.query_outputs().iter().any(|out| is_target(out)) {
                         Made::Put
                     } else if updates.is_empty() {
                         self
@@ -5312,6 +5347,7 @@ fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()
 fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) -> Result<bool> {
     use crate::build::recipe::FileOp;
 
+    refuse_steps_without_a_version(repo, &format!("mirror/{}.owl", imp.id), &imp.mirror_steps)?;
     let catalog = load_catalog_planned(repo);
     let work = made_work_dir(&repo.dir)?;
 
@@ -5484,6 +5520,7 @@ fn run_custom_mirror(repo: &Repo, id: &str, recorded: &[Step]) -> Result<()> {
     // commands name their own `-i`/`-o`), so every step carries a full command
     // line and is run as one.
     if !recorded.is_empty() {
+        refuse_steps_without_a_version(repo, &target, recorded)?;
         status!("mirror: {id} (custom) — running the recorded mirror steps");
         for step in recorded {
             match step {
@@ -5938,11 +5975,9 @@ fn step_writes_target(steps: &[Step], target: &str) -> bool {
     }
     let written = step_built_paths(steps);
     steps.iter().any(|s| match s {
-        Step::Op(Op::Query { constructs, selects, .. })
-        | Step::Partial { op: Op::Query { constructs, selects, .. }, .. } => constructs
-            .iter()
-            .chain(selects.iter())
-            .any(|(_, out)| out == target),
+        Step::Op(op @ Op::Query { .. }) | Step::Partial { op: op @ Op::Query { .. }, .. } => {
+            op.query_outputs().iter().any(|out| out == target)
+        }
         // `babelon convert --output-format json` writes the babelon PROFILE — a
         // table, not an ontology — so the model write that normally stands in for
         // a step's output would replace it with OBO Graphs JSON.
@@ -6053,9 +6088,8 @@ fn step_built_paths(steps: &[Step]) -> Vec<String> {
             Step::Op(Op::Write { path, .. }) | Step::Partial { op: Op::Write { path, .. }, .. } => {
                 out.push(path.clone());
             }
-            Step::Op(Op::Query { constructs, selects, .. })
-            | Step::Partial { op: Op::Query { constructs, selects, .. }, .. } => {
-                out.extend(constructs.iter().chain(selects.iter()).map(|(_, o)| o.clone()));
+            Step::Op(op @ Op::Query { .. }) | Step::Partial { op: op @ Op::Query { .. }, .. } => {
+                out.extend(op.query_outputs());
             }
             Step::Op(Op::Babelon { output: Some(o), .. })
             | Step::Partial { op: Op::Babelon { output: Some(o), .. }, .. } => out.push(o.clone()),
@@ -6130,6 +6164,7 @@ fn run_artefact_steps(
     out: &Path,
 ) -> Result<()> {
     repo.own_variables_hold(a)?;
+    refuse_steps_without_a_version(repo, &a.target, &a.steps)?;
     // The commands whose output this target's steps take run first, now that
     // its prerequisites are made, and the steps run as they read with it.
     let captured;
@@ -8639,7 +8674,7 @@ fn run_op(
                 &mes::parse_prio(definition_prefix),
             )?
         }
-        Op::Query { updates, selects, constructs, format, use_graphs, tdb } => {
+        Op::Query { updates, selects, constructs, queries, output_dir, format, use_graphs, tdb } => {
             // Recipe paths are relative to the ontology dir.
             let rp = |s: &str| repo.dir.join(s);
             let mut m = model;
@@ -8655,9 +8690,10 @@ fn run_op(
                     resolve_import(iri, &repo.dir, catalog).map(Some)
                 })?;
             }
-            // Updates (transform the model) + SELECTs (write result tables) in one
-            // pass; owlmake's query engine handles both.
-            if !updates.is_empty() || !selects.is_empty() {
+            // Updates (transform the model), SELECTs (write result tables) and
+            // the queries that name no output in one pass; owlmake's query engine
+            // handles them all.
+            if !updates.is_empty() || !selects.is_empty() || !queries.is_empty() {
                 // Under `--tdb`, row order is each term's first appearance in the
                 // INPUT DOCUMENT, so the query step needs the file the pipeline
                 // read — not to load from (the model is already threaded in) but
@@ -8672,10 +8708,10 @@ fn run_op(
                     construct: vec![],
                     select: vec![],
                     query_pairs: selects.iter().flat_map(|(f, o)| [rp(f), rp(o)]).collect(),
-                    queries: vec![],
+                    queries: queries.iter().map(|q| rp(q)).collect(),
                     update: updates.iter().map(|u| rp(u)).collect(),
                     output: None,
-                    output_dir: None,
+                    output_dir: (!queries.is_empty()).then(|| rp(output_dir.as_deref().unwrap_or_default())),
                     // A recipe that names no `--format` leaves the choice to the
                     // OUTPUT PATH: an empty format is "not given", and resolution
                     // falls through to the output's extension. A recipe whose
@@ -9440,12 +9476,13 @@ fn step_shell_text(step: &Step) -> Option<String> {
 /// `query` op, or spelled out in a shell step's command text.
 fn step_query_files(step: &Step) -> Vec<String> {
     match step {
-        Step::Op(Op::Query { updates, selects, constructs, .. })
-        | Step::Partial { op: Op::Query { updates, selects, constructs, .. }, .. } => updates
+        Step::Op(Op::Query { updates, selects, constructs, queries, .. })
+        | Step::Partial { op: Op::Query { updates, selects, constructs, queries, .. }, .. } => updates
             .iter()
             .cloned()
             .chain(selects.iter().map(|(q, _)| q.clone()))
             .chain(constructs.iter().map(|(q, _)| q.clone()))
+            .chain(queries.iter().cloned())
             .collect(),
         other => step_shell_text(other).map(|l| extract_query_files(&l)).unwrap_or_default(),
     }
