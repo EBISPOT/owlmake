@@ -1940,7 +1940,7 @@ impl OwlmakeSpec {
             let mut planned: std::collections::HashSet<String> = artefacts
                 .iter()
                 .chain(prerequisites.iter())
-                .filter(|a| !a.missing_rule)
+                .filter(|a| !a.missing_rule || !a.branches.is_empty())
                 .map(|a| a.target.clone())
                 .collect();
             planned.extend(self.native_targets.iter().cloned());

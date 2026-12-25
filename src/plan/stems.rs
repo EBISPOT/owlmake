@@ -191,6 +191,24 @@ pub fn add_targets_for(plan: &mut Plan, goal: &str, dir: &Path) -> Result<Option
     Ok(Some(names))
 }
 
+/// Give each pattern target of `plan` that has a rule under one value of a switch
+/// alone the rule it has in this run, where `on` says which switches the run
+/// turns on. A name is made from the pattern targets there are, so this comes
+/// before any name is looked for. Asked again of the same plan, it changes
+/// nothing.
+pub fn take_switched(plan: &mut Plan, on: &dyn Fn(&Plan, &str) -> bool) {
+    let mut targets = std::mem::take(&mut plan.pattern_targets);
+    for target in targets.iter_mut().filter(|t| t.missing_rule) {
+        let gives = |b: &super::Branch| {
+            !b.missing_rule && b.switch().is_some_and(|(flag, value)| on(plan, flag) == super::is_on(value))
+        };
+        if let Some(branch) = target.branches.iter().find(|b| gives(b)).cloned() {
+            target.take(branch);
+        }
+    }
+    plan.pattern_targets = targets;
+}
+
 /// Add `target`, which the pattern target at `from` made.
 fn add(plan: &mut Plan, mut target: ArtefactPlan, from: usize, intermediate: bool) {
     let pattern = plan.pattern_targets[from].target.clone();

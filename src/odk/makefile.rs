@@ -174,6 +174,17 @@ pub struct MakeModel {
     ///
     /// [`cond_vars`]: MakeModel::cond_vars
     pub switch_vars: std::collections::BTreeSet<String>,
+    /// The boolean words the conditionals compare each switch with, by its
+    /// name: `true` for `ifeq ($(BRI),true)`, `yes` for `ifneq ($(X),yes)`.
+    switch_words: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The switches a rule stands under in a half of a conditional this
+    /// resolution does not take. Another value of one of these may have a rule
+    /// for a target this resolution has none for.
+    pub other_halves: std::collections::BTreeSet<String>,
+    /// The variables an assignment inside a conditional on a switch gives a
+    /// value, in either half: the switch may give each another value, so the plan
+    /// is written under the one it has ([`MakeModel::recipe_only_candidates`]).
+    switched: std::collections::BTreeSet<String>,
     /// The release version this configuration produces when the run says nothing:
     /// either a literal it pins, or [`VERSION_TODAY`] when it is the date of the
     /// build. Set by [`MakeModel::bind_release_version`].
@@ -568,6 +579,11 @@ impl MakeModel {
                 continue;
             }
             let active = cond.iter().all(|c| c.active);
+            if let Some((name, _, _)) = parse_assignment(&line) {
+                if cond.iter().flat_map(|c| &c.flags).any(|flag| self.switch_vars.contains(flag)) {
+                    self.switched.insert(name.to_string());
+                }
+            }
             // A `define VAR … endef` multi-line variable. The block body is
             // a *variable value*, not rules — this is essential because ODK's
             // `define data`/help block contains lines like `* test: …`,
@@ -616,6 +632,10 @@ impl MakeModel {
                 continue;
             }
             if !active {
+                if rule_colon(&line).is_some() && parse_assignment(&line).is_none() {
+                    let untaken = cond.iter().filter(|c| !c.active).flat_map(|c| &c.flags);
+                    self.other_halves.extend(untaken.cloned());
+                }
                 continue;
             }
             // include directives are resolved by the caller (override overlay);
@@ -896,6 +916,8 @@ impl MakeModel {
             let value = self.expand_for(&tested, &|| super::gate::Structural::conditional(&tested)).trim().to_string();
             if is_switch {
                 self.switch_vars.insert(name.clone());
+                let words = self.words_compared_with(k, &name);
+                self.switch_words.entry(name.clone()).or_default().extend(words);
             }
             self.cond_vars.entry(name).or_insert(value);
         }
@@ -963,11 +985,7 @@ impl MakeModel {
     fn tests_a_boolean(&self, k: &CondKind) -> bool {
         let boolean = |s: &str| {
             let operand = self.expand_inner(s, &Autos::default(), 0);
-            !holds_command(&operand)
-                && matches!(
-                    operand.trim().to_ascii_lowercase().as_str(),
-                    "true" | "false" | "yes" | "no" | "on" | "off" | "1" | "0"
-                )
+            !holds_command(&operand) && is_boolean_word(&operand)
         };
         match k {
             CondKind::Eq(a, b) | CondKind::Ne(a, b) => boolean(a) || boolean(b),
@@ -975,6 +993,27 @@ impl MakeModel {
             // fact about the repository and not a question with two answers.
             CondKind::Def(_) | CondKind::Ndef(_) => false,
         }
+    }
+
+    /// The boolean words the conditional `k` compares the switch `name` with.
+    fn words_compared_with(&self, k: &CondKind, name: &str) -> Vec<String> {
+        let (CondKind::Eq(a, b) | CondKind::Ne(a, b)) = k else { return Vec::new() };
+        [a, b]
+            .into_iter()
+            .filter(|operand| !refers_to(operand, name))
+            .map(|operand| self.expand_inner(operand, &Autos::default(), 0).trim().to_string())
+            .filter(|word| is_boolean_word(word))
+            .collect()
+    }
+
+    /// The value that selects the other half of the conditionals on the switch
+    /// `flag`: the word they compare it with that says the opposite of what the
+    /// configuration sets it to, else `true` for `false` and `false` for `true`.
+    pub fn other_value(&self, flag: &str) -> String {
+        let on = crate::plan::is_on(self.cond_vars.get(flag).map(String::as_str).unwrap_or(""));
+        let words = self.switch_words.get(flag).into_iter().flatten();
+        let opposite = words.into_iter().find(|word| crate::plan::is_on(word) != on);
+        opposite.cloned().unwrap_or_else(|| (!on).to_string())
     }
 
     /// The variable names a conditional consults, for [`MakeModel::cond_vars`].
@@ -2252,6 +2291,13 @@ enum CondKind {
 /// Parse a non-recipe line as a Makefile conditional directive, or `None` if it
 /// is not one. Handles `ifeq`/`ifneq` (both `(a,b)` and quoted `"a" "b"` forms),
 /// `ifdef`/`ifndef`, `else` (bare and `else if…`), and `endif`.
+fn is_boolean_word(text: &str) -> bool {
+    matches!(
+        text.trim().to_ascii_lowercase().as_str(),
+        "true" | "false" | "yes" | "no" | "on" | "off" | "1" | "0"
+    )
+}
+
 fn parse_conditional(trimmed: &str) -> Option<Directive> {
     if trimmed == "endif" {
         return Some(Directive::Endif);
@@ -5112,7 +5158,8 @@ impl MakeModel {
     /// the value.
     ///
     /// A switch, a parameter, an input of every run and the ontology command
-    /// are declared as what they are.
+    /// are declared as what they are. Nor is one whose value a switch decides
+    /// any of them: a parameter has one default, whatever the run's switches.
     fn recipe_only_candidates(&self) -> std::collections::BTreeMap<&str, &str> {
         let reads = self.reads.borrow();
         self.vars
@@ -5126,6 +5173,7 @@ impl MakeModel {
                     && !self.overriding.contains(*name)
                     && !self.command_line_vars.contains(*name)
                     && !self.cond_vars.contains_key(*name)
+                    && !self.switched.contains(*name)
                     && !reads.contains(*name)
                     && !value.value.contains(['$', '`', '\n'])
                     && !holds_command(&value.value)

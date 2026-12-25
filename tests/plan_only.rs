@@ -3678,6 +3678,123 @@ fn an_out_of_date_target_of_a_switch_no_run_mentions_is_made_again() {
     let _ = std::fs::remove_file(root.with_extension("Makefile.stash"));
 }
 
+/// A target only the other value of a switch has a rule for may use what a
+/// command prints that a build runs once, as it starts, under that value alone
+/// (`NOW := $(shell …)`). A plan's own commands of that kind are run by every
+/// build, so it cannot state that one: the target is refused, by the command, in
+/// a run that turns the switch on and has to make it, and every other target of
+/// that run is made. A run that leaves the switch off never runs the command.
+/// With the Makefile and from the file alone.
+#[test]
+fn a_command_one_value_of_a_switch_starts_a_build_with_is_refused_where_it_is_used() {
+    let root = scratch("command_of_a_half");
+    let makefile = "X = false\n\
+                    \n\
+                    all: out.txt\n\
+                    \n\
+                    out.txt:\n\
+                    \techo out > $@\n\
+                    \n\
+                    ifeq ($(X),true)\n\
+                    NOW := $(shell touch ran; cat now.txt)\n\
+                    dated.txt: in.txt\n\
+                    \techo \"$(NOW)\" > $@\n\
+                    \n\
+                    plain.txt: in.txt\n\
+                    \tcp $< $@\n\
+                    endif\n";
+    let laid_out = |plan: Option<&str>| {
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root.join("Makefile"), makefile);
+        write(&root.join("in.txt"), "in\n");
+        write(&root.join("now.txt"), "now\n");
+        if let Some(plan) = plan {
+            write(&root.join("owlmake.yaml"), plan);
+        }
+    };
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    laid_out(None);
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+
+    for how in ["with the Makefile", "from the file alone"] {
+        for (args, refused, made) in
+            [(&["X=true", "dated.txt", "plain.txt"][..], true, "plain.txt"), (&["all"][..], false, "out.txt")]
+        {
+            laid_out(Some(&plan));
+            if how != "with the Makefile" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let out = om(args);
+            let told = format!("{how}, {args:?}:\n{}", err(&out));
+            assert_eq!(out.status.success(), !refused, "{told}");
+            let why = "how `X=true` makes `dated.txt` cannot be stated in the plan: it uses what `touch ran; cat now.txt` prints";
+            assert_eq!(err(&out).contains(why), refused, "{told}");
+            assert!(root.join(made).exists() && !root.join("dated.txt").exists() && !root.join("ran").exists(), "{told}");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A release artefact may be made from a target that only the other value of a
+/// switch has a rule for. The run that turns the switch on makes the target and
+/// then the artefact; one that leaves it off has no rule for the target, and
+/// stops where the file is not there, naming it, as make does. With the Makefile
+/// and from the file alone.
+#[test]
+fn a_release_made_from_a_target_of_the_other_value_stops_without_it() {
+    let root = scratch("release_from_a_half");
+    let makefile = "ONT = x\n\
+                    ROBOT = robot\n\
+                    X = false\n\
+                    \n\
+                    all: $(ONT).owl\n\
+                    \n\
+                    $(ONT).owl: source.ofn extra.txt\n\
+                    \t$(ROBOT) convert -i $< -o $@\n\
+                    \n\
+                    ifeq ($(X),true)\n\
+                    extra.txt:\n\
+                    \techo extra > $@\n\
+                    endif\n";
+    let laid_out = |plan: Option<&str>| {
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root.join("Makefile"), makefile);
+        write(&root.join("source.ofn"), "Ontology(<http://example.org/source.owl>)\n");
+        if let Some(plan) = plan {
+            write(&root.join("owlmake.yaml"), plan);
+        }
+    };
+    let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+    let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
+
+    laid_out(None);
+    let out = om(&["--plan-only", "--regenerate"]);
+    assert!(out.status.success(), "the build did not plan:\n{}", err(&out));
+    let plan = std::fs::read_to_string(root.join("owlmake.yaml")).unwrap();
+    assert!(plan.contains("artefact: true"), "the plan releases nothing:\n{plan}");
+
+    for how in ["with the Makefile", "from the file alone"] {
+        for (args, on) in [(&["x.owl"][..], false), (&[], false), (&["x.owl", "X=true"], true), (&["X=true"], true)] {
+            laid_out(Some(&plan));
+            if how != "with the Makefile" {
+                std::fs::remove_file(root.join("Makefile")).unwrap();
+            }
+            let out = om(args);
+            let told = format!("{how}, {args:?}:\n{}", err(&out));
+            assert_eq!(out.status.success(), on, "{told}");
+            assert_eq!((root.join("x.owl").exists(), root.join("extra.txt").exists()), (on, on), "{told}");
+            assert_eq!(err(&out).contains("no rule to make target `extra.txt`, needed by `x.owl`"), !on, "{told}");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The default goal is the first rule a configuration defines, so one that sits
 /// in a conditional on a switch is the goal under one value of the switch alone.
 /// Here `fetched.ofn: clean` is defined under `MIR=true` and the rule after it

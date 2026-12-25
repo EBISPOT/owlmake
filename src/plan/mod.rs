@@ -1011,6 +1011,18 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// The values of the switch `flag` the plan has a branch of a target, or of
+    /// what a bare build makes, for.
+    pub fn switch_values(&self, flag: &str) -> std::collections::BTreeSet<&str> {
+        let targets = self.artefacts.iter().chain(&self.prerequisites).chain(&self.pattern_targets);
+        targets
+            .flat_map(|a| a.branches.iter().filter_map(Branch::switch))
+            .chain(self.default_target_cases.iter().filter_map(GoalCase::switch))
+            .filter(|(name, _)| *name == flag)
+            .map(|(_, value)| value)
+            .collect()
+    }
+
     /// Whether `target` names a file on disk, as opposed to being a phony name
     /// that only guarantees its recipe ran.
     ///

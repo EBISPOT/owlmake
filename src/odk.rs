@@ -1040,6 +1040,29 @@ impl OdkRepo {
         })
     }
 
+    /// This repository as a run that gives the switch `flag` the value `value`
+    /// builds it: the same files, the configuration resolved under that value.
+    /// `None` as for [`OdkRepo::configuration_under`].
+    pub fn under(&self, flag: &str, value: &str) -> Option<OdkRepo> {
+        Some(OdkRepo {
+            built: Default::default(),
+            captured: Default::default(),
+            failed: Default::default(),
+            claims: Default::default(),
+            dir: self.dir.clone(),
+            root: self.root.clone(),
+            yaml: self.yaml.clone(),
+            make: self.configuration_under(flag, value)?,
+            edit_file: self.edit_file.clone(),
+            seeded: self.seeded,
+            spec: self.spec.clone(),
+            builtin: self.builtin.clone(),
+            changed_in_generated: self.changed_in_generated.clone(),
+            seeded_vars: self.seeded_vars.clone(),
+            assumed: self.assumed.clone(),
+        })
+    }
+
     fn resolved(&self, under: makefile::Under) -> Option<makefile::MakeModel> {
         // Another value of a switch is read under the cases this repository
         // is itself resolved under.

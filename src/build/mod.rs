@@ -1445,7 +1445,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
                     ensure_prerequisite(repo, need, &prereq_index, &catalog, &tmp, opts),
                 )?;
             }
-            Ok(())
+            refuse_without_its_prerequisites(repo, a)
         })();
         if let Err(e) = prereqs {
             stage.finish_err();
