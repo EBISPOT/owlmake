@@ -841,15 +841,25 @@ fn secondary_files_stay_and_are_no_reason_to_build() {
 
 /// A rule for any name at all (`%: %.gen`) that stands under a switch gives a name one
 /// more to be made from without end, and a plan that names such a target is written.
+/// With the switch on it makes the file `all` names, and not `all`, for which there is
+/// no such file.
 #[test]
 fn a_plan_is_written_with_a_rule_for_any_name_under_a_switch() {
     let dir = workdir("any-name-under-a-switch");
     let makefile = "X = false\nall: a.out\nifeq ($(X),true)\n%: %.gen\n\tcp $< $@\nendif\n";
     std::fs::write(dir.join("Makefile"), makefile).unwrap();
-    std::fs::write(dir.join("a.out.gen"), "").unwrap();
+    std::fs::write(dir.join("a.out.gen"), "gen").unwrap();
     let planned = make_within(&dir, &["--regenerate", "--plan-only"], 30);
     let (ok, said) = planned.expect("the plan is not written after 30 seconds");
     assert!(ok, "{said}");
+    for how in ["with the Makefile", "from the plan alone"] {
+        let (ok, said) = make_within(&dir, &["all", "X=true"], 30).expect("building");
+        assert!(ok, "{how}:\n{said}");
+        assert_eq!(std::fs::read_to_string(dir.join("a.out")).unwrap(), "gen", "{how}");
+        assert!(!dir.join("all").exists(), "{how}");
+        std::fs::remove_file(dir.join("a.out")).unwrap();
+        let _ = std::fs::remove_file(dir.join("Makefile"));
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -1,1 +1,1 @@
-`$(ID_$(shell cat which.txt))`: which variable that is
+names the variable `$(ID_$(shell cat which.txt))` reads
