@@ -140,14 +140,16 @@ conditional, a path — the plan is written under the default and says so
 (`fixed`), and a run that gives another value is refused by name.
 
 One list is a run's to fill. Where all the prerequisites of a rule are one
-variable that the configuration assigns no text to — ODK's `TSV =` and
-`validate-tsv: $(TSV)`, documented as `make TSV=my.tsv validate-tsv` — the plan
-states them as the names a run gives (`each: '{param:TSV}'`), read when the plan
-is resolved as a pattern's names are, and a pattern among them (`TSV=*.tsv`) is
-the files it names then; `$<` and `$^` in the recipe are the first of them and
-all of them. It is so only where every line of the recipe that
-reads them can be handed them, as for any variable only recipes read; elsewhere,
-and beside another prerequisite, a run that gives a value is refused by name.
+variable that the configuration assigns no text to, or never assigns — ODK's
+`TSV =` and `validate-tsv: $(TSV)`, documented as `make TSV=my.tsv validate-tsv`
+— the plan states them as the names a run gives (`each: '{param:TSV}'`), read
+when the plan is resolved as a pattern's names are, and a pattern among them
+(`TSV=*.tsv`) is the files it names then; `$<` and `$^` in the recipe are the
+first of them and all of them. The environment gives them only to a variable that
+is never assigned, as for any parameter. It is so only where every line of the
+recipe that reads them can be handed them, as for any variable only recipes read;
+elsewhere, and beside another prerequisite, a run that gives a value is refused
+by name.
 
 A command line belongs to the repository: its workflows keep the lines they
 have, with `om make` where `make` stood, so every `NAME=value` on one is taken

@@ -412,6 +412,9 @@ pub struct MakeModel {
     /// a run to fill ([`MakeModel::list_left_to_a_run`]), each with the
     /// variable the list is.
     lists_left: std::collections::BTreeMap<String, String>,
+    /// Those of these variables that no assignment gave a value where the rule was
+    /// read, each with the target: the environment gives the list its value there.
+    lists_unassigned: std::collections::BTreeMap<String, String>,
     /// The variables an assignment marked `override` gives a value: no
     /// command line gives them another.
     overriding: std::collections::HashSet<String>,
@@ -5371,9 +5374,10 @@ impl MakeModel {
     }
 
     /// What the prerequisites `text` of a rule for `targets` expand to where
-    /// they are one variable that the configuration assigns no text to
-    /// (`validate-tsv: $(TSV)` under `TSV =`): a list it leaves for a run to
-    /// fill (`make TSV=my.tsv validate-tsv`). `None` for any other list.
+    /// they are one variable that the configuration assigns no text to, or does
+    /// not assign (`validate-tsv: $(TSV)` under `TSV =`, or with no `TSV` at
+    /// all): a list it leaves for a run to fill (`make TSV=my.tsv validate-tsv`).
+    /// `None` for any other list.
     ///
     /// Where a step can be given the names ([`MakeModel::named_by_recipes_alone`])
     /// the list is the names a run gives, which the plan states as a pattern
@@ -5390,9 +5394,11 @@ impl MakeModel {
             .or_else(|| list.strip_prefix("${").and_then(|rest| rest.strip_suffix('}')))
             .filter(|name| crate::plan::is_parameter_name(name))?;
         let [target] = targets else { return None };
-        let empty = self.vars.get(name).is_some_and(|var| var.value.trim().is_empty());
+        let empty = self.vars.get(name).is_none_or(|var| var.value.trim().is_empty());
         if !empty
             || target.contains('%')
+            || matches!(name, crate::plan::LAUNCHER | "MAKE" | "SHELL")
+            || MAKES_OWN.contains(&name)
             || Self::is_run_input(name)
             || self.defaulted.contains(name)
             || self.overriding.contains(name)
@@ -5401,6 +5407,9 @@ impl MakeModel {
             return None;
         }
         self.lists_left.insert(target.clone(), name.to_string());
+        if !self.vars.contains_key(name) {
+            self.lists_unassigned.insert(name.to_string(), target.clone());
+        }
         let mut needs = String::new();
         if self.recipe_only.contains(name) {
             self.params.borrow_mut().entry(name.to_string()).or_default();
@@ -5411,6 +5420,18 @@ impl MakeModel {
             needs.push_str(&format!(" | {}", self.expand_for(order_only, &why)));
         }
         Some(needs)
+    }
+
+    /// Hold to nothing each variable of a list left to a run that no assignment
+    /// gave a value where its rule was read, and that no step can be given the
+    /// names of: the rule needs nothing in the plan, and a run that gives a value
+    /// is refused.
+    pub(super) fn hold_lists_left(&self) {
+        for (name, target) in &self.lists_unassigned {
+            if !self.recipe_only.contains(name) {
+                self.fixed_parameter(name, &super::gate::Structural::prerequisites(target));
+            }
+        }
     }
 
     /// The variable a run fills the prerequisites of `target` with, where they
@@ -5576,7 +5597,8 @@ impl MakeModel {
     pub fn parameters(&self) -> std::collections::BTreeMap<String, crate::plan::Parameter> {
         let mut parameters = self.params.borrow().clone();
         for (name, parameter) in parameters.iter_mut() {
-            parameter.command_line_only = self.recipe_only.contains(name);
+            // The environment gives a value to one no assignment does.
+            parameter.command_line_only = self.recipe_only.contains(name) && self.vars.contains_key(name);
         }
         parameters
     }
@@ -5615,10 +5637,26 @@ impl MakeModel {
                     && !value.value.contains(['$', '`', '\n'])
                     // One given text after a rule's list was read as empty.
                     && (value.value.trim().is_empty() || !self.lists_left.values().any(|list| list == *name))
+                    // Nor one the environment gives that list, and no reading after.
+                    && !self.lists_unassigned.contains_key(*name)
                     && !holds_command(&value.value)
             })
             .map(|(name, value)| (name.as_str(), value.value.trim()))
+            .chain(self.lists_never_assigned().map(|name| (name, "")))
             .collect()
+    }
+
+    /// The variables of the lists left to a run ([`MakeModel::list_left_to_a_run`])
+    /// that no assignment gives a value, in any half of a conditional, and that
+    /// decide nothing else of the plan.
+    fn lists_never_assigned(&self) -> impl Iterator<Item = &str> {
+        self.lists_unassigned.keys().map(String::as_str).filter(|name| {
+            !self.vars.contains_key(*name)
+                && !self.switched.contains(*name)
+                && !self.cond_vars.contains_key(*name)
+                && !self.tests.borrow().contains_key(*name)
+                && !self.params.borrow().get(*name).is_some_and(|parameter| parameter.fixed)
+        })
     }
 
     /// The variables the configuration assigns that only its recipes read,

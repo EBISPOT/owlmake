@@ -214,13 +214,21 @@ fn telling_recipe_only_variables(
     held: &[&str],
     resolve: &dyn Fn(makefile::Under) -> Result<makefile::MakeModel>,
 ) -> Result<makefile::MakeModel> {
+    let resolved = |under| -> Result<makefile::MakeModel> {
+        let make = resolve(under)?;
+        make.hold_lists_left();
+        Ok(make)
+    };
     if under.recipe_only.is_some() {
-        return resolve(under);
+        return resolved(under);
     }
     let mut first = resolve(makefile::Under { recipe_only: Some(&[]), ..under })?;
-    let Some(names) = planner::recipe_only(&mut first) else { return Ok(first) };
+    let Some(names) = planner::recipe_only(&mut first) else {
+        first.hold_lists_left();
+        return Ok(first);
+    };
     let names: Vec<String> = names.into_iter().filter(|name| !held.contains(&name.as_str())).collect();
-    resolve(makefile::Under { recipe_only: Some(&names), ..under })
+    resolved(makefile::Under { recipe_only: Some(&names), ..under })
 }
 
 fn parse_configuration_under(
