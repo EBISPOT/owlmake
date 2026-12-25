@@ -724,11 +724,17 @@ fn run_file_op(repo: &Repo, op: &recipe::FileOp) -> Result<()> {
 /// the component recipe off the back of a file the build itself invented.
 /// `-B` overrides this like every other up-to-date rule.
 fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
+    !repo.dir.join(need).exists() && is_past_intermediate(repo, target, need)
+}
+
+/// Whether `need` is an intermediate that is no reason to make `target`: it is no newer
+/// than the target, and neither is anything it is made from.
+fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
     if repo.always_make {
         return false;
     }
     let Some(na) = repo.target(need) else { return false };
-    if !repo.is_intermediate(na) || repo.dir.join(need).exists() {
+    if !repo.is_intermediate(na) {
         return false;
     }
     let Some(tm) = repo
@@ -786,14 +792,16 @@ fn skip_missing_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
         }
         false
     }
-    !out_of_date(repo, tm, na, 8, &mut Default::default())
+    let newer = std::fs::metadata(repo.dir.join(need)).and_then(|m| m.modified()).is_ok_and(|m| m > tm);
+    !newer && !out_of_date(repo, tm, na, 8, &mut Default::default())
 }
 
 /// What is brought up to date before `target` is looked at: each thing its rule
 /// `a` needs, in order, and in the place of a missing intermediate the target
 /// does not need built ([`skip_missing_intermediate`]) the files that
-/// intermediate is made from, through any further one of its kind. Those files
-/// may be made by this run, and until they are nothing says whether the target
+/// intermediate is made from, through any further one of its kind, and through one
+/// that is there and older than what it is made from while the target is not
+/// ([`is_past_intermediate`]). Those files may be made by this run, and until they are nothing says whether the target
 /// is out of date by them: `a.out` needs a missing `a.mid`, made from `a.src`,
 /// which is made again when `raw.txt` is newer.
 ///
@@ -809,7 +817,11 @@ fn looked_at_before<'r>(repo: &Repo<'r>, target: &str, a: &'r ArtefactPlan) -> (
     let mut behind: std::collections::HashSet<&'r str> = Default::default();
     let mut waiting: Vec<(&'r String, bool)> = a.needs.iter().rev().map(|need| (need, true)).collect();
     while let Some((need, own)) = waiting.pop() {
-        if assumed_new(repo, need) || !skip_missing_intermediate(repo, target, need) {
+        let is_past = match own {
+            true => skip_missing_intermediate(repo, target, need),
+            false => is_past_intermediate(repo, target, need),
+        };
+        if assumed_new(repo, need) || !is_past {
             if own || !first.contains(&need) {
                 first.push(need);
             }

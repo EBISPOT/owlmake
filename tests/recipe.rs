@@ -902,6 +902,25 @@ fn nothing_is_to_be_done_for_a_file_no_rule_makes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An intermediate behind a missing one is no reason to make a target that is newer than
+/// all of them, though it is older than what it is made from itself. One the target
+/// needs itself is. The files are GNU Make 4.3's.
+#[test]
+fn an_old_intermediate_behind_a_missing_one_is_no_reason_to_build() {
+    let rules = "all: out\n.PHONY: all\n.INTERMEDIATE: mid low\nout: mid\n\tcp $< $@\nmid: low\n\tcp $< $@\nlow: src\n\tcp $< $@\n";
+    for (name, files, made) in [
+        ("behind-a-missing-one", &["low", "src", "out"][..], &[("low", "low"), ("out", "out"), ("src", "src")][..]),
+        ("behind-a-missing-one-newer", &["low", "out", "src"], &[("low", "src"), ("out", "src"), ("src", "src")]),
+        ("needed-itself", &["src", "mid", "low", "out"], &[("low", "low"), ("mid", "low"), ("out", "low"), ("src", "src")]),
+    ] {
+        let files: Vec<(&str, &str)> = files.iter().map(|file| (*file, *file)).collect();
+        let made: Vec<(String, String)> = made.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect();
+        for (how, left) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, rules, &files, &["all"])) {
+            assert_eq!(left, made, "{name}, {how}");
+        }
+    }
+}
+
 /// `$?` is the prerequisites that are newer than the target as its recipe is about to
 /// run: all of them where the target is not there or is made under `-B`, each once, and
 /// always a phony one and one that names no file. The texts are GNU Make 4.3's.
