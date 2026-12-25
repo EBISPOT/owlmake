@@ -28,8 +28,14 @@ pub struct Recipes {
 }
 
 impl Recipes {
+    /// The recipes of `targets`: what each is built by as the plan states it, and
+    /// by each of its branches, since which of them runs is for a run to say.
     pub fn of<'a>(targets: impl Iterator<Item = &'a ArtefactPlan>) -> Recipes {
-        let by_target = targets.filter(|a| !a.steps.is_empty()).map(|a| (a.target.clone(), a.steps.clone())).collect();
+        let by_target = targets
+            .flat_map(|a| std::iter::once(&a.steps).chain(a.branches.iter().map(|b| &b.steps)).map(move |s| (a, s)))
+            .filter(|(_, steps)| !steps.is_empty())
+            .map(|(a, steps)| (a.target.clone(), steps.clone()))
+            .collect();
         Recipes { by_target }
     }
 
