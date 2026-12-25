@@ -303,6 +303,23 @@ pub fn of_any_reading(text: &str) -> String {
     remarked(text, &mut |mark| mark.reading = 0)
 }
 
+/// Whether `a` and `b`, a prerequisite each of two lists gives one target, are
+/// one prerequisite: the same text, or one made from the names of the same
+/// pattern. Each list numbers its own readings of a pattern, and leaves out of
+/// it the names that stand before it in that list, so neither says which it is.
+pub fn same_prerequisite(a: &str, b: &str) -> bool {
+    in_any_list(a) == in_any_list(b)
+}
+
+/// `text`, a prerequisite, with nothing in it to say which list it stands in
+/// ([`same_prerequisite`]).
+pub fn in_any_list(text: &str) -> String {
+    remarked(text, &mut |mark| {
+        mark.reading = 0;
+        mark.each.except.clear();
+    })
+}
+
 /// `text` with every stand-in standing for the first of its names alone.
 pub fn first_of(text: &str) -> String {
     remarked(text, &mut |mark| {
@@ -311,6 +328,22 @@ pub fn first_of(text: &str) -> String {
         mark.after = 0;
         mark.with.clear();
     })
+}
+
+/// Whether `text` holds a stand-in for each name of a listing that is no part
+/// of the name of `target`: one a rule of `target` takes all the names of.
+pub fn names_a_listing_for(text: &str, target: &str) -> bool {
+    let own = marks(target);
+    marks(text).iter().any(|m| !m.first && !own.iter().any(|o| o.reading == m.reading && o.each == m.each))
+}
+
+/// The first prerequisite of `target` as a step names it: where it stands
+/// for the names of a listing, the first of them alone.
+pub fn first_prerequisite(first: &str, target: &str) -> String {
+    match names_a_listing_for(first, target) {
+        true => first_of(first),
+        false => first.to_string(),
+    }
 }
 
 /// `text` with the stand-ins that could name `name` leaving it out.
@@ -1298,6 +1331,21 @@ mod tests {
             std::fs::write(path, "").unwrap();
         }
         dir
+    }
+
+    /// A prerequisite two lists give one target is one, though each list reads
+    /// its pattern for itself and leaves out what stands before it there. The
+    /// names of another pattern, or the first of them alone, are another.
+    #[test]
+    fn a_listing_two_lists_give_is_one_prerequisite() {
+        let parts = Each::of("parts/*.txt", &[]);
+        let one = parts.stand_in(1);
+        assert!(same_prerequisite(&one, &parts.stand_in(2)));
+        assert!(same_prerequisite(&one, &leaving_out(&parts.stand_in(2), "parts/a.txt")));
+        assert!(!same_prerequisite(&one, &first_of(&one)));
+        assert!(!same_prerequisite(&one, &Each::of("parts/*.tsv", &[]).stand_in(1)));
+        assert!(!same_prerequisite(&one, &Each::of("parts/*.txt", &["b".to_string()]).stand_in(1)));
+        assert!(same_prerequisite("a.txt", "a.txt") && !same_prerequisite("a.txt", "b.txt"));
     }
 
     #[test]
