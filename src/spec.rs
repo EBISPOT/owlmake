@@ -710,7 +710,8 @@ pub struct ArtefactSpec {
     /// The target is an intermediate of a pattern-rule chain: nothing in the
     /// build configuration spells its concrete name. When it is missing and the
     /// target that needs it is otherwise up to date, the chain does not run and
-    /// the file is not created (ECTO's `tmp/stamp-component-<x>.owl`).
+    /// the file is not created (ECTO's `tmp/stamp-component-<x>.owl`). Or the build
+    /// configuration says it is such a file (`.SECONDARY: mid.txt`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
     /// What this target is built by under the OTHER value of a switch. Absent is
@@ -952,6 +953,7 @@ impl BranchSpec {
             missing_rule: self.missing_rule,
             side_effect_only: self.side_effect_only,
             stdout_file: self.stdout_file,
+            own_rule: self.own_rule,
             intermediate: self.intermediate,
             by_pattern: self.by_pattern,
             always: self.always,
@@ -974,6 +976,7 @@ impl BranchSpec {
             missing_rule: b.missing_rule,
             side_effect_only: b.side_effect_only,
             stdout_file: b.stdout_file.clone(),
+            own_rule: b.own_rule.clone(),
             intermediate: b.intermediate,
             by_pattern: b.by_pattern,
             always: b.always,
@@ -1021,6 +1024,9 @@ pub struct BranchSpec {
     pub side_effect_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stdout_file: Option<String>,
+    /// As the entry's own `own_rule`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_rule: Option<crate::plan::OwnRule>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
     /// As the entry's own `by_pattern`, `always`, `terminal` and `own_variables`.
@@ -3824,6 +3830,11 @@ pub fn schema_value() -> serde_json::Value {
             "description": "Names left out as they are written.",
             "type": "array",
             "items": { "type": "string" }
+        },
+        "required": {
+            "description": "The pattern is a prerequisite as a rule writes it: it names folders as well as files, \
+                            and where it names nothing it stands for itself, a file that is not there.",
+            "type": "boolean"
         }
     });
     let made = "`{each:path}` is the name, `{each:file}` its last part, `{each:stem}` its last part without \
@@ -4661,15 +4672,18 @@ impl OwlmakeSpec {
                     crate::plan::stems::STEM
                 );
             }
-            let own = t.own_rule.iter().flat_map(|own| own.needs.iter().chain(&own.order_only));
-            let of_its_needs = |n: &String| t.needs.iter().any(|m| crate::plan::listing::same_prerequisite(m, n));
-            if let Some(need) = own.into_iter().find(|n| !of_its_needs(n)) {
-                let need = crate::plan::listing::shown(need);
-                bail!(
-                    "target `{}` lists `{need}` under its `own_rule`, which says which of its `needs` a rule \
-                     of its own gives it, and does not list it under `needs`",
-                    t.target
-                );
+            let of_branches = t.branches.iter().map(|b| (&b.own_rule, &b.needs));
+            for (own_rule, needs) in std::iter::once((&t.own_rule, &t.needs)).chain(of_branches) {
+                let own = own_rule.iter().flat_map(|own| own.needs.iter().chain(&own.order_only));
+                let of_its_needs = |n: &String| needs.iter().any(|m| crate::plan::listing::same_prerequisite(m, n));
+                if let Some(need) = own.into_iter().find(|n| !of_its_needs(n)) {
+                    let need = crate::plan::listing::shown(need);
+                    bail!(
+                        "target `{}` lists `{need}` under its `own_rule`, which says which of its `needs` a rule \
+                         of its own gives it, and does not list it under `needs`",
+                        t.target
+                    );
+                }
             }
         }
         for t in &self.targets {
@@ -6440,17 +6454,28 @@ mod format_floor_tests {
         // An older build reads the file and writes the frames, which it does for
         // any stated version, so the floor stays.
         //
-        // An import says what its mirror's steps need to be there and the mirror is
-        // not made from (`mirror_order_only`). An import accepts no field it does
-        // not know, so an older build refuses a file that states it, and the floor
-        // stays.
+        // `intermediate` is said of a target of any rule, where the configuration
+        // says it of its file. The field is as it was, and an older build obeys it,
+        // so the floor stays.
+        //
+        // An `each:` may say that its pattern is a prerequisite as a rule writes it
+        // (`required`). An `each:` takes no key an older build does not know, so that
+        // build refuses the file, and the floor stays.
+        //
+        // An import may say what is made before its mirror that the mirror is not
+        // made from (`mirror_order_only`). An import takes no key an older build does
+        // not know, so that build refuses the file, and the floor stays.
+        //
+        // A branch may say which of its needs a rule of the target's own gives
+        // (`own_rule`), as a target does. A branch takes no key an older build does not
+        // know, so that build refuses the file, and the floor stays.
         //
         // A release runner's command line is a command like any other, stated as it
         // is written, and there is no step of its own (`oort`) that says it is
         // refused. This build refuses a file that states one as an operation it
         // does not know. An older build has no command of the name the line starts
         // and stops at the step, as it stops at an `oort`, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "62ef58169aa21a34";
+        const PLAN_SCHEMA_DIGEST: &str = "d1643a70a344acae";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
