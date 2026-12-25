@@ -17,10 +17,6 @@ use std::borrow::Cow;
 use horned_owl::model::{Literal, RcStr};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-pub(crate) const OWL: &str = "http://www.w3.org/2002/07/owl#";
-pub(crate) const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
-pub(crate) const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
-pub(crate) const SWRL: &str = "http://www.w3.org/2003/11/swrl#";
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 
 /// A node of the graph.
@@ -30,6 +26,24 @@ pub enum Node {
     /// The blank node numbered so.
     Blank(u64),
     Literal(Literal<RcStr>),
+}
+
+impl Node {
+    /// The node of a literal. A plain string and one typed `xsd:string` are one
+    /// literal of the graph.
+    pub(crate) fn of_literal(l: &Literal<RcStr>) -> Node {
+        Node::Literal(match l {
+            Literal::Datatype { literal, datatype_iri }
+                if matches!(
+                    datatype_iri.as_ref(),
+                    "http://www.w3.org/2001/XMLSchema#string" | "http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral"
+                ) =>
+            {
+                Literal::Simple { literal: literal.clone() }
+            }
+            l => l.clone(),
+        })
+    }
 }
 
 /// A statement: its subject, its predicate's IRI and its object.
@@ -115,7 +129,7 @@ impl Recording {
     /// Write what is about `root`, and about each node a statement written here
     /// names in turn, straight after the statement that names it. A node's
     /// statements after the first come last to first there.
-    fn write_from(&mut self, root: &Node) {
+    pub(crate) fn write_from(&mut self, root: &Node) {
         let mut reached: FxHashSet<Node> = FxHashSet::default();
         reached.insert(root.clone());
         let mut to_write: Vec<Statement> = Vec::new();
@@ -175,6 +189,66 @@ impl Recording {
         }
         self.graph.clear();
         self.made.clear();
+    }
+
+    /// Write the header's graph: from the ontology's node, and from each node a
+    /// path of statements leads from to it that no statement names in turn — an
+    /// annotation of the ontology that is annotated itself. What the header's
+    /// anonymous individuals state of others is written in no graph.
+    pub(crate) fn finish_header(&mut self, ontology: &Node) {
+        self.write_from(ontology);
+        let mut current = self.subjects_of(ontology);
+        let mut visited: FxHashSet<Node> = FxHashSet::default();
+        loop {
+            let mut next = Vec::new();
+            let mut climbed = false;
+            for n in current {
+                if !visited.insert(n.clone()) {
+                    continue;
+                }
+                let subjects = self.subjects_of(&n);
+                if subjects.is_empty() {
+                    next.push(n);
+                } else {
+                    climbed = true;
+                    next.extend(subjects);
+                }
+            }
+            current = next;
+            if !climbed {
+                break;
+            }
+        }
+        for n in current {
+            self.write_from(&n);
+        }
+        self.graph.clear();
+        self.made.clear();
+    }
+
+    /// The subjects of the statements whose object is `object`, a node of the
+    /// graph being made, in the order of the hash set the statements are held in.
+    fn subjects_of(&self, object: &Node) -> Vec<Node> {
+        use crate::owlapi_hash::{hashset_order_of, iri_hash, java_string_hash};
+        let hash = |n: &Node| match n {
+            Node::Iri(iri) => iri_hash(iri),
+            Node::Blank(id) => java_string_hash(&format!("_:genid{id}")),
+            Node::Literal(_) => 0,
+        };
+        let mut found: Vec<(i32, &Node)> = Vec::new();
+        for (s, statements) in &self.graph {
+            for (p, o) in statements {
+                if o == object {
+                    let of = hash(s).wrapping_mul(37).wrapping_add(iri_hash(p).wrapping_mul(17));
+                    found.push((of.wrapping_add(hash(o)), s));
+                }
+            }
+        }
+        // Two of one bucket stand as they were made, which is the order of their
+        // numbers.
+        found.sort_by_key(|(_, s)| if let Node::Blank(id) = s { *id } else { 0 });
+        let hashes: Vec<i32> = found.iter().map(|(h, _)| *h).collect();
+        hashset_order_of(&hashes, self.made.len()).into_iter().map(|i| found[i].1.clone()).collect()
     }
 
     /// A number a cardinality states.

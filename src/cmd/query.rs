@@ -2092,13 +2092,7 @@ pub fn step(
     // passed along the chain / saved by --output. We round-trip through an
     // oxigraph store: load triples, apply updates, dump back, reparse.
     if !args.update.is_empty() {
-        let rdf = crate::io::rendering(&model)?;
-        let store = Store::matching_values().map_err(|e| anyhow!("store init: {e}"))?;
-        for quad in RdfParser::from_format(RdfFormat::RdfXml).for_slice(&rdf) {
-            let quad = quad.map_err(|e| anyhow!("loading ontology triples: {e}"))?;
-            store.insert(&quad).map_err(|e| anyhow!("loading ontology triples: {e}"))?;
-        }
-        crate::sparql::type_list_cells(&store)?;
+        let store = crate::sparql::store_of(&model)?;
         for upath in &args.update {
             let sparql = std::fs::read_to_string(upath)
                 .with_context(|| format!("reading update {}", upath.display()))?;

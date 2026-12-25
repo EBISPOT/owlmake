@@ -274,6 +274,15 @@ pub(crate) fn cmp_facet(
     key(a).cmp(&key(b))
 }
 
+/// Two sets of individuals, compared in their own sorted order.
+fn cmp_individual_set(a: &[Individual<RcStr>], b: &[Individual<RcStr>]) -> Ordering {
+    let mut a: Vec<&Individual<RcStr>> = a.iter().collect();
+    let mut b: Vec<&Individual<RcStr>> = b.iter().collect();
+    a.sort_by(|x, y| cmp_individual(x, y));
+    b.sort_by(|x, y| cmp_individual(x, y));
+    cmp_sorted(&a, &b, |x, y| cmp_individual(x, y))
+}
+
 /// Two sorted sets, element by element and then by size.
 fn cmp_sorted<T>(a: &[T], b: &[T], cmp: impl Fn(&T, &T) -> Ordering) -> Ordering {
     for (p, q) in a.iter().zip(b.iter()) {
@@ -410,29 +419,11 @@ pub(crate) fn cmp_component(a: &Component<RcStr>, b: &Component<RcStr>) -> Order
         (Component::ClassAssertion(x), Component::ClassAssertion(y)) => {
             cmp_individual(&x.i, &y.i).then_with(|| cmp_ce(&x.ce, &y.ce))
         }
-        (Component::SameIndividual(x), Component::SameIndividual(y)) => {
-            let n = x.0.len().min(y.0.len());
-            for k in 0..n {
-                let o = cmp_individual(&x.0[k], &y.0[k]);
-                if o != Ordering::Equal {
-                    return o;
-                }
-            }
-            x.0.len().cmp(&y.0.len())
-        }
+        (Component::SameIndividual(x), Component::SameIndividual(y)) => cmp_individual_set(&x.0, &y.0),
         (Component::IrreflexiveObjectProperty(x), Component::IrreflexiveObjectProperty(y)) => {
             cmp_ope(&x.0, &y.0)
         }
-        (Component::DifferentIndividuals(x), Component::DifferentIndividuals(y)) => {
-            let n = x.0.len().min(y.0.len());
-            for k in 0..n {
-                let o = cmp_individual(&x.0[k], &y.0[k]);
-                if o != Ordering::Equal {
-                    return o;
-                }
-            }
-            x.0.len().cmp(&y.0.len())
-        }
+        (Component::DifferentIndividuals(x), Component::DifferentIndividuals(y)) => cmp_individual_set(&x.0, &y.0),
         (Component::SubAnnotationPropertyOf(x), Component::SubAnnotationPropertyOf(y)) => {
             iri_cmp(x.sub.0.as_ref(), y.sub.0.as_ref()).then_with(|| iri_cmp(x.sup.0.as_ref(), y.sup.0.as_ref()))
         }

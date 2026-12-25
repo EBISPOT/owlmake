@@ -3179,7 +3179,7 @@ fn render_data_range(tag: &str, dr: &horned_owl::model::DataRange<RcStr>) -> Str
 /// The datatypes the language defines: the OWL 2 datatype map, plus the two RDF
 /// datatypes and `rdfs:Literal`. Everything else is a datatype the document brings
 /// with it, and a document that mentions one renders the stub that types it.
-fn is_builtin_datatype(iri: &str) -> bool {
+pub(crate) fn is_builtin_datatype(iri: &str) -> bool {
     const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
     let rest = match iri.strip_prefix(XSD) {
         Some(r) => r,
@@ -4159,6 +4159,11 @@ pub(crate) fn warn_unstated(format: &str, unstated: &[String]) {
     );
 }
 
+/// Order this thread's untyped literals against typed ones as `model`'s are.
+pub(crate) fn key_untyped_literals_as(model: &Model) {
+    PLAIN_TYPED.with(|c| c.set(model.plain_literals_typed));
+}
+
 fn save_inner<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
     struct AnonReset;
     impl Drop for AnonReset {
@@ -4170,7 +4175,7 @@ fn save_inner<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
     let _anon_reset = AnonReset;
     // Which datatype this document's untyped literals key as; it decides their
     // sort position against typed ones (see `plain_datatype`).
-    PLAIN_TYPED.with(|c| c.set(model.plain_literals_typed));
+    key_untyped_literals_as(model);
     INLINE_ANON.with(|c| c.set(model.owlapi_456));
     let repeated: std::collections::HashSet<String> =
         anonymous_appearances(model).into_iter().filter(|(_, n)| *n > 1).map(|(id, _)| id).collect();
@@ -7619,18 +7624,6 @@ fn swrl_atom_key(atom: &horned_owl::model::Atom<RcStr>) -> (u32, String, Vec<(u3
     }
 }
 
-/// A rule's sort key: body then head, each compared as a SET — both sides are
-/// sorted first, so the rule's own atom order does NOT decide the comparison.
-pub(crate) fn owlapi_rule_key(
-    r: &horned_owl::model::Rule<RcStr>,
-) -> (Vec<(u32, String, Vec<(u32, String)>)>, Vec<(u32, String, Vec<(u32, String)>)>) {
-    let mut body: Vec<_> = r.body.iter().map(swrl_atom_key).collect();
-    let mut head: Vec<_> = r.head.iter().map(swrl_atom_key).collect();
-    body.sort();
-    head.sort();
-    (body, head)
-}
-
 /// The `Rules` section, or nothing when the ontology holds no SWRL rule.
 fn write_rules<W: Write>(
     model: &Model,
@@ -7651,17 +7644,18 @@ fn write_rules<W: Write>(
     if rules.is_empty() {
         return Ok(());
     }
-    // In `owlapi_rule_key` order, not horned-owl's derived `Ord`: the latter
+    // In the natural order of axioms, not horned-owl's derived `Ord`: the latter
     // compares the body as a LIST in the rule's own atom order, so a rule opening
     // with a `ClassAtom` would sort before one opening with an
-    // `ObjectPropertyAtom` whatever their predicates are. The atoms are sorted
-    // first here.
-    rules.sort_by_key(|(r, _)| owlapi_rule_key(r));
+    // `ObjectPropertyAtom` whatever their predicates are. A body and a head are
+    // sets, compared in their own sorted order.
+    let order = model.natural_order();
+    rules.sort_by(|(_, a), (_, b)| order.component(&a.component, &b.component));
     write_banner(w, "Rules")?;
 
     // Each rule is an anonymous node, and the section emits the anonymous roots in
     // the order their blank-node ids sort AS STRINGS. The ids run upwards in
-    // `owlapi_rule_key` order, so a section whose ids straddle a power of ten comes
+    // that order, so a section whose ids straddle a power of ten comes
     // out rotated: RO's twenty-five rules take genid868…genid1060, and the nine
     // from genid1000 on lead. `rule_ids` is the numbering pass's answer for the
     // same order this list is in, so the two zip positionally.

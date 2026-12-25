@@ -2406,6 +2406,16 @@ pub(crate) fn rendering_to<W: Write>(model: &Model, writer: W) -> Result<()> {
     owlrdf::read_as_graph(|| write_to_with(&mut copy, writer, Format::RdfXml, RdfXmlWriter::Owlapi))
 }
 
+/// The model's RDF graph, which is what a query reads: the statements the RDF
+/// rendering of the model makes, in order, each blank node under its number
+/// ([`rdf_graph`]).
+pub fn statements(model: &Model) -> Vec<rdf_graph::Statement> {
+    let mut copy = model.clone();
+    normalize_set_operands(&mut copy);
+    owlrdf::key_untyped_literals_as(&copy);
+    genid::statements(&copy)
+}
+
 /// Build a `CmOnto` view for the XML/functional writers WITHOUT emptying the
 /// model. It CLONES rather than moving: `SetOntology → ComponentMappedOntology`
 /// is lossless (the writers see every axiom), but the reverse
