@@ -1667,6 +1667,14 @@ fn conventional_candidates(
     id: &str,
     candidates: &mut Vec<String>,
 ) {
+    // What a variable of the configuration lists. A repository's file states
+    // the value its rules gave a standard variable (`assigned`), and that is
+    // the list, as it is where those rules are read.
+    let listed = |variable: &str| -> Vec<String> {
+        let stated = repo.spec.as_ref().and_then(|s| s.assigned.get(variable)).cloned().flatten();
+        let value = stated.unwrap_or_else(|| make.expand(&format!("$({variable})")));
+        value.split_whitespace().map(str::to_string).collect()
+    };
     // A build with no ontology id has no products named after one: only a
     // `custom-<x>` artefact and the lists below name its release.
     let named = !id.is_empty();
@@ -1713,12 +1721,7 @@ fn conventional_candidates(
     // …every entry of `$(MAIN_FILES)`, which is not always
     // `$(MAIN_PRODUCTS) × $(FORMATS)`: MONDO appends `$(ONT)_nodes.tsv
     // $(ONT)_edges.tsv` (its kgx graph export) by hand.
-    for t in make
-        .expand("$(MAIN_FILES)")
-        .split_whitespace()
-        .map(str::to_string)
-        .collect::<Vec<_>>()
-    {
+    for t in listed("MAIN_FILES") {
         if !candidates.contains(&t) {
             candidates.push(t);
         }
@@ -1728,12 +1731,7 @@ fn conventional_candidates(
     // ODK "what gets released" lists, but they also carry `$(IMPORT_FILES)`, which
     // the planner handles through its own import machinery — so take the report
     // variable directly. It expands to nothing in a repo that does not define it.
-    for t in make
-        .expand("$(REPORT_FILES_RELEASE)")
-        .split_whitespace()
-        .map(str::to_string)
-        .collect::<Vec<_>>()
-    {
+    for t in listed("REPORT_FILES_RELEASE") {
         if !candidates.contains(&t) {
             candidates.push(t);
         }
@@ -1748,17 +1746,8 @@ fn conventional_candidates(
     // directly covers any repo's own list. `$(IMPORT_FILES)` is dropped — the
     // planner has its own import machinery for those.
     {
-        let imports: Vec<String> = make
-            .expand("$(IMPORT_FILES)")
-            .split_whitespace()
-            .map(str::to_string)
-            .collect();
-        for t in make
-            .expand("$(ASSETS)")
-            .split_whitespace()
-            .map(str::to_string)
-            .collect::<Vec<_>>()
-        {
+        let imports = listed("IMPORT_FILES");
+        for t in listed("ASSETS") {
             if !imports.contains(&t) && !candidates.contains(&t) {
                 candidates.push(t);
             }
@@ -1776,12 +1765,7 @@ fn conventional_candidates(
     // plan's own output — asking for `subsets/mondo-clingen.owl` alone would rewrite
     // `filtered.owl`, `reasoned.owl` and `mondo-base.owl` at sizes the release plan
     // never produces, clobbering three artefacts the plan had already built.
-    for t in make
-        .expand("$(SUBSET_FILES)")
-        .split_whitespace()
-        .map(str::to_string)
-        .collect::<Vec<_>>()
-    {
+    for t in listed("SUBSET_FILES") {
         if !candidates.contains(&t) {
             candidates.push(t);
         }
@@ -3780,7 +3764,11 @@ fn plan_prerequisites(
 ) -> (Vec<ArtefactPlan>, std::collections::HashSet<String>) {
     use std::collections::HashSet;
 
-    let is_artefact: HashSet<&str> = artefacts.iter().map(|a| a.target.as_str()).collect();
+    // A target made from each name of a pattern is one target, however many
+    // places read the pattern to name it, so what is planned is held by names
+    // that say nothing of the reading.
+    let is_artefact: HashSet<String> =
+        artefacts.iter().map(|a| crate::plan::listing::of_any_reading(&a.target)).collect();
     let mut planned: HashSet<String> = HashSet::new();
     let mut out: Vec<ArtefactPlan> = Vec::new();
     // The targets a recipe of nothing but recursive makes runs, each a goal of
@@ -3809,7 +3797,7 @@ fn plan_prerequisites(
         robot_prefix: &str,
         target: &str,
         depth: usize,
-        is_artefact: &HashSet<&str>,
+        is_artefact: &HashSet<String>,
         native: &HashSet<String>,
         planned: &mut HashSet<String>,
         out: &mut Vec<ArtefactPlan>,
@@ -3820,20 +3808,21 @@ fn plan_prerequisites(
         if native.contains(target) {
             return;
         }
-        if depth == 0 || *budget == 0 || planned.contains(target) || is_artefact.contains(target) {
+        let one = crate::plan::listing::of_any_reading(target);
+        if depth == 0 || *budget == 0 || planned.contains(&one) || is_artefact.contains(&one) {
             if std::env::var("OM_PLAN_DEBUG").is_ok() {
                 eprintln!(
                     "plan-skip:  {target}  depth0={} budget0={} already={} artefact={}",
                     depth == 0,
                     *budget == 0,
-                    planned.contains(target),
-                    is_artefact.contains(target)
+                    planned.contains(&one),
+                    is_artefact.contains(&one)
                 );
             }
             return;
         }
         *budget -= 1;
-        planned.insert(target.to_string());
+        planned.insert(one);
         let Some((rule, stem)) = make.rule_for(target) else { return };
         let prereqs = expanded_prereqs(repo, rule, stem.as_deref(), target);
         for pre in &prereqs {
@@ -3855,9 +3844,12 @@ fn plan_prerequisites(
         if let Some(p) = planned_ok {
             // A recipe of nothing but recursive makes needs what they build
             // (`plan_rule`), and each is a goal of the build that runs it.
-            for goal in p.needs.iter().filter(|n| !prereqs.contains(n)) {
+            // A target made from each name of a pattern is named as its own
+            // rule names it, however this one's needs read the pattern.
+            let ruled = |n: &String| make.ruled_name(n).unwrap_or_else(|| n.clone());
+            for goal in p.needs.iter().map(ruled).filter(|n| !prereqs.contains(n)) {
                 goals.insert(goal.clone());
-                visit(repo, make, robot_prefix, goal, depth - 1, is_artefact, native, planned, out, budget, goals);
+                visit(repo, make, robot_prefix, &goal, depth - 1, is_artefact, native, planned, out, budget, goals);
             }
             out.push(p);
         }

@@ -4387,16 +4387,26 @@ impl OwlmakeSpec {
                     // The standard target as it stands, released.
                     own = ArtefactSpec { extends: true, ..ArtefactSpec::named(&t.target) };
                 }
-                // The standard target with prerequisites added: record the additions.
+                // The standard target with prerequisites added: record the
+                // additions. They join after its own, so a target that has
+                // them in another order, or is made from another first
+                // prerequisite, is stated whole.
                 Some(theirs) => {
+                    let normal = |t: &ArtefactSpec| -> Vec<String> {
+                        t.needs.iter().filter(|n| !t.order_only.contains(n)).cloned().collect()
+                    };
                     let mut grown = theirs.clone();
                     grown.needs = own.needs.clone();
                     grown.order_only = own.order_only.clone();
-                    grown.input = own.input.clone();
+                    if normal(theirs).is_empty() {
+                        grown.input = own.input.clone();
+                    }
                     let added = |all: &[String], had: &[String]| -> Vec<String> {
                         all.iter().filter(|n| !had.contains(n)).cloned().collect()
                     };
-                    if same(&own, &grown) && theirs.needs.iter().all(|n| own.needs.contains(n)) {
+                    let joined = normal(&own).starts_with(&normal(theirs))
+                        && own.order_only.starts_with(&theirs.order_only);
+                    if joined && same(&own, &grown) {
                         own = ArtefactSpec {
                             extends: true,
                             needs: added(&own.needs, &theirs.needs),
@@ -4450,10 +4460,13 @@ impl OwlmakeSpec {
             .filter(|(k, v)| base.parameters.get(*k) != Some(*v))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
+        // A pattern target stated here replaces the standard rule for its
+        // names, and what was said of that rule with it.
+        let states = |t: &String| crate::plan::stems::holds_stem(t) && self.targets.iter().any(|own| own.target == *t);
         self.transient_targets = mine
             .transient_targets
             .iter()
-            .filter(|t| !base.transient_targets.contains(t))
+            .filter(|t| !base.transient_targets.contains(t) || states(t))
             .cloned()
             .collect();
         self.variables = mine
