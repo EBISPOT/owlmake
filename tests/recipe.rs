@@ -888,6 +888,26 @@ fn nothing_is_to_be_done_for_a_file_no_rule_makes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A prerequisite with a wildcard that names no file is a file of that name, as it is
+/// for GNU Make 4.3: what needs it fails, and nothing else does.
+#[test]
+fn a_wildcard_that_names_no_file_is_a_prerequisite_that_is_not_there() {
+    let dir = workdir("wildcard-of-nothing");
+    std::fs::write(dir.join("Makefile"), "out.txt: in.txt *.none\n\tcp $< $@\nother.txt: in.txt\n\tcp $< $@\n").unwrap();
+    std::fs::write(dir.join("in.txt"), "in\n").unwrap();
+    let (ok, said) = make_within(&dir, &["--regenerate", "--plan-only"], 30).expect("planning");
+    assert!(ok, "{said}");
+    for how in ["with the Makefile", "from the plan alone"] {
+        let (ok, said) = make_within(&dir, &["out.txt"], 30).expect("building");
+        assert!(!ok && said.contains("no rule to make target `*.none`, needed by `out.txt`"), "{how}:\n{said}");
+        assert!(!dir.join("out.txt").exists(), "{how}");
+        let (ok, said) = make_within(&dir, &["other.txt"], 30).expect("building");
+        assert!(ok && std::fs::remove_file(dir.join("other.txt")).is_ok(), "{how}:\n{said}");
+        let _ = std::fs::remove_file(dir.join("Makefile"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A target whose build fails is not built again in that run, and nothing that
 /// needs it is built either: the file of its name on disk is not this run's,
 /// however much newer than what needs it. As GNU Make 4.3 builds `all` here, with

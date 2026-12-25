@@ -600,9 +600,10 @@ fn listed_value(value: &str, capture: Option<&[Capture]>) -> Option<String> {
     for (at, word) in words.iter().enumerate() {
         match word {
             CaptureWord::Plain(text) => out.push(text.clone()),
-            CaptureWord::Each { each, excluding, except, r#as } => {
+            CaptureWord::Each { each, excluding, except, required, r#as } => {
                 let [one] = &r#as[..] else { return None };
-                let each = crate::plan::Each { pattern: each.clone(), excluding: excluding.clone(), except: except.clone() };
+                let each =
+                    crate::plan::Each { except: except.clone(), required: *required, ..crate::plan::Each::of(each, excluding) };
                 out.push(crate::plan::listing::standing_in(one, &each, at + 1));
             }
         }
@@ -2022,7 +2023,7 @@ fn own_rule_of(repo: &OdkRepo, make: &super::makefile::MakeModel, target: &str) 
     let Some(rule) = make.rules.get(target) else { return crate::plan::OwnRule::default() };
     let normal = expanded_prereqs_opt(repo, rule, None, target, false);
     let needs = expanded_prereqs(repo, rule, None, target);
-    let order_only = needs.iter().filter(|n| !normal.contains(n)).cloned().collect();
+    let order_only = order_only_of(&needs, &normal);
     crate::plan::OwnRule { needs, order_only, first_only: false }
 }
 
@@ -2177,10 +2178,7 @@ fn plan_rule_read(
     // The order-only half of the same expansion. It is recorded separately because
     // the two answer different questions: everything here is a dependency the
     // graph must satisfy, and none of it decides whether this target is stale.
-    let order_only: Vec<String> = expanded_prereqs(repo, rule, stem.as_ref(), target)
-        .into_iter()
-        .filter(|p| !prereqs.contains(p))
-        .collect();
+    let order_only = order_only_of(&expanded_prereqs(repo, rule, stem.as_ref(), target), &prereqs);
     // A target that needs itself is made without: the dependency is dropped when the
     // rule is used, so none of its lines reads the name as something it is made
     // from. It stays among `needs`, where it says which names a pattern rule is for:
@@ -6136,6 +6134,14 @@ pub(super) fn expanded_prereqs_opt(
     }
 }
 
+/// Those of `needs`, all a target needs, that are none of `normal`, its
+/// prerequisites that are not order-only. The files of a pattern a second expansion
+/// names are read for each list anew.
+fn order_only_of(needs: &[String], normal: &[String]) -> Vec<String> {
+    use crate::plan::listing::same_prerequisite;
+    needs.iter().filter(|need| !normal.iter().any(|name| same_prerequisite(name, need))).cloned().collect()
+}
+
 /// What the recipe of `rule`, the rule for `target`, reads as its prerequisites.
 fn listed_prereqs(repo: &OdkRepo, rule: &super::makefile::Rule, stem: Option<&Stem>, target: &str) -> Needed {
     Needed::of(&named_prereqs(repo, rule, stem, target, false), target)
@@ -6163,9 +6169,13 @@ fn named_prereqs(
         .iter()
         .chain(rule.order_only.iter().filter(|_| order_only))
         .flat_map(|p| {
+            // A wildcard that a second expansion gives or the text of a pattern
+            // rule's `%` completes is read here, any other with its rule.
+            let of_a_pattern = stem.filter(|_| p.contains('%'));
+            let completed = p.contains('$') || of_a_pattern.is_some();
             // The folder a pattern is matched without stands in front of each
             // name a prerequisite with a `%` gives, once it is expanded.
-            let (p, folder) = match stem.and_then(|s| Some((s, p.split_once('%')?))) {
+            let (p, folder) = match of_a_pattern.and_then(|s| Some((s, p.split_once('%')?))) {
                 Some((s, (opens, closes))) => (format!("{opens}{}{closes}", s.text), s.folder.as_str()),
                 None => (p.clone(), ""),
             };
@@ -6176,6 +6186,7 @@ fn named_prereqs(
                 .expand_prerequisites(&p, &autos, target)
                 .split_whitespace()
                 .map(|word| format!("{folder}{}", crate::plan::plain_name(word)))
+                .map(|word| if completed { repo.make.files_named(&word, target) } else { word })
                 // A target made from each name of a pattern is named as its
                 // own rule names it.
                 .map(|word| repo.make.ruled_name(&word).unwrap_or(word))

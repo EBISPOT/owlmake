@@ -3621,6 +3621,11 @@ pub fn schema_value() -> serde_json::Value {
             "description": "Names left out as they are written.",
             "type": "array",
             "items": { "type": "string" }
+        },
+        "required": {
+            "description": "The pattern is a prerequisite as a rule writes it: it names folders as well as files, \
+                            and where it names nothing it stands for itself, a file that is not there.",
+            "type": "boolean"
         }
     });
     let made = "`{each:path}` is the name, `{each:file}` its last part, `{each:stem}` its last part without \
@@ -6163,7 +6168,11 @@ mod format_floor_tests {
         // `intermediate` is said of a target of any rule, where the configuration
         // says it of its file. The field is as it was, and an older build obeys it,
         // so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "5dd953ab3f03d7fc";
+        //
+        // An `each:` may say that its pattern is a prerequisite as a rule writes it
+        // (`required`). An `each:` takes no key an older build does not know, so that
+        // build refuses the file, and the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "06e803d5f641e757";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

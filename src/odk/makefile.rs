@@ -158,7 +158,10 @@ impl Rule {
                     ..self.clone()
                 };
             };
-            let named = |names: &[String]| names.iter().map(|name| name.replacen('%', &text, 1)).collect();
+            // The text stands for the first `%` of a name, and for each in what a
+            // second expansion reads.
+            let times = |name: &String| if name.contains('$') { usize::MAX } else { 1 };
+            let named = |names: &[String]| names.iter().map(|name| name.replacen('%', &text, times(name))).collect();
             Rule {
                 targets: vec![target.clone()],
                 prereqs: named(&self.prereqs),
@@ -931,8 +934,15 @@ impl MakeModel {
                     needs = rest;
                     pattern
                 });
-                let all: Vec<String> =
-                    needs.split_whitespace().map(|name| crate::plan::plain_name(name).to_string()).collect();
+                // A name with a `%` or a reference in it is no file's yet.
+                let of_the_files = |name: &str| match name.contains(['%', '$']) {
+                    true => name.to_string(),
+                    false => self.files_named(name, &targets.join(" ")),
+                };
+                let all: Vec<String> = prerequisite_words(&needs)
+                    .into_iter()
+                    .map(|name| of_the_files(crate::plan::plain_name(name)))
+                    .collect();
                 let bar = all.iter().position(|t| t == "|");
                 let (prereqs, order_only) = match bar {
                     Some(i) => (all[..i].to_vec(), all[i + 1..].to_vec()),
@@ -2410,7 +2420,8 @@ impl Autos {
         autos.set_needs(needs);
         let mut last: Vec<&str> = Vec::new();
         for name in order_only {
-            if !needs.once.contains(name) && !last.contains(&name.as_str()) {
+            let normal = needs.once.iter().any(|need| crate::plan::listing::same_prerequisite(need, name));
+            if !normal && !last.contains(&name.as_str()) {
                 last.push(name);
             }
         }
@@ -2919,6 +2930,28 @@ fn static_pattern(needs: &str) -> Option<(String, String)> {
     let pattern = pattern.trim();
     let one = pattern.contains('%') && !pattern.contains(char::is_whitespace);
     one.then(|| (crate::plan::plain_name(pattern).to_string(), rest.to_string()))
+}
+
+/// The words of a list of prerequisites, a reference a second expansion will read
+/// (`$(subst a,b,x y)`) being part of one word, whatever stands in it.
+fn prerequisite_words(needs: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let mut starts = None;
+    let mut at = 0;
+    while let Some(c) = needs[at..].chars().next() {
+        if c.is_whitespace() {
+            words.extend(starts.take().map(|from| &needs[from..at]));
+            at += c.len_utf8();
+            continue;
+        }
+        starts.get_or_insert(at);
+        at = match needs[at..].starts_with("$(") || needs[at..].starts_with("${") {
+            true => read_balanced(needs, at + 1).1,
+            false => at + c.len_utf8(),
+        };
+    }
+    words.extend(starts.map(|from| &needs[from..]));
+    words
 }
 
 /// Read a balanced `(...)`/`{...}` starting at `open` (index of the bracket).
@@ -3592,7 +3625,7 @@ impl MakeModel {
                 }
                 let names: Vec<String> = patterns
                     .split_whitespace()
-                    .map(|p| crate::plan::Each::of(p, &[]).stand_in(self.next_reading()))
+                    .map(|p| self.names_of(crate::plan::Each::of(p, &[]), &why()))
                     .collect();
                 out.push_str(&names.join(" "));
                 continue;
@@ -3644,6 +3677,38 @@ impl MakeModel {
             crate::plan::listing::shown(what),
             why.decides()
         ));
+    }
+
+    /// The stand-in for the names `each` gives, which decide what `why` says. A
+    /// pattern with a folder that is one too is refused: a plan states the names of
+    /// one folder. So does one with the text of a pattern rule's `%` in it: the names
+    /// are those of another pattern for each name the rule makes.
+    fn names_of(&self, each: crate::plan::Each, why: &super::gate::Structural) -> String {
+        if each.pattern.contains(crate::plan::stems::MARK) {
+            self.stem_use(format!("is part of `{}`, a pattern of file names", each.pattern));
+            return String::new();
+        }
+        let wild = |part: &str| part.contains(['*', '?', '[']);
+        if each.pattern.rsplit_once('/').is_some_and(|(folder, _)| wild(folder)) {
+            self.uncarried.borrow_mut().insert(format!(
+                "the files `{}` names, where {}: only the last part of a path may be a pattern",
+                each.pattern,
+                why.decides()
+            ));
+            return String::new();
+        }
+        each.stand_in(self.next_reading())
+    }
+
+    /// `word`, a prerequisite of `target` that holds a wildcard (`src/*.txt`), as
+    /// what stands for the files it names, and any other as it is. A wildcard with a
+    /// `\` before it is a character of a name.
+    pub(super) fn files_named(&self, word: &str, target: &str) -> String {
+        let wild = word.contains(['*', '?', '[']) && !word.contains(['\\', '|']);
+        if !wild || crate::plan::listing::holds_stand_in(word) {
+            return word.to_string();
+        }
+        self.names_of(crate::plan::Each::required(word), &super::gate::Structural::prerequisites(target))
     }
 
     /// What the listing `command` gives, as the one line a command
@@ -3873,6 +3938,7 @@ impl MakeModel {
                         each: each.pattern,
                         excluding: each.excluding,
                         except: each.except,
+                        required: each.required,
                         r#as: words,
                     }],
                 })

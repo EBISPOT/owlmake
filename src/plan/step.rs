@@ -630,6 +630,10 @@ pub enum CaptureWord {
         /// Names left out as they are written.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         except: Vec<String>,
+        /// The pattern is a prerequisite as a rule writes it: it names folders
+        /// as well as files, and itself where it names nothing.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        required: bool,
         /// The words made for one name: `{each:path}` is the name,
         /// `{each:file}` its last part, `{each:stem}` its last part without
         /// the extension the pattern ends in.
@@ -644,11 +648,12 @@ impl Capture {
         for word in &self.words {
             match word {
                 CaptureWord::Plain(text) => out.push(text.clone()),
-                CaptureWord::Each { each, excluding, except, r#as } => {
+                CaptureWord::Each { each, excluding, except, required, r#as } => {
                     let each = super::listing::Each {
                         pattern: each.clone(),
                         excluding: excluding.clone(),
                         except: except.clone(),
+                        required: *required,
                     };
                     for name in each.names_under(Some(dir))? {
                         out.extend(r#as.iter().map(|text| super::listing::written_for(text, &each, &name)));
