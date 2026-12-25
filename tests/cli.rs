@@ -8957,6 +8957,36 @@ fn an_input_file_is_read_before_an_input_iri() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A `convert` given no `--output` is refused wherever it stands: alone, part
+/// way through a chain, or ending one. The commands before it have run, and
+/// those after it do not. As ROBOT 1.9.10 (ODK v1.6.1) refuses the same lines.
+#[test]
+fn a_convert_with_no_output_is_refused() {
+    let src = robot_fixture("input-order-a.ofn");
+    let src = src.to_str().unwrap();
+    let (side, last) = (tmp("convert-refused-side.ofn"), tmp("convert-refused-last.ofn"));
+    let (side, last) = (side.to_str().unwrap(), last.to_str().unwrap());
+    let named = ["annotate", "--ontology-iri", "http://example.org/z.owl", "-o", last];
+    let cases: &[(&[&str], &[&str])] = &[
+        (&["convert", "-i", src], &[]),
+        (&["convert", "-i", src, "-f", "obo"], &named),
+        (&["merge", "-i", src, "-o", side, "convert"], &[]),
+        (&["merge", "-i", src, "-o", side, "convert", "-f", "obo"], &named),
+    ];
+    for (line, rest) in cases {
+        let _ = (std::fs::remove_file(side), std::fs::remove_file(last));
+        let run = bin().args(*line).args(*rest).output().unwrap();
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(
+            !run.status.success() && stderr.contains("OUTPUT ERROR an output file is required"),
+            "{line:?} {rest:?}: {stderr}"
+        );
+        assert_eq!(std::path::Path::new(side).exists(), line.contains(&side), "{line:?}: the command before it");
+        assert!(!std::path::Path::new(last).exists(), "{line:?} {rest:?}: the command after it ran");
+    }
+    let _ = std::fs::remove_file(side);
+}
+
 /// A template's `LABEL` and `A` cells make their text an `xsd:string` literal,
 /// which sorts after a language-tagged literal of the same property whatever the
 /// two say. As ROBOT 1.9.11 builds `text-literals.tsv`.

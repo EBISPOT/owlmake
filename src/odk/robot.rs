@@ -1814,12 +1814,15 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 annotate_derived_from,
             }))
         }
-        "convert" => Step::Op(Op::Convert {
-            format: val2("--format", "-f"),
-            clean_obo: val("--clean-obo"),
-            output: val2("--output", "-o"),
-            check: switch("--check", true, true),
-        }),
+        "convert" => match val2("--output", "-o") {
+            None => Step::Refused { message: crate::cmd::convert::NO_OUTPUT.into() },
+            output => Step::Op(Op::Convert {
+                format: val2("--format", "-f"),
+                clean_obo: val("--clean-obo"),
+                output,
+                check: switch("--check", true, true),
+            }),
+        },
         "query" => {
             let pairs = |keys: &[&str]| -> Vec<(String, String)> {
                 take(keys)
@@ -3204,7 +3207,7 @@ mod tests {
             (false, false)
         );
         assert_eq!(template("robot template -i i.owl -t t.tsv --collapse-import-closure true -o x.owl"), (false, false));
-        assert_eq!(template("robot convert -i i.owl template -t t.tsv --merge-before -o x.owl"), (true, false));
+        assert_eq!(template("robot merge -i i.owl template -t t.tsv --merge-before -o x.owl"), (true, false));
         let annotates = |cmd: &str| parse_command(cmd, "robot").iter().any(|s| matches!(s, Step::Op(Op::Annotate(_))));
         assert!(!annotates("robot template -i i.owl -t t.tsv --merge-before -O http://x/o -V http://x/v -o x.owl"));
         assert!(!annotates("robot template -i i.owl -t t.tsv -M -O http://x/o -o x.owl"));
@@ -3472,6 +3475,8 @@ mod tests {
             ("robot convert -i x.owl --no-check -o y.obo", "UNKNOWN ARG ERROR unknown command or option: --no-check"),
             ("robot convert -i x.owl y.obo", "UNKNOWN ARG ERROR unknown command or option: y.obo"),
             ("robot remove -i x.owl --term", "Missing argument for option: t"),
+            ("robot convert -i x.owl -f obo annotate -O http://x.org/z -o y.owl", "OUTPUT ERROR an output file is required"),
+            ("robot merge -i x.owl -o y.owl convert", "OUTPUT ERROR an output file is required"),
         ] {
             let steps = parse_command(line, "robot");
             assert!(
