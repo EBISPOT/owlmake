@@ -227,13 +227,16 @@ pub struct Model {
     /// earlier write happened to run on the same thread, so the same plan could
     /// produce different bytes depending on execution order.
     pub rdf_shared_anon: std::collections::HashMap<String, std::collections::HashSet<u64>>,
-    /// `owl:imports` IRIs whose closure was inlined into this model.
+    /// Whether what this ontology imports is in it: a command reasons, filters
+    /// and queries over the whole closure, so the axioms of its imports are lent
+    /// to it ([`imported_components`](Self::imported_components)).
     ///
-    /// Reasoning runs over the loaded closure, but the root ontology is SERIALISED
-    /// with its import declarations intact, so a `reason -o` output still
-    /// imports. Recording the IRIs here lets a writer restore them rather than
-    /// emitting a silently self-contained document.
-    pub inlined_imports: Vec<String>,
+    /// Its `Import` components are what it imports, whether this is so or not,
+    /// and no other record says it. While it is so they stand for content the
+    /// ontology holds, so a rendering of it states none; a save of the root
+    /// (`crate::cmd::set_imports_apart`) takes the content back out, and the
+    /// document it writes imports what the components say.
+    pub closure_lent: bool,
     /// Where each inlined import was read from, in the order they were
     /// resolved — what a command that keeps every document of the closure as a
     /// graph of its own reads them back from.
@@ -241,13 +244,11 @@ pub struct Model {
     /// The components that inlining the closure CONTRIBUTED — every component an
     /// import added that the root did not already assert.
     ///
-    /// The other half of `inlined_imports`, and inseparable from it. A command
-    /// works over the whole closure and writes the root ontology, so the axioms
-    /// the closure lent it are removed again on save: restoring the import
-    /// declarations without removing them would write a document that both
-    /// inlines its imports and still imports them, freezing one version of an
-    /// import into a file that also tells its consumer to load whatever the IRI
-    /// resolves to later.
+    /// A command works over the whole closure and writes the root ontology, so
+    /// the axioms the closure lent it are removed again on save: written with
+    /// them, a document that imports would freeze one version of an import into
+    /// a file that also tells its consumer to load whatever the IRI resolves to
+    /// later.
     ///
     /// A command whose product is a NEW ontology built out of the closure —
     /// `merge`, `extract`, `subset` — says so with
@@ -293,7 +294,8 @@ pub struct Model {
     /// The import IRIs in document order. The in-memory ontology is an unordered
     /// set, so the source file's `Import(...)` order is recorded here, and the
     /// functional-syntax writer emits its `Import(...)` lines in this order. Empty
-    /// when the order is unknown.
+    /// when the order is unknown. It orders the `Import` components and is no
+    /// record of them: an IRI here that no component holds is not written.
     pub import_order: Vec<String>,
     /// `idspace:` declarations to emit in OBO output — the non-builtin prefixes
     /// (`prefix`, `namespace`) of the source document's prefix map, listed whether
@@ -480,8 +482,8 @@ pub struct Model {
 /// [`Model::imports_apart`]).
 #[derive(Clone)]
 pub struct ImportsApart {
-    /// The imports the document declares: those the content stands for.
-    pub iris: Vec<String>,
+    /// The ontologies the content is from; the direct ones are what the document
+    /// imported when it was taken.
     pub sources: Vec<ImportSource>,
     pub components: std::collections::HashSet<AnnotatedComponent<RcStr>>,
 }
@@ -523,7 +525,7 @@ impl Model {
             obo_structure_check: true,
             shared_anon: std::collections::HashMap::new(),
             rdf_shared_anon: std::collections::HashMap::new(),
-            inlined_imports: Vec::new(),
+            closure_lent: false,
             import_sources: Vec::new(),
             imported_components: Default::default(),
             also_imported: Default::default(),
@@ -577,7 +579,7 @@ impl Model {
             obo_structure_check: true,
             shared_anon: std::collections::HashMap::new(),
             rdf_shared_anon: std::collections::HashMap::new(),
-            inlined_imports: Vec::new(),
+            closure_lent: false,
             import_sources: Vec::new(),
             imported_components: Default::default(),
             also_imported: Default::default(),
@@ -625,7 +627,7 @@ impl Model {
         self.obo_structure_check = other.obo_structure_check;
         self.shared_anon = other.shared_anon.clone();
         self.rdf_shared_anon = other.rdf_shared_anon.clone();
-        self.inlined_imports = other.inlined_imports.clone();
+        self.closure_lent = other.closure_lent;
         self.import_sources = other.import_sources.clone();
         self.imported_components = other.imported_components.clone();
         self.also_imported = other.also_imported.clone();
@@ -669,15 +671,16 @@ impl Model {
 
     /// Declare that this model is a NEW ontology in its own right, not the root
     /// of an import closure — so what the closure contributed is now its own
-    /// content, written like everything else, and no `Import(...)` declaration is
-    /// restored on save.
+    /// content, written like everything else, and it imports none of it.
     ///
     /// This is what separates a module from a processed root. `merge`, `extract`
     /// and `subset` each build one document out of a closure and are complete
     /// without it; `reason` and its kind hand back the ontology they were given
     /// and are not.
     pub fn detach_import_closure(&mut self) {
-        self.inlined_imports.clear();
+        if std::mem::take(&mut self.closure_lent) {
+            self.drop_imports();
+        }
         self.imported_components.clear();
         self.also_imported.clear();
         self.import_sources.clear();
@@ -689,17 +692,36 @@ impl Model {
         self.imports_closure = None;
     }
 
-    /// A digest of the ontology's own content: every component but its import
-    /// declarations, its document IRI and what its imports lent it, and the IRIs
-    /// it imports, whether stated or set aside for a save to restore. The
-    /// components are taken in no order, so the same content has the same
-    /// digest however it was arrived at.
+    /// The IRIs of the ontologies this one imports.
+    pub fn imports(&self) -> Vec<String> {
+        use horned_owl::model::Component;
+        let iri = |ac: &AnnotatedComponent<RcStr>| match &ac.component {
+            Component::Import(i) => Some(i.0.to_string()),
+            _ => None,
+        };
+        self.ont.iter().filter_map(iri).collect()
+    }
+
+    /// Take out what this ontology says it imports, and give it back.
+    pub fn drop_imports(&mut self) -> Vec<AnnotatedComponent<RcStr>> {
+        use horned_owl::model::{Component, MutableOntology};
+        let dropped: Vec<_> =
+            self.ont.iter().filter(|ac| matches!(ac.component, Component::Import(_))).cloned().collect();
+        for ac in &dropped {
+            self.ont.remove(ac);
+        }
+        dropped
+    }
+
+    /// A digest of the ontology's own content: every component but its document
+    /// IRI and what its imports lent it. The components are taken in no order,
+    /// so the same content has the same digest however it was arrived at.
     pub fn root_digest(&self) -> u64 {
         use horned_owl::model::Component;
         use std::hash::{Hash, Hasher};
         let mut sum = 0u64;
         let mut count = 0u64;
-        let mut imports: std::collections::BTreeSet<String> = self.inlined_imports.iter().cloned().collect();
+        let mut imports: std::collections::BTreeSet<String> = Default::default();
         for ac in self.ont.iter() {
             match &ac.component {
                 Component::Import(i) => {

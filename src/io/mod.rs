@@ -2580,6 +2580,18 @@ fn write_to_with<W: Write>(
     fmt: Format,
     rdfxml: RdfXmlWriter,
 ) -> Result<()> {
+    // An ontology that holds what its imports lent it is written with it, and
+    // states none of the imports that content stands for.
+    if std::mem::take(&mut model.closure_lent) {
+        use horned_owl::model::MutableOntology;
+        let imports = model.drop_imports();
+        let written = write_to_with(model, writer, fmt, rdfxml);
+        for import in imports {
+            model.ont.insert(import);
+        }
+        model.closure_lent = true;
+        return written;
+    }
     match fmt {
         Format::RdfXml if rdfxml == RdfXmlWriter::Owlapi => {
             // An axiom the layout cannot state sends the whole document through

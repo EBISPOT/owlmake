@@ -65,13 +65,17 @@ const PARSE_TYPE_LITERAL: &str = " rdf:parseType=\"Literal\"";
 /// A literal as a property element states it: the attribute that types it —
 /// a language, a datatype other than `xsd:string`, or `rdf:parseType` for an
 /// `rdf:XMLLiteral` — and its content, the text escaped, or an XML literal's
-/// markup as it stands.
+/// markup as it stands. In the OWL API 4.5.6 profile an `xsd:string` is typed as
+/// any other datatype is.
 fn literal_parts(l: &Literal<RcStr>) -> (String, String) {
     match l {
+        Literal::Simple { literal } if inline_anon() && plain_datatype() == XSD_STRING => {
+            (format!(" rdf:datatype=\"{XSD_STRING}\""), esc(literal))
+        }
         Literal::Simple { literal } => (String::new(), esc(literal)),
         Literal::Language { literal, lang } => (format!(" xml:lang=\"{lang}\""), esc(literal)),
         Literal::Datatype { literal, datatype_iri } => match datatype_iri.as_ref() {
-            XSD_STRING => (String::new(), esc(literal)),
+            XSD_STRING if !inline_anon() => (String::new(), esc(literal)),
             RDF_XML_LITERAL => (PARSE_TYPE_LITERAL.to_string(), literal.clone()),
             dt => (format!(" rdf:datatype=\"{}\"", esc_attr(dt)), esc(literal)),
         },
@@ -1927,10 +1931,13 @@ pub fn write_header_and_ontology<W: Write>(
     Ok(ont_iri)
 }
 
-/// `av`, with a literal typed `xsd:string` as the untyped literal of its text.
+/// `av`, with a literal typed `xsd:string` as the untyped literal of its text
+/// where the two are written alike.
 fn untyped_string(av: &AnnotationValue<RcStr>) -> AnnotationValue<RcStr> {
     match av {
-        AnnotationValue::Literal(Literal::Datatype { literal, datatype_iri }) if datatype_iri.as_ref() == XSD_STRING => {
+        AnnotationValue::Literal(Literal::Datatype { literal, datatype_iri })
+            if datatype_iri.as_ref() == XSD_STRING && !inline_anon() =>
+        {
             AnnotationValue::Literal(Literal::Simple { literal: literal.clone() })
         }
         av => av.clone(),
@@ -4005,6 +4012,42 @@ fn nested_key(nested: &[(String, AnnotationValue<RcStr>)]) -> Vec<AnnKey> {
     v
 }
 
+/// The annotation assertions of each of `subjects` in the order the ontology's
+/// index holds them, which is the order the OWL API 4.5.6 profile writes those of
+/// an IRI that is no entity.
+fn held_annotations(model: &Model, subjects: &[&String]) -> HashMap<String, Vec<Ann>> {
+    use crate::owlapi_hash::{annotation_assertion_hash, hashset_order};
+    let order = model.natural_order();
+    let wanted: HashSet<&str> = subjects.iter().map(|s| s.as_str()).collect();
+    let mut found: HashMap<String, Vec<&AnnotatedComponent<RcStr>>> = HashMap::new();
+    for ac in model.ont.iter() {
+        if let Component::AnnotationAssertion(aa) = &ac.component {
+            if let horned_owl::model::AnnotationSubject::IRI(s) = &aa.subject {
+                if wanted.contains(s.as_ref()) {
+                    found.entry(s.to_string()).or_default().push(ac);
+                }
+            }
+        }
+    }
+    found
+        .into_iter()
+        .map(|(subject, mut held)| {
+            held.sort_by(|a, b| crate::io::genid::cmp_annotated_axiom(a, b));
+            let (hashes, anns): (Vec<i32>, Vec<Ann>) = held
+                .iter()
+                .filter_map(|ac| {
+                    let Component::AnnotationAssertion(aa) = &ac.component else { return None };
+                    let property = aa.ann.ap.0.to_string();
+                    let hash = annotation_assertion_hash(&subject, &property, &aa.ann.av, &ac.ann, order);
+                    let nested = ac.ann.iter().map(|a| (a.ap.0.to_string(), a.av.clone())).collect();
+                    Some((hash, (property, aa.ann.av.clone(), nested)))
+                })
+                .unzip();
+            (subject, hashset_order(&hashes).into_iter().map(|i| anns[i].clone()).collect())
+        })
+        .collect()
+}
+
 /// Build an entity's annotation-assertion body (sorted by (property, value)) and
 /// the `<owl:Axiom>` reifications for any that carry nested annotations.
 fn annotation_body(
@@ -4580,7 +4623,10 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // annotations. Any one of them stops the write before its first byte.
     let mut left_out: Vec<&AnnotatedComponent<RcStr>> = Vec::new();
     // Anonymous individuals are written from the model.
-    let anon_model = model.ont.iter().any(|ac| crate::io::genid::names_anonymous(&ac.component));
+    // A document that numbers no node has none to state an individual from, and
+    // writes what is stated of each where the individuals stand.
+    let anon_model =
+        !model.owlapi_456 && model.ont.iter().any(|ac| crate::io::genid::names_anonymous(&ac.component));
     let individual_roots = individual_roots(model, &genid_pass);
     // The statements of root blocks that an axiom about an anonymous
     // individual makes, by the position the numbering pass reached the axiom
@@ -5896,25 +5942,38 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // Built-in datatypes are the one exclusion: every plain literal carries
     // `xsd:string`, so the signature always contains it, yet released artefacts
     // have no Datatypes section at all — built-ins are never rendered.
-    // The annotation properties this document DECLARES, before the signature is
-    // unioned in below — the element choice needs to tell a declared built-in
-    // (which has a real `rdf:type` triple) from an undeclared one (which does not).
     // The root-block members whose type the document must state where their
     // host's graph names them.
     let declared_entities = crate::io::entities::declared(model);
+    // In the OWL API 4.5.6 profile a document does not state the type of an
+    // entity that only the ontology's own annotations name.
+    let header_only = if model.owlapi_456 { crate::io::entities::header_only(model) } else { HashSet::new() };
+    let states_type = |kind: Kind, iri: &str| {
+        crate::io::entities::missing_type(model, &declared_entities, kind, iri)
+            && !header_only.contains(&crate::io::entities::closure_key(kind, iri))
+    };
     let typed_roots: HashSet<(Kind, String)> = root_blocks
         .values()
         .flatten()
-        .filter(|(m, k, _)| crate::io::entities::missing_type(model, &declared_entities, *k, m))
+        .filter(|(m, k, _)| states_type(*k, m))
         .map(|(m, k, _)| (*k, m.clone()))
         .collect();
     let missing_type = |k: Kind, iri: &str| typed_roots.contains(&(k, iri.to_string()));
-    let declared_aps: std::collections::HashSet<String> = ann_props.iter().cloned().collect();
-    // Likewise for classes: one this document does not declare, whose type triple
-    // the import closure therefore supplies, is rendered as an untyped
-    // `rdf:Description` (see the Classes section). EFO's edit file carries its 60
-    // externally-declared CHEBI/GO/MONDO/CL/OBI classes exactly that way.
-    let declared_classes: std::collections::HashSet<String> = classes.iter().cloned().collect();
+    // The element of an entity's block names its kind where the ontology declares
+    // it or has to state its type itself (an individual's may name a built-in
+    // class it is an instance of instead). A block of an entity that is built in,
+    // or that an ontology it imports has, says nothing of the kind and is an
+    // `rdf:Description`: EFO's edit file holds axioms about classes of CHEBI, GO
+    // and MONDO that its imports declare, and RO's the axioms of properties that
+    // its components do.
+    let entity_element = |kind: Kind, iri: &str| {
+        let declared = declared_entities.contains(&(kind, iri.to_string()));
+        if declared || states_type(kind, iri) {
+            type_element(kind)
+        } else {
+            "rdf:Description"
+        }
+    };
     // A PUNNED IRI's annotation assertions never attach to a typed block: they are
     // picked up in the trailing `Annotations` section instead — the same place an
     // IRI that is no entity at all is rendered. GSSO puns `GSSO_000699` as both a
@@ -5970,7 +6029,10 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // (uncollapsed) import that declares `BFO_0000050` makes the stub
         // disappear. This is what keeps `filtered.owl`/`reasoned.owl` stub-free
         // while `mondo-base.owl`, which strips the imports first, gets exactly two.
-        let undeclared = |kind: &str, iri: &String| -> bool { !model.imports_have(&format!("{kind}\u{0}{iri}")) };
+        let undeclared = |kind: &str, iri: &String| -> bool {
+            let key = format!("{kind}\u{0}{iri}");
+            !model.imports_have(&key) && !header_only.contains(&key)
+        };
         // …unless the entity has a BODY here. Every signature entity whose graph is
         // non-empty gets a section; the closure check is only about materialising a
         // *declaration* for one whose graph would otherwise be empty.
@@ -6014,10 +6076,10 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         let keep_ap = |i: &String| bodied(i) || (stub("ap", i) && !is_builtin(Kind::AnnotationProperty, i));
         ann_props.extend(sig.annotation_properties.iter().filter(|i| keep_ap(i)).cloned());
         // A property with axioms of its own kind — a domain, a range, a
-        // characteristic — has a block as that kind whether or not it is declared
+        // characteristic, a chain — has a block as that kind whether or not it is declared
         // as one, typed by its section.
         let bodied_op = |i: &String| {
-            bodied(i) || op_domain.contains_key(i) || op_range.contains_key(i) || op_char.contains_key(i)
+            bodied(i) || op_chains.contains_key(i) || op_domain.contains_key(i) || op_range.contains_key(i) || op_char.contains_key(i)
         };
         let bodied_dp = |i: &String| {
             bodied(i) || dp_domain.contains_key(i) || dp_range.contains_key(i) || dp_char.contains_key(i)
@@ -6143,16 +6205,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             prefixes,
         );
         let after = place_defs(&roots, Some(&defs));
-        // An undeclared BUILT-IN property has no `rdf:type` triple in the graph —
-        // one is never synthesised for a built-in — so its block is an untyped
-        // `rdf:Description`, not `owl:AnnotationProperty`.
-        let elem = if crate::io::entities::is_builtin(crate::io::entities::Kind::AnnotationProperty, iri)
-            && !declared_aps.contains(iri.as_str())
-        {
-            "rdf:Description"
-        } else {
-            "owl:AnnotationProperty"
-        };
+        let elem = entity_element(Kind::AnnotationProperty, iri);
         write_entity(w, iri, elem, iri, &body, &after)?;
         write_root_blocks(w, iri, &root_blocks, &roots, &missing_type)?;
     }
@@ -6196,7 +6249,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             prefixes,
         );
         let after = place_defs(&format!("{defs_after}{roots}"), Some(&defs));
-        write_entity(w, iri, "rdfs:Datatype", iri, &body, &after)?;
+        write_entity(w, iri, entity_element(Kind::Datatype, iri), iri, &body, &after)?;
         write_root_blocks(w, iri, &root_blocks, &roots, &missing_type)?;
     }
     // A datatype's block uses the `rdfs:Datatype` element, not an `owl:` one; it
@@ -6368,7 +6421,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         root_defs.extend(chain_defs.get(iri).into_iter().flatten().cloned());
         root_defs.extend(inv_defs.get(iri).into_iter().flatten().cloned());
         let after = place_defs(&format!("{defs}{anon_roots}"), Some(&root_defs));
-        write_entity(w, iri, "owl:ObjectProperty", iri, &body, &after)?;
+        write_entity(w, iri, entity_element(Kind::ObjectProperty, iri), iri, &body, &after)?;
         write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
     }
 
@@ -6445,7 +6498,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 prefixes,
             );
             let after = place_defs(&format!("{dr_defs}{anon_roots}"), Some(&root_defs));
-            write_entity(w, iri, "owl:DatatypeProperty", iri, &body, &after)?;
+            write_entity(w, iri, entity_element(Kind::DataProperty, iri), iri, &body, &after)?;
             write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
         }
     }
@@ -6907,26 +6960,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         root_defs.extend(chain_defs.get(iri).into_iter().flatten().cloned());
         let after = place_defs_after(&anon_defs, &format!("{list_defs}{reifs}"), Some(&root_defs));
         let anon_roots = reifs;
-        // Element choice, as for annotation properties above: the
-        // `rdf:type owl:Class` triple is written only when nothing else supplies
-        // it, and an imported ontology that has the class in signature does supply
-        // it. So a class this document references and annotates but does not
-        // declare renders as an untyped
-        // `rdf:Description` — which is how EFO's edit file holds the CHEBI/GO/MONDO
-        // classes it hangs axioms on, and what `mint` must write back.
-        let elem = if crate::io::entities::is_builtin(crate::io::entities::Kind::Class, iri)
-            && !declared_classes.contains(iri)
-        {
-            // A built-in class carries no synthesised type triple, so its block is
-            // an untyped `rdf:Description` — the shape `owl:Nothing` renders in.
-            "rdf:Description"
-        } else if declared_classes.contains(iri)
-            || !model.imports_have(&format!("class\u{0}{iri}"))
-        {
-            "owl:Class"
-        } else {
-            "rdf:Description"
-        };
+        let elem = entity_element(Kind::Class, iri);
         write_entity(w, iri, elem, iri, &body, &after)?;
         write_root_blocks(w, iri, &root_blocks, &anon_roots, &missing_type)?;
     }
@@ -6959,14 +6993,17 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             // classes as children: OBI does both, one obsolete role typed
             // `owl:Thing` against the rest typed by OBI classes.
             // The declared type comes first, ahead of every asserted class.
+            let element = entity_element(Kind::NamedIndividual, iri);
             let mut types = sorted_res(&ind_types, iri);
             let elem = match types.iter().position(|t| builtin_ns(t) && t != OWL_NAMED_INDIVIDUAL) {
                 Some(i) => {
                     let t = types.remove(i);
-                    types.insert(0, OWL_NAMED_INDIVIDUAL.to_string());
+                    if element == type_element(Kind::NamedIndividual) {
+                        types.insert(0, OWL_NAMED_INDIVIDUAL.to_string());
+                    }
                     qname(&t, prefixes)
                 }
-                None => "owl:NamedIndividual".to_string(),
+                None => element.to_string(),
             };
             for t in types {
                 body.push_str(&format!(
@@ -7199,8 +7236,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     untyped.sort_by(|a, b| iri_key(a).cmp(&iri_key(b)));
     if !untyped.is_empty() {
         write_banner(w, "Annotations")?;
+        let held = if model.owlapi_456 { held_annotations(model, &untyped) } else { HashMap::new() };
         for iri in &untyped {
-            let (body, after) = annotation_body(iri, ann_assertions.get(*iri), None, prefixes);
+            let (body, after) = annotation_body(iri, ann_assertions.get(*iri), held.get(*iri), prefixes);
             let (after, root_defs) =
                 order_roots(iri, &after, reif_genids.get(*iri), &genid_pass.nested, &mut stated_nested, prefixes);
             let after = place_defs(&after, Some(&root_defs));
@@ -7270,7 +7308,11 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // Rules run after the general axioms — the `Rules` banner, then every SWRL
     // variable as a bare typed `rdf:Description` in first-appearance order across
     // the rules, then the rules themselves.
-    write_rules(model, prefixes, &genid_pass.rule_ids, &genid_pass.nested, &mut stated_nested, w)?;
+    // A document that names no node by id still orders its rules by theirs.
+    let numbered =
+        model.owlapi_456.then(|| crate::io::genid::compute(model, 0, 0).rule_ids);
+    let rule_ids = numbered.as_ref().unwrap_or(&genid_pass.rule_ids);
+    write_rules(model, prefixes, rule_ids, &genid_pass.nested, &mut stated_nested, w)?;
 
     // Every axiom whose annotations' annotations the layout states has been
     // written with them.

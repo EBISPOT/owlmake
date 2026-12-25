@@ -3117,6 +3117,64 @@ fn a_program_called_robot_or_owltools_is_owlmakes_own_however_a_step_reaches_it(
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A program called `ontology-release-runner` is owlmake's own however a step
+/// reaches it: bare, by a path, through an assignment ahead of a command, and
+/// through a launcher the repository holds, which names its main class on a
+/// class path or the jar of that class alone. Neither a file of that name in the
+/// repository nor the machine's `java` runs.
+#[test]
+#[cfg(unix)]
+fn a_program_called_ontology_release_runner_is_owlmakes_own_however_a_step_reaches_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = workdir("release-runner-by-path");
+    let script = |path: &str, body: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    script("tools/ontology-release-runner", "#!/bin/sh\necho \"tools/ontology-release-runner $*\" >> ran.log\nexit 1\n");
+    script(
+        "class/ontology-release-runner",
+        "#!/bin/sh\nexec java -Xmx4G -cp /odk/tools/owltools.jar owltools.ontologyrelease.OboOntologyReleaseRunner \"$@\"\n",
+    );
+    script(
+        "jar/ontology-release-runner",
+        "#!/bin/sh\nexec java -Xms2G -DentityExpansionLimit=4086000 -jar \"$(dirname \"$0\")/owltools-oort-all.jar\" \"$@\"\n",
+    );
+    script("machine/java", "#!/bin/sh\necho \"java $*\" >> ran.log\nexit 1\n");
+    std::fs::write(
+        root.join("tiny.obo"),
+        "format-version: 1.2\ndata-version: releases/2020-01-02\nontology: tiny\n\n[Term]\nid: TINY:0000001\nname: a\n",
+    )
+    .unwrap();
+    let path = format!("{}:{}", root.join("machine").display(), std::env::var("PATH").unwrap());
+    let routes = [
+        ("bare", "ontology-release-runner ARGS"),
+        ("path", "tools/ontology-release-runner ARGS"),
+        ("named", "OORT=tools/ontology-release-runner sh -c '$OORT ARGS'"),
+        ("class", "sh -c 'class/ontology-release-runner ARGS'"),
+        ("jar", "sh -c 'jar/ontology-release-runner ARGS'"),
+    ];
+    let targets: String = routes
+        .iter()
+        .map(|(name, line)| {
+            let line = line.replace("ARGS", &format!("tiny.obo --reasoner elk --skip-release-folder --outdir {name}"));
+            format!("  - target: {name}-made\n    steps:\n      - op: shell\n        command: {line}\n")
+        })
+        .collect();
+    let goals: Vec<String> = routes.iter().map(|(name, _)| format!("{name}-made")).collect();
+    let goals: Vec<&str> = goals.iter().map(String::as_str).collect();
+    let (ok, err) = make_own_plan_under(&root, "", &targets, &goals, &[("PATH", path)]);
+    assert!(ok, "the build failed:\n{err}");
+    let bare = std::fs::read(root.join("bare/tiny.owl")).unwrap();
+    for (name, _) in routes {
+        assert_eq!(std::fs::read(root.join(name).join("tiny.owl")).ok().as_ref(), Some(&bare), "{name}:\n{err}");
+    }
+    assert!(!root.join("ran.log").exists(), "ran besides owlmake: {}", std::fs::read_to_string(root.join("ran.log")).unwrap());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A script called `obo-grep.pl` that `perl` is handed is owlmake's
 /// `obo-grep`: on a command line of a step, in each part of a pipeline, after
 /// switches of `perl`'s own, and in a script the step starts. The file of that

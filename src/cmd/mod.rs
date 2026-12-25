@@ -357,6 +357,9 @@ pub(crate) fn read_imports(
         None => common.apply_catalog(&mut imports, input)?,
     }
     model.imports_closure = imports.imports_closure.clone();
+    // What is handed back is the closure's own content, and `model` says what
+    // it imports.
+    imports.drop_imports();
     Ok(Some(imports))
 }
 
@@ -560,10 +563,9 @@ pub fn maybe_save(model: &mut Model, output: Option<&Path>, format: Option<&str>
             }
             return Ok(());
         }
-        // Write the ROOT ontology. A command works over the whole inlined
-        // closure, so the two halves of that inlining are undone together here:
-        // the axioms the imports contributed come back out, and the
-        // `owl:imports` declarations that stand for them go back in. `om reason
+        // Write the ROOT ontology. A command works over the whole closure, so
+        // the axioms the imports contributed come back out here, and the
+        // `owl:imports` declarations stand for them. `om reason
         // -i x.owl -o y.owl` therefore yields a y.owl that still imports, with
         // its own axioms plus whatever the reasoner added — not one that both
         // carries a frozen copy of an import and instructs its consumer to load
@@ -571,8 +573,7 @@ pub fn maybe_save(model: &mut Model, output: Option<&Path>, format: Option<&str>
         //
         // A command whose product IS the closure collapsed into one document
         // (`merge`, `extract`, `subset`) has called
-        // `Model::detach_import_closure`, which empties both records, so nothing
-        // below applies to it.
+        // `Model::detach_import_closure`: it has no closure and imports nothing.
         set_imports_apart(model);
         let fmt = resolve_format(format, out)?;
         if crate::progress::verbosity() >= 1 {
@@ -585,15 +586,15 @@ pub fn maybe_save(model: &mut Model, output: Option<&Path>, format: Option<&str>
 
 /// Leave `model` the root ontology alone, its imports closure held apart from it
 /// ([`Model::imports_apart`]): the axioms the imports contributed come out of the
-/// component set, and the `owl:imports` declarations that stand for them go back
-/// in. Every save of a closure-inlined model that is NOT itself a collapse
+/// component set, and what the ontology says it imports stands for them again.
+/// Every save of a model whose closure is lent and that is NOT itself a collapse
 /// (`merge`, `extract`, `subset` call [`Model::detach_import_closure`] instead)
 /// goes through this — [`maybe_save`], and the owltools emulation's own `-o`
-/// save — and so does a command that works on the root alone. A model that holds
-/// nothing of its imports is left as it is.
+/// save — and so does a command that works on the root alone. A model with no
+/// closure lent to it is left as it is.
 pub(crate) fn set_imports_apart(model: &mut Model) {
-    use horned_owl::model::{Component, MutableOntology};
-    if model.imported_components.is_empty() && model.inlined_imports.is_empty() {
+    use horned_owl::model::MutableOntology;
+    if !std::mem::take(&mut model.closure_lent) {
         return;
     }
     let mut components: std::collections::HashSet<_> = std::mem::take(&mut model.imported_components)
@@ -601,14 +602,8 @@ pub(crate) fn set_imports_apart(model: &mut Model) {
         .filter(|ac| model.ont.remove(ac))
         .collect();
     components.extend(std::mem::take(&mut model.also_imported));
-    let declared: std::collections::HashSet<String> = imports_of(model).into_iter().collect();
-    let iris = std::mem::take(&mut model.inlined_imports);
-    for iri in iris.iter().filter(|iri| !declared.contains(*iri)) {
-        let import = horned_owl::model::Import(model.build.iri(iri.as_str()));
-        model.ont.insert(Component::Import(import));
-    }
     let sources = std::mem::take(&mut model.import_sources);
-    model.imports_apart = Some(crate::model::ImportsApart { iris, sources, components });
+    model.imports_apart = Some(crate::model::ImportsApart { sources, components });
 }
 
 /// Give `model`, which a command before in the chain left, its imports closure:
@@ -616,7 +611,7 @@ pub(crate) fn set_imports_apart(model: &mut Model) {
 /// one that has come to import something else, the closure read from where the
 /// document's imports are found.
 pub(crate) fn hold_imports(model: &mut Model) -> Result<()> {
-    if take_imports_back(model) || imports_of(model).is_empty() {
+    if model.closure_lent || take_imports_back(model) || imports_of(model).is_empty() {
         return Ok(());
     }
     let Some(from) = model.imports_from.clone() else { return Ok(()) };
@@ -629,15 +624,11 @@ pub(crate) fn hold_imports(model: &mut Model) -> Result<()> {
 /// Give `model` the content of its imports closure that is held apart from it.
 /// False when it holds none, or no longer imports what the content stands for.
 pub(crate) fn take_imports_back(model: &mut Model) -> bool {
-    use horned_owl::model::{Component, MutableOntology};
+    use horned_owl::model::MutableOntology;
     let Some(apart) = model.imports_apart.take() else { return false };
     let declared: std::collections::BTreeSet<String> = imports_of(model).into_iter().collect();
-    if declared != apart.iris.iter().cloned().collect() {
+    if declared != apart.sources.iter().filter(|s| s.direct).map(|s| s.iri.clone()).collect() {
         return false;
-    }
-    for iri in &apart.iris {
-        let import = horned_owl::model::Import(model.build.iri(iri.as_str()));
-        model.ont.remove(&horned_owl::model::AnnotatedComponent::from(Component::Import(import)));
     }
     for ac in apart.components {
         if model.ont.insert(ac.clone()) {
@@ -646,13 +637,13 @@ pub(crate) fn take_imports_back(model: &mut Model) -> bool {
             model.also_imported.insert(ac);
         }
     }
-    model.inlined_imports = apart.iris;
     model.import_sources = apart.sources;
+    model.closure_lent = true;
     true
 }
 
-/// Resolve `model`'s `owl:imports` through the XML `catalog`, merge the whole
-/// closure into `model`, and drop the now-inlined import declarations. `input` is
+/// Resolve `model`'s `owl:imports` through the XML `catalog` and lend `model` the
+/// whole closure ([`Model::closure_lent`]). `input` is
 /// the document's own path (for default-local resolution). Shared by the global
 /// `--catalog` ([`CommonArgs::apply_catalog`]) and `diff --left/right-catalog`.
 pub(crate) fn merge_import_closure(
@@ -672,11 +663,14 @@ pub(crate) fn merge_import_closure(
     resolve_import_closure(model, &rule)
 }
 
-/// Resolve and inline the `owl:imports` transitive closure, each import where
-/// `resolve` finds it (see [`for_each_import`]). Inlined imports are dropped so
-/// the result is self-contained. Used by both the `--catalog` path and `merge`'s
-/// implicit closure following.
+/// Resolve the `owl:imports` transitive closure, each import where `resolve`
+/// finds it (see [`for_each_import`]), and lend it to `model`. Used by both the
+/// `--catalog` path and `merge`'s implicit closure following. A closure that is
+/// lent already is not read again.
 pub(crate) fn resolve_import_closure(model: &mut Model, resolve: &ImportRule) -> Result<()> {
+    if model.closure_lent {
+        return Ok(());
+    }
     let queue: Vec<String> = imports_of(model);
     // Every document opened with this one is one more a functional write's
     // banners draw their labels from; the document itself gives the labels it
@@ -859,34 +853,10 @@ pub(crate) fn lend_import(model: &mut Model, source: crate::model::ImportSource,
 }
 
 /// Close the lending of a model's imports: its import declarations stand for
-/// content it now holds, and the labels its imports give are gathered.
+/// content it now holds ([`Model::closure_lent`]), and the labels its imports
+/// give are gathered.
 pub(crate) fn finish_lending(model: &mut Model) {
-    // The closure is now inlined, so the import declarations are dropped from
-    // the working ontology and every command reasons over the whole closure.
-    //
-    // A save, however, WRITES the root ontology with its `Import(…)`
-    // declarations intact: `om reason -i x.owl -o y.owl` gives a y.owl that
-    // still imports rather than a self-contained document. The IRIs are
-    // recorded on the model so a save can put them back — see
-    // `Model::inlined_imports`.
-    use horned_owl::model::{Component, MutableOntology};
-    let decls: Vec<_> = model
-        .ont
-        .iter()
-        .filter(|ac| matches!(ac.component, Component::Import(_)))
-        .cloned()
-        .collect();
-    for ac in &decls {
-        if let Component::Import(i) = &ac.component {
-            let iri = i.0.to_string();
-            if !model.inlined_imports.contains(&iri) {
-                model.inlined_imports.push(iri);
-            }
-        }
-    }
-    for ac in decls {
-        model.ont.remove(&ac);
-    }
+    model.closure_lent = true;
     fold_import_labels(model);
 }
 
@@ -1130,14 +1100,7 @@ pub(crate) fn cleanup_tdb(tdb: Option<Tdb>, keep: bool) {
 
 /// Collect the `owl:imports` IRIs declared by `model`.
 pub(crate) fn imports_of(model: &Model) -> Vec<String> {
-    model
-        .ont
-        .iter()
-        .filter_map(|ac| match &ac.component {
-            horned_owl::model::Component::Import(i) => Some(i.0.to_string()),
-            _ => None,
-        })
-        .collect()
+    model.imports()
 }
 
 /// Parse an XML catalog file into an import-IRI → local-path map. Recognizes the
@@ -1289,6 +1252,7 @@ pub mod reason;
 pub mod reduce;
 pub mod relax;
 pub mod release;
+pub mod release_runner;
 pub mod rename;
 pub mod repair;
 pub mod report;

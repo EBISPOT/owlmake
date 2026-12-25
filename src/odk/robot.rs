@@ -106,7 +106,7 @@ fn is_make_flag(tok: &str) -> bool {
 /// `git`, `wget`, a project's own script — must exist in the environment, and the
 /// plan says which.
 pub(crate) fn shell_step(command: String) -> Step {
-    if let Some(refused) = unread_fetch(&command) {
+    if let Some(refused) = unread_fetch(&command).or_else(|| unread_release_runner(&command)) {
         return refused;
     }
     let requires = unvouched_tools(&command);
@@ -122,6 +122,21 @@ fn unread_fetch(line: &str) -> Option<Step> {
     Some(Step::UnsupportedOptions { command: tool.name().to_string(), options })
 }
 
+/// The refusal of a command line in which an `ontology-release-runner` has
+/// options owlmake does not implement.
+fn unread_release_runner(line: &str) -> Option<Step> {
+    split_commands(line).iter().find_map(|command| {
+        let words = tokenize(command);
+        let (word, args) = crate::build::fetch::command_of(&words)?;
+        if word.rsplit('/').next() != Some(crate::cmd::release_runner::NAME) {
+            return None;
+        }
+        let options = crate::cmd::release_runner::unread(&args);
+        (!options.is_empty())
+            .then(|| Step::UnsupportedOptions { command: crate::cmd::release_runner::NAME.to_string(), options })
+    })
+}
+
 /// The bundled tools, shimmed onto owlmake's own subcommands at execution.
 ///
 /// This MUST stay in step with `crate::build::recipe::install_shims`: a command
@@ -135,7 +150,7 @@ pub(crate) const BUNDLED: &[&str] = &[
     // A recipe's own `make`, which builds from this repository's plan.
     "make",
     "robot", "jq", "arq", "sssom", "sssom-cli", "kgx", "dosdp-tools", "dosdp",
-    "owltools", "sed", "grep", "comm", "gzip", "gunzip", "zcat",
+    "owltools", "ontology-release-runner", "sed", "grep", "comm", "gzip", "gunzip", "zcat",
     // A recipe's fetches, in every shape it gives them.
     "curl", "wget",
     // Helper command words a recipe can spell inline. Nothing else on the machine
@@ -393,13 +408,12 @@ fn runs_without_a_shell(s: &Step) -> bool {
         Step::MayFail(cmd) => cmd.iter().all(runs_without_a_shell),
         // `Shell` is a command line by definition, and so is what an `OrElse`
         // runs where its list fails; an unsupported
-        // subcommand is one owlmake has no implementation for, and `Branch`/`Oort`
-        // are replayed rather than threaded. `Inert` alone is not work to keep.
+        // subcommand is one owlmake has no implementation for, and a `Branch`
+        // is replayed rather than threaded. `Inert` alone is not work to keep.
         Step::Shell { .. }
         | Step::OrElse { .. }
         | Step::UnsupportedSubcommand(_)
         | Step::Branch { .. }
-        | Step::Oort(_)
         | Step::Inert(_) => false,
     }
 }
@@ -755,8 +769,11 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
             steps.push(shell_step(sub.to_string()));
         } else if toks[0] == "babelon" || toks[0].ends_with("/babelon") {
             steps.push(parse_babelon(&toks, sub));
-        } else if toks[0] == "ontology-release-runner" || toks[0].ends_with("/ontology-release-runner") {
-            steps.push(parse_oort(&toks));
+        } else if toks[0].rsplit('/').next() == Some(crate::cmd::release_runner::NAME) {
+            // `ontology-release-runner` — owlmake's own, given the line as it is
+            // written. It writes a directory of release files, which the line
+            // names (`--outdir`) and the files in it do not.
+            steps.push(shell_step(sub.to_string()));
         } else if toks[0] == "jq" || toks[0].ends_with("/jq") {
             steps.push(Step::Jq(toks[1..].to_vec()));
         } else if toks[0] == "dosdp-tools" || toks[0].ends_with("/dosdp-tools") {
@@ -1044,31 +1061,6 @@ fn parse_babelon(toks: &[String], sub: &str) -> Step {
         Some(input) => Step::Op(Op::Babelon { input, output, format }),
         None => shell_step(sub.to_string()),
     }
-}
-
-/// Parse an `ontology-release-runner` invocation into an [`OortSpec`].
-/// Flags consumed: `--reasoner <name>`, `--outdir <dir>`, `--simple`,
-/// `--relaxed`, `--asserted`; the single positional is the source ontology.
-/// Other flags (`--no-subsets`, `--allow-equivalent-pairs`, `--allow-overwrite`,
-/// `--force`, …) don't change the artefacts this step produces and are ignored.
-fn parse_oort(toks: &[String]) -> Step {
-    let mut spec = OortSpec { reasoner: "ELK".into(), ..Default::default() };
-    let mut it = toks[1..].iter().peekable();
-    while let Some(t) = it.next() {
-        match t.as_str() {
-            "--reasoner" => { if let Some(v) = it.next() { spec.reasoner = v.clone(); } }
-            "--outdir" => { if let Some(v) = it.next() { spec.outdir = v.clone(); } }
-            "--simple" => spec.simple = true,
-            "--relaxed" => spec.relaxed = true,
-            "--asserted" => spec.asserted = true,
-            // Other release-runner flags (`--no-subsets`,
-            // `--allow-equivalent-pairs`, `--allow-overwrite`, `--force`, …) are
-            // valueless and don't change the artefacts this step produces.
-            s if s.starts_with('-') => {}
-            _ => { if spec.input.is_empty() { spec.input = t.clone(); } }
-        }
-    }
-    Step::Oort(spec)
 }
 
 /// A leading shell environment assignment token, `NAME=value` where `NAME` is a
@@ -3267,10 +3259,28 @@ mod tests {
             "../bin/owltools x.owl --remove-axiom-annotations --extract-mingraph -o y.owl",
             "OWLTOOLS_MEMORY=20G owltools x.owl --merge-imports-closure -o y.owl",
             "owltools x.owl -o -f obo y.obo",
+            "ontology-release-runner --reasoner elk x.owl --no-subsets --simple --allow-overwrite --outdir oort",
+            "../bin/ontology-release-runner x.owl --outdir oort --ignore-selected-equivalent-pairs X:1 X:2 // --force",
         ] {
             let steps = parse_command(line, "robot");
-            assert!(matches!(&steps[..], [Step::Shell { command, .. }] if command == line), "{steps:?}");
+            assert!(matches!(&steps[..], [Step::Shell { command, requires }] if command == line && requires.is_empty()), "{steps:?}");
         }
+    }
+
+    /// A line in which an `ontology-release-runner` has options the command
+    /// does not implement is refused in the plan by each of them, wherever the
+    /// command stands on the line.
+    #[test]
+    fn an_option_the_release_runner_does_not_implement_is_refused_in_the_plan() {
+        let refused = |line: &str| match &parse_command(line, "robot")[..] {
+            [Step::UnsupportedOptions { command, options }] => {
+                assert_eq!(command, "ontology-release-runner");
+                options.clone()
+            }
+            other => panic!("{line}: {other:?}"),
+        };
+        assert_eq!(refused("ontology-release-runner x.owl --makeEL --outdir oort --justify > log"), ["--makeEL", "--justify"]);
+        assert_eq!(refused("cd x && bin/ontology-release-runner --reasoner jfact x.owl 2>&1 | tee log"), ["--reasoner jfact"]);
     }
 
     /// An ontology command opens its own input where a command before it on the

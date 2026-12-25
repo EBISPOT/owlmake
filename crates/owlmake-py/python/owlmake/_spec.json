@@ -2229,10 +2229,10 @@
           "required": false,
           "possible_values": [],
           "defaults": [
-            "mirror"
+            "."
           ],
           "hidden": false,
-          "help": "Directory to write mirrored imports into"
+          "help": "Directory to write the ontology and its imports into"
         },
         {
           "id": "output",
@@ -2253,7 +2253,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Output catalog path (XML catalog v001)"
+          "help": "Catalog to write (`catalog-v001.xml` in the directory if it is not given)"
         },
         {
           "id": "input_iri",
@@ -9249,7 +9249,7 @@
             "include"
           ],
           "hidden": false,
-          "help": "Handle imports: include|exclude. owlmake operates on the already-merged input (it does not follow owl:imports during extract), so `include` is a no-op and `exclude` drops any owl:imports declarations"
+          "help": "Handle imports: `include` takes the module from the document and everything it imports, `exclude` from the document alone"
         },
         {
           "id": "intermediates",

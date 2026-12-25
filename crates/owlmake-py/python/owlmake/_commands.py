@@ -552,8 +552,8 @@ def mirror(*, input: Optional[StrOrPath] = None, directory: Optional[StrOrPath] 
 
     Flags:
     input: (--input / -i)
-    directory: (--directory / -d) Directory to write mirrored imports into
-    output: (--output / -o) Output catalog path (XML catalog v001)
+    directory: (--directory / -d) Directory to write the ontology and its imports into
+    output: (--output / -o) Catalog to write (`catalog-v001.xml` in the directory if it is not given)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -589,8 +589,8 @@ def _chain_mirror(self, *, input: Optional[StrOrPath] = None, directory: Optiona
 
     Flags:
     input: (--input / -i)
-    directory: (--directory / -d) Directory to write mirrored imports into
-    output: (--output / -o) Output catalog path (XML catalog v001)
+    directory: (--directory / -d) Directory to write the ontology and its imports into
+    output: (--output / -o) Catalog to write (`catalog-v001.xml` in the directory if it is not given)
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2124,7 +2124,7 @@ def extract(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = 
     copy_ontology_annotations: (--copy-ontology-annotations / -c) Copy the source ontology's ontology-level annotations into the module (`<bool>`, default false)
     annotate_with_source: (--annotate-with-source / -a) Annotate extracted terms with rdfs:isDefinedBy / oboInOwl:source = their source ontology IRI (`true` or `yes` in any case; default false)
     individuals: (--individuals / -n) Handle individuals: include|minimal|definitions|exclude
-    imports: (--imports / -M) Handle imports: include|exclude. owlmake operates on the already-merged input (it does not follow owl:imports during extract), so `include` is a no-op and `exclude` drops any owl:imports declarations
+    imports: (--imports / -M) Handle imports: `include` takes the module from the document and everything it imports, `exclude` from the document alone
     intermediates: (--intermediates / -N) Handle intermediate terms: all|minimal|none
     sources: (--sources / -s) Mapping file of term→source ontology IRI, one `TERM<tab/space>SOURCE_IRI` per line, used by --annotate-with-source
     force: (--force / -f) Extract even when the ontology names none of the terms (`true` or `yes` in any case; default false)
@@ -2195,7 +2195,7 @@ def _chain_extract(self, *, input: Optional[StrOrPath] = None, output: Optional[
     copy_ontology_annotations: (--copy-ontology-annotations / -c) Copy the source ontology's ontology-level annotations into the module (`<bool>`, default false)
     annotate_with_source: (--annotate-with-source / -a) Annotate extracted terms with rdfs:isDefinedBy / oboInOwl:source = their source ontology IRI (`true` or `yes` in any case; default false)
     individuals: (--individuals / -n) Handle individuals: include|minimal|definitions|exclude
-    imports: (--imports / -M) Handle imports: include|exclude. owlmake operates on the already-merged input (it does not follow owl:imports during extract), so `include` is a no-op and `exclude` drops any owl:imports declarations
+    imports: (--imports / -M) Handle imports: `include` takes the module from the document and everything it imports, `exclude` from the document alone
     intermediates: (--intermediates / -N) Handle intermediate terms: all|minimal|none
     sources: (--sources / -s) Mapping file of term→source ontology IRI, one `TERM<tab/space>SOURCE_IRI` per line, used by --annotate-with-source
     force: (--force / -f) Extract even when the ontology names none of the terms (`true` or `yes` in any case; default false)
