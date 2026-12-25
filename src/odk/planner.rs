@@ -78,6 +78,7 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
             fields.remove("targets");
             fields.remove("parameters");
             fields.remove("default_targets");
+            fields.remove("exported");
             fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
             fields.insert("pattern targets".to_string(), serde_json::to_value(patterns)?);
         }
@@ -192,6 +193,24 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
                 targets: plan_of(i).default_targets.clone(),
             })
             .collect();
+        // So is what the build exports.
+        let export_depends: Vec<usize> = (0..names.len())
+            .filter(|p| {
+                (0..combinations).any(|i| along(i, *p).iter().any(|j| plan_of(i).exported != plan_of(*j).exported))
+            })
+            .collect();
+        let exports: Vec<crate::plan::ExportCase> = (1..combinations)
+            .filter(|i| (0..names.len()).all(|p| export_depends.contains(&p) || at(*i, p) == 0))
+            .filter_map(|i| {
+                let of = BranchOf::Parameters(
+                    export_depends.iter().map(|p| (names[*p].clone(), cases[*p][at(i, *p)].clone())).collect(),
+                );
+                crate::plan::ExportCase::between(of, &plan.exported, &plan_of(i).exported)
+            })
+            .collect();
+        if !exports.is_empty() && plan.exported_cases.iter().any(|e| e.of.switch().is_some()) {
+            held.extend(export_depends.iter().copied());
+        }
         // A goal told apart by a switch is recorded under the defaults of
         // every parameter, so one a parameter tells apart as well is held.
         if !goals.is_empty() && plan.default_target_cases.iter().any(|g| g.switch().is_some()) {
@@ -236,6 +255,9 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
         }
         let mut deciding: std::collections::BTreeSet<String> =
             goals.iter().flat_map(|g| g.cases().into_iter().flatten().map(|(name, _)| name.clone())).collect();
+        deciding.extend(exports.iter().flat_map(|e| e.of.cases().into_iter().flatten().map(|(name, _)| name.clone())));
+        plan.exported_cases.retain(|e| e.of.switch().is_some());
+        plan.exported_cases.extend(exports);
         plan.default_target_cases.retain(|g| g.switch().is_some());
         plan.default_target_cases.extend(goals);
         for (target, of_target) in branches {
@@ -365,6 +387,7 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
     let mut unplanned: Vec<Values> = Vec::new();
     let mut branches: Vec<(String, Branch)> = Vec::new();
     let mut goals: Vec<GoalCase> = Vec::new();
+    let mut exports: Vec<crate::plan::ExportCase> = Vec::new();
     let mut at = 0;
     while at < queue.len() {
         let (values, named) = queue[at].clone();
@@ -384,12 +407,13 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
                     Some(alt_plan) => recipe_assignment_branches(plan, alt_plan, &of)?,
                     None => None,
                 };
-                let (Some(alt_plan), Some((differ, goal))) = (alt_plan, differ) else {
+                let (Some(alt_plan), Some((differ, goal, exported))) = (alt_plan, differ) else {
                     unplanned.push(values);
                     continue;
                 };
                 branches.extend(differ);
                 goals.extend(goal);
+                exports.extend(exported);
                 planned.push((values.clone(), alt_plan, Vec::new()));
                 planned.len() - 1
             }
@@ -422,6 +446,7 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
         }
     }
     plan.default_target_cases.extend(goals);
+    plan.exported_cases.extend(exports);
     let mut declared: Vec<Values> = planned.into_iter().map(|(values, _, _)| values).collect();
     declared.sort();
     plan.recipe_assignments = declared;
@@ -442,7 +467,7 @@ fn plan_given(repo: &OdkRepo, only: &[String], values: &Values) -> Option<Plan> 
 /// How the build under one set of values a recipe gives (`of`) differs from
 /// the build `plan` describes, given `alt`, the configuration planned under
 /// them: a branch for each target that comes out differently, and what a bare
-/// build makes where that differs. `None` where something besides the
+/// build makes and what is exported where those differ. `None` where something besides the
 /// targets differs, or a target that differs also differs by a switch or a
 /// parameter, so that one branch cannot say how it is built.
 #[allow(clippy::type_complexity)]
@@ -450,7 +475,7 @@ fn recipe_assignment_branches(
     plan: &Plan,
     alt: &Plan,
     of: &crate::plan::BranchOf,
-) -> Result<Option<(Vec<(String, crate::plan::Branch)>, Option<crate::plan::GoalCase>)>> {
+) -> Result<Option<(Vec<(String, crate::plan::Branch)>, Option<crate::plan::GoalCase>, Option<crate::plan::ExportCase>)>> {
     use crate::plan::Branch;
     // What a plan says besides its targets, its default goal and the values
     // of the variables the configuration assigns.
@@ -458,7 +483,7 @@ fn recipe_assignment_branches(
         let mut value = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan))?;
         let artefacts: Vec<&str> = plan.artefacts.iter().map(|a| a.target.as_str()).collect();
         if let Some(fields) = value.as_object_mut() {
-            for key in ["targets", "assigned", "recipe_assignments", "default_targets"] {
+            for key in ["targets", "assigned", "recipe_assignments", "default_targets", "exported"] {
                 fields.remove(key);
             }
             fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
@@ -515,7 +540,8 @@ fn recipe_assignment_branches(
     }
     let goal = (alt.default_targets != plan.default_targets)
         .then(|| crate::plan::GoalCase { of: of.clone(), targets: alt.default_targets.clone() });
-    Ok(Some((out, goal)))
+    let exports = crate::plan::ExportCase::between(of.clone(), &plan.exported, &alt.exported);
+    Ok(Some((out, goal, exports)))
 }
 
 /// The arguments of every make a step of `plan` starts, in the order the
@@ -785,6 +811,10 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                 }
             }
         }
+    }
+    // A run's value can be handed to one an exported variable's is made of.
+    for text in make.exported_text() {
+        handed.extend(marked(&text).map(str::to_string));
     }
     // So was one a function, or a name made of the value, took up.
     stated.extend(make.parameters().into_iter().filter(|(_, p)| p.fixed).map(|(name, _)| name));
@@ -1168,6 +1198,17 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let default_targets = default_targets(repo, make, &artefacts, &prerequisites, &files);
     let default_target_cases =
         switch_goals(repo, make, &under_other_values, &artefacts, &prerequisites, &default_targets, &files);
+    let exported = make.exported();
+    let exported_cases = under_other_values
+        .iter()
+        .map(|(flag, value, alt)| {
+            let theirs = alt.exported();
+            refuse_uncarried(alt)?;
+            let of = crate::plan::BranchOf::Switch { flag: flag.clone(), value: value.clone() };
+            Ok(crate::plan::ExportCase::between(of, &exported, &theirs))
+        })
+        .filter_map(Result::transpose)
+        .collect::<Result<Vec<_>>>()?;
     drop(under_other_values);
     by_name(&mut artefacts);
     by_name(&mut prerequisites);
@@ -1264,6 +1305,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         gating_flags: make.engine_switches().into_iter().chain(make.cond_vars.clone()).collect(),
         assigned: Default::default(),
         recipe_assignments: Vec::new(),
+        exported,
+        exported_cases,
         default_targets,
         default_target_cases,
         phony: {
@@ -4450,6 +4493,8 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // …and no conditionals either, so no switch can be assigned at all.
         gating_flags: std::collections::BTreeMap::new(),
         assigned: Default::default(),
+        exported: Default::default(),
+        exported_cases: Vec::new(),
         recipe_assignments: Vec::new(),
         default_targets: artefacts.iter().map(|a| a.target.clone()).collect(),
         default_target_cases: Vec::new(),

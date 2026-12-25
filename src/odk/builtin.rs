@@ -1327,6 +1327,7 @@ fn variables(b: &mut Build, c: &Config) {
     // command one supplies is its own — so nothing installs any; the variable
     // stays for a repository's rules that name it.
     b.var("ROBOT_PLUGINS_DIRECTORY", "$(TMPDIR)/plugins");
+    b.m.export("ROBOT_PLUGINS_DIRECTORY");
     b.var("REPORT_FAIL_ON", c.report.fail_on.as_deref().unwrap_or("None"));
     b.var("REPORT_LABEL", if c.report.use_labels { "-l true" } else { "" });
     // A repository's own report profile, kept beside the edit file.

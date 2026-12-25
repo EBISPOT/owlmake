@@ -172,6 +172,13 @@ owlmake does its own way; or under a function, stays a variable the plan is
 written under, and so does any variable that a rule's name, a prerequisite, a
 conditional or an immediate assignment takes the value of.
 
+A variable the configuration marks `export` is in the environment of every
+process a step starts, as the run's assignments are, and names the proxy a
+download goes through. The plan states each with its value (`exported`): one made
+of other variables refers to them as a step does, and one made of what a command
+prints has the command run when a target's recipe is about to, once for each
+target. A run that assigns the variable gives its own value.
+
 The standard build's switches (`IMP`, `MIR`, `PAT`, `COMP`, `IMP_LARGE`) are
 switches only where a conditional tests them. One that only recipes test is a
 variable like any other, so MONDO's `if [ $(IMP) = true ]` is a branch of the

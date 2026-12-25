@@ -177,6 +177,62 @@ impl Case {
     }
 }
 
+/// The value of a variable the build configuration exports
+/// ([`Plan::exported`]).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Exported {
+    /// The text. It may refer to what a run gives and to what the plan's own
+    /// captures printed, as a step does.
+    Text(String),
+    /// A text with more to say of it.
+    Made {
+        value: String,
+        /// The commands whose output `value` is made of, each run when the recipe
+        /// of a target is about to run: it refers to the N-th of them as
+        /// `{capture:N}`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        commands: Vec<step::Capture>,
+        /// The configuration marks the assignment `override`: the value stands
+        /// whatever a run's command line gives the variable.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        overrides: bool,
+    },
+}
+
+impl Exported {
+    pub fn value(&self) -> &str {
+        match self {
+            Exported::Text(value) | Exported::Made { value, .. } => value,
+        }
+    }
+
+    /// Whether the value stands over one a run's command line gives.
+    pub fn overrides(&self) -> bool {
+        matches!(self, Exported::Made { overrides: true, .. })
+    }
+
+    pub fn commands(&self) -> &[step::Capture] {
+        match self {
+            Exported::Text(_) => &[],
+            Exported::Made { commands, .. } => commands,
+        }
+    }
+}
+
+/// What the build configuration exports for a run other than the default one
+/// ([`Plan::exported_cases`]), where that differs: under the other value of a
+/// switch, under one choice of parameter cases, or under values a recipe
+/// gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExportCase {
+    /// What a run gives that selects these.
+    pub of: BranchOf,
+    /// Each variable that differs, with its value there; none where it is not
+    /// exported.
+    pub exported: std::collections::BTreeMap<String, Option<Exported>>,
+}
+
 /// What a bare build makes for a run other than the default one
 /// ([`Plan::default_target_cases`]): under the other value of a switch, or
 /// under one choice of parameter cases.
@@ -185,6 +241,46 @@ pub struct GoalCase {
     /// What a run gives that selects these targets.
     pub of: BranchOf,
     pub targets: Vec<String>,
+}
+
+impl ExportCase {
+    /// How `other` differs from `exported`, for a run that `of` selects; `None`
+    /// where it does not.
+    pub fn between(
+        of: BranchOf,
+        exported: &std::collections::BTreeMap<String, Exported>,
+        other: &std::collections::BTreeMap<String, Exported>,
+    ) -> Option<ExportCase> {
+        let differs: std::collections::BTreeMap<String, Option<Exported>> = exported
+            .keys()
+            .chain(other.keys())
+            .filter(|name| exported.get(*name) != other.get(*name))
+            .map(|name| (name.clone(), other.get(name).cloned()))
+            .collect();
+        (!differs.is_empty()).then_some(ExportCase { of, exported: differs })
+    }
+}
+
+impl Plan {
+    /// Export what the cases that `selects` a run by say in place of what the
+    /// plan exports otherwise, and drop every case `of_its_kind` with them.
+    pub fn take_exports(
+        &mut self,
+        of_its_kind: impl Fn(&BranchOf) -> bool,
+        selects: impl Fn(&BranchOf) -> bool,
+    ) {
+        let (cases, others): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.exported_cases).into_iter().partition(|case| of_its_kind(&case.of));
+        self.exported_cases = others;
+        for case in cases.into_iter().filter(|case| selects(&case.of)) {
+            for (name, value) in case.exported {
+                match value {
+                    Some(value) => self.exported.insert(name, value),
+                    None => self.exported.remove(&name),
+                };
+            }
+        }
+    }
 }
 
 impl GoalCase {
@@ -987,6 +1083,19 @@ pub struct Plan {
     /// builds under it. Any other value is still refused by name. A value
     /// may refer to the release version (`{version}`).
     pub recipe_assignments: Vec<std::collections::BTreeMap<String, String>>,
+    /// The variables the build configuration marks `export`, each with its
+    /// value: each is in the environment of every process a step starts, a make
+    /// among them, and names the proxy a download of owlmake's own goes
+    /// through. What a run assigns the variable on its command line stands in
+    /// its place, and one the configuration only gives a default refers to the
+    /// run's value.
+    ///
+    /// The commands of a capture run as they would before any recipe line does,
+    /// and are given none of these.
+    pub exported: std::collections::BTreeMap<String, Exported>,
+    /// What is exported otherwise under the other value of a switch, under
+    /// other cases of parameters, or under values a recipe gives.
+    pub exported_cases: Vec<ExportCase>,
     /// Targets declared `.PHONY` by the repo: they name no file and are always
     /// out of date. Carried so execution can apply the up-to-date rule to real
     /// file targets without ever treating a phony aggregate as satisfied.

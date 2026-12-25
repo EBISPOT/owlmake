@@ -5913,6 +5913,61 @@ fn serve_proxy(files: Vec<(String, &'static [u8])>) -> (u16, std::sync::Arc<std:
     (port, asked)
 }
 
+/// A build that exports its proxy (`export http_proxy = …`) downloads through
+/// it with the build configuration gone, whatever proxy the machine names, and
+/// one a run assigns stands in its place: a fetch step, a fetch in a shell
+/// line, an ontology read from its IRI and an import's mirror alike.
+#[test]
+fn a_download_goes_through_the_proxy_the_build_exports() {
+    const ONTOLOGY: &[u8] = b"Prefix(:=<http://example.org/>)\nOntology(<http://example.org/a>\nDeclaration(Class(:A))\n)\n";
+    let served = || {
+        vec![
+            ("http://ontology.invalid/a.txt".to_string(), &b"through the proxy\n"[..]),
+            ("http://ontology.invalid/a.ofn".to_string(), ONTOLOGY),
+        ]
+    };
+    let ((exported, asked), (assigned, asked_of_the_runs)) = (serve_proxy(served()), serve_proxy(served()));
+    let root = scratch("exported_proxy");
+    write(
+        &root.join("Makefile"),
+        &format!(
+            "ROBOT = robot\nPORT = {exported}\nexport http_proxy = http://127.0.0.1:$(PORT)\n\
+             all: fetched.txt piped.txt read.ofn\n\
+             fetched.txt:\n\tcurl -sSL http://ontology.invalid/a.txt -o $@\n\
+             piped.txt:\n\twget -q -O - http://ontology.invalid/a.txt | tr a-z A-Z > $@\n\
+             read.ofn:\n\t$(ROBOT) convert -I http://ontology.invalid/a.ofn -o $@\n\
+             IMPORTS = a\n.PHONY: all_imports mirror-a\nall_imports: imports/a_import.owl\n\
+             imports/a_import.owl: mirror/a.owl imports/a_terms.txt\n\
+             \t$(ROBOT) extract -i $< -T imports/a_terms.txt --method BOT -o $@\n\
+             mirror/a.owl: mirror-a\n\tcp tmp/mirror-a.owl $@\n\
+             mirror-a:\n\tcurl -sSL http://ontology.invalid/a.ofn --create-dirs -o tmp/mirror-a.owl\n"
+        ),
+    );
+    write(&root.join("a-edit.owl"), "Ontology(<http://example.org/a-edit>)\n");
+    write(&root.join("imports/a_terms.txt"), "http://example.org/A\n");
+    let nowhere = [("http_proxy", "http://127.0.0.1:1")];
+    let out = make_with_proxies(&root, &["--plan-only", "--regenerate"], &nowhere);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_file(root.join("Makefile")).unwrap();
+    let ran = format!("http_proxy=http://127.0.0.1:{assigned}");
+    for (args, through) in [(&["all"][..], &asked), (&["-B", "all", ran.as_str()][..], &asked_of_the_runs)] {
+        let out = make_with_proxies(&root, args, &nowhere);
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?} did not build through the proxy:\n{said}");
+        assert_eq!(std::fs::read(root.join("piped.txt")).unwrap(), b"THROUGH THE PROXY\n");
+        assert_eq!(
+            std::mem::take(&mut *through.lock().unwrap()),
+            ["a.txt", "a.txt", "a.ofn"].map(|file| format!("GET http://ontology.invalid/{file}")),
+            "{args:?}\n{said}"
+        );
+    }
+    // The mirror an import is cut from comes the same way.
+    let out = make_with_proxies(&root, &["all_imports"], &nowhere);
+    assert!(out.status.success() && root.join("imports/a_import.owl").is_file(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::mem::take(&mut *asked.lock().unwrap()), ["GET http://ontology.invalid/a.ofn"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// **The acceptance test applied to a machine behind a proxy.**
 ///
 /// The plan of a repository that downloads is the same whatever proxies the
