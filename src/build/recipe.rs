@@ -1409,6 +1409,11 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
             cmd.env(k, v);
         }
     }
+    // A file the recipe keeps standard error in holds what the command has to
+    // say, and the same for the same build: no progress, and no clock.
+    if redir.stderr.is_some() {
+        cmd.env("OWLMAKE_PROGRESS", "0").env("OWLMAKE_TIMESTAMPS", "0");
+    }
     // This run's `VAR=value` assignments are an explicit run input, so they DO
     // reach the child: a variable given on the command line is exported into
     // every recipe environment it parameterises.

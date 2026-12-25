@@ -575,7 +575,13 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
                 let words = program_words(sub);
                 let skip = words.iter().take_while(|t| is_env_assignment(t)).count();
                 let mut chain = parse_robot_chain(&words[skip..], robot_prefix);
-                if saw_robot_part && !chain.is_empty() {
+                // A file the line sends standard error to holds what the command
+                // says there — the rows of a failing `verify` — so the command
+                // runs as the line it is, in a process whose standard error is
+                // that file. One the plan cannot carry out is still named as such.
+                if errors_go_to_a_file(&command.redirections) && chain.iter().all(|s| s.gaps().is_empty()) {
+                    chain = vec![shell_step(sub.to_string())];
+                } else if saw_robot_part && !chain.is_empty() {
                     if let Some(input) = super::planner::first_robot_input(sub, robot_prefix) {
                         chain.insert(0, Step::Boundary { input: Some(input) });
                     }
@@ -2571,6 +2577,33 @@ pub(crate) fn chain_stdout_file(cmd: &str, robot_prefix: &str) -> Option<String>
     Some(dst.to_string())
 }
 
+/// Whether a command's redirections send its standard error to a file that
+/// keeps it (`2> err.log`, `2>> err.log`), as against `2>/dev/null`.
+fn errors_go_to_a_file(redirections: &[Redirection]) -> bool {
+    redirections
+        .iter()
+        .any(|r| r.fd == 2 && matches!(r.op, RedirectOp::Write | RedirectOp::Append) && r.target != "/dev/null")
+}
+
+/// Whether a recipe's steps hold an ontology command that keeps its errors in
+/// a file, which runs as the line it is ([`parse_command`]).
+pub(crate) fn keep_errors(steps: &[Step], robot_prefix: &str) -> bool {
+    steps.iter().any(|s| match s {
+        Step::Shell { command, .. } => split_shell_seq(command).iter().any(|(part, _)| {
+            SimpleCommand::read(part.trim()).is_some_and(|command| {
+                let skip = command.words.iter().take_while(|t| is_env_assignment(t)).count();
+                errors_go_to_a_file(&command.redirections)
+                    && skip < command.words.len()
+                    && is_robot(&command.words[skip..], robot_prefix)
+            })
+        }),
+        Step::Branch { then_steps, else_steps, .. } => {
+            keep_errors(then_steps, robot_prefix) || keep_errors(else_steps, robot_prefix)
+        }
+        _ => false,
+    })
+}
+
 /// The words of a command line as the program it runs is given them: the
 /// shell takes the redirections (`2>/dev/null`, `2>&1`, `> $@`) for itself.
 fn program_words(cmd: &str) -> Vec<String> {
@@ -4099,6 +4132,39 @@ mod redirection_tests {
             one_step("cat in.txt >c.txt"),
             Step::File(FileOp::Concat { src, dst, append: false }) if src == ["in.txt"] && dst == "c.txt"
         ));
+    }
+
+    /// An ontology command that writes its errors to a file is recorded as the
+    /// line it is; one that throws them away, or sends them where its output
+    /// goes, as the steps it is made of. An option the plan cannot carry out is
+    /// named either way.
+    #[test]
+    fn an_ontology_command_that_keeps_its_errors_is_a_line() {
+        for line in [
+            "robot convert -i a.owl -o b.owl 2> err.log",
+            "robot convert -i a.owl -o b.owl 2>>err.log",
+            "2> err.log robot convert -i a.owl -o b.owl",
+            "robot reason -i a.owl > out.txt 2> err.log",
+            "ROBOT_JAVA_ARGS=-Xmx8G robot convert -i a.owl -o b.owl 2> err.log",
+        ] {
+            let step = one_step(line);
+            assert!(
+                matches!(&step, Step::Shell { command, requires } if command == line && requires.is_empty()),
+                "{line}: {step:?}"
+            );
+            assert!(keep_errors(&[step], "robot"), "{line}");
+        }
+        for line in [
+            "robot convert -i a.owl -o b.owl 2>/dev/null",
+            "robot convert -i a.owl -o b.owl > out.txt 2>&1",
+            "robot convert -i a.owl -o b.owl > out.txt",
+        ] {
+            let step = one_step(line);
+            assert!(matches!(&step, Step::Op(Op::Convert { .. })), "{line}: {step:?}");
+            assert!(!keep_errors(&[step], "robot"), "{line}");
+        }
+        let steps = parse_command("robot merge -i a.owl --inputs 'parts/*.owl' -o b.owl 2> err.log", "robot");
+        assert!(steps.iter().any(|s| matches!(s, Step::UnsupportedOptions { .. })), "{steps:?}");
     }
 
     /// The descriptor of `2>&1` or `>&2` is no program, and a redirection
