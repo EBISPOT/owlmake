@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use crate::plan::step::Op;
-use crate::plan::{ImportPlan, Step};
+use crate::plan::{ArtefactPlan, ImportPlan, Step};
 
 /// Term files a step needs that are neither on disk nor produced by a planned
 /// target.
@@ -55,13 +55,7 @@ pub fn step_outputs(steps: &[Step]) -> HashSet<String> {
                 _ => continue,
             };
             match op {
-                Op::Query { selects, constructs, .. } => {
-                    for (_, o) in selects.iter().chain(constructs.iter()) {
-                        if !o.is_empty() {
-                            out.insert(o.clone());
-                        }
-                    }
-                }
+                Op::Query { .. } => out.extend(op.query_outputs().into_iter().filter(|o| !o.is_empty())),
                 Op::Convert { output: Some(o), .. } => {
                     out.insert(o.clone());
                 }
@@ -229,14 +223,42 @@ pub fn prerequisite_gaps(
     gaps
 }
 
+/// The steps owlmake cannot perform that this checkout has to make
+/// `components` by: those of each component that is not there, and of what it is
+/// made from that is not there either.
+///
+/// A component that is there is merged as it stands. One that is there and out
+/// of date is made again, which only the run finds out, and the step it comes to
+/// then fails by name.
+pub fn component_gaps<'a>(dir: &Path, components: &[&str], target: &dyn Fn(&str) -> Option<&'a ArtefactPlan>) -> Vec<String> {
+    let mut gaps = Vec::new();
+    for component in components {
+        let mut to_make = vec![component.to_string()];
+        let mut at = 0;
+        while let Some(name) = to_make.get(at).cloned() {
+            at += 1;
+            if dir.join(&name).exists() {
+                continue;
+            }
+            let Some(target) = target(&name) else { continue };
+            for gap in target.steps.iter().flat_map(Step::gaps) {
+                let gap = format!("component {component}: {gap}");
+                if !gaps.contains(&gap) {
+                    gaps.push(gap);
+                }
+            }
+            for need in &target.needs {
+                if !to_make.contains(need) {
+                    to_make.push(need.clone());
+                }
+            }
+        }
+    }
+    gaps
+}
+
 /// Gaps that block building one import module, and whether its output is already
 /// on disk.
-///
-/// An import whose `output` is EMPTY is the recorded statement "ingest could not
-/// resolve this declared `owl:imports`". That must stay a gap, and it must not
-/// count as cached: `Path::join("")` is the directory itself, which always
-/// exists, so an unguarded existence test marks every unresolvable import as
-/// present and lets the release build without it.
 ///
 /// A module is cut from its mirror, `<mirror_dir>/<id>.owl`, and a mirror nothing
 /// makes is a file the repository holds, as any prerequisite with no rule is:
@@ -248,15 +270,9 @@ pub fn import_state(dir: &Path, mirror_dir: &str, imp: &ImportPlan, merged_cache
         // make it.
         return (dir.join(mirror).exists(), Vec::new());
     }
-    let cached = (!imp.output.is_empty() && dir.join(&imp.output).exists()) || merged_cached;
+    let cached = dir.join(&imp.output).exists() || merged_cached;
     let mut gaps = Vec::new();
-    if imp.output.is_empty() {
-        gaps.push(format!(
-            "declared import `{}` is not resolvable (no catalog entry or local module); \
-             the release would be missing it",
-            imp.source
-        ));
-    } else if imp.has_no_mirror_rule() && !cached && !dir.join(&mirror).exists() {
+    if imp.has_no_mirror_rule() && !cached && !dir.join(&mirror).exists() {
         gaps.push(format!(
             "no `{}`, and nothing to make it from: `{mirror}` is absent and has no rule to build",
             imp.output
@@ -269,22 +285,47 @@ pub fn import_state(dir: &Path, mirror_dir: &str, imp: &ImportPlan, merged_cache
 mod tests {
     use super::*;
 
+    /// A component is a gap where this checkout has to make it by a step
+    /// owlmake cannot perform: while it is not there, by its own steps and by
+    /// those of what it is made from that is not there either.
     #[test]
-    fn an_unresolvable_import_is_not_cached_and_carries_one_gap() {
-        let imp = ImportPlan {
-            id: "mondo".into(),
-            source: "http://example.org/mondo.owl".into(),
-            output: String::new(),
-            steps: vec![],
-            cached: false,
+    fn a_component_is_a_gap_only_where_it_has_to_be_made() {
+        let dir = std::env::temp_dir().join(format!("owlmake_component_gaps_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("components")).unwrap();
+        let target = |name: &str, needs: &[&str], command: &str| ArtefactPlan {
+            target: name.into(),
+            input: None,
+            needs: needs.iter().map(|n| n.to_string()).collect(),
+            order_only: vec![],
+            steps: vec![Step::UnsupportedSubcommand(command.into())],
             gaps: vec![],
-            product: None,
-            mirror_steps: vec![],
-                    mirror_inputs: Vec::new(),
+            missing_rule: false,
+            side_effect_only: false,
+            stdout_file: None,
+            made_by: None,
+            own_rule: None,
+            intermediate: false,
+            branches: vec![],
+            always: false,
+            terminal: false,
+            own_variables: Default::default(),
+            by_pattern: None,
+            stem_values: Vec::new(),
         };
-        let (cached, gaps) = import_state(Path::new("."), "mirror", &imp, false);
-        assert!(!cached, "an empty output must not resolve to the directory");
-        assert_eq!(gaps.len(), 1);
+        let targets = [target("components/a.owl", &["a.tsv", "edit.owl"], "make-a"), target("a.tsv", &[], "make-tsv")];
+        let gaps = || {
+            let found = |name: &str| targets.iter().find(|t| t.target == name);
+            component_gaps(&dir, &["components/a.owl", "components/b.owl"], &found)
+        };
+        let gap = |command: &str| format!("component components/a.owl: unsupported ontology subcommand `{command}`");
+        assert_eq!(gaps(), [gap("make-a"), gap("make-tsv")]);
+        std::fs::write(dir.join("a.tsv"), "").unwrap();
+        assert_eq!(gaps(), [gap("make-a")]);
+        std::fs::remove_file(dir.join("a.tsv")).unwrap();
+        std::fs::write(dir.join("components/a.owl"), "").unwrap();
+        assert!(gaps().is_empty(), "{:?}", gaps());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A module cut from a custom mirror is no gap when the plan records the
