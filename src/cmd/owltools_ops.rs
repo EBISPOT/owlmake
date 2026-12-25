@@ -82,6 +82,12 @@ enum OwltoolsAct {
     OntologySubset { subset: String, fill_gaps: bool },
     /// `--merge-support-ontologies`: fold every ontology after the first into it.
     MergeSupport,
+    /// `--merge-imports-closure`: the axioms of every ontology the source
+    /// imports become the source's own.
+    MergeImportsClosure,
+    /// `--merge-axiom-annotations`: the source's axioms that differ only in
+    /// their annotations become one axiom that has them all.
+    MergeAxiomAnnotations,
     /// `--run-reasoner [-r NAME] [-u] [-m FILE] [-x]`.
     RunReasoner { list_unsat: bool, remove_unsat: bool, module: Option<String> },
     /// `--merge-equivalence-sets [-s PREFIX SCORE]… [-P PREFIX]…`.
@@ -125,6 +131,15 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                     i += 1;
                 }
             }
+            "--merge-imports-closure" | "--merge-import-closure" => {
+                acts.push(OwltoolsAct::MergeImportsClosure);
+                // `--ni` drops the import declarations, which the merge does
+                // without it: they stand for axioms the ontology now holds.
+                if args.get(i + 1).is_some_and(|a| a == "--ni") {
+                    i += 1;
+                }
+            }
+            "--merge-axiom-annotations" => acts.push(OwltoolsAct::MergeAxiomAnnotations),
             "--remove-dangling" => acts.push(OwltoolsAct::RemoveDangling),
             "--export-parents" => {
                 let mut props: Vec<String> = Vec::new();
@@ -363,6 +378,11 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 support.clear();
                 model
             }
+            OwltoolsAct::MergeImportsClosure => merge_imports_closure(model)?,
+            OwltoolsAct::MergeAxiomAnnotations => crate::cmd::repair::repair_with(
+                model,
+                &crate::cmd::repair::RepairOptions { merge_axiom_annotations: true, ..Default::default() },
+            ),
             OwltoolsAct::RemoveDangling => remove_dangling(model),
             OwltoolsAct::ListCycles { fail } => {
                 let cycles = list_cycles(std::iter::once(&model).chain(support.iter()));
@@ -404,6 +424,45 @@ fn owltools_run(args: &[String]) -> Result<i32> {
         crate::io::save_as(&mut model, std::path::Path::new(&out), fmt)?;
     }
     Ok(0)
+}
+
+/// `owltools --merge-imports-closure`: what `model`'s imports lent it becomes
+/// its own, and it imports nothing. A comment on the ontology names each one
+/// merged, with the number of its axioms.
+fn merge_imports_closure(mut model: Model) -> Result<Model> {
+    use anyhow::Context;
+    let mut comments: Vec<String> = Vec::new();
+    for source in std::mem::take(&mut model.import_sources) {
+        let imported = match &source.path {
+            Some(path) => crate::io::load_import(path)?,
+            None => crate::io::load_iri(&source.iri, None)?,
+        };
+        let (iri, version) = crate::cmd::annotate::ontology_iris(&imported);
+        let iri = iri.with_context(|| {
+            format!("owltools --merge-imports-closure: the import <{}> is an ontology with no IRI", source.iri)
+        })?;
+        let axioms = imported
+            .ont
+            .iter()
+            .filter(|ac| {
+                !matches!(
+                    ac.component,
+                    Component::OntologyID(_)
+                        | Component::DocIRI(_)
+                        | Component::Import(_)
+                        | Component::OntologyAnnotation(_)
+                )
+            })
+            .count();
+        let logical = imported.ont.iter().filter(|ac| crate::cmd::select::is_logical(&ac.component)).count();
+        comments.push(RDFS_COMMENT.to_string());
+        comments.push(format!(
+            "Includes Ontology(OntologyID(OntologyIRI(<{iri}>) VersionIRI(<{}>))) [Axioms: {axioms} Logical Axioms: {logical}]",
+            version.as_deref().unwrap_or("null")
+        ));
+    }
+    model.detach_import_closure();
+    crate::cmd::annotate::annotate(model, None, None, &comments, &[], false)
 }
 
 /// `owltools --extract-mingraph` / `--remove-axiom-annotations` (no operands).
@@ -490,6 +549,7 @@ pub fn step_subset(piped: Option<Model>, args: &SubsetArgs) -> Result<Option<Mod
 
 const IN_SUBSET: &str = "http://www.geneontology.org/formats/oboInOwl#inSubset";
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
+const RDFS_COMMENT: &str = "http://www.w3.org/2000/01/rdf-schema#comment";
 
 /// The local name of an IRI (after the last `#` or `/`).
 fn local_name(iri: &str) -> &str {

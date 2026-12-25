@@ -1454,7 +1454,8 @@ fn parse_bracket_xrefs(rest: &str) -> Vec<String> {
         Some(i) => i,
         None => return Vec::new(),
     };
-    let end = match rest[start..].find(']') {
+    // An escaped `\]` is part of the id: `[MONDO:patterns/by_gene\]]`.
+    let end = match first_unescaped(&rest[start..], ']') {
         Some(i) => start + i,
         None => return Vec::new(),
     };
@@ -1531,18 +1532,23 @@ fn dbxref_anns(b: &Build<RcStr>, rest: &str) -> Vec<Annotation<RcStr>> {
         .collect()
 }
 
-/// Where the `{…}` qualifier block of a clause's text starts: its first `{`
-/// that no backslash escapes and no quoted string holds.
+/// Where the `{…}` qualifier block of a clause's text starts.
 fn qualifier_block_start(rest: &str) -> Option<usize> {
+    first_unescaped(rest, '{')
+}
+
+/// The first `wanted` in a clause's text that no backslash escapes and no
+/// quoted string holds.
+fn first_unescaped(text: &str, wanted: char) -> Option<usize> {
     let mut quoted = false;
-    let mut chars = rest.char_indices();
+    let mut chars = text.char_indices();
     while let Some((i, c)) = chars.next() {
         match c {
             '\\' => {
                 chars.next();
             }
             '"' => quoted = !quoted,
-            '{' if !quoted => return Some(i),
+            c if c == wanted && !quoted => return Some(i),
             _ => {}
         }
     }
