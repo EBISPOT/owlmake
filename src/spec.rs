@@ -4413,9 +4413,15 @@ impl OwlmakeSpec {
         }
         // A pattern target the base does not have, or has built otherwise, is
         // stated whole: it is no one target that another's prerequisites join.
+        // Where one pattern has several, the file states all of them or none:
+        // what it states for a pattern is all there is for it.
+        let of_pattern = |plan: &Plan, pattern: &str| -> Vec<ArtefactSpec> {
+            plan.pattern_targets.iter().filter(|t| t.target == pattern).map(ArtefactSpec::from_plan).collect()
+        };
         for t in &mine.pattern_targets {
             let own = ArtefactSpec::from_plan(t);
-            if base.pattern_targets.iter().any(|b| b.target == t.target && same(&ArtefactSpec::from_plan(b), &own)) {
+            let (all, standard) = (of_pattern(mine, &t.target), of_pattern(base, &t.target));
+            if all.len() == standard.len() && all.iter().zip(&standard).all(|(a, b)| same(b, a)) {
                 continue;
             }
             self.targets.push(ArtefactSpec { when: switches(&t.target), ..own });

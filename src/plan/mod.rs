@@ -798,10 +798,12 @@ pub struct Plan {
     /// and wherever what it needs and what its steps do hold that text.
     ///
     /// A run that names a target the plan states nowhere else builds it from
-    /// the first of these its name fits, in the order the build defines them
-    /// ([`stems::add_targets_for`]), so a name nothing in the build asks for
-    /// — UBERON's `diffr-uberon.owl`, MONDO's `update-doid-mappings` — is
-    /// one a caller can build.
+    /// the one of these its name fits best ([`stems::add_targets_for`]), so a
+    /// name nothing in the build asks for — UBERON's `diffr-uberon.owl`,
+    /// MONDO's `update-doid-mappings` — is one a caller can build. So is a name
+    /// a target needs, where which of these builds it, or whether one does, is
+    /// told by the files there are ([`stems::add_needed_targets`]). Two of them
+    /// may have one name, each with needs of its own.
     pub pattern_targets: Vec<ArtefactPlan>,
     /// What to build when no target is named. Resolved at plan time from the
     /// repo's default goal, so a plan-only repo still knows what a bare build

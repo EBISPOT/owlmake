@@ -331,17 +331,21 @@ fn configuration_under(
                     grouped: false,
                 });
             }
+            // A pattern target is a pattern rule, with `%` where its text stands,
+            // and it replaces the rules the standard build has for the same
+            // pattern. The file may state one pattern more than once, each with
+            // needs of its own.
+            let pattern = |text: &String| text.replacen(crate::plan::stems::STEM, "%", 1);
+            let patterns: Vec<String> =
+                spec.targets.iter().filter(|t| crate::plan::stems::holds_stem(&t.target)).map(|t| pattern(&t.target)).collect();
+            make.pattern_rules.retain(|r| !patterns.iter().any(|p| r.targets.contains(p)));
             for t in &spec.targets {
                 // A target that exists only under a group's switch makes the
                 // switch one of the build's, as the conditional around its rule
                 // did.
                 let guards: Vec<String> = t.when.iter().map(|g| planner::switch_flag(g)).collect();
                 make.switch_vars.extend(guards.iter().cloned());
-                // A pattern target is a pattern rule, with `%` where its text
-                // stands, and it replaces the rule the standard build has for
-                // the same pattern.
                 if crate::plan::stems::holds_stem(&t.target) {
-                    let pattern = |text: &String| text.replacen(crate::plan::stems::STEM, "%", 1);
                     let target = pattern(&t.target);
                     // What a build makes from it on the way to something else
                     // stays, unless the file says it goes.
@@ -355,7 +359,6 @@ fn configuration_under(
                             grouped: false,
                         });
                     }
-                    make.pattern_rules.retain(|r| !r.targets.contains(&target));
                     make.add_rule(makefile::Rule {
                         targets: vec![target],
                         prereqs: t.needs.iter().filter(|n| !t.order_only.contains(n)).map(pattern).collect(),
@@ -784,9 +787,13 @@ impl OdkRepo {
         if !rule.recipe.is_empty() {
             return None;
         }
-        self.own_targets()
-            .iter()
-            .find(|t| holds_stem(&t.target) && rule.targets.iter().any(|p| p.replacen('%', STEM, 1) == t.target))
+        let stated = |pattern: &String| pattern.replacen('%', STEM, 1);
+        let needs: Vec<String> = rule.prereqs.iter().map(stated).collect();
+        self.own_targets().iter().find(|t| {
+            holds_stem(&t.target)
+                && rule.targets.iter().any(|p| stated(p) == t.target)
+                && t.needs.iter().filter(|n| !t.order_only.contains(n)).eq(&needs)
+        })
     }
 
     /// The imports its file states, each taken as written.

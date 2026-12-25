@@ -7,10 +7,17 @@
 //! that text, so the target made for one name is the pattern target with that
 //! name's text in place of the word, in every text it has ([`made_for`]).
 //!
+//! A pattern target whose name has no `/` is one for the names of its shape in
+//! every folder: `diffr-{stem}` is the target `reports/diffr-x` too. The folder
+//! stands in front of the target's name and of each name it needs that holds
+//! the text, wherever its steps name them, and the text itself is then the
+//! folder and what follows it ([`Stem`]).
+//!
 //! A plan holds them in [`Plan::pattern_targets`], in the order the build
-//! defines them. A run that names a target the plan states nowhere else
-//! builds it from them ([`add_targets_for`]), choosing as the planner of every
-//! other target chooses a rule for a name:
+//! defines them. A run that names a target the plan states nowhere else, or
+//! builds one that needs it, builds it from them ([`add_targets_for`],
+//! [`add_needed_targets`]), choosing as the planner of every other target
+//! chooses a rule for a name:
 //!
 //! * a pattern target applies to a name it fits only where each prerequisite
 //!   it gives that name is there to build from — a file the repository
@@ -50,47 +57,96 @@ pub fn spelled(text: &str) -> String {
     text.replace(MARK, STEM)
 }
 
-/// The text the pattern target named `pattern` stands for in `name`, where
-/// `name` is of its shape: what is left once the text around [`STEM`] is
-/// taken off each end. It is never empty.
-pub fn stem_of(pattern: &str, name: &str) -> Option<String> {
-    let (opens, closes) = pattern.split_once(STEM)?;
-    let fits = name.len() > opens.len() + closes.len() && name.starts_with(opens) && name.ends_with(closes);
-    fits.then(|| name[opens.len()..name.len() - closes.len()].to_string())
+/// What a pattern stands for in a name of its shape.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Stem {
+    /// The folder of the name, with the `/` that ends it, where the pattern
+    /// has none: it is matched against what follows. Empty otherwise.
+    pub folder: String,
+    /// The text that stands where the pattern's word does.
+    pub text: String,
 }
 
-/// The target `pattern` makes for the text `stem`: every text of it with
-/// `stem` where [`STEM`] stands.
-pub fn made_for(pattern: &ArtefactPlan, stem: &str) -> Result<ArtefactPlan> {
-    retext(pattern, STEM, stem)
+impl Stem {
+    /// The stem of `name` under `pattern`, in which `any` is the word any text
+    /// stands for: `%` in a rule, [`STEM`] in a plan. The text is what is left
+    /// once the text around the word is taken off each end, and is never empty.
+    pub fn of(pattern: &str, any: &str, name: &str) -> Option<Stem> {
+        let (opens, closes) = pattern.split_once(any)?;
+        let within = if pattern.contains('/') { 0 } else { name.rfind('/').map_or(0, |slash| slash + 1) };
+        let (folder, last) = name.split_at(within);
+        let fits = last.len() > opens.len() + closes.len() && last.starts_with(opens) && last.ends_with(closes);
+        fits.then(|| Stem {
+            folder: folder.to_string(),
+            text: last[opens.len()..last.len() - closes.len()].to_string(),
+        })
+    }
+
+    /// The whole of it: the folder and the text. Its length is what decides
+    /// between two patterns a name fits, and it is what a rule's `$*` gives.
+    pub fn whole(&self) -> String {
+        format!("{}{}", self.folder, self.text)
+    }
+
+    /// The name `pattern`, a prerequisite, gives for it: the text in place of
+    /// the word `any`, and the folder in front. One without the word is a name.
+    pub fn names(&self, pattern: &str, any: &str) -> String {
+        match pattern.split_once(any) {
+            Some((opens, closes)) => format!("{}{opens}{}{closes}", self.folder, self.text),
+            None => pattern.to_string(),
+        }
+    }
+}
+
+/// The target `pattern` makes for `stem`: every text of it with the stem's
+/// where [`STEM`] stands, and the folder in front of each name that holds it.
+pub fn made_for(pattern: &ArtefactPlan, stem: &Stem) -> Result<ArtefactPlan> {
+    let mut names: Vec<&str> = std::iter::once(&pattern.target)
+        .chain(&pattern.needs)
+        .chain(pattern.branches.iter().flat_map(|branch| &branch.needs))
+        .map(String::as_str)
+        .filter(|name| holds_stem(name))
+        .collect();
+    // Where one name is part of another, the longer is the one that is meant.
+    names.sort_by_key(|name| std::cmp::Reverse(name.len()));
+    retext(pattern, &|text| {
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(next) = rest.chars().next() {
+            let named = names.iter().find(|name| rest.starts_with(**name)).copied();
+            let (made, read) = match named.or_else(|| rest.starts_with(STEM).then_some(STEM)) {
+                Some(held) => (stem.names(held, STEM), held.len()),
+                None => (next.to_string(), next.len_utf8()),
+            };
+            out.push_str(&made);
+            rest = &rest[read..];
+        }
+        out
+    })
 }
 
 /// The pattern target the planner held as `planned`, with [`MARK`] where its
 /// text stands, as a plan writes it.
 pub fn spelled_target(planned: &ArtefactPlan) -> Result<ArtefactPlan> {
-    retext(planned, MARK, STEM)
+    retext(planned, &spelled)
 }
 
-/// `target` with `to` in place of `from` in every text it has, as a plan
-/// states it and reads it back.
-fn retext(target: &ArtefactPlan, from: &str, to: &str) -> Result<ArtefactPlan> {
+/// `target` with what `read` makes of every text it has, as a plan states it
+/// and reads it back.
+fn retext(target: &ArtefactPlan, read: &dyn Fn(&str) -> String) -> Result<ArtefactPlan> {
     let mut value = serde_json::to_value(crate::spec::ArtefactSpec::from_plan(target))
         .context("internal: a pattern target did not serialize")?;
-    replace_in(&mut value, from, to);
+    read_in(&mut value, read);
     let made: crate::spec::ArtefactSpec = serde_json::from_value(value)
-        .with_context(|| format!("internal: `{}` with `{to}` for `{from}` did not read back", target.target))?;
+        .with_context(|| format!("internal: a target made from `{}` did not read back", target.target))?;
     Ok(made.into_plan())
 }
 
-fn replace_in(value: &mut serde_json::Value, from: &str, to: &str) {
+fn read_in(value: &mut serde_json::Value, read: &dyn Fn(&str) -> String) {
     match value {
-        serde_json::Value::String(text) => {
-            if text.contains(from) {
-                *text = text.replace(from, to);
-            }
-        }
-        serde_json::Value::Array(items) => items.iter_mut().for_each(|v| replace_in(v, from, to)),
-        serde_json::Value::Object(fields) => fields.values_mut().for_each(|v| replace_in(v, from, to)),
+        serde_json::Value::String(text) => *text = read(text),
+        serde_json::Value::Array(items) => items.iter_mut().for_each(|v| read_in(v, read)),
+        serde_json::Value::Object(fields) => fields.values_mut().for_each(|v| read_in(v, read)),
         _ => {}
     }
 }
@@ -104,7 +160,7 @@ fn replace_in(value: &mut serde_json::Value, from: &str, to: &str) {
 /// and the plan is as it was. A name the plan already holds a target for,
 /// whether or not it has a rule, is the plan's to build and gets none.
 pub fn add_targets_for(plan: &mut Plan, goal: &str, dir: &Path) -> Result<Option<Vec<String>>> {
-    if plan.pattern_targets.is_empty() || plan.artefacts.iter().chain(&plan.prerequisites).any(|a| a.target == goal) {
+    if plan.pattern_targets.is_empty() || target_of(plan, goal).is_some() {
         return Ok(None);
     }
     let mut made: Vec<(ArtefactPlan, usize)> = Vec::new();
@@ -129,6 +185,36 @@ pub fn add_targets_for(plan: &mut Plan, goal: &str, dir: &Path) -> Result<Option
     Ok(Some(names))
 }
 
+/// Add to `plan` what builds each name its targets need and it has no target
+/// for, where a pattern target builds it ([`add_targets_for`]): one the plan
+/// leaves to the files there are when it runs. A name owlmake builds itself is
+/// not one of these.
+pub fn add_needed_targets(plan: &mut Plan, dir: &Path) -> Result<()> {
+    if plan.pattern_targets.is_empty() {
+        return Ok(());
+    }
+    let mut asked = std::collections::HashSet::new();
+    loop {
+        // What is added needs names of its own.
+        let needed: Vec<String> = plan
+            .artefacts
+            .iter()
+            .chain(&plan.prerequisites)
+            .flat_map(|a| a.needs.iter().chain(a.branches.iter().flat_map(|branch| &branch.needs)))
+            .filter(|need| !built_otherwise(plan, need) && !asked.contains(*need))
+            .cloned()
+            .collect();
+        if needed.is_empty() {
+            return Ok(());
+        }
+        for need in needed {
+            if asked.insert(need.clone()) {
+                add_targets_for(plan, &need, dir)?;
+            }
+        }
+    }
+}
+
 /// Find the pattern target that builds `name`, pushing onto `made` what it
 /// makes, after what that needs in turn. `chain` is the pattern targets used
 /// on the way to `name`, none of which is used again below it.
@@ -139,13 +225,13 @@ fn search(
     chain: &mut Vec<usize>,
     made: &mut Vec<(ArtefactPlan, usize)>,
 ) -> Result<bool> {
-    let mut fits: Vec<(usize, String)> = plan
+    let mut fits: Vec<(usize, Stem)> = plan
         .pattern_targets
         .iter()
         .enumerate()
         // One with nothing to run builds nothing: no name is built from it.
         .filter(|(_, p)| !p.steps.is_empty() && !p.missing_rule)
-        .filter_map(|(i, p)| stem_of(&p.target, name).map(|stem| (i, stem)))
+        .filter_map(|(i, p)| Stem::of(&p.target, STEM, name).map(|stem| (i, stem)))
         .collect();
     // A pattern target that is the text alone fits every name, and is left for
     // the names nothing more particular fits and the plan does not name.
@@ -153,7 +239,7 @@ fn search(
     if fits.iter().any(|(i, _)| !any_name(*i)) || named_by_the_plan(plan, name) {
         fits.retain(|(i, _)| !any_name(*i));
     }
-    fits.sort_by_key(|(i, stem)| (stem.len(), *i));
+    fits.sort_by_key(|(i, stem)| (stem.whole().len(), *i));
     for (i, stem) in &fits {
         let target = made_for(&plan.pattern_targets[*i], stem)?;
         if target.needs.iter().all(|n| there(plan, dir, n, made)) {
@@ -170,7 +256,8 @@ fn search(
         chain.push(*i);
         let mut built = true;
         for need in &target.needs {
-            if !there(plan, dir, need, made) && !search(plan, need, dir, chain, made)? {
+            let held = there(plan, dir, need, made) || target_of(plan, need).is_some();
+            if !held && !search(plan, need, dir, chain, made)? {
                 built = false;
                 break;
             }
@@ -185,9 +272,18 @@ fn search(
     Ok(false)
 }
 
-/// Whether the plan names `name`: as a target, or as a prerequisite of one.
+/// The plan's own target `name`.
+fn target_of<'p>(plan: &'p Plan, name: &str) -> Option<&'p ArtefactPlan> {
+    plan.artefacts.iter().chain(&plan.prerequisites).find(|a| a.target == name)
+}
+
+/// Whether the plan names `name`: as a target, or as a prerequisite of one. An
+/// intermediate is on the way to another name and is named by nothing.
 fn named_by_the_plan(plan: &Plan, name: &str) -> bool {
-    plan.artefacts.iter().chain(&plan.prerequisites).any(|a| a.target == name || a.needs.iter().any(|n| n == name))
+    match target_of(plan, name) {
+        Some(target) => !target.intermediate,
+        None => plan.artefacts.iter().chain(&plan.prerequisites).any(|a| a.needs.iter().any(|n| n == name)),
+    }
 }
 
 /// Whether `name` is there to build from: a file under `dir`, a name the plan
@@ -196,11 +292,17 @@ fn named_by_the_plan(plan: &Plan, name: &str) -> bool {
 fn there(plan: &Plan, dir: &Path, name: &str, made: &[(ArtefactPlan, usize)]) -> bool {
     dir.join(name).exists()
         || named_by_the_plan(plan, name)
-        || plan.phony.iter().any(|p| p == name)
+        || built_otherwise(plan, name)
+        || made.iter().any(|(t, _)| t.target == name)
+}
+
+/// Whether `name` is one no pattern target is for: a phony name, or a path
+/// owlmake builds itself.
+fn built_otherwise(plan: &Plan, name: &str) -> bool {
+    plan.phony.iter().any(|p| p == name)
         || plan.native_targets.iter().any(|t| t == name)
         || plan.imports.iter().any(|i| i.output == name)
         || plan.merged_import.as_deref() == Some(name)
-        || made.iter().any(|(t, _)| t.target == name)
 }
 
 #[cfg(test)]
@@ -226,24 +328,60 @@ mod tests {
         dir
     }
 
+    fn stem(folder: &str, text: &str) -> Stem {
+        Stem { folder: folder.to_string(), text: text.to_string() }
+    }
+
     #[test]
     fn a_name_fits_a_pattern_target_by_the_text_around_the_stem() {
-        assert_eq!(stem_of("diffr-{stem}", "diffr-uberon.owl").as_deref(), Some("uberon.owl"));
-        assert_eq!(stem_of("update-{stem}-mappings", "update-doid-mappings").as_deref(), Some("doid"));
-        assert_eq!(stem_of("{stem}", "anything").as_deref(), Some("anything"));
+        let of = |pattern: &str, name: &str| Stem::of(pattern, STEM, name);
+        assert_eq!(of("diffr-{stem}", "diffr-uberon.owl"), Some(stem("", "uberon.owl")));
+        assert_eq!(of("update-{stem}-mappings", "update-doid-mappings"), Some(stem("", "doid")));
+        assert_eq!(of("{stem}", "anything"), Some(stem("", "anything")));
         // The stem is never empty, and the text around it is the name's own.
-        assert_eq!(stem_of("diffr-{stem}", "diffr-"), None);
-        assert_eq!(stem_of("diffr-{stem}", "sub/diffr-x"), None);
-        assert_eq!(stem_of("note-{stem}.txt", "note-x.obo"), None);
+        assert_eq!(of("diffr-{stem}", "diffr-"), None);
+        assert_eq!(of("note-{stem}.txt", "note-x.obo"), None);
+        // A pattern in no folder fits a name in any, by its last part.
+        assert_eq!(of("diffr-{stem}", "a/b/diffr-x"), Some(stem("a/b/", "x")));
+        assert_eq!(of("diffr-{stem}", "diffr-a/x"), None);
+        assert_eq!(of("tmp/{stem}.txt", "tmp/a/x.txt"), Some(stem("", "a/x")));
+        assert_eq!(of("tmp/{stem}.txt", "sub/tmp/x.txt"), None);
     }
 
     #[test]
     fn the_target_made_for_a_name_holds_its_text_wherever_the_stem_stands() {
-        let pattern = target("note-{stem}.txt", &["base-{stem}.txt"], "echo \"note {stem}\" > note-{stem}.txt");
-        let made = made_for(&pattern, "x").unwrap();
+        let pattern = target(
+            "note-{stem}.txt",
+            &["base-{stem}.txt", "all.txt"],
+            "cat base-{stem}.txt all.txt > note-{stem}.txt && echo {stem}",
+        );
+        let command = |made: &ArtefactPlan| match &made.steps[..] {
+            [Step::Shell { command, .. }] => command.clone(),
+            other => panic!("{other:?}"),
+        };
+        let made = made_for(&pattern, &stem("", "x")).unwrap();
         assert_eq!(made.target, "note-x.txt");
-        assert_eq!(made.needs, ["base-x.txt"]);
-        assert!(matches!(&made.steps[..], [Step::Shell { command, .. }] if command == "echo \"note x\" > note-x.txt"));
+        assert_eq!(made.needs, ["base-x.txt", "all.txt"]);
+        assert_eq!(command(&made), "cat base-x.txt all.txt > note-x.txt && echo x");
+        // In a folder, the folder is in front of each name that holds the text.
+        let made = made_for(&pattern, &stem("sub/", "x")).unwrap();
+        assert_eq!(made.target, "sub/note-x.txt");
+        assert_eq!(made.needs, ["sub/base-x.txt", "all.txt"]);
+        assert_eq!(command(&made), "cat sub/base-x.txt all.txt > sub/note-x.txt && echo sub/x");
+    }
+
+    #[test]
+    fn a_name_a_target_needs_is_built_from_the_pattern_target_its_files_are_there_for() {
+        let dir = empty_dir("needed");
+        std::fs::write(dir.join("a.here"), "").unwrap();
+        let mut p = plan(
+            vec![target("{stem}.res", &["{stem}.nowhere"], "first"), target("{stem}.res", &["{stem}.here"], "second")],
+            vec![target("all", &["a.res", "b.res", "source.txt"], "")],
+        );
+        add_needed_targets(&mut p, &dir).unwrap();
+        let made: Vec<(&str, &[String])> =
+            p.prerequisites[1..].iter().map(|t| (t.target.as_str(), t.needs.as_slice())).collect();
+        assert_eq!(made, [("a.res", &["a.here".to_string()][..])]);
     }
 
     #[test]

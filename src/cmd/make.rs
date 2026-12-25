@@ -1153,7 +1153,8 @@ enum Kept {
 
 /// Add to `plan` what builds each of `goals` that it names nowhere else and
 /// that is of the shape of one of its pattern targets: the target made for the
-/// name, and the intermediates it is built from ([`crate::plan::stems`]).
+/// name, and the intermediates it is built from ([`crate::plan::stems`]). So
+/// with each name its targets need that it leaves to the pattern targets.
 ///
 /// Done before the run's inputs are bound, so each target made here is bound
 /// as every other target is.
@@ -1167,7 +1168,7 @@ fn add_pattern_goals(repo: &OdkRepo, plan: &mut Plan, goals: &[String]) -> Resul
             crate::plan::stems::add_targets_for(plan, goal, &repo.dir)?;
         }
     }
-    Ok(())
+    crate::plan::stems::add_needed_targets(plan, &repo.dir)
 }
 
 /// `plan` as this run builds it: each target is built as the cases of the
