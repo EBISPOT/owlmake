@@ -807,7 +807,7 @@ impl OdkRepo {
         if !rule.recipe.is_empty() {
             return None;
         }
-        let stated = |pattern: &String| pattern.replacen('%', STEM, 1);
+        let stated = |pattern: &String| crate::plan::percent_replaced(pattern, STEM);
         let needs: Vec<String> = rule.prereqs.iter().map(stated).collect();
         self.own_targets().iter().find(|t| {
             holds_stem(&t.target)

@@ -1100,6 +1100,55 @@ fn a_function_of_a_date_is_one_of_the_time_the_build_runs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The `%` of a date's format is none of a pattern's, wherever the date stands in a name.
+/// `CLOCK=` names the time here, as no option of GNU Make does; the files are the ones
+/// GNU Make 4.3 leaves for the day it runs on.
+#[test]
+fn the_percent_of_a_dates_format_is_none_of_a_patterns() {
+    let cases = [
+        ("alone", "r-$(D).txt: a\n\techo \"$@ $^\" > $@\nall: r-$(D).txt\n", "r-20200102.txt a", &["all", "r-20200102.txt"][..]),
+        (
+            "before-the-pattern",
+            "$(D)-%.txt: %.in\n\techo \"$@ $^\" > $@\nall: $(D)-x.txt\n",
+            "20200102-x.txt x.in",
+            &["20200102-x.txt", "20200102-{stem}.txt", "all"],
+        ),
+        (
+            "of-a-pattern-rule",
+            "%.txt: r-$(D).in %.in\n\techo \"$@ $^\" > $@\nr-%.in: a\n\tcp a $@\nall: x.txt\n",
+            "x.txt r-20200102.in x.in",
+            &["all", "r-20200102.in", "r-{stem}.in", "x.txt", "{stem}.txt"],
+        ),
+        (
+            "static",
+            "x-$(D).txt: %-$(D).txt: %.in\n\techo \"$@ $^\" > $@\nall: x-$(D).txt\n",
+            "x-20200102.txt x.in",
+            &["all", "x-20200102.txt"],
+        ),
+    ];
+    let clock = "CLOCK=2020-01-02T03:04";
+    for (name, rules, made, targets) in cases {
+        let makefile = format!(".DEFAULT_GOAL = all\nD = $(shell date +%Y%m%d)\n{rules}");
+        let file = made.split(' ').next().unwrap();
+        let mut left: Vec<(String, String)> =
+            vec![("a".into(), "a".into()), ("x.in".into(), "x".into()), (file.into(), format!("{made}\n"))];
+        left.sort();
+        for (how, there) in ["with the Makefile", "from the plan alone"]
+            .iter()
+            .zip(left_of_dated_files(name, &makefile, &[("a", "a"), ("x.in", "x")], &["all", clock]))
+        {
+            assert_eq!(there, left, "{name}, {how}");
+        }
+        let dir = workdir(name);
+        for (file, text) in [("Makefile", makefile.as_str()), ("a", "a"), ("x.in", "x")] {
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        let listed = std::process::Command::new(BIN).args(["make", "--list-targets", clock]).current_dir(&dir).output().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(String::from_utf8_lossy(&listed.stdout).lines().collect::<Vec<_>>(), targets, "{name}");
+    }
+}
+
 /// A prerequisite with a wildcard that names no file is a file of that name, as it is
 /// for GNU Make 4.3: what needs it fails, and nothing else does.
 #[test]

@@ -1045,7 +1045,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let patterned = pattern_targets_of(repo, make, &robot_prefix);
     // A pattern-rule target (`tmp/collected-%.owl`) is a template, never a concrete
     // release artefact — drop any that slipped in.
-    targets.retain(|t| !t.contains('%'));
+    targets.retain(|t| !crate::plan::is_pattern(t));
 
     let mut artefacts = Vec::new();
     for target in targets {
@@ -1999,11 +1999,11 @@ fn pattern_targets_of(
         if rule.recipe.is_empty() && repo.own_pattern_target(rule).is_none() {
             continue;
         }
-        for pattern in rule.targets.iter().filter(|t| t.contains('%')) {
+        for pattern in rule.targets.iter().filter(|t| crate::plan::is_pattern(t)) {
             if make.never_used(nth, pattern) {
                 continue;
             }
-            let target = pattern.replacen('%', MARK, 1);
+            let target = crate::plan::percent_replaced(pattern, MARK);
             // What planning it asks for that no plan states is this target's
             // to refuse, not the plan's.
             let refused_before = make.uncarried.borrow().clone();
@@ -6470,11 +6470,11 @@ fn named_prereqs(
         .flat_map(|p| {
             // A wildcard that a second expansion gives or the text of a pattern
             // rule's `%` completes is read here, any other with its rule.
-            let of_a_pattern = stem.filter(|_| p.contains('%'));
+            let of_a_pattern = stem.filter(|_| crate::plan::is_pattern(p));
             let completed = p.contains('$') || of_a_pattern.is_some();
             // The folder a pattern is matched without stands in front of each
             // name a prerequisite with a `%` gives, once it is expanded.
-            let (p, folder) = match of_a_pattern.and_then(|s| Some((s, p.split_once('%')?))) {
+            let (p, folder) = match of_a_pattern.and_then(|s| Some((s, crate::plan::around_the_percent(p)?))) {
                 Some((s, (opens, closes))) => (format!("{opens}{}{closes}", s.text), s.folder.as_str()),
                 None => (p.clone(), ""),
             };
