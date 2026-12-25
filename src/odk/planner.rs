@@ -2493,14 +2493,15 @@ fn plan_rule_read(
     drop_target_write(&mut steps, &is_target);
     fold_output_bookkeeping(&mut steps, target, &is_target);
     // A recipe that is nothing but recursive make is an aggregate wearing a
-    // disguise: `feature_diff: make reports/a.txt -B; make reports/b.txt -B` says
+    // disguise: `feature_diff: make reports/a.txt; make reports/b.txt` says
     // "these two targets", and saying it as a dependency beats spawning owlmake
     // twice to say it.
     //
-    // Only where none of them is given an assignment. `$(MAKE) t IMP=false`
-    // starts a build under that value: a conditional may test it, and every
-    // process a recipe of `t` starts has it in its environment, a script of the
-    // repository's among them. So the line stays the step that starts it.
+    // Only where none of them is given an assignment or an option.
+    // `$(MAKE) t IMP=false` starts a build under that value: a conditional may
+    // test it, and every process a recipe of `t` starts has it in its environment,
+    // a script of the repository's among them. And `$(MAKE) t -B` runs the recipe
+    // of a `t` that is there. So the line stays the step that starts it.
     let all_make = !steps.is_empty()
         && steps.iter().all(|s| matches!(s, Step::OwlmakeCli { name, .. } if name == "make"));
     if all_make {
@@ -2511,7 +2512,7 @@ fn plan_rule_read(
                 _ => &[],
             })
             .collect();
-        if !args.is_empty() && !args.iter().any(|a| a.contains('=')) {
+        if !args.is_empty() && !args.iter().any(|a| a.contains('=') || a.starts_with('-')) {
             let already = expanded_prereqs(repo, rule, stem.as_ref(), target);
             extra_needs.extend(args.into_iter().filter(|t| !already.contains(t)).cloned());
             steps.clear();
