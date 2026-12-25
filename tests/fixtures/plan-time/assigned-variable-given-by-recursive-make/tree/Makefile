@@ -1,4 +1,4 @@
-TSV =
+TSV = none.tsv
 out.txt:
 	$(MAKE) check TSV=data.tsv
 	echo done > $@

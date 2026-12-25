@@ -741,6 +741,13 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             autos.set("<", first);
         }
         autos.set("^", &rule.prereqs.join(" "));
+        // Prerequisites that are a list a run fills are that run's value.
+        if let Some(list) = make.list_of(target).filter(|list| rule.prereqs.is_empty() && named.contains_key(*list)) {
+            handed.insert(list.to_string());
+            for automatic in ["<", "^", "+", "?"] {
+                autos.set(automatic, &format!("{MARK}{list}{MARK}"));
+            }
+        }
         for line in &rule.recipe {
             let words = make.line_words(line, &autos, target);
             if !words.contains(MARK) {
@@ -780,7 +787,13 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             stated.extend(unplaced.iter().filter(|(_, left)| **left > 0).map(|(name, _)| name.to_string()));
             // A reading that changes which steps owlmake reads the line as —
             // one of its own commands left to a shell — is one the plan states.
-            if shape(&steps) != shape(&robot::parse_command(&valued(&words), &robot_prefix)) {
+            // A list a run fills is empty in the configuration, and is read as the
+            // names it will hold.
+            let filled = match make.list_of(target).filter(|list| named.contains_key(*list)) {
+                Some(list) => words.replace(&format!("{MARK}{list}{MARK}"), "name"),
+                None => words.clone(),
+            };
+            if shape(&steps) != shape(&robot::parse_command(&valued(&filled), &robot_prefix)) {
                 stated.extend(unplaced.keys().map(|name| name.to_string()));
             }
             // A test the configuration's values would decide.

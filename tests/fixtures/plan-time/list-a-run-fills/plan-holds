@@ -1,0 +1,2 @@
+each: "{param:TSV}"
+TSV: {command_line_only: true}

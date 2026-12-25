@@ -592,7 +592,7 @@ pub enum CaptureWord {
     /// names.
     Each {
         /// A path from the build directory whose last part may hold `*`, `?`
-        /// and `[…]`.
+        /// and `[…]`, or a parameter (`{param:TSV}`) whose value is the names.
         each: String,
         /// Texts a name must not hold; a `.` stands for any one character.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

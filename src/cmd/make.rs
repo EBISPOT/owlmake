@@ -455,6 +455,8 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
     let plan_format = spec::PlanFormat::parse(&args.plan_format)?;
     let plan_write = if args.regenerate { PlanWrite::Regenerate } else { PlanWrite::Check };
     let goals: Vec<String> = targets.iter().chain(args.artefacts.iter()).cloned().collect();
+    let run = make_vars.all.clone();
+    let given = move |name: &str, parameter: &crate::plan::Parameter| run_value(name, parameter, &run).0;
     let (repo, full_plan) =
         obtain_plan(OdkRepo::load(&args.repo)?, plan_format, plan_write, &make_vars, &goals)?;
     // The plan's recorded `emulate_robot_version` selects the two version-dependent byte
@@ -789,7 +791,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         let plan = if selection.is_empty() || (artefacts.is_empty() && !kinds.is_empty()) {
             full_plan
         } else {
-            as_this_run_builds(bind_run_inputs(&repo, repo.plan(&artefacts)?, &make_vars)?)
+            as_this_run_builds(bind_run_inputs(&repo, repo.plan_for(&artefacts, &given)?, &make_vars)?)
         };
         println!("{plan}");
         for (t, kind) in &kinds {
@@ -1005,7 +1007,7 @@ pub fn step(_piped: Option<Model>, args: &Args) -> Result<Option<Model>> {
         let r = if whole_release {
             build_plan(&repo, &full_plan, &batch_opts, publish)
         } else {
-            let plan = as_this_run_builds(bind_run_inputs(&repo, repo.plan(&batch)?, &make_vars)?);
+            let plan = as_this_run_builds(bind_run_inputs(&repo, repo.plan_for(&batch, &given)?, &make_vars)?);
             build_plan(&repo, &plan, &batch_opts, publish)
         };
         // Under `-k` an artefact failure is reported and the targets AFTER the
@@ -1188,6 +1190,7 @@ fn obtain_plan(
     run: &MakeVars,
     goals: &[String],
 ) -> Result<(OdkRepo, Plan)> {
+    let given = |name: &str, parameter: &crate::plan::Parameter| run_value(name, parameter, &run.all).0;
     let (repo, mut plan) = if repo.built_from_file() {
         if write == PlanWrite::Regenerate {
             bail!(
@@ -1196,18 +1199,21 @@ fn obtain_plan(
                 repo.root.display()
             );
         }
-        let plan = repo.plan(&[])?;
+        let plan = repo.plan_for(&[], &given)?;
         (repo, plan)
     } else {
         match regen_plan(&repo, format, write)? {
-            Kept::None(plan) => (repo, plan),
+            Kept::None => {
+                let plan = repo.plan_for(&[], &given)?;
+                (repo, plan)
+            }
             Kept::File(path) => {
                 status!(
                     "make: building from the plan file {}, which the build configuration generates",
                     path.display()
                 );
                 let repo = OdkRepo::from_plan_file(&path)?;
-                let plan = repo.plan(&[])?;
+                let plan = repo.plan_for(&[], &given)?;
                 (repo, plan)
             }
         }
@@ -1219,8 +1225,8 @@ fn obtain_plan(
 
 /// Which plan a repository with a build configuration is built from.
 enum Kept {
-    /// No plan file is kept: the plan the configuration generates.
-    None(Plan),
+    /// No plan file is kept: the plan is the one the configuration generates.
+    None,
     /// The plan file at this path, which describes the configuration's build:
     /// it was checked against what the configuration generates, or written
     /// from it.
@@ -1326,7 +1332,7 @@ fn regen_plan(repo: &OdkRepo, format: spec::PlanFormat, write: PlanWrite) -> Res
         }
         return Ok(match kept {
             Some(path) => Kept::File(path),
-            None => Kept::None(full),
+            None => Kept::None,
         });
     }
     spec::save(&spec, &plan_path)?;
@@ -1638,6 +1644,22 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
     )
 }
 
+/// The value a run whose assignments are `assigned` gives the parameter `name`,
+/// and where it has it from: its command line, else its environment, else the
+/// parameter's default.
+fn run_value(
+    name: &str,
+    parameter: &crate::plan::Parameter,
+    assigned: &[(String, String)],
+) -> (String, &'static str) {
+    let named = assigned.iter().rev().find(|(n, _)| n == name).map(|(_, v)| (v.clone(), "the command line"));
+    let in_environment = || match parameter.command_line_only {
+        true => None,
+        false => parameter_in_environment(name).map(|v| (v, "the environment")),
+    };
+    named.or_else(in_environment).unwrap_or_else(|| (parameter.default.clone(), "the plan"))
+}
+
 /// The value this run gives each parameter the plan declares: the one named on
 /// the command line, else the one the run's environment holds, else the
 /// parameter's default. A parameter the build gives its default itself takes
@@ -1648,12 +1670,7 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
 fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(String, String)>> {
     let mut values = Vec::with_capacity(plan.parameters.len());
     for (name, parameter) in &plan.parameters {
-        let named = assigned.iter().rev().find(|(n, _)| n == name).map(|(_, v)| (v.clone(), "the command line"));
-        let in_environment = || match parameter.command_line_only {
-            true => None,
-            false => parameter_in_environment(name).map(|v| (v, "the environment")),
-        };
-        let (value, from) = named.or_else(in_environment).unwrap_or_else(|| (parameter.default.clone(), "the plan"));
+        let (value, from) = run_value(name, parameter, assigned);
         if parameter.fixed {
             if value.trim() != parameter.default.trim() {
                 bail!(

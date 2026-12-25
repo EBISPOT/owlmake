@@ -1156,9 +1156,14 @@ impl Build<'_> {
     /// `targets: needs | order_only`, built by `recipe`, existing only while every
     /// switch in `guards` is on.
     fn rule(&mut self, targets: &str, needs: &str, order_only: &str, recipe: &[&str], guards: &[&str]) {
+        let made = self.names(targets, &|| super::gate::Structural::target_names(targets));
+        let prereqs = match self.m.list_left_to_a_run(needs, &made) {
+            Some(list) => list.split_whitespace().map(str::to_string).collect(),
+            None => self.names(needs, &|| super::gate::Structural::prerequisites(targets)),
+        };
         let rule = Rule {
-            targets: self.names(targets, &|| super::gate::Structural::target_names(targets)),
-            prereqs: self.names(needs, &|| super::gate::Structural::prerequisites(targets)),
+            targets: made,
+            prereqs,
             order_only: self.names(order_only, &|| super::gate::Structural::prerequisites(targets)),
             recipe: recipe.iter().map(|l| l.to_string()).collect(),
             guards: guards.iter().map(|g| g.to_string()).collect(),

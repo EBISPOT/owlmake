@@ -6041,7 +6041,11 @@ mod format_floor_tests {
         // The step of a release runner (`oort`) says of itself that it is refused.
         // Its fields are as they were, and an older build stops at the step too, so
         // the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "155e5ba0a7afbbe2";
+        //
+        // What an `each` names may be a parameter (`{param:TSV}`): the names a run
+        // gives it. An older build says that it cannot be left to a run and
+        // refuses the file, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "05c5f570231027d8";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

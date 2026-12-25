@@ -188,7 +188,8 @@ fn every_reader_of_a_recipe_line_goes_through_the_one_decision() {
 /// where the build is given each file there is of it; the plan the executor
 /// holds has each such element repeated for the files there are, and no
 /// pattern left in it. That is done in one place, `odk::resolve`, which every
-/// plan handed out of ingest passes (`OdkRepo::plan`). Which files a pattern
+/// plan handed out of ingest passes (`OdkRepo::plan`, and `OdkRepo::plan_for` a
+/// run, whose values fill the lists left to it). Which files a pattern
 /// names is read there and where a recipe that lists files runs
 /// (`Capture::listed`), and nowhere else: nothing of ingest reads it, so a
 /// plan is written the same whatever files there are, and nothing of the
@@ -244,8 +245,9 @@ fn a_patterns_files_are_read_where_a_plan_is_resolved_and_where_a_recipe_lists_t
         &rest[..[rest.find("\n    }\n"), rest.find("\n}\n")].into_iter().flatten().min().unwrap_or(rest.len())]
     };
     assert!(
-        body("    pub fn plan(&self").contains("resolve(&self.symbolic_plan("),
-        "`OdkRepo::plan` resolves the plan the rules give"
+        body("    pub fn plan(&self").contains("self.plan_for(")
+            && body("    pub fn plan_for(\n").contains("resolve(&self.symbolic_plan("),
+        "`OdkRepo::plan` and `OdkRepo::plan_for` resolve the plan the rules give"
     );
     let resolve = body("\nfn resolve(");
     let (expands, checks) = (resolve.find("listing::expand("), resolve.find("listing::holds_none("));
