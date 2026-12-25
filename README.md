@@ -56,7 +56,7 @@ docker build -t owlmake:python --target with-python .  # with a Python runtime
 
 ### Building specific targets
 
-By default every release artefact is built. To build only some, name them as targets as in `make`. Targets are matched by filename, artefact name, or export format. For OBA:
+By default every release artefact is built, in the ontology's own directory (`src/ontology`); `om prepare-release` is what copies them to the root of the repository. To build only some, name them as targets as in `make`. Targets are matched by filename, artefact name, or export format. For OBA:
 
 ```
 om oba.owl               # the primary product
@@ -79,7 +79,7 @@ om all-imports                     # rebuild every individual import module
 ODK's standard Make targets are available as top-level owlmake commands:
 
 ```
-om prepare-release   # build what the release needs — checks, reports, artefacts — then publish it (ODK `prepare_release`/`all`)
+om prepare-release   # build what the release needs — checks, reports, artefacts — then publish it (ODK `prepare_release`)
 om refresh-imports   # rebuild imports from upstream
 om test              # run the repository's QC checks
 om update-repo       # bring the repository's files into step with owlmake.yaml

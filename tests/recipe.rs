@@ -1004,12 +1004,14 @@ c3.owl: a.owl
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A release artefact the build has published at the repository root is one
-/// file under two names, where make has two files. A recipe that copies it from
-/// the ontology directory to the root (`cp`, `rsync -R`) therefore copies it
-/// onto itself, and leaves both names with the artefact; one that moves it
-/// there leaves it at the root alone. As GNU Make 3.81 builds the same Makefile
-/// with GNU coreutils 9.5, where each copy is between two files.
+/// A recipe that copies a release artefact from the ontology directory to the
+/// repository root (`cp`, `rsync -R`) leaves both names with the artefact, and
+/// one that moves it there leaves it at the root alone. After a bare build the
+/// two names are two files, the second made by the recipe's own copy, as GNU
+/// Make 4.3 leaves them with GNU coreutils 9.4 and ROBOT 1.9.10. A release
+/// owlmake publishes itself, where the build defines no `prepare_release`, is
+/// one file under both names: each recipe then copies it onto itself, and gives
+/// what it gives between two files.
 #[test]
 fn a_copy_onto_the_name_a_release_is_published_under_keeps_the_release() {
     let root = workdir("published-copy");
@@ -1031,26 +1033,42 @@ fn a_copy_onto_the_name_a_release_is_published_under_keeps_the_release() {
         let text = std::fs::read_to_string(at).unwrap_or_else(|e| panic!("{what}: {}: {e}", at.display()));
         assert!(text.contains("http://example.org/x/A"), "{what}: {} lost the artefact:\n{text}", at.display());
     };
-    for run in ["the first build", "the build again"] {
-        let (ok, err) = make_from_makefile(&ont, makefile, &[]);
-        assert!(ok, "{run} failed:\n{err}");
-        kept(run, &built);
-        kept(run, &published);
-    }
+    // Whether the two names are one file.
     #[cfg(unix)]
-    {
+    let one_file = || {
         use std::os::unix::fs::MetadataExt;
         let (b, p) = (std::fs::metadata(&built).unwrap(), std::fs::metadata(&published).unwrap());
-        assert_eq!((b.dev(), b.ino()), (p.dev(), p.ino()), "the release is not published as one file");
-    }
-    let (ok, err) = make_from_makefile(&ont, makefile, &["synced"]);
-    assert!(ok, "the rsync failed:\n{err}");
-    kept("rsync -R", &built);
-    kept("rsync -R", &published);
-    let (ok, err) = make_from_makefile(&ont, makefile, &["moved"]);
-    assert!(ok, "the move failed:\n{err}");
-    assert!(!built.exists(), "the move left x.owl in the ontology directory");
-    kept("mv", &published);
+        (b.dev(), b.ino()) == (p.dev(), p.ino())
+    };
+    let recipes = |how: &str| {
+        for (run, goals) in [("the build", &[][..]), ("`cp`", &["release"]), ("`rsync -R`", &["synced"])] {
+            let (ok, err) = make_from_makefile(&ont, makefile, goals);
+            assert!(ok, "{how}: {run} failed:\n{err}");
+            kept(&format!("{how}: {run}"), &built);
+            kept(&format!("{how}: {run}"), &published);
+        }
+    };
+    let moved = |how: &str| {
+        let (ok, err) = make_from_makefile(&ont, makefile, &["moved"]);
+        assert!(ok, "{how}: the move failed:\n{err}");
+        assert!(!built.exists(), "{how}: the move left x.owl in the ontology directory");
+        kept(&format!("{how}: `mv`"), &published);
+    };
+
+    recipes("from nothing");
+    #[cfg(unix)]
+    assert!(!one_file(), "a bare build linked the release to the root, where its recipe copies it");
+    recipes("over two files");
+    moved("over two files");
+
+    let (ok, err) = make_from_makefile(&ont, makefile, &["prepare_release"]);
+    assert!(ok, "the release failed:\n{err}");
+    #[cfg(unix)]
+    assert!(one_file(), "the release is not published as one file");
+    recipes("over one file");
+    #[cfg(unix)]
+    assert!(one_file(), "a copy of the release onto itself made a second file");
+    moved("over one file");
     let _ = std::fs::remove_dir_all(&root);
 }
 
