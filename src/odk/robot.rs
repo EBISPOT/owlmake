@@ -430,8 +430,9 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
         return vec![Step::Inert(String::new())];
     }
     // A line whose parts share the shell they run in stays one command, run by
-    // one shell (see [`shares_shell_state`]).
-    if shares_shell_state(whole) {
+    // one shell (see [`shares_shell_state`]), and so does one that shell refuses:
+    // none of it runs, and the recipe fails at it.
+    if shares_shell_state(whole) || is_refused_by_the_shell(whole) {
         return vec![shell_step(whole.to_string())];
     }
     if opens_with_an_if(whole) {
@@ -2854,22 +2855,24 @@ pub(crate) fn before_comment(line: &str) -> &str {
 /// the quotes and substitutions inside it, and a backslash with the character
 /// it escapes. Any other character stands for itself.
 fn past_character(bytes: &[u8], i: usize) -> usize {
+    closed_character(bytes, i).unwrap_or(bytes.len())
+}
+
+/// [`past_character`], or `None` where what opens at `bytes[i]` is never closed.
+fn closed_character(bytes: &[u8], i: usize) -> Option<usize> {
     let (mut at, close) = match (bytes[i], bytes.get(i + 1)) {
-        (b'\\', _) => return i + 2,
-        (b'\'', _) => {
-            let quoted = bytes[i + 1..].iter().position(|&b| b == b'\'');
-            return quoted.map_or(bytes.len(), |n| i + n + 2);
-        }
+        (b'\\', _) => return Some(i + 2),
+        (b'\'', _) => return bytes[i + 1..].iter().position(|&b| b == b'\'').map(|n| i + n + 2),
         (b'"', _) => (i + 1, b'"'),
         (b'`', _) => (i + 1, b'`'),
         (b'$', Some(b'(')) => (i + 2, b')'),
         (b'$', Some(b'{')) => (i + 2, b'}'),
-        _ => return i + 1,
+        _ => return Some(i + 1),
     };
     let mut parentheses = 0;
     while at < bytes.len() {
         at = match bytes[at] {
-            b if b == close && parentheses == 0 => return at + 1,
+            b if b == close && parentheses == 0 => return Some(at + 1),
             // An apostrophe in double quotes quotes nothing.
             b'\'' if close == b'"' => at + 1,
             b'(' if close == b')' => {
@@ -2880,10 +2883,40 @@ fn past_character(bytes: &[u8], i: usize) -> usize {
                 parentheses -= 1;
                 at + 1
             }
-            _ => past_character(bytes, at),
+            _ => closed_character(bytes, at)?,
         };
     }
-    bytes.len()
+    None
+}
+
+/// Whether `line` is one a shell refuses before it runs any of it: a quote or a
+/// substitution it opens is never closed, or a command is missing beside a `|`,
+/// an `&&`, an `||` or a `;`. A `;` may end a line.
+pub(crate) fn is_refused_by_the_shell(line: &str) -> bool {
+    // The text of a here-document is not read as a command is.
+    if line.contains('\n') {
+        return false;
+    }
+    let bytes = line.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        match closed_character(bytes, at) {
+            Some(next) => at = next,
+            None => return true,
+        }
+    }
+    if line.trim().is_empty() || line.split_whitespace().any(|word| word == "case" || word == "esac") {
+        return false;
+    }
+    let seq = split_shell_seq(line);
+    let missing = |(n, (list, _)): (usize, &(String, Option<ShellSep>))| {
+        let ends_the_line = n + 1 == seq.len() && n > 0 && matches!(seq[n - 1].1, Some(ShellSep::Semi));
+        match list.trim().is_empty() {
+            true => !ends_the_line,
+            false => crate::build::recipe::split_pipe(list).iter().any(|command| command.trim().is_empty()),
+        }
+    };
+    seq.iter().enumerate().any(missing)
 }
 
 /// Quote-aware whitespace tokenizer.
@@ -3193,6 +3226,47 @@ mod tests {
         ] {
             let steps: Vec<String> = parse_command(line, "robot").iter().map(Step::label).collect();
             assert_eq!(steps, labels, "{line}");
+        }
+    }
+
+    /// A line its shell refuses is one step, the line, and any other is read as the
+    /// commands it holds: a quote inside another or behind a backslash opens
+    /// nothing, a `;` may end a line, and the arms of a `case` end in `;;`.
+    #[test]
+    fn a_line_the_shell_refuses_is_told_from_one_it_runs() {
+        for line in [
+            "echo 'a",
+            "echo \"a",
+            "echo `date",
+            "echo $(date",
+            "echo ${X",
+            "echo \"$(date\"",
+            "a &&",
+            "a ||",
+            "a |",
+            "&& a",
+            "| a",
+            "; a",
+            "a ;; b",
+            "a && ; b",
+            "a | && b",
+            ";",
+        ] {
+            assert!(is_refused_by_the_shell(line), "{line}");
+        }
+        for line in [
+            "echo \"it's\" 'say \"a\"' \\' \\\"",
+            "echo 'a\\'",
+            "echo \"$(echo ')')\"",
+            "a ;",
+            "a && b ; c | d || e",
+            "case $x in a|b) c ;; *) d ;; esac",
+            "for f in a; do b | c; done",
+            "a >| b",
+            "a 2>&1",
+            "",
+        ] {
+            assert!(!is_refused_by_the_shell(line), "{line}");
         }
     }
 

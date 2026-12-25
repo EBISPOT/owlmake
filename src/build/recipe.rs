@@ -1248,8 +1248,9 @@ pub fn run_line(
 
     // A line whose parts share the shell they run in — an `exit`, a `cd`, an
     // assignment, a `$?` — runs as one shell, as make runs it (see
-    // `robot::shares_shell_state`).
-    if robot::shares_shell_state(l) {
+    // `robot::shares_shell_state`). One that shell refuses is given to it whole,
+    // so that no part of it runs.
+    if robot::shares_shell_state(l) || robot::is_refused_by_the_shell(l) {
         let r = run_shell(l, dir, exe, robot_prefix, env);
         return match r {
             Err(e) if ignore_err => {

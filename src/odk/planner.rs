@@ -2250,9 +2250,11 @@ fn plan_rule_read(
         // A line whose shell runs a command between backticks runs it when the
         // line runs, after the lines before it: the line is that shell's, whole.
         // So is a line none of owlmake's own steps can take with the commands
-        // it holds (`Parked::needs_its_shell`).
-        let shell_line =
-            parked.runs_backticks() || parked.needs_its_shell(&read, is_robot_line(&expanded, robot_prefix));
+        // it holds (`Parked::needs_its_shell`), and one its shell refuses, which
+        // names nothing: a quote it leaves open runs to its end.
+        let shell_line = parked.runs_backticks()
+            || parked.needs_its_shell(&read, is_robot_line(&expanded, robot_prefix))
+            || robot::is_refused_by_the_shell(&expanded);
         if !names_target {
             // `$@` may reach the expanded text through a variable's value, so
             // the expanded line is checked for both spellings of the target. A

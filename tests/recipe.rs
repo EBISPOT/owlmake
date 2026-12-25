@@ -1011,6 +1011,57 @@ ontology.owl: a.owl
     }
 }
 
+/// A shell reads the whole of a line before it runs any of it, so one with a quote
+/// or a substitution left open, or a command missing beside an operator, runs
+/// nothing and fails its target. As GNU Make 4.3 builds each goal with the `sh` of
+/// odklite v1.6.1, from the Makefile and from the plan alone: the build fails, and
+/// the goal's file and the one its line would move are as they were.
+#[test]
+fn a_line_the_shell_refuses_runs_none_of_its_commands() {
+    let refused = [
+        ("single", "echo 'a > $@"),
+        ("double", "echo \"a > $@"),
+        ("backtick", "echo `echo a > $@"),
+        ("substitution", "echo $$(echo a > $@"),
+        ("apostrophe", "echo it's > $@"),
+        ("variable", "echo $(CUT) > $@"),
+        ("before", "echo a > $@; echo 'b"),
+        ("tolerated", "echo 'a > $@ || true"),
+        ("copied", "cp 'kept.txt $@"),
+        ("moved", "mv kept.txt $@ ; echo \"moved"),
+        ("ontology", "robot annotate -i a.owl --ontology-iri \"http://example.org/x -o $@"),
+        ("and-nothing", "echo a > $@ &&"),
+        ("or-nothing", "echo a > $@ ||"),
+        ("nothing-and", "&& echo a > $@"),
+        ("nothing-semicolon", "; echo a > $@"),
+        ("and-semicolon", "echo a > $@ && ; echo b"),
+        ("two-semicolons", "echo a > $@ ;; echo b"),
+    ];
+    let mut makefile = "CUT = '# cut short'\n".to_string();
+    for (goal, line) in refused {
+        makefile += &format!("{goal}.txt:\n\t{line}\n");
+    }
+    let dir = workdir("lines-the-shell-refuses");
+    std::fs::write(dir.join("a.owl"), A_OWL).unwrap();
+    std::fs::write(dir.join("kept.txt"), "kept\n").unwrap();
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    for from in ["the Makefile", "the plan alone"] {
+        if from == "the plan alone" {
+            let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate"], 60).expect("a plan");
+            assert!(wrote, "writing the plan failed:\n{err}");
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        for (goal, line) in refused {
+            let goal = format!("{goal}.txt");
+            let (ok, err) = make_within(&dir, &[&goal], 60).expect("a build that ends");
+            assert!(!ok, "`{line}` from {from}: the build succeeded\n{err}");
+            assert!(!dir.join(&goal).exists(), "`{line}` from {from} wrote its target\n{err}");
+            assert!(dir.join("kept.txt").exists(), "`{line}` from {from} moved a file\n{err}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A file no rule makes, and that a recipe may write before it is needed, is
 /// asked for when the turn of the target that needs it comes. A release starts
 /// without it, says so, and makes the product once the file is there; where no
