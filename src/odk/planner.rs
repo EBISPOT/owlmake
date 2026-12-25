@@ -2813,8 +2813,14 @@ fn default_targets(
     // expanded at parse time and this is the spelling every other target string
     // in the plan uses (`ArtefactPlan::needs`). A one-token difference would drop
     // members silently.
-    let members = expanded_prereqs(repo, rule, None, &goal);
+    let mut members = expanded_prereqs(repo, rule, None, &goal);
     let planned = |t: &str| artefacts.iter().chain(prerequisites.iter()).find(|a| a.target == t && !a.missing_rule);
+    // A goal whose recipe does nothing but run make needs what those build (`plan_rule`).
+    for made in planned(&goal).filter(|a| a.steps.is_empty()).into_iter().flat_map(|a| &a.needs) {
+        if !members.contains(made) {
+            members.push(made.clone());
+        }
+    }
     let needs_of = |t: &str| -> Vec<String> {
         match planned(t) {
             Some(a) => a.needs.clone(),

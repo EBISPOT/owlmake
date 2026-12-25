@@ -925,6 +925,17 @@ fn a_switch_given_the_value_it_has_makes_no_mirror_again() {
     }
 }
 
+/// A build given no goal makes what the first rule's recipe makes where that does
+/// nothing but run make.
+#[test]
+fn a_first_rule_that_only_runs_make_has_what_it_makes_built() {
+    let makefile = "all: b\n\t$(MAKE) out\n\t$(MAKE) two\nout: a\n\tcp $< $@\ntwo: a\n\tcp $< $@\nb: a\n\tcp $< $@\n";
+    let made: Vec<(String, String)> = ["a", "b", "out", "two"].map(|file| (file.to_string(), "a".to_string())).into();
+    for (how, left) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files("only-runs-make", makefile, &[("a", "a")], &[])) {
+        assert_eq!(left, made, "{how}");
+    }
+}
+
 /// An intermediate behind a missing one is no reason to make a target that is newer than
 /// all of them, though it is older than what it is made from itself. One the target
 /// needs itself is. The files are GNU Make 4.3's.
