@@ -852,7 +852,8 @@ impl OdkRepo {
     /// is stated too ([`OwlmakeSpec::state_rest`]). That catches what reading the
     /// repository's own rules for targets would miss — a standard target that came
     /// out differently because the repository reassigned a variable it reads — and
-    /// leaves out everything the file's own statements imply.
+    /// leaves out everything the file's own statements imply
+    /// ([`OwlmakeSpec::state_what_is_not_implied`]).
     pub fn plan_file(&self, full: &crate::plan::Plan) -> Result<OwlmakeSpec> {
         let standard = self.builtin_rules_underlie(full);
         let options = match &standard {
@@ -893,7 +894,20 @@ impl OdkRepo {
         spec.state_build(mine, &base);
         let derived = resolve(&spec)?;
         spec.state_rest(mine, &derived);
-        Ok(spec)
+        // Of the switches a target is said to exist under, and of the variables,
+        // those the file implies without saying them are left out: a module is
+        // of the `imports` group because it is an import's, whatever switch the
+        // repository has.
+        let whole = resolve(&spec)?;
+        let mut short = spec.clone();
+        short.targets.iter_mut().for_each(|t| t.when.clear());
+        short.variables.clear();
+        let implied = resolve(&short)?;
+        short.state_what_is_not_implied(&spec, &implied);
+        match builtin::comparable(&resolve(&short)?) == builtin::comparable(&whole) {
+            true => Ok(short),
+            false => Ok(spec),
+        }
     }
 
     /// Whether the built-in rules underlie this repository's file, and if so
