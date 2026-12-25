@@ -902,6 +902,29 @@ fn nothing_is_to_be_done_for_a_file_no_rule_makes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `MIR=true` on the command line of a repository that sets `MIR = true` itself changes
+/// nothing: a mirror is made again where its rule says so. The files are GNU Make 4.3's.
+#[test]
+fn a_switch_given_the_value_it_has_makes_no_mirror_again() {
+    let rules = |needs: &str| {
+        format!(
+            "MIR = true\nall: made\n.PHONY: all ph\nmade: mirror.txt\n\tcp $< $@\nifeq ($(MIR),true)\n\
+             mirror.txt: {needs}\n\techo fetched > $@\nendif\nph:\n\t@:\n"
+        )
+    };
+    let files = [("pin", "pin"), ("mirror.txt", "old"), ("made", "made")];
+    let kept = [("made", "made"), ("mirror.txt", "old"), ("pin", "pin")];
+    let fetched = [("made", "fetched\n"), ("mirror.txt", "fetched\n"), ("pin", "pin")];
+    for (name, needs, made) in [("no-needs", "", kept), ("of-a-file", "pin", kept), ("of-a-phony", "ph", fetched)] {
+        let made: Vec<(String, String)> = made.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect();
+        for args in [&["all"][..], &["all", "MIR=true"]] {
+            for (how, left) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, &rules(needs), &files, args)) {
+                assert_eq!(left, made, "{name}, {args:?}, {how}");
+            }
+        }
+    }
+}
+
 /// An intermediate behind a missing one is no reason to make a target that is newer than
 /// all of them, though it is older than what it is made from itself. One the target
 /// needs itself is. The files are GNU Make 4.3's.

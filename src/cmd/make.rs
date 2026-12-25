@@ -622,10 +622,13 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         None if make_vars.mir == Some(true) => None,
         None => flag_imports,
     };
-    // `MIR=true` and `--rebuild mirrors` imply that the import path runs: a
-    // re-fetched mirror is a new input to the module built from it.
+    // Mirrors fetched again imply that the import path runs: each is a new input to
+    // the module built from it. `MIR=true` fetches them where the configuration leaves
+    // them alone. Where it has `MIR = true` itself the assignment says what the plan
+    // is written under, and the rules there are decide as they do without it.
+    let turns_mirrors_on = make_vars.mir == Some(true) && mirrors_left_off;
     let imports_mode = said_of_imports.unwrap_or(
-        if make_vars.mir == Some(true) || options.rebuilds("mirrors") || plan_rebuilds_imports {
+        if turns_mirrors_on || options.rebuilds("mirrors") || plan_rebuilds_imports {
             ImportsMode::Fresh
         } else {
             ImportsMode::Cached
@@ -660,7 +663,11 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         None if options.keeps("mirrors") || mirrors_left_off => Some(false),
         None => None,
     };
-    let refresh_mirrors = said_of_mirrors.unwrap_or(plan_refreshes_mirrors);
+    let refresh_mirrors = match said_of_mirrors {
+        Some(true) => turns_mirrors_on || options.rebuilds("mirrors") || plan_refreshes_mirrors,
+        Some(false) => false,
+        None => plan_refreshes_mirrors,
+    };
     // `PAT=` is the assignment spelling, `--rebuild patterns` / `--keep
     // patterns` the group spelling and `--patterns` the older one.
     let said_of_patterns = match make_vars.patterns {
