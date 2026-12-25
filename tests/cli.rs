@@ -9673,6 +9673,42 @@ fn a_rename_rewrites_what_names_the_entity_and_keeps_the_rest() {
     }
 }
 
+/// Two axioms that name one blank node by `rdf:nodeID` hold one expression, and
+/// the node is written once with both naming it, whichever of the axioms is
+/// annotated, whatever the expression's form, and between two classes as within
+/// one; two equal nodes stay two. A rename copies the expressions of the axioms
+/// it rewrites, so what they shared is written for each of them, and an axiom
+/// it leaves alone keeps its node. As ROBOT 1.9.10 (ODK v1.6.1) writes both.
+#[test]
+fn a_blank_node_two_axioms_name_is_written_as_one_node() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared-nodes");
+    let rename = [
+        ["--mapping", "http://example.org/X1", "http://example.org/Y1"],
+        ["--mapping", "http://example.org/A", "http://example.org/C"],
+    ];
+    for (command, options, name) in
+        [("convert", Vec::new(), "shared-nodes"), ("rename", rename.concat(), "rename-shared-nodes")]
+    {
+        let out = tmp(&format!("{name}.written.owl"));
+        let run = bin()
+            .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1", command, "-i"])
+            .arg(fixtures.join(format!("{name}.owl")))
+            .args(options)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let _ = std::fs::remove_file(&out);
+        let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.owl"))).unwrap();
+        for (i, (got, want)) in written.lines().zip(expected.lines()).enumerate() {
+            assert_eq!(got, want, "{name}, line {}", i + 1);
+        }
+        assert_eq!(written, expected, "{name}");
+    }
+}
+
 /// `repair` gives every reference to a deprecated entity with a replacement
 /// that replacement, all at once, so a replacement that is itself deprecated is
 /// not followed. A class keeps its own axioms and an object property the axioms
