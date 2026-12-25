@@ -503,7 +503,7 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
                 let skip = toks.iter().take_while(|t| is_env_assignment(t)).count();
                 if skip < toks.len() && is_robot(&toks[skip..], robot_prefix) {
                     if steps.iter().chain(&command).any(may_write_a_file) {
-                        if let Some(input) = super::planner::first_robot_input(sub, robot_prefix) {
+                        if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
                             parsed.insert(0, Step::Boundary { input: Some(input) });
                         }
                     }
@@ -601,7 +601,7 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
                 let skip = words.iter().take_while(|t| is_env_assignment(t)).count();
                 let mut chain = parse_robot_chain(&words[skip..], robot_prefix);
                 if steps.iter().any(may_write_a_file) && !chain.is_empty() {
-                    if let Some(input) = super::planner::first_robot_input(sub, robot_prefix) {
+                    if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
                         chain.insert(0, Step::Boundary { input: Some(input) });
                     }
                 }
@@ -916,7 +916,7 @@ pub(crate) fn is_robot(toks: &[String], robot_prefix: &str) -> bool {
 /// A token that begins a new subcommand in a `robot` command line: either a
 /// built-in subcommand or a `prefix:command` plugin invocation (e.g.
 /// `uberon:merge-species`).
-fn is_subcommand_token(t: &str) -> bool {
+pub(super) fn is_subcommand_token(t: &str) -> bool {
     SUBCOMMANDS.contains(&t) || is_plugin_cmd(t)
 }
 
@@ -1710,12 +1710,15 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 annotate_derived_from,
             }))
         }
-        "convert" => Step::Op(Op::Convert {
-            format: val2("--format", "-f"),
-            clean_obo: val("--clean-obo"),
-            output: val2("--output", "-o"),
-            check: switch("--check", true, true),
-        }),
+        "convert" => match val2("--output", "-o") {
+            None => Step::Refused { message: crate::cmd::convert::NO_OUTPUT.into() },
+            output => Step::Op(Op::Convert {
+                format: val2("--format", "-f"),
+                clean_obo: val("--clean-obo"),
+                output,
+                check: switch("--check", true, true),
+            }),
+        },
         "query" => {
             let pairs = |keys: &[&str]| -> Vec<(String, String)> {
                 take(keys)
@@ -3236,7 +3239,7 @@ mod tests {
             (false, false)
         );
         assert_eq!(template("robot template -i i.owl -t t.tsv --collapse-import-closure true -o x.owl"), (false, false));
-        assert_eq!(template("robot convert -i i.owl template -t t.tsv --merge-before -o x.owl"), (true, false));
+        assert_eq!(template("robot merge -i i.owl template -t t.tsv --merge-before -o x.owl"), (true, false));
         let annotates = |cmd: &str| parse_command(cmd, "robot").iter().any(|s| matches!(s, Step::Op(Op::Annotate(_))));
         assert!(!annotates("robot template -i i.owl -t t.tsv --merge-before -O http://x/o -V http://x/v -o x.owl"));
         assert!(!annotates("robot template -i i.owl -t t.tsv -M -O http://x/o -o x.owl"));
@@ -3504,6 +3507,8 @@ mod tests {
             ("robot convert -i x.owl --no-check -o y.obo", "UNKNOWN ARG ERROR unknown command or option: --no-check"),
             ("robot convert -i x.owl y.obo", "UNKNOWN ARG ERROR unknown command or option: y.obo"),
             ("robot remove -i x.owl --term", "Missing argument for option: t"),
+            ("robot convert -i x.owl -f obo annotate -O http://x.org/z -o y.owl", "OUTPUT ERROR an output file is required"),
+            ("robot merge -i x.owl -o y.owl convert", "OUTPUT ERROR an output file is required"),
         ] {
             let steps = parse_command(line, "robot");
             assert!(
