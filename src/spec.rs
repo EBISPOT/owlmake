@@ -1752,20 +1752,25 @@ pub enum StepSpec {
         drop_unknown_columns: bool,
     },
     /// `cat SRC… >> DST` — concatenate files into `dst`, appending by default
-    /// (set `overwrite` for `cat … > DST`).
+    /// (set `overwrite` for `cat … > DST`). `dst` is opened before any file is
+    /// read, so it is there whatever then goes wrong.
     Append {
         src: Vec<String>,
         dst: String,
         #[serde(default, skip_serializing_if = "is_false")]
         overwrite: bool,
     },
-    /// `sort [-u] -o OUT IN` — a deterministic, platform-independent line sort.
+    /// `sort [-u] IN… > OUT` — a deterministic, platform-independent sort of the
+    /// lines of every input together. `output` is opened, and emptied, before the
+    /// inputs are read; with `reads_first` (`sort -o OUT`) it is written once they
+    /// all have been, so it may be one of them.
     Sort {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        input: Option<String>,
+        input: Vec<String>,
         output: String,
         #[serde(default, skip_serializing_if = "is_false")]
         unique: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        reads_first: bool,
     },
     /// `echo MSG [>|>> DST]` — print a message (to stdout, or to a file).
     Print {
@@ -3092,10 +3097,11 @@ impl StepSpec {
                 dst: dst.clone(),
                 overwrite: !*append,
             },
-            FileOp::Sort { input, output, unique } => StepSpec::Sort {
+            FileOp::Sort { input, output, unique, reads_first } => StepSpec::Sort {
                 input: input.clone(),
                 output: output.clone(),
                 unique: *unique,
+                reads_first: *reads_first,
             },
             FileOp::Print { message, dst, append, newline } => StepSpec::Print {
                 message: message.clone(),
@@ -3675,8 +3681,8 @@ impl StepSpec {
             StepSpec::Append { src, dst, overwrite } => {
                 Step::File(FileOp::Concat { src, dst, append: !overwrite })
             }
-            StepSpec::Sort { input, output, unique } => {
-                Step::File(FileOp::Sort { input, output, unique })
+            StepSpec::Sort { input, output, unique, reads_first } => {
+                Step::File(FileOp::Sort { input, output, unique, reads_first })
             }
             StepSpec::Print { message, dst, append, no_newline } => {
                 Step::File(FileOp::Print { message, dst, append, newline: !no_newline })
@@ -6316,7 +6322,12 @@ mod format_floor_tests {
         // the generation a build that states none follows. The field is as it was.
         // An older build reads the file and writes the frames, which it does for
         // any stated version, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a165811960057ec6";
+        //
+        // A sort step names every file it sorts (`input` is a list), and says
+        // whether they are read before its output is opened (`reads_first`), which
+        // `> OUT` opens first. An older build refuses the list, and this one a
+        // single name, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "cdc6da4b6aaffb16";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
