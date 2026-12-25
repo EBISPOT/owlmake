@@ -10140,6 +10140,48 @@ PREFIX o: <http://other.org/>
     }
 }
 
+/// A `GROUP BY` query with no `ORDER BY` writes its groups in the order the
+/// grouping hash table hands them back in: by the slot of the key's hash, and
+/// within a slot in the order the groups were first reached in, whatever the key
+/// is. The groups a `HAVING` leaves out count towards the table's size, and
+/// `DISTINCT`, `LIMIT` and `OFFSET` are of the rows in that order. The expected
+/// files are ROBOT 1.9.10's (ODK v1.6.1), the same three times over.
+#[test]
+fn query_writes_groups_in_the_order_the_grouping_table_holds_them() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-groups");
+    for name in [
+        "types",
+        "parents",
+        "joined",
+        "of-classes",
+        "filtered",
+        "having",
+        "limited",
+        "hidden-key",
+        "hidden-distinct",
+        "union",
+        "integers",
+        "decimals",
+        "dates",
+    ] {
+        let out = tmp(&format!("groups-{name}.tsv"));
+        let run = bin()
+            .args(["query", "-i"])
+            .arg(fixtures.join("groups.ofn"))
+            .arg("--query")
+            .arg(fixtures.join(format!("{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("{name}.robot.tsv"))).unwrap(),
+            "{name}"
+        );
+    }
+}
+
 /// Numbers sort by value among themselves and as written against a string, so
 /// over values of several kinds the comparison is no total order: `2` comes
 /// before `10`, `10` before `"1x"`, and `"1x"` before `2`. Such a query is
