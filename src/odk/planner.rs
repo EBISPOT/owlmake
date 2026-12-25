@@ -882,7 +882,12 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     let mut imports = Vec::new();
     if let Some(g) = ig {
         for p in &g.products {
-            let source = if p.mirror_type.as_deref() == Some("custom") {
+            // The standard build has no rule for the mirror of a `no_mirror` product
+            // that says nothing of where to fetch it from.
+            let no_mirror = p.mirror_type.as_deref() == Some("no_mirror")
+                && p.mirror_from.is_none()
+                && !p.use_base;
+            let source = if no_mirror || p.mirror_type.as_deref() == Some("custom") {
                 // A custom mirror usually has no single URL, but where its recipe
                 // reads one directly the plan must name it — see
                 // `mirror_input_iri`.
@@ -916,11 +921,13 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 continue;
             }
             // A name in the list of imports is no rule. A module the configuration
-            // has none for is a file of the repository, as a mirror is, and what
-            // the plan records is the mirror alone, where there is a rule for it.
-            // Under a merged import the merged module is what is built, and the
-            // products say what it is drawn from.
-            if !use_base_merging && make.rule_for(&output).is_none() {
+            // has none for is a file of the repository, as a mirror is, and one
+            // whose rule makes nothing of the mirror is a target like any other:
+            // RO's `imports/other_import.owl`, which its rule prints a line about
+            // and touches. What the plan records of either here is the mirror
+            // alone, where there is a rule for it. Under a merged import the merged
+            // module is what is built, and the products say what it is drawn from.
+            if !use_base_merging && !cut_from_its_mirror(repo, &p.id, &output) {
                 let steps = mirror_steps(repo, &p.id);
                 if !steps.is_empty() {
                     imports.push(mirror_only(repo, &p.id, source, steps));
@@ -5073,6 +5080,26 @@ fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> V
         out.push(mirror_only(repo, id, source, steps));
     }
     out
+}
+
+/// Whether the module `module` of the import `id` is made from its mirror: the
+/// rule for it names the mirror, or a file whose rule does (EFO's
+/// `imports/hp_import.owl`, by way of `imports/hp_bot.owl`).
+fn cut_from_its_mirror(repo: &OdkRepo, id: &str, module: &str) -> bool {
+    let mirror = format!("{}/{id}.owl", mirror_dir(&repo.make));
+    let phony = format!("mirror-{id}");
+    let mut seen = std::collections::HashSet::new();
+    let mut next = vec![module.to_string()];
+    while let Some(target) = next.pop() {
+        if crate::build::same_path(&target, &mirror) || target == phony {
+            return true;
+        }
+        if let Some((rule, stem)) = repo.make.rule_for(&target) {
+            let needs = expanded_prereqs(repo, rule, stem.as_ref(), &target);
+            next.extend(needs.into_iter().filter(|need| seen.insert(need.clone())));
+        }
+    }
+    false
 }
 
 /// A mirror the build makes by `steps` and makes into no module
