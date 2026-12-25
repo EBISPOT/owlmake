@@ -1,0 +1,4 @@
+EXTRA= :: exit 0 :: 
+EXTRA=axioms.txt :: exit 0 :: 
+EXTRA=other.txt :: exit 0 :: 
+env EXTRA=other.txt :: exit 0 :: 

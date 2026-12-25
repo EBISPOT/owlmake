@@ -14,7 +14,7 @@ use anyhow::Result;
 use super::robot::before_comment;
 use crate::plan::listing::{first_prerequisite, names_a_listing_for};
 use crate::plan::stems::Stem;
-use crate::plan::step::Step;
+use crate::plan::step::{Step, HELD_CLOSE, HELD_OPEN};
 
 /// A variable a text of a configuration refers to ([`references`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -447,6 +447,18 @@ pub struct MakeModel {
     /// The variables an assignment marked `override` gives a value: no
     /// command line gives them another.
     overriding: std::collections::HashSet<String>,
+    /// The variables a reading found no assignment of: one the configuration
+    /// assigns further on is left to the run where it was read first, and has the
+    /// assigned value after.
+    read_unassigned: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// What the configuration says of the variables it names in an `export` or
+    /// an `unexport`: whether each is exported ([`MakeModel::exported`]).
+    exports: std::collections::BTreeMap<String, bool>,
+    /// Whether it exports every variable it says nothing of: a bare `export`.
+    exports_all: bool,
+    /// The variables of the environment the recipes of the targets a
+    /// configuration keeps for managing itself read ([`SELF_MANAGEMENT`]).
+    read_to_manage: std::collections::BTreeSet<String>,
     /// The parameters the configuration read, by name, with where each landed
     /// ([`MakeModel::parameters`]). Shared by every resolution of the one
     /// configuration, so a parameter only a branch another switch value
@@ -457,6 +469,9 @@ pub struct MakeModel {
     /// configuration, as the parameters are: one only a branch another switch
     /// value selects reads is read by the build.
     reads: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
+    /// The workflow switches a recipe of one of owlmake's own engines was read
+    /// under ([`MakeModel::engine_switches`]).
+    engine_switches: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// The texts the conditionals compare each parameter with, by the
     /// parameter's name ([`MakeModel::compared`]): the cases its values fall
     /// in. Shared by every resolution of the one configuration, as the
@@ -534,7 +549,9 @@ impl MakeModel {
         Self::parse_impl(path, overrides, under)
     }
 
-    /// ODK's workflow-control flags, bound TRUE before the parse, always.
+    /// The workflow switches, on in every resolution that names no other value
+    /// for one: what a conditional tests is TRUE unless the configuration
+    /// itself assigns it something else ([`MakeModel::switched`]).
     ///
     /// They gate whole rule sets (`ifeq ($(IMP),true)`), so the value in force
     /// during the parse decides which rules EXIST. Seeding them from the command
@@ -547,6 +564,10 @@ impl MakeModel {
     /// committed files, and `om make IMP=false` and `om make` produce a
     /// byte-identical plan. Whether to BUILD a gated target is then a run
     /// decision, taken from `refresh_groups` (see `crate::plan::RefreshGroup`).
+    ///
+    /// One that no conditional tests is no switch: it decides no rule, and is a
+    /// variable like any other — a parameter where the configuration leaves it to
+    /// the run, or assigns it and only recipes read it.
     pub const WORKFLOW_FLAGS: [&'static str; 5] = ["MIR", "IMP", "PAT", "COMP", "IMP_LARGE"];
 
     /// The release version, under whatever name the configuration gives it.
@@ -566,10 +587,46 @@ impl MakeModel {
     /// [`VERSION_REF`]: crate::plan::VERSION_REF
     pub const RELEASE_VERSION_VARS: [&'static str; 2] = ["TODAY", "VERSION"];
 
-    /// Whether a command-line variable is a run input rather than configuration,
-    /// and so must not be bound while the configuration is parsed.
+    /// Whether a variable is an input of every run rather than configuration, and
+    /// so is not bound while the configuration is parsed.
     pub(super) fn is_run_input(name: &str) -> bool {
-        Self::WORKFLOW_FLAGS.contains(&name) || Self::RELEASE_VERSION_VARS.contains(&name)
+        Self::RELEASE_VERSION_VARS.contains(&name)
+    }
+
+    /// Take `name` for a switch, which a conditional tests: a workflow switch the
+    /// configuration gives no value is on, and one it gives a default
+    /// (`PAT ?= true`) is the switch's value here and no parameter.
+    pub(super) fn take_for_a_switch(&mut self, name: &str) {
+        if Self::WORKFLOW_FLAGS.contains(&name) {
+            self.vars.entry(name.to_string()).or_insert_with(|| Variable::recursive("true"));
+            self.defaulted.remove(name);
+        }
+    }
+
+    /// Bind in `autos` each workflow switch of `switches` that a run gives its
+    /// value ([`MakeModel::left_to_the_run`]) as on. A recipe of something
+    /// owlmake builds with an engine of its own says what is done while the
+    /// switch is on; whether the engine runs at all is what the switch's refresh
+    /// group says of a run, so the engine is given no test of it. One such a
+    /// recipe reads is a switch of the build
+    /// ([`MakeModel::engine_switches`]).
+    pub(super) fn with_switches_on(&self, switches: &[&str], autos: &mut Autos) {
+        for switch in switches.iter().filter(|switch| self.left_to_the_run(switch)) {
+            autos.set(switch, "true");
+        }
+    }
+
+    /// The workflow switches only the recipes of owlmake's own engines are read
+    /// under, each with the value the configuration gives it: no conditional
+    /// tests one, and whether the engine runs is the run's to say.
+    pub(super) fn engine_switches(&self) -> std::collections::BTreeMap<String, String> {
+        self.engine_switches.borrow().iter().map(|name| (name.clone(), self.default_of(name))).collect()
+    }
+
+    /// Whether a run gives the variable `name` its value: the configuration
+    /// assigns it none, or only a default, or only its recipes read it.
+    pub(super) fn left_to_the_run(&self, name: &str) -> bool {
+        !self.vars.contains_key(name) || self.defaulted.contains(name) || self.recipe_only.contains(name)
     }
 
     /// Resolve `$(VERSION)` to a REFERENCE, and record what it defaults to.
@@ -597,6 +654,10 @@ impl MakeModel {
         // shape of a date — and it survives `VERSION = v$(TODAY)`, whose default
         // is then `v{today}`.
         const PROBE: &str = "\u{1}owlmake-today\u{1}";
+        // One the configuration does not assign is none it exports.
+        for name in Self::RELEASE_VERSION_VARS.into_iter().filter(|name| !self.vars.contains_key(*name)) {
+            self.exports.insert(name.to_string(), false);
+        }
         self.vars.insert("TODAY".to_string(), Variable::recursive(PROBE));
         self.command_line_vars.insert("TODAY".to_string());
         // The version is stated by the plan and may be named by each run; a
@@ -652,26 +713,14 @@ impl MakeModel {
         let mut m = MakeModel::default();
         m.assumed = under.cases.iter().cloned().collect();
         m.recipe_only = under.recipe_only.unwrap_or_default().iter().cloned().collect();
-        for f in Self::WORKFLOW_FLAGS {
-            match flags.iter().find(|(k, _)| *k == f) {
-                // An explicitly requested value has to WIN over the file's own
-                // `PAT = true`, which is an ordinary assignment and would
-                // otherwise overwrite it as the parse reaches it. That is what
-                // make's command-line variables do, so bind it as one.
-                Some((_, v)) => {
-                    m.vars.insert(f.to_string(), Variable::recursive(*v));
-                    m.command_line_vars.insert(f.to_string());
-                }
-                None => {
-                    m.vars.insert(f.to_string(), Variable::recursive("true"));
-                }
-            }
-        }
-        // A switch of the repository's OWN invention is bound the same way. It is
-        // not in the list above, so it keeps whatever value the configuration
-        // gives it unless this resolution asked for another — which is how the
-        // recipe of a branch the plan did not take is read.
-        for (k, v) in flags.iter().filter(|(k, _)| !Self::is_run_input(k)) {
+        // A value a resolution asks for has to WIN over the file's own
+        // `PAT = true`, which is an ordinary assignment and would otherwise
+        // overwrite it as the parse reaches it, so it is bound as a command
+        // line's. That is how the recipe of a branch the plan did not take is
+        // read, for a workflow switch as for one of the repository's own
+        // invention. A variable a run gives its value is none to resolve under
+        // another: every resolution refers to the run's.
+        for (k, v) in flags.iter().filter(|(k, _)| !Self::is_run_input(k) && !m.recipe_only.contains(*k)) {
             m.vars.insert(k.to_string(), Variable::recursive(*v));
             m.command_line_vars.insert(k.to_string());
         }
@@ -695,12 +744,11 @@ impl MakeModel {
         // `$(wildcard ../patterns/data/default/*.tsv)`.
         m.base_dir = Some(dir.to_path_buf());
         for (k, v) in overrides {
-            // A run input on the command line does NOT reach the parse: a
-            // workflow flag would change which rules exist, and the release
-            // version would be frozen into every path built from it. The plan is
-            // a function of the repo, not of the invocation; both are honoured at
-            // BUILD time instead.
-            if Self::is_run_input(&k) {
+            // The release version does NOT reach the parse: it would be frozen
+            // into every path built from it. The plan is a function of the repo,
+            // not of the invocation, and the version is honoured at BUILD time
+            // instead. A switch resolved under a value has that one.
+            if Self::is_run_input(&k) || flags.iter().any(|(flag, _)| flag == k) {
                 continue;
             }
             m.vars.insert(k.clone(), Variable::recursive(v.as_str()));
@@ -775,16 +823,9 @@ impl MakeModel {
             // ("last wins"). Consume everything through the matching `endef`
             // regardless of `active` (so the body is never mis-parsed as rules);
             // only record the variable when the branch is active.
-            if trimmed == "define"
-                || trimmed.starts_with("define ")
-                || trimmed.starts_with("override define ")
-            {
-                let header = trimmed
-                    .strip_prefix("override ")
-                    .unwrap_or(trimmed)
-                    .strip_prefix("define")
-                    .unwrap_or("")
-                    .trim();
+            let (modifiers, unmodified) = modifiers(trimmed);
+            if unmodified == "define" || unmodified.starts_with("define ") {
+                let header = unmodified.strip_prefix("define").unwrap_or("").trim();
                 // The variable name is the first token. An assignment operator
                 // may follow it, and assigns the body as it assigns a value on
                 // one line; with none, the variable is recursive.
@@ -809,6 +850,9 @@ impl MakeModel {
                     body.push(l.clone());
                 }
                 if active && !name.is_empty() {
+                    if modifiers.contains(&"export") {
+                        self.exports.insert(name.clone(), true);
+                    }
                     self.apply_assignment(&name, op, &body.join("\n"));
                 }
                 continue;
@@ -826,10 +870,26 @@ impl MakeModel {
                 continue;
             }
             if let Some((name, op, val)) = parse_assignment(&line) {
-                if overrides_command_line(&line) {
+                if modifiers.contains(&"override") {
                     self.overriding.insert(name.to_string());
                 }
+                if modifiers.contains(&"export") {
+                    self.exports.insert(name.to_string(), true);
+                }
                 self.apply_assignment(name, op, val);
+                continue;
+            }
+            // `export NAME…` and `unexport NAME…` say it of variables assigned
+            // elsewhere, and of every variable where they name none.
+            let mut words = trimmed.split_whitespace();
+            if let Some(directive @ ("export" | "unexport")) = words.next() {
+                let export = directive == "export";
+                let named = words.collect::<Vec<_>>().join(" ");
+                if named.is_empty() {
+                    self.exports_all = export;
+                }
+                let names = self.expand_for(&named, &|| super::gate::Structural::plan_value(trimmed));
+                self.exports.extend(names.split_whitespace().map(|name| (name.to_string(), export)));
                 continue;
             }
             // The recipe line a rule's own line holds is the recipe's first, and a
@@ -922,6 +982,7 @@ impl MakeModel {
                 // A rule only for targets the configuration keeps for managing
                 // itself is read no further, so nothing it names is read.
                 if !targets_s.is_empty() && targets_s.split_whitespace().all(inert_target) {
+                    self.read_to_manage.extend(recipe.iter().flat_map(|line| environment_references(line)));
                     continue;
                 }
                 // Expand the target/prereq lists now (they rarely depend on
@@ -1122,8 +1183,10 @@ impl MakeModel {
     /// A parameter is not recorded: the configuration gives it no value, and
     /// what a conditional makes of the run's is said by the parameter's cases.
     fn consulted(&mut self, k: &CondKind) {
+        let names = Self::cond_var_names(k);
+        names.iter().for_each(|name| self.take_for_a_switch(name));
         let is_switch = self.tests_a_boolean(k);
-        for name in Self::cond_var_names(k) {
+        for name in names {
             let tested = format!("$({name})");
             if sole_parameter(&self.expand_inner(&tested, &Autos::default(), 0)).is_some() {
                 continue;
@@ -1763,7 +1826,11 @@ impl MakeModel {
     /// was read expanded it. A switch the configuration never reads decides
     /// nothing in it, whatever value a run gives it.
     pub fn reads_variable(&self, name: &str) -> bool {
-        self.cond_vars.contains_key(name) || self.switch_vars.contains(name) || self.reads.borrow().contains(name)
+        self.cond_vars.contains_key(name)
+            || self.switch_vars.contains(name)
+            || self.reads.borrow().contains(name)
+            || self.params.borrow().contains_key(name)
+            || self.engine_switches.borrow().contains(name)
     }
 
     fn expand_inner(&self, s: &str, autos: &Autos, depth: usize) -> String {
@@ -1875,6 +1942,9 @@ impl MakeModel {
     /// What `$(NAME)` gives, NAME being a name and no text to expand.
     fn named_value(&self, name: &str, autos: &Autos, depth: usize) -> String {
         if let Some(v) = autos.get(name) {
+            if Self::WORKFLOW_FLAGS.contains(&name) {
+                self.engine_switches.borrow_mut().insert(name.to_string());
+            }
             return self.automatic(name, v, autos);
         }
         // `$(@D)` and `$(@F)`: the folder of each name an automatic variable
@@ -1927,8 +1997,7 @@ impl MakeModel {
                 let value = crate::plan::listing::read_again(&value, &mut || self.next_reading());
                 // A default that is itself left to the run, or computed by a
                 // command, is no value a plan can state as one.
-                let left_to_the_run = self.defaulted.contains(name) || self.recipe_only.contains(name);
-                if left_to_the_run && !holds_command(&value) {
+                if self.left_to_the_run(name) && !holds_command(&value) {
                     return hold(HeldKind::Param, name, "");
                 }
                 value
@@ -2420,10 +2489,9 @@ impl Autos {
     /// Each automatic variable bound to text no file name holds, so that a value
     /// made of the target being built shows that it is.
     fn bound() -> Autos {
-        const BOUND: &str = "\u{f8ff}/\u{f8ff}";
         let mut autos = Autos::default();
         for automatic in ["@", "<", "^", "+", "?", "*", "|"] {
-            autos.set(automatic, BOUND);
+            autos.set(automatic, &format!("{NO_TARGET}/{NO_TARGET}"));
         }
         autos
     }
@@ -2812,35 +2880,37 @@ fn strip_comment(line: &str) -> String {
     out
 }
 
-/// Whether the assignment `line` is marked `override`: the value it gives
-/// stands whatever a command line says.
-fn overrides_command_line(line: &str) -> bool {
-    let mut words = line.split_whitespace();
-    words.by_ref().take_while(|w| matches!(*w, "export" | "override")).any(|w| w == "override")
+/// The modifiers an assignment or a `define` opens with, and the line after
+/// them: `override`, whose value stands whatever a command line says, and
+/// `export`, whose variable is in the environment of the recipes' commands.
+/// They may be combined.
+fn modifiers(line: &str) -> (Vec<&str>, &str) {
+    let (mut found, mut rest) = (Vec::new(), line.trim_start());
+    // Whitespace has to follow the word, so `exportFOO=1` and `override_x = 1`
+    // stay ordinary variable names.
+    while let Some((word @ ("export" | "override"), after)) = rest.split_once(char::is_whitespace) {
+        found.push(word);
+        rest = after.trim_start();
+    }
+    (found, rest)
+}
+
+/// The variables of its environment the recipe line `line` reads as its shell
+/// does: `$$NAME` and `$${NAME}`, the names after a `$` the configuration
+/// leaves to the shell.
+fn environment_references(line: &str) -> Vec<String> {
+    line.split("$$")
+        .skip(1)
+        .map(|after| after.strip_prefix('{').unwrap_or(after))
+        .map(|after| after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>())
+        .filter(|name| crate::plan::is_parameter_name(name))
+        .collect()
 }
 
 fn parse_assignment(line: &str) -> Option<(&str, &str, &str)> {
-    let mut trimmed = line.trim_start();
-    // An assignment may carry `export`/`override` modifiers, and they may be
-    // combined (`export override FOO = bar`). Strip them and parse the
-    // assignment underneath, or the whole line is silently ignored: the ODK's
-    // `export ROBOT_PLUGINS_DIRECTORY=$(TMPDIR)/plugins` would leave that
-    // variable undefined, so `$(ROBOT_PLUGINS_DIRECTORY)/flybase.jar` expands to
-    // `/flybase.jar` and the plugin install writes at the filesystem root.
-    //
-    // A bare `export FOO` (no operator) exports an existing variable and defines
-    // nothing; it falls through to `None` below, which is correct.
-    loop {
-        let rest = trimmed
-            .strip_prefix("export")
-            .or_else(|| trimmed.strip_prefix("override"));
-        match rest {
-            // Require whitespace after the keyword so `exportFOO=1` and
-            // `override_x = 1` stay ordinary variable names.
-            Some(r) if r.starts_with(char::is_whitespace) => trimmed = r.trim_start(),
-            _ => break,
-        }
-    }
+    // The assignment under its modifiers. A bare `export FOO` (no operator)
+    // exports an existing variable and defines nothing, so it is none.
+    let (_, trimmed) = modifiers(line);
     // Find the assignment operator before any ':' that would make it a rule.
     // Operators: ::=, :=, ?=, +=, =
     // variable name
@@ -3153,9 +3223,10 @@ pub(crate) fn match_pattern(pat: &str, word: &str) -> Option<String> {
 /// kind, a key, and the command, between marks no recipe writes. It is written
 /// into no plan — [`MakeModel::carry`] writes each as what the plan says, and
 /// [`MakeModel::settle`] answers the ones a plan's shape depends on.
-const HELD_OPEN: char = '\u{2}';
 const HELD_SEP: char = '\u{4}';
-const HELD_CLOSE: char = '\u{3}';
+
+/// What a value read for no target holds where it names the one being built.
+const NO_TARGET: char = '\u{f8ff}';
 
 /// What kind of command an expansion holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -5770,7 +5841,7 @@ impl MakeModel {
         let spelled = !holds_command(value)
             && !value.trim().contains('\n')
             && !crate::plan::listing::holds_stand_in(value)
-            && !value.contains('\u{f8ff}')
+            && !value.contains(NO_TARGET)
             && !references.iter().any(|r| value.contains(r));
         spelled.then(|| value.trim().to_string())
     }
@@ -5790,6 +5861,7 @@ impl MakeModel {
         if !crate::plan::is_parameter_name(name) || Self::is_run_input(name) {
             return String::new();
         }
+        self.read_unassigned.borrow_mut().insert(name.to_string());
         hold(HeldKind::Param, name, "")
     }
 
@@ -5799,9 +5871,11 @@ impl MakeModel {
         self.apply_assignment(name, "?=", value);
     }
 
-    /// What the parameter `name` is when a run names no value.
+    /// What the parameter `name` is when a run names no value: the default the
+    /// configuration gives it, or nothing. One it assigns only after it was
+    /// read (`PATH := tools:$(PATH)`) was unset where it was read.
     fn parameter_default(&self, name: &str, why: &dyn Fn() -> super::gate::Structural) -> String {
-        match self.vars.get(name) {
+        match self.vars.get(name).filter(|_| self.left_to_the_run(name)) {
             Some(var) => self.settle(&self.value_of(var, &Autos::default(), 0), why).trim().to_string(),
             None => String::new(),
         }
@@ -5966,13 +6040,14 @@ impl MakeModel {
     /// read so far. A resolution asks once it is read whole, so one a rule's
     /// name, a prerequisite, a conditional or an immediate assignment took
     /// the value of is none of them: that part of the plan is written under
-    /// the value.
+    /// the value. Nor is one read before it was assigned, which the
+    /// environment gives a value there and nowhere else.
     ///
     /// A switch, a parameter, an input of every run and the ontology command
     /// are declared as what they are. Nor is one whose value a switch decides
     /// any of them: a parameter has one default, whatever the run's switches.
     fn recipe_only_candidates(&self) -> std::collections::BTreeMap<&str, &str> {
-        let reads = self.reads.borrow();
+        let (reads, read_unassigned) = (self.reads.borrow(), self.read_unassigned.borrow());
         self.vars
             .iter()
             .filter(|(name, value)| {
@@ -5984,8 +6059,10 @@ impl MakeModel {
                     && !self.overriding.contains(*name)
                     && !self.command_line_vars.contains(*name)
                     && !self.cond_vars.contains_key(*name)
+                    && !self.switch_vars.contains(*name)
                     && !self.switched.contains(*name)
                     && !reads.contains(*name)
+                    && !read_unassigned.contains(*name)
                     && !value.value.contains(['$', '`', '\n'])
                     && !holds_command(&value.value)
             })
@@ -5995,9 +6072,9 @@ impl MakeModel {
 
     /// The variables the configuration assigns that only its recipes read,
     /// each with its value: each of [`MakeModel::recipe_only_candidates`]
-    /// that a recipe line names, itself or through a variable whose value, as
-    /// it is written, names it. A simply expanded variable holds its value as
-    /// it stands, which names nothing.
+    /// that a recipe line or the value of an exported variable names, itself or
+    /// through a variable whose value, as it is written, names it. A simply
+    /// expanded variable holds its value as it stands, which names nothing.
     pub fn named_by_recipes_alone(&self) -> std::collections::BTreeMap<String, String> {
         fn variables(text: &str) -> impl Iterator<Item = &str> {
             references(text).filter_map(|reference| match reference {
@@ -6013,6 +6090,8 @@ impl MakeModel {
             .flat_map(|rule| rule.recipe.iter())
             .flat_map(|line| variables(line))
             .collect();
+        let exported = self.exported_names();
+        named.extend(exported.iter().map(|name| &self.vars[*name]).filter(|var| !var.simple).flat_map(|var| variables(&var.value)));
         let mut seen = std::collections::HashSet::new();
         let mut found = std::collections::BTreeMap::new();
         while let Some(name) = named.pop() {
@@ -6040,15 +6119,97 @@ impl MakeModel {
         self.recipe_only = names.clone();
     }
 
+    /// Export the variable `name`, as `export NAME` does.
+    pub(super) fn export(&mut self, name: &str) {
+        self.exports.insert(name.to_string(), true);
+    }
+
+    /// The variables the configuration exports, by name: the ones an `export`
+    /// names, or every one with a name a shell can read where it exports them
+    /// all, that it gives a value and does not `unexport`.
+    ///
+    /// One only the recipe of a target kept for managing the configuration
+    /// reads (`help: ; @echo "$$data"`) goes with that target, which no plan
+    /// holds.
+    fn exported_names(&self) -> std::collections::BTreeSet<&str> {
+        let all = self.exports_all || self.rules.contains_key(".EXPORT_ALL_VARIABLES");
+        let recipes = || self.rules.values().chain(&self.pattern_rules).flat_map(|rule| &rule.recipe);
+        self.vars
+            .keys()
+            .map(String::as_str)
+            .filter(|name| match self.exports.get(*name) {
+                Some(exported) => *exported,
+                None => all && crate::plan::is_parameter_name(name) && !matches!(*name, "MAKE" | "SHELL"),
+            })
+            .filter(|name| {
+                !self.read_to_manage.contains(*name)
+                    || recipes().any(|line| environment_references(line).iter().any(|read| read == name))
+            })
+            .collect()
+    }
+
+    /// Whether the build exports the variable `name` to the commands of its
+    /// recipes.
+    pub(super) fn exports(&self, name: &str) -> bool {
+        self.exported_names().contains(name)
+    }
+
+    /// The variables the build exports to the commands of its recipes, each with
+    /// its value ([`crate::plan::Plan::exported`]): what a reference to it gives
+    /// when a recipe is about to run. A value made of the target being built, or
+    /// of the names a listing gives the plan, is none a plan states.
+    pub(super) fn exported(&self) -> std::collections::BTreeMap<String, crate::plan::Exported> {
+        use crate::plan::Exported;
+        let autos = Autos::bound();
+        let mut out = std::collections::BTreeMap::new();
+        for name in self.exported_names() {
+            // One the configuration only gives a default is the run's.
+            let value = match self.defaulted.contains(name) {
+                true => hold(HeldKind::Param, name, ""),
+                false => self.value_of(&self.vars[name], &autos, 0),
+            };
+            let mut captures = Captures::default();
+            let value = self.written(&value, &mut captures, Some(""));
+            let commands = captures.commands;
+            let holds = |held: &dyn Fn(&str) -> bool| held(&value) || commands.iter().any(|c| held(&c.command));
+            let made_of = match (holds(&|text| text.contains(NO_TARGET)), holds(&crate::plan::listing::holds_stand_in)) {
+                (true, _) => "the target being built",
+                (_, true) => "the names of the files a pattern names",
+                _ => {
+                    let overrides = self.overriding.contains(name);
+                    let exported = match commands.is_empty() && !overrides {
+                        true => Exported::Text(value),
+                        false => Exported::Made { value, commands, overrides },
+                    };
+                    out.insert(name.to_string(), exported);
+                    continue;
+                }
+            };
+            self.refuse(format!("the exported variable `{name}`, whose value is made of {made_of}"));
+        }
+        out
+    }
+
+    /// The value of each exported variable as text, for a reader that only looks
+    /// at what it holds.
+    pub(super) fn exported_text(&self) -> Vec<String> {
+        let autos = Autos::bound();
+        let names = self.exported_names();
+        names.iter().map(|name| self.at_defaults(&self.value_of(&self.vars[*name], &autos, 0))).collect()
+    }
+
     /// The variables the configuration assigns that the build reads, each
     /// with the value the plan is written under ([`crate::plan::Plan::assigned`]).
     /// One the configuration assigns and nothing reads is none of the
     /// build's: whatever a run names it as changes nothing.
     ///
     /// A switch, a parameter and an input of every run are declared as what
-    /// they are and are none of these. A value made of what a command prints,
-    /// of the files a pattern names, of the run's version or clock, of the
-    /// target being built, or of several lines, is none a command line spells.
+    /// they are and are none of these. A variable read where it is not assigned
+    /// — before its assignment, or under a switch that leaves the assignment
+    /// out — is a parameter there and one of these elsewhere. A value made of
+    /// what a command prints, of the files a pattern names, of the run's version
+    /// or clock, of the target being built, or of several lines, is none a
+    /// command line spells.
     pub fn assigned(&self) -> std::collections::BTreeMap<String, Option<String>> {
         let autos = Autos::bound();
         let names: Vec<String> = self.reads.borrow().iter().cloned().collect();
@@ -6058,7 +6219,7 @@ impl MakeModel {
                 || Self::is_run_input(&name)
                 || self.defaulted.contains(&name)
                 || self.cond_vars.contains_key(&name)
-                || self.params.borrow().contains_key(&name);
+                || self.recipe_only.contains(&name);
             if declared_otherwise {
                 continue;
             }
@@ -6128,10 +6289,18 @@ impl MakeModel {
         match steps {
             None => (0..fixed.len()).for_each(|n| fixed[n] = word(n)),
             Some(steps) => {
-                let _ = crate::spec::rewrite_step_strings(steps, &mut |position, _, text| {
+                // The address of a fetch is one word whatever a run gives it:
+                // an empty one is a fetch that fails, as its tool's would. Not
+                // where the default is more than an address, an option before
+                // it, say.
+                let address = |n: usize| {
+                    let (held, _) = &parked.held[n];
+                    !self.default_of(&held.key).contains(|c| crate::spec::read_as_more(c, true, "url"))
+                };
+                let _ = crate::spec::rewrite_step_strings(steps, &mut |position, field, text| {
                     if position == crate::spec::StepText::Data {
                         for n in 0..parked.held.len() {
-                            fixed[n] |= word(n) && text.contains(&parked_word(n));
+                            fixed[n] |= word(n) && text.contains(&parked_word(n)) && !(field == "url" && address(n));
                         }
                     }
                     Ok(None)
