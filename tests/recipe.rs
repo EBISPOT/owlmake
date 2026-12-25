@@ -1208,6 +1208,58 @@ fn a_line_the_shell_refuses_runs_none_of_its_commands() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What an `$(eval …)` does that no plan can state refuses the plan by name: one that
+/// no recipe holds, one that does more than give a variable a value, one whose value
+/// the run decides, and one whose value another recipe reads, which holds it only in a
+/// run that has made the first target before. A command line's value for a variable a
+/// recipe assigns stands in the recipe's place under make, so a build from the plan
+/// refuses it by name.
+#[test]
+fn an_eval_no_plan_can_state_is_refused_by_name() {
+    let dir = workdir("an-eval-refused");
+    for (makefile, named) in [
+        ("$(eval X := 1)\na.txt:\n\techo $(X) > $@\n", "$(eval X := 1)"),
+        ("Y := $(eval X := 1)y\na.txt:\n\techo $(X)$(Y) > $@\n", "$(eval X := 1)"),
+        ("define rule\n$(1):\n\techo $(1) > $$@\nendef\n$(foreach n,a.txt b.txt,$(eval $(call rule,$(n))))\n", "$(call rule,$(n))"),
+        ("a.txt:\n\t@$(eval export X := 1)\n\techo $$X > $@\n", "export X := 1"),
+        ("X = 0\na.txt:\n\t$(eval undefine X)\n\techo a$(X) > $@\n", "undefine X"),
+        ("a.txt:\n\t$(eval b.txt: X := 1)\n\techo a > $@\n", "b.txt: X := 1"),
+        ("a.txt:\n\t$(eval X ?= 1)\n\techo $(X) > $@\n", "X ?= 1"),
+        ("a.txt: b.txt\n\techo $(X) > $@\nb.txt:\n\t$(eval X := 1)\n\techo b > $@\n", "the recipe of `a.txt` reads `$(X)`"),
+    ] {
+        std::fs::write(dir.join("Makefile"), makefile).unwrap();
+        let (ok, err) = make_within(&dir, &["a.txt"], 60).expect("a build that ends");
+        assert!(!ok && err.contains(named), "a build that names `{named}` was expected:\n{makefile}\n{err}");
+        assert!(!dir.join("a.txt").exists(), "the build made its target:\n{makefile}");
+    }
+    let makefile = "\
+X = 0
+a.txt:
+\t@$(eval X := 1)
+\t@$(eval Y := 2)
+\techo $(X) $(Y) > $@
+b.txt:
+\t$(eval override Z := 3)
+\techo $(Z) > $@
+c.txt:
+\techo c$(Y3)$(eval Y3 := 3) > $@
+";
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate"], 60).expect("a plan");
+    assert!(wrote, "writing the plan failed:\n{err}");
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    for (goal, given) in [("a.txt", "X=0"), ("a.txt", "Y=5"), ("c.txt", "Y3=5")] {
+        let (ok, err) = make_within(&dir, &[goal, given], 60).expect("a build that ends");
+        assert!(!ok && err.contains(&format!("`{given}`")), "`{given}` was not refused:\n{err}");
+    }
+    for (goal, given, held) in [("a.txt", "OTHER=5", "1 2\n"), ("b.txt", "Z=5", "3\n"), ("c.txt", "OTHER=5", "c\n")] {
+        let (ok, err) = make_within(&dir, &[goal, given], 60).expect("a build that ends");
+        assert!(ok, "`{goal} {given}` failed:\n{err}");
+        assert_eq!(std::fs::read_to_string(dir.join(goal)).unwrap(), held, "{goal} {given}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What a file holds is read when the recipe that uses it is about to run, so one
 /// that is not there is no concern of any other target. A step that takes what it
 /// holds as one word, an address or an IRI, fails by the file's name, and only the
