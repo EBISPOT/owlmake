@@ -602,14 +602,20 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         .map(|g| matches!(g.default, crate::plan::Freshness::Rebuild))
         .unwrap_or(false);
     let flag_imports = options.imports.as_deref().map(parse_imports).transpose()?;
+    // A switch the configuration leaves off is off for a run that says nothing
+    // of it, as it is for one that says so.
+    let left_off = |flag: &str| full_plan.gating_flags.get(flag).is_some_and(|value| !crate::plan::is_on(value));
+    let (imports_left_off, mirrors_left_off, patterns_left_off) = (left_off("IMP"), left_off("MIR"), left_off("PAT"));
     // What the run says of `IMP` itself. `--keep imports` says of the modules
     // what `IMP=false` says, whatever is said of the mirrors beside it, and
     // `MIR=true` outranks `--imports`.
     let said_of_imports = match make_vars.imports {
         Some(m) => Some(m),
         None if options.keeps("imports") => Some(ImportsMode::Cached),
+        None if options.rebuilds("imports") => Some(flag_imports.unwrap_or(ImportsMode::Fresh)),
+        None if imports_left_off => Some(flag_imports.unwrap_or(ImportsMode::Cached)),
         None if make_vars.mir == Some(true) => None,
-        None => flag_imports.or(options.rebuilds("imports").then_some(ImportsMode::Fresh)),
+        None => flag_imports,
     };
     // `MIR=true` and `--rebuild mirrors` imply that the import path runs: a
     // re-fetched mirror is a new input to the module built from it.
@@ -646,7 +652,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let said_of_mirrors = match make_vars.mir {
         Some(v) => Some(v),
         None if options.rebuilds("mirrors") => Some(true),
-        None if options.keeps("mirrors") => Some(false),
+        None if options.keeps("mirrors") || mirrors_left_off => Some(false),
         None => None,
     };
     let refresh_mirrors = said_of_mirrors.unwrap_or(plan_refreshes_mirrors);
@@ -656,6 +662,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         Some(m) => Some(m),
         None if options.keeps("patterns") => Some(PatternsMode::Cached),
         None if options.rebuilds("patterns") => Some(PatternsMode::Regenerate),
+        None if patterns_left_off => Some(PatternsMode::Cached),
         None => None,
     };
     let patterns_mode = said_of_patterns.unwrap_or(PatternsMode::Regenerate);
@@ -722,11 +729,16 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     let rebuild_what_is_read = args.rebuild.iter().any(|g| g == "imports" || g == "mirrors")
         || matches!(flag_imports, Some(ImportsMode::Fresh));
     // `IMP=false` / `--keep imports` is the caller pinning the imports group for
-    // THIS run. It has to travel with the other run inputs, because the entry
-    // points that mean "rebuild the imports" would otherwise overrule it.
-    let imports_pinned =
-        matches!(make_vars.imports, Some(ImportsMode::Cached)) || options.keep.iter().any(|g| g == "imports");
-    let mirrors_pinned = make_vars.mir == Some(false) || options.keep.iter().any(|g| g == "mirrors");
+    // THIS run, and a switch the configuration leaves off pins its group in every
+    // run that does not turn it on. It has to travel with the other run inputs,
+    // because the entry points that mean "rebuild the imports" would otherwise
+    // overrule it.
+    let imports_pinned = matches!(make_vars.imports, Some(ImportsMode::Cached))
+        || options.keep.iter().any(|g| g == "imports")
+        || (imports_left_off && matches!(imports_mode, ImportsMode::Cached));
+    let mirrors_pinned = make_vars.mir == Some(false)
+        || options.keep.iter().any(|g| g == "mirrors")
+        || (mirrors_left_off && !refresh_mirrors);
     // Every OTHER group the plan declares — `patterns`, and the ones a repository
     // invented, like UBERON's `bridges` — that this run KEEPS. `mirrors` and
     // `imports` are above; they steer the import machinery as well as the pins,
@@ -917,7 +929,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     }
 
     let output_dir = args.output_dir.clone().unwrap_or_else(|| repo.dir.clone());
-    let _unused_work_dirs = crate::build::UnusedWorkDirs::under(&[&output_dir, &repo.dir]);
+    let _run_dirs = crate::build::RunDirs::begin(&[&output_dir, &repo.dir]);
 
     // One selection, run in three phases so the repo's declared order is kept
     // while the release artefacts still share a single merge/reason pipeline:
@@ -1573,10 +1585,9 @@ fn brief(v: &serde_json::Value) -> String {
 }
 
 /// The names a run may always assign: the release version and the day and
-/// time it stamps, and the rebuild switches of the standard build, which a
-/// plan with no such group takes as asking for what it already does.
+/// time it stamps.
 fn is_run_input(name: &str) -> bool {
-    matches!(name, "TODAY" | "VERSION" | "CLOCK") || crate::odk::makefile::MakeModel::WORKFLOW_FLAGS.contains(&name)
+    matches!(name, "TODAY" | "VERSION" | "CLOCK")
 }
 
 /// What a run gives the variables the configuration assigns, and the parameters
@@ -1597,15 +1608,10 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         if is_run_input(name) {
             continue;
         }
-        let planned = match plan.parameters.get(name) {
-            Some(parameter) if parameter.fixed => &Some(parameter.default.clone()),
-            Some(_) => continue,
-            None => match plan.assigned.get(name) {
-                Some(planned) => planned,
-                None => continue,
-            },
-        };
-        let same = match planned {
+        let of_a_parameter = || plan.parameters.get(name).filter(|p| p.fixed).map(|p| Some(p.default.clone()));
+        let Some(planned) = plan.assigned.get(name).cloned().or_else(of_a_parameter) else { continue };
+        let same = match &planned {
+            _ if read_first_otherwise(plan, name, value) => false,
             Some(planned) if planned.trim() == value.trim() => true,
             Some(planned) if name == crate::plan::LAUNCHER => {
                 crate::plan::same_launcher(planned, value, plan.catalog_file.as_deref())
@@ -1617,6 +1623,12 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         }
     }
     out
+}
+
+/// Whether the configuration reads `name` where it does not assign it, and part of
+/// the plan was decided there under something other than `value`.
+fn read_first_otherwise(plan: &Plan, name: &str, value: &str) -> bool {
+    plan.parameters.get(name).is_some_and(|parameter| parameter.fixed && parameter.default.trim() != value.trim())
 }
 
 /// `plan` as a run builds it under what the run gives the variables the
@@ -1647,7 +1659,9 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
         return Ok(plan);
     }
     if let Some((name, value, parameter)) =
-        differing.iter().find_map(|(name, value)| Some((name, value, plan.parameters.get(name)?)))
+        differing.iter().filter(|(name, _)| !plan.assigned.contains_key(*name)).find_map(|(name, value)| {
+            Some((name, value, plan.parameters.get(name)?))
+        })
     {
         return Err(decided_under_another(name, value, "the command line", parameter));
     }
@@ -1665,11 +1679,27 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
         .or_else(|| differing.iter().next())
         .map(|(n, v)| (n.as_str(), v.as_str()))
         .expect("a differing value");
-    let written = match plan.assigned.get(name).cloned().flatten() {
-        Some(planned) if planned.is_empty() => "no value".to_string(),
-        Some(planned) => format!("the value `{planned}`"),
-        None => "a value it works out as it runs".to_string(),
-    };
+    let value_of = |value: &str| if value.is_empty() { "no value".to_string() } else { format!("the value `{value}`") };
+    // A variable read where it is not assigned — before its assignment, or under
+    // a switch that leaves the assignment out — has two values, and a command
+    // line gives it one.
+    if let Some(parameter) = plan.parameters.get(name).filter(|parameter| parameter.fixed) {
+        let assigned = plan.assigned.get(name).cloned().flatten();
+        if assigned.as_deref().map(str::trim) != Some(parameter.default.trim()) {
+            bail!(
+                "`{name}={value}` asks for a build this plan does not describe: the build reads `{name}` where it \
+                 does not assign it, and there it has {}, and where it does, and there it has {}. The plan is written \
+                 under both, and a command line gives the one value in both places.",
+                value_of(&parameter.default),
+                assigned.as_deref().map_or("a value it works out as it runs".to_string(), value_of),
+            );
+        }
+    }
+    let written = plan
+        .assigned
+        .get(name)
+        .and_then(|value| value.as_deref())
+        .map_or("a value it works out as it runs".to_string(), value_of);
     let others = given_by_recipes(name);
     let besides = match (others.is_empty(), others.contains(&value.to_string())) {
         (true, _) => String::new(),
@@ -1730,9 +1760,13 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
             false => parameter_in_environment(name).map(|v| (v, "the environment")),
         };
         let (value, from) = named.or_else(in_environment).unwrap_or_else(|| (parameter.default.clone(), "the plan"));
-        let by_a_recipe =
-            from == "the command line" && plan.recipe_assignments.iter().any(|entry| entry.contains_key(name));
-        if parameter.fixed && value.trim() != parameter.default.trim() && !by_a_recipe {
+        // What a command line gives a variable the build also assigns is held to
+        // both of its values, and one a recipe gives too to the values recipes
+        // give, where the plan is bound to them ([`bind_assigned`]).
+        let settled_there = from == "the command line"
+            && (plan.assigned.contains_key(name)
+                || plan.recipe_assignments.iter().any(|entry| entry.contains_key(name)));
+        if parameter.fixed && value.trim() != parameter.default.trim() && !settled_there {
             return Err(decided_under_another(name, &value, from, parameter));
         }
         values.push((name.clone(), value));
