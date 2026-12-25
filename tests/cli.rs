@@ -12880,7 +12880,7 @@ fn a_recipes_merge_reads_the_files_of_its_pattern() {
          one.ofn: a.ofn\n\trobot merge -i $< --inputs \"parts/p?.ofn\" -o $@\n\
          first.ofn: a.ofn\n\trobot merge -i $< --inputs \"parts/p1.*\" --inputs \"parts/p2.*\" -o $@\n\
          later.ofn: a.ofn\n\trobot convert -i $< -o side.owl\n\trobot merge --inputs \"parts/p2*.ofn\" -o $@\n\
-         piped.ofn: a.ofn\n\trobot convert -i $< merge --inputs \"parts/p2*.ofn\" -o $@\n\
+         piped.ofn: a.ofn\n\trobot merge -i $< merge --inputs \"parts/p2*.ofn\" -o $@\n\
          none.ofn: a.ofn\n\trobot merge -i $< --inputs \"none*.ofn\" -o $@\n\
          nodir.ofn: a.ofn\n\trobot merge -i $< --inputs \"nodir/*.ofn\" -o $@\n\
          only-none.ofn: a.ofn\n\trobot merge --inputs \"none*.ofn\" -o $@\n\
