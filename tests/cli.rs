@@ -10446,6 +10446,38 @@ fn query_gives_rows_in_the_order_the_graph_finds_them() {
     assert!(differ.is_empty(), "rows in another order, or other rows: {differ:?}");
 }
 
+/// The graph a query reads states what the ontology's RDF states, each blank node
+/// numbered as the RDF numbers it: sorted, every statement of a document with
+/// rules, annotations of annotations, axioms over properties and over many
+/// members, and twin axioms, is ROBOT 1.9.11's row for row, the same three times
+/// over (its blank nodes named by the place they first appear at).
+#[test]
+fn query_numbers_the_blank_nodes_of_a_graph_as_the_ontology_s_rdf_does() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for document in [
+        "swrl-rules.ofn",
+        "rdf-nested-annotations.ofn",
+        "rdf-property-axioms.ofn",
+        "rdf-nary-axioms.ofn",
+        "axiom-twins.ofn",
+        "explain-literals.ofn",
+    ] {
+        let out = tmp(&format!("graph-{document}.tsv"));
+        let run = bin()
+            .args(["query", "--input"])
+            .arg(fixtures.join("robot-1.9.11").join(document))
+            .arg("--query")
+            .arg(fixtures.join("query-rows/union.sorted.sparql"))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{document}: {}", String::from_utf8_lossy(&run.stderr));
+        let want = fixtures.join(format!("query-rows/graphs/{document}.robot.tsv"));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), std::fs::read_to_string(want).unwrap(), "{document}");
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
 /// A CONSTRUCT whose block opens with a path to a fixed node (`?sub
 /// rdfs:subClassOf* <C>`) takes its solutions in the order that path is walked
 /// back from the node, whichever variable the template's subject is, and
