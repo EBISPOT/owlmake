@@ -1087,9 +1087,10 @@ pub struct Plan {
     /// is given to the environment of each process a step starts.
     ///
     /// One that is also a [parameter](Self::parameters) is a variable the
-    /// configuration reads before it assigns it. Where it is read first it is the
-    /// parameter, which the environment may give a value; everywhere else it has
-    /// the value here. A command line replaces it in both places.
+    /// configuration also reads where it does not assign it: before its
+    /// assignment, or under a switch that leaves the assignment out. There it is
+    /// the parameter, which the environment may give a value; everywhere else it
+    /// has the value here. A command line replaces it in both places.
     pub assigned: std::collections::BTreeMap<String, Option<String>>,
     /// The other values of [`assigned`](Self::assigned) variables that the
     /// build itself names: each entry is what one make a recipe starts is

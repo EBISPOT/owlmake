@@ -187,10 +187,11 @@ import module, the pattern products — are read with their switches on, and the
 plan says under `gating_flags` which they test: whether the engine runs is what a
 run says of the switch.
 
-A variable the configuration reads before it assigns it is both: MONDO's
-`OTHER_SRC` stands in a prerequisite list above its assignment.
-Where it is read first it is a parameter, unset unless the environment gives it
-a value; after, it has the assigned value. The plan states it under `parameters`
+A variable the configuration also reads where it does not assign it is both:
+MONDO's `OTHER_SRC` stands in a prerequisite list above its assignment, and
+uPheno assigns `DOSDP_OWL_FILES_DEFAULT` only where `PAT` is on. There it is a
+parameter, unset unless the environment gives it a value; elsewhere it has the
+assigned value. The plan states it under `parameters`
 and under `assigned`, and a command line, which replaces it in both places, gives
 the one value both have or is refused by name.
 

@@ -5329,10 +5329,12 @@ impl MakeModel {
     /// build's: whatever a run names it as changes nothing.
     ///
     /// A switch, a parameter and an input of every run are declared as what
-    /// they are and are none of these; a variable read before it is assigned
-    /// is a parameter there and one of these after. A value made of what a command prints,
-    /// of the files a pattern names, of the run's version or clock, of the
-    /// target being built, or of several lines, is none a command line spells.
+    /// they are and are none of these. A variable read where it is not assigned
+    /// — before its assignment, or under a switch that leaves the assignment
+    /// out — is a parameter there and one of these elsewhere. A value made of
+    /// what a command prints, of the files a pattern names, of the run's version
+    /// or clock, of the target being built, or of several lines, is none a
+    /// command line spells.
     pub fn assigned(&self) -> std::collections::BTreeMap<String, Option<String>> {
         let autos = Self::autos_of_no_target();
         let names: Vec<String> = self.reads.borrow().iter().cloned().collect();

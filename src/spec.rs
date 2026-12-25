@@ -344,8 +344,8 @@ pub struct OwlmakeSpec {
     /// build reads, each with its value; `null` for a value no command line
     /// can spell. `om make NAME=value` for one of them gives the value stated
     /// here or is refused: the file describes the build under that value. One
-    /// that is among the `parameters` as well is read before it is assigned: it
-    /// is the parameter there, and has this value after.
+    /// that is among the `parameters` as well is also read where it is not
+    /// assigned: it is the parameter there, and has this value elsewhere.
     /// Joined to the standard build's, the stated value winning.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub assigned: std::collections::BTreeMap<String, Option<String>>,
@@ -6172,7 +6172,7 @@ mod format_floor_tests {
         // The step of a release runner (`oort`) says of itself that it is refused.
         // Its fields are as they were, and an older build stops at the step too, so
         // the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "25ba751dfdf05575";
+        const PLAN_SCHEMA_DIGEST: &str = "94c33cbdcabea983";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

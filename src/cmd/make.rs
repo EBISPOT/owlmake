@@ -1574,7 +1574,7 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
     out
 }
 
-/// Whether the configuration reads `name` before it assigns it, and part of
+/// Whether the configuration reads `name` where it does not assign it, and part of
 /// the plan was decided there under something other than `value`.
 fn read_first_otherwise(plan: &Plan, name: &str, value: &str) -> bool {
     plan.parameters.get(name).is_some_and(|parameter| parameter.fixed && parameter.default.trim() != value.trim())
@@ -1621,15 +1621,16 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
         .map(|(n, v)| (n.as_str(), v.as_str()))
         .expect("a differing value");
     let value_of = |value: &str| if value.is_empty() { "no value".to_string() } else { format!("the value `{value}`") };
-    // A variable read before it is assigned has two values, and a command line
-    // gives it one.
+    // A variable read where it is not assigned — before its assignment, or under
+    // a switch that leaves the assignment out — has two values, and a command
+    // line gives it one.
     if let Some(parameter) = plan.parameters.get(name).filter(|parameter| parameter.fixed) {
         let assigned = plan.assigned.get(name).cloned().flatten();
         if assigned.as_deref().map(str::trim) != Some(parameter.default.trim()) {
             bail!(
-                "`{name}={value}` asks for a build this plan does not describe: the build reads `{name}` before it \
-                 assigns it, where it has {}, and after, where it has {}. The plan is written under both, and a \
-                 command line gives the one value in both places.",
+                "`{name}={value}` asks for a build this plan does not describe: the build reads `{name}` where it \
+                 does not assign it, and there it has {}, and where it does, and there it has {}. The plan is written \
+                 under both, and a command line gives the one value in both places.",
                 value_of(&parameter.default),
                 assigned.as_deref().map_or("a value it works out as it runs".to_string(), value_of),
             );
