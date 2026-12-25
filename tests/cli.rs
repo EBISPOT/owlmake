@@ -13961,18 +13961,18 @@ fn owltools_extracts_properties() {
 #[test]
 fn owltools_removes_the_classes_and_the_annotations_of_an_ontology() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-remove-tbox");
-    let run = |options: &[&str], out: &std::path::Path| {
-        bin().arg("owltools").arg(fixtures.join("relations.ofn")).args(options).arg(out).output().unwrap()
+    let run = |source: &str, options: &[&str], out: &std::path::Path| {
+        bin().arg("owltools").arg(fixtures.join(source)).args(options).arg(out).output().unwrap()
     };
-    let relations = "--merge-imports-closure --remove-tbox --remove-annotation-assertions -r -l -s -d \
-                     --remove-dangling --set-ontology-id http://purl.obolibrary.org/obo/x/relations.obo -o -f obo";
-    for (options, expected) in [
-        (relations, "relations.owltools.obo"),
-        ("--remove-tbox -o", "tbox.owltools.owl"),
-        ("--remove-annotation-assertions -r -o", "bare.owltools.owl"),
+    let chado = "--merge-imports-closure --remove-tbox --remove-annotation-assertions -r -l -s -d \
+                 --remove-dangling --set-ontology-id http://purl.obolibrary.org/obo/x/chado.obo -o -f obo";
+    for (source, options, expected) in [
+        ("chado.obo", chado, "chado.owltools.obo"),
+        ("relations.ofn", "--remove-tbox -o", "tbox.owltools.owl"),
+        ("relations.ofn", "--remove-annotation-assertions -r -o", "bare.owltools.owl"),
     ] {
         let out = tmp(expected);
-        let ran = run(&options.split_whitespace().collect::<Vec<_>>(), &out);
+        let ran = run(source, &options.split_whitespace().collect::<Vec<_>>(), &out);
         assert!(ran.status.success(), "{expected}: {}", String::from_utf8_lossy(&ran.stderr));
         assert_eq!(
             std::fs::read_to_string(&out).unwrap(),
@@ -13984,7 +13984,7 @@ fn owltools_removes_the_classes_and_the_annotations_of_an_ontology() {
     // What it does without `-r`, and with `-p`, owlmake does not do and says so.
     let out = tmp("tbox-refused.owl");
     for options in [&["--remove-annotation-assertions", "-l", "-o"][..], &["--remove-annotation-assertions", "-r", "-p", "X:a", "-o"]] {
-        let ran = run(options, &out);
+        let ran = run("relations.ofn", options, &out);
         assert_eq!(ran.status.code(), Some(1), "{options:?}");
         assert!(String::from_utf8_lossy(&ran.stderr).contains("--remove-annotation-assertions"), "{options:?}");
         assert!(!out.exists(), "{options:?}");

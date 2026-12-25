@@ -1,0 +1,67 @@
+format-version: 1.2
+subsetdef: core "Core relations"
+synonymtypedef: abbreviation "An abbreviation"
+ontology: x
+property_value: http://purl.org/dc/terms/title "The x ontology" xsd:string
+
+[Term]
+id: X:0000001
+name: kay
+def: "A class." [X:me]
+synonym: "k" EXACT []
+is_a: X:0000002 ! ell
+relationship: part_of X:0000002 ! ell
+
+[Term]
+id: X:0000002
+name: ell
+
+[Term]
+id: X:0000003
+name: old class
+is_obsolete: true
+replaced_by: X:0000001
+
+[Typedef]
+id: X:part_of
+name: part of
+def: "A core relation." [PMID:1, X:me]
+comment: Not kept.
+subset: core
+synonym: "is in" RELATED [PMID:2]
+synonym: "p.o." EXACT abbreviation []
+xref: BFO:0000050
+property_value: X:note "not kept" xsd:string
+domain: X:0000001 ! kay
+holds_over_chain: X:in X:part_of {X:strict="true"}
+is_transitive: true
+is_a: X:related ! related
+inverse_of: X:has_part ! has part
+transitive_over: X:in
+
+[Typedef]
+id: X:has_part
+name: has part
+range: X:0000002 ! ell
+is_a: X:related {source="PMID:3"} ! related
+
+[Typedef]
+id: X:in
+name: in
+is_functional: true
+
+[Typedef]
+id: X:related
+name: related
+
+[Typedef]
+id: X:touches
+name: touches
+is_obsolete: true
+replaced_by: X:in
+consider: X:related
+
+[Typedef]
+id: X:note
+name: note
+is_metadata_tag: true

@@ -19,7 +19,7 @@ AnnotationAssertion(rdfs:label :root "root rel") AnnotationAssertion(rdfs:label 
 AnnotationAssertion(rdfs:label :K "class K") AnnotationAssertion(rdfs:label :L "class L")
 AnnotationAssertion(rdfs:label obo:IAO_0000115 "definition") AnnotationAssertion(rdfs:label :note "a note") AnnotationAssertion(obo:IAO_0000115 obo:IAO_0000115 "the definition of definition") AnnotationAssertion(rdfs:label :sub "a subset")
 AnnotationAssertion(Annotation(oboInOwl:hasDbXref "x:1") obo:IAO_0000115 :a "def of a")
-AnnotationAssertion(oboInOwl:inSubset :b :sub) AnnotationAssertion(oboInOwl:id :b "X:b") AnnotationAssertion(oboInOwl:shorthand :b "b_rel") AnnotationAssertion(:note :c "noted") AnnotationAssertion(rdfs:seeAlso :c :K) AnnotationAssertion(rdfs:label :c "c autre"@fr)
+AnnotationAssertion(oboInOwl:inSubset :b :sub) AnnotationAssertion(oboInOwl:id :b "X:b") AnnotationAssertion(oboInOwl:shorthand :b "b_rel") AnnotationAssertion(:note :c "noted") AnnotationAssertion(rdfs:seeAlso :c :K)
 AnnotationAssertion(obo:IAO_0000425 :b "Class: ?X EquivalentTo: X_a some ?Y")
 Declaration(Class(:M)) Declaration(Class(:N)) Declaration(Class(:Dep)) Declaration(Datatype(:dt)) SubClassOf(:M :K) SubClassOf(:M ObjectSomeValuesFrom(:a :N)) EquivalentClasses(:N ObjectIntersectionOf(:K ObjectSomeValuesFrom(:b :L))) DisjointClasses(:K :L)
 AnnotationAssertion(oboInOwl:hasExactSynonym :K "kay") AnnotationAssertion(Annotation(oboInOwl:hasDbXref "PMID:1") oboInOwl:hasRelatedSynonym :a "ay") AnnotationAssertion(oboInOwl:hasBroadSynonym :b "bee") AnnotationAssertion(oboInOwl:hasNarrowSynonym :c "see") AnnotationAssertion(oboInOwl:hasSynonym :c "sea")

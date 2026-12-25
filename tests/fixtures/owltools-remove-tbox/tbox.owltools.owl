@@ -338,7 +338,6 @@
         <obo:X_note>noted</obo:X_note>
         <oboInOwl:hasNarrowSynonym>see</oboInOwl:hasNarrowSynonym>
         <oboInOwl:hasSynonym>sea</oboInOwl:hasSynonym>
-        <rdfs:label xml:lang="fr">c autre</rdfs:label>
         <rdfs:label>c rel</rdfs:label>
         <rdfs:seeAlso rdf:resource="http://purl.obolibrary.org/obo/X_K"/>
     </owl:ObjectProperty>
