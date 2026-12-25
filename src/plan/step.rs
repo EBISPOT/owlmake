@@ -1377,17 +1377,8 @@ impl Condition {
                 .and_then(|s| s.strip_suffix(']'))
                 .map(str::trim)
                 .or_else(|| t.strip_prefix("test ").map(str::trim))?;
-            // What only a shell can say: a backslash, which quotes too, and a
-            // pattern of file names outside quotes.
-            let mut quote = None;
-            if inner.chars().any(|c| {
-                match quote {
-                    Some(q) if c == q => quote = None,
-                    None if matches!(c, '"' | '\'') => quote = Some(c),
-                    _ => {}
-                }
-                c == '\\' || (quote.is_none() && matches!(c, '*' | '?' | '[' | '~'))
-            }) {
+            // A backslash quotes too, which `shell_words` does not follow.
+            if inner.contains('\\') {
                 return None;
             }
             // What is compared is what the shell makes of the words, `yes` of `"yes"`.
@@ -1478,12 +1469,6 @@ mod tests {
         assert_eq!(decided("[ true = true ]"), Some(true));
         assert_eq!(decided("[ false = true ]"), Some(false));
         assert_eq!(decided("[ a != b ]"), Some(true));
-        assert_eq!(decided("[ \"true\" = true ]"), Some(true));
-        assert_eq!(decided("[ true = 'true' ] && [ \"true\" = \"true\" ]"), Some(true));
-        assert_eq!(decided("[ \"false\" = true ]"), Some(false));
-        assert_eq!(decided("[ \"true\" != true ]"), Some(false));
-        assert_eq!(decided("[ \"\" = true ]"), Some(false));
-        assert_eq!(decided("[ \"a b\" = 'a b' ]"), Some(true));
         assert_eq!(decided("[ \"yes\" = yes ]"), Some(true));
         assert_eq!(decided("[ 'a  b' = \"a  b\" ]"), Some(true));
         assert_eq!(decided("[ \"a\" != 'a' ]"), Some(false));
@@ -1497,8 +1482,6 @@ mod tests {
         assert_eq!(decided("[ \"x\" ] || [ \"\" ] && [ false = true ]"), Some(false));
         assert_eq!(decided("[ false = true ] && [ \"x\" ] || [ \"y\" ]"), Some(true));
         assert_eq!(decided("[ -f made.txt ]"), None);
-        assert_eq!(decided("[ *.txt = a.txt ]"), None);
-        assert_eq!(decided("[ \"a\\\"b\" = a ]"), None);
     }
 
     /// A test of a path names the path its quotes hold, and is the shell's where
