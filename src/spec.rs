@@ -688,7 +688,8 @@ pub struct ArtefactSpec {
     /// The target is an intermediate of a pattern-rule chain: nothing in the
     /// build configuration spells its concrete name. When it is missing and the
     /// target that needs it is otherwise up to date, the chain does not run and
-    /// the file is not created (ECTO's `tmp/stamp-component-<x>.owl`).
+    /// the file is not created (ECTO's `tmp/stamp-component-<x>.owl`). Or the build
+    /// configuration says it is such a file (`.SECONDARY: mid.txt`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub intermediate: bool,
     /// What this target is built by under the OTHER value of a switch. Absent is
@@ -6158,7 +6159,11 @@ mod format_floor_tests {
         // the generation a build that states none follows. The field is as it was.
         // An older build reads the file and writes the frames, which it does for
         // any stated version, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a165811960057ec6";
+        //
+        // `intermediate` is said of a target of any rule, where the configuration
+        // says it of its file. The field is as it was, and an older build obeys it,
+        // so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "5dd953ab3f03d7fc";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

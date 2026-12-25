@@ -1086,9 +1086,9 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
         }
     }
     // Whatever this run wrote on its way to something else and does not keep —
-    // excluding the targets the caller actually asked for, which are goals rather
-    // than intermediates however the plan classifies them.
-    let goals: Vec<String> = kinds.iter().map(|(t, _)| t.clone()).collect();
+    // excluding the targets the caller named, which are goals rather than
+    // intermediates however the plan classifies them. What a goal needs is none:
+    // `all: out.txt` keeps no `out.txt` the build says it removes.
     build::sweep_transients(&repo, &full_plan, &goals, &there_before);
     if !failures.is_empty() || artefact_err.is_some() {
         let mut parts: Vec<String> = Vec::new();

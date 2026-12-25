@@ -68,7 +68,8 @@ pub struct ArtefactPlan {
     /// when it does not exist and the target that needs it is otherwise up to
     /// date, the chain does not run and the file is never created. ECTO's
     /// `tmp/stamp-component-<x>.owl` markers are the shape — a build whose
-    /// components are all present creates no stamps.
+    /// components are all present creates no stamps. The build configuration may
+    /// say it of any file (`.SECONDARY: mid.txt`).
     pub intermediate: bool,
     /// The recipe never names its own target as something it writes (`$@`
     /// appears nowhere in it, nor the target path itself): it produces only the
@@ -1079,7 +1080,8 @@ pub struct Plan {
     ///
     /// A file the build configuration reaches only through a pattern carries one
     /// step's output to the next and goes once the chain that needed it is done;
-    /// one named outright — read by another rule, or declared precious — stays.
+    /// one named outright — read by another rule, or declared precious — stays,
+    /// unless it is said to go (`.INTERMEDIATE: mid.txt`).
     /// EFO's imports leave eleven ⊥-modules in the tree where a release keeps two.
     pub transient_targets: Vec<String>,
     /// Paths the build produces that no recorded rule names, because owlmake

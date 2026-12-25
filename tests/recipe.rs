@@ -810,6 +810,39 @@ fn a_file_a_goal_is_made_from_is_made_again_when_it_is_old() {
     }
 }
 
+/// A file `.SECONDARY` names is no reason to make again what needs it while it is
+/// missing, and stays when it is made: `.SECONDARY` alone says so of every file. One
+/// `.INTERMEDIATE` names goes once the build is done, also where the default goal asks
+/// for it, and stays where the command line does. A pattern among the names of either is
+/// no name of a file. The files are GNU Make 4.3's.
+#[test]
+fn secondary_files_stay_and_are_no_reason_to_build() {
+    let chain = "all: out\nout: mid\n\tcp $< $@\nmid: a\n\tcp $< $@\n";
+    let by_pattern = "all: a.out\n%.out: %.mid\n\tcp $< $@\n%.mid: %.in\n\tcp $< $@\n";
+    let up_to_date = &[("a", "new"), ("out", "old")][..];
+    let stale = &[("out", "old"), ("a", "new")][..];
+    let one = &[("a", "new")][..];
+    let of_pattern = &[("a.in", "new")][..];
+    for (name, says, rules, files, goal, made) in [
+        ("secondary", ".SECONDARY: mid", chain, up_to_date, "all", up_to_date),
+        ("secondary-stale", ".SECONDARY: mid", chain, stale, "all", &[("a", "new"), ("mid", "new"), ("out", "new")]),
+        ("secondary-goal", ".SECONDARY: mid", chain, up_to_date, "mid", &[("a", "new"), ("mid", "new"), ("out", "old")]),
+        ("all-secondary", ".SECONDARY:", chain, up_to_date, "all", up_to_date),
+        ("all-secondary-pattern", ".SECONDARY:", by_pattern, of_pattern, "all", &[("a.in", "new"), ("a.mid", "new"), ("a.out", "new")]),
+        ("secondary-named-as-a-pattern", ".SECONDARY: %.mid", by_pattern, of_pattern, "all", &[("a.in", "new"), ("a.out", "new")]),
+        ("intermediate", ".INTERMEDIATE: mid out", chain, one, "all", one),
+        ("intermediate-goal", ".INTERMEDIATE: mid out", chain, one, "out", &[("a", "new"), ("out", "new")]),
+        ("intermediate-named-as-a-pattern", ".INTERMEDIATE: %id", chain, one, "all", &[("a", "new"), ("mid", "new"), ("out", "new")]),
+        ("intermediate-and-secondary", ".INTERMEDIATE: mid\n.SECONDARY: mid", chain, one, "all", &[("a", "new"), ("mid", "new"), ("out", "new")]),
+    ] {
+        let made: Vec<(String, String)> = made.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect();
+        let makefile = format!("{rules}{says}\n");
+        for (how, left) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, &makefile, files, &[goal])) {
+            assert_eq!(left, made, "{name}, {how}");
+        }
+    }
+}
+
 /// A rule for any name at all (`%: %.gen`) that stands under a switch gives a name one
 /// more to be made from without end, and a plan that names such a target is written.
 #[test]

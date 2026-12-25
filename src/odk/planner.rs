@@ -2489,9 +2489,8 @@ fn plan_rule_read(
         // A pattern-rule instantiation whose concrete name the configuration
         // never spells is an intermediate of its chain (a phony name is a
         // recipe, not a file, and takes no part in that rule).
-        intermediate: stem.is_some()
-            && !make.phony.contains(target)
-            && !make.mentioned_explicitly(target),
+        intermediate: is_secondary(make, target)
+            || stem.is_some() && !make.phony.contains(target) && !make.mentioned_explicitly(target),
         always: rule.runs_always(),
         // Said of the pattern target, and of no name made from it.
         terminal: rule.double_colon && target.contains(crate::plan::stems::MARK),
@@ -4564,9 +4563,9 @@ fn plan_prerequisites(
             &[],
         );
     }
-    // A goal is no intermediate, whatever rule makes it.
+    // A goal is no intermediate, whatever rule makes it, unless it is said to be one.
     for p in out.iter_mut().filter(|p| goals.contains(&p.target)) {
-        p.intermediate = false;
+        p.intermediate = is_secondary(make, &p.target);
     }
     (out, goals, files)
 }
@@ -5607,6 +5606,25 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
     steps
 }
 
+/// Whether the prerequisites of `special`, a name that says something of targets,
+/// name `path`. A `%` among them stands for nothing: it is part of the name of one file.
+fn is_named_by(make: &MakeModel, special: &str, path: &str) -> bool {
+    use crate::plan::listing::of_any_reading;
+    let path = of_any_reading(path);
+    make.rules.get(special).is_some_and(|r| {
+        r.prereqs.iter().any(|p| make.expand(p).split_whitespace().any(|name| crate::build::same_path(&of_any_reading(name), &path)))
+    })
+}
+
+/// Whether `target` is a file on the way to others that the build keeps
+/// (`.SECONDARY: mid.txt`): one that is no reason to make them again while it is
+/// missing. A `.SECONDARY` that names nothing says it of every file.
+fn is_secondary(make: &MakeModel, target: &str) -> bool {
+    let special = ".SECONDARY";
+    let of_every_file = make.rules.get(special).is_some_and(|r| r.prereqs.is_empty());
+    (of_every_file || is_named_by(make, special, target)) && !make.phony.contains(target)
+}
+
 /// Whether a file the build writes on the way to something else is left behind.
 ///
 /// A path the build configuration reaches only through a pattern exists to carry
@@ -5636,17 +5654,15 @@ fn kept_after_build(make: &MakeModel, path: &str) -> bool {
             })
         })
     };
-    // `.PRECIOUS` and `.SECONDARY` both keep what they cover, whether they name a
-    // file or a pattern. `.SECONDARY` is the one that says "these are
-    // intermediates, but do not delete them", so a build configuration that
-    // declares it is asking for exactly the file the sweep would remove.
-    if covers(".PRECIOUS") || covers(".SECONDARY") {
+    // `.PRECIOUS` keeps what it covers, whether it names a file or a pattern, and
+    // `.SECONDARY` the files it names.
+    if covers(".PRECIOUS") || is_secondary(make, path) {
         return true;
     }
     // `.INTERMEDIATE` makes a file an intermediate however it is named: a
     // standard file records its repository's intermediates this way, since
     // every target it records is a rule of its own.
-    if covers(".INTERMEDIATE") {
+    if is_named_by(make, ".INTERMEDIATE", path) {
         return false;
     }
     if make.rules.keys().any(|k| same(k)) {
