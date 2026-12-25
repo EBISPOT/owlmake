@@ -363,10 +363,7 @@ pub enum Op {
     RewriteDef(RewriteDefSpec),
     /// The simple/"basic" release variant's core-class subset: keep only classes
     /// in the ontology's own OBO ID-space, dropping axioms that reference external
-    /// classes. Every other stage of that release is expressible with the ops
-    /// above — `merge → relax → reason → reduce [→ remove --axioms equivalent] →
-    /// annotate`, which is what the plan-level `rewrite_oort` pass emits — so this
-    /// subset is the one stage that needs an op of its own.
+    /// classes.
     SimpleSubset {
         /// The ontology's OBO ID-space (e.g. `wbbt`). `None` keeps the ID space
         /// the ontology's own IRI names (`…/obo/<idspace>.owl`), for a build
@@ -497,11 +494,10 @@ pub struct RewriteDefSpec {
     pub add_annotation_iri: Vec<String>,
 }
 
-/// A parsed whole-release invocation: one recipe line asking for the asserted,
-/// relaxed and simple variants at once, written into `--outdir`. A planning
-/// marker: the plan-level `rewrite_oort` pass turns the `oort` directory target
-/// and its `cp oort/<file> <file>` consumers into artefacts built from ordinary
-/// ops, so this never reaches the executor.
+/// A parsed whole-release invocation (`ontology-release-runner`): one recipe line
+/// asking for the asserted, relaxed and simple variants at once, written into
+/// `--outdir`. owlmake has no implementation of it, so the step is a gap
+/// ([`Step::gaps`]) and a target made of it, or from what it writes, is refused.
 #[derive(Debug, Clone, Default)]
 pub struct OortSpec {
     /// The source ontology (the rule's first prerequisite, e.g. `wbbt-edit.owl`).
@@ -842,10 +838,14 @@ pub enum Step {
         then_steps: Vec<Step>,
         else_steps: Vec<Step>,
     },
-    /// A whole-release invocation, resolved by the plan-level `rewrite_oort` pass
-    /// into artefacts built from ordinary ops (so it never reaches the executor).
-    /// Until rewritten it is fully covered (no gap).
+    /// A whole-release invocation, which owlmake does not implement: always a gap.
     Oort(OortSpec),
+}
+
+/// What a build says of an `ontology-release-runner` step.
+fn unsupported_release_runner(spec: &OortSpec) -> String {
+    let dir = if spec.outdir.is_empty() { "." } else { &spec.outdir };
+    format!("owlmake does not implement `ontology-release-runner`, which writes the release files of `{dir}`")
 }
 
 impl Step {
@@ -884,7 +884,8 @@ impl Step {
     /// Human-readable gaps contributed by this step (empty when fully covered).
     pub fn gaps(&self) -> Vec<String> {
         match self {
-            Step::Op(_) | Step::Inert(_) | Step::Shell { .. } | Step::Oort(_) => vec![],
+            Step::Op(_) | Step::Inert(_) | Step::Shell { .. } => vec![],
+            Step::Oort(spec) => vec![unsupported_release_runner(spec)],
             // A boundary is bookkeeping about where one invocation ends, not work.
             Step::Boundary { .. } => vec![],
             Step::File(_) | Step::Jq(_) | Step::Sssom(_) | Step::OwlmakeCli { .. } => vec![],
@@ -905,7 +906,7 @@ impl Step {
         }
     }
     /// The subset of [`Step::gaps`] that owlmake genuinely cannot perform: an
-    /// unimplemented subcommand, or a mapped op with options it can't honour.
+    /// unimplemented command, or a mapped op with options it can't honour.
     /// A shell command is deliberately excluded — those are executed, and fail
     /// loudly at run time if the tool they need is absent, rather than being a
     /// coverage gap.
@@ -914,6 +915,7 @@ impl Step {
             Step::Partial { gaps, .. } => gaps.clone(),
             Step::UnsupportedSubcommand(name) => vec![format!("unsupported ontology subcommand `{name}`")],
             Step::UnsupportedOptions { command, options } => unsupported_options(command, options),
+            Step::Oort(spec) => vec![unsupported_release_runner(spec)],
             Step::MayFail(steps) | Step::OrElse { steps, .. } => {
                 steps.iter().flat_map(|s| s.unrunnable_gaps()).collect()
             }
