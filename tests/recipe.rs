@@ -1322,6 +1322,36 @@ tmp/seed.txt: a.ofn
     }
 }
 
+/// A variable a recipe assigns is read through another one, and by no recipe but its
+/// own, however many times a run plans the configuration: once for the whole of it and
+/// again for each batch of release goals.
+#[test]
+fn a_variable_a_recipe_assigns_is_read_through_another() {
+    let makefile = "\
+SHOW = echo $(T)
+all: out.owl one.txt two.txt
+out.owl: a.ofn
+\trobot annotate -i $< --ontology-iri http://example.org/out.owl -o $@
+one.txt:
+\t$(eval T := 1)
+\t$(SHOW) > $@
+two.txt:
+\t$(eval T := 2)
+\t$(SHOW) > $@
+";
+    for goals in [&["one.txt", "out.owl", "two.txt"][..], &["all"], &[]] {
+        let dir = workdir("assigned-and-read-through-another");
+        std::fs::write(dir.join("a.ofn"), SOURCE).unwrap();
+        std::fs::write(dir.join("Makefile"), makefile).unwrap();
+        let (ok, err) = make_within(&dir, goals, 60).expect("a build that ends");
+        assert!(ok && dir.join("out.owl").exists(), "building {goals:?}:\n{err}");
+        for (file, held) in [("one.txt", "1\n"), ("two.txt", "2\n")] {
+            assert_eq!(std::fs::read_to_string(dir.join(file)).unwrap(), held, "{file}, building {goals:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// What an `$(eval …)` does that no plan can state refuses the plan by name: one that
 /// no recipe holds, one that does more than give a variable a value, one whose value
 /// the run decides, and one whose value another recipe reads, which holds it only in a

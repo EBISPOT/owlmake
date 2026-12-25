@@ -1690,7 +1690,7 @@ impl MakeModel {
         };
         if let Some((name, ":=" | "::=" | "=", value)) = parse_assignment(text) {
             if let Some(file) = self.eval_one_line_read(value, autos) {
-                self.assigned_by_recipes.borrow_mut().entry(name.to_string()).or_default().extend(autos.target().map(str::to_string));
+                self.assigned_by_recipes.borrow_mut().entry(name.to_string()).or_default().extend(autos.recipe_of().map(str::to_string));
                 given.borrow_mut().insert(name.to_string(), Variable::simple(crate::build::recipe::one_line_ref(&file)));
                 return;
             }
@@ -1755,7 +1755,7 @@ impl MakeModel {
                 _ => Variable::simple(now(&value)),
             };
             if !overrides {
-                self.assigned_by_recipes.borrow_mut().entry(name.to_string()).or_default().extend(autos.target().map(str::to_string));
+                self.assigned_by_recipes.borrow_mut().entry(name.to_string()).or_default().extend(autos.recipe_of().map(str::to_string));
             }
             given.borrow_mut().insert(name.to_string(), variable);
         }
@@ -2012,7 +2012,7 @@ impl MakeModel {
             let value = self.value_of(&given, autos, depth + 1);
             return crate::plan::listing::read_again(&value, &mut || self.next_reading());
         }
-        if let (Some(_), Some(target)) = (&autos.given, autos.target()) {
+        if let Some(target) = autos.recipe_of() {
             self.read_unassigned.borrow_mut().entry(name.to_string()).or_default().insert(target.to_string());
         }
         self.value_of_the_builds(name, autos, depth)
@@ -2503,6 +2503,9 @@ impl MakeModel {
     }
 }
 
+/// What [`Autos::bound`] binds each automatic variable to: the name of no file.
+const BOUND: &str = "\u{f8ff}/\u{f8ff}";
+
 /// Automatic variables ($@, $<, $^, $*) and `foreach` loop variables, and what the
 /// lines of a recipe assign.
 #[derive(Debug, Default, Clone)]
@@ -2538,6 +2541,12 @@ impl Autos {
         given.filter(|variable| variable.simple).flat_map(|variable| read(&variable.value)).collect()
     }
 
+    /// The target whose recipe is read with these variables, where one is.
+    fn recipe_of(&self) -> Option<&str> {
+        self.given.as_ref()?;
+        self.target().filter(|target| *target != BOUND)
+    }
+
     /// The variable `name` as a line of the recipe has assigned it.
     fn given(&self, name: &str) -> Option<Variable> {
         self.given.as_ref()?.borrow().get(name).cloned()
@@ -2546,7 +2555,6 @@ impl Autos {
     /// Each automatic variable bound to text no file name holds, so that a value
     /// made of the target being built shows that it is.
     fn bound() -> Autos {
-        const BOUND: &str = "\u{f8ff}/\u{f8ff}";
         let mut autos = Autos::of_a_recipe();
         for automatic in ["@", "<", "^", "+", "?", "*", "|"] {
             autos.set(automatic, BOUND);
