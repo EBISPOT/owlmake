@@ -319,6 +319,9 @@ fn configuration_under(
                 let value = make.expand(&format!("$({name})")).trim().to_string();
                 make.cond_vars.entry(name.clone()).or_insert(value);
             }
+            for (name, words) in &spec.switch_words {
+                make.state_switch_words(name, words);
+            }
             for c in &spec.captures {
                 make.add_capture(&c.name, &c.capture);
             }

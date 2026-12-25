@@ -1112,7 +1112,7 @@ pub fn refresh_imports(
                 .iter()
                 .rev()
                 .find_map(|a| a.strip_prefix(switch)?.strip_prefix('='))
-                .map(crate::plan::is_on)
+                .map(|value| plan.turned_on(switch, value))
         };
         if let Some(on) = assigned("IMP") {
             (r.refresh_imports, r.imports_pinned, r.imports_off) = (on, !on, !on);

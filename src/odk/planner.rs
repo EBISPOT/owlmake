@@ -1253,6 +1253,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     }
     let gating_flags: std::collections::BTreeMap<String, String> =
         make.engine_switches().into_iter().chain(make.cond_vars.clone()).collect();
+    let switch_words = make.switch_vars.iter().map(|flag| (flag.clone(), make.switch_words(flag)));
+    let switch_words = switch_words.filter(|(_, words)| *words != Default::default()).collect();
     let guarded_there: Vec<(String, String)> = under_other_values
         .iter()
         .flat_map(|half| half.guarded.iter().flat_map(|t| half.values.keys().map(|flag| (flag.clone(), t.clone()))))
@@ -1332,6 +1334,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         // Every variable a conditional consulted, with the value that selected
         // the branch whose rules are recorded above.
         gating_flags,
+        switch_words,
         assigned: Default::default(),
         recipe_assignments: Vec::new(),
         exported,
@@ -1462,6 +1465,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // one in a repository that imports nothing.
     let named: std::collections::BTreeSet<String> = plan.switches().into_iter().map(str::to_string).collect();
     plan.gating_flags.retain(|flag, _| named.contains(flag) || !read_both_ways.contains(flag));
+    plan.switch_words.retain(|flag, _| named.contains(flag));
     // Planning the targets expanded their recipes, and may have met more that
     // no plan can state.
     refuse_uncarried(make)?;
@@ -2138,8 +2142,8 @@ fn say_what_steps_do_not<'a>(
     // plan is written.
     let taken_under = |branches: &[crate::plan::Branch], of: &BranchOf| -> Option<crate::plan::Branch> {
         let on = |flag: &str| {
-            let given = of.switches().and_then(|values| values.get(flag)).or_else(|| make.cond_vars.get(flag));
-            given.is_some_and(|value| crate::plan::is_on(value))
+            let given = of.switches().and_then(|values| values.get(flag));
+            given.map_or_else(|| make.has_on(flag), |value| make.turned_on(flag, value))
         };
         crate::plan::chosen_by_switches(branches, |branch| &branch.of, &on).cloned()
     };
@@ -3402,7 +3406,7 @@ fn refresh_groups(
     // Nor does one whose recipes test a switch the configuration leaves off
     // (`MIR = false`): they run, and fetch nothing until a run turns it on.
     let engine_switches = make.engine_switches();
-    let left_off = |flag: &str| engine_switches.get(flag).is_some_and(|value| !crate::plan::is_on(value));
+    let left_off = |flag: &str| engine_switches.get(flag).is_some_and(|value| !make.turned_on(flag, value));
     let mirrors_default = if build_fetches_mirrors && !left_off("MIR") && !left_off("IMP") {
         Freshness::Rebuild
     } else {
@@ -3447,7 +3451,7 @@ fn refresh_groups(
                 name: crate::plan::switch_group_name("PAT"),
                 flag: "PAT".to_string(),
                 targets: vec![format!("{dir}/definitions.owl")],
-                default: if crate::plan::is_on(value) { Freshness::Rebuild } else { Freshness::Keep },
+                default: if make.turned_on("PAT", value) { Freshness::Rebuild } else { Freshness::Keep },
             });
         }
     }
@@ -3515,7 +3519,7 @@ fn attach_branches(
     let mut read = Vec::new();
     for flag in &make.switch_vars {
         let other = make.other_value(flag);
-        let on = crate::plan::is_on(&other);
+        let on = make.turned_on(flag, &other);
         let values: SwitchValues = [(flag.clone(), other)].into();
         let Some(alt_repo) = repo.under(&values) else { continue };
         let mut half = OtherHalf::of(make, values, alt_repo);
@@ -3990,8 +3994,8 @@ type SwitchValues = std::collections::BTreeMap<String, String>;
 /// values of several.
 struct OtherHalf {
     values: SwitchValues,
-    /// The value of each switch the plan is written under.
-    written: SwitchValues,
+    /// The switches the plan is written with on.
+    written: std::collections::HashSet<String>,
     repo: OdkRepo,
     /// Its pattern targets, in the order it defines them, where they are asked for
     /// ([`OtherHalf::patterns`]).
@@ -4136,7 +4140,7 @@ impl OtherHalf {
         let captures = captures.map(|(name, capture)| (name, capture.command)).collect();
         OtherHalf {
             values,
-            written: make.cond_vars.clone(),
+            written: make.cond_vars.keys().filter(|flag| make.has_on(flag)).cloned().collect(),
             repo,
             patterns: Default::default(),
             guarded: Vec::new(),
@@ -4164,13 +4168,13 @@ impl OtherHalf {
 
     /// Whether this half turns a switch on that the plan is written with off.
     fn turns_one_on(&self) -> bool {
-        self.values.values().any(|value| crate::plan::is_on(value))
+        self.values.iter().any(|(flag, value)| self.repo.make.turned_on(flag, value))
     }
 
     /// Whether a switch is on in this half: as it gives it, and any other as the
     /// plan is written, which is what a branch of that switch is not under.
     fn has_on(&self, flag: &str) -> bool {
-        self.values.get(flag).or_else(|| self.written.get(flag)).is_some_and(|value| crate::plan::is_on(value))
+        self.values.get(flag).map_or_else(|| self.written.contains(flag), |value| self.repo.make.turned_on(flag, value))
     }
 
     /// The branch of `a` that the plan has a run of this half take.
@@ -4612,11 +4616,7 @@ fn join_switch_groups(
             group.targets.extend(targets);
             continue;
         }
-        let configured = make.cond_vars.get(flag).map(String::as_str).unwrap_or("");
-        let default = match configured.trim().to_ascii_lowercase().as_str() {
-            "true" | "yes" | "on" | "1" => Freshness::Rebuild,
-            _ => Freshness::Keep,
-        };
+        let default = if make.has_on(flag) { Freshness::Rebuild } else { Freshness::Keep };
         groups.push(RefreshGroup { name: crate::plan::switch_group_name(flag), flag: flag.clone(), targets, default });
     }
 }
@@ -5611,6 +5611,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         refresh_groups: Vec::new(),
         // …and no conditionals either, so no switch can be assigned at all.
         gating_flags: std::collections::BTreeMap::new(),
+        switch_words: Default::default(),
         assigned: Default::default(),
         exported: Default::default(),
         exported_cases: Vec::new(),

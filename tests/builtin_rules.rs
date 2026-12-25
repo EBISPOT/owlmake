@@ -225,7 +225,8 @@ fn a_fixtures_plan_does_not_change_when_its_files_do() {
 /// A run may give either value to every switch a standard build tests, whatever the
 /// repository has of what the switch covers: `om make test IMP=false PAT=false
 /// MIR=false`, the line of the ODK's own workflow, builds a repository that imports
-/// nothing.
+/// nothing. A value is as good as any other the build does not tell it from, and
+/// `IMP=FALSE PAT=FALSE MIR=FALSE`, as repositories spell it, is off.
 #[test]
 fn a_switch_of_the_standard_build_is_given_either_value() {
     let mut held = Vec::new();
@@ -237,10 +238,14 @@ fn a_switch_of_the_standard_build_is_given_either_value() {
             if plan.gating_flags.contains_key(flag) && !switches.contains(flag) {
                 held.push(format!("{}: {flag}", fixture.file_name().unwrap().to_string_lossy()));
             }
+            let (words, stated) = (plan.words_of(flag), plan.stated_values(flag));
+            if switches.contains(flag) && !stated.iter().any(|stated| words.alike(stated, "FALSE") && !plan.turned_on(flag, stated)) {
+                held.push(format!("{}: {flag}=FALSE", fixture.file_name().unwrap().to_string_lossy()));
+            }
         }
         let _ = std::fs::remove_dir_all(&root);
     }
-    assert!(held.is_empty(), "a plan holds these switches at one value: {held:#?}");
+    assert!(held.is_empty(), "a plan does not describe these switches under every value: {held:#?}");
 }
 
 /// A standard build fetches its mirrors again on every build that reaches
@@ -2174,23 +2179,27 @@ fn differences_under(
     plan: &owlmake::plan::Plan,
     values: &BTreeMap<String, String>,
 ) -> anyhow::Result<Vec<String>> {
-    use owlmake::plan::{is_on, ArtefactPlan, Plan};
+    use owlmake::plan::{ArtefactPlan, Plan};
     let Some(repo_there) = repo.under(values) else { return Ok(Vec::new()) };
     let there = repo_there.plan(&[])?;
-    let given: Vec<(String, String)> = plan
+    let given: BTreeMap<String, bool> = plan
         .switches()
         .into_iter()
-        .map(|flag| (flag.to_string(), values.get(flag).or(plan.gating_flags.get(flag)).cloned().unwrap_or_default()))
+        .map(|flag| {
+            let value = values.get(flag).or(plan.gating_flags.get(flag));
+            (flag.to_string(), value.is_some_and(|value| plan.turned_on(flag, value)))
+        })
         .collect();
+    let resolved: Vec<(String, bool)> = given.clone().into_iter().collect();
     // The targets a run of the switches makes, each with how, and what else the plan
     // says of the run: what a bare one makes, and what is exported.
     let makes = |mut plan: Plan| -> (BTreeMap<String, serde_json::Value>, Vec<String>, Plan) {
-        // One the plan leaves out has the value it is written under.
-        let written = plan.gating_flags.clone();
-        let value = |flag: &str| given.iter().find(|(name, _)| name == flag).map(|(_, value)| value).or(written.get(flag));
-        plan.take_variables(&|flag| value(flag).is_some_and(|value| is_on(value)));
-        let plan = owlmake::spec::bind_switches(plan, &given);
-        let off = |flag: &str| given.iter().any(|(name, value)| name == flag && !is_on(value));
+        // One a plan leaves out has the value it is written under.
+        let written: BTreeMap<String, bool> =
+            plan.gating_flags.keys().map(|flag| (flag.clone(), plan.written_on(flag) == Some(true))).collect();
+        plan.take_variables(&|flag| given.get(flag).or(written.get(flag)) == Some(&true));
+        let plan = owlmake::spec::bind_switches(plan, &resolved);
+        let off = |flag: &str| given.get(flag) == Some(&false);
         let groups: Vec<String> =
             plan.refresh_groups.iter().filter(|g| off(&g.flag)).map(|g| g.name.clone()).collect();
         let without = owlmake::build::ruleless(&plan, off("MIR"), off("IMP"), &groups);
@@ -2212,7 +2221,7 @@ fn differences_under(
         let imports = plan.refresh_groups.iter().find(|g| g.name == "imports");
         plan.native_targets.contains(target)
             || plan.imports.iter().any(|i| *target == format!("mirror-{}", i.id))
-            || (values.get("IMP").is_some_and(|value| !is_on(value)) && imports.is_some_and(|g| g.targets.contains(target)))
+            || (values.get("IMP").is_some_and(|value| !plan.turned_on("IMP", value)) && imports.is_some_and(|g| g.targets.contains(target)))
     };
     let ((here, goal_here, plan_here), (there, goal_there, plan_there)) = (makes(repo.plan(&[])?), makes(there));
     // What only such a file is made from is asked for by neither.
@@ -2272,10 +2281,7 @@ fn a_plan_builds_under_each_switch_what_the_configuration_does() {
         let switches: Vec<(String, String)> = plan
             .switches()
             .into_iter()
-            .map(|flag| {
-                let on = plan.gating_flags.get(flag).is_some_and(|value| owlmake::plan::is_on(value));
-                (flag.to_string(), (!on).to_string())
-            })
+            .filter_map(|flag| Some((flag.to_string(), plan.stated_values(flag).pop()?)))
             .collect();
         for (at, one) in switches.iter().enumerate() {
             for two in switches[at..].iter() {

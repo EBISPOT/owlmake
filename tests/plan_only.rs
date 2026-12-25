@@ -7227,8 +7227,11 @@ fn a_switch_only_an_engines_recipes_test_decides_whether_it_runs() {
     let mirrors_off = "IMP = true\nMIR = false\nPAT = false\n";
     // What the module is cut from — the mirror fetched, the one there was, or
     // nothing — and whether the definitions are made.
-    let cases: [(&str, &[&str], &str, bool); 11] = [
+    // A switch is on for the word the recipes test, and for no other that says so.
+    let cases: [(&str, &[&str], &str, bool); 13] = [
         (on, &[], "fetched", true),
+        (on, &["MIR=yes", "PAT=1"], "there", false),
+        ("", &["IMP=yes", "MIR=true"], "kept", false),
         (on, &["MIR=false"], "there", true),
         (on, &["IMP=false"], "kept", true),
         (on, &["IMP=false", "MIR=true", "PAT=false"], "kept", false),

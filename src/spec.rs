@@ -336,6 +336,14 @@ pub struct OwlmakeSpec {
     /// Joined to the standard build's, the stated value winning.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub gating_flags: std::collections::BTreeMap<String, String>,
+    /// How the build tells the values of a switch of `gating_flags` apart, for each it
+    /// does not by comparing it with `true` alone. `ifneq ($(KEEP),false)` gives
+    /// `compared_with: ['false']`: `false` turns `KEEP` off, and any other value leaves
+    /// it on. `held` are the values the build is stated under whose text a step holds:
+    /// a run gives that value and no other like it. Joined to the standard build's, the
+    /// stated words winning.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub switch_words: std::collections::BTreeMap<String, crate::plan::SwitchWords>,
     /// The variables this repository's build configuration assigns and its
     /// build reads, each with its value; `null` for a value no command line
     /// can spell. `om make NAME=value` for one of them gives the value stated
@@ -2047,6 +2055,7 @@ impl OwlmakeSpec {
             xml_entities: plan.xml_entities,
             refresh_groups: Some(plan.refresh_groups.clone()),
             gating_flags: plan.gating_flags.clone(),
+            switch_words: plan.switch_words.clone(),
             assigned: plan.assigned.clone(),
             recipe_assignments: plan.recipe_assignments.iter().map(recipe_values_spec).collect(),
             exported: plan.exported.iter().map(|(name, value)| (name.clone(), Some(value.clone()))).collect(),
@@ -2180,6 +2189,7 @@ impl OwlmakeSpec {
             xml_entities: self.xml_entities,
             refresh_groups: self.refresh_groups.unwrap_or_default(),
             gating_flags: self.gating_flags,
+            switch_words: self.switch_words,
             assigned: self.assigned,
             recipe_assignments: self.recipe_assignments.into_iter().map(recipe_values).collect(),
             exported: self.exported.into_iter().filter_map(|(name, value)| Some((name, value?))).collect(),
@@ -2244,6 +2254,7 @@ impl OwlmakeSpec {
         for (name, value) in &self.gating_flags {
             plan.gating_flags.insert(name.clone(), value.clone());
         }
+        plan.switch_words.extend(self.switch_words.clone());
         // What the file says of a variable replaces what the standard build
         // says of it: one it states assigned is no parameter, and one it
         // states a parameter is no variable the plan is written under, unless it
@@ -2668,14 +2679,15 @@ pub(crate) fn refer_to_version(plan: &Plan, file: &str, dir: &Path) -> Result<Op
 /// the other branch leaves ruleless keep their group membership and are pinned as
 /// before — one switch does both, and the plan says which per target.
 ///
-/// `switches` is every switch this run resolved, as `(flag, value)`.
-pub fn bind_switches(mut plan: Plan, switches: &[(String, String)]) -> Plan {
+/// `switches` is every switch this run resolved, with whether it has it on.
+pub fn bind_switches(mut plan: Plan, switches: &[(String, bool)]) -> Plan {
     use crate::plan::chosen_by_switches;
     // A switch the run resolved no value of is one the plan is written under.
-    let written = plan.gating_flags.clone();
+    let written: std::collections::BTreeMap<String, bool> =
+        plan.gating_flags.keys().map(|flag| (flag.clone(), plan.written_on(flag) == Some(true))).collect();
     let on = |flag: &str| {
-        let value = switches.iter().find(|(f, _)| f == flag).map(|(_, v)| v).or_else(|| written.get(flag));
-        value.is_some_and(|value| crate::plan::is_on(value))
+        let resolved = switches.iter().find(|(f, _)| f == flag).map(|(_, on)| on);
+        resolved.or_else(|| written.get(flag)).is_some_and(|on| *on)
     };
     let mut taken: Vec<(String, String)> = Vec::new();
     for a in plan.artefacts.iter_mut().chain(plan.prerequisites.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
@@ -2695,8 +2707,7 @@ pub fn bind_switches(mut plan: Plan, switches: &[(String, String)]) -> Plan {
     // it off. A run that leaves it off has every one of them, so its group
     // keeps only what the plan has no rule for.
     let off = |flag: &str| {
-        plan.gating_flags.get(flag).is_some_and(|v| !crate::plan::is_on(v))
-            && switches.iter().any(|(f, v)| f == flag && !crate::plan::is_on(v))
+        written.get(flag) == Some(&false) && switches.iter().any(|(f, on)| f == flag && !on)
     };
     let with_a_rule: std::collections::HashSet<&str> = plan
         .artefacts
@@ -4980,6 +4991,14 @@ impl OwlmakeSpec {
             .filter(|(k, v)| base.gating_flags.get(*k) != Some(*v))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
+        // One the standard build tells apart otherwise is stated also where the
+        // repository tells it apart as a file does that says nothing.
+        self.switch_words = mine
+            .gating_flags
+            .keys()
+            .filter(|flag| base.words_of(flag) != mine.words_of(flag))
+            .map(|flag| (flag.clone(), mine.words_of(flag).into_owned()))
+            .collect();
         // The variables its own rules assign, and the standard ones it gives
         // another value.
         // One that is a parameter as well is stated as both.
@@ -5768,6 +5787,7 @@ imports:
             xml_entities: false,
             refresh_groups: vec![],
             gating_flags: Default::default(),
+            switch_words: Default::default(),
             assigned: Default::default(),
             recipe_assignments: Vec::new(),
             exported: Default::default(),
@@ -6588,7 +6608,11 @@ mod format_floor_tests {
         // `input` says that it is made first only where it is among `needs`. The
         // field is as it was. An older build makes it first all the same, and so
         // builds a target this one fails for want of the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "ab5fedc6c6c9dc8a";
+        //
+        // The file says how a build tells the values of a switch apart, where it is not
+        // by the word `true` alone (`switch_words`). An older build does not know the key
+        // and refuses a file that states it, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "4104b8da5d1509fc";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -6760,6 +6784,11 @@ mod round_trip_tests {
                 default: crate::plan::Freshness::Keep,
             }],
             gating_flags: [("BRI".to_string(), "true".to_string())].into_iter().collect(),
+            switch_words: [(
+                "BRI".to_string(),
+                crate::plan::SwitchWords { compared_with: ["false".to_string()].into(), held: ["true".to_string()].into() },
+            )]
+            .into(),
             assigned: [
                 ("SRC".to_string(), Some("x-edit.owl".to_string())),
                 ("FILES".to_string(), None),
@@ -6905,6 +6934,10 @@ mod round_trip_tests {
             back.gating_flags, plan.gating_flags,
             "gating_flags was dropped — a switch the plan cannot vary would then \
              be silently accepted"
+        );
+        assert_eq!(
+            back.switch_words, plan.switch_words,
+            "switch_words was dropped: a run would be given the half of a switch its value sounds like"
         );
         assert_eq!(
             back.assigned, plan.assigned,
@@ -7163,6 +7196,7 @@ mod round_trip_tests {
             xml_entities: false,
             refresh_groups: vec![],
             gating_flags: Default::default(),
+            switch_words: Default::default(),
             assigned: Default::default(),
             recipe_assignments: Vec::new(),
             exported: Default::default(),

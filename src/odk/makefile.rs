@@ -79,6 +79,52 @@ pub fn may_be_among(read: &std::collections::HashSet<String>, names: &std::colle
     })
 }
 
+/// The variables that the recipe line `line` names only where a test of the shell compares
+/// them with a text (`[ $(IMP) = true ]`), each with the text: a value the test takes for
+/// another is as good as that one, and the line holds neither.
+fn compared_in_tests(line: &str) -> Vec<(String, String)> {
+    if !line.contains("$(") && !line.contains("${") || !(line.contains('[') || line.contains("test ")) {
+        return Vec::new();
+    }
+    let mut spaced = String::with_capacity(line.len() + 16);
+    for c in line.trim_start_matches(['@', '-', '+', ' ', '\t']).chars() {
+        match c {
+            ';' | '&' | '|' => spaced.extend([' ', c, ' ']),
+            c => spaced.push(c),
+        }
+    }
+    let words: Vec<&str> = spaced.split_whitespace().collect();
+    let plain = |word: &str| -> String {
+        let quoted = |quote: char| word.strip_prefix(quote).and_then(|w| w.strip_suffix(quote));
+        quoted('"').or_else(|| quoted('\'')).unwrap_or(word).to_string()
+    };
+    let name = |word: &str| -> Option<String> {
+        let word = plain(word);
+        let inside = |open, close| word.strip_prefix(open)?.strip_suffix(close);
+        inside("$(", ")").or_else(|| inside("${", "}")).filter(|n| crate::plan::is_parameter_name(n)).map(str::to_string)
+    };
+    let mut found: Vec<(String, String)> = Vec::new();
+    let mut in_a_test = false;
+    for (at, word) in words.iter().enumerate() {
+        let opens = at == 0 || matches!(words[at - 1], ";" | "&" | "|" | "if" | "elif" | "while" | "until" | "then" | "else" | "do" | "!" | "{");
+        in_a_test = match *word {
+            "[" | "[[" | "test" if opens => true,
+            "]" | "]]" | ";" | "&" | "|" => false,
+            _ => in_a_test,
+        };
+        if !in_a_test || !matches!(*word, "=" | "==" | "!=") || at == 0 || at + 1 == words.len() {
+            continue;
+        }
+        let text = |word: &str| (!word.contains(['$', '`'])).then(|| plain(word));
+        let (before, after) = (words[at - 1], words[at + 1]);
+        found.extend(name(before).zip(text(after)).or_else(|| name(after).zip(text(before))));
+    }
+    let named = |name: &str| references(line).filter(|reference| *reference == Reference::Variable(name)).count();
+    let tests: Vec<String> = found.iter().map(|(name, _)| name.clone()).collect();
+    found.retain(|(name, _)| tests.iter().filter(|n| *n == name).count() == named(name));
+    found
+}
+
 /// Whether `text` refers to the variable `name` at any depth inside function calls.
 pub fn refers_to(text: &str, name: &str) -> bool {
     references(text).any(|reference| reference == Reference::Variable(name))
@@ -351,9 +397,25 @@ pub struct MakeModel {
     ///
     /// [`cond_vars`]: MakeModel::cond_vars
     pub switch_vars: std::collections::BTreeSet<String>,
-    /// The boolean words the conditionals compare each switch with, by its
+    /// The texts the conditionals compare each variable of [`cond_vars`] with, by its
     /// name: `true` for `ifeq ($(BRI),true)`, `yes` for `ifneq ($(X),yes)`.
-    switch_words: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    ///
+    /// [`cond_vars`]: MakeModel::cond_vars
+    compared_with: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The variables that are all there is to an operand of the conditional being read
+    /// ([`MakeModel::comparing`]).
+    comparing: std::cell::RefCell<Vec<String>>,
+    /// The variables that stand nowhere in the recipe line being read but where a test
+    /// compares them ([`compared_in_tests`]).
+    tested: std::cell::RefCell<Vec<String>>,
+    /// The texts the tests of recipes compare each of those with, in every resolution of
+    /// the one configuration.
+    tested_with: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>>,
+    /// The variables whose value this resolution took as text: anywhere but as an
+    /// operand of a conditional, or of a test in a recipe.
+    taken: std::cell::RefCell<std::collections::HashSet<String>>,
+    /// The values each of them had, in every resolution of the one configuration.
+    held: std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>>,
     /// The variables an assignment inside a conditional on a switch gives a
     /// value, in either half: the switch may give each another value, so the plan
     /// is written under the one it has ([`MakeModel::recipe_only_candidates`]).
@@ -864,10 +926,7 @@ impl MakeModel {
             // Conditional directives are handled first so the branch stack stays
             // balanced even inside a currently-inactive region (nested `ifeq`s).
             if let Some(dir) = parse_conditional(trimmed) {
-                if let Directive::If(k) | Directive::ElseIf(k) = &dir {
-                    self.consulted(k);
-                }
-                self.apply_conditional(dir, &mut cond);
+                self.take_conditional(dir, &mut cond);
                 continue;
             }
             let active = cond.iter().all(|c| c.active);
@@ -1031,10 +1090,7 @@ impl MakeModel {
                         continue;
                     }
                     if let Some(dir) = parse_conditional(lt) {
-                        if let Directive::If(k) | Directive::ElseIf(k) = &dir {
-                            self.consulted(k);
-                        }
-                        self.apply_conditional(dir, &mut cond);
+                        self.take_conditional(dir, &mut cond);
                         i += 1;
                         continue;
                     }
@@ -1239,6 +1295,47 @@ impl MakeModel {
         }
     }
 
+    /// Read the conditional directive `dir`: what it consults, and which rules it leaves.
+    fn take_conditional(&mut self, dir: Directive, stack: &mut Vec<CondFrame>) {
+        if let Directive::If(k) | Directive::ElseIf(k) = &dir {
+            *self.comparing.borrow_mut() = Self::operands_alone(k);
+            self.consulted(k);
+        }
+        self.apply_conditional(dir, stack);
+        self.comparing.borrow_mut().clear();
+    }
+
+    /// Read the value of the switch `name` as a conditional on it does, which takes
+    /// none of its text.
+    pub(super) fn value_compared(&self, name: &str) -> String {
+        self.comparing.borrow_mut().push(name.to_string());
+        let value = self.expand(&format!("$({name})")).trim().to_string();
+        self.comparing.borrow_mut().clear();
+        value
+    }
+
+    /// The variable that is the whole of an operand of the conditional `k`, but for the
+    /// blanks around it (`$(strip $(MIR))`). Neither is where both are one: each is then
+    /// told apart by whatever the other holds.
+    fn operands_alone(k: &CondKind) -> Vec<String> {
+        fn inside(text: &str) -> Option<&str> {
+            let within = |open, close| text.trim().strip_prefix(open)?.strip_suffix(close);
+            within("$(", ")").or_else(|| within("${", "}"))
+        }
+        let alone = |operand: &String| -> Option<String> {
+            let name = inside(operand)?;
+            let name = name.strip_prefix("strip ").map_or(Some(name), inside)?;
+            crate::plan::is_parameter_name(name).then(|| name.to_string())
+        };
+        match k {
+            CondKind::Eq(a, b) | CondKind::Ne(a, b) => match (alone(a), alone(b)) {
+                (Some(_), Some(_)) => Vec::new(),
+                (a, b) => a.or(b).into_iter().collect(),
+            },
+            CondKind::Def(name) | CondKind::Ndef(name) => vec![name.trim().to_string()],
+        }
+    }
+
     /// Record what the conditional `k` consults, as the configuration stands
     /// where the conditional is written: the value in force HERE is the one
     /// that selects the branch whose rules the plan records, and a later
@@ -1258,9 +1355,9 @@ impl MakeModel {
             let value = self.expand_for(&tested, &|| super::gate::Structural::conditional(&tested)).trim().to_string();
             if is_switch {
                 self.switch_vars.insert(name.clone());
-                let words = self.words_compared_with(k, &name);
-                self.switch_words.entry(name.clone()).or_default().extend(words);
             }
+            let words = self.words_compared_with(k, &name);
+            self.compared_with.entry(name.clone()).or_default().extend(words);
             self.cond_vars.entry(name).or_insert(value);
         }
     }
@@ -1270,8 +1367,11 @@ impl MakeModel {
     /// consults is recorded as that conditional's is ([`MakeModel::consulted`]).
     pub(super) fn holds_text(&mut self, name: &str) -> bool {
         let test = CondKind::Ne(format!("$({name})"), String::new());
+        *self.comparing.borrow_mut() = Self::operands_alone(&test);
         self.consulted(&test);
-        self.eval_cond(&test)
+        let holds = self.eval_cond(&test);
+        self.comparing.borrow_mut().clear();
+        holds
     }
 
     /// Whether a conditional holds.
@@ -1327,7 +1427,7 @@ impl MakeModel {
     fn tests_a_boolean(&self, k: &CondKind) -> bool {
         let boolean = |s: &str| {
             let operand = self.expand_inner(s, &Autos::default(), 0);
-            !holds_command(&operand) && is_boolean_word(&operand)
+            !holds_command(&operand) && crate::plan::is_boolean_word(&operand)
         };
         match k {
             CondKind::Eq(a, b) | CondKind::Ne(a, b) => boolean(a) || boolean(b),
@@ -1337,25 +1437,60 @@ impl MakeModel {
         }
     }
 
-    /// The boolean words the conditional `k` compares the switch `name` with.
+    /// The texts the conditional `k` compares the variable `name` with: the other operand
+    /// where it is all of one, and nothing where it is part of one, or read by a function.
     fn words_compared_with(&self, k: &CondKind, name: &str) -> Vec<String> {
-        let (CondKind::Eq(a, b) | CondKind::Ne(a, b)) = k else { return Vec::new() };
-        [a, b]
-            .into_iter()
-            .filter(|operand| !refers_to(operand, name))
-            .map(|operand| self.expand_inner(operand, &Autos::default(), 0).trim().to_string())
-            .filter(|word| is_boolean_word(word))
-            .collect()
+        let (a, b) = match k {
+            CondKind::Eq(a, b) | CondKind::Ne(a, b) => (a, b),
+            CondKind::Def(_) | CondKind::Ndef(_) => return vec![String::new()],
+        };
+        if !Self::operands_alone(k).iter().any(|alone| alone == name) {
+            return Vec::new();
+        }
+        let others = [a, b].into_iter().filter(|operand| !refers_to(operand, name));
+        let words = others.map(|operand| self.expand_inner(operand, &Autos::default(), 0).trim().to_string());
+        words.filter(|word| !holds_command(word)).collect()
     }
 
-    /// The value that selects the other half of the conditionals on the switch
-    /// `flag`: the word they compare it with that says the opposite of what the
-    /// configuration sets it to, else `true` for `false` and `false` for `true`.
+    /// How the configuration tells the values of the switch `flag` apart, in what has
+    /// been read of it so far.
+    pub(super) fn switch_words(&self, flag: &str) -> crate::plan::SwitchWords {
+        let Some(mut compared_with) = self.compared_with.get(flag).cloned() else { return Default::default() };
+        compared_with.extend(self.tested_with.borrow().get(flag).into_iter().flatten().cloned());
+        let held = self.held.borrow().get(flag).cloned().unwrap_or_default();
+        // One it is compared with is told from every other as it is.
+        let held = held.difference(&compared_with).cloned().collect();
+        crate::plan::SwitchWords { compared_with, held }
+    }
+
+    /// Take it that a conditional compares the switch `flag` with `word`.
+    pub(super) fn compare_switch_with(&mut self, flag: &str, word: &str) {
+        self.switch_vars.insert(flag.to_string());
+        self.compared_with.entry(flag.to_string()).or_default().insert(word.to_string());
+    }
+
+    /// Take it that the switch `flag` is told apart as `words` says.
+    pub(super) fn state_switch_words(&mut self, flag: &str, words: &crate::plan::SwitchWords) {
+        self.compared_with.insert(flag.to_string(), words.compared_with.clone());
+        self.held.borrow_mut().entry(flag.to_string()).or_default().extend(words.held.iter().cloned());
+    }
+
+    /// Whether the value `value` turns the switch `flag` on.
+    pub(super) fn turned_on(&self, flag: &str, value: &str) -> bool {
+        let compared_with = self.compared_with.get(flag).cloned();
+        let words = compared_with.map(|compared_with| crate::plan::SwitchWords { compared_with, held: Default::default() });
+        words.unwrap_or_default().turned_on_by(value)
+    }
+
+    /// Whether the configuration has the switch `flag` on.
+    pub(super) fn has_on(&self, flag: &str) -> bool {
+        self.turned_on(flag, self.cond_vars.get(flag).map_or("", String::as_str))
+    }
+
+    /// The value that selects the other half of the conditionals on the switch `flag`
+    /// ([`crate::plan::SwitchWords::other`]).
     pub fn other_value(&self, flag: &str) -> String {
-        let on = crate::plan::is_on(self.cond_vars.get(flag).map(String::as_str).unwrap_or(""));
-        let words = self.switch_words.get(flag).into_iter().flatten();
-        let opposite = words.into_iter().find(|word| crate::plan::is_on(word) != on);
-        opposite.cloned().unwrap_or_else(|| (!on).to_string())
+        self.switch_words(flag).other(self.cond_vars.get(flag).map_or("", String::as_str))
     }
 
     /// The variable names a conditional consults, for [`MakeModel::cond_vars`].
@@ -1805,7 +1940,14 @@ impl MakeModel {
     /// run between backticks among them.
     fn expand_with(&self, s: &str, autos: &Autos) -> String {
         let alone = autos.given.is_none().then(|| autos.apart());
-        self.hold_backticks(&self.expand_inner(s, alone.as_ref().unwrap_or(autos), 0))
+        let tests = compared_in_tests(s);
+        for (name, text) in &tests {
+            self.tested_with.borrow_mut().entry(name.clone()).or_default().insert(text.clone());
+        }
+        *self.tested.borrow_mut() = tests.into_iter().map(|(name, _)| name).collect();
+        let expanded = self.expand_inner(s, alone.as_ref().unwrap_or(autos), 0);
+        self.tested.borrow_mut().clear();
+        self.hold_backticks(&expanded)
     }
 
     /// What `$(eval TEXT)` does in a recipe: TEXT is expanded, and each line of what
@@ -2214,6 +2356,12 @@ impl MakeModel {
                     self.reads.borrow_mut().insert(name.to_string());
                 }
                 let value = self.value_of(var, autos, depth + 1);
+                let among = |names: &std::cell::RefCell<Vec<String>>| names.borrow().iter().any(|n| n == name);
+                let compared = among(&self.comparing) || (depth == 0 && among(&self.tested));
+                if !compared && self.taken.borrow_mut().insert(name.to_string()) {
+                    let mut held = self.held.borrow_mut();
+                    held.entry(name.to_string()).or_default().insert(value.trim().to_string());
+                }
                 // Each reference to a variable is a place of its own: what the
                 // value lists, it lists again there.
                 let value = crate::plan::listing::read_again(&value, &mut || self.next_reading());
@@ -3008,13 +3156,6 @@ enum CondKind {
 /// Parse a non-recipe line as a Makefile conditional directive, or `None` if it
 /// is not one. Handles `ifeq`/`ifneq` (both `(a,b)` and quoted `"a" "b"` forms),
 /// `ifdef`/`ifndef`, `else` (bare and `else if…`), and `endif`.
-fn is_boolean_word(text: &str) -> bool {
-    matches!(
-        text.trim().to_ascii_lowercase().as_str(),
-        "true" | "false" | "yes" | "no" | "on" | "off" | "1" | "0"
-    )
-}
-
 fn parse_conditional(trimmed: &str) -> Option<Directive> {
     if trimmed == "endif" {
         return Some(Directive::Endif);
@@ -4811,6 +4952,32 @@ fn shell_word(text: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_variable_only_a_test_compares_is_told_by_what_it_is_compared_with() {
+        let of = |line: &str| {
+            let found = super::compared_in_tests(line);
+            found.iter().map(|(name, text)| format!("{name}={text}")).collect::<Vec<_>>().join(" ")
+        };
+        for (line, compared) in [
+            ("if [ $(IMP) = true ]; then echo a > $@; fi", "IMP=true"),
+            ("@if [ $(MIR) = true ] && [ \"$(IMP)\" != 'no' ]; then echo a; fi", "MIR=true IMP=no"),
+            ("[ true = ${PAT} ] || echo off", "PAT=true"),
+            ("-test $(COMP) == yes; echo b", "COMP=yes"),
+            ("[ \"${NAMES}\" ] && [ $(PAT) = true ]", "PAT=true"),
+            ("[ $(X) = on -a $(Y) = off ]", "X=on Y=off"),
+            // Read as text as well, or compared with what is no text yet.
+            ("[ $(IMP) = true ] && echo $(IMP)", ""),
+            ("[ $(IMP) = $(OTHER) ]", ""),
+            ("[ x$(IMP) = xtrue ]", ""),
+            ("[ $(strip $(IMP)) = true ]", ""),
+            ("echo $(IMP) = true", ""),
+            ("$(MAKE) test IMP=$(IMP)", ""),
+            ("[ -n $(IMP) ]", ""),
+        ] {
+            assert_eq!(of(line), compared, "{line}");
+        }
+    }
+
     /// Text that is not ASCII reads and expands as itself: a message's dash, a
     /// file named in another language, and a `$` before a character of several
     /// bytes, which names a variable as any single character does.
@@ -6311,6 +6478,14 @@ impl MakeModel {
         // A variable only this resolution read is read by the build.
         first.reads.borrow_mut().extend(self.reads.borrow().iter().cloned());
         self.reads = first.reads.clone();
+        for (name, values) in self.held.borrow().iter() {
+            first.held.borrow_mut().entry(name.clone()).or_default().extend(values.iter().cloned());
+        }
+        self.held = first.held.clone();
+        for (name, texts) in self.tested_with.borrow().iter() {
+            first.tested_with.borrow_mut().entry(name.clone()).or_default().extend(texts.iter().cloned());
+        }
+        self.tested_with = first.tested_with.clone();
     }
 
     /// Whether the parameter `name` is the text `text`, as a conditional of

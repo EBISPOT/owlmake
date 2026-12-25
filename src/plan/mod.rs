@@ -1154,11 +1154,80 @@ pub fn is_parameter_name(name: &str) -> bool {
 /// How a step refers to the directory the build runs in, as an absolute path.
 pub const BUILD_DIR_REF: &str = "{curdir}";
 
-/// Whether a switch's value reads as ON. The spellings a build configuration and
-/// a command line use between them, in one place, so a `BRI=1` means what a
-/// `BRI=true` means wherever the question is asked.
+/// Whether the word `value` says ON. Whether a value turns a switch on is what the
+/// configuration compares the switch with to say ([`SwitchWords::turned_on_by`]).
 pub fn is_on(value: &str) -> bool {
     matches!(value.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")
+}
+
+/// How a build tells the values of a switch apart.
+///
+/// A conditional compares a switch with a text: under `ifeq ($(QUICK),true)` the
+/// value `yes` is as good as `false`, and under `ifneq ($(KEEP),false)` the value
+/// `no` is as good as `true`. So a run has the half of the build its value selects,
+/// and not the one the value sounds like.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SwitchWords {
+    /// The texts the configuration compares the switch with, `true` alone where a file
+    /// does not say. The values that are none of them all select the same.
+    #[serde(default = "SwitchWords::true_alone", skip_serializing_if = "SwitchWords::is_true_alone")]
+    pub compared_with: std::collections::BTreeSet<String>,
+    /// The values the build is stated under whose own text it holds, in a step or in
+    /// what a target needs. A run that selects the half stated under one of these
+    /// gives this value, and no other that would select it.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub held: std::collections::BTreeSet<String>,
+}
+
+impl Default for SwitchWords {
+    fn default() -> SwitchWords {
+        SwitchWords { compared_with: SwitchWords::true_alone(), held: Default::default() }
+    }
+}
+
+impl SwitchWords {
+    fn true_alone() -> std::collections::BTreeSet<String> {
+        ["true".to_string()].into()
+    }
+
+    fn is_true_alone(words: &std::collections::BTreeSet<String>) -> bool {
+        words.len() == 1 && words.contains("true")
+    }
+
+    /// Whether `value` turns the switch on. One of the texts it is compared with does
+    /// where it says so ([`is_on`]). Any other value is what none of them is: on where
+    /// they all say off, and off where one says on.
+    pub fn turned_on_by(&self, value: &str) -> bool {
+        let compared = self.compared_with.contains(value.trim()) || self.compared_with.is_empty();
+        if compared { is_on(value) } else { !self.compared_with.iter().any(|word| is_on(word)) }
+    }
+
+    /// Whether the build is the same under the values `a` and `b`.
+    pub fn alike(&self, a: &str, b: &str) -> bool {
+        let (a, b) = (a.trim(), b.trim());
+        let told = |value: &str| self.compared_with.contains(value) || self.held.contains(value);
+        a == b || !(self.compared_with.is_empty() || told(a) || told(b))
+    }
+
+    /// The value a build is stated under for the other half of what `value` selects: the
+    /// boolean word it is compared with that says the opposite, else `true` or `false`,
+    /// else any text that turns the switch the other way.
+    pub fn other(&self, value: &str) -> String {
+        let on = self.turned_on_by(value);
+        let boolean = |word: &&String| is_boolean_word(word) && is_on(word) != on;
+        let plain = (!on).to_string();
+        match self.compared_with.iter().find(boolean) {
+            Some(word) => word.clone(),
+            None if self.turned_on_by(&plain) != on => plain,
+            None => self.compared_with.iter().find(|word| is_on(word) != on).cloned().unwrap_or(plain),
+        }
+    }
+}
+
+/// Whether `text` is a word that says on or off.
+pub fn is_boolean_word(text: &str) -> bool {
+    is_on(text) || matches!(text.trim().to_ascii_lowercase().as_str(), "false" | "no" | "off" | "0")
 }
 
 /// Today's date in the local time zone, `YYYY-MM-DD`.
@@ -1363,6 +1432,9 @@ pub struct Plan {
     /// plan names these, so without them a repo with no build configuration
     /// could not tell an unhonourable switch from a typo.
     pub gating_flags: std::collections::BTreeMap<String, String>,
+    /// How the build tells the values of a switch of `gating_flags` apart, where it is
+    /// not by comparing it with `true` alone.
+    pub switch_words: std::collections::BTreeMap<String, SwitchWords>,
     /// The variables the build configuration assigns and the build reads,
     /// each with the value this plan is written under.
     ///
@@ -1457,6 +1529,34 @@ impl Plan {
     /// The values of the switch `flag` the plan states a case for.
     pub fn switch_values(&self, flag: &str) -> std::collections::BTreeSet<&str> {
         self.switch_cases().filter(|(name, _)| *name == flag).map(|(_, value)| value.as_str()).collect()
+    }
+
+    /// Whether the value `value` turns the switch `flag` on.
+    pub fn turned_on(&self, flag: &str, value: &str) -> bool {
+        self.words_of(flag).turned_on_by(value)
+    }
+
+    /// Whether the plan is written with the switch `flag` on; `None` where the
+    /// configuration gives it no value.
+    pub fn written_on(&self, flag: &str) -> Option<bool> {
+        self.gating_flags.get(flag).map(|value| self.turned_on(flag, value))
+    }
+
+    /// How the build tells the values of the switch `flag` apart.
+    pub fn words_of(&self, flag: &str) -> std::borrow::Cow<'_, SwitchWords> {
+        self.switch_words.get(flag).map_or_else(Default::default, std::borrow::Cow::Borrowed)
+    }
+
+    /// The values the plan states the build under for the switch `flag`: the one it is
+    /// written with, and the one of its other half.
+    pub fn stated_values(&self, flag: &str) -> Vec<String> {
+        let written = self.gating_flags.get(flag).cloned().unwrap_or_default();
+        let mut stated: Vec<String> = self.switch_values(flag).into_iter().map(str::to_string).collect();
+        if stated.is_empty() {
+            stated.push(self.words_of(flag).other(&written));
+        }
+        stated.insert(0, written);
+        stated
     }
 
     /// The switches a run may give either value, by their variables: each that
@@ -1975,6 +2075,39 @@ impl fmt::Display for Plan {
 
 #[cfg(test)]
 mod tests {
+    /// A value turns a switch on by the text it is, among those the build compares the
+    /// switch with, and the other half is stated under a value that selects it.
+    #[test]
+    fn a_switch_is_told_by_the_texts_it_is_compared_with() {
+        let words = |compared_with: &[&str], held: &[&str]| {
+            let of = |texts: &[&str]| texts.iter().map(|text| text.to_string()).collect();
+            SwitchWords { compared_with: of(compared_with), held: of(held) }
+        };
+        // Compared with, the values that turn it on, and those that do not, then a value
+        // and the one its other half is stated under.
+        let cases: [(&[&str], &[&str], &[&str], &[(&str, &str)]); 6] = [
+            (&["true"], &["true"], &["yes", "TRUE", "1", "", "false"], &[("true", "false"), ("yes", "true"), ("", "true")]),
+            (&["false"], &["true", "no", "", "maybe"], &["false"], &[("true", "false"), ("no", "false"), ("false", "true")]),
+            (&["yes"], &["yes"], &["true", "no"], &[("yes", "false"), ("true", "yes")]),
+            (&["true", "false"], &["true"], &["false", "", "yes"], &[("true", "false"), ("", "true")]),
+            (&["true", "fast"], &["true"], &["fast", "no"], &[("true", "false"), ("fast", "true")]),
+            (&["fast"], &["true", "slow"], &["fast"], &[("true", "fast"), ("fast", "true")]),
+        ];
+        for (compared_with, on, off, other) in cases {
+            let words = words(compared_with, &[]);
+            assert!(on.iter().all(|value| words.turned_on_by(value)), "{compared_with:?} {on:?}");
+            assert!(!off.iter().any(|value| words.turned_on_by(value)), "{compared_with:?} {off:?}");
+            for (value, there) in other {
+                assert_eq!(words.other(value), *there, "{compared_with:?} {value}");
+                assert_ne!(words.turned_on_by(value), words.turned_on_by(there), "{compared_with:?} {value}");
+            }
+        }
+        assert!(words(&["true"], &[]).alike("no", "false") && !words(&["true"], &[]).alike("true", "yes"));
+        assert!(!words(&["true", "false"], &[]).alike("no", "false"));
+        // A step that holds the text of `false` is not the step a run given `no` has.
+        assert!(!words(&["true"], &["false"]).alike("no", "false") && words(&["true"], &["false"]).alike(" false", "false"));
+    }
+
     /// As GNU Make 4.3 reads each of these as a goal.
     #[test]
     fn a_name_is_read_without_the_folder_it_is_in_anyway() {
