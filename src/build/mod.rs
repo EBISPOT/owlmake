@@ -23,7 +23,7 @@ pub mod schedule;
 pub use claims::Claims;
 use claims::{circular, claim, Claimed};
 pub(crate) use run_dirs::{is_work_file, RunDirs};
-use run_dirs::made_work_dir;
+use run_dirs::{made_work_dir, shared_file, StepFile};
 
 use crate::plan::made::{goes_on_past, FileUse, Made};
 use crate::plan::{ArtefactPlan, Plan};
@@ -1561,6 +1561,16 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
             // recipe target. An explicit pin holds either way.
             p.explicit || repo.dir.join(&a.target).is_file()
         });
+        // The release did not write the target at `out` itself: its file, where
+        // there is one, is left there too.
+        let stands = |stage: Stage| -> Result<()> {
+            let left = leave_in_output_dir(repo, &a.target, &out);
+            match &left {
+                Ok(()) => stage.finish_ok(),
+                Err(_) => stage.finish_err(),
+            }
+            left
+        };
         if let Some(switch) = pinned {
             if repo.dir.join(&a.target).is_file() {
                 status!("make: `{}` {}", a.target, switch.kept());
@@ -1572,8 +1582,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
                 // instead turned a fetch nothing needed into a failed release.
                 status!("make: `{}` pinned ({switch}), absent — nothing demands it", a.target);
             }
-            stage.finish_ok();
-            return Ok(());
+            return stands(stage);
         }
         // Resolve this artefact's prerequisites now rather than in one pass up
         // front: a prerequisite may itself depend on an *artefact*
@@ -1623,10 +1632,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         // list excludes.
         let mut held = match claim(repo, &a.target) {
             Claimed::Held(held) => held,
-            Claimed::Built => {
-                stage.finish_ok();
-                return Ok(());
-            }
+            Claimed::Built => return stands(stage),
             Claimed::Failed => {
                 stage.finish_err();
                 return Err(Claimed::failed(&a.target));
@@ -1655,8 +1661,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         // and it is among this one's prerequisites.
         if a.made_by.is_some() {
             held.succeed();
-            stage.finish_ok();
-            return Ok(());
+            return stands(stage);
         }
         // A phony target names no file, so it is out of date however old the file
         // that happens to share its name is. `-B`/`--always-make` runs the
@@ -4814,7 +4819,7 @@ fn run_cli_robot_step(
     let terminal = is_terminal_command(name, args);
 
     let unopened = model.unopened;
-    let piped_in = work.join(format!("{name}-chain-in.ofn"));
+    let piped_in = StepFile::new(work, &format!("{name}-chain-in.ofn"));
     crate::io::save_as(&mut model, &piped_in, crate::io::Format::Functional)?;
 
     // The chain files are named relative to OWLMAKE's working directory (`work`
@@ -4886,10 +4891,7 @@ fn run_cli_robot_step(
         argv.push(arg_path(&piped_in));
     }
 
-    let piped_out = work.join(format!("{name}-chain-out.ofn"));
-    if !terminal {
-        let _ = std::fs::remove_file(&piped_out);
-    }
+    let piped_out = StepFile::new(work, &format!("{name}-chain-out.ofn"));
 
     // The handed-over model is written as the root document alone: its
     // `Import(…)` declarations survive, the axioms they stand for do not. The
@@ -7182,7 +7184,10 @@ fn surface_produced(repo: &Repo, target: &str, steps: &[Step], out: &Path) -> Re
         }
         return Ok(());
     }
-    if produced != *out {
+    // An output directory holds a target as a hard link to the file here
+    // ([`mirror_into_ontology_dir`]), so what a step wrote in place is there
+    // already, and copying the file onto itself would empty it.
+    if !recipe::same_file(&produced, out) {
         if let Some(parent) = out.parent() {
             std::fs::create_dir_all(parent).ok();
         }
@@ -7465,17 +7470,35 @@ pub(crate) fn is_same_entry(a: &Path, b: &Path) -> bool {
 /// where the filesystem refuses one. Best-effort: failing to mirror is not a
 /// build failure, the artefact itself is written either way.
 fn mirror_into_ontology_dir(repo: &Repo, target: &str, out: &Path) {
-    let here = repo.dir.join(target);
-    if !out.is_file() || is_same_entry(&here, out) {
-        return;
+    let _ = leave_also_at(out, &repo.dir.join(target));
+}
+
+/// Leave in the output directory a release artefact the release did not write
+/// there itself: one a target before it made in `src/ontology` (a test that reads
+/// the release), one another target's steps made, or one a switch keeps as it
+/// stands. The output directory then holds the release, whichever of its targets
+/// came first. One that cannot be left there is an error, since the directory is
+/// what the run was asked for.
+fn leave_in_output_dir(repo: &Repo, target: &str, out: &Path) -> Result<()> {
+    leave_also_at(&repo.dir.join(target), out).with_context(|| format!("leaving `{target}` at {}", out.display()))
+}
+
+/// Have `to` be the file `from` is, where there is one and it is not so already:
+/// a hard link, or a copy where the filesystem refuses one.
+fn leave_also_at(from: &Path, to: &Path) -> std::io::Result<()> {
+    if !from.is_file() || recipe::same_file(from, to) {
+        return Ok(());
     }
-    if let Some(parent) = here.parent() {
-        let _ = std::fs::create_dir_all(parent);
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)?;
     }
-    let _ = std::fs::remove_file(&here);
-    if std::fs::hard_link(out, &here).is_err() {
-        let _ = std::fs::copy(out, &here);
+    if to.symlink_metadata().is_ok() {
+        std::fs::remove_file(to)?;
     }
+    if std::fs::hard_link(from, to).is_err() {
+        std::fs::copy(from, to)?;
+    }
+    Ok(())
 }
 
 /// make's up-to-date test: `target` exists and its mtime is at least that of every
@@ -9008,22 +9031,21 @@ fn step_input(repo: &Repo, name: &str, what: &str) -> Result<Option<PathBuf>> {
 /// than out of the repo is worth seeing in a log. The file holds the ontology the
 /// import names, so a coded answer is decoded.
 fn fetch_import_iri(iri: &str, dir: &Path) -> Result<PathBuf> {
-    let fetched = made_work_dir(dir)?.join("imports");
-    std::fs::create_dir_all(&fetched)?;
+    // Each IRI has a name of its own: what stands for a character a file name
+    // cannot hold says which character it is.
     let name: String = iri
-        .trim_start_matches("http://")
-        .trim_start_matches("https://")
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+        .map(|c| match c {
+            '.' | '-' => c.to_string(),
+            c if c.is_ascii_alphanumeric() => c.to_string(),
+            c => format!("_{:x}_", u32::from(c)),
+        })
         .collect();
-    let path = fetched.join(name);
-    if path.exists() {
-        return Ok(path);
-    }
-    status!("import: owl:imports <{iri}> (network — not in the catalog)");
-    let bytes = crate::io::http_get(iri, crate::io::Coding::Decoded)?;
-    std::fs::write(&path, &bytes)?;
-    Ok(path)
+    shared_file(dir, &name, |file| {
+        status!("import: owl:imports <{iri}> (network — not in the catalog)");
+        let bytes = crate::io::http_get(iri, crate::io::Coding::Decoded)?;
+        Ok(std::fs::write(file, &bytes)?)
+    })
 }
 
 /// Files imported (`owl:imports`) by the current model, resolved via the catalog.
@@ -9513,8 +9535,7 @@ fn build_seed(repo: &Repo, seed_rel: &str, work: &Path) -> Result<PathBuf> {
 
     // The query input is the merged source (`SRCMERGED`): the edit ontology
     // (imports dropped) plus the components/patterns in `$(OTHER_SRC)`.
-    let srcmerged = build_srcmerged(repo, work)?;
-    let model = crate::io::load(&srcmerged)?;
+    let model = crate::io::load(&build_srcmerged(repo, work)?)?;
     let q = Queryable::from_model(&model)?;
 
     // Gather query files from this target's recorded steps and those of any
@@ -9574,7 +9595,8 @@ fn build_seed(repo: &Repo, seed_rel: &str, work: &Path) -> Result<PathBuf> {
         terms.insert(iri);
     }
 
-    let out = work.join(Path::new(seed_rel).file_name().unwrap_or(std::ffi::OsStr::new("seed.txt")));
+    let name = Path::new(seed_rel).file_name().unwrap_or(std::ffi::OsStr::new("seed.txt"));
+    let out = StepFile::new(work, &name.to_string_lossy()).kept();
     std::fs::write(&out, terms.into_iter().collect::<Vec<_>>().join("\n") + "\n")?;
     status!("import:   built seed {} ({} terms)", out.display(), std::fs::read_to_string(&out)?.lines().count());
     Ok(out)
@@ -9584,17 +9606,17 @@ fn build_seed(repo: &Repo, seed_rel: &str, work: &Path) -> Result<PathBuf> {
 /// `$(OTHER_SRC)`. The OBO edit loader drops `import:` lines, so the result is
 /// already import-free — the same ontology a `remove --select imports` + `merge`
 /// produces.
-fn build_srcmerged(repo: &Repo, work: &Path) -> Result<PathBuf> {
+fn build_srcmerged(repo: &Repo, work: &Path) -> Result<StepFile> {
     let mut inputs = Vec::new();
     if let Some(src) = edit_file(repo) {
         inputs.push(src);
     }
     inputs.extend(other_src(repo, &[])?);
-    let out = work.join("srcmerged.ofn");
+    let out = StepFile::new(work, "srcmerged.ofn");
     cmd::merge::run(cmd::merge::Args {
         inputs,
         input_globs: Vec::new(),
-        output: Some(out.clone()),
+        output: Some(out.to_path_buf()),
         format: None,
         include_annotations: None,
         collapse_import_closure: None,
