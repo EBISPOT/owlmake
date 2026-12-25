@@ -5588,7 +5588,8 @@ fn mirror_input_newer_than(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Pa
 /// import's term list, so a new term reaches the mirror through both rules.
 /// A file no rule makes is a source, read as it stands: one the steps read for
 /// what it holds, a pinned address, has to be there, whether or not the mirror is
-/// made again.
+/// made again. What the rule needs made before it and is not made from is brought
+/// up to date after those.
 fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()> {
     if imp.mirror_steps.is_empty() {
         return Ok(());
@@ -5598,7 +5599,7 @@ fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()
         held.extend(crate::plan::file_refs(text).into_iter().map(str::to_string));
         Ok(None)
     })?;
-    for input in &imp.mirror_inputs {
+    for input in imp.mirror_inputs.iter().chain(&imp.mirror_order_only) {
         let rel = mirror_input_path(input);
         if repo.target(&rel).is_some() {
             let mut seen = std::collections::HashSet::new();
