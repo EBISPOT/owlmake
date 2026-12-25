@@ -405,18 +405,89 @@ fn runs_without_a_shell(s: &Step) -> bool {
 
 /// Parse one shell command line (already variable-expanded) into steps.
 pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
-    parse_commands(cmd, robot_prefix, false)
+    parse_commands(cmd, robot_prefix, Place::Line)
 }
 
-/// [`parse_command`], for a line of a recipe or, `in_branch`, for a command of
-/// an `if`'s body.
+/// A recipe line without the characters make takes off its front (`@`, `+`, `-`,
+/// in any order), and whether a `-` is one of them: make goes on past such a line
+/// whatever it comes to.
+pub(crate) fn recipe_prefix(line: &str) -> (&str, bool) {
+    let command = line.trim_start_matches([' ', '\t', '@', '+', '-']);
+    (command, line[..line.len() - command.len()].contains('-'))
+}
+
+/// Parse one line of a recipe as make hands it to its shell: a command line, which
+/// may fail where the recipe marks it with a `-`.
+pub(crate) fn parse_recipe_line(line: &str, robot_prefix: &str) -> Vec<Step> {
+    match recipe_prefix(line) {
+        (command, true) => parse_commands(command, robot_prefix, Place::ToleratedLine),
+        (_, false) => parse_command(line, robot_prefix),
+    }
+}
+
+/// The step that hands a line of a recipe to its shell whole.
+pub(crate) fn whole_line(line: &str) -> Step {
+    match recipe_prefix(line) {
+        (command, true) => Step::MayFail(vec![shell_step(command.trim_end().to_string())]),
+        (_, false) => shell_step(line.trim().to_string()),
+    }
+}
+
+/// Where a command line stands in its recipe.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// A line of the recipe, or a command of one.
+    Line,
+    /// A line the recipe goes on past whatever it comes to ([`recipe_prefix`]).
+    ToleratedLine,
+    /// A command of an `if`'s body.
+    Branch,
+}
+
+/// [`parse_command`], for a command line that stands at `place`.
 ///
 /// The ontology a recipe opens is the target's input, which the plan states
 /// beside its steps. What a branch opens is known when its test is answered, so
 /// each ontology command in one says itself which file or IRI it reads. So does
 /// one in a list another command answers for (`robot … || touch $@`), which has
 /// failed where it finds no input.
-fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
+fn parse_commands(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
+    let steps = parse_lists(cmd, robot_prefix, place);
+    // Each of its lists may fail, the last one too, and past one that fails the
+    // line goes on to the next.
+    if place != Place::ToleratedLine || steps.iter().all(only_says) {
+        return steps;
+    }
+    let mut out = Vec::new();
+    let mut list = Vec::new();
+    for step in steps {
+        match step {
+            Step::MayFail(_) => {
+                out.extend((!list.is_empty()).then(|| Step::MayFail(std::mem::take(&mut list))));
+                out.push(step);
+            }
+            step => list.push(step),
+        }
+    }
+    out.extend((!list.is_empty()).then(|| Step::MayFail(list)));
+    out
+}
+
+/// Whether a step does nothing but say something on the console.
+fn only_says(step: &Step) -> bool {
+    match step {
+        Step::Inert(_) | Step::File(FileOp::Print { dst: None, .. }) => true,
+        Step::Shell { command, .. } => {
+            !crate::build::recipe::has_pipe(command)
+                && SimpleCommand::read(command)
+                    .is_some_and(|c| c.redirections.is_empty() && c.words.first().is_some_and(|w| w == "echo"))
+        }
+        _ => false,
+    }
+}
+
+/// The steps of the lists of commands of `cmd`.
+fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
     // A shell `if … then … [else …] fi` construct is one logical command whose
     // internal `;` separators bind the block together — splitting it on `;` would
     // strand an `if` from its `then`/`fi`. Decompose it into a structured
@@ -475,7 +546,7 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
     for (idx, (sub, _)) in seq.iter().enumerate() {
         let before = idx.checked_sub(1).and_then(|p| seq[p].1);
         let after_or = matches!(before, Some(ShellSep::Or));
-        let opens_its_own = in_branch || answered_for(&seq[idx..]);
+        let opens_its_own = place == Place::Branch || answered_for(&seq[idx..]);
         if matches!(before, Some(ShellSep::Semi)) {
             (list, list_steps) = (idx, steps.len());
             // A `;` with nothing after it ends the line's last list.
@@ -648,9 +719,10 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
                 // as the line it is, in a process that writes to that file. One the
                 // plan cannot carry out is still named as such.
                 //
-                // Where the command is the whole line, the plan can say where its
-                // recipe's console output goes instead ([`chain_stdout_file`]).
-                let alone = seq.len() == 1 && !in_branch;
+                // Where the command is the whole line, and its failure the recipe's,
+                // the plan can say where its recipe's console output goes instead
+                // ([`chain_stdout_file`]).
+                let alone = seq.len() == 1 && place == Place::Line;
                 let kept = errors_go_to_a_file(&command.redirections)
                     || printed_to.is_some_and(|(file, append)| file != "/dev/null" && (append || !alone));
                 if kept && chain.iter().all(|s| s.gaps().is_empty()) {
@@ -757,16 +829,6 @@ fn going_on_past_each(mut lists: Vec<Vec<Step>>) -> Vec<Step> {
             Step::Shell { command, .. } => crate::build::held_fetch::fetches(command),
             _ => false,
         })
-    };
-    // A message to the console is all these do.
-    let only_says = |s: &Step| match s {
-        Step::Inert(_) | Step::File(FileOp::Print { dst: None, .. }) => true,
-        Step::Shell { command, .. } => {
-            !crate::build::recipe::has_pipe(command)
-                && SimpleCommand::read(command)
-                    .is_some_and(|c| c.redirections.is_empty() && c.words.first().is_some_and(|w| w == "echo"))
-        }
-        _ => false,
     };
     let last = lists.pop().unwrap_or_default();
     let mut out = Vec::new();
@@ -2506,7 +2568,7 @@ fn parse_if_body(toks: &[IfTok], pos: &mut usize, robot_prefix: &str) -> Option<
             // another command answers for ([`goes_on_to_an_answered_list`]).
             IfTok::Stmt(s) if !lists.is_empty() && answered_for(&split_shell_seq(s)) => return None,
             IfTok::Stmt(s) => {
-                lists.push(parse_commands(s, robot_prefix, true));
+                lists.push(parse_commands(s, robot_prefix, Place::Branch));
                 *pos += 1;
             }
             // A stray `then` inside a body is malformed.
@@ -3227,6 +3289,30 @@ mod tests {
             let steps: Vec<String> = parse_command(line, "robot").iter().map(Step::label).collect();
             assert_eq!(steps, labels, "{line}");
         }
+    }
+
+    /// A line a recipe marks with a `-` may fail, and so may each of the lists of
+    /// commands its `;` part, a download among them. What only says something
+    /// cannot. A `-` ahead of any other command of the line is part of its name.
+    #[test]
+    fn a_line_marked_with_a_dash_may_fail() {
+        for (line, labels) in [
+            ("-cp a b", &["cp a → b (may fail)"] as &[&str]),
+            ("@- +cp a b", &["cp a → b (may fail)"]),
+            ("-cp a b && cp c d", &["cp a → b, cp c → d (may fail)"]),
+            ("-cp a b ; cp c d", &["cp a → b (may fail)", "cp c → d (may fail)"]),
+            ("-cp a b || true", &["cp a → b (may fail)"]),
+            ("-curl -o x http://example.org/x", &["fetch http://example.org/x → x (may fail)"]),
+            ("-echo a", &["echo a"]),
+            ("-", &[]),
+            ("@cp a b", &["cp a → b"]),
+        ] {
+            let mut steps = parse_recipe_line(line, "robot");
+            steps.retain(|s| !matches!(s, Step::Inert(_)));
+            assert_eq!(steps.iter().map(Step::label).collect::<Vec<_>>(), labels, "{line}");
+        }
+        assert_eq!(whole_line("-cd a && b").label(), format!("{} (may fail)", whole_line("cd a && b").label()));
+        assert!(matches!(&parse_recipe_line("true ; -b", "robot")[..], [Step::Shell { command, .. }] if command == "-b"));
     }
 
     /// A line its shell refuses is one step, the line, and any other is read as the

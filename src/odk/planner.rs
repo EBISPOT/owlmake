@@ -757,7 +757,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                 }
                 text
             };
-            let steps = robot::parse_command(&words, &robot_prefix);
+            let steps = robot::parse_recipe_line(&words, &robot_prefix);
             let mut tests = Vec::new();
             // A line runs the program its value names, whichever variable
             // names it.
@@ -781,7 +781,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             stated.extend(unplaced.iter().filter(|(_, left)| **left > 0).map(|(name, _)| name.to_string()));
             // A reading that changes which steps owlmake reads the line as —
             // one of its own commands left to a shell — is one the plan states.
-            if shape(&steps) != shape(&robot::parse_command(&valued(&words), &robot_prefix)) {
+            if shape(&steps) != shape(&robot::parse_recipe_line(&valued(&words), &robot_prefix)) {
                 stated.extend(unplaced.keys().map(|name| name.to_string()));
             }
             // A test the configuration's values would decide.
@@ -2299,7 +2299,7 @@ fn plan_rule_read(
         if stdout_file.is_none() && !as_lines {
             stdout_file = robot::chain_stdout_file(&expanded, robot_prefix);
         }
-        let mut line_steps = if shell_line { vec![robot::shell_step(expanded.trim().to_string())] } else { read };
+        let mut line_steps = if shell_line { vec![robot::whole_line(&expanded)] } else { read };
         // A later line that is ITSELF a robot invocation naming its OWN input opens
         // a new pipeline over that input: a separate process shares nothing with
         // the last but files. Recording the boundary only for a line that happens
@@ -5075,7 +5075,7 @@ fn own_mirrors(repo: &OdkRepo, imports: &[ImportPlan], merged_cached: bool) -> V
 /// Whether a recipe line invokes robot at all — as against running a script, a
 /// sub-make, or one of the other tools a recipe reaches for.
 fn is_robot_line(cmd: &str, robot_prefix: &str) -> bool {
-    cmd.split(['|', ';', '&']).any(|seg| {
+    robot::recipe_prefix(cmd).0.split(['|', ';', '&']).any(|seg| {
         let toks = robot::tokenize(seg);
         !toks.is_empty() && robot::is_robot(&toks, robot_prefix)
     })
@@ -5101,7 +5101,7 @@ pub(super) fn first_robot_iri_input(cmd: &str, robot_prefix: &str) -> Option<Str
 /// given first, so it opens over its first `--input`, or over its first
 /// `--input-iri` where it is given no `--input`.
 pub(super) fn opening_robot_input(cmd: &str, robot_prefix: &str) -> Option<String> {
-    for seg in cmd.split(['|', ';', '&']) {
+    for seg in robot::recipe_prefix(cmd).0.split(['|', ';', '&']) {
         let toks = robot::tokenize(seg);
         if toks.is_empty() || !robot::is_robot(&toks, robot_prefix) {
             continue;
@@ -5143,7 +5143,7 @@ pub(super) fn opening_robot_input(cmd: &str, robot_prefix: &str) -> Option<Strin
 /// not a file the executor can thread a model from. That case is
 /// [`first_robot_iri_input`].
 pub(super) fn first_robot_input(cmd: &str, robot_prefix: &str) -> Option<String> {
-    for seg in cmd.split(['|', ';', '&']) {
+    for seg in robot::recipe_prefix(cmd).0.split(['|', ';', '&']) {
         let toks = robot::tokenize(seg);
         // `is_robot` indexes `toks[0]`, and splitting on `&` yields empty segments
         // for the `&&` in `curl … && robot remove …`.
@@ -5178,7 +5178,7 @@ pub(super) fn first_robot_input(cmd: &str, robot_prefix: &str) -> Option<String>
 /// want of one: `cat $<` and `cd $(DIR)` leave nothing behind, and the recipe
 /// still stops at them when what they name is not there.
 fn recorded_steps(cmd: &str, robot_prefix: &str) -> Vec<Step> {
-    let mut steps = fold_static_branches(robot::parse_command(cmd, robot_prefix));
+    let mut steps = fold_static_branches(robot::parse_recipe_line(cmd, robot_prefix));
     drop_inert(&mut steps);
     steps
 }
@@ -5189,7 +5189,7 @@ fn recorded_steps(cmd: &str, robot_prefix: &str) -> Vec<Step> {
 fn steps_of_line(line: &str, robot_prefix: &str, as_lines: bool) -> Vec<Step> {
     let steps = reading_files_when_run(recorded_steps(line, robot_prefix), line);
     if as_lines && steps.iter().any(works_on_an_ontology) && steps.iter().all(|s| s.gaps().is_empty()) {
-        return vec![robot::shell_step(line.trim().to_string())];
+        return vec![robot::whole_line(line)];
     }
     steps
 }

@@ -72,19 +72,15 @@ fn external_script_resolves_bundled_tool_via_shim() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `&&`/`;`-separated commands run in sequence, and a leading `-` makes a failing
-/// line non-fatal (the ignore-errors prefix a recipe line may carry).
+/// `&&`/`;`-separated commands run in sequence, and a line that fails is an error.
 #[test]
-fn sequencing_and_ignore_errors() {
+fn commands_run_in_sequence_and_a_line_that_fails_is_an_error() {
     let dir = workdir("seq");
     run("mkdir -p a/b && touch a/b/c.txt ; touch a/d.txt", &dir);
     assert!(dir.join("a/b/c.txt").exists());
     assert!(dir.join("a/d.txt").exists());
 
-    // A bare failing line aborts…
     assert!(recipe::run_line("rm does-not-exist", &dir, Path::new(BIN), "robot", &[]).is_err());
-    // …but with the `-` prefix it is ignored.
-    recipe::run_line("-rm does-not-exist", &dir, Path::new(BIN), "robot", &[]).unwrap();
 
     let _ = std::fs::remove_dir_all(&dir);
 }
