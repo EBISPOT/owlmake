@@ -5294,7 +5294,10 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     // `mirror/lipidmaps.owl` is `template --template ../templates/lipidmaps.tsv`,
     // annotated and converted.
     let opening = rest.iter().find(|s| !matches!(s, Step::Op(Op::Prefixes { .. })));
-    let reads_no_ontology = matches!(opening, Some(Step::Op(Op::Template { merge: false, .. })));
+    // Nor does one whose commands each open a file of their own:
+    // `if [ -f tmp/download.owl ]; then robot convert -i tmp/download.owl …; fi`.
+    let reads_no_ontology =
+        matches!(opening, Some(Step::Op(Op::Template { merge: false, .. }))) || !model_read_by(rest);
     let from_file = |p: PathBuf| crate::io::load(&p).map(|model| (model, Some(p)));
     // The ontology the pipeline starts from, and the file it was read from
     // where it was read from one.
@@ -5337,10 +5340,12 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     // The steps stage the mirror at `tmp/mirror-<id>.owl` by their own outputs,
     // and `install_staged_mirror` puts it in place; the model is written there
     // only for a pipeline that names no output of its own.
-    // The model is saved below only where the steps wrote no mirror in this run.
+    // The model is saved below only where the steps wrote no mirror in this run,
+    // and where they opened an ontology: those of a branch not taken leave the
+    // mirror as it is.
     let mut model = run_steps(repo, rest, model, &catalog, &work, Some(&rel), false, false, src.as_deref(), &mut Made::OnDisk)
         .with_context(|| format!("building mirror for import `{}`", imp.id))?;
-    if written(&staged) == staged_before && written(dest) == dest_before {
+    if !model.unopened && written(&staged) == staged_before && written(dest) == dest_before {
         if let Some(parent) = staged.parent() {
             std::fs::create_dir_all(parent)?;
         }
