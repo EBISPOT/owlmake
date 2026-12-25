@@ -1289,6 +1289,38 @@ pub enum Condition {
     Shell(String),
 }
 
+/// Split on whitespace, keeping a quoted run together and dropping the
+/// quotes. `None` if a quote is left open.
+fn shell_words(s: &str) -> Option<Vec<String>> {
+    let (mut out, mut cur, mut quote, mut started) = (Vec::new(), String::new(), None, false);
+    for c in s.chars() {
+        match (quote, c) {
+            (Some(q), _) if c == q => quote = None,
+            (Some(_), _) => cur.push(c),
+            (None, '"') | (None, '\'') => {
+                quote = Some(c);
+                started = true;
+            }
+            (None, _) if c.is_whitespace() => {
+                if started {
+                    out.push(std::mem::take(&mut cur));
+                    started = false;
+                }
+            }
+            (None, _) => {
+                cur.push(c);
+                started = true;
+            }
+        }
+    }
+    quote.is_none().then(|| {
+        if started {
+            out.push(cur);
+        }
+        out
+    })
+}
+
 impl Condition {
     /// Parse a shell test (`[ -s foo.tsv ]`, `test -f foo`, …) into a typed
     /// condition, falling back to [`Condition::Shell`] for anything unrecognised.
@@ -1301,7 +1333,17 @@ impl Condition {
             .map(str::trim)
             .or_else(|| t.strip_prefix("test ").map(str::trim))
             .unwrap_or(t);
-        let toks: Vec<&str> = inner.split_whitespace().collect();
+        // A path in quotes is what stands between them. One the shell still works
+        // something out in is the shell's to read.
+        let quoted = inner.contains(['"', '\'']);
+        if quoted && inner.contains(['$', '`', '\\', '*', '?', '[']) {
+            return Condition::Shell(raw.to_string());
+        }
+        let unquoted = if quoted { shell_words(inner) } else { None };
+        let toks: Vec<&str> = match &unquoted {
+            Some(words) => words.iter().map(String::as_str).collect(),
+            None => inner.split_whitespace().collect(),
+        };
         match toks.as_slice() {
             ["-e", f] | ["-f", f] => Condition::FileExists(f.to_string()),
             ["-s", f] => Condition::FileNonEmpty(f.to_string()),
@@ -1335,54 +1377,34 @@ impl Condition {
                 .and_then(|s| s.strip_suffix(']'))
                 .map(str::trim)
                 .or_else(|| t.strip_prefix("test ").map(str::trim))?;
+            // What only a shell can say: a backslash, which quotes too, and a
+            // pattern of file names outside quotes.
+            let mut quote = None;
+            if inner.chars().any(|c| {
+                match quote {
+                    Some(q) if c == q => quote = None,
+                    None if matches!(c, '"' | '\'') => quote = Some(c),
+                    _ => {}
+                }
+                c == '\\' || (quote.is_none() && matches!(c, '*' | '?' | '[' | '~'))
+            }) {
+                return None;
+            }
+            // What is compared is what the shell makes of the words, `yes` of `"yes"`.
             let words = shell_words(inner)?;
             match words.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-                [a, "=" | "==", b] => Some(a == b),
+                [a, "=", b] => Some(a == b),
+                // Equality to some shells and an error to others.
+                [_, "==", _] => None,
                 [a, "!=", b] => Some(a != b),
-                // `[ "TEXT" ]`, `[ -n "…" ]`, `[ -z "…" ]`: true exactly when the
-                // one argument is not empty.
-                [] => Some(false), // `[ ]`
-                [a] => Some(!a.is_empty()),
+                // `[ "TEXT" ]`, `[ -n "…" ]`, `[ -z "…" ]`: a one-argument test,
+                // true exactly when the argument is not empty.
+                [] => Some(false),                   // `[ ]`
+                [a] => Some(!a.is_empty()),          // one argument: non-empty?
                 ["-n", a] => Some(!a.is_empty()),
                 ["-z", a] => Some(a.is_empty()),
                 _ => None, // `-f`, `-d`, `-s`, … are about the filesystem, not the plan
             }
-        }
-        /// The words of `s` as a shell reads them: a quoted run is together, and
-        /// its quotes are none of the text, so `"true"` is the word `true`. `None`
-        /// where a quote is left open, and for what only a shell can say: a
-        /// backslash, and a pattern of file names outside quotes.
-        fn shell_words(s: &str) -> Option<Vec<String>> {
-            let (mut out, mut cur, mut quote, mut started) = (Vec::new(), String::new(), None, false);
-            for c in s.chars() {
-                if c == '\\' || (quote.is_none() && matches!(c, '*' | '?' | '[' | '~')) {
-                    return None;
-                }
-                match (quote, c) {
-                    (Some(q), _) if c == q => quote = None,
-                    (Some(_), _) => cur.push(c),
-                    (None, '"') | (None, '\'') => {
-                        quote = Some(c);
-                        started = true;
-                    }
-                    (None, _) if c.is_whitespace() => {
-                        if started {
-                            out.push(std::mem::take(&mut cur));
-                            started = false;
-                        }
-                    }
-                    (None, _) => {
-                        cur.push(c);
-                        started = true;
-                    }
-                }
-            }
-            quote.is_none().then(|| {
-                if started {
-                    out.push(cur);
-                }
-                out
-            })
         }
         // `&&` and `||` bind alike and from the left: `a || b && c` is
         // `(a || b) && c`.
@@ -1457,11 +1479,17 @@ mod tests {
         assert_eq!(decided("[ false = true ]"), Some(false));
         assert_eq!(decided("[ a != b ]"), Some(true));
         assert_eq!(decided("[ \"true\" = true ]"), Some(true));
-        assert_eq!(decided("[ true = 'true' ] && [ \"true\" == \"true\" ]"), Some(true));
+        assert_eq!(decided("[ true = 'true' ] && [ \"true\" = \"true\" ]"), Some(true));
         assert_eq!(decided("[ \"false\" = true ]"), Some(false));
         assert_eq!(decided("[ \"true\" != true ]"), Some(false));
         assert_eq!(decided("[ \"\" = true ]"), Some(false));
         assert_eq!(decided("[ \"a b\" = 'a b' ]"), Some(true));
+        assert_eq!(decided("[ \"yes\" = yes ]"), Some(true));
+        assert_eq!(decided("[ 'a  b' = \"a  b\" ]"), Some(true));
+        assert_eq!(decided("[ \"a\" != 'a' ]"), Some(false));
+        assert_eq!(decided("[ \"\" = yes ]"), Some(false));
+        assert_eq!(decided("[ a\\ b = ab ]"), None);
+        assert_eq!(decided("[ a == a ]"), None);
         assert_eq!(decided("[ \"some names\" ]"), Some(true));
         assert_eq!(decided("[ \"\" ]"), Some(false));
         assert_eq!(decided("[ -z \"\" ]"), Some(true));
@@ -1471,6 +1499,21 @@ mod tests {
         assert_eq!(decided("[ -f made.txt ]"), None);
         assert_eq!(decided("[ *.txt = a.txt ]"), None);
         assert_eq!(decided("[ \"a\\\"b\" = a ]"), None);
+    }
+
+    /// A test of a path names the path its quotes hold, and is the shell's where
+    /// the shell works the path out.
+    #[test]
+    fn a_test_of_a_quoted_path_names_the_path() {
+        for (test, read) in [
+            ("[ -f \"a.txt\" ]", Condition::FileExists("a.txt".into())),
+            ("[ ! -e 'a b.txt' ]", Condition::FileMissing("a b.txt".into())),
+            ("test -s \"a\".txt", Condition::FileNonEmpty("a.txt".into())),
+            ("[ -d \"$D\" ]", Condition::Shell("[ -d \"$D\" ]".into())),
+            ("[ -f \"*.txt\" ]", Condition::Shell("[ -f \"*.txt\" ]".into())),
+        ] {
+            assert_eq!(Condition::parse(test), read, "{test}");
+        }
     }
 
     /// What is read when the recipe runs is decided then: a file's contents,

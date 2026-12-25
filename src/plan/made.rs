@@ -80,7 +80,7 @@ impl FileUse {
             FileOp::Mkdir { .. } => (false, false),
             FileOp::Touch { paths } => (any(paths), any(paths)),
             FileOp::Concat { src, dst, append } => (any(src) || (*append && is_file(dst)), is_file(dst)),
-            FileOp::Sort { input, output, .. } => (optional(input), is_file(output)),
+            FileOp::Sort { input, output, .. } => (any(input), is_file(output)),
             FileOp::Fetch { dst, .. } => (false, is_file(dst)),
             FileOp::BabelonMerge { inputs, output, .. } => (any(inputs), is_file(output)),
             FileOp::BabelonPrepare {
