@@ -82,20 +82,50 @@ pub(crate) fn is_make(tok: &str) -> bool {
     matches!(tok, "make" | "gmake") || tok.ends_with("/make") || tok.ends_with("/gmake")
 }
 
-/// A flag that belongs to make itself and has no owlmake counterpart: forcing
-/// (the default when a target is named), parallelism, silence, keep-going,
-/// directory chatter.
-fn is_make_flag(tok: &str) -> bool {
-    matches!(
-        tok,
-        "-B" | "--always-make"
-            | "-s" | "--silent" | "--quiet"
-            | "-k" | "--keep-going"
-            | "-i" | "--ignore-errors"
-            | "-r" | "--no-builtin-rules"
-            | "-R" | "--no-builtin-variables"
-            | "--no-print-directory"
-    ) || tok.starts_with("-j")
+/// The words after a recipe's `make`, as `om make` takes them, wherever on the line
+/// each stands.
+///
+/// What decides which recipes run stays: `-B` has every one of them run, and `-k`
+/// goes on past one that fails. What says how make reports and schedules is
+/// dropped, alone or among letters written together (`-sB`): silence, directory
+/// chatter, the rules make brings of its own, and the number of jobs, which is the
+/// run's to say.
+fn make_args(words: &[String]) -> Vec<String> {
+    const DROPPED: &[&str] = &[
+        "--silent",
+        "--quiet",
+        "--ignore-errors",
+        "--no-builtin-rules",
+        "--no-builtin-variables",
+        "--print-directory",
+        "--no-print-directory",
+        "--jobs",
+    ];
+    let mut out: Vec<String> = Vec::new();
+    let mut words = words.iter().peekable();
+    while let Some(word) = words.next() {
+        if DROPPED.contains(&word.as_str()) || word.starts_with("--jobs=") {
+            continue;
+        }
+        let letters = word.strip_prefix('-').filter(|rest| !rest.is_empty() && !rest.starts_with('-'));
+        // The letters that take no value, then `-j`, which may take a number.
+        let (alone, jobs) = match letters.map(|letters| (letters, letters.find('j'))) {
+            Some((letters, Some(at))) => (Some(&letters[..at]), Some(&letters[at + 1..])),
+            Some((letters, None)) => (Some(letters), None),
+            None => (None, None),
+        };
+        let number = |text: &str| text.chars().all(|c| c.is_ascii_digit());
+        match alone {
+            Some(alone) if alone.chars().all(|c| "BkisrRw".contains(c)) && jobs.is_none_or(number) => {
+                out.extend(alone.chars().filter(|c| matches!(c, 'B' | 'k')).map(|c| format!("-{c}")));
+                if jobs == Some("") {
+                    words.next_if(|word| number(word));
+                }
+            }
+            _ => out.push(word.clone()),
+        }
+    }
+    out
 }
 
 /// A shell step, with the command words owlmake cannot vouch for.
@@ -797,17 +827,9 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
             // Recursive make. The plan is the only instruction set at build time,
             // so a recipe that shells out to `make` has to become owlmake building
             // that target: `make IMP=false reports/x.txt -B` → `om make IMP=false
-            // reports/x.txt`. Exactly the `robot`→om rewrite, for the other tool a
+            // reports/x.txt -B`. Exactly the `robot`→om rewrite, for the other tool a
             // recipe can invoke.
-            //
-            // make-only flags are dropped: `-B`/`--always-make` is the default
-            // here (a target named on the command line runs its steps), and the
-            // rest are about make's own scheduling and output.
-            let args: Vec<String> = toks[1..]
-                .iter()
-                .filter(|t| !is_make_flag(t))
-                .cloned()
-                .collect();
+            let args = make_args(&toks[1..]);
             steps.push(Step::OwlmakeCli { name: "make".to_string(), args });
         } else if only_prints(&toks) {
             steps.push(Step::Inert(sub.to_string()));
@@ -3147,6 +3169,25 @@ mod annotate_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a recipe gives a make it starts reaches `om make` where it says which
+    /// recipes run, wherever on the line it stands, and what says how make reports
+    /// or schedules does not.
+    #[test]
+    fn a_recursive_make_keeps_the_options_that_say_which_recipes_run() {
+        let args = |line: &str| make_args(&tokenize(line)).join(" ");
+        assert_eq!(args("a.txt -B"), "a.txt -B");
+        assert_eq!(args("-B IMP=false a.txt"), "-B IMP=false a.txt");
+        assert_eq!(args("a.txt --always-make --keep-going"), "a.txt --always-make --keep-going");
+        assert_eq!(args("-sB a.txt -ks"), "-B a.txt -k");
+        assert_eq!(args("a.txt -s -i -r -R -w --no-print-directory --silent"), "a.txt");
+        assert_eq!(args("a.txt -j 4 -B"), "a.txt -B");
+        assert_eq!(args("-j4 a.txt -kj8 b.txt -j -B --jobs=2"), "a.txt -k b.txt -B");
+        // The number of `-j` is told from a target by being one.
+        assert_eq!(args("-j a.txt"), "a.txt");
+        // A letter that takes a value, and what stands after it.
+        assert_eq!(args("-C sub -W in.txt -Bf other.mk"), "-C sub -W in.txt -Bf other.mk");
+    }
     use crate::plan::step::Op;
 
     /// A test's exit status is what `||` and `&&` act on, so it is a step that
