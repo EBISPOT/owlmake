@@ -1281,6 +1281,18 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         })
         .collect();
 
+    // A release that is to stop for want of a file says so before it starts. It
+    // starts all the same: a recipe may write the file before it is needed.
+    for a in crate::plan::release_path(&plan.artefacts, &plan.prerequisites) {
+        if let Some(need) = unmade(repo, a).filter(|_| !a.missing_rule && !stands(&a.target)) {
+            status!(
+                "make: `{}` needs `{need}`, which is not there and which no rule makes: \
+                 it is not made unless a recipe before it writes that file",
+                a.target
+            );
+        }
+    }
+
     // --- Patterns (DOSDP → definitions.owl) --------------------------------
     // `PAT=true` (the default): regenerate patterns/definitions.owl from the
     // DOSDP patterns + their TSV data using owlmake's own dosdp engine, so a bare
@@ -1409,7 +1421,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
                     ensure_prerequisite(repo, need, &prereq_index, &catalog, &tmp, opts),
                 )?;
             }
-            Ok(())
+            refuse_without_its_prerequisites(repo, a)
         })();
         if let Err(e) = prereqs {
             stage.finish_err();
@@ -2785,11 +2797,11 @@ fn import_rule_prerequisites(
     Ok(())
 }
 
-/// Refuse `a` where something it needs, order-only or not, is not there and
-/// nothing makes it. What owlmake makes by its own engines and serves from its own
+/// The first of what `a` needs, order-only or not, that is not there and that
+/// nothing makes. What owlmake makes by its own engines and serves from its own
 /// bytes is no such thing, nor is a phony name, or a file the run takes as given
 /// (`--assume-new`).
-fn refuse_without_its_prerequisites(repo: &Repo, a: &ArtefactPlan) -> Result<()> {
+fn unmade<'a>(repo: &Repo, a: &'a ArtefactPlan) -> Option<&'a String> {
     let is_there = |need: &str| {
         need == "all_robot_plugins"
             || need.ends_with(".jar")
@@ -2801,7 +2813,14 @@ fn refuse_without_its_prerequisites(repo: &Repo, a: &ArtefactPlan) -> Result<()>
             || is_native_pattern_product(repo, need)
             || mirror_import_for(repo, need).is_some()
     };
-    match a.needs.iter().find(|need| !is_there(need)) {
+    a.needs.iter().find(|need| !is_there(need))
+}
+
+/// Refuse `a` where something it needs is [`unmade`]. Asked when the turn of `a`
+/// comes: a recipe that ran before it may have written the file on the way to a
+/// target of its own.
+fn refuse_without_its_prerequisites(repo: &Repo, a: &ArtefactPlan) -> Result<()> {
+    match unmade(repo, a) {
         Some(need) => bail!("no rule to make target `{need}`, needed by `{}`", a.target),
         None => Ok(()),
     }

@@ -1158,10 +1158,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         }
         let products: Vec<String> =
             imports.iter().filter(|i| !i.steps.is_empty()).map(|i| i.output.clone()).collect();
+        let recipes = crate::plan::gaps::Recipes::of(artefacts.iter().chain(prerequisites.iter()));
         for a in artefacts.iter_mut().chain(prerequisites.iter_mut()) {
-            a.gaps.extend(crate::plan::gaps::term_file_gaps(&repo.dir, &a.steps, &planned));
+            a.gaps.extend(crate::plan::gaps::term_file_gaps(&repo.dir, &a.steps, &planned, &recipes));
             a.gaps.extend(crate::plan::gaps::prerequisite_gaps(
-                &repo.dir, &a.needs, &planned, &phony, &products,
+                &repo.dir, &a.target, &a.needs, &planned, &phony, &products, &recipes,
             ));
         }
     }
