@@ -290,6 +290,11 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
                     crate::plan::Given::of(&cases)
                 })
                 .collect();
+            // One every case assigns is read before that, and is both.
+            if depends.is_empty() {
+                continue;
+            }
+            plan.assigned.remove(&name);
             deciding.extend(depends.iter().map(|p| names[*p].clone()));
             if let Some(parameter) = plan.parameters.get_mut(&name) {
                 parameter.assigned_given = given;
@@ -348,8 +353,11 @@ fn record_recipe_assignments(repo: &OdkRepo, only: &[String], plan: &mut Plan) -
     use crate::plan::{Branch, BranchOf, GoalCase};
     let assigned = plan.assigned.clone();
     let catalog = plan.catalog_file.clone();
-    // Whether `value` is what the configuration itself gives `name`.
+    let parameters = plan.parameters.clone();
+    // Whether `value` is what the configuration itself gives `name`: also where
+    // it reads the variable before it assigns it, if it does.
     let own = |name: &str, value: &str| match assigned.get(name) {
+        _ if parameters.get(name).is_some_and(|p| p.fixed && p.default.trim() != value.trim()) => false,
         Some(Some(own)) if own.trim() == value.trim() => true,
         Some(Some(own)) if name == crate::plan::LAUNCHER => {
             crate::plan::same_launcher(own, value, catalog.as_deref())
@@ -478,7 +486,8 @@ fn recipe_assignment_branches(
 ) -> Result<Option<(Vec<(String, crate::plan::Branch)>, Option<crate::plan::GoalCase>, Option<crate::plan::ExportCase>)>> {
     use crate::plan::Branch;
     // What a plan says besides its targets, its default goal and the values
-    // of the variables the configuration assigns.
+    // of the variables the configuration assigns, the ones given here as
+    // parameters among them: one the build reads before it assigns it.
     let rest = |plan: &Plan| -> Result<serde_json::Value> {
         let mut value = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(plan))?;
         let artefacts: Vec<&str> = plan.artefacts.iter().map(|a| a.target.as_str()).collect();
@@ -486,6 +495,9 @@ fn recipe_assignment_branches(
             for key in ["targets", "assigned", "recipe_assignments", "default_targets", "exported"] {
                 fields.remove(key);
             }
+            let mut parameters = plan.parameters.clone();
+            parameters.retain(|name, _| !of.assigned().is_some_and(|given| given.contains_key(name)));
+            fields.insert("parameters".to_string(), serde_json::to_value(parameters)?);
             fields.insert("artefacts in order".to_string(), serde_json::json!(artefacts));
         }
         Ok(value)

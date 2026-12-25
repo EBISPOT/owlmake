@@ -343,7 +343,9 @@ pub struct OwlmakeSpec {
     /// The variables this repository's build configuration assigns and its
     /// build reads, each with its value; `null` for a value no command line
     /// can spell. `om make NAME=value` for one of them gives the value stated
-    /// here or is refused: the file describes the build under that value.
+    /// here or is refused: the file describes the build under that value. One
+    /// that is among the `parameters` as well is read before it is assigned: it
+    /// is the parameter there, and has this value after.
     /// Joined to the standard build's, the stated value winning.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub assigned: std::collections::BTreeMap<String, Option<String>>,
@@ -2100,12 +2102,15 @@ impl OwlmakeSpec {
         }
         // What the file says of a variable replaces what the standard build
         // says of it: one it states assigned is no parameter, and one it
-        // states a parameter is no variable the plan is written under.
+        // states a parameter is no variable the plan is written under, unless it
+        // states both: one the build reads before it assigns it.
         for (name, value) in &self.assigned {
-            plan.parameters.remove(name);
+            if !self.parameters.contains_key(name) {
+                plan.parameters.remove(name);
+            }
             plan.assigned.insert(name.clone(), value.clone());
         }
-        for name in self.parameters.keys() {
+        for name in self.parameters.keys().filter(|name| !self.assigned.contains_key(*name)) {
             plan.assigned.remove(name);
         }
         if !self.recipe_assignments.is_empty() {
@@ -4681,10 +4686,14 @@ impl OwlmakeSpec {
             .collect();
         // The variables its own rules assign, and the standard ones it gives
         // another value.
+        // One that is a parameter as well is stated as both.
+        let differs = |name: &String| {
+            base.assigned.get(name) != mine.assigned.get(name) || base.parameters.get(name) != mine.parameters.get(name)
+        };
         self.assigned = mine
             .assigned
             .iter()
-            .filter(|(k, v)| base.assigned.get(*k) != Some(*v))
+            .filter(|(k, _)| differs(k))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         // What it exports besides what the standard build does, and what of that
@@ -4708,7 +4717,7 @@ impl OwlmakeSpec {
         self.parameters = mine
             .parameters
             .iter()
-            .filter(|(k, v)| base.parameters.get(*k) != Some(*v))
+            .filter(|(k, _)| differs(k))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         // A pattern target stated here replaces the standard rule for its
@@ -6134,7 +6143,12 @@ mod format_floor_tests {
         // parameter's case or a value a recipe gives (`exported_cases`). The
         // file accepts no key it does not know, so an older build refuses a file
         // that states them, and the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "dc307ce12291fe5d";
+        //
+        // A variable may be among the `assigned` and the `parameters` both: one
+        // the build reads before it assigns it. Only the description changes. An
+        // older build keeps what it reads last, the parameter, as it wrote such a
+        // plan itself, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "be72a1ca14641466";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

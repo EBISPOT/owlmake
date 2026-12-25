@@ -1548,11 +1548,12 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
     }
     let mut out = std::collections::BTreeMap::new();
     for (name, value) in last {
-        if is_run_input(name) || plan.parameters.contains_key(name) {
+        if is_run_input(name) {
             continue;
         }
         let Some(planned) = plan.assigned.get(name) else { continue };
         let same = match planned {
+            _ if read_first_otherwise(plan, name, value) => false,
             Some(planned) if planned.trim() == value.trim() => true,
             Some(planned) if name == crate::plan::LAUNCHER => {
                 crate::plan::same_launcher(planned, value, plan.catalog_file.as_deref())
@@ -1564,6 +1565,12 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         }
     }
     out
+}
+
+/// Whether the configuration reads `name` before it assigns it, and part of
+/// the plan was decided there under something other than `value`.
+fn read_first_otherwise(plan: &Plan, name: &str, value: &str) -> bool {
+    plan.parameters.get(name).is_some_and(|parameter| parameter.fixed && parameter.default.trim() != value.trim())
 }
 
 /// `plan` as a run builds it under what the run gives the variables the
@@ -1606,11 +1613,26 @@ fn bind_assigned(plan: Plan, given: &[(String, String)]) -> Result<Plan> {
         .or_else(|| differing.iter().next())
         .map(|(n, v)| (n.as_str(), v.as_str()))
         .expect("a differing value");
-    let written = match plan.assigned.get(name).cloned().flatten() {
-        Some(planned) if planned.is_empty() => "no value".to_string(),
-        Some(planned) => format!("the value `{planned}`"),
-        None => "a value it works out as it runs".to_string(),
-    };
+    let value_of = |value: &str| if value.is_empty() { "no value".to_string() } else { format!("the value `{value}`") };
+    // A variable read before it is assigned has two values, and a command line
+    // gives it one.
+    if let Some(parameter) = plan.parameters.get(name).filter(|parameter| parameter.fixed) {
+        let assigned = plan.assigned.get(name).cloned().flatten();
+        if assigned.as_deref().map(str::trim) != Some(parameter.default.trim()) {
+            bail!(
+                "`{name}={value}` asks for a build this plan does not describe: the build reads `{name}` before it \
+                 assigns it, where it has {}, and after, where it has {}. The plan is written under both, and a \
+                 command line gives the one value in both places.",
+                value_of(&parameter.default),
+                assigned.as_deref().map_or("a value it works out as it runs".to_string(), value_of),
+            );
+        }
+    }
+    let written = plan
+        .assigned
+        .get(name)
+        .and_then(|value| value.as_deref())
+        .map_or("a value it works out as it runs".to_string(), value_of);
     let others = given_by_recipes(name);
     let besides = match (others.is_empty(), others.contains(&value.to_string())) {
         (true, _) => String::new(),
@@ -1658,7 +1680,10 @@ fn run_parameters(plan: &Plan, assigned: &[(String, String)]) -> Result<Vec<(Str
             false => parameter_in_environment(name).map(|v| (v, "the environment")),
         };
         let (value, from) = named.or_else(in_environment).unwrap_or_else(|| (parameter.default.clone(), "the plan"));
-        if parameter.fixed {
+        // What a command line gives a variable the build also assigns is held to
+        // both of its values where the plan is bound to them ([`bind_assigned`]).
+        let named_over_an_assignment = from == "the command line" && plan.assigned.contains_key(name);
+        if parameter.fixed && !named_over_an_assignment {
             if value.trim() != parameter.default.trim() {
                 bail!(
                     "`{name}={value}`, from {from}, asks for a build this plan does not describe: the plan \

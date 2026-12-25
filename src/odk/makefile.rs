@@ -266,6 +266,10 @@ pub struct MakeModel {
     /// The variables an assignment marked `override` gives a value: no
     /// command line gives them another.
     overriding: std::collections::HashSet<String>,
+    /// The variables a reading found no assignment of: one the configuration
+    /// assigns further on is left to the run where it was read first, and has the
+    /// assigned value after.
+    read_unassigned: std::cell::RefCell<std::collections::BTreeSet<String>>,
     /// What the configuration says of the variables it names in an `export` or
     /// an `unexport`: whether each is exported ([`MakeModel::exported`]).
     exports: std::collections::BTreeMap<String, bool>,
@@ -5001,6 +5005,7 @@ impl MakeModel {
         if !crate::plan::is_parameter_name(name) || Self::is_run_input(name) {
             return String::new();
         }
+        self.read_unassigned.borrow_mut().insert(name.to_string());
         hold(HeldKind::Param, name, "")
     }
 
@@ -5179,12 +5184,13 @@ impl MakeModel {
     /// read so far. A resolution asks once it is read whole, so one a rule's
     /// name, a prerequisite, a conditional or an immediate assignment took
     /// the value of is none of them: that part of the plan is written under
-    /// the value.
+    /// the value. Nor is one read before it was assigned, which the
+    /// environment gives a value there and nowhere else.
     ///
     /// A switch, a parameter, an input of every run and the ontology command
     /// are declared as what they are.
     fn recipe_only_candidates(&self) -> std::collections::BTreeMap<&str, &str> {
-        let reads = self.reads.borrow();
+        let (reads, read_unassigned) = (self.reads.borrow(), self.read_unassigned.borrow());
         self.vars
             .iter()
             .filter(|(name, value)| {
@@ -5198,6 +5204,7 @@ impl MakeModel {
                     && !self.cond_vars.contains_key(*name)
                     && !self.switch_vars.contains(*name)
                     && !reads.contains(*name)
+                    && !read_unassigned.contains(*name)
                     && !value.value.contains(['$', '`', '\n'])
                     && !holds_command(&value.value)
             })
@@ -5338,7 +5345,8 @@ impl MakeModel {
     /// build's: whatever a run names it as changes nothing.
     ///
     /// A switch, a parameter and an input of every run are declared as what
-    /// they are and are none of these. A value made of what a command prints,
+    /// they are and are none of these; a variable read before it is assigned
+    /// is a parameter there and one of these after. A value made of what a command prints,
     /// of the files a pattern names, of the run's version or clock, of the
     /// target being built, or of several lines, is none a command line spells.
     pub fn assigned(&self) -> std::collections::BTreeMap<String, Option<String>> {
@@ -5350,8 +5358,7 @@ impl MakeModel {
                 || Self::is_run_input(&name)
                 || self.defaulted.contains(&name)
                 || self.cond_vars.contains_key(&name)
-                || self.recipe_only.contains(&name)
-                || self.params.borrow().contains_key(&name);
+                || self.recipe_only.contains(&name);
             if declared_otherwise {
                 continue;
             }
