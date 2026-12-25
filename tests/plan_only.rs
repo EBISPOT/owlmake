@@ -9128,7 +9128,7 @@ fn the_pattern_half_of_the_import_seed_is_made_by_name() {
     let _ = std::fs::remove_dir_all(ont.join("../.."));
 }
 
-/// Each pattern product is made by its own rule (#506, #507): a module with the
+/// Each pattern product is made by its own rule (#502, #506, #507): a module with the
 /// others of its folder and not the definitions, the definitions when a module is
 /// newer, `pattern.owl` from the templates though none has a table yet, and
 /// `patterns` by the recipe the plan has for it, which checks the templates first.
@@ -9220,6 +9220,21 @@ fn each_pattern_product_is_made_by_its_own_rule() {
     }
     let (ok, _, said) = writes(&laid_out(false), &[PATTERN, "PAT=false"]);
     assert!(!ok && said.contains(PATTERN), "a `pattern.owl` that is not there was kept:\n{said}");
+    // A seed made with patterns kept, as `refresh-imports` makes it, is made again of
+    // the terms of the patterns by a build that generates them (#502).
+    let ont = laid_out(true);
+    std::fs::copy(fixtures.join("pattern-seed/definitions.owl"), ont.join(DEFINITIONS)).unwrap();
+    let (ok, written, said) = writes(&ont, &[SEED, "PAT=false"]);
+    assert!(ok, "{said}");
+    assert_eq!(written, [PREPROCESSED, ALL_TERMS, SEED], "{said}");
+    let (ok, written, said) = writes(&ont, &[SEED]);
+    assert!(ok, "{said}");
+    assert_eq!(written, [PART, LONE, PATTERN, DEFINITIONS, ALL_TERMS, SEED], "{said}");
+    let seed = std::fs::read_to_string(ont.join(SEED)).unwrap();
+    for term in ["http://example.org/lone.yaml", "http://example.org/Q_1"] {
+        assert!(seed.contains(term), "the seed lacks `{term}`:\n{seed}");
+    }
+
     // The import seed has the terms of the templates.
     let ont = laid_out(false);
     std::fs::copy(fixtures.join("pattern-seed/definitions.owl"), ont.join(DEFINITIONS)).unwrap();
