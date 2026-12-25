@@ -1362,7 +1362,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             v.dedup();
             v
         },
-        transient_targets: transient_targets(make, &imports, &artefacts, &with_patterns)
+        transient_targets: transient_targets(repo, &imports, &artefacts, &with_patterns)
             .iter()
             .filter(|t| !goals.contains(*t))
             .filter(|t| !only_there.iter().any(|there| there.kept && there.target.target == **t))
@@ -5921,16 +5921,22 @@ fn kept_after_build(make: &MakeModel, path: &str) -> bool {
 }
 
 /// Every path the build writes on its way to something else and does not keep:
-/// the stage files an import pipeline threads the model through, and the targets
-/// the build configuration reaches only through a pattern.
+/// the stage files an import pipeline threads the model through, the targets
+/// the build configuration reaches only through a pattern, and the mirrors it
+/// reaches so and makes in every build ([`made_in_every_build`]).
 fn transient_targets(
-    make: &MakeModel,
+    repo: &OdkRepo,
     imports: &[ImportPlan],
     artefacts: &[ArtefactPlan],
     prerequisites: &[ArtefactPlan],
 ) -> Vec<String> {
+    let make = &repo.make;
     let mut out: std::collections::BTreeSet<String> = Default::default();
     for imp in imports {
+        let mirror = format!("{}/{}.owl", mirror_dir(make), imp.id);
+        if !imp.has_no_mirror_rule() && !kept_after_build(make, &mirror) && made_in_every_build(repo, &mirror) {
+            out.insert(mirror);
+        }
         for step in &imp.steps {
             if let Step::Op(Op::Write { path }) = step {
                 if !kept_after_build(make, path) {
@@ -5945,6 +5951,14 @@ fn transient_targets(
         }
     }
     out.into_iter().collect()
+}
+
+/// Whether the rule for `target` needs a phony name, so that whatever is there the
+/// target is made in every build that asks for it.
+fn made_in_every_build(repo: &OdkRepo, target: &str) -> bool {
+    repo.make.rule_for(target).is_some_and(|(rule, stem)| {
+        expanded_prereqs_opt(repo, rule, stem.as_ref(), target, false).iter().any(|need| repo.make.phony.contains(need))
+    })
 }
 
 /// The canonical import pipeline when the repo ships no per-import recipe: an

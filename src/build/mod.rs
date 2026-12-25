@@ -801,9 +801,9 @@ fn is_past_intermediate(repo: &Repo, target: &str, need: &str) -> bool {
 /// does not need built ([`skip_missing_intermediate`]) the files that
 /// intermediate is made from, through any further one of its kind, and through one
 /// that is there and older than what it is made from while the target is not
-/// ([`is_past_intermediate`]). Those files may be made by this run, and until they are nothing says whether the target
-/// is out of date by them: `a.out` needs a missing `a.mid`, made from `a.src`,
-/// which is made again when `raw.txt` is newer.
+/// ([`is_past_intermediate`]). Those files may be made by this run, and until they
+/// are nothing says whether the target is out of date by them: `a.out` needs a
+/// missing `a.mid`, made from `a.src`, which is made again when `raw.txt` is newer.
 ///
 /// With them come the missing intermediates among what the rule itself needs.
 /// They are asked about again once the others are made, and are made themselves
@@ -2870,15 +2870,15 @@ fn module_made_from(repo: &Repo, imp: &crate::plan::ImportPlan, name: &str, whic
 }
 
 /// The mirror of `imp`, as a rule names it.
-fn mirror_file(repo: &Repo, imp: &crate::plan::ImportPlan) -> String {
-    let dir = mirror_dir_name(repo);
+fn mirror_file(plan: &Plan, imp: &crate::plan::ImportPlan) -> String {
+    let dir = mirror_dir_of(plan);
     format!("{}/{}.owl", dir.strip_prefix("./").unwrap_or(dir), imp.id)
 }
 
 /// The mirror the module of `imp` is cut from, where it is not there and nothing
 /// in the build makes it ([`crate::plan::ImportPlan::has_no_mirror_rule`]).
 fn mirror_not_there(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<String> {
-    let mirror = mirror_file(repo, imp);
+    let mirror = mirror_file(repo.plan, imp);
     (imp.has_no_mirror_rule() && !assumed_new(repo, &mirror) && !repo.dir.join(&mirror).exists()).then_some(mirror)
 }
 
@@ -4220,8 +4220,15 @@ fn remove_transient(repo: &Repo, path: &str) {
 /// put there, and the other may be a file the repository holds.
 pub fn sweep_transients(repo: &crate::odk::OdkRepo, plan: &Plan, goals: &[String], there_before: &[String]) {
     let built = repo.built.lock().unwrap();
+    // A mirror is claimed as its import's, under a name no file has.
+    let mirrors: Vec<String> = plan
+        .imports
+        .iter()
+        .filter(|imp| built.contains(&mirror_claim(&imp.id)))
+        .map(|imp| mirror_file(plan, imp))
+        .collect();
     for target in &plan.transient_targets {
-        if there_before.contains(target) || !built.iter().any(|b| same_path(b, target)) {
+        if there_before.contains(target) || !built.iter().chain(&mirrors).any(|b| same_path(b, target)) {
             continue;
         }
         // An intermediate the CALLER ASKED FOR is not an intermediate. GNU make
@@ -5405,8 +5412,18 @@ fn mirror_dir(repo: &Repo) -> PathBuf {
 
 /// The mirror directory as the build configuration names it.
 fn mirror_dir_name<'r>(repo: &'r Repo) -> &'r str {
-    let d = repo.var("MIRRORDIR");
+    mirror_dir_of(repo.plan)
+}
+
+/// The mirror directory `plan` names.
+fn mirror_dir_of(plan: &Plan) -> &str {
+    let d = plan.variables.get("MIRRORDIR").map_or("", |d| d.trim());
     if d.is_empty() { "mirror" } else { d }
+}
+
+/// The name the mirror of the import `id` is claimed under while it is made.
+fn mirror_claim(id: &str) -> String {
+    format!("\u{1}mirror:{id}")
 }
 
 /// Produce `mirror/<id>.owl` for one import, and return its path.
@@ -5433,7 +5450,7 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
         && repo.target(&format!("mirror-{}", imp.id)).is_none()
     {
         if !dest.exists() {
-            return Err(no_rule(&mirror_file(repo, imp), &imp.output));
+            return Err(no_rule(&mirror_file(repo.plan, imp), &imp.output));
         }
         if refresh {
             status!("mirror: {} has no rule to make it, reading {} as it stands", imp.id, dest.display());
@@ -5452,7 +5469,7 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     let custom = imp.source == "<custom mirror script>";
 
     // Already made this run, or pinned by `MIR=false` — either way it is final.
-    let once = format!("\u{1}mirror:{}", imp.id);
+    let once = mirror_claim(&imp.id);
     // Claimed for the whole of the build below: a second builder of the same
     // mirror waits here and then finds it on disk.
     let held = match claim(repo, &once) {

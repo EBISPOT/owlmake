@@ -740,29 +740,38 @@ fn a_pattern_rule_that_needs_its_own_target_makes_it_only_where_it_is_named() {
 
 /// What a build leaves of `files`, each written an hour later than the one before it:
 /// `om make` with `args` over `makefile`, and then from the plan alone. Each build has the
-/// files afresh, and both have to succeed.
+/// files afresh, and both have to succeed. A file in a folder is named with it.
 fn left_of_dated_files(name: &str, makefile: &str, files: &[(&str, &str)], args: &[&str]) -> [Vec<(String, String)>; 2] {
     use std::time::{Duration, SystemTime};
     let dir = workdir(name);
-    let lay_out = || {
-        for file in std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().path()) {
-            let kept = file.ends_with("Makefile") || file.ends_with("owlmake.yaml") || file.is_dir();
-            if !kept {
-                std::fs::remove_file(file).unwrap();
+    // The files there are, but for the build's own.
+    let there = || {
+        let mut there: Vec<std::path::PathBuf> = Vec::new();
+        let mut folders = vec![dir.clone()];
+        while let Some(folder) = folders.pop() {
+            for path in std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
+                match path.is_dir() {
+                    true => folders.push(path),
+                    false if path.ends_with("Makefile") || path.ends_with("owlmake.yaml") => {}
+                    false => there.push(path),
+                }
             }
         }
+        there
+    };
+    let lay_out = || {
+        there().iter().for_each(|file| std::fs::remove_file(file).unwrap());
         for (file, age) in files.iter().zip((1..=files.len() as u64).rev()) {
+            std::fs::create_dir_all(dir.join(file.0).parent().unwrap()).unwrap();
             std::fs::write(dir.join(file.0), file.1).unwrap();
             let dated = std::fs::File::options().write(true).open(dir.join(file.0)).unwrap();
             dated.set_modified(SystemTime::now() - Duration::from_secs(3600 * age)).unwrap();
         }
     };
     let left = || {
-        let mut left: Vec<(String, String)> = std::fs::read_dir(&dir)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|file| file.is_file() && !file.ends_with("Makefile") && !file.ends_with("owlmake.yaml"))
-            .map(|file| (file.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&file).unwrap()))
+        let mut left: Vec<(String, String)> = there()
+            .iter()
+            .map(|file| (file.strip_prefix(&dir).unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(file).unwrap()))
             .collect();
         left.sort();
         left
@@ -921,6 +930,33 @@ fn a_switch_given_the_value_it_has_makes_no_mirror_again() {
             for (how, left) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, &rules(needs), &files, args)) {
                 assert_eq!(left, made, "{name}, {args:?}, {how}");
             }
+        }
+    }
+}
+
+/// A mirror that only a pattern rule makes, and makes in every build, goes once what
+/// needs it is made. One that was there, that another rule names, that the caller asked
+/// for or that `.PRECIOUS` covers stays. The files are GNU Make 4.3's.
+#[test]
+fn a_mirror_only_a_pattern_rule_makes_goes_when_the_build_is_done() {
+    let rules = |more: &str| {
+        format!(
+            "all: n.txt\n%.txt: mirror/%.owl\n\tcp $< $@\nmirror/%.owl: mirror-%\n\tmkdir -p mirror\n\techo made > $@\n\
+             mirror-n:\n\t@:\n.PHONY: all mirror-n\n{more}"
+        )
+    };
+    let made = |files: &[&str]| -> Vec<(String, String)> {
+        files.iter().map(|file| (file.to_string(), "made\n".to_string())).collect()
+    };
+    for (name, more, files, args, left) in [
+        ("goes", "", &[][..], &["all"][..], &["n.txt"][..]),
+        ("was-there", "", &[("mirror/n.owl", "old")], &["all"], &["mirror/n.owl", "n.txt"]),
+        ("asked-for", "", &[], &["all", "mirror/n.owl"], &["mirror/n.owl", "n.txt"]),
+        ("named", "other: mirror/n.owl\n\tcp $< $@\n", &[], &["all"], &["mirror/n.owl", "n.txt"]),
+        ("precious", ".PRECIOUS: mirror/%.owl\n", &[], &["all"], &["mirror/n.owl", "n.txt"]),
+    ] {
+        for (how, there) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(name, &rules(more), files, args)) {
+            assert_eq!(there, made(left), "{name}, {how}");
         }
     }
 }
