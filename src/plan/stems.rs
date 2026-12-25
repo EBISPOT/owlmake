@@ -386,7 +386,8 @@ pub fn choose_for_the_files(plan: &mut Plan, dir: &Path, ruleless: HashSet<Strin
             Choice::NoneFits | Choice::AsStated => {}
         }
     }
-    let mut settled: Vec<String> = Vec::new();
+    let mut settled: Vec<String> = known.made.keys().cloned().collect();
+    settled.sort();
     for (name, was, made) in changed {
         settled.extend(made.iter().map(|(target, _)| target.target.clone()));
         for (target, from) in made {

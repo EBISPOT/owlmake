@@ -4459,10 +4459,14 @@ fn plan_prerequisites(
         // rules make among them.
         let stated = stem.is_none() && repo.own_targets().iter().any(|t| t.target == target && !t.extends);
         // The pattern rules in use while what `target` needs is planned: those on
-        // the way to it, or the ones that may have made it what its file states.
+        // the way to it, or the ones that may have made it what its file states. The
+        // file states each target that a rule for any name makes.
         let in_use: Vec<&super::makefile::Rule> = match pattern {
             Some(pattern) => using.iter().copied().chain([pattern]).collect(),
-            None if stated => make.pattern_rules_for(target).into_iter().map(|(rule, _)| rule).collect(),
+            None if stated => {
+                let its_own = make.pattern_rules_for(target).into_iter().map(|(rule, _)| rule);
+                its_own.chain(make.rules_for_any_name()).collect()
+            }
             None => Vec::new(),
         };
         for pre in &prereqs {

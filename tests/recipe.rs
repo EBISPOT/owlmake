@@ -804,6 +804,14 @@ fn a_file_a_goal_is_made_from_is_made_again_when_it_is_old() {
             assert_eq!(left, made, "{name}, {how}");
         }
     }
+    // So is one a target of the plan needs, where a rule for any name makes it. `all` is
+    // made by none: nothing is there to make `all.gen` from.
+    let rules = "all: b\n%.gen: %.txt\n\tcp $< $@\n%: %.gen\n\tcp $< $@\n";
+    let files = [("b.txt", "old"), ("b.txt.gen", "new")];
+    let made: Vec<(String, String)> = ["b", "b.txt", "b.txt.gen"].map(|f| (f.to_string(), "new".to_string())).into();
+    for (how, left) in ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files("old-for-any-name", rules, &files, &["all"])) {
+        assert_eq!(left, made, "for any name, {how}");
+    }
 }
 
 /// A file `.SECONDARY` names is no reason to make again what needs it while it is

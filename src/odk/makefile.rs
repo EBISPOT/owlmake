@@ -1418,12 +1418,18 @@ impl MakeModel {
             .collect();
         // A rule that gives prerequisites and no recipe makes no name.
         let makes = |rule: &Rule| !rule.recipe.is_empty() || rule.prereqs.is_empty() || self.states(rule);
-        let for_any_name = |rule: &Rule, pattern: &str| pattern == "%" && !rule.double_colon;
+        let for_any_name = |rule: &Rule, pattern: &str| pattern == ANY_NAME && !rule.double_colon;
         if fits.iter().any(|(rule, pattern, _)| *pattern != "%" && makes(rule)) {
             fits.retain(|(rule, pattern, _)| !for_any_name(rule, pattern));
         }
         fits.sort_by_key(|(_, _, stem)| stem.whole().len());
         fits.into_iter().map(|(rule, _, stem)| (rule, stem)).collect()
+    }
+
+    /// The pattern rules for any name at all, which are used for a name no other
+    /// pattern fits.
+    pub(super) fn rules_for_any_name(&self) -> impl Iterator<Item = &Rule> {
+        self.pattern_rules.iter().filter(|rule| !rule.double_colon && rule.targets.iter().any(|t| t == ANY_NAME))
     }
 
     /// Whether `rule` stands for a target a plan file states whole, whose steps
@@ -2943,6 +2949,9 @@ fn static_pattern(needs: &str) -> Option<(String, String)> {
     let one = pattern.contains('%') && !pattern.contains(char::is_whitespace);
     one.then(|| (crate::plan::plain_name(pattern).to_string(), rest.to_string()))
 }
+
+/// The pattern every name fits.
+const ANY_NAME: &str = "%";
 
 /// The words of a list of prerequisites, a reference a second expansion will read
 /// (`$(subst a,b,x y)`) being part of one word, whatever stands in it.
