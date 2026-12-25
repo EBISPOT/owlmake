@@ -626,11 +626,13 @@ const A_OWL: &str = r#"<?xml version="1.0"?>
 /// its steps to fail ends it, nothing it had still to do is done, its target
 /// included, and the build goes on. A command whose input is missing fails for
 /// want of it, on the first line or a later one, and one whose input is there
-/// writes what it names. The same from the plan alone, with the Makefile gone.
+/// writes what it names. The commands of a list (`a && b || true`) are one that
+/// may fail: where the first fails, the second does not run and the build goes
+/// on. The same from the plan alone, with the Makefile gone.
 ///
 /// As GNU Make 4.3 builds each goal with ROBOT 1.9.8 (odkfull v1.6) and ROBOT
-/// 1.9.10 (odklite v1.6.1), which agree, three runs each: whether the build
-/// succeeds, and the files it leaves.
+/// 1.9.10 (odklite v1.6.1), which agree, three runs each, and c36 to c42 with
+/// the second alone: whether the build succeeds, and the files it leaves.
 #[test]
 fn a_command_that_may_fail_fails_whole_and_the_build_goes_on() {
     let makefile = "\
@@ -660,9 +662,23 @@ c35.owl: a.owl
 \trobot convert -i a.owl -o $@.tmp.owl
 \trobot query -i $@.tmp.owl -q missing.sparql $@.tsv 2>/dev/null || true
 \trobot convert -i $@.tmp.owl -o $@
+c36.owl:
+\trobot convert -i missing.owl -o tmp36.owl && robot convert -i a.owl -o $@ || true
+c37.owl: a.owl
+\trobot convert -i a.owl -o tmp37.owl && robot merge -i tmp37.owl -i missing.owl -o $@ || true
+c38.owl: a.owl
+\trobot convert -i a.owl -o $@ && robot convert -i missing.owl -o other38.owl || true
+c39.owl: a.owl
+\tmkdir none/d39 && robot convert -i a.owl -o $@ || true
+c40.owl: a.owl
+\trobot convert -i a.owl -o $@
+\trobot convert -i missing.owl -o one40.owl && robot convert -i a.owl -o two40.owl || true
+c42.owl: a.owl
+\trobot convert -i missing.owl -o tmp42.owl && mv tmp42.owl $@ || true
+\trobot convert -i a.owl -o $@
 ";
     // (goal, whether the build succeeds, the files it leaves besides its inputs)
-    let cases: [(&str, bool, &[&str]); 10] = [
+    let cases: [(&str, bool, &[&str]); 16] = [
         ("c20.owl", true, &[]),
         ("c26.owl", true, &[]),
         ("c27.owl", true, &["c27.owl"]),
@@ -673,6 +689,12 @@ c35.owl: a.owl
         ("c33.owl", true, &["tmp33.owl"]),
         ("c34.owl", true, &["c34.owl"]),
         ("c35.owl", true, &["c35.owl", "c35.owl.tmp.owl"]),
+        ("c36.owl", true, &[]),
+        ("c37.owl", true, &["tmp37.owl"]),
+        ("c38.owl", true, &["c38.owl"]),
+        ("c39.owl", true, &[]),
+        ("c40.owl", true, &["c40.owl"]),
+        ("c42.owl", true, &["c42.owl"]),
     ];
     let left = |dir: &Path| -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(dir)

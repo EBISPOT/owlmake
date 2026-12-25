@@ -440,12 +440,20 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
     // `||` inverts that, and dropping it would turn every error path into an
     // unconditional step. See `Step::Fallback`.
     let seq = split_shell_seq(cmd);
+    // The list of commands joined by `&&` and `||` that a part belongs to:
+    // where its parts start in `seq`, and its steps in `steps`.
+    let (mut list, mut list_steps) = (0, 0);
     for (idx, (sub, _)) in seq.iter().enumerate() {
-        let after_or = matches!(idx.checked_sub(1).and_then(|p| seq[p].1), Some(ShellSep::Or));
+        let before = idx.checked_sub(1).and_then(|p| seq[p].1);
+        let after_or = matches!(before, Some(ShellSep::Or));
+        if matches!(before, Some(ShellSep::Semi)) {
+            (list, list_steps) = (idx, steps.len());
+        }
+        // Make's per-recipe-line prefixes (`@` silent, `+` always-run) come off,
+        // so e.g. `@echo`/`@rm` are recognised as the underlying command.
+        let unprefixed = |part: &str| part.trim().trim_start_matches(['@', '+']).trim().to_string();
+        let sub = unprefixed(sub);
         let sub = sub.as_str();
-        // Strip make's per-recipe-line prefixes (`@` silent, `+` always-run) so
-        // e.g. `@echo`/`@rm` are recognised as the underlying command.
-        let sub = sub.trim().trim_start_matches(['@', '+']).trim();
         if sub.is_empty() {
             continue;
         }
@@ -453,12 +461,21 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
         // to record; as the tail of `cmd || true` they were folded into the
         // command that precedes them, below.
         if sub == "true" || sub == ":" {
+            // Past an `|| true` the list cannot fail, so what `&&` joins to it
+            // always runs, as the start of a list of its own does.
+            if after_or && matches!(seq[idx].1, Some(ShellSep::And)) {
+                (list, list_steps) = (idx + 1, steps.len());
+            }
             continue;
         }
         // `cmd || true` says cmd MAY FAIL. Dropping the `true` would not express
         // that — it would leave `cmd` an ordinary step whose failure aborts the
         // recipe — so the command is recorded as one that may fail, its steps
         // held together: the first of them that fails ends the command.
+        //
+        // `&&` and `||` bind alike and group from the left, so what may fail is
+        // the whole list before the `|| true`: in `a && b || true` a failing `a`
+        // skips `b`, and the line goes on.
         //
         // Tolerating a failure says nothing about what the command IS, so the
         // command is still parsed. A plan is the whole build once the recipe it
@@ -474,8 +491,11 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
         let tolerated = matches!(seq[idx].1, Some(ShellSep::Or))
             && matches!(seq.get(idx + 1), Some((next, _)) if next.trim() == "true" || next.trim() == ":");
         if tolerated {
+            let mut command = steps.split_off(list_steps);
             let mut parsed = parse_command(sub, robot_prefix);
-            if !parsed.is_empty() && parsed.iter().all(runs_without_a_shell) {
+            // A list that also holds an `||` has steps that run on a failure.
+            let in_order = seq[list..idx].iter().all(|(_, sep)| matches!(sep, Some(ShellSep::And)));
+            if in_order && !parsed.is_empty() && command.iter().chain(&parsed).all(runs_without_a_shell) {
                 // A robot invocation after another on the line opens over its
                 // own input, as an untolerated one does (below) — inside the
                 // command, since reading its input is the first thing it does.
@@ -489,9 +509,15 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
                     }
                     saw_robot_part = true;
                 }
-                steps.push(Step::MayFail(parsed));
+                command.extend(parsed);
+                steps.push(Step::MayFail(command));
             } else {
-                steps.push(shell_step(format!("{sub} || true")));
+                let mut line = String::new();
+                for (part, sep) in &seq[list..=idx] {
+                    line.push_str(&unprefixed(part));
+                    line.push_str(if matches!(sep, Some(ShellSep::And)) { " && " } else { " || " });
+                }
+                steps.push(shell_step(line + "true"));
             }
             continue;
         }
@@ -3645,27 +3671,62 @@ mod tests {
         );
     }
 
-    /// A tolerated robot command after another on the line opens over its own
-    /// input, and reading it is the command's first step: a missing input is
-    /// the tolerated command's failure, not the line's.
+    /// A robot command after another in a tolerated list opens over its own
+    /// input, and reading it is that command's first step: a missing input is
+    /// the tolerated list's failure, not the line's.
     #[test]
-    fn a_later_tolerated_command_of_a_line_reads_its_own_input() {
+    fn a_later_command_of_a_tolerated_list_reads_its_own_input() {
         let steps = parse_command(
             "robot convert -i a.owl -o t.owl && robot convert -i missing.owl -o x.owl || true",
             "robot",
         );
-        let [Step::Op(Op::Convert { output: Some(first), .. }), Step::MayFail(cmd)] = steps.as_slice() else {
-            panic!("expected the first command and then one that may fail: {steps:?}")
+        let [Step::MayFail(cmd)] = steps.as_slice() else {
+            panic!("the list is not one step that may fail: {steps:?}")
         };
-        assert_eq!(first, "t.owl");
         assert!(
             matches!(
                 cmd.as_slice(),
-                [Step::Boundary { input: Some(input) }, Step::Op(Op::Convert { output: Some(out), .. })]
-                    if input == "missing.owl" && out == "x.owl"
+                [
+                    Step::Op(Op::Convert { output: Some(first), .. }),
+                    Step::Boundary { input: Some(input) },
+                    Step::Op(Op::Convert { output: Some(out), .. })
+                ] if first == "t.owl" && input == "missing.owl" && out == "x.owl"
             ),
-            "the tolerated command does not open over its own input: {cmd:?}"
+            "the list's second command does not open over its own input: {cmd:?}"
         );
+    }
+
+    /// `&&` and `||` bind alike and group from the left, so an `|| true` lets
+    /// the whole list before it fail: the commands of `a && b || true` are one
+    /// that may fail, held as its steps where owlmake runs them all and as the
+    /// line where a shell runs any. A `;` ends a list, and so does an
+    /// `|| true`, past which what `&&` joins on always runs.
+    #[test]
+    fn an_or_true_lets_the_whole_list_before_it_fail() {
+        fn shown(steps: &[Step]) -> Vec<String> {
+            steps
+                .iter()
+                .map(|s| match s {
+                    Step::MayFail(cmd) => format!("may fail: {}", shown(cmd).join(", ")),
+                    Step::Shell { command, .. } => format!("sh: {command}"),
+                    Step::Fallback { command, .. } => format!("|| {command}"),
+                    other => other.label(),
+                })
+                .collect()
+        }
+        for (line, expected) in [
+            ("mkdir a && mkdir b || true", &["may fail: mkdir a, mkdir b"][..]),
+            ("mkdir a && mkdir b && mkdir c || :", &["may fail: mkdir a, mkdir b, mkdir c"]),
+            ("mkdir a && ./b.sh || true", &["sh: mkdir a && ./b.sh || true"]),
+            ("./a.sh && mkdir b || true", &["sh: ./a.sh && mkdir b || true"]),
+            ("mkdir a ; mkdir b && mkdir c || true", &["mkdir a", "may fail: mkdir b, mkdir c"]),
+            ("mkdir a || true && mkdir b || true", &["may fail: mkdir a", "may fail: mkdir b"]),
+            ("mkdir a && mkdir b || true && mkdir c", &["may fail: mkdir a, mkdir b", "mkdir c"]),
+            ("mkdir a || mkdir b && mkdir c || true", &["sh: mkdir a || mkdir b && mkdir c || true"]),
+            ("mkdir a || true || mkdir b || true", &["sh: mkdir a || true || mkdir b || true"]),
+        ] {
+            assert_eq!(shown(&parse_command(line, "robot")), expected, "{line}");
+        }
     }
 
     /// A tolerated command owlmake does NOT implement stays one shell command.
