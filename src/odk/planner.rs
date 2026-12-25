@@ -2577,7 +2577,7 @@ fn not_stated(repo: &OdkRepo, make: &MakeModel, robot_prefix: &str, planned: &Ar
     let read = |name: &String| planned.own_variables.contains_key(name);
     for (name, variable) in &own {
         let line = format!("the line `{shown}: … {name} = …`");
-        if variable.how.exported {
+        if variable.how.exported || make.exports(name) {
             why.push(format!("{line} puts `{name}` in the environment of its recipe (`export`)"));
         }
         if variable.how.yields && read(name) {

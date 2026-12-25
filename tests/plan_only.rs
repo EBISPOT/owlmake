@@ -4135,6 +4135,11 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
             "x.txt: export V = one\nx.txt: need.txt\n\techo $$V > $@\nneed.txt:\n\techo need > $@\n",
             "puts `V` in the environment of its recipe (`export`)",
         ),
+        // The build exports `V`, so the recipe of `x.txt` has the value given to it there.
+        (
+            "export V = all\nx.txt: V = one\nx.txt: need.txt\n\techo $$V > $@\nneed.txt:\n\techo need > $@\n",
+            "puts `V` in the environment of its recipe (`export`)",
+        ),
         (
             "x.txt: V ?= one\nx.txt: need.txt\n\techo $(V) > $@\nneed.txt:\n\techo need > $@\n",
             "gives it a value only where the run has none (`?=`)",

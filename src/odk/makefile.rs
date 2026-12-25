@@ -5709,6 +5709,12 @@ impl MakeModel {
             .collect()
     }
 
+    /// Whether the build exports the variable `name` to the commands of its
+    /// recipes.
+    pub(super) fn exports(&self, name: &str) -> bool {
+        self.exported_names().contains(name)
+    }
+
     /// The variables the build exports to the commands of its recipes, each with
     /// its value ([`crate::plan::Plan::exported`]): what a reference to it gives
     /// when a recipe is about to run. A value made of the target being built, or
