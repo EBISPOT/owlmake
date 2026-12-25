@@ -263,7 +263,7 @@ pub(crate) struct Imported {
     pub doc: Model,
     /// The ontologies of the same closure this one imports, directly or not,
     /// whose entities its signature counts as its own (see [`Input::fresh`]).
-    nested: Vec<usize>,
+    pub nested: Vec<usize>,
 }
 
 /// The entities the `i`th ontology of a closure reports as its signature.

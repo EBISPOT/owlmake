@@ -1,0 +1,41 @@
+Prefix(:=<http://e.org/x#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x>
+Import(<http://e.org/imp>)
+
+Declaration(Class(:A))
+Declaration(Class(:D))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/deep#C> (c)
+
+SubClassOf(<http://e.org/deep#C> owl:Thing)
+
+# Class: <http://e.org/imp#B> (b)
+
+SubClassOf(<http://e.org/imp#B> <http://e.org/deep#C>)
+
+# Class: :A (a)
+
+AnnotationAssertion(rdfs:label :A "a")
+SubClassOf(:A owl:Thing)
+SubClassOf(:A ObjectSomeValuesFrom(<http://e.org/imp#p> <http://e.org/imp#B>))
+
+# Class: :D (d)
+
+SubClassOf(:D <http://e.org/imp#B>)
+SubClassOf(:D :A)
+
+
+)

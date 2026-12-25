@@ -1561,6 +1561,7 @@ pub fn load_from<R: BufRead>(reader: R, fmt: Format) -> Result<Model> {
     literals_as_made(&mut model.ont);
     canonicalize_rules(&mut model);
     as_read(&mut model);
+    model.syntax = Some(fmt);
     Ok(model)
 }
 
@@ -1976,6 +1977,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let trace = std::env::var_os("OM_RDF_TRACE").is_some();
             let read = rdfxml::read(&buf, anon_counter(), trace, document_iri())?;
             let rdf_prefixes = rdfxml_prefixes(&read.prefixes);
+            let declared_default = read.prefixes.iter().rfind(|(name, _)| name.is_empty()).map(|(_, ns)| ns.clone());
             let idspaces = rdfxml_idspaces(&rdf_prefixes);
             // The SHARING scans are read on the same terms as the two above:
             // blank-node sharing is a property of the source that every later step
@@ -1989,6 +1991,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             let mut model = model_from_statements(read, "RDF/XML")?;
             model.idspaces = idspaces;
             model.rdf_prefixes = rdf_prefixes;
+            model.declared_default = declared_default;
             model.owl_genid_refs = owl_genid_refs;
             model.owl_label_order = owl_label_order;
             model.owl_shared_owners = owl_shared_owners;
@@ -2956,8 +2959,11 @@ pub(crate) fn out_name() -> String {
 }
 
 /// The default (`:`) namespace a functional-syntax write binds: the ontology IRI
-/// plus `#`, unless the document already binds one.
+/// plus `#`, unless the document already binds one or is written with another.
 fn prefixes_default_ns(model: &Model, document: &PrefixMapping) -> Option<String> {
+    if model.default_namespace.is_some() {
+        return model.default_namespace.clone();
+    }
     if document.mappings().any(|(p, _)| p.is_empty()) {
         return None;
     }

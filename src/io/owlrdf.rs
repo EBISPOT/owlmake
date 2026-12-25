@@ -1866,8 +1866,9 @@ pub fn write_header_and_ontology<W: Write>(
     // XML declaration + rdf:RDF with default namespace, xml:base, then every
     // document prefix on its own line (input order), the last closing the tag.
     write!(w, "<?xml version=\"1.0\"?>\n")?;
-    write!(w, "<rdf:RDF xmlns=\"{}#\"\n", esc_attr(&oiri))?;
-    write!(w, "     xml:base=\"{}\"", esc_attr(&oiri))?;
+    let default = model.default_namespace.clone().unwrap_or_else(|| format!("{oiri}#"));
+    write!(w, "<rdf:RDF xmlns=\"{}\"\n", esc_attr(&default))?;
+    write!(w, "     xml:base=\"{}\"", esc_attr(default.strip_suffix('#').unwrap_or(&default)))?;
     for (p, ns) in prefixes {
         if p.is_empty() {
             continue;
@@ -4085,9 +4086,10 @@ fn annotation_body(
 /// sections, the untyped-annotation catch-all, the general axioms and the rules.
 /// Serialize `model` as RDF/XML.
 ///
-/// A document with no ontology IRI puts the OWL namespace in the default position
-/// and writes its OWL elements unprefixed, so that case is buffered and rewritten
-/// at the end (see [`strip_default_owl_prefix`]). Every other document streams
+/// A document with no ontology IRI puts the OWL namespace in the default position,
+/// as one may that is written with its own default namespace, and writes its OWL
+/// elements unprefixed, so that case is buffered and rewritten at the end (see
+/// [`strip_default_owl_prefix`]). Every other document streams
 /// straight out, which is all of them but UBERON's fourteen `*-minimal` subsets.
 ///
 /// When the model holds axioms whose shape this layout cannot state, nothing is
@@ -4097,8 +4099,12 @@ pub(crate) fn try_save<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<Str
     let has_iri = model.ont.iter().any(|ac| {
         matches!(&ac.component, Component::OntologyID(id) if id.iri.is_some())
     });
+    let owl_is_default = match &model.default_namespace {
+        Some(namespace) => namespace.strip_suffix('#') == Some(OWL_NS_BASE),
+        None => !has_iri,
+    };
     let anonymous = model.ont.iter().any(|ac| !crate::io::genid::referenced_anonymous(ac).is_empty());
-    if has_iri && !anonymous {
+    if !owl_is_default && !anonymous {
         return save_inner(model, w);
     }
     let mut buf: Vec<u8> = Vec::new();
@@ -4111,7 +4117,7 @@ pub(crate) fn try_save<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<Str
     if anonymous && doc.contains([ANON_SLOT, ANON_SEP, ROOT_KEY]) {
         bail!("RDF/XML writer: an anonymous individual was not written");
     }
-    let doc = if has_iri { doc } else { strip_default_owl_prefix(&doc) };
+    let doc = if owl_is_default { strip_default_owl_prefix(&doc) } else { doc };
     w.write_all(doc.as_bytes())?;
     Ok(unstated)
 }

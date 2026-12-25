@@ -1,0 +1,21 @@
+relax -i x.ofn query --update up.ru -o updated.ofn
+relax -i x.ofn query --update up.ru reason -o updated-reasoned.ofn
+relax -i x.ofn query --update up.ru merge -o updated-merged.ofn
+reduce -i x.ofn query --update none.ru -o dropped.ofn
+query -i x.ofn --update none.ru reason -o dropped-reasoned.ofn
+query -i x.ofn --update none.ru merge -o dropped-merged.ofn
+relax -i x.ofn query --query labels.rq root.csv merge -o root-merged.ofn
+relax -i x.ofn query --use-graphs true --query labels.rq closure.csv
+annotate -i x.ofn --annotation rdfs:comment y query --use-graphs true --query labels.rq annotated-closure.csv
+annotate -i x.ofn --annotation rdfs:comment y -o annotated.ofn merge -o annotated-merged.ofn
+annotate -i x.ofn --annotation rdfs:comment y validate-profile --profile DL -o annotated-profile.txt
+annotate -i x.ofn --annotation rdfs:comment y export --header "ID|LABEL|SubClass Of" --export annotated-table.tsv
+convert -i x.ofn -o converted.ofn merge -o converted-merged.ofn
+reason -i x.ofn -o reasoned.ofn relax -o reasoned-relaxed.ofn reduce -o reasoned-reduced.ofn
+merge -i x.ofn --collapse-import-closure false query --query labels.rq uncollapsed.csv query --update up.ru -o uncollapsed-updated.ofn
+relax -i x.ofn report --fail-on none -o report.tsv
+relax -i x.ofn unmerge --catalog closure.xml -i imp.ofn merge -o unmerged-merged.ofn
+relax -i x.ofn extract --method BOT --term http://e.org/x#D -o module.ofn
+relax -i x.ofn extract --method BOT --term http://e.org/x#D --imports exclude -o own-module.ofn
+rename -i x.ofn --mapping http://e.org/imp#B http://e.org/x#Q -o renamed.ofn merge -o renamed-merged.ofn
+collapse -i x.ofn --threshold 5 -o collapsed.ofn merge -o collapsed-merged.ofn

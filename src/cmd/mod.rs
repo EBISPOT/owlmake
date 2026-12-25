@@ -273,6 +273,35 @@ pub fn take_or_load(piped: Option<Model>, input: Option<&Path>, common: &CommonA
     Ok(model)
 }
 
+/// The root ontology a command works on and each ontology of its imports closure,
+/// read on its own, in the order they are followed.
+pub(crate) fn take_or_load_documents(
+    piped: Option<Model>,
+    input: Option<&Path>,
+    common: &CommonArgs,
+) -> Result<merge::Input> {
+    common.activate();
+    let root = match piped {
+        Some(mut model) => {
+            set_imports_apart(&mut model);
+            model
+        }
+        None => {
+            let (mut model, _) = single_input(input, common)?;
+            model.imports_from = Some(common.imports_from(input));
+            model
+        }
+    };
+    let from = root.imports_from.clone().unwrap_or_default();
+    let (map, base) = import_resolution(from.catalog.as_deref(), from.input.as_deref())?;
+    let mut read = Vec::new();
+    for_each_import(imports_of(&root), &command_import_rule(&map, &base), |source, doc, _| {
+        read.push((source, doc));
+        Ok(())
+    })?;
+    Ok(merge::Input::new(root, read, true))
+}
+
 /// Read the entities of the imports closure of `model`, a document loaded
 /// without its imports, unless they are known already: a document that
 /// imports is written among the ontologies it imports (see
@@ -954,11 +983,14 @@ pub(crate) fn fold_banner_docs(
         .filter(|d| !d.root)
         .filter(|d| d.iri.is_none() || seen.insert((d.iri.clone(), d.version.clone())))
         .collect();
-    let mut hashes: Vec<i32> = vec![crate::owlapi_hash::ontology_id_hash(root_iri, root_version)];
-    hashes.extend(others.iter().map(|d| crate::owlapi_hash::ontology_id_hash(d.iri.as_deref(), d.version.as_deref())));
-    let ordered = crate::owlapi_hash::ontology_set_order(&hashes)
-        .into_iter()
-        .map(|i| if i == 0 { root_labels } else { &*others[i - 1].labels });
+    // Two documents in one place of the set stand in the order they were opened.
+    let opened_before_root = docs.iter().position(|d| d.root).unwrap_or(0).min(others.len());
+    let mut opened: Vec<_> =
+        others.iter().map(|d| (d.iri.as_deref(), d.version.as_deref(), &*d.labels)).collect();
+    opened.insert(opened_before_root, (root_iri, root_version, root_labels));
+    let hashes: Vec<i32> =
+        opened.iter().map(|(iri, version, _)| crate::owlapi_hash::ontology_id_hash(*iri, *version)).collect();
+    let ordered = crate::owlapi_hash::ontology_set_order(&hashes).into_iter().map(|i| opened[i].2);
     fold_labels(ordered).into_iter().map(|(subj, label)| (subj, label.short_form())).collect()
 }
 

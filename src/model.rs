@@ -195,6 +195,13 @@ pub struct Model {
     /// was made. Every other mention is a reading of its own, and so is one a
     /// later command makes.
     pub read_from: Option<ReadFrom>,
+    /// The default namespace an RDF/XML document declared as it was read.
+    pub declared_default: Option<String>,
+    /// The default namespace the document is written with; `None` for the one its
+    /// ontology IRI gives.
+    pub default_namespace: Option<String>,
+    /// The syntax the document was read in; `None` for an ontology a command made.
+    pub syntax: Option<crate::io::Format>,
     /// Whether an OBO write of this model refuses a frame that carries a
     /// single-valued tag twice. On by default; `convert --check false` turns it
     /// off for the document it writes.
@@ -510,6 +517,9 @@ impl Model {
             banner_docs: Vec::new(),
             unopened: false,
             read_from: None,
+            declared_default: None,
+            default_namespace: None,
+            syntax: None,
             obo_structure_check: true,
             shared_anon: std::collections::HashMap::new(),
             rdf_shared_anon: std::collections::HashMap::new(),
@@ -561,6 +571,9 @@ impl Model {
             banner_docs: Vec::new(),
             unopened: false,
             read_from: None,
+            declared_default: None,
+            default_namespace: None,
+            syntax: None,
             obo_structure_check: true,
             shared_anon: std::collections::HashMap::new(),
             rdf_shared_anon: std::collections::HashMap::new(),
@@ -607,6 +620,8 @@ impl Model {
     pub fn carry_meta_from(&mut self, other: &Model) {
         self.banner_labels = other.banner_labels.clone();
         self.banner_docs = other.banner_docs.clone();
+        self.syntax = other.syntax;
+        self.declared_default = other.declared_default.clone();
         self.obo_structure_check = other.obo_structure_check;
         self.shared_anon = other.shared_anon.clone();
         self.rdf_shared_anon = other.rdf_shared_anon.clone();
@@ -649,6 +664,7 @@ impl Model {
     pub fn new_document_format(&mut self) {
         self.format_prefixes_cleared = true;
         self.format_is_new = true;
+        self.syntax = None;
     }
 
     /// Declare that this model is a NEW ontology in its own right, not the root
@@ -752,41 +768,9 @@ impl Clone for Model {
     /// no-op.)
     fn clone(&self) -> Self {
         let mut m = Model::from_parts(self.ont.clone(), clone_prefixes(&self.prefixes));
-        m.banner_labels = self.banner_labels.clone();
-        m.banner_docs = self.banner_docs.clone();
+        m.carry_meta_from(self);
         m.unopened = self.unopened;
         m.read_from = self.read_from.clone();
-        m.obo_structure_check = self.obo_structure_check;
-        m.shared_anon = self.shared_anon.clone();
-        m.rdf_shared_anon = self.rdf_shared_anon.clone();
-        m.inlined_imports = self.inlined_imports.clone();
-        m.import_sources = self.import_sources.clone();
-        m.imported_components = self.imported_components.clone();
-        m.also_imported = self.also_imported.clone();
-        m.imports_apart = self.imports_apart.clone();
-        m.imports_from = self.imports_from.clone();
-        m.owl_shared_owners = self.owl_shared_owners.clone();
-        m.import_order = self.import_order.clone();
-        m.idspaces = self.idspaces.clone();
-        m.rdf_prefixes = self.rdf_prefixes.clone();
-        m.built_prefixes = self.built_prefixes.clone();
-        m.added_prefixes = self.added_prefixes.clone();
-        m.explicit_prefixes = self.explicit_prefixes.clone();
-        m.owl_genid_refs = self.owl_genid_refs.clone();
-        m.owl_label_order = self.owl_label_order.clone();
-        m.imports_closure = self.imports_closure.clone();
-        m.root_as_read = self.root_as_read;
-        m.anon_doc_order = self.anon_doc_order.clone();
-        m.plain_literals_typed = self.plain_literals_typed;
-        m.owlapi_456 = self.owlapi_456;
-        m.context = self.context.clone();
-        m.span_shared = self.span_shared.clone();
-        m.cross_shared = self.cross_shared.clone();
-        m.shared_occurrences = self.shared_occurrences.clone();
-        m.format_prefixes_cleared = self.format_prefixes_cleared;
-        m.format_is_new = self.format_is_new;
-        m.obo_drop_untranslatable = self.obo_drop_untranslatable;
-        m.obo_cleaned = self.obo_cleaned;
         m
     }
 }

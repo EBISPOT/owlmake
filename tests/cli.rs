@@ -14045,6 +14045,154 @@ fn a_recipes_merge_reads_the_files_of_its_pattern() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// Every file in `dir` and below it, by its path from there.
+fn tree(dir: &std::path::Path) -> std::collections::BTreeMap<String, String> {
+    fn walk(at: &std::path::Path, root: &std::path::Path, out: &mut std::collections::BTreeMap<String, String>) {
+        for entry in std::fs::read_dir(at).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, root, out);
+            } else {
+                let name = path.strip_prefix(root).unwrap().to_str().unwrap().to_string();
+                out.insert(name, std::fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+/// Each command of a chain works on what it would read itself: `query`, `report`,
+/// `annotate`, `rename` and `collapse` on the ontology without its imports,
+/// `reason`, `merge`, `extract`, `validate-profile`, `export` and
+/// `query --use-graphs` on the whole closure, whichever of the two the command
+/// before worked on, and whether or not that one wrote the ontology. The
+/// catalog the ontology was read with finds its imports for all of them. Each
+/// line of `chains.txt` is a chain, run with that catalog on its first command;
+/// `robot/` holds every file ROBOT 1.9.11 writes for them.
+#[test]
+fn a_chain_gives_each_command_the_ontology_or_its_closure() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/chains");
+    let dir = tmp("chains");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let sources = ["x.ofn", "imp.ofn", "deep.ofn", "up.ru", "none.ru", "labels.rq", "closure.xml"];
+    for file in sources {
+        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+    }
+    for chain in std::fs::read_to_string(fixtures.join("chains.txt")).unwrap().lines() {
+        // What stands between double quotes is one argument.
+        let mut args: Vec<&str> = Vec::new();
+        for (i, part) in chain.split('"').enumerate() {
+            if i % 2 == 1 {
+                args.push(part);
+            } else {
+                args.extend(part.split_whitespace());
+            }
+        }
+        args.splice(1..1, ["--catalog", "closure.xml"]);
+        let run = bin().current_dir(&dir).args(&args).output().unwrap();
+        // A profile report that finds violations fails the command.
+        assert!(
+            run.status.success() || chain.contains("validate-profile"),
+            "{chain}: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+    }
+    for file in sources {
+        std::fs::remove_file(dir.join(file)).unwrap();
+    }
+    let (made, want) = (tree(&dir), tree(&fixtures.join("robot")));
+    assert_eq!(made.keys().collect::<Vec<_>>(), want.keys().collect::<Vec<_>>());
+    for (name, text) in &want {
+        assert_eq!(&made[name], text, "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An OBO document comments an entity that an ontology it imports labels, where
+/// the entity's id says which it is (`frag` does not say `obo:yy#frag` in
+/// ontology `xx`), and a cleaned one comments its own entities only. A command
+/// before the write changes nothing of that. The files are ROBOT 1.9.11's.
+#[test]
+fn an_obo_document_comments_the_entities_its_imports_label() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/obo-import-labels");
+    for (name, args) in [
+        ("plain", ["convert", "-i", "x.ofn"].as_slice()),
+        ("chained", &["relax", "-i", "x.ofn"]),
+        ("cleaned", &["convert", "-i", "x.ofn", "--clean-obo", "simple"]),
+    ] {
+        let out = tmp(&format!("import-labels-{name}.obo"));
+        let run = bin().current_dir(&fixtures).args(args).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let want = std::fs::read_to_string(fixtures.join(format!("{name}.robot.obo"))).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), want, "{name}");
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// `mirror` writes the ontology and each ontology of its imports closure, read
+/// where the catalog finds it, in the syntax and with the default namespace of
+/// its document, at the path its IRI gives, and a catalog naming each copy.
+/// `robot/` is what ROBOT 1.9.11 writes.
+#[test]
+fn mirror_writes_the_ontology_and_everything_it_imports() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mirror");
+    let dir = tmp("mirror");
+    let _ = std::fs::remove_dir_all(&dir);
+    let mirror = |catalog: &std::path::Path, input: &std::path::Path, to: &std::path::Path| {
+        let run = bin().args(["mirror", "--catalog"]).arg(catalog).arg("-i").arg(input).arg("-d").arg(to).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        tree(to)
+    };
+    let made = mirror(&fixtures.join("closure.xml"), &fixtures.join("x.ofn"), &dir.join("first"));
+    assert_eq!(made, tree(&fixtures.join("robot")));
+    // The catalog it writes finds everything it wrote.
+    let root = dir.join("first/e.org/x.owl");
+    assert_eq!(mirror(&dir.join("first/catalog-v001.xml"), &root, &dir.join("second")), made);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A mirror's catalog names a copy by the IRI it is imported by as well as by the
+/// ontology's own, so the mirrored ontology finds it: an import of a version IRI,
+/// and one of a document with no ontology IRI. An ontology whose IRI leads out of
+/// the directory is refused.
+#[test]
+fn a_mirror_names_a_copy_by_the_iri_that_imports_it() {
+    let dir = tmp("mirror-names");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ontology = |iris: &str, content: &str| {
+        format!("Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nOntology({iris}\n{content}\n)\n")
+    };
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write("x.ofn", &ontology("<http://e.org/x.owl>", "Import(<http://e.org/v1/y.owl>)\nImport(<http://e.org/z.owl>)"));
+    write("y.ofn", &ontology("<http://e.org/y.owl> <http://e.org/v1/y.owl>", "Declaration(Class(<http://e.org/Y>))"));
+    write("z.ofn", &ontology("", "Declaration(Class(<http://e.org/Z>))"));
+    write("out.ofn", &ontology("<http://e.org/../../out.owl>", "Declaration(Class(<http://e.org/O>))"));
+    write(
+        "c.xml",
+        "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+         <uri name=\"http://e.org/v1/y.owl\" uri=\"y.ofn\"/>\n<uri name=\"http://e.org/z.owl\" uri=\"z.ofn\"/>\n</catalog>\n",
+    );
+    let run = |args: &[&str]| bin().current_dir(&dir).args(args).output().unwrap();
+    let made = run(&["mirror", "--catalog", "c.xml", "-i", "x.ofn", "-d", "m"]);
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let copies = tree(&dir.join("m"));
+    assert_eq!(copies.keys().collect::<Vec<_>>(), ["catalog-v001.xml", "e.org/x.owl", "e.org/y.owl", "e.org/z.owl"]);
+    for (iri, path) in [("http://e.org/y.owl", "y"), ("http://e.org/v1/y.owl", "y"), ("http://e.org/z.owl", "z")] {
+        let entry = format!("<uri name=\"{iri}\" uri=\"e.org/{path}.owl\"/>");
+        assert!(copies["catalog-v001.xml"].contains(&entry), "{entry}: {}", copies["catalog-v001.xml"]);
+    }
+    let merged = run(&["merge", "--catalog", "m/catalog-v001.xml", "-i", "m/e.org/x.owl", "-o", "merged.ofn"]);
+    assert!(merged.status.success(), "{}", String::from_utf8_lossy(&merged.stderr));
+    let refused = run(&["mirror", "-i", "out.ofn", "-d", "m/deep"]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("no place under the directory"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A query's result is written in the format its name says, whichever option
 /// names it: a SELECT as a table, one of no solutions as an empty file; a
 /// CONSTRUCT and a DESCRIBE as triples, in Turtle's columns with blank nodes and
