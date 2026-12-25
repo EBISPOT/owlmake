@@ -11,6 +11,7 @@ Annotation(rdfs:comment "y")
 
 Declaration(Class(<http://e.org/deep#C>))
 Declaration(Class(<http://e.org/imp#B>))
+Declaration(Class(<http://e.org/imp#E>))
 Declaration(Class(:A))
 Declaration(Class(:D))
 Declaration(ObjectProperty(<http://e.org/imp#p>))
@@ -30,6 +31,10 @@ AnnotationAssertion(rdfs:label <http://e.org/deep#C> "c")
 AnnotationAssertion(rdfs:label <http://e.org/imp#B> "b")
 SubClassOf(<http://e.org/imp#B> <http://e.org/deep#C>)
 
+# Class: <http://e.org/imp#E> (<http://e.org/imp#E>)
+
+EquivalentClasses(<http://e.org/imp#E> ObjectIntersectionOf(<http://e.org/imp#B> ObjectSomeValuesFrom(<http://e.org/imp#p> <http://e.org/deep#C>)))
+
 # Class: :A (a)
 
 AnnotationAssertion(rdfs:label :A "a")
@@ -38,6 +43,7 @@ SubClassOf(:A ObjectSomeValuesFrom(<http://e.org/imp#p> <http://e.org/imp#B>))
 # Class: :D (d)
 
 AnnotationAssertion(rdfs:label :D "d")
+EquivalentClasses(:D ObjectIntersectionOf(<http://e.org/imp#B> ObjectSomeValuesFrom(<http://e.org/imp#p> :A)))
 SubClassOf(:D <http://e.org/imp#B>)
 SubClassOf(:D :A)
 

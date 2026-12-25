@@ -1,6 +1,7 @@
 relax -i x.ofn query --update up.ru -o updated.ofn
 relax -i x.ofn query --update up.ru reason -o updated-reasoned.ofn
 relax -i x.ofn query --update up.ru merge -o updated-merged.ofn
+relax -i x.ofn -o relaxed.ofn merge -o relaxed-merged.ofn
 reduce -i x.ofn query --update none.ru -o dropped.ofn
 query -i x.ofn --update none.ru reason -o dropped-reasoned.ofn
 query -i x.ofn --update none.ru merge -o dropped-merged.ofn

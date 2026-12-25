@@ -14199,7 +14199,7 @@ fn tree(dir: &std::path::Path) -> std::collections::BTreeMap<String, String> {
     out
 }
 
-/// Each command of a chain works on what it would read itself: `query`, `report`,
+/// Each command of a chain works on what it would read itself: `query`, `report`, `relax`,
 /// `annotate`, `rename` and `collapse` on the ontology without its imports,
 /// `reason`, `merge`, `extract`, `validate-profile`, `export` and
 /// `query --use-graphs` on the whole closure, whichever of the two the command

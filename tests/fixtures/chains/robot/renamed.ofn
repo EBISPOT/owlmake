@@ -26,6 +26,7 @@ SubClassOf(:A ObjectSomeValuesFrom(<http://e.org/imp#p> :Q))
 
 # Class: :D (d)
 
+EquivalentClasses(:D ObjectIntersectionOf(:Q ObjectSomeValuesFrom(<http://e.org/imp#p> :A)))
 SubClassOf(:D :A)
 SubClassOf(:D :Q)
 

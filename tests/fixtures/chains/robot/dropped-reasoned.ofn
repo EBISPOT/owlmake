@@ -24,6 +24,10 @@ SubClassOf(<http://e.org/deep#C> owl:Thing)
 
 SubClassOf(<http://e.org/imp#B> <http://e.org/deep#C>)
 
+# Class: <http://e.org/imp#E> (<http://e.org/imp#E>)
+
+SubClassOf(<http://e.org/imp#E> <http://e.org/imp#B>)
+
 # Class: :A (:A)
 
 SubClassOf(:A owl:Thing)
@@ -31,7 +35,8 @@ SubClassOf(:A ObjectSomeValuesFrom(<http://e.org/imp#p> <http://e.org/imp#B>))
 
 # Class: :D (d)
 
-SubClassOf(:D <http://e.org/imp#B>)
+EquivalentClasses(:D ObjectIntersectionOf(<http://e.org/imp#B> ObjectSomeValuesFrom(<http://e.org/imp#p> :A)))
+SubClassOf(:D <http://e.org/imp#E>)
 SubClassOf(:D :A)
 
 
