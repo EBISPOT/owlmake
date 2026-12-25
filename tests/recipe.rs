@@ -967,6 +967,50 @@ raised.txt:
     }
 }
 
+/// What a line of commands with `;` between them comes to is its last command's
+/// to say, and an `exit` ends the line's shell wherever it stands. As GNU Make 4.3
+/// builds each goal with ROBOT 1.9.10 (odklite v1.6.1), from the Makefile and
+/// from the plan alone: the build fails, and leaves these files.
+#[test]
+fn a_line_with_semicolons_fails_where_its_last_command_does() {
+    let makefile = "\
+last.txt:
+\techo made > $@ ; false
+\techo late > side.txt
+exit.txt:
+\techo made > $@ ; exit 1 ; echo late > side.txt
+group.txt:
+\tfalse || { echo made > $@; exit 1; } ; echo late > side.txt
+in-an-if.txt:
+\tif [ -f a.owl ]; then echo made > $@ ; false ; fi
+\techo late > side.txt
+ontology.owl: a.owl
+\trobot convert -i a.owl -o $@ ; robot convert -i missing.owl -o side.owl
+\techo late > side.txt
+";
+    let goals = ["last.txt", "exit.txt", "group.txt", "in-an-if.txt", "ontology.owl"];
+    for goal in goals {
+        let dir = workdir(&format!("semicolons-{goal}"));
+        std::fs::write(dir.join("a.owl"), A_OWL).unwrap();
+        std::fs::write(dir.join("Makefile"), makefile).unwrap();
+        for from in ["the Makefile", "the plan alone"] {
+            if from == "the plan alone" {
+                let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate"], 60).expect("a plan");
+                assert!(wrote, "writing the plan failed:\n{err}");
+                std::fs::remove_file(dir.join("Makefile")).unwrap();
+            }
+            let (ok, err) = make_within(&dir, &[goal], 60).expect("a build that ends");
+            assert!(!ok, "`{goal}` from {from}: the build succeeded\n{err}");
+            for file in goals.into_iter().chain(["side.txt", "side.owl"]) {
+                let left = dir.join(file).exists();
+                assert_eq!(left, file == goal, "`{goal}` from {from}: {file} left: {left}\n{err}");
+                let _ = std::fs::remove_file(dir.join(file));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A comment at the end of an ontology command is no part of it: what it says
 /// is neither an argument nor a command, and a target only it names is not
 /// written. As GNU Make 4.3 builds each goal with ROBOT 1.9.10 (odklite v1.6.1):

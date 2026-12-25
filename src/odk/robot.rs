@@ -457,10 +457,11 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
     // -o NORM.norm && convert -i NORM.norm …`, whose input is not there until
     // the owltools command has run.
     // `split_shell_seq` records the separator that FOLLOWS each part, so the one
-    // that governs a part is its predecessor's. `&&` and `;`
-    // need nothing recorded — steps already run in order and abort on failure — but
-    // `||` inverts that, and dropping it would turn every error path into an
-    // unconditional step. See `Step::OrElse`.
+    // that governs a part is its predecessor's. `&&` needs nothing recorded —
+    // steps already run in order and abort on failure — but `||` inverts that, and
+    // dropping it would turn every error path into an unconditional step (see
+    // `Step::OrElse`), and past a `;` the shell goes on whatever came before it
+    // ([`going_on_past_each`]).
     let seq = split_shell_seq(cmd);
     if goes_on_to_an_answered_list(&seq) {
         return vec![shell_step(whole.to_string())];
@@ -468,12 +469,18 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
     // The list of commands joined by `&&` and `||` that a part belongs to:
     // where its parts start in `seq`, and its steps in `steps`.
     let (mut list, mut list_steps) = (0, 0);
+    // Where the steps of each list a `;` ends stop.
+    let mut ended: Vec<usize> = Vec::new();
     for (idx, (sub, _)) in seq.iter().enumerate() {
         let before = idx.checked_sub(1).and_then(|p| seq[p].1);
         let after_or = matches!(before, Some(ShellSep::Or));
         let opens_its_own = in_branch || answered_for(&seq[idx..]);
         if matches!(before, Some(ShellSep::Semi)) {
             (list, list_steps) = (idx, steps.len());
+            // A `;` with nothing after it ends the line's last list.
+            if seq[idx..].iter().any(|(rest, _)| !rest.trim().is_empty()) {
+                ended.push(steps.len());
+            }
         }
         // Make's per-recipe-line prefixes (`@` silent, `+` always-run) come off,
         // so e.g. `@echo`/`@rm` are recognised as the underlying command.
@@ -727,7 +734,52 @@ fn parse_commands(cmd: &str, robot_prefix: &str, in_branch: bool) -> Vec<Step> {
             steps.push(shell_step(sub.to_string()));
         }
     }
-    steps
+    if ended.is_empty() {
+        return steps;
+    }
+    let mut lists: Vec<Vec<Step>> = ended.iter().rev().map(|&at| steps.split_off(at)).collect();
+    lists.push(steps);
+    lists.reverse();
+    going_on_past_each(lists)
+}
+
+/// The steps of `lists`, the lists of commands a `;` parts: the shell goes on
+/// past one that fails, and what the line comes to is the last one's to say. So
+/// each but the last is a command the recipe lets fail ([`Step::MayFail`]).
+///
+/// A download that fails fails its target, whatever comes after it, so the steps
+/// of a list up to its last download are not among those that may fail.
+fn going_on_past_each(mut lists: Vec<Vec<Step>>) -> Vec<Step> {
+    let downloads = |s: &Step| {
+        Step::flattened(std::slice::from_ref(s)).any(|s| match s {
+            Step::File(FileOp::Fetch { .. }) => true,
+            Step::Shell { command, .. } => crate::build::held_fetch::fetches(command),
+            _ => false,
+        })
+    };
+    // A message to the console is all these do.
+    let only_says = |s: &Step| match s {
+        Step::Inert(_) | Step::File(FileOp::Print { dst: None, .. }) => true,
+        Step::Shell { command, .. } => {
+            !crate::build::recipe::has_pipe(command)
+                && SimpleCommand::read(command)
+                    .is_some_and(|c| c.redirections.is_empty() && c.words.first().is_some_and(|w| w == "echo"))
+        }
+        _ => false,
+    };
+    let last = lists.pop().unwrap_or_default();
+    let mut out = Vec::new();
+    for mut list in lists {
+        let may_fail = list.split_off(list.iter().rposition(downloads).map_or(0, |at| at + 1));
+        out.extend(list);
+        if matches!(may_fail.as_slice(), [Step::MayFail(_)]) || may_fail.iter().all(only_says) {
+            out.extend(may_fail);
+        } else {
+            out.push(Step::MayFail(may_fail));
+        }
+    }
+    out.extend(last);
+    out
 }
 
 /// The step that runs `command`, which answers for a list that failed
@@ -2141,7 +2193,15 @@ pub(crate) fn shares_shell_state(line: &str) -> bool {
         return true;
     }
     let scan = ShellScan::of(line);
+    // An `exit` in a group ends the shell as well, and with it what a `;` after
+    // the group would go on to: `a || { b; exit 1; }; c`.
+    let lists = split_shell_seq(line);
+    let ended = lists.iter().rposition(|(_, sep)| matches!(sep, Some(ShellSep::Semi)));
+    let exits = |(list, _): &(String, Option<ShellSep>)| ShellScan::of(list).commands.iter().any(|c| c == "exit");
     scan.background
+        || ended.is_some_and(|at| {
+            lists[at + 1..].iter().any(|(rest, _)| !rest.trim().is_empty()) && lists[..=at].iter().any(exits)
+        })
         || parts.len() > 1
             && (scan.reads_status
                 || scan.defines_function
@@ -2520,23 +2580,24 @@ fn parse_if_at(toks: &[IfTok], pos: &mut usize, robot_prefix: &str) -> Option<St
 /// Parse the statements of a branch body until its terminating `else`/`fi`,
 /// recursing into nested `if`s. Leaves `*pos` on the terminating keyword.
 fn parse_if_body(toks: &[IfTok], pos: &mut usize, robot_prefix: &str) -> Option<Vec<Step>> {
-    let mut steps = Vec::new();
+    // Each statement is a list a `;` ends.
+    let mut lists: Vec<Vec<Step>> = Vec::new();
     while let Some(tok) = toks.get(*pos) {
         match tok {
             IfTok::Else | IfTok::Fi => break,
-            IfTok::If => steps.push(parse_if_at(toks, pos, robot_prefix)?),
+            IfTok::If => lists.push(vec![parse_if_at(toks, pos, robot_prefix)?]),
             // The shell goes on past a command of the body that fails to a list
             // another command answers for ([`goes_on_to_an_answered_list`]).
-            IfTok::Stmt(s) if !steps.is_empty() && answered_for(&split_shell_seq(s)) => return None,
+            IfTok::Stmt(s) if !lists.is_empty() && answered_for(&split_shell_seq(s)) => return None,
             IfTok::Stmt(s) => {
-                steps.extend(parse_commands(s, robot_prefix, true));
+                lists.push(parse_commands(s, robot_prefix, true));
                 *pos += 1;
             }
             // A stray `then` inside a body is malformed.
             IfTok::Then => return None,
         }
     }
-    Some(steps)
+    Some(going_on_past_each(lists))
 }
 
 /// The file a recipe line sends its console output to (`$(ROBOT) … reason > $@`).
@@ -2596,7 +2657,7 @@ pub(crate) fn keep_what_they_say(steps: &[Step], robot_prefix: &str) -> bool {
         Step::Branch { then_steps, else_steps, .. } => {
             keep_what_they_say(then_steps, robot_prefix) || keep_what_they_say(else_steps, robot_prefix)
         }
-        Step::OrElse { steps, .. } => keep_what_they_say(steps, robot_prefix),
+        Step::MayFail(steps) | Step::OrElse { steps, .. } => keep_what_they_say(steps, robot_prefix),
         _ => false,
     })
 }
@@ -3180,6 +3241,29 @@ mod tests {
         assert_eq!(opened("robot convert -i x.obo -o y.obo"), [false]);
         let steps = parse_command("cp a.obo x.obo && robot convert -i x.obo -o y.obo || true", "robot");
         assert!(matches!(&steps[..], [Step::MayFail(list)] if matches!(&list[1], Step::Boundary { input: Some(i) } if i == "x.obo")), "{steps:?}");
+    }
+
+    /// The shell goes on past a command a `;` ends, so the plan says that it may
+    /// fail; one that only says something cannot. A download that fails fails its
+    /// target, so it and what comes before it in its list stay steps of their own.
+    #[test]
+    fn a_command_a_semicolon_ends_may_fail_unless_it_downloads() {
+        for (line, labels) in [
+            ("cp a b ; cp c d", &["cp a → b (may fail)", "cp c → d"] as &[&str]),
+            ("cp a b && cp c d ; cp e f", &["cp a → b, cp c → d (may fail)", "cp e → f"]),
+            ("cp a b ; true", &["cp a → b (may fail)"]),
+            ("cp a b ;", &["cp a → b"]),
+            ("cp a b || true ; cp c d", &["cp a → b (may fail)", "cp c → d"]),
+            ("echo start ; cp a b", &["echo start", "cp a → b"]),
+            ("curl -o x http://example.org/x ; cp a b", &["fetch http://example.org/x → x", "cp a → b"]),
+            (
+                "mkdir d && curl -o x http://example.org/x && cp x y ; cp a b",
+                &["mkdir d", "fetch http://example.org/x → x", "cp x → y (may fail)", "cp a → b"],
+            ),
+        ] {
+            let steps: Vec<String> = parse_command(line, "robot").iter().map(Step::label).collect();
+            assert_eq!(steps, labels, "{line}");
+        }
     }
 
     /// An ontology command in a branch, or in a list another command answers
@@ -3969,8 +4053,8 @@ mod tests {
     /// `&&` and `||` bind alike and group from the left, so an `|| true` lets
     /// the whole list before it fail: the commands of `a && b || true` are one
     /// that may fail, held as its steps where owlmake runs them all and as the
-    /// line where a shell runs any. A `;` ends a list, and so does an
-    /// `|| true`, past which what `&&` joins on always runs.
+    /// line where a shell runs any. A `;` ends a list and lets it fail, and so
+    /// does an `|| true`, past which what `&&` joins on always runs.
     #[test]
     fn an_or_true_lets_the_whole_list_before_it_fail() {
         fn shown(steps: &[Step]) -> Vec<String> {
@@ -3989,7 +4073,7 @@ mod tests {
             ("mkdir a && mkdir b && mkdir c || :", &["may fail: mkdir a, mkdir b, mkdir c"]),
             ("mkdir a && ./b.sh || true", &["sh: mkdir a && ./b.sh || true"]),
             ("./a.sh && mkdir b || true", &["sh: ./a.sh && mkdir b || true"]),
-            ("mkdir a ; mkdir b && mkdir c || true", &["mkdir a", "may fail: mkdir b, mkdir c"]),
+            ("mkdir a ; mkdir b && mkdir c || true", &["may fail: mkdir a", "may fail: mkdir b, mkdir c"]),
             ("mkdir a || true && mkdir b || true", &["may fail: mkdir a", "may fail: mkdir b"]),
             ("mkdir a && mkdir b || true && mkdir c", &["may fail: mkdir a, mkdir b", "mkdir c"]),
             ("mkdir a || mkdir b && mkdir c || true", &["sh: mkdir a || mkdir b && mkdir c || true"]),
@@ -3998,7 +4082,7 @@ mod tests {
             ("mkdir a && mkdir b || touch c", &["{mkdir a, mkdir b} || touch c"]),
             ("mkdir a || mkdir b && mkdir c", &["{mkdir a} || mkdir b", "mkdir c"]),
             ("mkdir a || mkdir b || touch c", &["{{mkdir a} || mkdir b} || touch c"]),
-            ("mkdir a || touch b ; mkdir c", &["{mkdir a} || touch b", "mkdir c"]),
+            ("mkdir a || touch b ; mkdir c", &["may fail: {mkdir a} || touch b", "mkdir c"]),
             ("mkdir a || true && mkdir b || touch c", &["may fail: mkdir a", "{mkdir b} || touch c"]),
             // Nothing before it can fail, so it never runs.
             ("true || touch c", &[]),

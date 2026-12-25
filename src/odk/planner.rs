@@ -4961,7 +4961,9 @@ fn on_the_engines_ontology(mut steps: Vec<Step>) -> Vec<Step> {
         Some(Step::Boundary { input: Some(_) }) => {
             steps.remove(0);
         }
-        Some(Step::OrElse { steps: list, .. }) => *list = on_the_engines_ontology(std::mem::take(list)),
+        Some(Step::MayFail(list) | Step::OrElse { steps: list, .. }) => {
+            *list = on_the_engines_ontology(std::mem::take(list));
+        }
         _ => {}
     }
     steps
@@ -5026,12 +5028,12 @@ fn drop_inert(steps: &mut Vec<Step>) {
                 drop_inert(then_steps);
                 drop_inert(else_steps);
             }
-            Step::OrElse { steps, .. } => drop_inert(steps),
+            Step::MayFail(steps) | Step::OrElse { steps, .. } => drop_inert(steps),
             _ => {}
         }
     }
     // What answers for a list with nothing in it to fail never runs.
-    steps.retain(|s| !matches!(s, Step::OrElse { steps, .. } if steps.is_empty()));
+    steps.retain(|s| !matches!(s, Step::MayFail(steps) | Step::OrElse { steps, .. } if steps.is_empty()));
 }
 
 /// Replace every branch whose condition is already decided by the body that will
@@ -5058,6 +5060,7 @@ fn fold_static_branches(steps: Vec<Step>) -> Vec<Step> {
             Step::OrElse { steps, command, requires } => {
                 out.push(Step::OrElse { steps: fold_static_branches(steps), command, requires });
             }
+            Step::MayFail(steps) => out.push(Step::MayFail(fold_static_branches(steps))),
             s => out.push(s),
         }
     }
@@ -5090,6 +5093,7 @@ fn where_tables_are_listed(steps: Vec<Step>) -> Vec<Step> {
                     None => out.push(Step::Branch { condition: Condition::Shell(raw), then_steps, else_steps }),
                 }
             }
+            Step::MayFail(steps) => out.push(Step::MayFail(where_tables_are_listed(steps))),
             step => out.push(step),
         }
     }
@@ -5154,6 +5158,12 @@ fn resolve_build_config_branches(steps: &mut Vec<Step>, repo: &OdkRepo) {
                 resolve_build_config_branches(&mut list, repo);
                 if !list.is_empty() {
                     out.push(Step::OrElse { steps: list, command, requires });
+                }
+            }
+            Step::MayFail(mut list) => {
+                resolve_build_config_branches(&mut list, repo);
+                if !list.is_empty() {
+                    out.push(Step::MayFail(list));
                 }
             }
             s => out.push(s),

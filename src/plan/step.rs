@@ -807,9 +807,10 @@ pub enum Step {
     ///
     /// `requires` names what `command` needs, as [`Step::Shell`]'s does.
     OrElse { steps: Vec<Step>, command: String, requires: Vec<String> },
-    /// One command whose FAILURE is not an error — the shell's `cmd || true` —
-    /// as the steps it is made of, in order. The commands of `a && b || true`
-    /// are one here: `|| true` follows the whole list `a && b`.
+    /// One command whose FAILURE is not an error — the shell's `cmd || true`, or
+    /// `cmd ; …`, which goes on to what follows the `;` either way — as the steps
+    /// it is made of, in order. The commands of `a && b || true` are one here:
+    /// `|| true` follows the whole list `a && b`.
     ///
     /// The tolerance belongs to the ONE command, not to what precedes it. A
     /// recipe's steps are the concatenation of all its lines, so which of them

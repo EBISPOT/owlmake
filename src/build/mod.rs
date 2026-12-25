@@ -5166,7 +5166,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
 
     let mut rest = imp.mirror_steps.as_slice();
     let mut fetched: Option<PathBuf> = None;
-    while let Some(step) = rest.first().filter(|s| matches!(s, Step::File(_) | Step::OrElse { .. }) && !works_on_model(s)) {
+    while let Some(step) = rest.first().filter(|s| matches!(s, Step::File(_) | Step::MayFail(_) | Step::OrElse { .. }) && !works_on_model(s)) {
         run_on_its_own(repo, step, &catalog, &work)?;
         for op in fetches(step) {
             if let FileOp::Fetch { dst, .. } = op {
@@ -5179,7 +5179,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     // A recipe that threads no model at all — MONDO's `mirror-ncbigene` is one
     // SPARQL line over the raw triples and one `cp` — has no pipeline input to
     // resolve. Run it as it stands rather than inventing one.
-    if rest.iter().all(|s| matches!(s, Step::Shell { .. } | Step::File(_) | Step::OrElse { .. }) && !works_on_model(s)) {
+    if rest.iter().all(|s| matches!(s, Step::Shell { .. } | Step::File(_) | Step::MayFail(_) | Step::OrElse { .. }) && !works_on_model(s)) {
         return rest.iter().try_for_each(|step| run_on_its_own(repo, step, &catalog, &work));
     }
 
@@ -5252,7 +5252,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
 fn run_on_its_own(repo: &Repo, step: &Step, catalog: &BTreeMap<String, PathBuf>, work: &Path) -> Result<()> {
     match step {
         Step::File(op) => run_file_op(repo, op),
-        Step::OrElse { .. } => {
+        Step::MayFail(_) | Step::OrElse { .. } => {
             let none = crate::model::Model::unopened();
             run_steps(repo, std::slice::from_ref(step), none, catalog, work, None, false, false, None, &mut Made::Nowhere)?;
             Ok(())

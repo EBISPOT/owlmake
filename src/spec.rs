@@ -1576,9 +1576,10 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         requires: Vec<String>,
     },
-    /// One command whose failure is not the build's — a recipe's `cmd || true`
-    /// — as the steps it is made of. They run in order, and the first that
-    /// fails ends the command. See [`crate::plan::step::Step::MayFail`].
+    /// One command whose failure is not the build's — a recipe's `cmd || true`,
+    /// or a `cmd` a `;` ends with more of the line to come — as the steps it is
+    /// made of. They run in order, and the first that fails ends the command. See
+    /// [`crate::plan::step::Step::MayFail`].
     MayFail { steps: Vec<StepSpec> },
     /// The bundled jq engine (`owlmake jq`) with its argument tokens.
     Jq { args: Vec<String> },
@@ -6030,7 +6031,11 @@ mod format_floor_tests {
         // An import's `mirror_inputs` may name a phony target that downloads what
         // the mirror is made from. An older build runs each target the field
         // names, as this one does, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "c14d191442a6e83b";
+        //
+        // `may-fail` is said of a command a `;` ends as well as of `cmd || true`:
+        // the step is as it was and its description says so. An older build runs
+        // such a step as this one does, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "f5427e9bff2accd2";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
