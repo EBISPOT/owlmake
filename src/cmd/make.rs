@@ -1314,21 +1314,19 @@ fn bind_run_version(
     today: Option<&str>,
     clock: Option<&str>,
 ) -> Result<Plan> {
-    // A plan that names a version FILE is asking for the version the file holds
-    // on the day of the build, not the one it held when the plan was written —
-    // bumping it is ordinary curation, and it must not require regenerating the
-    // plan. An explicit `VERSION=` still wins, and a file that has gone missing
-    // falls back to the default the plan recorded rather than failing the build.
-    let from_file = requested.is_none().then(|| plan.version_file.as_deref()).flatten().and_then(
-        |rel| {
-            let text = std::fs::read_to_string(repo.dir.join(rel)).ok()?;
-            let v = text.trim().to_string();
-            (!v.is_empty()).then_some(v)
-        },
-    );
-    // The plan's own version may be the day (`{today}`), which is this run's.
-    let version = from_file.or_else(|| requested.map(str::to_string)).unwrap_or_else(|| plan.version.clone());
-    spec::bind_version(plan, &version, today, clock, &repo.dir)
+    let version = match (requested, &plan.version_file) {
+        (Some(requested), _) => Some(requested.to_string()),
+        // The version is what the file holds as the build starts. One that is
+        // not there, or holds nothing, gives none, and it is the target that
+        // uses the version that fails: the others are built without it.
+        (None, Some(file)) => std::fs::read_to_string(repo.dir.join(file))
+            .ok()
+            .map(|text| crate::plan::file_contents(&text))
+            .filter(|version| !version.is_empty()),
+        // The plan's own version may be the day (`{today}`), which is this run's.
+        (None, None) => Some(plan.version.clone()),
+    };
+    spec::bind_version(plan, version.as_deref(), today, clock, &repo.dir)
 }
 
 /// Generate the plan from the repo's build configuration, and settle which plan
@@ -1414,22 +1412,8 @@ fn check_plan_file(path: &Path, fresh: &OwlmakeSpec) -> Result<()> {
     // such value, on a plan owlmake itself had just written.
     let fresh = round_trip(fresh, path)?;
 
-    let mut old = serde_json::to_value(&on_disk)?;
-    let mut new = serde_json::to_value(&fresh)?;
-    // A plan that names a `version_file` records the version as a DEFAULT read
-    // from that file, and the run re-reads it. Bumping the file for a release is
-    // therefore a run input, and a run input must never make the plan stale: the
-    // repo a "regenerate it" instruction points at is exactly what the plan
-    // exists to replace, so answering that to `3.92.0 -> 3.93.0` would demand a
-    // plan rewrite for every release. The two plans still have to agree on WHICH
-    // file the version comes from, which is what the comparison keeps.
-    if fresh.version_file.is_some() && on_disk.version_file == fresh.version_file {
-        for v in [&mut old, &mut new] {
-            if let Some(obj) = v.as_object_mut() {
-                obj.remove("version");
-            }
-        }
-    }
+    let old = serde_json::to_value(&on_disk)?;
+    let new = serde_json::to_value(&fresh)?;
     if old == new {
         return Ok(());
     }

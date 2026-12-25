@@ -1324,61 +1324,6 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
     steps
 }
 
-/// The shape of a SPARQL query, which decides both the extension its result
-/// file takes when the command line gives no `--format` and whether the result
-/// is a graph to merge or a table.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum QueryKind {
-    /// `CONSTRUCT`/`DESCRIBE` — an RDF graph, written as Turtle.
-    Graph,
-    /// `SELECT` — a table, written as CSV.
-    Table,
-    /// `ASK` — a boolean, written as text.
-    Boolean,
-}
-
-impl QueryKind {
-    fn default_format(self) -> &'static str {
-        match self {
-            QueryKind::Graph => "ttl",
-            QueryKind::Table => "csv",
-            QueryKind::Boolean => "txt",
-        }
-    }
-
-    fn builds_graph(self) -> bool {
-        self == QueryKind::Graph
-    }
-}
-
-/// Read a query file and classify its form. Comment lines and the prologue
-/// (`PREFIX`/`BASE`) are skipped, so the first form word decides.
-///
-/// A file that cannot be read is reported as a `SELECT`, the same assumption the
-/// name would carry with no other evidence; the step itself then fails when it
-/// tries to read the query, which is what running the query file would do.
-fn sparql_query_kind(path: &str) -> QueryKind {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return QueryKind::Table;
-    };
-    for raw in text.lines() {
-        let line = raw.trim();
-        let line = line.split('#').next().unwrap_or("").trim();
-        if line.is_empty() {
-            continue;
-        }
-        let word = line.split_whitespace().next().unwrap_or("").to_ascii_uppercase();
-        match word.as_str() {
-            "PREFIX" | "BASE" => continue,
-            "CONSTRUCT" | "DESCRIBE" => return QueryKind::Graph,
-            "ASK" => return QueryKind::Boolean,
-            "SELECT" => return QueryKind::Table,
-            _ => continue,
-        }
-    }
-    QueryKind::Table
-}
-
 /// How many values option `opt` of a command ROBOT does not have takes — a
 /// plugin's, whose options only the plugin knows: one, the token after it,
 /// unless that is another option or names a command. `-O` always takes one.
@@ -1794,52 +1739,24 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                     .collect()
             };
             // `--queries Q…` names no output: each query's result goes to
-            // `<--output-dir>/<query basename>.<format>`, which is the file the
-            // NEXT step reads — MONDO's `tmp/mondo-tags-sparql.ttl` runs five tag
-            // queries into `tmp/` and then merges the five `.ttl`s. So the output
-            // name is resolved HERE and recorded as an ordinary (query, output)
-            // pair; left to run time the plan would name neither the queries nor
-            // the files they write.
-            let mut queries_selects: Vec<(String, String)> = Vec::new();
-            let mut queries_constructs: Vec<(String, String)> = Vec::new();
-            {
-                let out_dir = val2("--output-dir", "-O").unwrap_or_default();
-                let fmt_opt = val2("--format", "-f");
-                let listed: Vec<String> = take(&["--queries", "-Q"]).into_iter().flatten().cloned().collect();
-                for q in listed {
-                    // What form a query has decides the extension of the file it
-                    // writes unless the command gives the format. With the format
-                    // given, the pair is one any form of query runs as, and the
-                    // query is read when it runs.
-                    let of_a_listing = crate::plan::listing::holds_stand_in(&q);
-                    if of_a_listing && fmt_opt.is_none() {
-                        refusal.borrow_mut().get_or_insert(format!(
-                            "query: `--queries {}` with no `--format`: the extension of the file each query \
-                             writes depends on what the query file holds, and a plan names the file",
-                            crate::plan::listing::shown(&q)
-                        ));
-                    }
-                    let kind = match fmt_opt {
-                        None if !of_a_listing => sparql_query_kind(&q),
-                        _ => QueryKind::Table,
-                    };
-                    let fmt = fmt_opt.clone().unwrap_or_else(|| kind.default_format().to_string());
-                    let stem = Path::new(&q)
-                        .file_stem()
-                        .map(|s| s.to_string_lossy().to_string())
-                        .unwrap_or_default();
-                    let out = if out_dir.is_empty() {
-                        format!("{stem}.{fmt}")
-                    } else {
-                        format!("{}/{stem}.{fmt}", out_dir.trim_end_matches('/'))
-                    };
-                    if kind.builds_graph() {
-                        queries_constructs.push((q, out));
-                    } else {
-                        queries_selects.push((q, out));
-                    }
+            // `<--output-dir>/<query basename>.<format>`. With the format given
+            // that is the file the NEXT step reads — MONDO's
+            // `tmp/mondo-tags-sparql.ttl` runs five tag queries into `tmp/` and
+            // then merges the five `.ttl`s — so it is named here and recorded as
+            // an ordinary (query, output) pair, which any form of query runs as.
+            // With none, the form of the query gives it: that is what the query
+            // file holds when the step runs, and the plan names the query and the
+            // folder.
+            let format = val2("--format", "-f");
+            let output_dir = val2("--output-dir", "-O");
+            let listed: Vec<String> = take(&["--queries", "-Q"]).into_iter().flatten().cloned().collect();
+            let (named, queries): (Vec<(String, String)>, Vec<String>) = match &format {
+                Some(format) => {
+                    let result = |q: &String| crate::plan::step::query_result(q, output_dir.as_deref(), format);
+                    (listed.iter().map(|q| (q.clone(), result(q))).collect(), Vec::new())
                 }
-            }
+                None => (Vec::new(), listed),
+            };
             // The switches as the command reads them: with an update,
             // `--temporary-file` alone; otherwise `--create-tdb`, then unless
             // that is on `--tdb`, then `--keep-tdb-mappings` on disk (`--tdb` or
@@ -1869,15 +1786,13 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 updates: all2("--update", "-u"),
                 selects: {
                     let mut v = pairs(&["--query", "-q", "--select", "-s"]);
-                    v.extend(queries_selects);
+                    v.extend(named);
                     v
                 },
-                constructs: {
-                    let mut v = pairs(&["--construct", "-c"]);
-                    v.extend(queries_constructs);
-                    v
-                },
-                format: val2("--format", "-f"),
+                constructs: pairs(&["--construct", "-c"]),
+                output_dir: output_dir.filter(|_| !queries.is_empty()),
+                queries,
+                format,
                 use_graphs,
                 tdb,
             })
@@ -3049,8 +2964,8 @@ mod tests {
 
     /// Queries a listing names are read when they run. With the format given,
     /// each is paired with the file it writes, whatever form the query has;
-    /// with none, the file's extension depends on the form, and the command
-    /// is refused.
+    /// with none, the file's extension depends on the form, and the step names
+    /// the query and the folder.
     #[test]
     fn listed_queries_are_paired_with_what_they_write_where_the_format_is_given() {
         let listed = crate::plan::listing::Each::of("q/*-tags.sparql", &[]).stand_in(0);
@@ -3074,26 +2989,41 @@ mod tests {
         );
         let steps = parse_command(&format!("robot query -i x.owl --queries {listed} --output-dir tmp/"), "robot");
         assert!(
-            steps.iter().any(|s| matches!(s, Step::Refused { message } if message.contains("with no `--format`"))),
+            steps.iter().any(|s| matches!(s, Step::Op(Op::Query { queries, output_dir, selects, constructs, .. })
+                if *queries == [listed.clone()]
+                    && output_dir.as_deref() == Some("tmp/")
+                    && selects.is_empty()
+                    && constructs.is_empty())),
             "{steps:?}"
         );
     }
 
-    /// With the format given, a query named outright is planned the same
-    /// whatever its file holds: paired with the file it writes, and read when
-    /// it runs.
+    /// A query file is planned the same whatever it holds, and where it is not
+    /// there: with the format given it is paired with the file it writes, and
+    /// with none the step names the query and the folder, and may write the
+    /// file of each form.
     #[test]
-    fn a_query_with_its_format_given_is_planned_whatever_its_file_holds() {
+    fn a_query_is_planned_whatever_its_file_holds() {
         let file = std::env::temp_dir().join(format!("owlmake_form_{}.sparql", std::process::id()));
-        let line = format!("robot query -i x.owl -f ttl --queries {} --output-dir tmp/", file.display());
-        let planned = |holds: &str| {
-            std::fs::write(&file, holds).unwrap();
-            format!("{:?}", parse_command(&line, "robot"))
-        };
-        let select = planned("SELECT ?s WHERE { ?s ?p ?o }");
-        assert!(select.contains(&format!("tmp/owlmake_form_{}.ttl", std::process::id())), "{select}");
-        for holds in ["CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }", "ASK { ?s ?p ?o }", ""] {
-            assert_eq!(planned(holds), select, "planned otherwise for `{holds}`");
+        let stem = file.file_stem().unwrap().to_string_lossy().into_owned();
+        for (format, written) in [
+            (" -f ttl", vec![format!("tmp/{stem}.ttl")]),
+            ("", ["csv", "txt", "ttl"].map(|ext| format!("tmp/{stem}.{ext}")).to_vec()),
+        ] {
+            let line = format!("robot query -i x.owl{format} --queries {} --output-dir tmp/", file.display());
+            let _ = std::fs::remove_file(&file);
+            let absent = parse_command(&line, "robot");
+            let outputs: Vec<String> =
+                absent.iter().filter_map(|s| if let Step::Op(op) = s { Some(op.query_outputs()) } else { None }).flatten().collect();
+            assert_eq!(outputs, written, "`{line}`: {absent:?}");
+            for holds in ["SELECT ?s WHERE { ?s ?p ?o }", "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }", "ASK { ?s ?p ?o }", ""] {
+                std::fs::write(&file, holds).unwrap();
+                assert_eq!(
+                    format!("{:?}", parse_command(&line, "robot")),
+                    format!("{absent:?}"),
+                    "`{line}` planned otherwise for `{holds}`"
+                );
+            }
         }
         let _ = std::fs::remove_file(&file);
     }
