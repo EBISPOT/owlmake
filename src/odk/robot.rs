@@ -68,6 +68,21 @@ fn lists_named_paths(toks: &[String]) -> bool {
     toks[0] == "ls" && toks[1..].iter().any(|t| !t.starts_with('-'))
 }
 
+/// Is this a command whose whole work is on the files it names — one that
+/// copies, moves, makes or removes them, or refuses the names it is given?
+/// `toks` are the words of a command with no redirection. `rm -f` given no name
+/// is the one that does nothing.
+fn changes_files(toks: &[String]) -> bool {
+    match toks[0].as_str() {
+        "cp" | "mv" | "mkdir" | "touch" => true,
+        "rm" => {
+            let forced = |t: &String| t == "--force" || (t.starts_with('-') && !t.starts_with("--") && t.contains('f'));
+            !(toks[1..].iter().all(|t| t.starts_with('-')) && toks[1..].iter().any(forced))
+        }
+        _ => false,
+    }
+}
+
 /// The make command word, however the recipe spells it (`$(MAKE)` expands to
 /// `make`; a path-qualified `/usr/bin/gmake` is the same tool).
 fn is_make(tok: &str) -> bool {
@@ -645,6 +660,11 @@ pub fn parse_command(cmd: &str, robot_prefix: &str) -> Vec<Step> {
             // A listing of paths it names fails when one is not there, so a
             // recipe that lists what it is about to publish stops before it
             // publishes.
+            steps.push(shell_step(sub.to_string()));
+        } else if changes_files(&toks) {
+            // Not one of owlmake's own file operations — an option they do not
+            // take, or a name too few, as in `cp $(SRC) $@` where `SRC` is
+            // empty — so the command runs as written, and fails where it fails.
             steps.push(shell_step(sub.to_string()));
         } else if BENIGN_SHELL.contains(&toks[0].as_str()) && toks[0] != "tee" {
             // A text utility that only prints has no build effect. The same

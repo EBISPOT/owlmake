@@ -3468,14 +3468,17 @@ fn dosdp_merge_steps(
 ) -> Vec<crate::spec::StepSpec> {
     use crate::plan::step::{AnnotateSpec, Op, Step};
     let recorded = make.and_then(|m| {
-        let rule = m.rules.get(&format!("{pattern_dir}/definitions.owl"))?;
+        let target = format!("{pattern_dir}/definitions.owl");
+        let rule = m.rules.get(&target)?;
+        let mut autos = Autos::default();
+        autos.set("@", &target);
         let robot_prefix = {
             let p = m.expand("$(ROBOT)");
             if p.trim().is_empty() { "robot".to_string() } else { p.trim().to_string() }
         };
         let mut steps: Vec<Step> = Vec::new();
         for line in &rule.recipe {
-            steps.extend(m.engine_steps(line, &Autos::default(), "the pattern products", &|line| {
+            steps.extend(m.engine_steps(line, &autos, "the pattern products", &|line| {
                 where_tables_are_listed(recorded_steps(line, &robot_prefix))
             }));
         }

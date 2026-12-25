@@ -1362,6 +1362,12 @@ impl MakeModel {
         if let Some(v) = autos.get(&name) {
             return self.automatic(&name, v, autos);
         }
+        // `$(@D)` and `$(@F)`: the folder of each name an automatic variable
+        // gives, with no slash at its end, and the name in that folder.
+        if let Some(of) = name.strip_suffix(['D', 'F']).filter(|of| of.chars().count() == 1 && autos.get(of).is_some()) {
+            let made = if name.ends_with('D') { format!("$(patsubst %/,%,$(dir $({of})))") } else { format!("$(notdir $({of}))") };
+            return self.expand_inner(&made, autos, depth + 1);
+        }
         if name.contains(crate::plan::stems::MARK) {
             self.stem_use(format!("names the variable `$({name})`"));
         }

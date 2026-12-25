@@ -1,0 +1,9 @@
+Makefile
+in/a.txt
+in/deep/b.txt
+kept/b.txt
+kept/b.txt~
+kept/c.txt
+kept/k.txt
+made/all.txt
+out.txt

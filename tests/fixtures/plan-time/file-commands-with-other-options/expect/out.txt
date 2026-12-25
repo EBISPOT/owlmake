@@ -1,0 +1,1 @@
+. out.txt in a.txt in in/deep a.txt b.txt

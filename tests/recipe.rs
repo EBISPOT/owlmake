@@ -305,6 +305,33 @@ fn make_from_makefile(dir: &Path, makefile: &str, goals: &[&str]) -> (bool, Stri
     (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
+/// A command that copies, moves, makes or removes files and is given too few
+/// names to do it is run, and fails its target: `cp $(SRCFILE) $@` where
+/// `SRCFILE` is empty. As GNU Make 4.3 runs each recipe, from the Makefile and
+/// from the plan alone. `rm -f` is the one that takes no name and succeeds.
+#[test]
+fn a_file_command_given_too_few_names_fails_its_target() {
+    for (line, fails) in [
+        ("cp $(NONE) $@", true),
+        ("mv $(NONE) $@", true),
+        ("mkdir -p $(NONE)", true),
+        ("touch $(NONE)", true),
+        ("rm $(NONE)", true),
+        ("rm -f $(NONE)", false),
+    ] {
+        let dir = workdir("too-few-names");
+        let (ok, said) = make_from_makefile(&dir, &format!("NONE =\nout.txt:\n\t{line}\n"), &["out.txt"]);
+        assert_eq!(ok, !fails, "`{line}`:\n{said}");
+        let (ok, said) = make_from_makefile(&dir, &format!("NONE =\nout.txt:\n\t{line}\n"), &["--plan-only", "--regenerate", "out.txt"]);
+        assert!(ok, "`{line}` was not planned:\n{said}");
+        std::fs::remove_file(dir.join("Makefile")).unwrap();
+        let out = std::process::Command::new(BIN).args(["make", "out.txt"]).current_dir(&dir).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), !fails, "`{line}`, from the plan alone:\n{said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A recipe that copies or moves a file onto itself fails its target and leaves
 /// the file as it was; with several sources, every other source is still copied
 /// or moved. An `rsync` onto itself finds the file up to date and goes on. As
