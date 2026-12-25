@@ -2092,7 +2092,7 @@ pub fn step(
     // passed along the chain / saved by --output. We round-trip through an
     // oxigraph store: load triples, apply updates, dump back, reparse.
     if !args.update.is_empty() {
-        let rdf = crate::io::rendering(&model)?;
+        let rdf = crate::io::rendering(&mut model)?;
         let store = Store::matching_values().map_err(|e| anyhow!("store init: {e}"))?;
         for quad in RdfParser::from_format(RdfFormat::RdfXml).for_slice(&rdf) {
             let quad = quad.map_err(|e| anyhow!("loading ontology triples: {e}"))?;
@@ -2241,7 +2241,7 @@ pub fn step(
     }
 
     if asks_a_query(args) {
-        run_queries(&model, args, explicit_fmt, use_graphs, on_disk)?;
+        run_queries(&mut model, args, explicit_fmt, use_graphs, on_disk)?;
     } else if args.update.is_empty() {
         bail!("query requires --query/--query-string, --construct, --select, --query-pair, --queries, or --update");
     }
@@ -2273,13 +2273,13 @@ fn asks_a_query(args: &Args) -> bool {
 
 /// Run every query `args` gives over `model`, each to its own output.
 fn run_queries(
-    model: &crate::model::Model,
+    model: &mut crate::model::Model,
     args: &Args,
     explicit_fmt: Option<&str>,
     use_graphs: bool,
     on_disk: bool,
 ) -> anyhow::Result<()> {
-    let mut q = Queryable::from_model(model)?;
+    let mut q = Queryable::from_lent_model(model)?;
     // `--use-graphs`: the root and each ontology it imports directly are graphs of
     // their own, and the default graph is their union.
     if use_graphs {

@@ -2108,16 +2108,40 @@ pub fn save(model: &mut Model, path: &Path) -> Result<()> {
 /// they emit them. (`SubObjectPropertyOf`'s chain is genuinely ordered and is
 /// never sorted.)
 pub fn normalize_set_operands(model: &mut Model) {
-    use horned_owl::model::{AnnotatedComponent, MutableOntology, RcStr};
-    let mut replace: Vec<(AnnotatedComponent<RcStr>, AnnotatedComponent<RcStr>)> = Vec::new();
-    for ac in model.ont.iter() {
-        if let Some(component) = canonical_component(&ac.component).filter(|c| *c != ac.component) {
-            replace.push((ac.clone(), AnnotatedComponent { component, ann: ac.ann.clone() }));
+    Normalized::normalize(model);
+}
+
+/// What [`normalize_set_operands`] changed: each axiom it replaced, the one it
+/// put for it, and whether the ontology did not hold that one already.
+struct Normalized(Vec<(NormalizedAxiom, NormalizedAxiom, bool)>);
+
+type NormalizedAxiom = horned_owl::model::AnnotatedComponent<horned_owl::model::RcStr>;
+
+impl Normalized {
+    fn normalize(model: &mut Model) -> Normalized {
+        use horned_owl::model::{AnnotatedComponent, MutableOntology};
+        let mut replaced: Vec<_> = Vec::new();
+        for ac in model.ont.iter() {
+            if let Some(component) = canonical_component(&ac.component).filter(|c| *c != ac.component) {
+                replaced.push((ac.clone(), AnnotatedComponent { component, ann: ac.ann.clone() }, false));
+            }
         }
+        for (old, new, added) in &mut replaced {
+            model.ont.remove(old);
+            *added = model.ont.insert(new.clone());
+        }
+        Normalized(replaced)
     }
-    for (old, new) in replace {
-        model.ont.remove(&old);
-        model.ont.insert(new);
+
+    /// Put back what was replaced.
+    fn undo(self, model: &mut Model) {
+        use horned_owl::model::MutableOntology;
+        for (old, new, added) in self.0.into_iter().rev() {
+            if added {
+                model.ont.remove(&new);
+            }
+            model.ont.insert(old);
+        }
     }
 }
 
@@ -2426,19 +2450,30 @@ pub fn save_as(model: &mut Model, path: &Path, fmt: Format) -> Result<()> {
 /// The model's RDF rendering, which is what a query reads: the RDF/XML a file
 /// of the model holds, written as [`save_as`] writes it, read back as a graph
 /// (every XML literal a typed literal — see [`owlrdf::read_as_graph`]).
-pub(crate) fn rendering(model: &Model) -> Result<Vec<u8>> {
+///
+/// The model is lent for it, and holds what it held once this returns: a copy
+/// would be as large as the ontology, at the moment the most else is in memory.
+pub(crate) fn rendering(model: &mut Model) -> Result<Vec<u8>> {
     let mut rdf = Vec::new();
     rendering_to(model, &mut rdf)?;
     Ok(rdf)
 }
 
 /// [`rendering`], written to `writer` as it is rendered. A document with an IRI
-/// and no anonymous individual streams out front to back (see
-/// [`owlrdf::try_save`]), so a reader on another thread can follow the renderer.
-pub(crate) fn rendering_to<W: Write>(model: &Model, writer: W) -> Result<()> {
-    let mut copy = model.clone();
-    normalize_set_operands(&mut copy);
-    owlrdf::read_as_graph(|| write_to_with(&mut copy, writer, Format::RdfXml, RdfXmlWriter::Owlapi))
+/// streams out front to back (see [`owlrdf::try_save`]), so a reader on another
+/// thread can follow the renderer.
+pub(crate) fn rendering_to<W: Write>(model: &mut Model, writer: W) -> Result<()> {
+    let normalized = Normalized::normalize(model);
+    // A rendering is numbered without what the source could say of its blank
+    // nodes, and the nodes it shares are not the ones a file written next does.
+    let source_identity = std::mem::take(&mut model.rdf_blank_node_identity);
+    let shared_in_file = std::mem::take(&mut model.rdf_shared_anon);
+    let written =
+        owlrdf::read_as_graph(|| write_to_with(model, writer, Format::RdfXml, RdfXmlWriter::Owlapi));
+    model.rdf_blank_node_identity = source_identity;
+    model.rdf_shared_anon = shared_in_file;
+    normalized.undo(model);
+    written
 }
 
 /// Build a `CmOnto` view for the XML/functional writers WITHOUT emptying the

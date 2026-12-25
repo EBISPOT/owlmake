@@ -666,7 +666,7 @@ mod threaded {
     }
 
     /// The rendering of `model`, and its store, read as the renderer writes it.
-    pub(super) fn render_and_load(model: &Model) -> Result<(Vec<u8>, Store)> {
+    pub(super) fn render_and_load(model: &mut Model) -> Result<(Vec<u8>, Store)> {
         let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(CHUNKS_AHEAD);
         std::thread::scope(|scope| -> Result<(Vec<u8>, Store)> {
             let loading = scope.spawn(move || load_rendering(Chunks { rx, chunk: Vec::new(), at: 0 }));
@@ -692,7 +692,7 @@ mod unthreaded {
     use super::*;
 
     /// The rendering of `model`, and its store, read once it is rendered.
-    pub(super) fn render_and_load(model: &Model) -> Result<(Vec<u8>, Store)> {
+    pub(super) fn render_and_load(model: &mut Model) -> Result<(Vec<u8>, Store)> {
         let rdf = crate::io::rendering(model)?;
         let store = load_rendering(rdf.as_slice())?;
         Ok((rdf, store))
@@ -781,6 +781,13 @@ impl Queryable {
     /// carrying them then keeps axioms `filter` should drop, all the way into
     /// `mondo-simple.owl`.
     pub fn from_model(model: &Model) -> Result<Queryable> {
+        Self::from_lent_model(&mut model.clone())
+    }
+
+    /// [`Queryable::from_model`] of a model the caller can lend, which spares a
+    /// second copy of the ontology. The model holds what it held once this
+    /// returns.
+    pub fn from_lent_model(model: &mut Model) -> Result<Queryable> {
         // The graph is read from the rendering (see `render_and_load`), which
         // is then kept for the orders an answer may be given in.
         let (rdf, store) = render_and_load(model)?;
