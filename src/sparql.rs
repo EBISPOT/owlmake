@@ -1897,7 +1897,7 @@ SELECT ?entity ?property ?value WHERE {
         let store = Store::new().unwrap();
         store
             .load_from_slice(
-                RdfParser::from_format(oxigraph::io::RdfFormat::NTriples),
+                oxigraph::io::RdfParser::from_format(oxigraph::io::RdfFormat::NTriples),
                 b"<http://x/1> <http://x/p> \"a\" .\n\
                   <http://x/1> <http://x/p> \"b\" .\n\
                   <http://x/2> <http://x/p> \"c\" .\n" as &[u8],
@@ -1905,8 +1905,7 @@ SELECT ?entity ?property ?value WHERE {
             .unwrap();
         let q = Queryable {
             store,
-            type_order: Default::default(),
-            object_order: Default::default(),
+            order: Default::default(),
             named_graphs: Default::default(),
             graph_docs: Vec::new(),
         };

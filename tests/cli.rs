@@ -10406,6 +10406,46 @@ fn query_sorts_terms_by_value_within_a_kind_and_as_written_across_kinds() {
     }
 }
 
+/// The rows of a query nothing sorts come out in the order the graph finds its
+/// solutions in, through every shape of a pattern: the most selective pattern
+/// first, a filter cutting its block, `IN` and `VALUES` taking their nodes in
+/// turn, optionals, unions, paths, and what `OFFSET` and `LIMIT` keep. A group
+/// puts its values together in that order, and a constructed graph is built in it.
+/// `ORDER BY` puts blank nodes in the order of their names, which are numbered as
+/// the ontology's RDF numbers them. Each table is ROBOT 1.9.11's, the same four
+/// times over; its blank nodes, whose labels are new on each run, are named by the
+/// place they first appear at.
+#[test]
+fn query_gives_rows_in_the_order_the_graph_finds_them() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-rows");
+    let mut names: Vec<String> = std::fs::read_dir(&fixtures)
+        .unwrap()
+        .filter_map(|f| f.unwrap().file_name().to_str().unwrap().strip_suffix(".sparql").map(str::to_string))
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 26);
+    let mut differ = Vec::new();
+    for name in &names {
+        let (stem, format) = name.strip_suffix(".ttl").map_or((name.as_str(), "tsv"), |stem| (stem, "ttl"));
+        let out = tmp(&format!("rows-{name}.{format}"));
+        let run = bin()
+            .args(["query", "--format", format, "--input"])
+            .arg(fixtures.join(stem.split('.').next().unwrap()).with_extension("ofn"))
+            .arg("--query")
+            .arg(fixtures.join(format!("{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let want = std::fs::read_to_string(fixtures.join(format!("{stem}.robot.{format}"))).unwrap();
+        if std::fs::read_to_string(&out).unwrap() != want {
+            differ.push(name);
+        }
+        let _ = std::fs::remove_file(&out);
+    }
+    assert!(differ.is_empty(), "rows in another order, or other rows: {differ:?}");
+}
+
 /// A CONSTRUCT whose block opens with a path to a fixed node (`?sub
 /// rdfs:subClassOf* <C>`) takes its solutions in the order that path is walked
 /// back from the node, whichever variable the template's subject is, and

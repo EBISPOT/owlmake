@@ -1,0 +1,4 @@
+PREFIX : <http://example.org/r#>
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+CONSTRUCT { ?c :kind "labelled" . ?c rdfs:seeAlso ?d } WHERE { ?c rdfs:label ?l . ?c rdfs:subClassOf ?d . FILTER(isIRI(?d)) }
