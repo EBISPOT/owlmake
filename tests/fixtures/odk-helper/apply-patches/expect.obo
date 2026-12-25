@@ -1,0 +1,22 @@
+format-version: 1.2
+ontology: ex
+
+[Term]
+id: EX:0000001
+name: one
+
+[Term]
+id: EX:0000002
+name: two
+is_a: EX:0000001 ! one
+
+[Term]
+id: EX:0000003
+name: three
+is_a: EX:0000001 ! one
+
+[Term]
+id: EX:0000004
+name: four
+is_a: EX:0000001 ! one
+
