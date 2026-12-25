@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 
 use crate::cmd::reason::ReasonerKind;
 
@@ -43,8 +43,18 @@ pub(super) struct Options {
     pub catalog: Option<PathBuf>,
 }
 
-impl Options {
-    pub fn parse(args: &[String]) -> Result<Options> {
+/// A command line as it is read, before it is known to ask for a release.
+pub(super) struct CommandLine {
+    options: Options,
+    inputs: Vec<String>,
+    /// The options owlmake does not implement, as the line has them.
+    pub unread: Vec<String>,
+    /// The option that ends the line and is to be given a value.
+    unfinished: Option<String>,
+}
+
+impl CommandLine {
+    pub fn read(args: &[String]) -> CommandLine {
         let mut o = Options {
             input: String::new(),
             outdir: PathBuf::from("."),
@@ -63,25 +73,28 @@ impl Options {
             prefixes: BTreeSet::new(),
             catalog: None,
         };
-        let mut inputs: Vec<&str> = Vec::new();
-        let mut i = 0;
-        while i < args.len() {
-            let arg = args[i].as_str();
-            i += 1;
-            let mut value = || {
-                let v = args.get(i).with_context(|| format!("{arg} is given no value"))?;
-                i += 1;
-                Ok::<&String, anyhow::Error>(v)
+        let (mut inputs, mut unread) = (Vec::new(), Vec::new());
+        let mut unfinished = None;
+        let mut args = args.iter().peekable();
+        while let Some(arg) = args.next() {
+            let value = match arg.as_str() {
+                "--outdir" | "-outdir" | "--reasoner" | "-reasoner" | "--skip-format" | "--prefix"
+                | "--catalog-xml" => match args.next() {
+                    Some(value) => value.as_str(),
+                    None => {
+                        unfinished = Some(arg.clone());
+                        break;
+                    }
+                },
+                _ => "",
             };
-            match arg {
-                "--outdir" | "-outdir" => o.outdir = PathBuf::from(value()?),
-                "--reasoner" | "-reasoner" => {
-                    o.reasoner = Some(match value()?.as_str() {
-                        "elk" => ReasonerKind::Elk,
-                        "hermit" => ReasonerKind::Hermit,
-                        other => bail!("unknown reasoner `{other}`: the reasoners are `elk` and `hermit`"),
-                    });
-                }
+            match arg.as_str() {
+                "--outdir" | "-outdir" => o.outdir = PathBuf::from(value),
+                "--reasoner" | "-reasoner" => match value {
+                    "elk" => o.reasoner = Some(ReasonerKind::Elk),
+                    "hermit" => o.reasoner = Some(ReasonerKind::Hermit),
+                    _ => unread.push(format!("{arg} {value}")),
+                },
                 "--no-reasoner" => o.reasoner = None,
                 "--asserted" => o.asserted = true,
                 "--relaxed" => o.relaxed = true,
@@ -93,39 +106,51 @@ impl Options {
                 "--ignoreLock" => o.ignore_lock = true,
                 "--skip-release-folder" => o.release_folder = false,
                 "--skip-format" => {
-                    let format = value()?;
-                    if !FORMATS.contains(&format.as_str()) {
-                        eprintln!(
-                            "ontology-release-runner: --skip-format {format} skips nothing: the formats are {}",
-                            FORMATS.join(", ")
-                        );
-                    }
-                    o.skipped.insert(format.clone());
+                    o.skipped.insert(value.to_string());
                 }
                 "--prefix" => {
-                    o.prefixes.insert(value()?.clone());
+                    o.prefixes.insert(value.to_string());
                 }
-                "--catalog-xml" => o.catalog = Some(PathBuf::from(value()?)),
+                "--catalog-xml" => o.catalog = Some(PathBuf::from(value)),
+                // The list runs to the next option, or to a `//`.
                 "--ignore-selected-equivalent-pairs" => {
-                    // The list runs to the next option.
-                    while let Some(id) = args.get(i).filter(|a| !a.starts_with('-')) {
+                    while let Some(id) = args.next_if(|a| !a.starts_with('-') && *a != "//") {
                         o.ignored_equivalents.insert(id.clone());
-                        i += 1;
                     }
+                    args.next_if(|a| *a == "//");
                 }
-                other if other.starts_with('-') => bail!("owlmake does not implement the option `{other}`"),
-                file => inputs.push(file),
+                other if other.starts_with('-') => unread.push(other.to_string()),
+                file => inputs.push(file.to_string()),
             }
         }
+        CommandLine { options: o, inputs, unread, unfinished }
+    }
+}
+
+impl Options {
+    pub fn parse(args: &[String]) -> Result<Options> {
+        let CommandLine { mut options, inputs, unread, unfinished } = CommandLine::read(args);
+        if !unread.is_empty() {
+            bail!("owlmake does not implement `{}`", unread.join("`, `"));
+        }
+        if let Some(option) = unfinished {
+            bail!("`{option}` is given no value");
+        }
         match inputs.as_slice() {
-            [one] => o.input = one.to_string(),
+            [one] => options.input = one.clone(),
             [] => bail!("no ontology is named"),
             [first, rest @ ..] => bail!(
                 "owlmake releases one ontology at a time, and beside `{first}` the command names `{}`",
                 rest.join("`, `")
             ),
         }
-        Ok(o)
+        for format in options.skipped.iter().filter(|f| !FORMATS.contains(&f.as_str())) {
+            eprintln!(
+                "ontology-release-runner: --skip-format {format} skips nothing: the formats are {}",
+                FORMATS.join(", ")
+            );
+        }
+        Ok(options)
     }
 
     /// Whether a file of `format` is written.

@@ -829,15 +829,17 @@ fn as_its_shell_runs_it(op: &crate::build::recipe::FileOp) -> bool {
     )
 }
 
-/// Whether the command line `cmd` runs owlmake's ontology command, or its
-/// `owltools` — bare or by a path, after any assignments ahead of it.
+/// Whether the command line `cmd` runs owlmake's ontology command, its
+/// `owltools` or its `ontology-release-runner` — bare or by a path, after any
+/// assignments ahead of it.
 fn runs_ontology_tools(cmd: &str, robot_prefix: &str) -> bool {
     is_robot_line(cmd, robot_prefix)
         || cmd.split(['|', ';', '&']).any(|seg| {
             let toks = robot::tokenize(seg);
             toks.iter()
                 .find(|t| !robot::is_env_assignment(t))
-                .is_some_and(|t| t == "owltools" || t.ends_with("/owltools"))
+                .and_then(|t| t.rsplit('/').next())
+                .is_some_and(|program| crate::build::recipe::SERVED_BY_PATH.iter().any(|(served, _)| *served == program))
         })
 }
 

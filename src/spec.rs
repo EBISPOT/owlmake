@@ -1760,20 +1760,6 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         args: Vec<String>,
     },
-    /// An `ontology-release-runner` invocation: one command that emits a whole set
-    /// of release variants from one input. owlmake does not implement it, and a
-    /// target made of it, or from what it writes, is refused by name.
-    Oort {
-        input: String,
-        outdir: String,
-        reasoner: String,
-        #[serde(default, skip_serializing_if = "is_false")]
-        simple: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        relaxed: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        asserted: bool,
-    },
 }
 
 /// An annotation property/value pair.
@@ -2828,17 +2814,6 @@ impl StepSpec {
             Step::OwlmakeCli { name, args } => {
                 StepSpec::OwlmakeCli { command: name.clone(), args: args.clone() }
             }
-
-            // A command owlmake does not implement: the file states what the
-            // recipe asks for, and the build of it is refused.
-            Step::Oort(s) => StepSpec::Oort {
-                input: s.input.clone(),
-                outdir: s.outdir.clone(),
-                reasoner: s.reasoner.clone(),
-                simple: s.simple,
-                relaxed: s.relaxed,
-                asserted: s.asserted,
-            },
         }
     }
 
@@ -3512,17 +3487,6 @@ impl StepSpec {
             StepSpec::Refused { message } => Step::Refused { message },
             StepSpec::Capture { commands } => Step::Capture { commands },
             StepSpec::OwlmakeCli { command, args } => Step::OwlmakeCli { name: command, args },
-
-            StepSpec::Oort { input, outdir, reasoner, simple, relaxed, asserted } => {
-                Step::Oort(crate::plan::step::OortSpec {
-                    input,
-                    outdir,
-                    reasoner,
-                    simple,
-                    relaxed,
-                    asserted,
-                })
-            }
         }
     }
 }
@@ -6038,9 +6002,11 @@ mod format_floor_tests {
         // the mirror is made from. An older build runs each target the field
         // names, as this one does, so the floor stays.
         //
-        // The step of a release runner (`oort`) says of itself that it is refused.
-        // Its fields are as they were, and an older build stops at the step too, so
-        // the floor stays.
+        // A release runner's command line is a command like any other, stated as it
+        // is written, and there is no step of its own (`oort`) that says it is
+        // refused. This build refuses a file that states one as an operation it
+        // does not know. An older build has no command of the name the line starts
+        // and stops at the step, as it stops at an `oort`, so the floor stays.
         const PLAN_SCHEMA_DIGEST: &str = "155e5ba0a7afbbe2";
         let actual = super::schema_digest();
         assert_eq!(

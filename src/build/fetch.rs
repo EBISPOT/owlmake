@@ -644,19 +644,25 @@ pub(super) fn write_dated(target: &Path, bytes: &[u8], modified: Option<i64>, cr
 /// known when the plan is made.
 pub(crate) fn unread_in_shell_line(commands: &[Vec<String>]) -> Option<(Tool, Vec<String>)> {
     commands.iter().find_map(|words| {
-        // The command word follows the reserved words that lead into it and
-        // the assignments made for it.
-        let lead = words
-            .iter()
-            .take_while(|w| {
-                matches!(w.as_str(), "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "{" | "(" | "time")
-                    || is_assignment(w)
-            })
-            .count();
-        let (word, args) = words[lead..].split_first()?;
-        let tool = Tool::named(word.trim_start_matches(['@', '+', '-', '(']))?;
-        FetchLine::read(tool, &without_redirections(args)).err().map(|unread| (tool, unread))
+        let (word, args) = command_of(words)?;
+        let tool = Tool::named(word)?;
+        FetchLine::read(tool, &args).err().map(|unread| (tool, unread))
     })
+}
+
+/// The command word and the arguments of one command of a shell line: the word
+/// follows the reserved words that lead into it and the assignments made for
+/// it, and the shell's redirections are no arguments.
+pub(crate) fn command_of(words: &[String]) -> Option<(&str, Vec<String>)> {
+    let lead = words
+        .iter()
+        .take_while(|w| {
+            matches!(w.as_str(), "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "{" | "(" | "time")
+                || is_assignment(w)
+        })
+        .count();
+    let (word, args) = words[lead..].split_first()?;
+    Some((word.trim_start_matches(['@', '+', '-', '(']), without_redirections(args)))
 }
 
 pub(super) fn is_assignment(word: &str) -> bool {

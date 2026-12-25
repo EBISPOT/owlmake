@@ -54,6 +54,15 @@ const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
 const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 const OWL_DEPRECATED: &str = "http://www.w3.org/2002/07/owl#deprecated";
 
+/// The command's name, which a recipe, a script or a launcher starts it by.
+pub(crate) const NAME: &str = "ontology-release-runner";
+
+/// What `args`, the arguments of an `ontology-release-runner` command, ask for
+/// that owlmake does not implement: each option as the command line has it.
+pub(crate) fn unread(args: &[String]) -> Vec<String> {
+    options::CommandLine::read(args).unread
+}
+
 /// The command line, given to this binary as `ontology-release-runner …`.
 pub fn main(args: &[String]) -> i32 {
     // An OBO file of a release has frames for classes and properties alone, and

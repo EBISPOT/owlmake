@@ -1628,9 +1628,10 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
     };
     // The launchers of the programs owlmake serves under any path, as they
     // start `java`: the ontology command's (`java … -jar …/robot.jar ARGS`, or
-    // its main class on a class path) is this binary given ARGS, and the
-    // `owltools` launcher's (its main class on a class path) is this binary's
-    // `owltools`. A program of those names that a script reaches by a path no
+    // its main class on a class path) is this binary given ARGS, the `owltools`
+    // launcher's (its main class on a class path) is this binary's `owltools`,
+    // and the release runner's (`java … -jar …/owltools-oort-all.jar ARGS`, or
+    // its main class) is this binary's `ontology-release-runner`. A program of those names that a script reaches by a path no
     // command line of a step names is such a launcher, and comes here. Any
     // other use of `java` is the machine's.
     let java = format!(
@@ -1640,7 +1641,10 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
          for a in \"$@\"; do\n\
          \x20 n=$((n + 1))\n\
          \x20 if [ \"$value\" = jar ]; then\n\
-         \x20   case \"$a\" in robot.jar|*/robot.jar) shift \"$n\"; exec {exe} \"$@\";; esac\n\
+         \x20   case \"$a\" in\n\
+         \x20     robot.jar|*/robot.jar) shift \"$n\"; exec {exe} \"$@\";;\n\
+         \x20     owltools-oort-all.jar|*/owltools-oort-all.jar) shift \"$n\"; exec {exe} ontology-release-runner \"$@\";;\n\
+         \x20   esac\n\
          \x20   break\n\
          \x20 fi\n\
          \x20 if [ -n \"$value\" ]; then value=; continue; fi\n\
@@ -1650,6 +1654,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
          \x20   -*) ;;\n\
          \x20   org.obolibrary.robot.CommandLineInterface) shift \"$n\"; exec {exe} \"$@\";;\n\
          \x20   owltools.cli.CommandLineInterface) shift \"$n\"; exec {exe} owltools \"$@\";;\n\
+         \x20   owltools.ontologyrelease.OboOntologyReleaseRunner) shift \"$n\"; exec {exe} ontology-release-runner \"$@\";;\n\
          \x20   *) break;;\n\
          \x20 esac\n\
          done\n\
@@ -1677,7 +1682,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
          {}",
         machines("perl")
     );
-    let shims: [(&str, String); 33] = [
+    let shims: [(&str, String); 34] = [
         ("java", java),
         ("perl", perl),
         // A recipe's fetches, which owlmake makes itself.
@@ -1702,6 +1707,7 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
         ("dosdp-tools", format!("#!/bin/sh\nexec {exe} dosdp \"$@\"\n")),
         ("sssom-cli", format!("#!/bin/sh\nexec {exe} sssom transform \"$@\"\n")),
         ("owltools", format!("#!/bin/sh\nexec {exe} owltools \"$@\"\n")),
+        ("ontology-release-runner", format!("#!/bin/sh\nexec {exe} ontology-release-runner \"$@\"\n")),
         ("sed", format!("#!/bin/sh\nexec {exe} sed \"$@\"\n")),
         ("grep", format!("#!/bin/sh\nexec {exe} grep \"$@\"\n")),
         ("comm", format!("#!/bin/sh\nexec {exe} comm \"$@\"\n")),
@@ -1757,7 +1763,11 @@ fn install_shims(exe: &Path, emulation: &[String]) -> std::io::Result<PathBuf> {
 /// bare or by a path, as a command word, in an assignment ahead of a command,
 /// and in an assignment of the run that the processes of a step have in
 /// their environment.
-const SERVED_BY_PATH: [(&str, &str); 2] = [("robot", ""), ("owltools", " owltools")];
+pub(crate) const SERVED_BY_PATH: [(&str, &str); 3] = [
+    ("robot", ""),
+    ("owltools", " owltools"),
+    (crate::cmd::release_runner::NAME, " ontology-release-runner"),
+];
 
 /// The program of [`SERVED_BY_PATH`] that `word` names by a path, where the
 /// path is no directory of `dir`: such a word names a program, and the
