@@ -372,7 +372,10 @@ fn replace(plan: &mut Plan, mut target: ArtefactPlan, own: &OwnRule, dir: &Path)
             .flat_map(|a| std::iter::once(a.target.clone()).chain(super::gaps::recipe_outputs(&a.steps)))
             .chain(own.needs.iter().filter(|n| built_otherwise(plan, n)).cloned())
             .collect();
-        target.gaps.extend(super::gaps::prerequisite_gaps(dir, &own.needs, &there, &HashSet::new(), &[]));
+        let recipes = super::gaps::Recipes::of(plan.artefacts.iter().chain(&plan.prerequisites));
+        let gaps =
+            super::gaps::prerequisite_gaps(dir, &target.target, &own.needs, &there, &HashSet::new(), &[], &recipes);
+        target.gaps.extend(gaps);
     }
     if let Some(stated) = plan.artefacts.iter_mut().chain(&mut plan.prerequisites).find(|a| a.target == target.target) {
         // What another run builds it by has the needs of its own rule already.

@@ -1628,9 +1628,10 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         requires: Vec<String>,
     },
-    /// One command whose failure is not the build's — a recipe's `cmd || true`
-    /// — as the steps it is made of. They run in order, and the first that
-    /// fails ends the command. See [`crate::plan::step::Step::MayFail`].
+    /// One command whose failure is not the build's — a recipe's `cmd || true`,
+    /// or a `cmd` a `;` ends with more of the line to come — as the steps it is
+    /// made of. They run in order, and the first that fails ends the command. See
+    /// [`crate::plan::step::Step::MayFail`].
     MayFail { steps: Vec<StepSpec> },
     /// The bundled jq engine (`owlmake jq`) with its argument tokens.
     Jq { args: Vec<String> },
@@ -2002,10 +2003,11 @@ impl OwlmakeSpec {
             let phony: std::collections::HashSet<String> = self.phony.iter().cloned().collect();
             let products: Vec<String> =
                 imports.iter().filter(|i| !i.steps.is_empty()).map(|i| i.output.clone()).collect();
+            let recipes = crate::plan::gaps::Recipes::of(artefacts.iter().chain(prerequisites.iter()));
             for a in artefacts.iter_mut().chain(prerequisites.iter_mut()) {
-                a.gaps.extend(crate::plan::gaps::term_file_gaps(dir, &a.steps, &planned));
+                a.gaps.extend(crate::plan::gaps::term_file_gaps(dir, &a.steps, &planned, &recipes));
                 a.gaps.extend(crate::plan::gaps::prerequisite_gaps(
-                    dir, &a.needs, &planned, &phony, &products,
+                    dir, &a.target, &a.needs, &planned, &phony, &products, &recipes,
                 ));
             }
         }
@@ -6117,6 +6119,10 @@ mod format_floor_tests {
         // know, so an older build refuses a file that states it, and the floor
         // stays.
         //
+        // `may-fail` is said of a command a `;` ends as well as of `cmd || true`:
+        // the step is as it was and its description says so. An older build runs
+        // such a step as this one does, so the floor stays.
+        //
         // A file that names a `version_file` states no `version` beside it. An
         // older build refuses such a file of a repository's own build by name,
         // and reads the version from the file for a standard one, so the floor
@@ -6148,7 +6154,7 @@ mod format_floor_tests {
         // The step of a release runner (`oort`) says of itself that it is refused.
         // Its fields are as they were, and an older build stops at the step too, so
         // the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "d5118794a605680c";
+        const PLAN_SCHEMA_DIGEST: &str = "396d7574df0ba9ee";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
