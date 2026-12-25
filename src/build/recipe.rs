@@ -2091,15 +2091,21 @@ fn as_sssom(argv: &[String]) -> Option<Vec<String>> {
 }
 
 /// Whether a command's text holds a shell expansion whose value only exists at
-/// run time: a command substitution, `$(…)` or a backtick, or a parameter,
-/// `$NAME`, `${…}`, `$?`, `$1` and the like, outside single quotes. Such a
-/// command cannot be decomposed into a declarative [`FileOp`] or an op, which
-/// would keep the text as written, or dismissed as benign: the shell has to run
-/// it. (A `$$NAME` written in a recipe reaches this point already unescaped as
-/// `$NAME`.)
+/// run time: a command substitution, `$(…)` or a backtick; a parameter,
+/// `$NAME`, `${…}`, `$?`, `$1` and the like, outside single quotes; or a
+/// pattern of file names, `composite-*`, `part-?.txt`, `[ab].txt`, outside any
+/// quotes. Such a command cannot be decomposed into a declarative [`FileOp`] or
+/// an op, which would keep the text as written, or dismissed as benign: the
+/// shell has to run it. (A `$$NAME` written in a recipe reaches this point
+/// already unescaped as `$NAME`.)
+///
+/// A word that holds `://` is an address and no pattern: the `?` of
+/// `http://x.org/a?b=c` opens a query, and no file has such a name.
 pub fn has_shell_expansion(s: &str) -> bool {
     let b = s.as_bytes();
     let (mut single, mut double) = (false, false);
+    // Where the word being read starts.
+    let mut word = 0;
     let mut i = 0;
     while i < b.len() {
         match b[i] {
@@ -2116,6 +2122,15 @@ pub fn has_shell_expansion(s: &str) -> bool {
                 }) =>
             {
                 return true;
+            }
+            _ if single || double => {}
+            c if c.is_ascii_whitespace() => word = i + 1,
+            b'*' | b'?' | b'[' => {
+                let rest = s[i..].split_ascii_whitespace().next().unwrap_or_default();
+                let set = b[i] != b'[' || rest.contains(']');
+                if set && !s[word..i + rest.len()].contains("://") {
+                    return true;
+                }
             }
             _ => {}
         }
@@ -2173,7 +2188,8 @@ mod tests {
     }
 
     /// A shell expansion is whatever the shell computes, so a command holding
-    /// one is the shell's to run; single quotes keep a `$` literal.
+    /// one is the shell's to run; single quotes keep a `$` literal, and any
+    /// quotes a `*`.
     #[test]
     fn shell_expansions_are_seen() {
         for cmd in [
@@ -2184,6 +2200,10 @@ mod tests {
             "echo $(date) > d.txt",
             "echo `date` > d.txt",
             "echo \"it's $USER\" > u.txt",
+            "rm -rf ./composite-*",
+            "cp parts/?.txt dst",
+            "cat [ab].txt > c.txt",
+            "rm -f \"a b\"-*",
         ] {
             assert!(has_shell_expansion(cmd), "{cmd}");
         }
@@ -2192,6 +2212,10 @@ mod tests {
             "echo cost: 5$ > price.txt",
             "robot query --query q.sparql out.tsv",
             "echo \\$HOME > escaped.txt",
+            "rm 'composite-*' \"part-?\" set-\\*",
+            "echo [draft > open.txt",
+            "curl -L http://x.org/a?b=c -o a.owl",
+            "robot remove --select \"<http://x.org/A_*>\" -o a.owl",
         ] {
             assert!(!has_shell_expansion(cmd), "{cmd}");
         }
