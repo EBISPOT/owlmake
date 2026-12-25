@@ -446,6 +446,7 @@ mod tests {
                 netrc: false,
             })],
             mirror_inputs: vec!["src/ontology/mondo_mirror_version.txt".into()],
+            mirror_order_only: vec![],
         };
         let (cached, gaps) = import_state(Path::new("/nonexistent"), "mirror", &imp, false);
         assert!(!cached);
