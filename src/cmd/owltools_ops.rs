@@ -1024,22 +1024,24 @@ fn class_sig(ce: &CE<Str>) -> HashSet<String> {
     out
 }
 
-/// `--remove-axiom-annotations`: replace every annotated axiom with its
-/// annotation-free version. Ontology annotations and annotation-assertion
-/// *values* are untouched; only the annotations attached to an axiom are cleared.
-pub fn remove_axiom_annotations(model: Model) -> Model {
-    let comps: Vec<AnnotatedComponent<Str>> = model
+/// `--remove-axiom-annotations`: replace every annotated axiom of the ontology
+/// with its annotation-free version. Ontology annotations and
+/// annotation-assertion *values* are untouched; only the annotations attached to
+/// an axiom are cleared. An axiom an import lent is the import's, and is left as
+/// it is.
+pub fn remove_axiom_annotations(mut model: Model) -> Model {
+    use horned_owl::model::MutableOntology;
+    let annotated: Vec<AnnotatedComponent<Str>> = model
         .ont
         .iter()
-        .map(|ac| {
-            let mut ac = ac.clone();
-            if !ac.ann.is_empty() {
-                ac.ann = Default::default();
-            }
-            ac
-        })
+        .filter(|ac| !ac.ann.is_empty() && !model.imported_components.contains(*ac))
+        .cloned()
         .collect();
-    rebuild(model, comps)
+    for ac in annotated {
+        model.ont.remove(&ac);
+        model.ont.insert(AnnotatedComponent { component: ac.component, ann: Default::default() });
+    }
+    model
 }
 
 /// Object-property IRIs used in a component's signature (not annotation

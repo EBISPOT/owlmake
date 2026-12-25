@@ -12293,6 +12293,34 @@ fn owltools_merges_the_imports_closure_and_axiom_annotations() {
     );
 }
 
+/// `owltools --remove-axiom-annotations` takes the annotations off the axioms of
+/// the ontology and changes nothing else: it still imports what it did, holds
+/// none of it and declares no prefix it did not. The expected documents are
+/// owltools 2020-04-06's.
+#[test]
+fn owltools_takes_axiom_annotations_off_an_ontology_that_imports() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-merge-imports");
+    for (ext, format) in [("obo", ["-f", "obo"].as_slice()), ("owl", &[])] {
+        let out = tmp(&format!("unannotated-imports.{ext}"));
+        let run = bin()
+            .arg("owltools")
+            .arg("--use-catalog")
+            .arg(fixtures.join("main.obo"))
+            .args(["--remove-axiom-annotations", "-o"])
+            .args(format)
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("unannotated.owltools.{ext}"))).unwrap(),
+            "{ext}"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
 /// A class frame that states one xref twice — as a plain literal from an
 /// imported mapping, with provenance, and as `xsd:string` from the OBO edit file
 /// — writes it once, where the first of the two sorts. The frame's order is a
