@@ -71,6 +71,7 @@ fn only_prints(toks: &[String]) -> bool {
         // effect. owlmake serves the command word itself, which keeps a repo
         // that spells it inside another command from being refused.
         "odk-info" => true,
+        "odk-helper" => args.next().is_some_and(|t| t == "info"),
         _ => false,
     }
 }
@@ -146,7 +147,7 @@ pub(crate) const BUNDLED: &[&str] = &[
     // The ontology SQL database (`semsql make <name>.db`).
     "semsql",
     // Helpers of ODK's own that the standard build's recipes name.
-    "tsvalid", "context2csv", "make-release-assets.py",
+    "tsvalid", "context2csv", "odk-helper", "make-release-assets.py",
 ];
 
 /// Command words in `line` that owlmake cannot vouch for, deduplicated in first

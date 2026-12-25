@@ -272,7 +272,7 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// How many addresses one request goes to, the first and those its redirects
-/// lead to.
+/// lead to, unless its caller says otherwise ([`send_through`]).
 #[cfg(not(target_arch = "wasm32"))]
 const MOST_ADDRESSES: usize = 5;
 
@@ -299,9 +299,24 @@ pub(crate) fn send(
     wait: Option<std::time::Duration>,
     netrc: bool,
 ) -> Result<std::result::Result<ureq::Response, ureq::Error>> {
+    send_through(MOST_ADDRESSES, method, url, headers, body, wait, netrc)
+}
+
+/// [`send`], to `most` addresses at the most.
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::result_large_err)]
+pub(crate) fn send_through(
+    most: usize,
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    wait: Option<std::time::Duration>,
+    netrc: bool,
+) -> Result<std::result::Result<ureq::Response, ureq::Error>> {
     let (mut method, mut body, mut headers) = (method, body, headers.to_vec());
     let mut address = url.to_string();
-    for _ in 0..MOST_ADDRESSES {
+    for _ in 0..most {
         let asked = match ureq::request(method, &address).request_url() {
             Ok(asked) => asked,
             Err(e) => return Ok(Err(e)),
@@ -361,7 +376,7 @@ pub(crate) fn send(
             !["Authorization", "Cookie", "Content-Length"].iter().any(|n| name.eq_ignore_ascii_case(n))
         });
     }
-    bail!("{url} was redirected more than {} times", MOST_ADDRESSES - 1)
+    bail!("{url} was redirected more than {} times", most - 1)
 }
 
 #[cfg(test)]

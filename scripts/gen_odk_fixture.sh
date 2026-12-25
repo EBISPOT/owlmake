@@ -8,21 +8,35 @@
 # The release is 1.6.1, the one the built-in rules follow; ODK_FIXTURE_VERSION
 # names another (as its tag is spelled, without the `v`): 1.6, which the
 # standard build covers as well, or one the built-in rules do not underlie
-# (1.5.4) and whose build is therefore all its own.
+# (1.5.4, 1.7) and whose build is therefore all its own.
 # Needs `uv` and network access the first time (it fetches ODK's generator and
-# template at the pinned tag); the fixtures it writes are committed, so the test
-# itself needs neither.
+# template at the pinned tag), or Docker from 1.7 on, whose generator is a
+# package of its image; the fixtures it writes are committed, so the test itself
+# needs none of them.
 set -euo pipefail
 VERSION=${ODK_FIXTURE_VERSION:-1.6.1}
 name=$1; config=$2; own=${3:-}
 root=$(cd "$(dirname "$0")/.." && pwd)
+out="$root/tests/fixtures/odk-$VERSION/$name"
+case $VERSION in
+1.[0-6]|1.[0-6].*) ;;
+*)
+  mkdir -p "$out"
+  cp "$config" "$out/config.yaml"
+  [ -n "$own" ] && cp "$own" "$out/own.Makefile"
+  docker run --rm -v "$out:/fixture:ro" "obolibrary/odkfull:v$VERSION" \
+    odk generate-file -C /fixture/config.yaml > "$out/Makefile"
+  grep -q "^# ODK Version: v$VERSION" "$out/Makefile" || {
+    echo "ODK generated nothing for $config" >&2; rm -rf "$out"; exit 1; }
+  echo "wrote $out ($(wc -l < "$out/Makefile") lines)"
+  exit ;;
+esac
 cache="${TMPDIR:-/tmp}/owlmake-odk-$VERSION"
 base="https://raw.githubusercontent.com/INCATools/ontology-development-kit/v$VERSION"
 mkdir -p "$cache/template/src/ontology"
 [ -s "$cache/odk.py" ] || curl -sfL "$base/odk/odk.py" -o "$cache/odk.py"
 [ -s "$cache/template/src/ontology/Makefile.jinja2" ] || \
   curl -sfL "$base/template/src/ontology/Makefile.jinja2" -o "$cache/template/src/ontology/Makefile.jinja2"
-out="$root/tests/fixtures/odk-$VERSION/$name"
 mkdir -p "$out"
 cp "$config" "$out/config.yaml"
 [ -n "$own" ] && cp "$own" "$out/own.Makefile"
