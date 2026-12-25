@@ -5074,9 +5074,9 @@ fn bound_for(repo: &OdkRepo, rule: &super::makefile::Rule, stem: Option<&Stem>, 
 }
 
 /// The targets whose recipes make the mirror of the import `id`, in the order they
-/// run: `mirror-<id>` and the mirror's own. A `mirror-<id>` that another rule needs
-/// is a target of the plan ([`MakeModel::mirrors_others_need`]), and what the mirror
-/// is made from, so its recipe is none of the mirror's.
+/// run: `mirror-<id>` and the mirror's own. A `mirror-<id>` that is a target of the
+/// plan ([`is_a_target_of_its_own`]) is what the mirror is made from, so its recipe is
+/// none of the mirror's.
 fn mirror_rules(repo: &OdkRepo, id: &str) -> Vec<String> {
     let (name, file) = (format!("mirror-{id}"), format!("mirror/{id}.owl"));
     match is_a_target_of_its_own(&repo.make, &name) {
@@ -5086,9 +5086,20 @@ fn mirror_rules(repo: &OdkRepo, id: &str) -> Vec<String> {
 }
 
 /// Whether `name`, a `mirror-<id>`, is a target of the plan and no part of the
-/// mirror's own steps.
+/// mirror's own steps: where another rule needs it too
+/// ([`MakeModel::mirrors_others_need`]), where the mirror's own rule has steps to make
+/// it from what the name leaves, and where the repository's file states it, or a
+/// mirror made from it.
 fn is_a_target_of_its_own(make: &MakeModel, name: &str) -> bool {
-    make.mirrors_others_need().contains(name) && make.rule_for(name).is_some()
+    let Some(id) = name.strip_prefix("mirror-").filter(|_| make.rule_for(name).is_some()) else { return false };
+    let has_steps = || {
+        make.rule_for(&format!("{}/{id}.owl", mirror_dir(make)))
+            .is_some_and(|(rule, _)| !rule.recipe.is_empty() && !installs_staged_mirror(rule))
+    };
+    make.mirrors_others_need().contains(name)
+        || make.stated.contains(name)
+        || make.mirrors_made_of.contains(name)
+        || has_steps()
 }
 
 /// The IRI a mirror recipe reads DIRECTLY, if it reads one.

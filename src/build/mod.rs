@@ -1235,13 +1235,32 @@ fn build_named_module(
 ///
 /// The mirrors carry no plan RULE — the executor builds each from its import's
 /// own `source` and `mirror_steps` — so without this the only way to ask for one
-/// is to ask for everything that reads it.
-pub fn refresh_one_mirror(repo: &OdkRepo, plan: &Plan, id: &str, opts: &ExecOpts) -> Result<()> {
+/// is to ask for everything that reads it. The phony runs the mirror's steps, which
+/// leave a copy for the file to be made from, and does not put that in place.
+pub fn refresh_one_mirror(repo: &OdkRepo, plan: &Plan, target: &str, id: &str, opts: &ExecOpts) -> Result<()> {
     let r = started(repo, plan, opts)?;
     let Some(imp) = plan.imports.iter().find(|i| i.id == id) else {
         bail!("no import `{id}` in the plan");
     };
-    ensure_mirror(&r, imp, r.refresh_mirrors).map(|_| ())
+    if target != mirror_name(id) || imp.mirror_steps.is_empty() || r.mirrors_pinned {
+        return ensure_mirror(&r, imp, r.refresh_mirrors).map(|_| ());
+    }
+    if memo_has(&r, &mirror_claim(id)) {
+        return Ok(());
+    }
+    let mut held = match claim(&r, target) {
+        Claimed::Held(held) => held,
+        Claimed::Built => return Ok(()),
+        Claimed::Failed => return Err(Claimed::failed(target)),
+        Claimed::Circular(c) => {
+            status!("make: {}", c.dropped());
+            return Ok(());
+        }
+    };
+    update_mirror_inputs(&r, imp)?;
+    run_mirror_pipeline(&r, imp, &mirror_dir(&r).join(format!("{id}.owl")))?;
+    held.succeed();
+    Ok(())
 }
 
 /// Bring one import module up to date by its product's recorded pipeline — `om
@@ -5426,6 +5445,11 @@ fn mirror_dir_of(plan: &Plan) -> &str {
     if d.is_empty() { "mirror" } else { d }
 }
 
+/// The phony target that fetches the mirror of the import `id`.
+fn mirror_name(id: &str) -> String {
+    format!("mirror-{id}")
+}
+
 /// The name the mirror of the import `id` is claimed under while it is made.
 fn mirror_claim(id: &str) -> String {
     format!("\u{1}mirror:{id}")
@@ -5549,7 +5573,10 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     };
     held.succeed();
     if !imp.mirror_steps.is_empty() {
-        if run_mirror_pipeline(repo, imp, &dest)? {
+        // A run asked for `mirror-<id>` before has run the steps.
+        let name = mirror_name(&imp.id);
+        let staged = memo_has(repo, &name) && repo.target(&name).is_none();
+        if staged || run_mirror_pipeline(repo, imp, &dest)? {
             install_staged_mirror(repo, &imp.id, &dest)?;
         }
         if !dest.exists() {

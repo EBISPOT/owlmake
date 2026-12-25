@@ -753,6 +753,12 @@ fn mirror_dir(variables: &std::collections::BTreeMap<String, String>) -> &str {
 }
 
 impl ImportSpec {
+    /// The name `mirror-<id>`, where the mirror is stated as made from what it leaves.
+    pub(crate) fn mirror_made_of(&self) -> Option<String> {
+        let name = format!("mirror-{}", self.id);
+        self.mirror_inputs.contains(&name).then_some(name)
+    }
+
     pub fn from_plan(i: &ImportPlan) -> Self {
         ImportSpec {
             id: i.id.clone(),

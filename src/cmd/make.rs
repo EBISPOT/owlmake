@@ -361,8 +361,9 @@ fn classify(plan: &Plan, target: &str) -> Kind {
     // The mirrors are the same shape as the pattern products: the executor builds
     // each from its import's `source` and `mirror_steps`, so they carry no plan
     // rule — and a target that cannot be named cannot be run. `om make
-    // mirror/envo.owl` and `om make mirror-envo` both fetch that one mirror,
-    // which is what makes a single mirror replayable on its own.
+    // mirror-envo` fetches that one mirror and leaves the copy it is made from,
+    // and `om make mirror/envo.owl` puts that in place too, which is what makes a
+    // single mirror replayable on its own.
     if let Some(id) = mirror_target_id(plan, target) {
         return Kind::Mirror(id);
     }
@@ -1016,7 +1017,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                 }
                 Ok(())
             }
-            Kind::Mirror(id) => build::refresh_one_mirror(repo, plan, id, &run_opts),
+            Kind::Mirror(id) => build::refresh_one_mirror(repo, plan, t, id, &run_opts),
             Kind::ImportModule(id) => build::build_import_module(repo, plan, id, &run_opts),
             Kind::Recipe => build::run_target_recipe(repo, plan, t, &run_opts),
             Kind::Steps { .. } => build::run_target_steps(repo, plan, t, &run_opts),

@@ -961,6 +961,33 @@ fn a_mirror_only_a_pattern_rule_makes_goes_when_the_build_is_done() {
     }
 }
 
+/// `mirror-<id>` runs its own recipe, and `mirror/<id>.owl` is made from what that leaves
+/// when it is asked for: by a rule of the repository's own and by the standard one. The
+/// files are GNU Make 4.3's.
+#[test]
+fn a_mirror_name_asked_for_puts_no_mirror_in_place() {
+    let download = "all: a\nmirror-n: a\n\tmkdir -p tmp\n\techo ran >> log\n\tcp a tmp/mirror-n.owl\n.PHONY: all mirror-n\n";
+    let own = "mirror/n.owl: mirror-n\n\tmkdir -p mirror\n\tcp tmp/mirror-n.owl $@\n";
+    let standard = "TMPDIR = tmp\nmirror/%.owl: mirror-%\n\tmkdir -p mirror\n\tif cmp -s $(TMPDIR)/mirror-$*.owl $@; then echo same; \
+                    else cp $(TMPDIR)/mirror-$*.owl $@; fi\n.PRECIOUS: mirror/%.owl\n";
+    let (a, log, copy, mirror) = (("a", "a"), ("log", "ran\n"), ("tmp/mirror-n.owl", "a"), ("mirror/n.owl", "a"));
+    for (kind, rule) in [("own", own), ("standard", standard)] {
+        for (args, left) in [
+            (&["mirror-n"][..], &[a, log, copy][..]),
+            (&["mirror/n.owl"], &[a, log, mirror, copy]),
+            (&["mirror-n", "mirror/n.owl"], &[a, log, mirror, copy]),
+        ] {
+            let left: Vec<(String, String)> = left.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect();
+            let name = format!("{kind}-{}", args.len());
+            for (how, there) in
+                ["with the Makefile", "from the plan alone"].iter().zip(left_of_dated_files(&name, &format!("{download}{rule}"), &[a], args))
+            {
+                assert_eq!(there, left, "{kind}, {args:?}, {how}");
+            }
+        }
+    }
+}
+
 /// A mirror that a pattern rule makes from files, with `mirror-<id>` only made before it, is
 /// a file on the way to another: it goes once that is made, and is not made again while
 /// what needs it is newer than the files. The files are GNU Make 4.3's.
