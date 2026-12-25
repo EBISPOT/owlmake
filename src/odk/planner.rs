@@ -4488,8 +4488,13 @@ pub(crate) fn native_pattern_targets(
     if built_by_dosdp {
         add(pattern_owl);
     }
-    add(format!("{tmpdir}/pattern_owl_seed.txt"));
-    add(format!("{tmpdir}/all_pattern_terms.txt"));
+    // The pattern half of the import seed, where the build has a rule for it.
+    for name in ["pattern_owl_seed.txt", "all_pattern_terms.txt"] {
+        let path = format!("{tmpdir}/{name}");
+        if make.rules.contains_key(&path) {
+            add(path);
+        }
+    }
     let data: Vec<String> = make
         .rules
         .keys()

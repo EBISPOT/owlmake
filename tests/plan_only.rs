@@ -36,6 +36,21 @@ fn scratch(name: &str) -> PathBuf {
     p
 }
 
+/// Copy the files under `from` to `to`.
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        match entry.file_type().unwrap().is_dir() {
+            true => copy_tree(&entry.path(), &target),
+            false => {
+                std::fs::copy(entry.path(), &target).unwrap();
+            }
+        }
+    }
+}
+
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
@@ -5532,19 +5547,6 @@ fn a_default_goal_inside_a_switch_is_the_goal_under_that_value_alone() {
 /// folder.
 #[test]
 fn a_plan_only_repo_runs_the_queries_a_folder_holds() {
-    fn copy_tree(from: &Path, to: &Path) {
-        std::fs::create_dir_all(to).unwrap();
-        for entry in std::fs::read_dir(from).unwrap() {
-            let entry = entry.unwrap();
-            let target = to.join(entry.file_name());
-            match entry.file_type().unwrap().is_dir() {
-                true => copy_tree(&entry.path(), &target),
-                false => {
-                    std::fs::copy(entry.path(), &target).unwrap();
-                }
-            }
-        }
-    }
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/listed-queries");
     let root = scratch("listed_queries");
     copy_tree(&fixture.join("src"), &root.join("src"));
@@ -8901,4 +8903,121 @@ fn a_plan_only_repo_logs_in_with_the_netrc_of_whoever_runs_it() {
     for dir in [&root, &home, &stash] {
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+/// The two files of the import seed's pattern half, and the term file beside a
+/// table, are targets a run may ask for by name (#475): each is made with what it
+/// is made from and nothing else, is left alone where it is up to date, and holds
+/// what GNU Make 4.3 with ROBOT 1.9.10 and dosdp-tools 0.19.3 writes
+/// (`tests/fixtures/pattern-seed/make`). With patterns kept, the terms are those of
+/// the definitions as they stand, and `pattern_owl_seed.txt` has no rule. The first
+/// is asked for with the Makefile too, and the rest from the plan alone.
+#[test]
+fn the_pattern_half_of_the_import_seed_is_made_by_name() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let fixture = fixtures.join("pattern-seed");
+    let recorded = |name: &str| std::fs::read_to_string(fixture.join("make").join(name)).unwrap();
+    const ALL: &str = "tmp/all_pattern_terms.txt";
+    const OWL_SEED: &str = "tmp/pattern_owl_seed.txt";
+    const TERMS: &str = "../patterns/data/default/part.txt";
+    const MADE: [&str; 5] =
+        [ALL, OWL_SEED, TERMS, "../patterns/pattern.owl", "../patterns/data/default/part.ofn"];
+    // A query's rows have no order of their own.
+    let sorted = |text: &str| {
+        let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_string).collect();
+        lines.sort();
+        lines
+    };
+    let om = |ont: &Path, args: &[&str]| {
+        let out = bin().arg("make").args(args).arg("-C").arg(ont).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let made = |ont: &Path| -> Vec<&str> { MADE.into_iter().filter(|f| ont.join(f).exists()).collect() };
+    let read = |ont: &Path, name: &str| std::fs::read_to_string(ont.join(name)).unwrap();
+    let old = |seconds: u64| std::time::SystemTime::now() - std::time::Duration::from_secs(seconds);
+    let laid_out = |name: &str| -> PathBuf {
+        let root = scratch(&format!("pattern_seed_{name}"));
+        copy_tree(&fixture.join("src"), &root.join("src"));
+        dated(&root, old(3600));
+        root.join("src/ontology")
+    };
+    let all_are_made = |ont: &Path, how: &str| {
+        let (ok, said) = om(ont, &[ALL]);
+        assert!(ok, "{how}:\n{said}");
+        assert_eq!(made(ont), [ALL, OWL_SEED, TERMS, "../patterns/pattern.owl"], "{how}");
+        assert_eq!(read(ont, ALL), recorded("all_pattern_terms.txt"), "{how}");
+        assert_eq!(read(ont, TERMS), recorded("part.txt"), "{how}");
+        assert_eq!(sorted(&read(ont, OWL_SEED)), sorted(&recorded("pattern_owl_seed.txt")), "{how}");
+    };
+
+    // With the Makefile, which the plan is then written from.
+    let ont = laid_out("makefile");
+    let standard = fixtures.join("odk-1.6.1/dosdp-default");
+    std::fs::copy(standard.join("Makefile"), ont.join("Makefile")).unwrap();
+    std::fs::copy(standard.join("config.yaml"), ont.join("pats-odk.yaml")).unwrap();
+    write(&ont.join("pats.Makefile"), "");
+    all_are_made(&ont, "with the Makefile");
+    let (ok, said) = om(&ont, &["--plan-only", "--regenerate"]);
+    assert!(ok, "the build did not plan:\n{said}");
+    let plan = std::fs::read_to_string(ont.join("../../owlmake.yaml")).unwrap();
+    let _ = std::fs::remove_dir_all(ont.join("../.."));
+    let laid_out = |name: &str| -> PathBuf {
+        let ont = laid_out(name);
+        write(&ont.join("../../owlmake.yaml"), &plan);
+        ont
+    };
+
+    let ont = laid_out("all");
+    let targets = list_targets(&ont);
+    for name in [ALL, OWL_SEED] {
+        assert!(targets.lines().any(|t| t == name), "`{name}` is not listed:\n{targets}");
+    }
+    all_are_made(&ont, "from the plan alone");
+    // Up to date, and then with a row more in the table.
+    dated(&ont.join("../.."), old(1800));
+    let when = |name: &str| std::fs::metadata(ont.join(name)).unwrap().modified().unwrap();
+    let before = [ALL, OWL_SEED, TERMS].map(when);
+    let (ok, said) = om(&ont, &[ALL]);
+    assert!(ok && said.contains("is up to date"), "{said}");
+    assert_eq!([ALL, OWL_SEED, TERMS].map(when), before, "a file that is up to date was made again");
+    let table = ont.join("../patterns/data/default/part.tsv");
+    write(&table, &(std::fs::read_to_string(&table).unwrap() + "http://example.org/T_3\tUBERON:0000955\n"));
+    let (ok, said) = om(&ont, &[ALL]);
+    assert!(ok, "{said}");
+    assert_eq!(when(OWL_SEED), before[1], "`{OWL_SEED}` is not made from a table");
+    for name in [ALL, TERMS] {
+        assert!(read(&ont, name).contains("http://example.org/T_3\n"), "`{name}` lacks the new row");
+    }
+    let _ = std::fs::remove_dir_all(ont.join("../.."));
+
+    for (goal, files) in [(OWL_SEED, &[OWL_SEED, "../patterns/pattern.owl"][..]), (TERMS, &[TERMS])] {
+        let ont = laid_out("one");
+        let (ok, said) = om(&ont, &[goal]);
+        assert!(ok, "{said}");
+        assert_eq!(made(&ont), files, "`{goal}`");
+        let _ = std::fs::remove_dir_all(ont.join("../.."));
+    }
+
+    // With patterns kept.
+    let ont = laid_out("kept");
+    let (ok, said) = om(&ont, &[ALL, "PAT=false"]);
+    assert!(!ok && said.contains("definitions.owl"), "made from no definitions:\n{said}");
+    std::fs::copy(fixture.join("definitions.owl"), ont.join("../patterns/definitions.owl")).unwrap();
+    let (ok, said) = om(&ont, &[ALL, "PAT=false"]);
+    assert!(ok, "{said}");
+    assert_eq!(made(&ont), [ALL], "under `PAT=false`");
+    assert_eq!(sorted(&read(&ont, ALL)), sorted(&recorded("all_pattern_terms.kept.txt")));
+    let (ok, said) = om(&ont, &[OWL_SEED, "PAT=false"]);
+    assert!(!ok && said.contains(OWL_SEED), "`{OWL_SEED}` was made under `PAT=false`:\n{said}");
+    let _ = std::fs::remove_dir_all(ont.join("../.."));
+
+    // With no pattern there is nothing in either file.
+    let ont = laid_out("none");
+    for file in ["dosdp-patterns/part.yaml", "dosdp-patterns/lone.yaml", "data/default/part.tsv"] {
+        std::fs::remove_file(ont.join("../patterns").join(file)).unwrap();
+    }
+    let (ok, said) = om(&ont, &[ALL]);
+    assert!(ok, "{said}");
+    assert_eq!((read(&ont, ALL).as_str(), read(&ont, OWL_SEED).as_str()), ("", ""), "with no pattern");
+    let _ = std::fs::remove_dir_all(ont.join("../.."));
 }

@@ -1137,13 +1137,22 @@ fn refresh_make(repo: &Repo, target: &str) -> Option<(Vec<String>, Vec<String>)>
 
 /// Build the DOSDP pattern product `target` names, as its own rule builds it:
 /// the modules and the definitions for `definitions.owl` or one of its modules,
-/// the prototype for `pattern.owl`, both for `patterns` and `dosdp`, and every
-/// file of the import seed's pattern half for a term file beside a table.
-/// `Ok(false)` when the plan generates no patterns. With patterns kept
-/// (`PAT=false`) none of these rules exists: the file there is stands, and one
-/// that is absent is an error, as for any target its switch keeps.
+/// the prototype for `pattern.owl`, both for `patterns` and `dosdp`, and for a
+/// file of the import seed's pattern half that file and what it is made from
+/// ([`PatternSeed`]). `Ok(false)` when the plan generates no patterns. With
+/// patterns kept (`PAT=false`) none of these rules exists but the one that reads
+/// the import seed's terms from the definitions: the file there is stands, and
+/// one that is absent is an error, as for any target its switch keeps.
 pub fn build_pattern_product(repo: &OdkRepo, plan: &Plan, target: &str, opts: &ExecOpts) -> Result<bool> {
     let r = started(repo, plan, opts)?;
+    // The seed is made whether or not there is a table yet: with none it is what
+    // `pattern.owl` names.
+    if let (Some(dosdp), Some(seed)) = (plan.dosdp.as_ref(), PatternSeed::named(target)) {
+        let from_definitions = seed == PatternSeed::AllTerms && dosdp.cached_seed_query.is_some();
+        if r.regenerate_patterns || from_definitions {
+            return seed.build(&r, dosdp, target).map(|()| true);
+        }
+    }
     let Some(dosdp) = plan.dosdp.as_ref().filter(|d| !d.patterns.is_empty()) else {
         return Ok(false);
     };
@@ -1170,9 +1179,13 @@ pub fn build_pattern_product(repo: &OdkRepo, plan: &Plan, target: &str, opts: &E
         prototype_patterns(&r, dosdp)?;
         return Ok(built);
     }
-    let built = regenerate_patterns_planned(&r, plan)?;
-    write_pattern_seed_files(&r, dosdp)?;
-    Ok(built)
+    if let Some(pattern) = dosdp.patterns.iter().find(|p| named(&Path::new(&p.data).with_extension("txt"))) {
+        if !make_pattern_terms(&r, pattern)? {
+            status!("make: `{target}` is up to date");
+        }
+        return Ok(true);
+    }
+    bail!("no rule to make target `{target}`: no DOSDP pattern of the plan makes it")
 }
 
 /// Bring every individual import module up to date by its recorded pipeline
@@ -2425,6 +2438,161 @@ fn staged_writes(steps: &[crate::plan::step::Step]) -> Vec<String> {
     out
 }
 
+/// The two files of the import seed's pattern half that a run may ask for by name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PatternSeed {
+    /// `pattern_owl_seed.txt`, the terms of `pattern.owl`.
+    OwlSeed,
+    /// `all_pattern_terms.txt`, those and the terms of every table. With patterns
+    /// kept, the terms of the definitions as they stand.
+    AllTerms,
+}
+
+impl PatternSeed {
+    const OWL_SEED: &'static str = "pattern_owl_seed.txt";
+    const ALL_TERMS: &'static str = "all_pattern_terms.txt";
+
+    /// The one `target` is the path of.
+    pub fn named(target: &str) -> Option<PatternSeed> {
+        match Path::new(target).file_name()?.to_str()? {
+            Self::OWL_SEED => Some(PatternSeed::OwlSeed),
+            Self::ALL_TERMS => Some(PatternSeed::AllTerms),
+            _ => None,
+        }
+    }
+
+    /// Bring the file up to date, and before it what it is made from: nothing
+    /// that no rule on the way to it makes, so the definitions are left alone.
+    /// Each is made where it is not there or is older than what it is made from.
+    fn build(self, repo: &Repo, dosdp: &crate::spec::DosdpSpec, target: &str) -> Result<()> {
+        let path = repo.dir.join(target);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
+        }
+        let made = match self {
+            PatternSeed::AllTerms if !repo.regenerate_patterns => {
+                let definitions = repo.dir.join(&dosdp.output);
+                if !definitions.exists() {
+                    return Err(no_rule(&dosdp.output, target));
+                }
+                let stale = out_of_date(repo, &path, &[&dosdp.output]);
+                let terms = stale.then(|| terms_of_definitions(repo, dosdp)).transpose()?.flatten();
+                terms.map(|terms| std::fs::write(&path, terms)).transpose()?.is_some()
+            }
+            PatternSeed::OwlSeed => make_pattern_owl_seed(repo, dosdp, target)?,
+            PatternSeed::AllTerms => {
+                let owl_seed = Path::new(target).with_file_name(Self::OWL_SEED).to_string_lossy().into_owned();
+                let mut needs = vec![owl_seed.clone()];
+                for pattern in &dosdp.patterns {
+                    make_pattern_terms(repo, pattern)?;
+                    needs.push(pattern_terms_file(pattern));
+                }
+                make_pattern_owl_seed(repo, dosdp, &owl_seed)?;
+                let needs: Vec<&str> = needs.iter().map(String::as_str).collect();
+                let stale = out_of_date(repo, &path, &needs);
+                if stale {
+                    let mut text = String::new();
+                    for need in &needs {
+                        let file = repo.dir.join(need);
+                        text += &std::fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?;
+                    }
+                    let lines: std::collections::BTreeSet<&str> = text.split_terminator('\n').collect();
+                    let body: String = lines.iter().map(|line| format!("{line}\n")).collect();
+                    std::fs::write(&path, body)?;
+                }
+                stale
+            }
+        };
+        if !made {
+            status!("make: `{target}` is up to date");
+        }
+        Ok(())
+    }
+}
+
+/// Whether the file at `path` is made again from `needs`, each a path of the plan:
+/// it is not there, `-B` makes everything, or one of them is newer than it or is
+/// taken to be new.
+fn out_of_date(repo: &Repo, path: &Path, needs: &[&str]) -> bool {
+    let files: Vec<PathBuf> = needs.iter().map(|need| repo.dir.join(need)).collect();
+    repo.always_make || needs.iter().any(|need| assumed_new(repo, need)) || !is_newer_than_all(path, &files)
+}
+
+/// The term file beside the table of `pattern`, as a path of the plan.
+fn pattern_terms_file(pattern: &crate::spec::DosdpPattern) -> String {
+    Path::new(&pattern.data).with_extension("txt").to_string_lossy().into_owned()
+}
+
+/// The terms the table of `pattern` gives its template, one a line.
+fn pattern_terms(repo: &Repo, pattern: &crate::spec::DosdpPattern) -> Result<Vec<String>> {
+    let yaml = std::fs::read_to_string(repo.dir.join(&pattern.template))
+        .with_context(|| format!("reading DOSDP template {}", pattern.template))?;
+    let table = std::fs::read(repo.dir.join(&pattern.data))
+        .with_context(|| format!("reading DOSDP data {}", pattern.data))?;
+    crate::dosdp::terms(&yaml, &String::from_utf8_lossy(&table))
+        .with_context(|| format!("dosdp terms for `{}`", pattern.name))
+}
+
+/// Bring the term file of `pattern` up to date with its template and its table,
+/// and say whether it was made.
+fn make_pattern_terms(repo: &Repo, pattern: &crate::spec::DosdpPattern) -> Result<bool> {
+    let path = repo.dir.join(pattern_terms_file(pattern));
+    if !out_of_date(repo, &path, &[&pattern.template, &pattern.data]) {
+        return Ok(false);
+    }
+    let body: String = pattern_terms(repo, pattern)?.iter().map(|t| format!("{t}\n")).collect();
+    std::fs::write(&path, body).with_context(|| format!("writing {}", path.display()))?;
+    Ok(true)
+}
+
+/// Bring `target`, a `pattern_owl_seed.txt`, up to date with `pattern.owl`, which
+/// is brought up to date first by the plan's own rule for it where it has one, and
+/// say whether it was made.
+fn make_pattern_owl_seed(repo: &Repo, dosdp: &crate::spec::DosdpSpec, target: &str) -> Result<bool> {
+    let pattern_owl = Path::new(&dosdp.output).with_file_name("pattern.owl").to_string_lossy().into_owned();
+    let patterns = match repo.target(&pattern_owl) {
+        Some(_) => {
+            run_target_recipe_inner(repo, &pattern_owl, &mut Default::default())
+                .with_context(|| format!("building prerequisite `{pattern_owl}` of `{target}`"))?;
+            None
+        }
+        None => prototype_patterns(repo, dosdp)?,
+    };
+    let path = repo.dir.join(target);
+    if !out_of_date(repo, &path, &[&pattern_owl]) {
+        return Ok(false);
+    }
+    let patterns = match patterns {
+        Some(patterns) => patterns,
+        None => crate::io::load(&repo.dir.join(&pattern_owl)).with_context(|| format!("reading {pattern_owl}"))?,
+    };
+    std::fs::write(&path, terms_of_patterns(repo, &patterns)?).with_context(|| format!("writing {target}"))?;
+    Ok(true)
+}
+
+/// What `terms.sparql` finds in `patterns`, a `pattern.owl`, as a query writes CSV:
+/// a `term` header and CRLF line endings. It is the query that is run, and not
+/// the signature read: the rows are in the order the query engine gives them.
+fn terms_of_patterns(repo: &Repo, patterns: &crate::model::Model) -> Result<String> {
+    let sparql_dir = repo.dir.join(match repo.var("SPARQLDIR") {
+        "" => "../sparql",
+        v => v,
+    });
+    terms_found(patterns, &sparql_dir.join("terms.sparql"))
+}
+
+/// The rows the query in the file `query` finds in `model`, as CSV: nothing, not a
+/// header either, where it finds none.
+fn terms_found(model: &crate::model::Model, query: &Path) -> Result<String> {
+    let text = std::fs::read_to_string(query).with_context(|| format!("reading {}", query.display()))?;
+    let table = crate::sparql::Queryable::from_model(model)?.query_table(&text)?;
+    if table.rows.is_empty() {
+        return Ok(String::new());
+    }
+    let terms = table.rows.iter().filter_map(|row| row.first());
+    Ok(std::iter::once("term").chain(terms.map(|t| t.as_ref())).map(|t| format!("{t}\r\n")).collect())
+}
+
 /// The pattern SEED files: the term file beside each table, `pattern_owl_seed.txt`
 /// and `all_pattern_terms.txt`.
 ///
@@ -2445,46 +2613,23 @@ fn write_pattern_seed_files(repo: &Repo, dosdp: &crate::spec::DosdpSpec) -> Resu
     let tmp = repo.tmp_dir();
     std::fs::create_dir_all(&tmp).ok();
 
-    // `pattern_owl_seed.txt` is `query --use-graphs true -f csv -i pattern.owl
-    // --query ../sparql/terms.sparql`, so RUN that query rather than
-    // approximating it with the signature: the row ORDER is the query engine's,
-    // not lexicographic, and the output is a CSV with a `term` header and CRLF
-    // endings.
-    let sparql_dir = repo.dir.join(match repo.var("SPARQLDIR") {
-        "" => "../sparql",
-        v => v,
-    });
-    let query = std::fs::read_to_string(sparql_dir.join("terms.sparql"))
-        .with_context(|| format!("reading {}", sparql_dir.join("terms.sparql").display()))?;
-    let table = crate::sparql::Queryable::from_model(&proto)?.query_table(&query)?;
-    let mut owl_seed = String::from("term\r\n");
-    for row in &table.rows {
-        if let Some(v) = row.first() {
-            owl_seed.push_str(v);
-            owl_seed.push_str("\r\n");
-        }
-    }
-    write_target(&tmp.join("pattern_owl_seed.txt"), owl_seed.as_bytes())?;
+    let owl_seed = terms_of_patterns(repo, &proto)?;
+    write_target(&tmp.join(PatternSeed::OWL_SEED), owl_seed.as_bytes())?;
 
     // Per-pattern term files, then the union. The pairs are the plan's
     // (`dosdp.patterns`), so which patterns contribute is a plan question rather
     // than whatever `read_dir` happens to find.
-    let mut all: Vec<String> = owl_seed.lines().map(|l| format!("{l}\r")).collect();
+    let mut all: Vec<String> = owl_seed.split_terminator('\n').map(str::to_string).collect();
     for pattern in &dosdp.patterns {
-        let data = repo.dir.join(&pattern.data);
-        let yaml = std::fs::read_to_string(repo.dir.join(&pattern.template))
-            .with_context(|| format!("reading DOSDP template {}", pattern.template))?;
-        let tsv = std::fs::read(&data).with_context(|| format!("reading DOSDP data {}", pattern.data))?;
-        let terms = crate::dosdp::terms(&yaml, &String::from_utf8_lossy(&tsv))
-            .with_context(|| format!("dosdp terms for `{}`", pattern.name))?;
+        let terms = pattern_terms(repo, pattern)?;
         let body: String = terms.iter().map(|t| format!("{t}\n")).collect();
-        write_target(&data.with_extension("txt"), body.as_bytes())?;
+        write_target(&repo.dir.join(pattern_terms_file(pattern)), body.as_bytes())?;
         all.extend(terms);
     }
     all.sort();
     all.dedup();
     let body: String = all.iter().map(|t| format!("{t}\n")).collect();
-    write_target(&tmp.join("all_pattern_terms.txt"), body.as_bytes())?;
+    write_target(&tmp.join(PatternSeed::ALL_TERMS), body.as_bytes())?;
     Ok(())
 }
 
@@ -2567,33 +2712,24 @@ fn write_target(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// missing every pattern term, and uPheno's `merged_import.owl` comes out 2,155
 /// lines short.
 fn write_pattern_terms_from_definitions(repo: &Repo, dosdp: &crate::spec::DosdpSpec) -> Result<()> {
-    let defs = repo.dir.join(&dosdp.output);
-    if !defs.exists() {
-        return Ok(());
-    }
-    // The query is the plan's: ingest read it off the rule the `PAT=false` branch
-    // defines, so a plan-only repo still knows how the seed is derived. No
-    // recorded query means the repo has no such rule and there is nothing to run.
-    let Some(rel_query) = dosdp.cached_seed_query.as_deref() else {
-        return Ok(());
-    };
+    let Some(terms) = terms_of_definitions(repo, dosdp)? else { return Ok(()) };
     let tmp = repo.tmp_dir();
     std::fs::create_dir_all(&tmp).ok();
-    let qpath = repo.dir.join(rel_query);
-    let query = std::fs::read_to_string(&qpath)
-        .with_context(|| format!("reading {}", qpath.display()))?;
-    let model = crate::io::load(&defs).with_context(|| format!("reading {}", defs.display()))?;
-    let table = crate::sparql::Queryable::from_model(&model)?.query_table(&query)?;
-    // `robot query -f csv` output: a `term` header and CRLF endings.
-    let mut body = String::from("term\r\n");
-    for row in &table.rows {
-        if let Some(v) = row.first() {
-            body.push_str(v);
-            body.push_str("\r\n");
-        }
-    }
-    write_target(&tmp.join("all_pattern_terms.txt"), body.as_bytes())?;
+    write_target(&tmp.join(PatternSeed::ALL_TERMS), terms.as_bytes())?;
     Ok(())
+}
+
+/// The terms of `definitions.owl` as it stands, by the plan's query: ingest read
+/// it off the rule the `PAT=false` branch defines, so a plan-only repo still knows
+/// how the seed is derived. `None` where there is no such file, and where no query
+/// is recorded, since the build then has no such rule.
+fn terms_of_definitions(repo: &Repo, dosdp: &crate::spec::DosdpSpec) -> Result<Option<String>> {
+    let definitions = repo.dir.join(&dosdp.output);
+    let Some(query) = dosdp.cached_seed_query.as_deref().filter(|_| definitions.exists()) else {
+        return Ok(None);
+    };
+    let model = crate::io::load(&definitions).with_context(|| format!("reading {}", definitions.display()))?;
+    terms_found(&model, &repo.dir.join(query)).map(Some)
 }
 
 /// `all_imports`: (re)build every individual `imports/<id>_import.owl` module the

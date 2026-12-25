@@ -293,6 +293,10 @@ fn pattern_product_targets(plan: &Plan) -> Vec<String> {
             out.push(data.with_extension(ext).to_string_lossy().into_owned());
         }
     }
+    // The pattern half of the import seed, where the build has a rule for it: the
+    // plan's `native_targets` hold each path owlmake makes by none of its own.
+    let native = plan.native_targets.iter();
+    out.extend(native.filter(|t| crate::build::PatternSeed::named(t).is_some()).cloned());
     out
 }
 
