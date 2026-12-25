@@ -289,7 +289,7 @@ pub(crate) fn literal_payload_hash(text: &str, datatype: &str) -> i32 {
 /// `OWLLiteralImpl.hashCode()`: `(277*37 + datatype.hash)*37 + payload`, where
 /// a plain/xsd:string/langString literal normalizes its datatype to
 /// `rdf:PlainLiteral` and the payload is [`literal_payload_hash`].
-fn literal_hash(lit: &Literal<RcStr>) -> i32 {
+pub(crate) fn literal_hash(lit: &Literal<RcStr>) -> i32 {
     match lit {
         Literal::Simple { literal } => literal_parts_hash(literal, None, None),
         Literal::Language { literal, lang } => literal_parts_hash(literal, None, Some(lang)),

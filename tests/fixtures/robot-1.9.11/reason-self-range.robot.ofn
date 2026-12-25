@@ -1,0 +1,64 @@
+Prefix(:=<http://example.org/self#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/self>
+
+Declaration(Class(:A))
+Declaration(Class(:B))
+Declaration(Class(:C))
+Declaration(Class(:D))
+Declaration(Class(:E))
+Declaration(ObjectProperty(:p))
+Declaration(ObjectProperty(:q))
+Declaration(ObjectProperty(:r))
+############################
+#   Object Properties
+############################
+
+# Object Property: :p (:p)
+
+SubObjectPropertyOf(:p :q)
+
+# Object Property: :q (:q)
+
+ObjectPropertyRange(:q :B)
+
+# Object Property: :r (:r)
+
+ObjectPropertyRange(:r ObjectIntersectionOf(:D :E))
+
+
+############################
+#   Classes
+############################
+
+# Class: :A (:A)
+
+SubClassOf(:A :B)
+SubClassOf(:A ObjectHasSelf(:p))
+
+# Class: :B (:B)
+
+SubClassOf(:B owl:Thing)
+
+# Class: :C (:C)
+
+EquivalentClasses(:C ObjectHasSelf(:r))
+SubClassOf(:C :D)
+SubClassOf(:C :E)
+
+# Class: :D (:D)
+
+SubClassOf(:D owl:Thing)
+
+# Class: :E (:E)
+
+SubClassOf(:E owl:Thing)
+
+
+)

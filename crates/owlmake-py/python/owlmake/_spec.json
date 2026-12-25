@@ -2931,7 +2931,7 @@
             "elk"
           ],
           "hidden": false,
-          "help": "Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with; `structural`/`emr` likewise. `owlmake` is that same reasoner with sound union-elimination, which is more complete on disjunctions. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)"
+          "help": "Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with. `emr` is that reasoner over superclass expressions too: with the `SubClass` axioms it asserts each class's inferred `p some C` superclasses. `owlmake` is it with sound union-elimination, which is more complete on disjunctions. `structural` takes the hierarchy as it is asserted. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)"
         },
         {
           "id": "annotate_inferred_axioms",

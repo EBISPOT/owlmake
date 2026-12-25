@@ -7,7 +7,7 @@
 //! duplicate/external exclusion, equivalent-class policy, new-ontology output,
 //! redundant-axiom removal, and unsatisfiable dumping.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use anyhow::{bail, Result};
@@ -1056,22 +1056,20 @@ pub fn reason_with(model: Model, reasoner: &str, opts: &ReasonOptions) -> Result
     }
 
     if want_equiv {
-        let existing_eq = if opts.exclude_duplicate_axioms {
-            existing_equivalences(&target)
-        } else {
-            HashSet::new()
-        };
-        for (a, b) in &equiv_pairs {
-            if opts.exclude_external_entities && !own_declared.contains(a) && !own_declared.contains(b) {
+        // The classes of one node are equivalent in one axiom, those equivalent to
+        // `owl:Thing` with it.
+        let stated = if opts.exclude_duplicate_axioms { stated_equivalences(&target) } else { HashSet::new() };
+        for node in equivalence_nodes(&equiv_pairs, &top) {
+            let holds_thing = node.contains(OWL_THING);
+            let external = opts.exclude_external_entities && !node.iter().any(|c| own_declared.contains(*c));
+            if external || stated.contains(&node.iter().map(|c| c.to_string()).collect::<BTreeSet<_>>()) {
                 continue;
             }
-            if existing_eq.contains(&(a.clone(), b.clone())) {
+            if holds_thing && (opts.exclude_owl_thing || opts.exclude_duplicate_axioms) {
                 continue;
             }
-            let ax = Component::EquivalentClasses(EquivalentClasses(vec![
-                CE::Class(target.build.class(a.clone())),
-                CE::Class(target.build.class(b.clone())),
-            ]));
+            let members = node.iter().map(|c| CE::Class(target.build.class(c.to_string()))).collect();
+            let ax = Component::EquivalentClasses(EquivalentClasses(members));
             if taut_checker.as_ref().is_some_and(|t| t.is_tautology(&ax)) {
                 continue;
             }
@@ -2154,18 +2152,54 @@ fn dump_unsatisfiable_module(
     Ok(())
 }
 
-/// The two-class equivalences `model` asserts ([`asserted`]), in both orders.
-fn existing_equivalences(model: &Model) -> HashSet<(String, String)> {
-    let mut out = HashSet::new();
-    for component in asserted(model, false) {
-        if let Component::EquivalentClasses(EquivalentClasses(members)) = component {
-            if let [CE::Class(a), CE::Class(b)] = members.as_slice() {
-                out.insert((a.0.to_string(), b.0.to_string()));
-                out.insert((b.0.to_string(), a.0.to_string()));
+/// The named classes each axiom states equivalent, where it states nothing of
+/// anything else, as `--exclude-duplicate-axioms` counts axioms ([`asserted`]).
+fn stated_equivalences(model: &Model) -> HashSet<BTreeSet<String>> {
+    asserted(model, false)
+        .filter_map(|component| {
+            let Component::EquivalentClasses(eq) = component else { return None };
+            eq.0.iter()
+                .map(|ce| match ce {
+                    CE::Class(c) => Some(c.0.to_string()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The classes that are equivalent to each other, a node for each: those of
+/// `pairs`, and `top` with `owl:Thing`.
+fn equivalence_nodes<'a>(pairs: &'a [(String, String)], top: &'a [String]) -> Vec<BTreeSet<&'a str>> {
+    let mut nodes: Vec<BTreeSet<&str>> = Vec::new();
+    let mut node_of: HashMap<&str, usize> = HashMap::new();
+    if top.iter().any(|c| c != OWL_THING) {
+        let node: BTreeSet<&str> = top.iter().map(String::as_str).chain([OWL_THING]).collect();
+        node_of.extend(node.iter().map(|c| (*c, 0)));
+        nodes.push(node);
+    }
+    for (a, b) in pairs {
+        let (a, b) = (a.as_str(), b.as_str());
+        let at = match (node_of.get(a).copied(), node_of.get(b).copied()) {
+            (Some(x), Some(y)) if x != y => {
+                let moved = std::mem::take(&mut nodes[y]);
+                node_of.extend(moved.iter().map(|c| (*c, x)));
+                nodes[x].extend(moved);
+                x
             }
+            (Some(x), _) | (_, Some(x)) => x,
+            (None, None) => {
+                nodes.push(BTreeSet::new());
+                nodes.len() - 1
+            }
+        };
+        for c in [a, b] {
+            nodes[at].insert(c);
+            node_of.insert(c, at);
         }
     }
-    out
+    nodes.retain(|n| !n.is_empty());
+    nodes
 }
 
 fn existing_class_assertions(model: &Model) -> std::collections::HashSet<(String, String)> {

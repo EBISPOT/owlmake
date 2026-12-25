@@ -8282,6 +8282,59 @@ fn reason_with_emr_asserts_the_restrictions_it_infers() {
     reason("reason-emr", "elk", &kept, "reason-emr.elk-indirect.robot.ofn");
 }
 
+/// Under whelk a class's direct superclass is the member of an equivalence clique
+/// its walk over the class's subsumers reaches first, and a data restriction holds
+/// its own place in that walk: `:G27`, below `d some xsd:integer`, is below `:F28`
+/// of the three classes equivalent to it. As ROBOT 1.9.11 reasons, the same twice.
+#[test]
+fn whelk_places_a_data_restriction_among_the_subsumers_as_robot_does() {
+    let out = tmp("whelk-data-clique-out.ofn");
+    let run = bin()
+        .args(["reason", "--reasoner", "whelk", "--input"])
+        .arg(robot_fixture("whelk-data-clique.ofn"))
+        .arg("--output")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("whelk-data-clique.robot.ofn"));
+    let _ = std::fs::remove_file(&out);
+}
+
+/// The `EquivalentClass` generator states each node of equivalent classes in one
+/// axiom, `EquivalentClasses(:A :B :C)`, whichever reasoner found it, and the
+/// classes equivalent to `owl:Thing` with it — but not under
+/// `--exclude-duplicate-axioms true`, which leaves out every axiom naming
+/// `owl:Thing` and every node the ontology states in one axiom of its own. Whelk
+/// differs in the `SubClassOf` it removes. A class whose members are related to
+/// themselves by a property lies in the property's range. As ROBOT 1.9.11 reasons
+/// over each source, the same twice.
+#[test]
+fn reason_states_a_node_of_equivalent_classes_in_one_axiom() {
+    let out = tmp("reason-equivalence-nodes-out.ofn");
+    let reason = |source: &str, reasoner: &str, options: &[&str], robot: &str| {
+        let run = bin()
+            .args(["reason", "--reasoner", reasoner, "--input"])
+            .arg(robot_fixture(source))
+            .args(options)
+            .arg("--output")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{source} {reasoner}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(robot), "{source} {reasoner} {options:?}");
+    };
+    let equivalents = ["--axiom-generators", "EquivalentClass"];
+    let new_ones = ["--axiom-generators", "EquivalentClass", "--exclude-duplicate-axioms", "true"];
+    for (reasoner, robot) in [("elk", ""), ("hermit", ""), ("jfact", ""), ("whelk", ".whelk")] {
+        let source = "reason-equivalence-nodes";
+        reason(&format!("{source}.ofn"), reasoner, &equivalents, &format!("{source}{robot}.robot.ofn"));
+        reason(&format!("{source}.ofn"), reasoner, &new_ones, &format!("{source}{robot}.duplicates.robot.ofn"));
+        reason("reason-self-range.ofn", reasoner, &[], "reason-self-range.robot.ofn");
+    }
+    let _ = std::fs::remove_file(&out);
+}
+
 /// A statement of an RDF document that nothing is read from — an annotation of a
 /// node the document says no more of, an `rdf:Statement` — is named on the
 /// console, those of the document that was asked for and not those of its imports,

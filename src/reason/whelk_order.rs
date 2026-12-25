@@ -14,7 +14,10 @@
 
 use std::collections::HashMap;
 
+use horned_owl::model::{ClassExpression as CE, RcStr};
 use whelk::whelk::model::{ConceptData, ConceptId, Interner};
+
+use crate::io::natural_order::NaturalOrder;
 
 /// `MurmurHash3.productSeed`.
 const PRODUCT_SEED: i32 = 0xcafebabeu32 as i32;
@@ -148,6 +151,24 @@ pub fn restriction_hash(
     }
 }
 
+/// The hash of the concept the reasoner reads a data restriction as, or `None`
+/// for any other expression: the case-class hash of `DataRestriction(role,
+/// range)` for `d some R`, and of `DataHasValue(role, value)` for `d value v`.
+/// The range and the value are the OWL objects themselves.
+pub fn data_restriction_hash(ce: &CE<RcStr>, order: NaturalOrder) -> Option<i32> {
+    let role = |iri: &str| product_hash("DataRole", &[crate::owlapi_hash::java_string_hash(iri)]);
+    match ce {
+        CE::DataSomeValuesFrom { dp, dr } => {
+            let range = product_hash("DataRange", &[crate::owlapi_hash::data_range_hash(dr, order)]);
+            Some(product_hash("DataRestriction", &[role(&dp.0), range]))
+        }
+        CE::DataHasValue { dp, l } => {
+            Some(product_hash("DataHasValue", &[role(&dp.0), crate::owlapi_hash::literal_hash(l)]))
+        }
+        _ => None,
+    }
+}
+
 /// The order the reasoner visits `subsumers` in.
 pub fn visit_order(
     interner: &Interner,
@@ -164,6 +185,26 @@ pub fn visit_order(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The hashes of data restrictions are those of the reasoner's own model, over
+    /// `d1 some xsd:integer`, `d1 value 3` and `d1 some {"x"}`.
+    #[test]
+    fn data_restriction_hashes_are_the_models() {
+        use horned_owl::model::{Build, DataRange, Literal};
+        let b = Build::new_rc();
+        let dp = b.data_property("http://example.org/c#d1");
+        let integer = b.iri("http://www.w3.org/2001/XMLSchema#integer");
+        let some = |dr| CE::DataSomeValuesFrom { dp: dp.clone(), dr };
+        let three = Literal::Datatype { literal: "3".into(), datatype_iri: integer.clone() };
+        let x = Literal::Simple { literal: "x".into() };
+        for (ce, hash) in [
+            (some(DataRange::Datatype(horned_owl::model::Datatype(integer))), -66078964),
+            (CE::DataHasValue { dp: dp.clone(), l: three }, -1610168303),
+            (some(DataRange::DataOneOf(vec![x])), 915822849),
+        ] {
+            assert_eq!(data_restriction_hash(&ce, NaturalOrder::new(true)), Some(hash), "{ce:?}");
+        }
+    }
 
     /// The hashes are the ones the reasoner's own model computes, checked
     /// against `AtomicConcept(iri).hashCode` for CL's protein clique and the

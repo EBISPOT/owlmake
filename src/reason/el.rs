@@ -295,6 +295,12 @@ impl Reasoner {
             }
         }
         bar.finish(base * 2);
+        // What is related to itself by r is an r-successor, and lies in r's range.
+        for (c, r) in b.self_roles.clone() {
+            for d in b.eff_range.get(&r).cloned().unwrap_or_default() {
+                b.nfs.push(Nf::Sub(c, d));
+            }
+        }
         // Probes last: `∃p.⊤` takes p's ranges, which the RBox pass settled.
         let build = horned_owl::model::Build::new_rc();
         for p in probes {
