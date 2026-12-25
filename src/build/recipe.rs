@@ -2286,7 +2286,9 @@ mod tests {
     /// nothing.
     #[test]
     fn every_shimmed_tool_is_bundled() {
-        let dir = install_shims(Path::new("/bin/true"), &["--shim-test".to_string()]).unwrap();
+        let dir = std::env::temp_dir().join(format!("owlmake_shims_served_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        install_shims(&dir, Path::new("/bin/true"), &["--shim-test".to_string()]).unwrap();
         let mut names: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
