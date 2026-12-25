@@ -72,19 +72,15 @@ fn external_script_resolves_bundled_tool_via_shim() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `&&`/`;`-separated commands run in sequence, and a leading `-` makes a failing
-/// line non-fatal (the ignore-errors prefix a recipe line may carry).
+/// `&&`/`;`-separated commands run in sequence, and a line that fails is an error.
 #[test]
-fn sequencing_and_ignore_errors() {
+fn commands_run_in_sequence_and_a_line_that_fails_is_an_error() {
     let dir = workdir("seq");
     run("mkdir -p a/b && touch a/b/c.txt ; touch a/d.txt", &dir);
     assert!(dir.join("a/b/c.txt").exists());
     assert!(dir.join("a/d.txt").exists());
 
-    // A bare failing line aborts…
     assert!(recipe::run_line("rm does-not-exist", &dir, Path::new(BIN), "robot", &[]).is_err());
-    // …but with the `-` prefix it is ignored.
-    recipe::run_line("-rm does-not-exist", &dir, Path::new(BIN), "robot", &[]).unwrap();
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1159,6 +1155,108 @@ ontology.owl: a.owl
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// A shell reads the whole of a line before it runs any of it, so one with a quote
+/// or a substitution left open, or a command missing beside an operator, runs
+/// nothing and fails its target. As GNU Make 4.3 builds each goal with the `sh` of
+/// odklite v1.6.1, from the Makefile and from the plan alone: the build fails, and
+/// the goal's file and the one its line would move are as they were.
+#[test]
+fn a_line_the_shell_refuses_runs_none_of_its_commands() {
+    let refused = [
+        ("single", "echo 'a > $@"),
+        ("double", "echo \"a > $@"),
+        ("backtick", "echo `echo a > $@"),
+        ("substitution", "echo $$(echo a > $@"),
+        ("apostrophe", "echo it's > $@"),
+        ("variable", "echo $(CUT) > $@"),
+        ("before", "echo a > $@; echo 'b"),
+        ("tolerated", "echo 'a > $@ || true"),
+        ("copied", "cp 'kept.txt $@"),
+        ("moved", "mv kept.txt $@ ; echo \"moved"),
+        ("ontology", "robot annotate -i a.owl --ontology-iri \"http://example.org/x -o $@"),
+        ("and-nothing", "echo a > $@ &&"),
+        ("or-nothing", "echo a > $@ ||"),
+        ("nothing-and", "&& echo a > $@"),
+        ("nothing-semicolon", "; echo a > $@"),
+        ("and-semicolon", "echo a > $@ && ; echo b"),
+        ("two-semicolons", "echo a > $@ ;; echo b"),
+    ];
+    let mut makefile = "CUT = '# cut short'\n".to_string();
+    for (goal, line) in refused {
+        makefile += &format!("{goal}.txt:\n\t{line}\n");
+    }
+    let dir = workdir("lines-the-shell-refuses");
+    std::fs::write(dir.join("a.owl"), A_OWL).unwrap();
+    std::fs::write(dir.join("kept.txt"), "kept\n").unwrap();
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    for from in ["the Makefile", "the plan alone"] {
+        if from == "the plan alone" {
+            let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate"], 60).expect("a plan");
+            assert!(wrote, "writing the plan failed:\n{err}");
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        for (goal, line) in refused {
+            let goal = format!("{goal}.txt");
+            let (ok, err) = make_within(&dir, &[&goal], 60).expect("a build that ends");
+            assert!(!ok, "`{line}` from {from}: the build succeeded\n{err}");
+            assert!(!dir.join(&goal).exists(), "`{line}` from {from} wrote its target\n{err}");
+            assert!(dir.join("kept.txt").exists(), "`{line}` from {from} moved a file\n{err}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What a file holds is read when the recipe that uses it is about to run, so one
+/// that is not there is no concern of any other target. A step that takes what it
+/// holds as one word, an address or an IRI, fails by the file's name, and only the
+/// line it is of where the recipe lets that line fail; so does one given a file that
+/// holds several words. Built from the Makefile and from the plan alone.
+#[test]
+fn a_file_that_is_not_there_fails_only_the_target_that_reads_it() {
+    let makefile = "\
+NOW := $(shell cat pin.txt)
+other.txt:
+\techo other > $@
+fetched.txt:
+\techo begun > begun.txt
+\tcurl -sfL `cat pin.txt` -o $@
+named.owl: a.owl
+\trobot annotate -i $< --ontology-iri http://example.org/`cat pin.txt`/a.owl -o $@
+several.owl: a.owl
+\trobot annotate -i $< --ontology-iri http://example.org/`cat several.in`/a.owl -o $@
+tolerated.txt:
+\t-curl -sfL `cat pin.txt` -o side.txt
+\techo made > $@
+";
+    let dir = workdir("a-file-that-is-not-there");
+    std::fs::write(dir.join("a.owl"), A_OWL).unwrap();
+    std::fs::write(dir.join("several.in"), "a b\n").unwrap();
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    for from in ["the Makefile", "the plan alone"] {
+        if from == "the plan alone" {
+            let (wrote, err) = make_within(&dir, &["--plan-only", "--regenerate"], 60).expect("a plan");
+            assert!(wrote, "writing the plan failed:\n{err}");
+            std::fs::remove_file(dir.join("Makefile")).unwrap();
+        }
+        for (goal, says) in [
+            ("other.txt", None),
+            ("tolerated.txt", None),
+            ("fetched.txt", Some("pin.txt")),
+            ("named.owl", Some("pin.txt")),
+            ("several.owl", Some("several.in holds several words")),
+        ] {
+            let (ok, err) = make_within(&dir, &[goal], 60).expect("a build that ends");
+            assert_eq!(ok, says.is_none(), "`{goal}` from {from}:\n{err}");
+            assert_eq!(dir.join(goal).exists(), says.is_none(), "`{goal}` from {from}:\n{err}");
+            assert!(says.is_none_or(|text| err.contains(text)), "`{goal}` from {from} does not say `{says:?}`:\n{err}");
+            let _ = std::fs::remove_file(dir.join(goal));
+        }
+        assert!(dir.join("begun.txt").exists(), "from {from}: the lines before the fetch did not run");
+        std::fs::remove_file(dir.join("begun.txt")).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A file no rule makes, and that a recipe may write before it is needed, is

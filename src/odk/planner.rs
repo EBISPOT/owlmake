@@ -748,7 +748,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
                 }
                 text
             };
-            let steps = robot::parse_command(&words, &robot_prefix);
+            let steps = robot::parse_recipe_line(&words, &robot_prefix);
             let mut tests = Vec::new();
             // A line runs the program its value names, whichever variable
             // names it.
@@ -772,7 +772,7 @@ pub(super) fn recipe_only(make: &mut MakeModel) -> Option<std::collections::BTre
             stated.extend(unplaced.iter().filter(|(_, left)| **left > 0).map(|(name, _)| name.to_string()));
             // A reading that changes which steps owlmake reads the line as —
             // one of its own commands left to a shell — is one the plan states.
-            if shape(&steps) != shape(&robot::parse_command(&valued(&words), &robot_prefix)) {
+            if shape(&steps) != shape(&robot::parse_recipe_line(&valued(&words), &robot_prefix)) {
                 stated.extend(unplaced.keys().map(|name| name.to_string()));
             }
             // A test the configuration's values would decide.
@@ -1398,7 +1398,16 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // stamps that one throughout. Path fields are
     // `repo.dir`-relative, as `edit_file` and `catalog_file` are, so the file
     // is carried as the configuration names it.
-    let version_file = make.version_file.clone().or_else(|| crate::spec::stamped_version_file(&plan));
+    // A file a step of the build writes holds one thing when a run starts and
+    // another when the version is stamped, and is no such file.
+    let written: std::collections::BTreeSet<String> = plan
+        .prerequisites
+        .iter()
+        .chain(plan.artefacts.iter())
+        .flat_map(|a| crate::plan::gaps::recipe_outputs(&a.steps))
+        .collect();
+    let stamped = || crate::spec::stamped_version_file(&plan).filter(|file| !written.contains(file));
+    let version_file = make.version_file.clone().or_else(stamped);
     if let Some(file) = version_file {
         if let Some(referred) = crate::spec::refer_to_version(&plan, &file, &repo.dir)? {
             plan = referred;
@@ -1412,25 +1421,15 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
     // Planning the targets expanded their recipes, and may have met more that
     // no plan can state.
     refuse_uncarried(make)?;
-    // A reference to what a file holds is read when a run starts. A file a
-    // step of the build writes holds something else by the time the step that
-    // refers to it runs, so such a reference would hand that step what the
-    // file held before the build.
-    let written: std::collections::BTreeSet<String> = plan
-        .prerequisites
-        .iter()
-        .chain(plan.artefacts.iter())
-        .flat_map(|a| crate::plan::gaps::recipe_outputs(&a.steps))
-        .collect();
-    let stated_now = serde_json::to_value(crate::spec::OwlmakeSpec::from_plan(&plan))?;
-    let mut read_at_start = std::collections::BTreeSet::new();
-    files_referred_to(&stated_now, &mut read_at_start);
+    // A name the plan holds outside its steps, a prerequisite's, that is what a
+    // file holds is read when a run starts. A file a step of the build writes holds
+    // something else by then.
+    let read_at_start = crate::spec::files_named_outside_steps(&plan)?;
     let stale: Vec<String> = read_at_start.intersection(&written).map(|f| format!("`{f}`")).collect();
     if !stale.is_empty() {
         anyhow::bail!(
-            "the build configuration reads with a bare `cat` what a file holds, and a step of the build \
-             writes that file: {} — the plan reads such a file once, when a run starts, which is before \
-             the step has written it",
+            "the build configuration takes a name from what a file holds, and a step of the build writes that \
+             file: {} — a run reads it as it starts, which is before the step has written it",
             stale.join(", ")
         );
     }
@@ -1468,16 +1467,6 @@ fn refuse_uncarried(make: &MakeModel) -> Result<()> {
         );
     }
     Ok(())
-}
-
-/// The files the strings of `value` refer to the contents of.
-fn files_referred_to(value: &serde_json::Value, found: &mut std::collections::BTreeSet<String>) {
-    match value {
-        serde_json::Value::String(s) => found.extend(crate::plan::file_refs(s).into_iter().map(str::to_string)),
-        serde_json::Value::Array(a) => a.iter().for_each(|v| files_referred_to(v, found)),
-        serde_json::Value::Object(o) => o.values().for_each(|v| files_referred_to(v, found)),
-        _ => {}
-    }
 }
 
 /// The commands the strings of `value` still hold.
@@ -2258,7 +2247,7 @@ fn plan_rule_read(
         // The line as its commands are read: each command it holds for the
         // build to run stands as one word, and is written into the steps as
         // what the plan says of it once the line is read.
-        let (parked, read) = make.recipe_line(
+        let (mut parked, read) = make.recipe_line(
             line,
             &autos,
             target,
@@ -2269,13 +2258,16 @@ fn plan_rule_read(
             },
             &|line| is_robot_line(line, robot_prefix),
         );
+        make.name_the_files_read(&mut parked, &read, &steps, false);
         let expanded = parked.line.clone();
         // A line whose shell runs a command between backticks runs it when the
         // line runs, after the lines before it: the line is that shell's, whole.
         // So is a line none of owlmake's own steps can take with the commands
-        // it holds (`Parked::needs_its_shell`).
-        let shell_line =
-            parked.runs_backticks() || parked.needs_its_shell(&read, is_robot_line(&expanded, robot_prefix));
+        // it holds (`Parked::needs_its_shell`), and one its shell refuses, which
+        // names nothing: a quote it leaves open runs to its end.
+        let shell_line = parked.runs_backticks()
+            || parked.needs_its_shell(&read, is_robot_line(&expanded, robot_prefix))
+            || robot::is_refused_by_the_shell(&expanded);
         if !names_target {
             // `$@` may reach the expanded text through a variable's value, so
             // the expanded line is checked for both spellings of the target. A
@@ -2320,7 +2312,7 @@ fn plan_rule_read(
         if stdout_file.is_none() && !as_lines {
             stdout_file = robot::chain_stdout_file(&expanded, robot_prefix);
         }
-        let mut line_steps = if shell_line { vec![robot::shell_step(expanded.trim().to_string())] } else { read };
+        let mut line_steps = if shell_line { vec![robot::whole_line(&expanded)] } else { read };
         // A later line that is ITSELF a robot invocation naming its OWN input opens
         // a new pipeline over that input: a separate process shares nothing with
         // the last but files. Recording the boundary only for a line that happens
@@ -4042,9 +4034,10 @@ fn dosdp_merge_steps(
         autos.set("@", &definitions);
         let mut steps: Vec<Step> = Vec::new();
         for line in &rule.recipe {
-            steps.extend(m.engine_steps(line, &autos, "the pattern products", &|line| {
+            let line_steps = m.engine_steps(line, &autos, "the pattern products", &steps, &|line| {
                 on_the_engines_ontology(where_tables_are_listed(recorded_steps(line, &robot_prefix)))
-            }));
+            });
+            steps.extend(line_steps);
         }
         // The merge the recipe opens with, and the output bookkeeping it closes
         // with, are the caller's business.
@@ -5002,9 +4995,10 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
             // `mv`, inside an `if [ $(MIR) = true ]` guard — all of which owlmake
             // runs natively. Recording them as opaque shell would make a mirror
             // "custom" in practice as well as in name.
-            steps.extend(repo.make.engine_steps(line, &autos, &format!("the mirror of `{id}`"), &|line| {
+            let line_steps = repo.make.engine_steps(line, &autos, &format!("the mirror of `{id}`"), &steps, &|line| {
                 opening_its_own_files(steps_of_line(line, &robot_prefix, as_lines), line, &robot_prefix)
-            }));
+            });
+            steps.extend(line_steps);
         }
     }
     // A mirror's pipeline opens the file its fetch wrote, so a boundary that
@@ -5097,7 +5091,7 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
 /// Whether a recipe line invokes robot at all — as against running a script, a
 /// sub-make, or one of the other tools a recipe reaches for.
 fn is_robot_line(cmd: &str, robot_prefix: &str) -> bool {
-    cmd.split(['|', ';', '&']).any(|seg| {
+    robot::recipe_prefix(cmd).0.split(['|', ';', '&']).any(|seg| {
         let toks = robot::tokenize(seg);
         !toks.is_empty() && robot::is_robot(&toks, robot_prefix)
     })
@@ -5123,7 +5117,7 @@ pub(super) fn first_robot_iri_input(cmd: &str, robot_prefix: &str) -> Option<Str
 /// given first, so it opens over its first `--input`, or over its first
 /// `--input-iri` where it is given no `--input`.
 pub(super) fn opening_robot_input(cmd: &str, robot_prefix: &str) -> Option<String> {
-    for seg in cmd.split(['|', ';', '&']) {
+    for seg in robot::recipe_prefix(cmd).0.split(['|', ';', '&']) {
         let toks = robot::tokenize(seg);
         if toks.is_empty() || !robot::is_robot(&toks, robot_prefix) {
             continue;
@@ -5165,7 +5159,7 @@ pub(super) fn opening_robot_input(cmd: &str, robot_prefix: &str) -> Option<Strin
 /// not a file the executor can thread a model from. That case is
 /// [`first_robot_iri_input`].
 pub(super) fn first_robot_input(cmd: &str, robot_prefix: &str) -> Option<String> {
-    for seg in cmd.split(['|', ';', '&']) {
+    for seg in robot::recipe_prefix(cmd).0.split(['|', ';', '&']) {
         let toks = robot::tokenize(seg);
         // `is_robot` indexes `toks[0]`, and splitting on `&` yields empty segments
         // for the `&&` in `curl … && robot remove …`.
@@ -5200,7 +5194,7 @@ pub(super) fn first_robot_input(cmd: &str, robot_prefix: &str) -> Option<String>
 /// want of one: `cat $<` and `cd $(DIR)` leave nothing behind, and the recipe
 /// still stops at them when what they name is not there.
 fn recorded_steps(cmd: &str, robot_prefix: &str) -> Vec<Step> {
-    let mut steps = fold_static_branches(robot::parse_command(cmd, robot_prefix));
+    let mut steps = fold_static_branches(robot::parse_recipe_line(cmd, robot_prefix));
     drop_inert(&mut steps);
     steps
 }
@@ -5211,7 +5205,7 @@ fn recorded_steps(cmd: &str, robot_prefix: &str) -> Vec<Step> {
 fn steps_of_line(line: &str, robot_prefix: &str, as_lines: bool) -> Vec<Step> {
     let steps = reading_files_when_run(recorded_steps(line, robot_prefix), line);
     if as_lines && steps.iter().any(works_on_an_ontology) && steps.iter().all(|s| s.gaps().is_empty()) {
-        return vec![robot::shell_step(line.trim().to_string())];
+        return vec![robot::whole_line(line)];
     }
     steps
 }
@@ -5586,14 +5580,17 @@ fn import_pipeline(repo: &OdkRepo, p: &super::ImportProduct, obobase: &str) -> V
                 autos.set(&name, &value);
                 continue;
             }
-            let (parked, line_steps) = make.recipe_line(
+            let (mut parked, mut line_steps) = make.recipe_line(
                 line,
                 &autos,
                 &target,
                 &|line| on_the_engines_ontology(steps_of_line(line, &robot_prefix, as_lines)),
                 &|_| true,
             );
-            if parked.runs_backticks() {
+            make.name_the_files_read(&mut parked, &line_steps, &steps, false);
+            if parked.runs_backticks() && parked.backticks_only_read() {
+                line_steps = vec![robot::whole_line(&parked.line)];
+            } else if parked.runs_backticks() {
                 make.uncarried.borrow_mut().insert(format!(
                     "the backticks in the recipe of the import module `{}`, whose steps owlmake runs \
                      without a shell",
@@ -5785,8 +5782,10 @@ fn is_target_of<'t>(repo: &OdkRepo, target: &'t str) -> impl Fn(&str) -> bool + 
 /// `subsets/mondo-rare.owl` is `extract … --output $@ && robot annotate --input
 /// $@ …`), a `cp`/`mv` of it (`-o $@` and then `cp $@ tmp/side.owl`), or a
 /// command line that edits it or asks after it (`sed -i … $@`, `test -s $@`),
-/// tolerated or in a branch as much as on its own. It would otherwise take
-/// whatever an earlier build left at the target, or find nothing there. And a
+/// tolerated or in a branch as much as on its own. So does one that may work on
+/// it and does not say so, as a script or a pattern of file names may. It would
+/// otherwise take whatever an earlier build left at the target, or find nothing
+/// there. And a
 /// chain that goes on past it with a command that changes the model leaves the
 /// target as it stands at the `-o`, not as the chain ends: MONDO's `$(ONT).owl`
 /// is `merge … annotate … -o $@ convert --add-prefixes config/prefixes.jsonld
@@ -5822,7 +5821,8 @@ fn drop_target_write(steps: &mut Vec<Step>, is_target: &dyn Fn(&str) -> bool) {
     let fate = |later: &[Step]| {
         let mut goes_on = false;
         for s in later {
-            if s.opens(is_target) || FileUse::of(s, is_target).needs {
+            let used = FileUse::of(s, is_target);
+            if s.opens(is_target) || used.needs || used.looks {
                 return Write::Stands;
             }
             if replaces(s) {
