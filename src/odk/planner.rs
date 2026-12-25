@@ -4991,7 +4991,7 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
             // runs natively. Recording them as opaque shell would make a mirror
             // "custom" in practice as well as in name.
             steps.extend(repo.make.engine_steps(line, &autos, &format!("the mirror of `{id}`"), &|line| {
-                on_the_engines_ontology(steps_of_line(line, &robot_prefix, as_lines))
+                opening_its_own_files(steps_of_line(line, &robot_prefix, as_lines), line, &robot_prefix)
             }));
         }
     }
@@ -5245,10 +5245,10 @@ fn first_opened(step: &Step) -> Option<&str> {
 }
 
 /// The steps of a line of something owlmake builds with an engine of its own —
-/// a mirror, an import module, the pattern products — which gives the line's
-/// first command the ontology it works on. An `if` decided as the line was read,
-/// or a command that answers for the line's, leaves that command saying which
-/// file it opens, and the engine has it open.
+/// a mirror read from an address, an import module, the pattern products — which
+/// gives the line's first command the ontology it works on. An `if` decided as
+/// the line was read, or a command that answers for the line's, leaves that
+/// command saying which file it opens, and the engine has it open.
 fn on_the_engines_ontology(mut steps: Vec<Step>) -> Vec<Step> {
     match steps.first_mut() {
         Some(Step::Boundary { input: Some(_) }) => {
@@ -5258,6 +5258,33 @@ fn on_the_engines_ontology(mut steps: Vec<Step>) -> Vec<Step> {
             *list = on_the_engines_ontology(std::mem::take(list));
         }
         _ => {}
+    }
+    steps
+}
+
+/// The steps of the line `line` of a mirror's recipe. A mirror has no input to
+/// stand for the file a command reads, so the line's first command says which
+/// it opens, as those after it do: a file the repository holds, or one of the
+/// files the mirror's rule is made from. An address is stated as the import's
+/// source, which the engine has open.
+fn opening_its_own_files(steps: Vec<Step>, line: &str, robot_prefix: &str) -> Vec<Step> {
+    /// Have the first command of `steps` that works on an ontology open `input`.
+    fn open(steps: &mut Vec<Step>, input: String) {
+        let Some(at) = steps.iter().position(works_on_an_ontology) else { return };
+        match &mut steps[at] {
+            Step::MayFail(list) | Step::OrElse { steps: list, .. } => open(list, input),
+            _ => steps.insert(at, Step::Boundary { input: Some(input) }),
+        }
+    }
+    let is_address = |input: &str| input.starts_with("http://") || input.starts_with("https://");
+    if steps.first().and_then(first_opened).is_some_and(is_address) {
+        return on_the_engines_ontology(steps);
+    }
+    let mut steps = steps;
+    if opens_its_input(&steps) == Some(false) {
+        if let Some(file) = opening_robot_input(line, robot_prefix).filter(|input| !is_address(input)) {
+            open(&mut steps, file);
+        }
     }
     steps
 }

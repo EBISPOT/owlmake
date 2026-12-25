@@ -5353,8 +5353,9 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
     };
     held.succeed();
     if !imp.mirror_steps.is_empty() {
-        run_mirror_pipeline(repo, imp, &dest)?;
-        install_staged_mirror(repo, &imp.id, &dest)?;
+        if run_mirror_pipeline(repo, imp, &dest)? {
+            install_staged_mirror(repo, &imp.id, &dest)?;
+        }
         if !dest.exists() {
             bail!(
                 "import `{}`: the plan's mirror steps produced no {}",
@@ -5446,16 +5447,18 @@ fn update_mirror_inputs(repo: &Repo, imp: &crate::plan::ImportPlan) -> Result<()
 }
 
 /// Run an import's recorded `mirror_steps` — the repo's own mirror recipe — to
-/// produce `mirror/<id>.owl`.
+/// produce `mirror/<id>.owl`, and say whether they staged it ([`staged_mirror`])
+/// for the caller to install.
 ///
-/// The steps are an ordinary model pipeline with one twist: they OPEN with the
-/// file ops that fetch what the pipeline then reads (`curl … -o
-/// tmp/<id>-download.owl`), so the input cannot be resolved before running them.
-/// Run those first, take the last file they wrote as the pipeline's input — and
-/// where there is none, the recipe read the IRI directly (`convert -I <url>`),
-/// which the plan records as the import's `source`. A recipe that opens with a
-/// template has no input: the pipeline starts from an empty ontology.
-fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) -> Result<()> {
+/// The steps are an ordinary model pipeline. A command that names a file as its
+/// input opens it itself ([`Step::Boundary`]), whether the repository holds the
+/// file or one of the `mirror_inputs` `ensure_mirror` brought up to date wrote
+/// it, so such a pipeline starts from no ontology. One that opens with the file
+/// ops that fetch what it then reads (`curl … -o tmp/<id>-download.owl`) names
+/// no input again: it starts from the last file they fetched. One that does
+/// neither read the IRI directly (`convert -I <url>`), which the plan records as
+/// the import's `source`.
+fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) -> Result<bool> {
     use crate::build::recipe::FileOp;
 
     refuse_steps_without_a_version(repo, &format!("mirror/{}.owl", imp.id), &imp.mirror_steps)?;
@@ -5468,6 +5471,8 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     let staged = staged_mirror(repo, &imp.id);
     let written = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     let (staged_before, dest_before) = (written(&staged), written(dest));
+    let writes = mirror_writes(&imp.mirror_steps);
+    let stages = || written(&staged) != staged_before || writes.iter().any(|w| repo.dir.join(w) == staged);
 
     let mut rest = imp.mirror_steps.as_slice();
     let mut fetched: Option<PathBuf> = None;
@@ -5485,7 +5490,8 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     // SPARQL line over the raw triples and one `cp` — has no pipeline input to
     // resolve. Run it as it stands rather than inventing one.
     if rest.iter().all(|s| matches!(s, Step::Shell { .. } | Step::File(_) | Step::MayFail(_) | Step::OrElse { .. }) && !works_on_model(s)) {
-        return rest.iter().try_for_each(|step| run_on_its_own(repo, step, &catalog, &work));
+        rest.iter().try_for_each(|step| run_on_its_own(repo, step, &catalog, &work))?;
+        return Ok(stages());
     }
 
     // A recipe whose first model step is a template that merges into nothing
@@ -5497,51 +5503,36 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     // `if [ -f tmp/download.owl ]; then robot convert -i tmp/download.owl …; fi`.
     let reads_no_ontology =
         matches!(opening, Some(Step::Op(Op::Template { merge: false, .. }))) || !model_read_by(rest);
-    let from_file = |p: PathBuf| crate::io::load(&p).map(|model| (model, Some(p)));
     // The ontology the pipeline starts from, and the file it was read from
     // where it was read from one.
     let (model, src) = match fetched {
         _ if reads_no_ontology => (crate::model::Model::unopened(), None),
-        Some(p) => from_file(p)?,
-        // A recipe that fetches nothing may still NAME its input:
-        // `mirror-hgnc` opens `merge -i mirror/hgnc_gene.nt`, one of the
-        // `mirror_inputs` `ensure_mirror` brought up to date. Read it, and
-        // let `pipeline_input` stop the `merge` re-reading the same file.
+        Some(p) => crate::io::load(&p).map(|model| (model, Some(p)))?,
+        None if matches!(opening, Some(Step::Op(op)) if opens_an_ontology(op)) => {
+            (crate::model::Model::unopened(), None)
+        }
+        None if imp.source == "<custom mirror script>" => bail!(
+            "import `{}`: its mirror steps fetch nothing and name no input, and it has no source IRI, \
+             so there is nothing to build mirror/{}.owl from",
+            imp.id,
+            imp.id
+        ),
         None => {
-            if let Some(Step::Op(crate::plan::step::Op::Merge { inputs, .. })) = opening {
-                let Some(first) = inputs.first() else {
-                    bail!("import `{}`: its mirror recipe merges nothing", imp.id)
-                };
-                let rel = first.strip_prefix("src/ontology/").unwrap_or(first);
-                let p = repo.dir.join(rel);
-                if !p.exists() {
-                    bail!("import `{}`: its mirror recipe reads {rel}, which nothing made", imp.id);
-                }
-                from_file(p)?
-            } else if imp.source == "<custom mirror script>" {
-                bail!(
-                    "import `{}`: its mirror steps fetch nothing and it has no source IRI, \
-                     so there is no input to build mirror/{}.owl from",
-                    imp.id, imp.id
-                );
-            } else {
-                if !crate::progress::stage_active() {
-                    status!("mirror: {} \u{2190} {}", imp.id, imp.source);
-                }
-                // The recipe reads the IRI as the ontology it names (`convert
-                // -I`), and it is read here as that command reads one: the IRI's
-                // name decides whether what it answers with is a gzip file.
-                (crate::io::load_iri(&imp.source, None)?, None)
+            if !crate::progress::stage_active() {
+                status!("mirror: {} \u{2190} {}", imp.id, imp.source);
             }
+            // The recipe reads the IRI as the ontology it names (`convert
+            // -I`), and it is read here as that command reads one: the IRI's
+            // name decides whether what it answers with is a gzip file.
+            (crate::io::load_iri(&imp.source, None)?, None)
         }
     };
     let rel = dest.strip_prefix(&repo.dir).unwrap_or(dest).to_string_lossy().to_string();
-    // The steps stage the mirror at `tmp/mirror-<id>.owl` by their own outputs,
-    // and `install_staged_mirror` puts it in place; the model is written there
-    // only for a pipeline that names no output of its own.
-    // The model is saved below only where the steps wrote no mirror in this run,
-    // and where they opened an ontology: those of a branch not taken leave the
-    // mirror as it is.
+    // The steps write the mirror by their own outputs, at `tmp/mirror-<id>.owl`
+    // for `install_staged_mirror` to put in place or in place themselves, and
+    // the model is saved below only where they wrote neither in this run, and
+    // where they opened an ontology: those of a branch not taken leave the mirror
+    // as it is.
     let mut model = run_steps(repo, rest, model, &catalog, &work, Some(&rel), false, false, src.as_deref(), &mut Made::Nowhere)
         .with_context(|| format!("building mirror for import `{}`", imp.id))?;
     if !model.unopened && written(&staged) == staged_before && written(dest) == dest_before {
@@ -5549,8 +5540,28 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
             std::fs::create_dir_all(parent)?;
         }
         crate::io::save(&mut model, &staged)?;
+        return Ok(true);
     }
-    Ok(())
+    Ok(stages())
+}
+
+/// The files a mirror's steps name as ones they write, whether or not a run
+/// reaches the step that does.
+fn mirror_writes(steps: &[Step]) -> Vec<String> {
+    let mut out = step_built_paths(steps);
+    out.extend(crate::plan::gaps::recipe_outputs(steps));
+    for step in Step::flattened(steps) {
+        match step {
+            Step::Op(Op::Convert { output: Some(o), .. })
+            | Step::Partial { op: Op::Convert { output: Some(o), .. }, .. } => out.push(o.clone()),
+            Step::Branch { then_steps, else_steps, .. } => {
+                out.extend(mirror_writes(then_steps));
+                out.extend(mirror_writes(else_steps));
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Run a step that works on no ontology, outside any pipeline.
