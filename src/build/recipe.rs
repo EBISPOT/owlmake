@@ -497,10 +497,15 @@ impl FileOp {
                 line.as_file_op(to)
             }
             // `cat SRC... >|>> DST` — concatenate into a file. Without a redirect
-            // `cat` just streams to stdout, which isn't a file operation.
+            // `cat` just streams to stdout, which isn't a file operation. With an
+            // option (`-n` numbers the lines) or `-` for standard input it writes
+            // something other than its files' bytes, which is the shell's to do.
             "cat" => {
                 let (dst, append) = stdout?;
-                (!rest.is_empty()).then(|| FileOp::Concat { src: rest.to_vec(), dst: dst.to_string(), append })
+                if rest.is_empty() || rest.iter().any(|a| a.starts_with('-')) {
+                    return None;
+                }
+                Some(FileOp::Concat { src: rest.to_vec(), dst: dst.to_string(), append })
             }
             // `sort [-u] [-o OUT] [IN]` (or `sort … > OUT`). Modelled only when an
             // output target is given (a `-o`/redirect); a sort to stdout is not a
@@ -2526,7 +2531,7 @@ mod tests {
     /// A file operation takes a command's redirections only where it does what
     /// they say: its standard output written to one file, by an operation
     /// whose output is what it prints. Anything else leaves the command to the
-    /// shell.
+    /// shell, and so does an option of `cat`, whose words are otherwise files.
     #[test]
     fn a_file_operation_takes_only_the_redirections_it_does() {
         let op = |line: &str| {
@@ -2546,6 +2551,9 @@ mod tests {
             "echo hi 2> b.txt",
             "cat a",
             "cat < a > b",
+            "cat -n a > b",
+            "cat a - > b",
+            "cat -- a >> b",
             "sort a >> b",
             "sort -o a b > c",
             "sort < a > b",
