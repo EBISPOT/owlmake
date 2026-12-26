@@ -443,6 +443,9 @@ pub(super) fn say_merged_import(
             upper_term_files: Vec::new(),
             intermediates: None,
             force: false,
+            exclude_imports: false,
+            annotate_with_source: false,
+            sources: None,
         }),
     ];
     steps.extend(excluded(plan));

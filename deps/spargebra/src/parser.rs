@@ -362,6 +362,40 @@ fn add_to_triple_patterns(
     Ok(())
 }
 
+/// An object of a property list, and the patterns its own brackets state.
+type ObjectAndPatterns = (ReifiedTerm, Vec<TripleOrPathPattern>);
+
+/// The verbs of a property list, each with its objects.
+type PropertyList = Vec<(VariableOrPropertyPath, Vec<ObjectAndPatterns>)>;
+
+/// Adds what `list` states about `subject`, in the order it is written: a triple,
+/// then what the brackets of its object state.
+///
+/// An inverse path is held turned round, its object as the subject. `turned` takes
+/// the variables of each, in the order written.
+fn add_property_list(
+    subject: &TermPattern,
+    list: PropertyList,
+    patterns: &mut Vec<TripleOrPathPattern>,
+    turned: &mut Vec<(Variable, Variable)>,
+) -> Result<(), &'static str> {
+    for (verb, objects) in list {
+        for (object, inner) in objects {
+            if let (
+                VariableOrPropertyPath::PropertyPath(PropertyPathExpression::Reverse(_)),
+                TermPattern::Variable(s),
+                TermPattern::Variable(o),
+            ) = (&verb, subject, &object.term)
+            {
+                turned.push((s.clone(), o.clone()));
+            }
+            add_to_triple_or_path_patterns(subject.clone(), verb.clone(), object, patterns)?;
+            patterns.extend(inner);
+        }
+    }
+    Ok(())
+}
+
 fn add_to_triple_or_path_patterns(
     subject: TermPattern,
     predicate: impl Into<VariableOrPropertyPath>,
@@ -627,13 +661,31 @@ fn build_select(
         group = Some((vec![], vec![]));
     }
 
-    if let Some((clauses, binds)) = group {
+    // The variables a `GROUP BY` names and the solutions never bind. Each is unbound
+    // in every group, so it splits none, and its name is free for an expression.
+    let mut unbound = HashSet::new();
+    if let Some((mut clauses, binds)) = group {
         for (expression, variable) in binds {
             p = GraphPattern::Extend {
                 inner: Box::new(p),
                 variable,
                 expression,
             };
+        }
+        let mut bound = HashSet::new();
+        p.on_in_scope_variable(|v| {
+            bound.insert(v.clone());
+        });
+        clauses.retain(|v| {
+            let is_bound = bound.contains(v);
+            if !is_bound {
+                unbound.insert(v.clone());
+            }
+            is_bound
+        });
+        if clauses.is_empty() && !unbound.is_empty() {
+            // Grouping by a variable makes no group of no solutions.
+            clauses.push(variable());
         }
         p = GraphPattern::Group {
             inner: Box::new(p),
@@ -664,10 +716,11 @@ fn build_select(
             p.on_in_scope_variable(|v| {
                 visible.insert(v.clone());
             });
+            let named: HashSet<Variable> = visible.union(&unbound).cloned().collect();
             for sel_item in sel_items {
                 let v = match sel_item {
                     SelectionMember::Variable(v) => {
-                        if with_aggregate && !visible.contains(&v) {
+                        if with_aggregate && !named.contains(&v) {
                             // We validate projection variables if there is an aggregate
                             return Err("The SELECT contains a variable that is unbound");
                         }
@@ -680,7 +733,7 @@ fn build_select(
                                 "The SELECT overrides an existing variable using an expression",
                             );
                         }
-                        if with_aggregate && !are_variables_bound(&expression, &visible) {
+                        if with_aggregate && !are_variables_bound(&expression, &named) {
                             // We validate projection variables if there is an aggregate
                             return Err(
                                 "The SELECT contains an expression with a variable that is unbound",
@@ -705,13 +758,17 @@ fn build_select(
             if with_aggregate {
                 return Err("SELECT * is not authorized with GROUP BY");
             }
-            // TODO: is it really useful to do a projection?
+            // The variables in the order the query names them.
             p.on_in_scope_variable(|v| {
                 if !pv.contains(v) {
                     pv.push(v.clone());
                 }
             });
-            pv.sort();
+            for (first, second) in &state.turned {
+                if let Some(i) = pv.windows(2).position(|p| p[0] == *second && p[1] == *first) {
+                    pv.swap(i, i + 1);
+                }
+            }
             true
         }
     };
@@ -939,6 +996,8 @@ pub struct ParserState {
     used_bnodes: HashSet<BlankNode>,
     currently_used_bnodes: HashSet<BlankNode>,
     aggregates: Vec<Vec<(Variable, AggregateExpression)>>,
+    /// The variables an inverse path stands between, in the order written.
+    turned: Vec<(Variable, Variable)>,
 }
 
 impl ParserState {
@@ -954,6 +1013,7 @@ impl ParserState {
             used_bnodes: HashSet::new(),
             currently_used_bnodes: HashSet::new(),
             aggregates: Vec::new(),
+            turned: Vec::new(),
         }
     }
 
@@ -1560,13 +1620,8 @@ parser! {
         }
 
         rule ReifiedTripleBlockPath() -> Vec<TripleOrPathPattern> = s:ReifiedTriple() _ po:PropertyListPath() {?
-            let mut patterns = po.patterns;
-            patterns.extend(s.patterns.into_iter().map(Into::into));
-            for (p, os) in po.focus {
-                for o in os {
-                    add_to_triple_or_path_patterns(s.focus.clone(), p.clone(), o, &mut patterns)?;
-                }
-            }
+            let mut patterns = s.patterns.into_iter().map(Into::into).collect();
+            add_property_list(&s.focus, po, &mut patterns, &mut state.turned)?;
             Ok(patterns)
         }
 
@@ -1753,47 +1808,28 @@ parser! {
         rule TriplesSameSubjectPath() -> Vec<TripleOrPathPattern> =
             ReifiedTripleBlockPath() /
             s:VarOrTerm() _ po:PropertyListPathNotEmpty() {?
-                let mut patterns = po.patterns;
-                for (p, os) in po.focus {
-                    for o in os {
-                        add_to_triple_or_path_patterns(s.clone(), p.clone(), o, &mut patterns)?;
-                    }
-                }
+                let mut patterns = Vec::new();
+                add_property_list(&s, po, &mut patterns, &mut state.turned)?;
                 Ok(patterns)
             } /
             s:TriplesNodePath() _ po:PropertyListPath() {?
                 let mut patterns = s.patterns;
-                patterns.extend(po.patterns);
-                for (p, os) in po.focus {
-                    for o in os {
-                        add_to_triple_or_path_patterns(s.focus.clone(), p.clone(), o, &mut patterns)?;
-                    }
-                }
+                add_property_list(&s.focus, po, &mut patterns, &mut state.turned)?;
                 Ok(patterns)
             }
 
-        rule PropertyListPath() -> FocusedTripleOrPathPattern<Vec<(VariableOrPropertyPath,Vec<ReifiedTerm>)>> =
+        rule PropertyListPath() -> PropertyList =
             PropertyListPathNotEmpty() /
-            { FocusedTripleOrPathPattern::default() }
+            { PropertyList::new() }
 
-        rule PropertyListPathNotEmpty() -> FocusedTripleOrPathPattern<Vec<(VariableOrPropertyPath,Vec<ReifiedTerm>)>> = hp:(VerbPath() / VerbSimple()) _ ho:ObjectListPath() _ t:PropertyListPathNotEmpty_item()* {
-                t.into_iter().flatten().fold(FocusedTripleOrPathPattern {
-                    focus: vec![(hp, ho.focus)],
-                    patterns: ho.patterns
-                }, |mut a, b| {
-                    a.focus.push(b.focus);
-                    a.patterns.extend(b.patterns);
-                    a
-                })
+        rule PropertyListPathNotEmpty() -> PropertyList = h:PropertyListPathNotEmpty_item_content() t:PropertyListPathNotEmpty_item()* {
+            std::iter::once(h).chain(t.into_iter().flatten()).collect()
         }
-        rule PropertyListPathNotEmpty_item() -> Option<FocusedTripleOrPathPattern<(VariableOrPropertyPath,Vec<ReifiedTerm>)>> = ";" _ c:PropertyListPathNotEmpty_item_content()? {
+        rule PropertyListPathNotEmpty_item() -> Option<(VariableOrPropertyPath, Vec<ObjectAndPatterns>)> = ";" _ c:PropertyListPathNotEmpty_item_content()? {
             c
         }
-        rule PropertyListPathNotEmpty_item_content() -> FocusedTripleOrPathPattern<(VariableOrPropertyPath,Vec<ReifiedTerm>)> = p:(VerbPath() / VerbSimple()) _ o:ObjectListPath() _ {
-            FocusedTripleOrPathPattern {
-                focus: (p, o.focus),
-                patterns: o.patterns
-            }
+        rule PropertyListPathNotEmpty_item_content() -> (VariableOrPropertyPath, Vec<ObjectAndPatterns>) = p:(VerbPath() / VerbSimple()) _ o:ObjectListPath() _ {
+            (p, o)
         }
 
         rule VerbPath() -> VariableOrPropertyPath = p:Path() {
@@ -1804,25 +1840,13 @@ parser! {
             v.into()
         }
 
-        rule ObjectListPath() -> FocusedTripleOrPathPattern<Vec<ReifiedTerm>> = o:ObjectListPath_item() **<1,> ("," _) {
-            o.into_iter().fold(FocusedTripleOrPathPattern::<Vec<ReifiedTerm>>::default(), |mut a, b| {
-                a.focus.push(b.focus);
-                a.patterns.extend(b.patterns);
-                a
-            })
-        }
-        rule ObjectListPath_item() -> FocusedTripleOrPathPattern<ReifiedTerm> = o:ObjectPath() _ { o }
+        rule ObjectListPath() -> Vec<ObjectAndPatterns> = o:ObjectListPath_item() **<1,> ("," _) { o }
+        rule ObjectListPath_item() -> ObjectAndPatterns = o:ObjectPath() _ { o }
 
-        rule ObjectPath() -> FocusedTripleOrPathPattern<ReifiedTerm> = g:GraphNodePath() _ a:AnnotationPath() {
+        rule ObjectPath() -> ObjectAndPatterns = g:GraphNodePath() _ a:AnnotationPath() {
             let mut patterns = g.patterns;
             patterns.extend(a.patterns);
-            FocusedTripleOrPathPattern {
-                focus: ReifiedTerm {
-                    term: g.focus,
-                    reifiers: a.focus
-                },
-                patterns
-            }
+            (ReifiedTerm { term: g.focus, reifiers: a.focus }, patterns)
         }
 
         rule Path() -> PropertyPathExpression = PathAlternative()
@@ -1919,17 +1943,9 @@ parser! {
         rule TriplesNodePath() -> FocusedTripleOrPathPattern<TermPattern> = CollectionPath() / BlankNodePropertyListPath()
 
         rule BlankNodePropertyListPath() -> FocusedTripleOrPathPattern<TermPattern> = "[" _ po:PropertyListPathNotEmpty() _ "]" {?
-            let mut patterns = po.patterns;
-            let mut bnode = TermPattern::from(BlankNode::default());
-            for (p, os) in po.focus {
-                for o in os {
-                    add_to_triple_or_path_patterns(bnode.clone(), p.clone(), o, &mut patterns)?;
-                }
-            }
-            Ok(FocusedTripleOrPathPattern {
-                focus: bnode,
-                patterns
-            })
+            let mut output: FocusedTripleOrPathPattern<TermPattern> = FocusedTripleOrPathPattern::new(BlankNode::default());
+            add_property_list(&output.focus, po, &mut output.patterns, &mut state.turned)?;
+            Ok(output)
         }
 
         rule Collection() -> FocusedTriplePattern<TermPattern> = "(" _ o:Collection_item()+ ")" {
@@ -1950,17 +1966,18 @@ parser! {
         rule Collection_item() -> FocusedTriplePattern<TermPattern> = o:GraphNode() _ { o }
 
         rule CollectionPath() -> FocusedTripleOrPathPattern<TermPattern> = "(" _ o:CollectionPath_item()+ _ ")" {
+            let cells: Vec<TermPattern> = o.iter().map(|_| BlankNode::default().into()).collect();
             let mut patterns: Vec<TripleOrPathPattern> = Vec::new();
-            let mut current_list_node = TermPattern::from(rdf::NIL.into_owned());
-            for objWithPatterns in o.into_iter().rev() {
-                let new_blank_node = TermPattern::from(BlankNode::default());
-                patterns.push(TriplePattern::new(new_blank_node.clone(), rdf::FIRST.into_owned(), objWithPatterns.focus.clone()).into());
-                patterns.push(TriplePattern::new(new_blank_node.clone(), rdf::REST.into_owned(), current_list_node).into());
-                current_list_node = new_blank_node;
-                patterns.extend(objWithPatterns.patterns);
+            for (i, item) in o.into_iter().enumerate() {
+                if i > 0 {
+                    patterns.push(TriplePattern::new(cells[i - 1].clone(), rdf::REST.into_owned(), cells[i].clone()).into());
+                }
+                patterns.push(TriplePattern::new(cells[i].clone(), rdf::FIRST.into_owned(), item.focus).into());
+                patterns.extend(item.patterns);
             }
+            patterns.push(TriplePattern::new(cells[cells.len() - 1].clone(), rdf::REST.into_owned(), rdf::NIL.into_owned()).into());
             FocusedTripleOrPathPattern {
-                focus: current_list_node,
+                focus: cells[0].clone(),
                 patterns
             }
         }
@@ -1991,27 +2008,17 @@ parser! {
             r:Reifier() _ a:AnnotationBlockPath()? _ {?
                 let mut output: FocusedTripleOrPathPattern<TermPattern> = FocusedTripleOrPathPattern::new(r);
                 if let Some(annotations) = a {
-                    for (p, os) in annotations.focus {
-                        for o in os {
-                            add_to_triple_or_path_patterns(output.focus.clone(), p.clone(), o, &mut output.patterns)?;
-                        }
-                    }
-                    output.patterns.extend(annotations.patterns);
+                    add_property_list(&output.focus, annotations, &mut output.patterns, &mut state.turned)?;
                 }
                 Ok(output)
             } /
             a:AnnotationBlockPath() _ {?
                 let mut output: FocusedTripleOrPathPattern<TermPattern> = FocusedTripleOrPathPattern::new(BlankNode::default());
-                for (p, os) in a.focus {
-                    for o in os {
-                        add_to_triple_or_path_patterns(output.focus.clone(), p.clone(), o, &mut output.patterns)?;
-                    }
-                }
-                output.patterns.extend(a.patterns);
+                add_property_list(&output.focus, a, &mut output.patterns, &mut state.turned)?;
                 Ok(output)
             }
 
-        rule AnnotationBlockPath() -> FocusedTripleOrPathPattern<Vec<(VariableOrPropertyPath,Vec<ReifiedTerm>)>> = "{|" _ a:PropertyListPathNotEmpty() _ "|}" { a }
+        rule AnnotationBlockPath() -> PropertyList = "{|" _ a:PropertyListPathNotEmpty() _ "|}" { a }
 
         rule Annotation() -> FocusedTriplePattern<Vec<TermPattern>> = a:Annotation_e()* {
             let mut output: FocusedTriplePattern<Vec<TermPattern>> = FocusedTriplePattern::new(Vec::new());

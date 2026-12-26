@@ -1,0 +1,4 @@
+ID	LABEL	Parent	Part	Note
+ID	LABEL	SC %	SC p2 some %	A rdfs:comment
+http://e.org/n1	n one	i	J	x
+http://e.org/n2	n two	n one	n one	y

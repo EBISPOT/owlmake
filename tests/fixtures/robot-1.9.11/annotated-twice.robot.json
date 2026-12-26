@@ -1,0 +1,73 @@
+{
+  "graphs" : [ {
+    "id" : "http://purl.obolibrary.org/obo/x.owl",
+    "nodes" : [ {
+      "id" : "http://purl.obolibrary.org/obo/X_1",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "same",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "a"
+            } ]
+          }
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_2",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : "two",
+          "xrefs" : [ "P:2" ]
+        }
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_3",
+      "lbl" : "l",
+      "type" : "CLASS",
+      "meta" : {
+        "comments" : [ "c", "c" ]
+      }
+    }, {
+      "id" : "http://purl.obolibrary.org/obo/X_4",
+      "type" : "CLASS",
+      "meta" : {
+        "synonyms" : [ {
+          "pred" : "hasExactSynonym",
+          "val" : "s"
+        }, {
+          "pred" : "hasExactSynonym",
+          "val" : "s",
+          "xrefs" : [ "P:2" ]
+        } ],
+        "xrefs" : [ {
+          "val" : "Q:1"
+        }, {
+          "val" : "Q:1",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "z"
+            } ]
+          }
+        } ],
+        "basicPropertyValues" : [ {
+          "pred" : "http://www.geneontology.org/formats/oboInOwl#hasOBONamespace",
+          "val" : "s"
+        }, {
+          "pred" : "http://www.geneontology.org/formats/oboInOwl#hasOBONamespace",
+          "val" : "s",
+          "meta" : {
+            "basicPropertyValues" : [ {
+              "pred" : "http://www.w3.org/2000/01/rdf-schema#comment",
+              "val" : "z"
+            } ]
+          }
+        } ]
+      }
+    } ]
+  } ]
+}
