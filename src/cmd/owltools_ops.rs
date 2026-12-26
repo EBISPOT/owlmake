@@ -513,16 +513,25 @@ fn owltools_run(args: &[String]) -> Result<i32> {
             Some(f) => crate::io::Format::from_name(f)?,
             None => crate::io::Format::RdfXml,
         };
-        // This command saves under the inline-anonymous-node RDF/XML profile:
-        // every anonymous class expression is rendered in full at each reference
-        // and the document carries no `rdf:nodeID` — see `Model::owlapi_456`.
-        model.owlapi_456 = true;
+        take_profile(&mut model, fmt);
         // The save writes the ROOT ontology: inlined-closure axioms come back
         // out and the `owl:imports` declarations go back in.
         crate::cmd::set_imports_apart(&mut model);
         crate::io::save_as(&mut model, std::path::Path::new(&out), fmt)?;
     }
     Ok(0)
+}
+
+/// Make `model` ready to be written in `format` as this command writes: in the
+/// profile of [`Model::owlapi_456`], where every anonymous class expression is
+/// rendered in full at each reference and the document carries no `rdf:nodeID`.
+/// Functional syntax alone keeps the prefixes of the source. RDF/XML has one made of
+/// each namespace an element is named in, so a source's `oio:` is `oboInOwl:`.
+fn take_profile(model: &mut Model, format: crate::io::Format) {
+    model.owlapi_456 = true;
+    if format != crate::io::Format::Functional {
+        model.new_document_format();
+    }
 }
 
 /// `owltools --merge-imports-closure`: what `model`'s imports lent it becomes
@@ -1587,10 +1596,9 @@ fn run_reasoner(
             for ac in ids {
                 m.ont.remove(&ac);
             }
-            // Modules this command writes use the same inline-anonymous-node
-            // RDF/XML profile as its `-o` saves — see `Model::owlapi_456`.
-            m.owlapi_456 = true;
-            crate::io::save(&mut m, std::path::Path::new(path))?;
+            let path = std::path::Path::new(path);
+            take_profile(&mut m, crate::io::Format::from_path(path)?);
+            crate::io::save(&mut m, path)?;
         }
         if list_unsat && !unsats.is_empty() {
             if !remove_unsat {
