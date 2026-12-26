@@ -5681,12 +5681,10 @@ fn run_steps(
             Step::Op(op) | Step::Partial { op, .. } => {
                 // The documents the banners draw on survive a step that builds
                 // its result afresh.
-                let docs = model.banner_docs.clone();
+                let before = BannerDocs::of(&model);
                 let cl = closure.for_op(repo, op, &model, catalog)?;
                 model = apply_op(repo, op, model, catalog, work, cl, pipe.as_deref())?;
-                if model.banner_docs.is_empty() {
-                    model.banner_docs = docs;
-                }
+                before.hand_on(repo, &mut model, catalog, target, steps)?;
                 if let Some(t) = target {
                     dump_step(t, &model);
                 }
@@ -7559,11 +7557,9 @@ fn run_read_steps(
             _ => bail!("internal: uncovered step reached executor: {}", step.label()),
         };
         let cl = closure.for_op(repo, op, &model, catalog)?;
-        let docs = model.banner_docs.clone();
+        let before = BannerDocs::of(&model);
         model = apply_op(repo, op, model, catalog, work, cl, threaded_from.as_deref())?;
-        if model.banner_docs.is_empty() {
-            model.banner_docs = docs;
-        }
+        before.hand_on(repo, &mut model, catalog, Some(&a.target), &a.steps)?;
         dump_step(&a.target, &model);
         write_step_output(repo, op, &mut model, Some(&a.target), closing_write_follows)?;
         made = after(made);
@@ -7995,10 +7991,10 @@ fn writes_among_imports(fmt: Option<crate::io::Format>) -> bool {
     )
 }
 
-/// Whether the model carries (uncollapsed) `owl:imports` declarations.
+/// Whether the model imports ontologies whose content is read with it
+/// ([`crate::cmd::imports_of`]).
 fn model_has_imports(model: &crate::model::Model) -> bool {
-    use horned_owl::model::Component;
-    model.ont.iter().any(|ac| matches!(ac.component, Component::Import(_)))
+    !crate::cmd::imports_of(model).is_empty()
 }
 
 /// A query reads the model's RDF rendering, which types an entity the ontology
@@ -9419,6 +9415,40 @@ fn prime_banner_docs(
     Ok(())
 }
 
+/// The documents a model's banners draw on before a step, for the model the step makes.
+struct BannerDocs {
+    docs: Vec<crate::model::BannerDoc>,
+    /// What the model says it imports is not read with it
+    /// ([`crate::model::Model::imports_unread`]).
+    imports_unread: bool,
+}
+
+impl BannerDocs {
+    fn of(model: &crate::model::Model) -> Self {
+        BannerDocs { docs: model.banner_docs.clone(), imports_unread: model.imports_unread }
+    }
+
+    /// Give them to `model`, which a step has made and which holds none of its own. One
+    /// whose imports are read from this step on draws on those too.
+    fn hand_on(
+        self,
+        repo: &Repo,
+        model: &mut crate::model::Model,
+        catalog: &BTreeMap<String, PathBuf>,
+        target: Option<&str>,
+        steps: &[Step],
+    ) -> Result<()> {
+        if !model.banner_docs.is_empty() {
+            return Ok(());
+        }
+        if !self.imports_unread || model.imports_unread {
+            model.banner_docs = self.docs;
+            return Ok(());
+        }
+        target.map_or(Ok(()), |target| prime_banner_docs(repo, model, catalog, target, steps))
+    }
+}
+
 /// The documents a functional write's banners are drawn from, as the pipeline
 /// opens: the document itself and every document its import closure names. A
 /// secondary input the pipeline merges in later was opened on its own, so it
@@ -9464,17 +9494,8 @@ fn import_closure_of_model(
     catalog: &BTreeMap<String, PathBuf>,
     seen: &mut std::collections::HashSet<PathBuf>,
 ) -> Result<Vec<(String, PathBuf)>> {
-    use horned_owl::model::Component;
     let mut out = Vec::new();
-    let iris: Vec<String> = model
-        .ont
-        .iter()
-        .filter_map(|ac| match &ac.component {
-            Component::Import(i) => Some(i.0.to_string()),
-            _ => None,
-        })
-        .collect();
-    for iri in iris {
+    for iri in crate::cmd::imports_of(model) {
         let p = resolve_import(&iri, dir, catalog)?;
         if seen.insert(p.clone()) {
             out.push((iri, p.clone()));

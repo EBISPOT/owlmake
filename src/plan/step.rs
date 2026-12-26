@@ -705,7 +705,7 @@ impl Assigned {
 
 /// A word of a [`Capture`] that states its words.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum CaptureWord {
     /// The word as it is written.
     Plain(String),

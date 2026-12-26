@@ -566,13 +566,12 @@ pub(crate) struct Names {
     /// The properties that are object properties by an `owl:inverseOf`, where no
     /// statement ahead of it says so.
     pub by_inverse: Vec<Term>,
-    /// The `owl:equivalentProperty` and `owl:propertyDisjointWith` statements that
-    /// relate nothing, an annotation property at either end or one whose range or
-    /// inverse alone says its kind: two properties are equivalent or disjoint as
-    /// object or as data properties.
-    pub unrelated: HashSet<(Term, Term, Term)>,
-    /// The `owl:Axiom` nodes that annotate a statement of that kind.
-    pub unrelated_blocks: HashSet<Term>,
+    /// The unread statements that would otherwise be taken for an axiom or an
+    /// annotation: those of [`Order::states_nothing`], and a literal under a property
+    /// of [`Order::is_ordinary`].
+    pub idle: HashSet<(Term, Term, Result<Term, Lit>)>,
+    /// The `owl:Axiom` nodes that annotate a statement of [`Order::states_nothing`].
+    pub idle_blocks: HashSet<Term>,
     /// The nodes that restrict an annotation property, which no class expression
     /// does.
     pub annotation_restrictions: HashSet<Term>,
@@ -677,9 +676,9 @@ pub(crate) struct Order {
     /// The `owl:Axiom` block whose statement the reader is handling.
     block: Option<Term>,
     header_copies: Vec<HeaderCopy>,
-    /// [`Names::unrelated_blocks`], [`Names::annotation_restrictions`],
+    /// [`Names::idle_blocks`], [`Names::annotation_restrictions`],
     /// [`Names::made_classes`], [`Names::made`] and [`Names::cardinalities`].
-    unrelated_blocks: HashSet<Term>,
+    idle_blocks: HashSet<Term>,
     annotation_restrictions: HashSet<Term>,
     made_classes: HashMap<Term, u64>,
     made: u64,
@@ -755,7 +754,7 @@ impl Order {
             annotated_ontologies: HashSet::default(),
             block: None,
             header_copies: Vec::new(),
-            unrelated_blocks: HashSet::default(),
+            idle_blocks: HashSet::default(),
             annotation_restrictions: HashSet::default(),
             made_classes: HashMap::default(),
             made: 0,
@@ -1707,10 +1706,29 @@ impl Order {
             .contains(&p)
     }
 
+    /// Whether `s p o` is of a form that states something and does not: it relates no
+    /// two properties ([`Self::relates_nothing`]), or it has an IRI or a blank node
+    /// under a property of [`Self::is_ordinary`] that is no object property.
+    fn states_nothing(&self, s: Term, p: Term, o: Term) -> bool {
+        self.relates_nothing(s, p, o) || self.is_ordinary(p) && !self.object_assertion_applies(p)
+    }
+
+    /// Whether `p`, of the OWL, RDF, RDFS or XSD vocabulary, says nothing there of what
+    /// its subject is, as `rdf:value` and `rdf:_1` do not: a literal under it is an
+    /// annotation or a value, as it is under a property of the document's own.
+    pub(crate) fn is_ordinary(&self, p: Term) -> bool {
+        use horned_owl::vocab::Vocab;
+        self.reserved(p)
+            && !self.builtin_annotation_properties.contains(&p)
+            && !self.predicates.contains_key(&p)
+            && matches!(Vocab::lookup(self.name(p)), None | Some(Vocab::XSD(_) | Vocab::Namespace(_)))
+    }
+
     /// Whether `s p o` would relate two properties and does not: a statement of
     /// equivalent or disjoint properties, one of them for annotations or of a kind
     /// its range or its inverse alone says, that are neither both object properties
-    /// nor both data properties.
+    /// nor both data properties. Two properties are equivalent or disjoint as object or
+    /// as data properties.
     fn relates_nothing(&self, s: Term, p: Term, o: Term) -> bool {
         [self.v.owl_equivalentproperty, self.v.owl_propertydisjointwith].contains(&p)
             && (self.is_annotation_property(s)
@@ -2149,15 +2167,18 @@ impl Order {
             }
         });
         let unread = self.unread();
-        let unrelated = unread
+        let idle = unread
             .iter()
-            .filter_map(|(s, p, o)| Some((*s, *p, o.ok()?)))
-            .filter(|&(s, p, o)| self.relates_nothing(s, p, o))
+            .filter(|(s, p, o)| match o {
+                Ok(o) => self.states_nothing(*s, *p, *o),
+                Err(_) => self.is_ordinary(*p),
+            })
+            .copied()
             .collect();
         Names {
             unread,
-            unrelated,
-            unrelated_blocks: std::mem::take(&mut self.unrelated_blocks),
+            idle,
+            idle_blocks: std::mem::take(&mut self.idle_blocks),
             annotation_restrictions: std::mem::take(&mut self.annotation_restrictions),
             made_classes: std::mem::take(&mut self.made_classes),
             made: self.made,
@@ -2249,8 +2270,8 @@ impl Order {
                     self.translate_annotations(s);
                     if let Some(target) = target {
                         self.handle_resource(source, property, target);
-                        if self.relates_nothing(source, property, target) {
-                            self.unrelated_blocks.insert(s);
+                        if self.states_nothing(source, property, target) {
+                            self.idle_blocks.insert(s);
                         }
                     } else if let Some(l) = target_literal {
                         self.block = Some(s);

@@ -1658,8 +1658,8 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     let b = horned_owl::model::Build::new_rc();
     let mut rdf_cfg = ParserConfiguration::new(&b);
     rdf_cfg.lax = !run_options().strict;
-    rdf_cfg.hold_ontology_annotations =
-        Some(if read.ontologies_apart { hold_with_ontologies_named } else { crate::owlapi_annotations::hold });
+    let by_name = read.ontologies_apart || !read.ordinary.is_empty();
+    rdf_cfg.hold_ontology_annotations = Some(if by_name { hold_by_name } else { crate::owlapi_annotations::hold });
     // The kinds the document's imports give an IRI, and its sub-property
     // statements a property, are stated for the translation and taken back out of
     // what it makes.
@@ -1688,13 +1688,17 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     let classes_apart = read.statements.declare_properties_last();
     let iris_stood_for = read.ontologies_apart || !classes_apart.is_empty();
     lent.extend(classes_apart);
-    let statements = read.statements.into_iter().filter(|t| several.states(t));
+    let ordinary = read.ordinary;
+    let statements = read.statements.into_iter().filter(|t| several.states(t)).map(|t| ordinary.named(t));
     let (rdfo, _): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
         horned_owl::io::rdf::reader::read_statements(statements, rdf_cfg, &read.order)
             .map_err(|e| anyhow::anyhow!("{syntax} parse error: {e}"))?;
     // Move components out of the parser's Rc set rather than deep-cloning
     // every one (the naive From<ConcreteRDFOntology>).
     let mut ont: Onto = rdfo.into_set_ontology_fast();
+    if !ordinary.is_empty() {
+        name_iris(&mut ont, rdfxml::property_stood_for);
+    }
     for (kind, iri) in &lent {
         use horned_owl::model::MutableOntology;
         ont.remove(&entities::declaration_of(&b, *kind, iri).into());
@@ -1704,7 +1708,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         name_individuals_annotated(&b, &mut ont);
     }
     if iris_stood_for {
-        name_iris_stood_for(&mut ont);
+        name_iris(&mut ont, rdfxml::stood_for_iri);
     }
     several.restate(&b, &mut ont);
     set_anon_counter(read.next);
@@ -2007,32 +2011,38 @@ fn name_individuals_annotated(b: &horned_owl::model::Build<horned_owl::model::Rc
     }
 }
 
-/// Puts an IRI where another stands for it ([`rdfxml::stood_for_iri`]).
-struct IrisStoodFor(horned_owl::model::Build<horned_owl::model::RcStr>);
+/// Puts an IRI where another stands for it: the function gives the one an IRI stands
+/// for, if it stands for any.
+struct IrisStoodFor(horned_owl::model::Build<horned_owl::model::RcStr>, fn(&str) -> Option<&str>);
 
 impl horned_owl::visitor::mutable::VisitMut<horned_owl::model::RcStr> for IrisStoodFor {
     fn visit_iri(&mut self, iri: &mut horned_owl::model::IRI<horned_owl::model::RcStr>) {
-        if let Some(named) = rdfxml::stood_for_iri(iri.as_ref()) {
+        if let Some(named) = self.1(iri.as_ref()) {
             *iri = self.0.iri(named);
         }
     }
 }
 
 /// [`crate::owlapi_annotations::hold`], of the annotations of a document read with
-/// [`rdfxml::Read::ontologies_apart`].
-fn hold_with_ontologies_named(
+/// [`rdfxml::Read::ontologies_apart`] or [`rdfxml::Read::ordinary`] properties.
+fn hold_by_name(
     mut added: Vec<horned_owl::model::Annotation<horned_owl::model::RcStr>>,
 ) -> Vec<horned_owl::model::Annotation<horned_owl::model::RcStr>> {
-    let mut walk = horned_owl::visitor::mutable::WalkMut::new(IrisStoodFor(horned_owl::model::Build::new_rc()));
+    fn stood_for(iri: &str) -> Option<&str> {
+        rdfxml::stood_for_iri(iri).or_else(|| rdfxml::property_stood_for(iri))
+    }
+    let named = IrisStoodFor(horned_owl::model::Build::new_rc(), stood_for);
+    let mut walk = horned_owl::visitor::mutable::WalkMut::new(named);
     added.iter_mut().for_each(|a| walk.annotation(a));
     crate::owlapi_annotations::hold(added)
 }
 
-/// Have what `ont` says of an IRI another stands for ([`rdfxml::stood_for_iri`]) name
-/// that IRI.
-fn name_iris_stood_for(ont: &mut Onto) {
+/// Have what `ont` says of an IRI another stands for name that IRI, which `stood_for`
+/// gives.
+fn name_iris(ont: &mut Onto, stood_for: fn(&str) -> Option<&str>) {
     use horned_owl::model::MutableOntology;
-    let mut walk = horned_owl::visitor::mutable::WalkMut::new(IrisStoodFor(horned_owl::model::Build::new_rc()));
+    let named = IrisStoodFor(horned_owl::model::Build::new_rc(), stood_for);
+    let mut walk = horned_owl::visitor::mutable::WalkMut::new(named);
     let read: Vec<_> = ont
         .iter()
         .filter_map(|ac| {
@@ -2188,8 +2198,10 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // that a `.ofn` written by an older binary — or by a build already in
             // flight — keeps working.
             let mut banner_labels = std::collections::HashMap::new();
+            let mut imports_unread = false;
             if let Some(mk) = in_path().and_then(|p| ofncache::read(&p, text.as_bytes())) {
                 banner_labels = mk.labels;
+                imports_unread = mk.imports_unread;
                 syntax = mk.syntax;
                 prefixes_cleared = mk.prefixes_cleared;
                 rdf_prefixes = mk.rdf_prefixes;
@@ -2238,6 +2250,9 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             }
             let mut model = Model::from_parts(ont, prefixes);
             model.banner_labels = banner_labels;
+            if imports_unread {
+                model.leave_imports_unread();
+            }
             model.idspaces = idspaces;
             // A document owlmake wrote carries its source's xmlns in `#rdfxmlns`.
             // A GENUINE Functional document (HPO edits `hp-edit.owl` in OFN) has no
@@ -2549,14 +2564,7 @@ fn sorted_ces(
 /// imports and whose closure was never read has none to give, and that is an
 /// error, `consequence` saying what cannot be done without them.
 pub(crate) fn closure_documents(model: &Model, consequence: &str) -> Result<Vec<Model>> {
-    let imports: Vec<String> = model
-        .ont
-        .iter()
-        .filter_map(|ac| match &ac.component {
-            horned_owl::model::Component::Import(i) => Some(i.0.to_string()),
-            _ => None,
-        })
-        .collect();
+    let imports = crate::cmd::imports_of(model);
     if imports.is_empty() {
         return Ok(Vec::new());
     }
@@ -2884,6 +2892,7 @@ fn write_to_with<W: Write>(
                 let mut mk = ofncache::Markers {
                     syntax: Some(model.syntax.unwrap_or(Format::RdfXml)).filter(|syntax| *syntax != Format::Functional),
                     prefixes_cleared: model.format_prefixes_cleared,
+                    imports_unread: model.imports_unread,
                     rdf_prefixes: with_added_prefixes(&model.rdf_prefixes, &model.added_prefixes, |_| true),
                     explicit_prefixes: model.explicit_prefixes.clone(),
                     idspaces: with_added_prefixes(&model.idspaces, &model.added_prefixes, idspace_namespace),

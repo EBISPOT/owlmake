@@ -2944,7 +2944,7 @@ fn a_release_asks_for_a_file_no_rule_makes_when_its_turn_comes() {
     let release = |writes: &str| {
         format!(
             "- target: first.txt\n  artefact: true\n  steps:\n  - {{op: shell, command: '{writes}'}}\n  \
-             - {{op: print, message: made, dst: first.txt, newline: true}}\n\
+             - {{op: print, message: made, dst: first.txt}}\n\
              - target: second.ofn\n  artefact: true\n  input: side.ofn\n  needs: [side.ofn, first.txt]\n  \
              steps:\n  - {{op: annotate, ontology_iri: 'http://example.org/second.owl'}}\n"
         )
