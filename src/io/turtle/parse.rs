@@ -1055,7 +1055,7 @@ mod tests {
     fn lines(text: &str) -> Vec<String> {
         let mut sink = Lines::default();
         let mut unlabelled = 1;
-        read(text, Some("file:/d/x.ttl"), Iris::Checked, &mut unlabelled, &mut sink).unwrap();
+        read(text, Some("file:/d/x.ttl"), Iris::Checked, false, &mut unlabelled, &mut sink).unwrap();
         sink.0.iter().map(|l| l.replace("http://www.w3.org/1999/02/22-rdf-syntax-ns#", "rdf:")).collect()
     }
 
@@ -1115,7 +1115,7 @@ mod tests {
     #[test]
     fn an_absolute_iri_with_a_refused_character_is_an_error() {
         let mut sink = Lines::default();
-        let error = read("<http://x.org/{a}> <p> <o> .", None, Iris::Checked, &mut 1, &mut sink).unwrap_err();
+        let error = read("<http://x.org/{a}> <p> <o> .", None, Iris::Checked, false, &mut 1, &mut sink).unwrap_err();
         assert_eq!(error.to_string(), "Unexpected character U+7B at index 13: http://x.org/{a} [line 1]");
     }
 }
