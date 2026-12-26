@@ -1,0 +1,27 @@
+exit 0
+make second.owl
+echo before.txt >> order.log
+cp a.txt before.txt
+echo first.owl >> order.log
+cp a.txt first.owl
+echo after.txt >> order.log
+cp a.txt after.txt
+echo second.owl >> order.log
+cp a.txt second.owl
+make stops.owl
+test -f nowhere
+cp a.txt never.owl
+cp a.txt stops.owl
+make -k goes-on.owl
+test -f nowhere
+cp a.txt made.owl
+cp a.txt goes-on.owl
+make beside.owl
+cp a.txt writer.txt
+cp a.txt beside.owl
+echo beside.owl >> order.log
+cat a.txt a.txt > beside.owl
+make named.owl
+echo named.txt >> order.log
+cp named.txt named.owl
+cp a.txt out.txt
