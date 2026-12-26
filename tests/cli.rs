@@ -12418,6 +12418,58 @@ SELECT DISTINCT ?xref WHERE {
 ");
 }
 
+/// What `query` answers where a path has no step to take, where a query names the
+/// ontology's graph or, under `--use-graphs`, those of the ontologies it imports,
+/// where a `GROUP BY` names what nothing binds, where an `OPTIONAL` comes first, and
+/// for `SELECT *`, whose columns are the variables in the order the query names
+/// them. An empty text is written as one in CSV. `expected.txt` holds, for each
+/// query, the ontology, `--use-graphs`, `--format` and the query, then what ROBOT
+/// 1.9.11 writes for it in each of three runs.
+#[test]
+fn a_query_is_answered_from_its_paths_graphs_groups_and_optionals() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/queries");
+    let dir = tmp("queries");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in ["paths.ofn", "values.ofn", "graphs.ofn", "imp.ofn", "catalog-v001.xml"] {
+        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+    }
+    let expected = std::fs::read_to_string(fixtures.join("expected.txt")).unwrap();
+    let mut runs: std::collections::BTreeMap<[&str; 3], Vec<(usize, &str, &str)>> = Default::default();
+    for (at, block) in expected.split("### ").skip(1).enumerate() {
+        let (head, answer) = block.split_once('\n').unwrap();
+        let mut head = head.split('\t');
+        let [ontology, graphs, format, query] = std::array::from_fn(|_| head.next().unwrap());
+        runs.entry([ontology, graphs, format]).or_default().push((at, query, answer));
+    }
+    for ([ontology, graphs, format], queries) in runs {
+        let mut args = vec!["query".into(), "-i".into(), format!("{ontology}.ofn"), "--use-graphs".into(), graphs.into()];
+        if !format.is_empty() {
+            args.extend(["--format".into(), format.into()]);
+        }
+        for (at, query, _) in &queries {
+            let own = if ontology == "graphs" { "r" } else { "x" };
+            let query = format!(
+                "PREFIX : <http://e.org/{own}#>\nPREFIX i: <http://e.org/i#>\n\
+                 PREFIX owl: <http://www.w3.org/2002/07/owl#>\n\
+                 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n{query}\n"
+            );
+            std::fs::write(dir.join(format!("{at}.rq")), query).unwrap();
+            args.extend(["--query".into(), format!("{at}.rq"), format!("{at}.out")]);
+        }
+        let run = bin().current_dir(&dir).args(&args).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        for (at, query, answer) in queries {
+            let mut made = std::fs::read_to_string(dir.join(format!("{at}.out"))).unwrap().replace("\r\n", "\n");
+            if !made.is_empty() && !made.ends_with('\n') {
+                made.push('\n');
+            }
+            assert_eq!(made, answer, "{ontology} --use-graphs {graphs} --format {format:?}: {query}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `reason` lists unsatisfiable classes in the order the reasoner's bottom node
 /// iterates them. The node is a concurrent hash table keyed on each IRI's string
 /// hash and filled in the order the classes were queued, and the listing copies

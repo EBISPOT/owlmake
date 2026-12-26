@@ -36,7 +36,12 @@ pub(crate) fn literal_value_hash(value: &str, datatype: &str, has_lang: bool) ->
     if has_lang {
         return Some(jo::node_hash(value));
     }
-    let local = datatype.strip_prefix(XSD)?;
+    let Some(local) = datatype.strip_prefix(XSD) else {
+        // A literal of a datatype with no values of its own is told by how it is
+        // written and by the datatype.
+        use crate::owlapi_hash::java_string_hash;
+        return Some((java_string_hash(value) ^ java_string_hash(datatype)).wrapping_mul(31));
+    };
     let int_hash = |v: i128| -> Option<i32> {
         // `suitableInteger`: an `Integer` when it fits strictly inside the int
         // range.
@@ -151,22 +156,25 @@ fn date_time_hash(value: &str) -> Option<i32> {
 
 /// An in-memory RDF store loaded from an ontology.
 pub struct Queryable {
+    /// The query's default graph: the ontology, or the union of several.
     store: Store,
     /// The graph's statements in the order they went in, which decides the order
     /// it answers a pattern in.
     order: StatementOrder,
-    /// The documents queried as named graphs under `--use-graphs`, whose union
-    /// the query's default graph is: built from `graph_docs` when first needed.
-    named_graphs: std::cell::OnceCell<Vec<Queryable>>,
-    graph_docs: Vec<GraphDoc>,
+    /// The name of the ontology's graph.
+    name: String,
+    /// The graphs the default graph is the union of, in the order the union reads
+    /// them ([`Queryable::from_documents`]). Empty where it is the ontology alone.
+    union_of: Vec<NamedGraph>,
+    /// The default graph and each graph by its name, for a query that names graphs.
+    /// Of several graphs, `store` holds this.
+    by_name: std::cell::OnceCell<Store>,
 }
 
-/// A document queried as a named graph of its own.
-pub enum GraphDoc {
-    /// The root ontology's own content.
-    Root(crate::model::Model),
-    /// An import, read again from where the closure was read from.
-    Import(crate::model::ImportSource),
+/// A graph a query can name.
+struct NamedGraph {
+    name: String,
+    order: StatementOrder,
 }
 
 /// The statements of a graph in the order they went in, their nodes interned.
@@ -311,19 +319,30 @@ impl StatementOrder {
 
 /// The store of a model's graph.
 pub(crate) fn store_of(model: &Model) -> Result<Store> {
-    Ok(load_graph(model, |_| true)?.0)
+    let (quads, _) = graph_of(model, |_| true, 0)?;
+    new_store(quads)
 }
 
-/// The store and the statement order of a model's graph, each literal found by
-/// its value: a pattern that asks for `1` is answered with `01` too. (`arq` reads
-/// its data into a graph of terms, where `1` finds `1` alone.)
+fn new_store(quads: Vec<oxigraph::model::Quad>) -> Result<Store> {
+    let store = Store::matching_values().map_err(|e| anyhow!("store init: {e}"))?;
+    store.extend(quads).map_err(|e| anyhow!("loading ontology triples: {e}"))?;
+    Ok(store)
+}
+
+/// The statements of a model's graph and their order. The store they go into finds
+/// a literal by its value: a pattern that asks for `1` is answered with `01` too.
+/// (`arq` reads its data into a graph of terms, where `1` finds `1` alone.)
 ///
-/// A blank node is named for its number in the graph, `genid` and the number.
-/// `ORDER BY` puts two blank nodes in the order of their names, compared as
-/// text, so `genid10` comes before `genid2`.
+/// A blank node is named for its number in the graph, `genid` and the number
+/// counted on from `blanks`. `ORDER BY` puts two blank nodes in the order of their
+/// names, compared as text, so `genid10` comes before `genid2`.
 ///
 /// The type of an entity `declared` denies is left out.
-fn load_graph(model: &Model, declared: impl Fn(&str) -> bool) -> Result<(Store, StatementOrder)> {
+fn graph_of(
+    model: &Model,
+    declared: impl Fn(&str) -> bool,
+    blanks: u64,
+) -> Result<(Vec<oxigraph::model::Quad>, StatementOrder)> {
     use crate::io::rdf_graph::Node;
     use horned_owl::model::Literal as L;
     use oxigraph::model::{vocab::rdf, BlankNode, Literal, NamedNode, NamedOrBlankNode, Quad};
@@ -335,9 +354,9 @@ fn load_graph(model: &Model, declared: impl Fn(&str) -> bool) -> Result<(Store, 
         "http://www.w3.org/2002/07/owl#NamedIndividual",
         "http://www.w3.org/2000/01/rdf-schema#Datatype",
     ];
-    let store = Store::matching_values().map_err(|e| anyhow!("store init: {e}"))?;
     let mut order = StatementOrder::default();
-    let blank = |n: u64| BlankNode::new_unchecked(format!("genid{n}"));
+    let blank = |n: u64| BlankNode::new_unchecked(format!("genid{}", n + blanks));
+    let blank_id = |n: u64| BLANK | (n + blanks) as u32;
     let mut quads = Vec::new();
     for (s, p, o) in crate::io::statements(model) {
         if let (Node::Iri(s), Node::Iri(o)) = (&s, &o) {
@@ -351,7 +370,7 @@ fn load_graph(model: &Model, declared: impl Fn(&str) -> bool) -> Result<(Store, 
                 order.intern(iri),
                 NamedOrBlankNode::NamedNode(NamedNode::new_unchecked(iri.as_ref())),
             ),
-            Node::Blank(n) => (BLANK | *n as u32, NamedOrBlankNode::BlankNode(blank(*n))),
+            Node::Blank(n) => (blank_id(*n), NamedOrBlankNode::BlankNode(blank(*n))),
             Node::Literal(_) => bail!("internal: a literal is the subject of a statement"),
         };
         let (object_id, object) = match &o {
@@ -359,7 +378,7 @@ fn load_graph(model: &Model, declared: impl Fn(&str) -> bool) -> Result<(Store, 
                 OrderObject::Node(order.intern(iri)),
                 Term::NamedNode(NamedNode::new_unchecked(iri.as_ref())),
             ),
-            Node::Blank(n) => (OrderObject::Node(BLANK | *n as u32), Term::BlankNode(blank(*n))),
+            Node::Blank(n) => (OrderObject::Node(blank_id(*n)), Term::BlankNode(blank(*n))),
             Node::Literal(l) => {
                 let l = match l {
                     L::Simple { literal } => Literal::new_simple_literal(literal),
@@ -376,8 +395,19 @@ fn load_graph(model: &Model, declared: impl Fn(&str) -> bool) -> Result<(Store, 
         order.statements.push((subject_id, predicate, object_id));
         quads.push(Quad::new(subject, NamedNode::new_unchecked(p.as_ref()), object, GraphName::DefaultGraph));
     }
-    store.extend(quads).map_err(|e| anyhow!("loading ontology triples: {e}"))?;
-    Ok((store, order))
+    Ok((quads, order))
+}
+
+/// The name of the graph of `model`, the `at`th of a query's: its IRI. A model
+/// without one has a name of its own that no ontology has.
+fn graph_name(model: &Model, at: usize) -> String {
+    crate::build::model_ontology_id(model).0.unwrap_or_else(|| format!("urn:uuid:00000000-0000-0000-0000-{at:012}"))
+}
+
+/// `quads` of the default graph as quads of the graph `name`.
+fn in_graph(quads: impl IntoIterator<Item = oxigraph::model::Quad>, name: &str) -> Vec<oxigraph::model::Quad> {
+    let graph = GraphName::NamedNode(oxigraph::model::NamedNode::new_unchecked(name));
+    quads.into_iter().map(|quad| oxigraph::model::Quad { graph_name: graph.clone(), ..quad }).collect()
 }
 
 impl Queryable {
@@ -400,6 +430,91 @@ impl Queryable {
     /// carrying them then keeps axioms `filter` should drop, all the way into
     /// `mondo-simple.owl`.
     pub fn from_model(model: &Model) -> Result<Queryable> {
+        let (quads, order) = Queryable::statements_of(model, 0)?;
+        Ok(Queryable {
+            store: new_store(quads)?,
+            order,
+            name: graph_name(model, 0),
+            union_of: Vec::new(),
+            by_name: Default::default(),
+        })
+    }
+
+    /// A graph for each of `documents`, an ontology and what it imports. The query's
+    /// default graph is their union.
+    ///
+    /// The union reads the graphs in the order of the table keyed by graph name,
+    /// filled in the order of the set of ontologies (keyed by ontology identity)
+    /// they come from.
+    pub fn from_documents(documents: &[Model]) -> Result<Queryable> {
+        use crate::owlapi_hash::{java_hashset_capacity, ontology_id_hash};
+        if let [alone] = documents {
+            return Queryable::from_model(alone);
+        }
+        let slot = |h: i32| {
+            let h = h as u32;
+            (h ^ (h >> 16)) as usize & (java_hashset_capacity(documents.len()) - 1)
+        };
+        let mut set: Vec<&Model> = documents.iter().collect();
+        set.sort_by_key(|model| {
+            let (iri, version) = crate::build::model_ontology_id(model);
+            slot(ontology_id_hash(iri.as_deref(), version.as_deref()))
+        });
+        let mut order = StatementOrder::default();
+        let (mut all, mut union_of) = (Vec::new(), Vec::new());
+        let mut blanks = 0;
+        for (at, model) in set.into_iter().enumerate() {
+            let (quads, own) = Queryable::statements_of(model, blanks)?;
+            for (s, _, o) in &own.statements {
+                for node in [Some(*s), if let OrderObject::Node(o) = o { Some(*o) } else { None }] {
+                    if let Some(node) = node.filter(|n| n & BLANK != 0) {
+                        blanks = blanks.max(u64::from(node & !BLANK));
+                    }
+                }
+            }
+            for name in &own.names {
+                order.intern(name);
+            }
+            let name = graph_name(model, at);
+            all.extend(in_graph(quads.iter().cloned(), &name));
+            all.extend(quads);
+            union_of.push(NamedGraph { name, order: own });
+        }
+        union_of.sort_by_key(|graph| slot(jena_order::node_hash(&graph.name)));
+        Ok(Queryable {
+            store: new_store(all)?,
+            order,
+            name: String::new(),
+            union_of,
+            by_name: Default::default(),
+        })
+    }
+
+    /// The names of the graphs a query can name, in the order they are read.
+    fn graph_names(&self) -> impl Iterator<Item = &str> {
+        let alone = self.union_of.is_empty().then_some(self.name.as_str());
+        alone.into_iter().chain(self.union_of.iter().map(|graph| graph.name.as_str()))
+    }
+
+    /// The store that answers `query`.
+    fn store_for(&self, query: &PreparedQuery) -> Result<&Store> {
+        if !query.names_graphs || !self.union_of.is_empty() {
+            return Ok(&self.store);
+        }
+        if let Some(store) = self.by_name.get() {
+            return Ok(store);
+        }
+        let quads: Vec<oxigraph::model::Quad> =
+            self.store.iter().collect::<std::result::Result<_, _>>().map_err(|e| anyhow!("reading the graph: {e}"))?;
+        let mut all = in_graph(quads.iter().cloned(), &self.name);
+        all.extend(quads);
+        let store = new_store(all)?;
+        Ok(self.by_name.get_or_init(|| store))
+    }
+
+    /// The statements of `model`'s graph as [`from_model`](Self::from_model)
+    /// describes it, its blank nodes counted on from `blanks`.
+    fn statements_of(model: &Model, blanks: u64) -> Result<(Vec<oxigraph::model::Quad>, StatementOrder)> {
         use horned_owl::model::Component;
         use std::collections::HashSet;
         let closure_unread = model.imports_closure.is_none()
@@ -430,8 +545,7 @@ impl Queryable {
         } else {
             HashSet::new()
         };
-        let (store, order) = load_graph(model, |iri| !closure_unread || declared.contains(iri))?;
-        Ok(Queryable { store, order, named_graphs: Default::default(), graph_docs: Vec::new() })
+        graph_of(model, |iri| !closure_unread || declared.contains(iri), blanks)
     }
 
     /// Execute a SPARQL query, returning a tabular rendering. ASK returns one
@@ -480,7 +594,8 @@ impl Queryable {
     }
 
     fn table(&self, query: PreparedQuery) -> Result<QueryTable> {
-        query.evaluate(&self.store, |results| match results {
+        let store = self.store_for(&query)?;
+        query.evaluate(store, |results| match results {
             QueryResults::Boolean(b) => Ok(QueryTable {
                 columns: vec!["result".to_string()],
                 rows: vec![vec![b.to_string()]],
@@ -542,13 +657,15 @@ impl Queryable {
     /// The statements that share a node, in the order the graph reads them back
     /// ([`StatementOrder::bunch`]): graph by graph where the query is asked of a
     /// union of graphs, each statement where it is first found.
-    fn bunch(&self, bound: Bound, node: OrderObject) -> Vec<(u32, u32, OrderObject)> {
-        self.union(|q| {
+    ///
+    /// Of one of them alone where the pattern names it by its place, `only`.
+    fn bunch(&self, only: Option<usize>, bound: Bound, node: OrderObject) -> Vec<(u32, u32, OrderObject)> {
+        self.union(only, |graph| {
             let node = match node {
-                OrderObject::Node(id) => OrderObject::Node(q.order.id(&self.order.name(id))?),
+                OrderObject::Node(id) => OrderObject::Node(graph.id(&self.order.name(id))?),
                 literal => literal,
             };
-            Some(q.order.bunch(bound, node))
+            Some(graph.bunch(bound, node))
         })
         .unwrap_or_else(|| self.order.bunch(bound, node))
     }
@@ -557,25 +674,14 @@ impl Queryable {
     /// predicate and the object of each. A blank node is named `_:genidN`.
     pub(crate) fn statements_about(&self, subject: &str) -> Result<Vec<(String, Term)>> {
         use oxigraph::model::{BlankNode, NamedNode, NamedOrBlankNode};
-        // Among several graphs a blank node belongs to one of them.
-        if !self.graph_docs.is_empty() {
-            let mut found: Vec<(String, Term)> = Vec::new();
-            for graph in self.named_graphs() {
-                for statement in graph.statements_about(subject)? {
-                    if !found.contains(&statement) {
-                        found.push(statement);
-                    }
-                }
-            }
-            return Ok(found);
-        }
         let Some(id) = self.order.id(subject) else { return Ok(Vec::new()) };
         let node = match subject.strip_prefix("_:") {
             Some(label) => NamedOrBlankNode::BlankNode(BlankNode::new_unchecked(label)),
             None => NamedOrBlankNode::NamedNode(NamedNode::new_unchecked(subject)),
         };
         let mut terms: std::collections::HashMap<(String, OrderObject), Term> = Default::default();
-        for quad in self.store.quads_for_pattern(Some(node.as_ref()), None, None, None) {
+        let default_graph = oxigraph::model::GraphNameRef::DefaultGraph;
+        for quad in self.store.quads_for_pattern(Some(node.as_ref()), None, None, Some(default_graph)) {
             let quad = quad.map_err(|e| anyhow!("reading the graph: {e}"))?;
             let object = match &quad.object {
                 Term::NamedNode(n) => self.order.id(n.as_str()).map(OrderObject::Node),
@@ -588,7 +694,7 @@ impl Queryable {
                 terms.insert((quad.predicate.as_str().to_string(), object), quad.object);
             }
         }
-        let bunch = self.order.bunch(Bound::Subject, OrderObject::Node(id));
+        let bunch = self.bunch(None, Bound::Subject, OrderObject::Node(id));
         Ok(bunch
             .into_iter()
             .filter_map(|(_, p, o)| terms.remove_entry(&(self.order.name(p), o)).map(|((p, _), term)| (p, term)))
@@ -631,25 +737,27 @@ impl Queryable {
         Ok(rows.into_iter().flatten().flatten().chain(named).filter(|term| seen.insert(term.clone())).collect())
     }
 
-    /// Every statement, in the order the graph reads itself back.
-    fn every_statement(&self) -> Vec<(u32, u32, OrderObject)> {
-        self.union(|q| Some(q.order.every())).unwrap_or_else(|| self.order.every())
+    /// Every statement, in the order the graph reads itself back; those of one graph
+    /// as for [`bunch`](Self::bunch).
+    fn every_statement(&self, only: Option<usize>) -> Vec<(u32, u32, OrderObject)> {
+        self.union(only, |graph| Some(graph.every())).unwrap_or_else(|| self.order.every())
     }
 
     /// What `read` gives for each of the graphs a query is asked of the union of,
-    /// their nodes named as this graph names them. `None` without `--use-graphs`.
+    /// their nodes named as the union names them. `None` for one graph alone.
     fn union(
         &self,
-        read: impl Fn(&Queryable) -> Option<Vec<(u32, u32, OrderObject)>>,
+        only: Option<usize>,
+        read: impl Fn(&StatementOrder) -> Option<Vec<(u32, u32, OrderObject)>>,
     ) -> Option<Vec<(u32, u32, OrderObject)>> {
-        if self.graph_docs.is_empty() {
+        if self.union_of.is_empty() {
             return None;
         }
         let mut seen: rustc_hash::FxHashSet<(u32, u32, OrderObject)> = Default::default();
         let mut found = Vec::new();
-        for graph in self.named_graphs() {
-            // A blank node is numbered in its own graph, and has no name in this one.
-            let id = |id: u32| if id & BLANK != 0 { None } else { self.order.id(&graph.order.name(id)) };
+        let graphs = self.union_of.iter().enumerate().filter(|(at, _)| only.is_none_or(|only| *at == only));
+        for (_, NamedGraph { order: graph, .. }) in graphs {
+            let id = |id: u32| self.order.id(&graph.name(id));
             for (s, p, o) in read(graph).unwrap_or_default() {
                 let o = match o {
                     OrderObject::Node(o) => id(o).map(OrderObject::Node),
@@ -665,54 +773,6 @@ impl Queryable {
         Some(found)
     }
 
-    /// Query `docs` as named graphs: the default graph becomes their union.
-    pub fn set_graph_docs(&mut self, docs: Vec<GraphDoc>) {
-        self.graph_docs = docs;
-    }
-
-    /// The named graphs, in the order the union reads them: the order of the
-    /// table keyed by graph name, filled in the order of the set of ontologies
-    /// (keyed by ontology identity) they were added from. Empty without
-    /// `--use-graphs`, and when a graph cannot be built.
-    pub fn named_graphs(&self) -> &[Queryable] {
-        self.named_graphs.get_or_init(|| {
-            use crate::owlapi_hash::{java_hashset_capacity, ontology_id_hash};
-            use crate::sparql::jena_order as jo;
-            let mut built: Vec<(String, i32, Queryable)> = Vec::new();
-            for doc in &self.graph_docs {
-                let model = match doc {
-                    GraphDoc::Root(m) => Ok(m.clone()),
-                    GraphDoc::Import(src) => match &src.path {
-                        Some(p) => crate::io::load(p),
-                        None => crate::io::load_iri(&src.iri, None),
-                    },
-                };
-                let Ok(model) = model else { return Vec::new() };
-                let (iri, version) = crate::build::model_ontology_id(&model);
-                let name = match (&iri, doc) {
-                    (Some(i), _) => i.clone(),
-                    (None, GraphDoc::Import(src)) => src.iri.clone(),
-                    (None, GraphDoc::Root(_)) => String::new(),
-                };
-                let id = ontology_id_hash(iri.as_deref(), version.as_deref());
-                let Ok(q) = Queryable::from_model(&model) else { return Vec::new() };
-                built.push((name, id, q));
-            }
-            let spread = |h: i32| {
-                let h = h as u32;
-                (h ^ (h >> 16)) as usize
-            };
-            let cap = java_hashset_capacity(built.len());
-            let mut order: Vec<usize> = (0..built.len()).collect();
-            // The set of ontologies, then the name-keyed table filled from it.
-            order.sort_by_key(|&i| spread(built[i].1) & (cap - 1));
-            let rank: std::collections::HashMap<usize, usize> = order.iter().enumerate().map(|(r, &i)| (i, r)).collect();
-            order.sort_by_key(|&i| (spread(jo::node_hash(&built[i].0)) & (cap - 1), rank[&i]));
-            let mut slots: Vec<Option<Queryable>> = built.into_iter().map(|(_, _, q)| Some(q)).collect();
-            order.into_iter().filter_map(|i| slots[i].take()).collect()
-        })
-    }
-
     /// Dump the evaluation plan a query compiles to, when `OWLMAKE_EXPLAIN_SPARQL`
     /// is set. The plan decides whether an `OPTIONAL` is evaluated once per left
     /// solution with its variables bound, or once in full with them unbound — a
@@ -723,7 +783,8 @@ impl Queryable {
             return;
         }
         let Ok(query) = PreparedQuery::parse(sparql) else { return };
-        let (results, explanation) = query.query.on_store(&self.store).explain();
+        let Ok(store) = self.store_for(&query) else { return };
+        let (results, explanation) = query.query.on_store(store).explain();
         // The plan is only finalised once the solutions have been consumed, and a
         // query worth explaining is one too slow to run — so drop them unread and
         // report the plan the optimizer chose.
@@ -741,7 +802,9 @@ impl Queryable {
         &self,
         sparql: &str,
     ) -> Result<(Vec<String>, Vec<Vec<Option<Term>>>)> {
-        PreparedQuery::parse(sparql)?.evaluate(&self.store, |results| {
+        let query = PreparedQuery::parse(sparql)?;
+        let store = self.store_for(&query)?;
+        query.evaluate(store, |results| {
             let QueryResults::Solutions(solutions) = results else {
                 bail!("SELECT query expected (the query does not produce solutions)");
             };
@@ -760,7 +823,9 @@ impl Queryable {
     /// `fmt` (Turtle by default). Errors if the query is not a CONSTRUCT/DESCRIBE
     /// (i.e. does not yield a graph).
     pub fn construct(&self, sparql: &str, fmt: oxigraph::io::RdfFormat) -> Result<Vec<u8>> {
-        PreparedQuery::parse(sparql)?.evaluate(&self.store, |results| match results {
+        let query = PreparedQuery::parse(sparql)?;
+        let store = self.store_for(&query)?;
+        query.evaluate(store, |results| match results {
             QueryResults::Graph(triples) => {
                 // A constructed graph takes its prefix map from the QUERY, and the
                 // serializer writes that map into the file — so the prefixes
@@ -1156,6 +1221,8 @@ pub mod jena_order {
 pub(crate) struct PreparedQuery {
     query: PreparedSparqlQuery,
     patterns: Arc<patterns::Patterns>,
+    /// Whether the query names a graph: a `GRAPH` pattern, `FROM` or `FROM NAMED`.
+    names_graphs: bool,
 }
 
 impl PreparedQuery {
@@ -1168,14 +1235,15 @@ impl PreparedQuery {
         let mut query = SparqlParser::new()
             .parse_query(&coerce_having_aliases(sparql))
             .map_err(|e| anyhow!("SPARQL parse error: {e}"))?;
-        let (Query::Select { pattern, .. }
-        | Query::Construct { pattern, .. }
-        | Query::Describe { pattern, .. }
-        | Query::Ask { pattern, .. }) = &mut query;
+        let (Query::Select { pattern, dataset, .. }
+        | Query::Construct { pattern, dataset, .. }
+        | Query::Describe { pattern, dataset, .. }
+        | Query::Ask { pattern, dataset, .. }) = &mut query;
         *pattern = rewrite(std::mem::take(pattern));
+        let names_graphs = dataset.is_some() || has_graph_pattern(sparql);
         patterns::route_query(&mut query).map_err(|why| anyhow!("{why}"))?;
         let patterns = Arc::new(patterns::Patterns::default());
-        Ok(PreparedQuery { query: patterns.register(SparqlEvaluator::new()).for_query(query), patterns })
+        Ok(PreparedQuery { query: patterns.register(SparqlEvaluator::new()).for_query(query), patterns, names_graphs })
     }
 
     /// Read the query's default graph from `graphs`, or from the union of
@@ -1217,6 +1285,13 @@ pub(crate) fn update(store: &Store, sparql: &str) -> Result<()> {
 // ---------------------------------------------------------------------------
 // Lexical scaffolding for reading a query as text
 // ---------------------------------------------------------------------------
+
+/// Whether `sparql` has a `GRAPH` pattern.
+fn has_graph_pattern(sparql: &str) -> bool {
+    let code = code_mask(sparql);
+    let lower = sparql.to_ascii_lowercase();
+    (0..lower.len()).any(|at| keyword_at(&lower, &code, at, "graph"))
+}
 
 /// Which byte positions of `sparql` are *code* — i.e. outside a string literal,
 /// an `<IRI>` and a `#` comment.
@@ -1807,9 +1882,17 @@ impl QueryTable {
         }
         out.push_str(nl);
         let rows = if csv || !self.select { &self.rows } else { &self.tsv_rows };
-        for row in rows {
+        for (at, row) in rows.iter().enumerate() {
             let cells: Vec<String> = if csv {
-                row.iter().map(|c| escape_csv(c)).collect()
+                // An empty text is written as one, where an unbound variable leaves
+                // its cell empty.
+                let is_text = |column: usize| {
+                    self.tsv_rows.get(at).and_then(|cells| cells.get(column)).is_some_and(|cell| !cell.is_empty())
+                };
+                row.iter()
+                    .enumerate()
+                    .map(|(column, c)| if c.is_empty() && is_text(column) { "\"\"".into() } else { escape_csv(c) })
+                    .collect()
             } else {
                 row.clone()
             };
@@ -1935,8 +2018,9 @@ SELECT ?entity ?property ?value WHERE {
         let q = Queryable {
             store,
             order: Default::default(),
-            named_graphs: Default::default(),
-            graph_docs: Vec::new(),
+            name: String::new(),
+            union_of: Vec::new(),
+            by_name: Default::default(),
         };
         let sparql = "SELECT ?s (COUNT(?o) AS ?n) WHERE { ?s <http://x/p> ?o } \
                       GROUP BY ?s HAVING (?n > 1)";

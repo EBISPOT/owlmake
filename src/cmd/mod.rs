@@ -864,6 +864,28 @@ pub(crate) fn lend_import(model: &mut Model, source: crate::model::ImportSource,
     }
 }
 
+/// The [`closure_documents`] of `model`, the ontology first, each knowing the
+/// closure of its own imports.
+pub(crate) fn documents_among_imports(model: &Model) -> Result<Vec<Model>> {
+    let (root, read) = closure_documents(model)?;
+    let mut documents = vec![root];
+    for (_, document) in &read {
+        let mut closure = crate::model::ImportsClosure::default();
+        let mut reached = std::collections::HashSet::new();
+        let mut next = imports_of(document);
+        while let Some(iri) = next.pop() {
+            if let Some((source, imported)) = read.iter().find(|(source, _)| source.iri == iri) {
+                if reached.insert(iri) {
+                    closure.add(source.clone(), imported);
+                    next.extend(imports_of(imported));
+                }
+            }
+        }
+        documents.push(Model { imports_closure: Some(closure), ..document.clone() });
+    }
+    Ok(documents)
+}
+
 /// Close the lending of a model's imports: its import declarations stand for
 /// content it now holds ([`Model::closure_lent`]), and the labels its imports
 /// give are gathered.
