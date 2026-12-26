@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/parts#"
+     xml:base="http://example.org/parts"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/parts"/>
+    <owl:ObjectProperty rdf:about="#part_of"/>
+    <owl:DatatypeProperty rdf:about="#size"/>
+    <owl:Class rdf:about="#Body"/>
+    <owl:Class rdf:about="#Hand">
+        <rdfs:subClassOf>
+            <owl:Class>
+                <owl:onProperty rdf:resource="#part_of"/>
+                <owl:someValuesFrom rdf:resource="#Body"/>
+            </owl:Class>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <rdfs:Class>
+                <owl:onProperty rdf:resource="#part_of"/>
+                <owl:maxCardinality rdf:datatype="http://www.w3.org/2001/XMLSchema#nonNegativeInteger">1</owl:maxCardinality>
+            </rdfs:Class>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <rdfs:Datatype>
+                <owl:onProperty rdf:resource="#size"/>
+                <owl:hasValue>large</owl:hasValue>
+            </rdfs:Datatype>
+        </rdfs:subClassOf>
+    </owl:Class>
+    <owl:Class rdf:about="#Finger">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="#Body"/>
+                    <owl:Class>
+                        <owl:onProperty rdf:resource="#part_of"/>
+                        <owl:allValuesFrom>
+                            <owl:Class>
+                                <owl:onProperty rdf:resource="#part_of"/>
+                                <owl:someValuesFrom rdf:resource="#Hand"/>
+                            </owl:Class>
+                        </owl:allValuesFrom>
+                    </owl:Class>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <rdfs:subClassOf>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="#Body"/>
+                    <rdf:Description rdf:about="#Hand"/>
+                </owl:intersectionOf>
+                <owl:onProperty rdf:resource="#part_of"/>
+                <owl:someValuesFrom rdf:resource="#Body"/>
+            </owl:Class>
+        </rdfs:subClassOf>
+    </owl:Class>
+</rdf:RDF>

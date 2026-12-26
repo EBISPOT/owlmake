@@ -1,0 +1,213 @@
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: swrl: <http://www.w3.org/2003/11/swrl#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://example.org/kinds>
+
+
+
+Ontology: <http://example.org/kinds>
+
+
+AnnotationProperty: <http://example.org/kinds#both>
+
+    
+AnnotationProperty: <http://example.org/kinds#p>
+
+    Annotations: 
+        rdfs:label "p"
+    
+    
+AnnotationProperty: <http://example.org/kinds#q>
+
+    
+AnnotationProperty: owl:cardinality
+
+    
+AnnotationProperty: owl:maxCardinality
+
+    
+AnnotationProperty: owl:minCardinality
+
+    
+AnnotationProperty: owl:minQualifiedCardinality
+
+    
+AnnotationProperty: rdfs:comment
+
+    
+AnnotationProperty: rdfs:label
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+Datatype: xsd:nonNegativeInteger
+
+    
+ObjectProperty: <http://example.org/kinds#both>
+
+    EquivalentTo: 
+        <http://example.org/kinds#r>
+    
+    
+ObjectProperty: <http://example.org/kinds#p>
+
+    Annotations: 
+        rdfs:label "p"
+    
+    
+ObjectProperty: <http://example.org/kinds#r>
+
+    EquivalentTo: 
+        <http://example.org/kinds#both>,
+        <http://example.org/kinds#s>
+    
+    
+ObjectProperty: <http://example.org/kinds#s>
+
+    EquivalentTo: 
+        <http://example.org/kinds#r>
+    
+    
+DataProperty: <http://example.org/kinds#d>
+
+    DisjointWith: 
+        <http://example.org/kinds#e>
+    
+    
+DataProperty: <http://example.org/kinds#e>
+
+    DisjointWith: 
+        <http://example.org/kinds#d>
+    
+    
+Class: <http://example.org/kinds#A>
+
+    SubClassOf: 
+        <http://org.semanticweb.owlapi/error#Error5>,
+        <http://example.org/kinds#both> exactly 3 owl:Thing,
+        <http://example.org/kinds#r> max 2 owl:Thing
+    
+    
+Class: <http://example.org/kinds#B>
+
+    EquivalentTo: 
+        <http://example.org/kinds#A>
+         and <http://org.semanticweb.owlapi/error#Error4>
+    
+    SubClassOf: 
+        <http://example.org/kinds#r> some <http://org.semanticweb.owlapi/error#Error3>
+    
+    
+Class: <http://example.org/kinds#C>
+
+    SubClassOf: 
+        
+            Annotations: rdfs:comment "noted"
+        <http://org.semanticweb.owlapi/error#Error2>
+    
+    
+Class: <http://example.org/kinds#D>
+
+    Annotations: 
+        <http://example.org/kinds#p> _:genid2147483668
+    
+    SubClassOf: 
+        <http://org.semanticweb.owlapi/error#Error2>,
+        <http://org.semanticweb.owlapi/error#Error7>
+    
+    
+Class: <http://example.org/kinds#F>
+
+    SubClassOf: 
+        <http://example.org/kinds#p> some <http://example.org/kinds#A>
+    
+    
+Class: <http://org.semanticweb.owlapi/error#Error1>
+
+    
+Class: <http://org.semanticweb.owlapi/error#Error2>
+
+    
+Class: <http://org.semanticweb.owlapi/error#Error3>
+
+    
+Class: <http://org.semanticweb.owlapi/error#Error4>
+
+    
+Class: <http://org.semanticweb.owlapi/error#Error5>
+
+    
+Class: <http://org.semanticweb.owlapi/error#Error6>
+
+    SubClassOf: 
+        <http://example.org/kinds#D>
+    
+    
+Class: <http://org.semanticweb.owlapi/error#Error7>
+
+    
+Class: owl:Thing
+
+    
+Individual: _:genid2147483668
+
+    Annotations: 
+        owl:cardinality "6"^^xsd:nonNegativeInteger
+    
+    
+Individual: _:genid2147483669
+
+    Annotations: 
+        rdfs:label "five",
+        owl:cardinality "5"^^xsd:nonNegativeInteger
+    
+    
+Individual: _:genid2147483670
+
+    Annotations: 
+        owl:minQualifiedCardinality "7"^^xsd:nonNegativeInteger
+    
+    
+Individual: _:genid2147483671
+
+    Annotations: 
+        owl:maxCardinality "11"^^xsd:nonNegativeInteger
+    
+    
+Individual: _:genid2147483672
+
+    Annotations: 
+        owl:minCardinality "1"^^xsd:nonNegativeInteger
+    
+    
+Individual: _:genid2147483673
+
+    Annotations: 
+        owl:minCardinality "8"^^xsd:nonNegativeInteger
+    
+    
+Individual: _:genid2147483674
+
+    Annotations: 
+        owl:maxCardinality "9"^^xsd:nonNegativeInteger
+    
+    
+Individual: _:genid2147483675
+
+    Annotations: 
+        owl:maxCardinality "4"^^xsd:nonNegativeInteger
+    
+    
+Individual: _:genid2147483676
+
+    Annotations: 
+        owl:minCardinality "10"^^xsd:nonNegativeInteger
+    
+    
+Rule: 
+    <http://org.semanticweb.owlapi/error#Error1>(?x) -> <http://example.org/kinds#A>(?x)
+

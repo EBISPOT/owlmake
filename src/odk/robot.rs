@@ -1298,6 +1298,15 @@ fn launcher_len(toks: &[String], robot_prefix: &str) -> usize {
     i
 }
 
+/// The catalog the words of a launcher name (`robot --catalog FILE`, or
+/// `--catalog=FILE`), the first where they name several.
+pub(super) fn launcher_catalog(launcher: &[String]) -> Option<String> {
+    launcher.iter().enumerate().find_map(|(at, word)| match word.strip_prefix("--catalog")? {
+        "" => launcher.get(at + 1).cloned(),
+        rest => rest.strip_prefix('=').map(str::to_string),
+    })
+}
+
 /// The prefix options a command line states, as [`Op::Prefixes`] records them.
 #[derive(Clone, Default, PartialEq)]
 struct PrefixOptions {
@@ -1390,6 +1399,18 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             }
         }
     }
+    // A catalog named before any command is the one every command of the chain
+    // opens its documents by, whatever a command names itself. The one `$(ROBOT)`
+    // names is the plan's own, which a step has no need to say; a line that starts
+    // another program and names none has the conventional one.
+    let ahead = launcher_catalog(&toks[..i]);
+    let plans_own = launcher_catalog(&tokenize(robot_prefix));
+    let unnamed = plans_own.as_ref().map(|_| super::planner::CONVENTIONAL_CATALOG.to_string());
+    let opened_by = |own: Option<String>| {
+        ahead.clone().or(own).or_else(|| unnamed.clone()).filter(|file| plans_own.as_ref() != Some(file))
+    };
+    // The catalog of the document the chain works on, where that is not the plan's.
+    let mut chain_catalog: Option<String> = None;
     // The options the model's context is made of as the next command starts.
     let mut in_force = PrefixOptions::default();
     // Whether an input has been named yet: the chain's first is the input of
@@ -1436,7 +1457,8 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                 }
                 // Which file the chain opens is known when the command reads its
                 // pattern: the chain starts from no ontology.
-                steps.push(Step::Boundary { input: None, catalog: None });
+                let own = opts.iter().find(|(k, _)| k == "--catalog").and_then(|(_, v)| v.first().cloned());
+                steps.push(Step::Boundary { input: None, catalog: opened_by(own) });
             }
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());
             if let Some(next) = next.filter(|n| !is_subcommand_token(n)) {
@@ -1463,17 +1485,31 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         // A catalog is what the documents the command opens find their imports by.
         // The chain's first command opens what the chain works on, and the step
         // that opens it says by which catalog; a command that opens nothing reads
-        // the option and does nothing with it. One run from its own command line is
-        // given its options as they stand.
+        // the option and does nothing with it.
         let named = |keys: [&str; 2]| {
             opts.iter().find(|(k, _)| keys.contains(&k.as_str())).and_then(|(_, v)| v.first().cloned())
         };
         let opens = named(["--input", "-i"]).or_else(|| named(["--input-iri", "-I"]));
         let is_op = matches!(step, Step::Op(_) | Step::Partial { .. });
-        let catalog_is_read = is_op && (first_command || opens.is_none());
-        if first_command && is_op {
-            if let (Some(catalog), Some(input)) = (named(["--catalog", "--catalog"]), opens.clone()) {
-                steps.push(Step::Boundary { input: Some(input), catalog: Some(catalog) });
+        let catalog_is_read = is_op && (ahead.is_some() || first_command || opens.is_none());
+        let own = named(["--catalog", "--catalog"]);
+        let own_document = opened_by(own.clone());
+        if first_command {
+            chain_catalog = own_document.clone();
+            if let (Some(catalog), Some(input)) = (&chain_catalog, &opens) {
+                steps.push(Step::Boundary { input: Some(input.clone()), catalog: Some(catalog.clone()) });
+            }
+        }
+        // A command run from its own command line reads its document again, so that
+        // line names the catalog it is read by. A `diff` that opens the chain names
+        // two documents instead, and its line stands as it is.
+        if let Step::OwlmakeCli { args, .. } = &mut step {
+            let catalog = if opens.is_some() { &own_document } else { &chain_catalog };
+            if *catalog != own && !(first_command && opens.is_none()) {
+                while let Some(at) = args.iter().position(|a| a == "--catalog") {
+                    args.drain(at..(at + 2).min(args.len()));
+                }
+                args.extend(catalog.iter().flat_map(|file| ["--catalog".to_string(), file.clone()]));
             }
         }
         // The options the command is given that the plan cannot carry out.
@@ -1493,7 +1529,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             // One that names no input finds no ontology's labels: it starts from
             // none, whatever the recipe has at hand.
             if first_command && !given("--input") && !given("--input-iri") {
-                steps.push(Step::Boundary { input: None, catalog: None });
+                steps.push(Step::Boundary { input: None, catalog: opened_by(None) });
             }
             // `--merge-after` writes the generated axioms alone where `-o` says,
             // and goes on with the merge. The command that opens the chain writes
@@ -1505,8 +1541,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             if given("--merge-after") {
                 if let Some((_, out)) = opts.iter().find(|(k, _)| k == "--output") {
                     if first_command {
-                        let catalog = named(["--catalog", "--catalog"]).filter(|_| catalog_is_read);
-                        merged_after = Some((*collapse_import_closure, opens.clone(), catalog));
+                        merged_after = Some((*collapse_import_closure, opens.clone(), chain_catalog.clone()));
                         *merge = false;
                         *collapse_import_closure = false;
                     } else if pending.is_none() && i >= toks.len() {

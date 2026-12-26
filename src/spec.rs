@@ -1284,14 +1284,18 @@ impl MergeInput {
 }
 
 /// The ontology an invocation opens: a file or an IRI, or one with the catalog it
-/// finds imports by.
+/// finds imports by. An invocation that opens none may name the catalog alone.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum InvocationInput {
     Named(String),
     /// The documents the invocation reads find their imports by `catalog`, in
     /// place of the plan's `catalog_file`.
-    ByCatalog { file: String, catalog: String },
+    ByCatalog {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<String>,
+        catalog: String,
+    },
 }
 
 /// How an extraction takes its module: a method's name, or one with what the
@@ -3505,10 +3509,10 @@ impl StepSpec {
             Step::Op(op) | Step::Partial { op, .. } => Self::from_op(op),
             Step::MayFail(cmd) => StepSpec::MayFail { steps: cmd.iter().map(StepSpec::from_step).collect() },
             Step::Boundary { input, catalog } => StepSpec::Boundary {
-                input: input.clone().map(|file| match catalog.clone() {
-                    Some(catalog) => InvocationInput::ByCatalog { file, catalog },
-                    None => InvocationInput::Named(file),
-                }),
+                input: match catalog.clone() {
+                    Some(catalog) => Some(InvocationInput::ByCatalog { file: input.clone(), catalog }),
+                    None => input.clone().map(InvocationInput::Named),
+                },
             },
             // `Inert` never reaches a plan (the planner drops it); mapped for
             // exhaustiveness only.
@@ -3966,7 +3970,7 @@ impl StepSpec {
         match self {
             StepSpec::Boundary { input } => {
                 let (input, catalog) = match input {
-                    Some(InvocationInput::ByCatalog { file, catalog }) => (Some(file), Some(catalog)),
+                    Some(InvocationInput::ByCatalog { file, catalog }) => (file, Some(catalog)),
                     Some(InvocationInput::Named(file)) => (Some(file), None),
                     None => (None, None),
                 };
@@ -7294,6 +7298,10 @@ mod format_floor_tests {
         // reads one that does not as it did: a target it would try last is tried in its
         // place here, which tells only for a name two of them fit equally well.
         //
+        // An invocation that opens no ontology may name the catalog the documents its
+        // steps read find their imports by (`input: {catalog: FILE}`). An older build
+        // wants a `file` beside it and refuses the file, so the floor stays.
+        //
         // What a command prints is read as the text of an assignment, with what stands before
         // and after it there (`as_assignment`), and a form field has no file that is sent on
         // one line (`join_lines`): it has the text its recipe's own command prints. Each
@@ -7303,7 +7311,7 @@ mod format_floor_tests {
         //
         // An `unmerge` may name the files a pattern does, as a `merge` does. An older build
         // takes a text there and refuses the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "6d37113090347fc7";
+        const PLAN_SCHEMA_DIGEST: &str = "633bbcf85f193d9a";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,

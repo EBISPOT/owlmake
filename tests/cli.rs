@@ -713,8 +713,9 @@ Ontology(<http://purl.obolibrary.org/obo/cl.owl>
     .unwrap();
 
     // A local component merged verbatim.
+    std::fs::create_dir_all(dir.join("components")).unwrap();
     std::fs::write(
-        p("component.ofn"),
+        p("components/component.ofn"),
         r#"Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
 Ontology(
   Declaration(Class(<http://purl.obolibrary.org/obo/CL_0000200>))
@@ -9783,6 +9784,174 @@ fn a_statement_left_unread_is_named() {
     }
 }
 
+/// No axiom relates two annotation properties as equivalent or disjoint, and no
+/// class expression restricts one. A statement of the first kind is left unread and
+/// named on the console; a cardinality restriction is a class of the reader's own
+/// making, numbered on through the run and an import's before its importer's, and
+/// its cardinality annotates the node. Between properties that are both object or
+/// both data properties, whatever else they are, each is what it says. As ROBOT
+/// 1.9.11 reads and writes the document in every syntax, reads its own RDF/XML of it
+/// back, merges it into a document that imports it, and merges the two in one run;
+/// the same twice.
+#[test]
+fn an_axiom_or_restriction_on_annotation_properties_is_read_as_robot_reads_it() {
+    let name = "annotation-property-axioms";
+    let source = format!("{name}.owl");
+    for format in ["ofn", "owl", "ttl", "omn"] {
+        let made = convert_fixture(&source, &format!("{name}.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("{name}.robot.{format}")), "{format}");
+    }
+    let reread = convert_fixture(&format!("{name}.robot.owl"), &format!("{name}.reread.ofn"), &[]);
+    assert_eq!(reread, fixture_text(&format!("{name}.reread.robot.ofn")), "read back");
+
+    let dir = tmp(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let importer = robot_fixture(&format!("{name}-importer.owl"));
+    let source = robot_fixture(&source);
+    let (catalog, out) = (dir.join("catalog-v001.xml"), dir.join("out.ofn"));
+    std::fs::write(
+        &catalog,
+        format!(
+            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><uri name=\"http://example.org/kinds\" uri=\"{}\"/></catalog>",
+            source.display()
+        ),
+    )
+    .unwrap();
+    // Merge the importer, after the commands `before` it.
+    let merge = |before: &[&std::ffi::OsStr], options: &[&str]| {
+        let mut run = bin();
+        run.args(before).args(["merge", "--catalog"]).arg(&catalog).arg("--input").arg(&importer);
+        run.args(options).arg("--output").arg(&out).output().unwrap()
+    };
+    let run = merge(&[], &[]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        fixture_text(&format!("{name}-importer.merged.robot.ofn")),
+        "merged with its import"
+    );
+    let run = merge(&["merge".as_ref(), "--input".as_ref(), source.as_ref()], &["--include-annotations", "true"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(&format!("{name}.chain.robot.ofn")), "in one run");
+
+    // What is named, and that `--strict` takes neither.
+    let convert = |options: &[&str]| {
+        bin().args(["convert", "--input"]).arg(&source).args(options).arg("--output").arg(&out).output().unwrap()
+    };
+    let run = convert(&[]);
+    let said = String::from_utf8_lossy(&run.stdout).to_string();
+    let (made, unread) = said.split_once(" ERROR org.obolibrary.robot.IOHelper - ").expect("nothing is named unread");
+    assert_eq!(unread, fixture_text(&format!("{name}.unread.txt")));
+    let classes = made.matches("Entity not properly recognized, missing triples in input?").count();
+    assert_eq!(classes, 7, "{made}");
+    assert!(!convert(&["--strict"]).status.success(), "--strict takes a restriction on an annotation property");
+
+    // An annotation of such a statement goes with it, and nothing else does.
+    let annotated = dir.join("annotated.ttl");
+    for property in ["equivalentProperty", "propertyDisjointWith"] {
+        std::fs::write(
+            &annotated,
+            format!(
+                "@prefix : <http://example.org/kinds#> .\n\
+                 @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+                 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                 <http://example.org/kinds> a owl:Ontology .\n\
+                 :p a owl:AnnotationProperty ; rdfs:label \"p\" ; owl:{property} :q .\n\
+                 :q a owl:AnnotationProperty .\n\
+                 [ a owl:Axiom ; owl:annotatedSource :p ; owl:annotatedProperty owl:{property} ;\n\
+                 owl:annotatedTarget :q ; rdfs:comment \"why\" ] .\n"
+            ),
+        )
+        .unwrap();
+        let run = bin().args(["convert", "--input"]).arg(&annotated).arg("--output").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{property}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let axioms: Vec<&str> =
+            written.lines().filter(|l| l.contains('(') && !l.starts_with(['#', 'P', 'O'])).collect();
+        assert_eq!(
+            axioms,
+            [
+                "Declaration(AnnotationProperty(:p))",
+                "Declaration(AnnotationProperty(:q))",
+                "AnnotationAssertion(rdfs:label :p \"p\")"
+            ],
+            "{property}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A restriction on an annotation property that also states something it is read by, an
+/// intersection or a filler, is that expression, and a cardinality it states annotates
+/// the node. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_cardinality_on_an_annotation_property_annotates_a_node_read_by_something_else() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("leftover-cardinality.owl", &format!("leftover-cardinality.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("leftover-cardinality.robot.{format}")), "{format}");
+    }
+}
+
+/// What an RDF document types `rdfs:Class` is a class: it is declared, an annotation of
+/// the type annotates the declaration, and a blank node of the type is a class
+/// expression. As the value of an annotation it is an IRI like any other. As ROBOT
+/// 1.9.11 writes the document.
+#[test]
+fn an_rdfs_class_is_declared_a_class() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("rdfs-class.owl", &format!("rdfs-class.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("rdfs-class.robot.{format}")), "{format}");
+    }
+}
+
+/// A property that no statement gives a kind has the one its `rdfs:range` is of: a data
+/// property where that is a data range, an object property where it is a class. Its
+/// values are then data or individuals, and its sub-properties are of the same kind,
+/// while an `owl:equivalentProperty` to one without a kind relates nothing. One declared
+/// an annotation property stays one. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_property_without_a_kind_has_that_of_its_range() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("property-kind-by-range.owl", &format!("kind-by-range.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("property-kind-by-range.robot.{format}")), "{format}");
+    }
+    let (input, output) = (tmp("kind-by-range-strict.ttl"), tmp("kind-by-range-strict.ofn"));
+    let document = "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+        <http://example.org/date> rdfs:range rdfs:Literal .\n";
+    std::fs::write(&input, document).unwrap();
+    for (strict, kinds) in [(false, 1), (true, 0)] {
+        let mut run = bin();
+        run.arg("convert").args(strict.then_some("--strict")).arg("-i").arg(&input).arg("-o").arg(&output);
+        assert!(run.output().unwrap().status.success());
+        let made = std::fs::read_to_string(&output).unwrap();
+        assert_eq!(made.matches("Declaration(DataProperty(").count(), kinds, "strict: {strict}");
+    }
+}
+
+/// A blank node with an `owl:onProperty` is the restriction it describes, whether the
+/// document types it a restriction, a class or a data range, and one that is an
+/// intersection too is read as that. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_restriction_typed_as_a_class_is_a_restriction() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("restriction-typed-as-class.owl", &format!("restriction-as-class.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("restriction-typed-as-class.robot.{format}")), "{format}");
+    }
+}
+
+/// What an anonymous individual is annotated by under OWL's own annotation properties is
+/// annotated in turn by the document's axiom nodes, as an annotation under any other
+/// property is: by several, one of them with an annotation of its own, and by one that
+/// alone makes the statement. As ROBOT 1.9.11 writes the document.
+#[test]
+fn an_owl_annotation_of_an_anonymous_individual_keeps_its_annotations() {
+    for format in ["ofn", "owl"] {
+        let made = convert_fixture("annotated-owl-annotations.owl", &format!("annotated-owl.{format}"), &[]);
+        assert_eq!(made, fixture_text(&format!("annotated-owl-annotations.robot.{format}")), "{format}");
+    }
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]
@@ -16364,6 +16533,29 @@ fn a_chain_gives_each_command_the_ontology_or_its_closure() {
         assert_eq!(&made[name], text, "{name}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An option ahead of the first command of a chain is each command's: the catalog there
+/// finds what the document of a later command imports, whatever the commands before it
+/// read, and is read where that command names one of its own as well. Each line of
+/// `chains.txt` is a chain, and `robot/` holds the ontologies ROBOT 1.9.11 writes for
+/// them.
+#[test]
+fn a_catalog_ahead_of_a_chain_is_every_commands() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/leading-catalog");
+    let dir = tmp("leading-catalog");
+    for (name, text) in tree(&fixtures) {
+        std::fs::create_dir_all(dir.join(&name).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(&name), text).unwrap();
+    }
+    for chain in std::fs::read_to_string(fixtures.join("chains.txt")).unwrap().lines() {
+        let args = chain.split_whitespace();
+        let run = bin().current_dir(&dir).args(["--catalog", "there.xml"]).args(args).output().unwrap();
+        assert!(run.status.success(), "{chain}: {}", String::from_utf8_lossy(&run.stderr));
+    }
+    for (name, want) in tree(&fixtures.join("robot")) {
+        assert_eq!(std::fs::read_to_string(dir.join(&name)).unwrap(), want, "{name}");
+    }
 }
 
 /// An OBO document comments an entity that an ontology it imports labels, where
