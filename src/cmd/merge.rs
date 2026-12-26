@@ -645,34 +645,27 @@ fn collapse_inverse_pairs(model: &mut Model) {
 
 /// A literal typed `xsd:string` and the same text untyped are one literal, so
 /// two axioms that differ only there are one axiom. This is the form the
-/// comparison is made in: every `xsd:string` literal of an axiom untyped.
-fn untyped_strings(ac: &AnnotatedComponent<RcStr>) -> Option<AnnotatedComponent<RcStr>> {
+/// comparison is made in: every `xsd:string` literal of an axiom untyped, those
+/// in its annotations and in its class expressions included. None for an axiom
+/// that has no such literal.
+pub(crate) fn untyped_strings(ac: &AnnotatedComponent<RcStr>) -> Option<AnnotatedComponent<RcStr>> {
+    use horned_owl::visitor::mutable::{VisitMut, WalkMut};
     const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
-    let mut changed = false;
-    let mut av = |v: &AnnotationValue<RcStr>| -> AnnotationValue<RcStr> {
-        match v {
-            AnnotationValue::Literal(Literal::Datatype { literal, datatype_iri })
-                if datatype_iri.as_ref() == XSD_STRING =>
-            {
-                changed = true;
-                AnnotationValue::Literal(Literal::Simple { literal: literal.clone() })
+    struct Untype(bool);
+    impl VisitMut<RcStr> for Untype {
+        fn visit_literal(&mut self, l: &mut Literal<RcStr>) {
+            if let Literal::Datatype { literal, datatype_iri } = l {
+                if datatype_iri.as_ref() == XSD_STRING {
+                    *l = Literal::Simple { literal: std::mem::take(literal) };
+                    self.0 = true;
+                }
             }
-            other => other.clone(),
         }
-    };
-    let ann: BTreeSet<Annotation<RcStr>> =
-        ac.ann.iter().map(|a| Annotation { ap: a.ap.clone(), av: av(&a.av), ann: a.ann.clone() }).collect();
-    let component = match &ac.component {
-        Component::AnnotationAssertion(aa) => Component::AnnotationAssertion(AnnotationAssertion {
-            subject: aa.subject.clone(),
-            ann: Annotation { ap: aa.ann.ap.clone(), av: av(&aa.ann.av), ann: aa.ann.ann.clone() },
-        }),
-        Component::OntologyAnnotation(oa) => Component::OntologyAnnotation(
-            horned_owl::model::OntologyAnnotation(Annotation { ap: oa.0.ap.clone(), av: av(&oa.0.av), ann: oa.0.ann.clone() }),
-        ),
-        c => c.clone(),
-    };
-    changed.then_some(AnnotatedComponent { component, ann })
+    }
+    let mut walk = WalkMut::new(Untype(false));
+    let mut untyped = ac.clone();
+    walk.annotated_component(&mut untyped);
+    walk.into_visit().0.then_some(untyped)
 }
 
 /// The axioms already in a merge result, in the form two axioms are compared

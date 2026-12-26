@@ -19,7 +19,8 @@
 //! * a set-valued field (operands, members, facet restrictions) compares its
 //!   members in sorted order, one by one, and then by size — members that compare
 //!   equal count once;
-//! * a literal compares by datatype, then lexical form, then language tag. An
+//! * a literal compares by datatype, then lexical form, then language tag, or by
+//!   lexical form first in the OWL API 4.5.6 profile (`Model::owlapi_456`). An
 //!   untyped literal keys as `rdf:PlainLiteral`, or as `xsd:string` in a document
 //!   that types its untyped literals (`Model::plain_literals_typed`); a
 //!   language-tagged one as `rdf:PlainLiteral`;
@@ -79,11 +80,20 @@ where
 pub struct NaturalOrder {
     /// The document types its untyped literals `xsd:string`.
     pub plain_literals_typed: bool,
+    /// Literals compare by their text before their datatype, and a plain one and the
+    /// `xsd:string` one of its text are equal, as in the OWL API 4.5.6 profile
+    /// ([`Model::owlapi_456`](crate::model::Model::owlapi_456)).
+    pub text_first: bool,
 }
 
 impl NaturalOrder {
     pub fn new(plain_literals_typed: bool) -> NaturalOrder {
-        NaturalOrder { plain_literals_typed }
+        NaturalOrder { plain_literals_typed, text_first: false }
+    }
+
+    /// This order, with literals compared by their text first if `text_first`.
+    pub fn with_text_first(self, text_first: bool) -> NaturalOrder {
+        NaturalOrder { text_first, ..self }
     }
 
     /// Compare two sets: members in sorted order, then size.
@@ -132,9 +142,15 @@ impl NaturalOrder {
                 _ => String::new(),
             }
         };
-        iri_cmp(self.literal_datatype(a), self.literal_datatype(b))
-            .then_with(|| str_cmp(a.literal(), b.literal()))
-            .then_with(|| str_cmp(&lang(a), &lang(b)))
+        let datatype = || iri_cmp(self.literal_datatype(a), self.literal_datatype(b));
+        let text = || str_cmp(a.literal(), b.literal());
+        let strings = || crate::io::owlfunc::is_string(a) && crate::io::owlfunc::is_string(b);
+        let order = match self.text_first {
+            true if strings() => text(),
+            true => text().then_with(datatype),
+            false => datatype().then_with(text),
+        };
+        order.then_with(|| str_cmp(&lang(a), &lang(b)))
     }
 
     /// Named individuals (1005) precede anonymous ones (1007); each compares by
@@ -674,6 +690,18 @@ mod tests {
         assert_eq!(order.literal(&plain, &en), Ordering::Less);
         // Typed as xsd:string, the same plain literal sorts after anyURI.
         assert_eq!(NaturalOrder::new(true).literal(&plain, &typed), Ordering::Greater);
+        // Compared by text first, "a" sorts before "b" whatever the datatypes, and
+        // of one text the datatype decides before the language.
+        let order = order.with_text_first(true);
+        assert_eq!(order.literal(&plain, &typed), Ordering::Greater);
+        let uri = Literal::Datatype {
+            literal: "b".into(),
+            datatype_iri: b.iri("http://www.w3.org/2001/XMLSchema#anyURI"),
+        };
+        assert_eq!(order.literal(&en, &uri), Ordering::Less);
+        let string = Literal::Datatype { literal: "b".into(), datatype_iri: b.iri(XSD_STRING) };
+        assert_eq!(order.literal(&plain, &string), Ordering::Equal);
+        assert_eq!(NaturalOrder::new(false).literal(&plain, &string), Ordering::Less);
     }
 
     #[test]
