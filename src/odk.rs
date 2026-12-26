@@ -241,6 +241,9 @@ fn parse_configuration_under(
     // against the process cwd.
     make.base_dir = Some(dir.to_path_buf());
     make.refuse_files_not_read();
+    if under.flags.is_empty() {
+        make.take_switches_of_another_half();
+    }
     // The release version is a run input too, so the configuration resolves it to
     // a reference and records what it defaults to.
     make.name_prerequisites_as_ruled();
@@ -434,6 +437,9 @@ fn configuration_under(
         }
     }
     make.refuse_files_not_read();
+    if under.flags.is_empty() {
+        make.take_switches_of_another_half();
+    }
     make.name_prerequisites_as_ruled();
     make.join_pattern_rules();
     make.bind_release_version();

@@ -1873,6 +1873,7 @@ fn differing_assignments(plan: &Plan, given: &[(String, String)]) -> std::collec
         let same = match &planned {
             _ if read_first_otherwise(plan, name, value) => false,
             Some(planned) if crate::plan::same_value(planned, value) => true,
+            Some(planned) if plan.switches().contains(name) => plan.words_of(name).alike(planned, value),
             Some(planned) if name == crate::plan::LAUNCHER => {
                 crate::plan::same_launcher(planned, value, plan.catalog_file.as_deref())
             }

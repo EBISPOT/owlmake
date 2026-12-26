@@ -519,9 +519,13 @@ impl Plan {
     }
 
     /// Take the variables of the configuration as they are in a run that turns
-    /// on the switches `on` says ([`Plan::switch_variables`]).
+    /// on the switches `on` says ([`Plan::switch_variables`]). Each case is left with the
+    /// switches it is of and nothing more: a run may give those either value still.
     pub fn take_variables(&mut self, on: &dyn Fn(&str) -> bool) {
-        let cases = std::mem::take(&mut self.switch_variables);
+        let cases = self.switch_variables.clone();
+        for case in &mut self.switch_variables {
+            (case.fixed, case.assigned) = Default::default();
+        }
         for case in answering(&cases, |case| &case.of, on) {
             // A switch another one gives another value has that one here.
             let values = case.fixed.iter().map(|(name, value)| (name, Some(value)));

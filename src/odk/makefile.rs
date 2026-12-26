@@ -628,6 +628,17 @@ pub struct MakeModel {
     /// Whether a half of a conditional this resolution does not take includes a file whose
     /// name only the other resolution tells: what it assigns is not known here.
     leaves_a_file_unread: bool,
+    /// The variables a line in a half of a conditional this resolution does not take
+    /// assigns, other than as a default or to stand whatever a run gives them.
+    assigned_in_another_half: std::collections::BTreeSet<String>,
+    /// The variables a conditional in such a half compares with a boolean word, below such
+    /// a line, and nothing here assigns: each with the texts it is compared with.
+    switches_in_another_half: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The variables a line of the configuration that is no conditional refers to,
+    /// whichever half of a conditional it stands in.
+    read_by_lines: std::collections::HashSet<String>,
+    /// The variables a conditional this resolution comes to tests.
+    pub(super) comes_to_test: std::collections::BTreeSet<String>,
     /// Whether a line of the configuration assigns `.DEFAULT_GOAL`.
     assigns_the_goal: bool,
     /// What `$(.DEFAULT_GOAL)` holds in each place the configuration reads it.
@@ -1175,6 +1186,9 @@ impl MakeModel {
         for line in lines {
             let directive = (!line.starts_with('\t')).then(|| parse_conditional(strip_comment(line).trim())).flatten();
             let mut names = read_in(line);
+            if directive.is_none() {
+                self.read_by_lines.extend(names.iter().cloned());
+            }
             names.extend(parse_assignment(line).map(|(name, _, _)| name.to_string()));
             if let Some(Directive::If(k) | Directive::ElseIf(k)) = &directive {
                 names.extend(Self::cond_var_names(k));
@@ -1277,6 +1291,9 @@ impl MakeModel {
                     }
                     self.apply_assignment(&name, op, &body.join("\n"));
                 }
+                if !active && op != "?=" && !modifiers.contains(&"override") {
+                    self.assigned_in_another_half.insert(name);
+                }
                 continue;
             }
             if let Some((optional, names)) = included::included(trimmed) {
@@ -1284,6 +1301,8 @@ impl MakeModel {
                 continue;
             }
             if !active {
+                let assigned = parse_assignment(&line).filter(|(_, op, _)| *op != "?=" && !modifiers.contains(&"override"));
+                self.assigned_in_another_half.extend(assigned.map(|(name, _, _)| name.to_string()));
                 continue;
             }
             if let Some((name, op, val)) = parse_assignment(&line) {
@@ -1667,10 +1686,56 @@ impl MakeModel {
     fn take_conditional(&mut self, dir: Directive, stack: &mut Vec<CondFrame>) {
         if let Directive::If(k) | Directive::ElseIf(k) = &dir {
             *self.comparing.borrow_mut() = Self::operands_alone(k);
+            let (own, around) = match (&dir, stack.split_last()) {
+                (Directive::ElseIf(_), Some((own, around))) => (Some(own), around),
+                _ => (None, &stack[..]),
+            };
+            match around.iter().all(|frame| frame.active) && !own.is_some_and(|own| own.taken) {
+                true => self.comes_to_test.extend(Self::cond_var_names(k)),
+                false => self.tested_in_another_half(k),
+            }
             self.consulted(k);
         }
         self.apply_conditional(dir, stack);
         self.comparing.borrow_mut().clear();
+    }
+
+    /// Note what the conditional `k`, which stands in a half this resolution does not
+    /// take, compares with a boolean word: a variable that half assigns above it and
+    /// nothing here does ([`MakeModel::take_switches_of_another_half`]).
+    fn tested_in_another_half(&mut self, k: &CondKind) {
+        if !self.tests_a_boolean(k) {
+            return;
+        }
+        for name in Self::cond_var_names(k) {
+            if self.assigned_in_another_half.contains(&name) && !self.vars.contains_key(&name) {
+                let words = self.words_compared_with(k, &name);
+                self.switches_in_another_half.entry(name).or_default().extend(words);
+            }
+        }
+    }
+
+    /// Take for switches the variables that one half of a conditional alone assigns and
+    /// tests, where this resolution takes the other: with `DEEP = false` and
+    /// `ifeq ($(DEEP),true)` inside `ifeq ($(FAST),true)`, a run gives `DEEP` either value
+    /// beside `FAST=true`, and no other run asks for it. Nothing here gives such a switch
+    /// a value. A variable a rule or an assignment reads as well is none: it
+    /// is what the run gives it where nothing assigns it. This is for a resolution under
+    /// the values the configuration gives its switches: one under another value of theirs
+    /// has the switches that one has.
+    pub(super) fn take_switches_of_another_half(&mut self) {
+        for (name, words) in std::mem::take(&mut self.switches_in_another_half) {
+            let is_another = self.vars.contains_key(&name)
+                || self.read_by_lines.contains(&name)
+                || self.comes_to_test.contains(&name)
+                || self.exports.contains_key(&name);
+            if is_another {
+                continue;
+            }
+            self.switch_vars.insert(name.clone());
+            self.compared_with.entry(name.clone()).or_default().extend(words);
+            self.cond_vars.entry(name).or_default();
+        }
     }
 
     /// Read the value of the switch `name` as a conditional on it does, which takes

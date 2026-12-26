@@ -4011,7 +4011,8 @@ fn attach_branches(
 /// says of it there, and one that is made otherwise carries that as a branch.
 ///
 /// Three switches or more are read together where each has a part with another of
-/// them in some target.
+/// them in some target, and where the others together are what comes to a conditional
+/// on the last: one inside both of theirs.
 ///
 /// A switch may have another value under the other half of another one, where the
 /// configuration makes the first of the second (`PAT = $(IMP)`) or assigns it inside a
@@ -4075,17 +4076,37 @@ fn attach_joint_branches(
         .flat_map(|a| (a + 1..halves.len()).map(move |b| (a, b)))
         .filter(|(a, b)| match *b >= first_held {
             true => *a < first_held && undone(*a, *b),
-            false => (another_goal[*a] && another_goal[*b]) || reach[*a].may_meet(&reach[*b]),
+            false => {
+                let comes_to = |a: usize, b: usize| comes_to_test(&halves[a].repo.make, halves[b], &make.comes_to_test);
+                (another_goal[*a] && another_goal[*b])
+                    || reach[*a].may_meet(&reach[*b])
+                    || comes_to(*a, *b)
+                    || comes_to(*b, *a)
+            }
         })
         .map(|(a, b)| vec![a, b])
         .collect();
+    // The variables a conditional tests in the readings under fewer values.
+    let mut tested: std::collections::BTreeSet<String> = make.comes_to_test.clone();
+    halves.iter().for_each(|half| tested.extend(half.repo.make.comes_to_test.iter().cloned()));
     while !sets.is_empty() {
         let mut larger: std::collections::BTreeSet<Vec<usize>> = Default::default();
+        let mut tested_together: std::collections::BTreeSet<String> = Default::default();
         for set in &sets {
             let of: Vec<&OtherHalf> = set.iter().map(|at| halves[*at]).collect();
             let values: SwitchValues = of.iter().flat_map(|half| half.values.clone()).collect();
             let Some(there) = repo.under(&values) else { continue };
             let mut half = OtherHalf::of(make, values, there);
+            // Each switch a conditional comes to be on under these values together.
+            for more in (0..halves.len()).filter(|more| !set.contains(more)) {
+                if comes_to_test(&half.repo.make, halves[more], &tested) {
+                    let mut set = set.clone();
+                    set.push(more);
+                    set.sort_unstable();
+                    larger.insert(set);
+                }
+            }
+            tested_together.extend(half.repo.make.comes_to_test.iter().cloned());
             // What reading them together asks for that no plan states, and reading
             // each of them alone did not.
             let asked: Vec<String> = half
@@ -4236,9 +4257,16 @@ fn attach_joint_branches(
                 }
             }
         }
+        tested.extend(tested_together);
         sets = larger.into_iter().collect();
     }
     (joint, only_there)
+}
+
+/// Whether a conditional the reading `there` of the configuration comes to tests a switch
+/// of `half`, and none of the readings that come to test `before` does.
+fn comes_to_test(there: &MakeModel, half: &OtherHalf, before: &std::collections::BTreeSet<String>) -> bool {
+    half.values.keys().any(|flag| there.comes_to_test.contains(flag) && !before.contains(flag))
 }
 
 /// How far one switch reaches: what of the configuration is another thing under its
@@ -5021,13 +5049,15 @@ fn switch_variables(make: &MakeModel, under_other_values: &[OtherHalf]) -> Vec<c
         let another = |name: &str| half.changed.contains(name) || fixed.contains_key(name) || !there.declares_as(make, name);
         let mut assigned: std::collections::BTreeMap<String, Option<String>> =
             there.assigned_among(&another).into_iter().filter(stated).collect();
-        // Another switch has another value there where the configuration makes it of the
-        // ones of this half (`PAT = $(IMP)`), or assigns it under one of them.
-        let of_switches = make.switch_vars.iter().filter_map(|flag| {
-            let value = Some(there.cond_vars.get(flag)?.trim().to_string());
-            differs(flag, &value).then(|| (flag.clone(), value))
+        // What a conditional of this half tests has another value there where the
+        // configuration makes it of the switches of this half (`PAT = $(IMP)`), or
+        // assigns it under one of them: another switch, or a variable whose value
+        // this half is written under.
+        let tested = there.cond_vars.iter().filter_map(|(name, value)| {
+            let value = Some(value.trim().to_string());
+            differs(name, &value).then(|| (name.clone(), value))
         });
-        assigned.extend(of_switches);
+        assigned.extend(tested);
         // What the cases of fewer switches come to, of the variables that are no
         // switch of this half.
         let said = crate::plan::answering(&cases, |case| &case.of, &|flag| half.has_on(flag));
