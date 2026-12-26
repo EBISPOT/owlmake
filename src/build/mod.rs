@@ -79,6 +79,10 @@ pub struct Repo<'a> {
     /// present. `IMP=true` alone only makes the group's rules exist, and a
     /// target of theirs runs when a prerequisite is newer, as any target does.
     pub rebuild_imports: bool,
+    /// The same of the mirrors group (`--rebuild mirrors`). Under `MIR=true` a
+    /// mirror is fetched again, and what is made from the mirrors —
+    /// `mirror/merged.owl` — is made again where one of them is newer.
+    pub rebuild_mirrors: bool,
     /// The mirrors / imports group was pinned EXPLICITLY this run (`MIR=false`,
     /// `IMP=false`, `--keep`). See [`ExecOpts::mirrors_pinned`]: it decides what
     /// a pin means for a file that is absent.
@@ -150,6 +154,7 @@ impl<'a> Repo<'a> {
             refresh_mirrors: opts.refresh_mirrors,
             refresh_imports: matches!(opts.imports_mode, ImportsMode::Fresh),
             rebuild_imports: opts.rebuild_imports,
+            rebuild_mirrors: opts.rebuild_mirrors,
             mirrors_pinned: opts.mirrors_pinned,
             imports_pinned: opts.imports_pinned,
             imports_off: opts.imports_off,
@@ -1000,6 +1005,9 @@ pub struct ExecOpts {
     /// outputs are present. Not implied by `IMP=true`, which only makes the
     /// group's rules exist.
     pub rebuild_imports: bool,
+    /// `--rebuild mirrors`, the same of the mirrors group: `MIR=true` does not
+    /// imply it.
+    pub rebuild_mirrors: bool,
     /// The artefacts this run was asked for, in the order asked. They are built
     /// in that order, each after what it needs; what the plan holds beyond them
     /// follows by name.
@@ -1010,6 +1018,42 @@ thread_local! {
     /// Where a step's console output goes while a target redirects it: the file
     /// the recipe's `> $@` names. Unset, it goes to standard output.
     static CONSOLE_FILE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+    /// The target whose recipe this thread runs, with what its rule says it needs
+    /// ([`as_the_recipe_of`]).
+    static RECIPE_OF: std::cell::RefCell<Option<(String, Vec<String>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run `steps` as the recipe of `a`. What a rule says its target needs is made
+/// before the recipe runs, and nothing else is: a step that reads a file which
+/// is not there and which the rule does not name fails, though another rule makes
+/// it ([`undeclared`]).
+///
+/// `None` runs them for an engine of the build's own, an import module's or the
+/// pattern products', which no rule lists the files of: what its steps read is
+/// made when they ask for it.
+fn as_the_recipe_of<T>(a: Option<&ArtefactPlan>, steps: impl FnOnce() -> T) -> T {
+    struct Before(Option<(String, Vec<String>)>);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            RECIPE_OF.with(|r| *r.borrow_mut() = self.0.take());
+        }
+    }
+    let of = a.map(|a| (a.target.clone(), a.needs.clone()));
+    let _before = Before(RECIPE_OF.with(|r| std::mem::replace(&mut *r.borrow_mut(), of)));
+    steps()
+}
+
+/// Why the file `name`, which is not there, is not made for the step that reads it:
+/// the recipe running is that of a target that does not say it needs it. `None`
+/// where it does, and where the step is an engine's.
+fn undeclared(repo: &Repo, name: &str) -> Option<String> {
+    RECIPE_OF.with(|r| {
+        let r = r.borrow();
+        let (target, needs) = r.as_ref()?;
+        let declared = needs.iter().any(|need| need == name || names_one_file(repo, need, name));
+        (!declared && target != name)
+            .then(|| format!("`{target}` does not say it needs it, so nothing makes it first"))
+    })
 }
 
 /// Print one line of a step's console output — to the file the target
@@ -1258,7 +1302,8 @@ pub fn refresh_one_mirror(repo: &OdkRepo, plan: &Plan, target: &str, id: &str, o
         }
     };
     update_mirror_inputs(&r, imp)?;
-    run_mirror_pipeline(&r, imp, &mirror_dir(&r).join(format!("{id}.owl")))?;
+    let dest = mirror_dir(&r).join(format!("{id}.owl"));
+    as_the_recipe_of(None, || run_mirror_pipeline(&r, imp, &dest))?;
     held.succeed();
     Ok(())
 }
@@ -1695,7 +1740,7 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
             && !plan.is_phony(&a.target)
             && !repo.needs_what_is_no_file(a)
             && std::iter::once(&out).chain(&repo.made_with(&a.target)).all(|made| {
-                is_up_to_date(repo, made, &a.needs, &a.order_only, a.input.as_deref())
+                is_up_to_date(repo, made, &a.needs, &a.order_only)
             })
         {
             status!("make: `{}` is up to date", a.target);
@@ -1860,9 +1905,10 @@ fn artefact_makers(plan: &Plan, stands: &dyn Fn(&str) -> bool) -> Vec<Vec<usize>
         .collect()
 }
 
-/// What `a` is made from, in the order it lists it.
+/// What `a` needs, in the order it lists it. The file its first step reads is among
+/// them where its rule says so, and is otherwise read as it stands.
 fn needed(a: &ArtefactPlan) -> impl DoubleEndedIterator<Item = &str> {
-    a.needs.iter().chain(a.input.iter()).map(String::as_str)
+    a.needs.iter().map(String::as_str)
 }
 
 /// The build order among `buildable` artefacts (plan indices, in build order)
@@ -1963,7 +2009,7 @@ fn modules_named<'p>(
     let mut seen: std::collections::HashSet<&str> = Default::default();
     let mut queue: Vec<&ArtefactPlan> = targets.collect();
     while let Some(a) = queue.pop() {
-        for need in a.needs.iter().chain(&a.input) {
+        for need in &a.needs {
             if seen.insert(need) {
                 queue.extend(repo.target(need));
             }
@@ -2367,7 +2413,9 @@ fn generate_patterns(repo: &Repo, plan: &Plan) -> Result<bool> {
         dosdp.steps.iter().cloned().map(crate::spec::StepSpec::into_step).collect();
     let steps = steps_with_files(repo, &steps)?.unwrap_or(steps);
     let work = made_work_dir(&repo.dir)?;
-    let mut defs = run_steps(repo, &steps, defs, &catalog, &work, Some(&dosdp.output), true, true, None, &mut Made::Nowhere)?;
+    let mut defs = as_the_recipe_of(None, || {
+        run_steps(repo, &steps, defs, &catalog, &work, Some(&dosdp.output), true, true, None, &mut Made::Nowhere)
+    })?;
     // `definitions.owl` declares only the default prefixes (`:` bound to the
     // ontology IRI plus `owl`/`rdf`/`xml`/`xsd`/`rdfs`), so OBO entity IRIs render
     // in full. That is the shape released pattern files carry; changing it would
@@ -3470,7 +3518,7 @@ fn remade(repo: &Repo, target: &str, a: &ArtefactPlan) -> bool {
     // are present", so a module already on disk is no answer.
     let forced = repo.always_make
         || (repo.rebuild_imports && is_import_target(repo, target))
-        || (repo.refresh_mirrors && is_mirror_target(repo, target));
+        || (repo.rebuild_mirrors && is_mirror_target(repo, target));
     if forced || repo.plan.is_phony(target) {
         return true;
     }
@@ -4134,7 +4182,9 @@ fn build_one_import(
     if made_by_its_rule(repo, imp, &imp.output) {
         return run_target_recipe_inner(repo, &imp.output, &mut Default::default());
     }
-    crate::io::imports::through(catalog, || build_import_module_steps(repo, plan, imp, catalog, work))
+    crate::io::imports::through(catalog, || {
+        as_the_recipe_of(None, || build_import_module_steps(repo, plan, imp, catalog, work))
+    })
 }
 
 fn build_import_module_steps(
@@ -4175,8 +4225,9 @@ fn build_import_module_steps(
     let mut model = crate::io::load(&src_path)?;
 
     // Drop globally-excluded IRIs (the plan's `exclude_iri_patterns`, e.g.
-    // `<…/GOCHE_*>`).
+    // `<…/GOCHE_*>`). The module's steps read the source without them.
     model = drop_excluded(model, plan)?;
+    model.read_from = Some(crate::model::ReadFrom::File(src_path.clone()));
 
     // The commands whose output the module's steps take run now, and the files
     // they refer to are read, the mirror being there to read.
@@ -5240,14 +5291,14 @@ fn run_steps(
                 crate::io::reset_anon_counter();
                 match input.as_deref() {
                     Some(first) if first.starts_with("http://") || first.starts_with("https://") => {
-                        model = crate::cmd::load_iri_via_catalog(first, None, catalog)?;
+                        model = open_iri(first, catalog)?;
                         pipe = None;
                     }
                     Some(first) => {
                         let p = step_input(repo, first, "invocation input")?.with_context(|| {
                             format!("invocation input `{first}` does not exist and cannot be built")
                         })?;
-                        model = crate::io::load(&p)?;
+                        model = open_file(&p)?;
                         pipe = Some(p);
                     }
                     // An invocation that names no input of its own starts from
@@ -5576,7 +5627,7 @@ fn ensure_mirror(repo: &Repo, imp: &crate::plan::ImportPlan, refresh: bool) -> R
         // A run asked for `mirror-<id>` before has run the steps.
         let name = mirror_name(&imp.id);
         let staged = memo_has(repo, &name) && repo.target(&name).is_none();
-        if staged || run_mirror_pipeline(repo, imp, &dest)? {
+        if staged || as_the_recipe_of(None, || run_mirror_pipeline(repo, imp, &dest))? {
             install_staged_mirror(repo, &imp.id, &dest)?;
         }
         if !dest.exists() {
@@ -5746,7 +5797,7 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
     // where it was read from one.
     let (model, src) = match fetched {
         _ if reads_no_ontology => (crate::model::Model::unopened(), None),
-        Some(p) => crate::io::load(&p).map(|model| (model, Some(p)))?,
+        Some(p) => open_file(&p).map(|model| (model, Some(p)))?,
         None if matches!(opening, Some(Step::Op(op)) if opens_an_ontology(op)) => {
             (crate::model::Model::unopened(), None)
         }
@@ -5763,7 +5814,9 @@ fn run_mirror_pipeline(repo: &Repo, imp: &crate::plan::ImportPlan, dest: &Path) 
             // The recipe reads the IRI as the ontology it names (`convert
             // -I`), and it is read here as that command reads one: the IRI's
             // name decides whether what it answers with is a gzip file.
-            (crate::io::load_iri(&imp.source, None)?, None)
+            let mut model = crate::io::load_iri(&imp.source, None)?;
+            model.read_from = Some(crate::model::ReadFrom::Iri(imp.source.clone()));
+            (model, None)
         }
     };
     let rel = dest.strip_prefix(&repo.dir).unwrap_or(dest).to_string_lossy().to_string();
@@ -6475,7 +6528,9 @@ fn run_artefact(
 ) -> Result<()> {
     // The plan's catalog is where every document these steps read finds its
     // imports, when it names them as much as when they are read.
-    crate::io::imports::through(catalog, || run_artefact_steps(repo, a, catalog, work, out_dir, out))
+    crate::io::imports::through(catalog, || {
+        as_the_recipe_of(Some(a), || run_artefact_steps(repo, a, catalog, work, out_dir, out))
+    })
 }
 
 fn run_artefact_steps(
@@ -6570,8 +6625,10 @@ fn run_artefact_steps(
                 assumed_new(repo, i) || skip_missing_intermediate(repo, &a.target, i);
             // A mirror is as buildable as a planned target — `resolve_input`
             // fetches it — so reaching here with one means that fetch FAILED,
-            // and carrying on from an empty model would bury the failure.
-            let buildable = repo.target(i).is_some() || mirror_import_for(repo, i).is_some();
+            // and carrying on from an empty model would bury the failure. What the
+            // target does not say it needs is made for it by neither.
+            let undeclared = undeclared(repo, i);
+            let buildable = undeclared.is_none() && (repo.target(i).is_some() || mirror_import_for(repo, i).is_some());
             // An input whose build waits for this one, a target this one is
             // built on the way to, is read as it stands: nothing makes it before
             // the recipe reads it.
@@ -6593,9 +6650,10 @@ fn run_artefact_steps(
                 && !not_built_this_run
                 && (!buildable || circular.is_some())
                 && !repo.plan.is_phony(i);
-            let why = match &circular {
-                Some(c) => format!(": {}", c.unmade()),
-                None => ", and no rule builds it".to_string(),
+            let why = match (&circular, &undeclared) {
+                (Some(c), _) => format!(": {}", c.unmade()),
+                (None, Some(why)) if repo.target(i).is_some() => format!(", and {why}"),
+                (None, _) => ", and no rule builds it".to_string(),
             };
             if absent && opens_on_input(&a.steps, i) {
                 bail!("input `{i}` of `{}` does not exist{why}", a.target);
@@ -6753,6 +6811,7 @@ fn run_artefact_steps(
             && !step_writes_target(&a.steps, &a.target)
             && !a.steps.iter().any(|s| matches!(s, Step::File(op) if copied_onto(repo, op, &a.target).is_some()));
         let mut made = Made::Nowhere;
+        model.read_from = threaded_from.clone().map(crate::model::ReadFrom::File);
         let mut model = run_steps(
             repo,
             &a.steps,
@@ -6826,6 +6885,7 @@ fn run_artefact_steps(
         // the same documents.
         prime_banner_docs(repo, &mut m, catalog, &a.target, &a.steps)?;
         threaded_from = a.input.as_deref().and_then(|t| resolve_repo_file(repo, t)).or(Some(input));
+        m.read_from = threaded_from.clone().map(crate::model::ReadFrom::File);
         m
     };
 
@@ -6935,14 +6995,14 @@ fn run_artefact_steps(
                     // run-time failure on whichever repo has a recipe of that
                     // shape — `--input-iri` on an artefact's own pipeline.
                     Some(first) if first.starts_with("http://") || first.starts_with("https://") => {
-                        model = crate::cmd::load_iri_via_catalog(first, None, catalog)?;
+                        model = open_iri(first, catalog)?;
                         threaded_from = None;
                     }
                     Some(first) => {
                         let p = resolve_repo_file(repo, first).with_context(|| {
                             format!("invocation input `{first}` of `{}` does not exist", a.target)
                         })?;
-                        model = crate::io::load(&p)?;
+                        model = open_file(&p)?;
                         threaded_from = Some(p);
                     }
                     None => {
@@ -7424,7 +7484,7 @@ fn prereq_is_newer(repo: &Repo, p: &ArtefactPlan) -> bool {
     let own = repo.target_file(&p.target).and_then(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok());
     let Some(made) = repo.made_at(&p.target).or(own) else { return false };
     repo.needs_what_is_no_file(p)
-        || p.needs.iter().chain(&p.input).any(|need| {
+        || p.needs.iter().any(|need| {
             assumed_new(repo, need) || (!p.order_only.contains(need) && newer_than(repo, need, made))
         })
 }
@@ -7579,12 +7639,11 @@ fn is_up_to_date(
     target: &Path,
     needs: &[String],
     order_only: &[String],
-    input: Option<&str>,
 ) -> bool {
     let Ok(t) = std::fs::metadata(target).and_then(|m| m.modified()) else {
         return false;
     };
-    for need in needs.iter().map(String::as_str).chain(input) {
+    for need in needs {
         // An order-only prerequisite decides WHEN a rule may run, never whether it
         // must: it is built first if it is missing, and its age says nothing about
         // the target's. `tmp/stamp-component-<x>.owl: | $(TMPDIR)` is the shape,
@@ -8197,6 +8256,20 @@ fn write_part_way(
     .with_context(|| format!("writing {}", out.display()))
 }
 
+/// Read the file a pipeline opens on.
+fn open_file(path: &Path) -> Result<crate::model::Model> {
+    let mut model = crate::io::load(path)?;
+    model.read_from = Some(crate::model::ReadFrom::File(path.to_path_buf()));
+    Ok(model)
+}
+
+/// Read the IRI a pipeline opens on, where the plan's catalog finds it.
+fn open_iri(iri: &str, catalog: &BTreeMap<String, PathBuf>) -> Result<crate::model::Model> {
+    let mut model = crate::cmd::load_iri_via_catalog(iri, None, catalog)?;
+    model.read_from = Some(crate::model::ReadFrom::Iri(iri.to_string()));
+    Ok(model)
+}
+
 /// Run `op` on `model`. The prefixes a command reads its CURIEs with, and the
 /// ones what it writes declares, are the command line's, not the document's: an
 /// op that builds a document afresh hands them on as they were, and only a
@@ -8228,6 +8301,7 @@ fn apply_op(
     }
     let mut out = run_op(repo, op, model, catalog, work, closure, pipeline_input)?;
     out.unopened = false;
+    out.read_from = None;
     out.context = context;
     out.added_prefixes = added;
     Ok(out)
@@ -8251,9 +8325,7 @@ fn run_op(
     catalog: &BTreeMap<String, PathBuf>,
     work: &Path,
     closure: Option<&crate::model::Model>,
-    // The file the threaded model was loaded from, if any. `merge -i $<` names
-    // the SAME file the pipeline already read, and it must be read once — see
-    // `Op::Merge` below.
+    // The file the threaded model was loaded from, if any.
     pipeline_input: Option<&Path>,
 ) -> Result<crate::model::Model> {
     let mut model = model;
@@ -8275,19 +8347,7 @@ fn run_op(
                 *annotate_defined_by,
                 *annotate_derived_from,
             );
-            let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
-            // The pipeline input is ALREADY this model. `merge -i $<` is one read of
-            // one file; owlmake loads `$<` to start the chain and then reaches this
-            // op with `$<` still listed as an input, so merging it again would read
-            // it twice. The axioms and prefixes survive that (both go into sets),
-            // but an RDF/XML or Turtle parse numbers its anonymous individuals from
-            // the run's counter, so a second read would add a second copy of each
-            // under new ids. Compared canonically: the chain resolves `$<` through `resolve_input`
-            // (which may hand back a file of the output directory) and this op through
-            // `resolve_repo_file`, so the two spellings of one file need not match.
-            let mut threaded = pipeline_input.and_then(|p| p.canonicalize().ok());
-            // Each input in turn, as a file to read or an IRI to fetch, with
-            // whether the model is that input.
+            // Each input in turn, as a file to read or an IRI to fetch.
             let mut sources: Vec<(Option<PathBuf>, &String)> = Vec::new();
             for inp in inputs {
                 // `-I/--input-iri`: the input is fetched, not opened. It reaches
@@ -8315,55 +8375,80 @@ fn run_op(
                 let files = crate::cmd::merge::expand_glob(pattern, &repo.dir)?;
                 sources.extend(files.into_iter().map(|file| (Some(file), pattern)));
             }
-            // With no ontology to merge into, the first input is the one the
-            // others are merged into.
-            if model.unopened {
-                model = match sources.first() {
-                    Some((Some(p), _)) => {
-                        threaded = p.canonicalize().ok();
-                        crate::io::load(p)?
-                    }
-                    Some((None, iri)) => crate::cmd::load_iri_via_catalog(iri, None, catalog)?,
-                    None => bail!("MISSING INPUT ERROR at least one --input is required"),
-                };
+            let read = |(path, inp): &(Option<PathBuf>, &String)| match path {
+                Some(p) => crate::io::load(p),
+                None => crate::cmd::load_iri_via_catalog(inp, None, catalog),
+            };
+            // One input may BE this model: the pipeline read it to open the
+            // command, and no command has worked on it since. `merge -i $<` is one
+            // read of one file. Every other mention is a read of its own, so an
+            // ontology named twice brings its anonymous individuals twice, each
+            // time numbered afresh. Files are compared canonically: the pipeline
+            // resolves `$<` through `resolve_input` (which may hand back a file of
+            // the output directory) and this op through `resolve_repo_file`, so the
+            // two spellings of one file need not match.
+            let opened = match model.read_from.take() {
+                // With no ontology to merge into, the first input is the one the
+                // others are merged into.
+                _ if model.unopened => {
+                    let Some(first) = sources.first() else {
+                        bail!("MISSING INPUT ERROR at least one --input is required")
+                    };
+                    model = read(first)?;
+                    Some(0)
+                }
+                Some(crate::model::ReadFrom::File(from)) => from.canonicalize().ok().and_then(|from| {
+                    sources.iter().position(|(p, _)| p.as_ref().is_some_and(|p| p.canonicalize().is_ok_and(|p| p == from)))
+                }),
+                Some(crate::model::ReadFrom::Iri(from)) => {
+                    sources.iter().position(|(p, inp)| p.is_none() && **inp == from)
+                }
+                None => None,
+            };
+            if let Some(opened) = opened {
+                sources.remove(opened);
             }
-            let is_threaded = |p: &Path| {
-                threaded.is_some() && p.canonicalize().ok() == threaded
+            // A *stamp* — an empty marker a rule `touch`es whose real outputs are
+            // written elsewhere (UBERON's `collected-%.owl` merges `$^`, which
+            // includes the 0-byte `tmp/bridges`) — holds no ontology to read.
+            sources.retain(|(p, _)| !p.as_deref().is_some_and(crate::io::is_empty_ontology_file));
+            // The files `doc` imports, at every depth.
+            let closure_of = |doc: &crate::model::Model| {
+                import_closure_of_model(doc, &repo.dir, catalog, &mut std::collections::HashSet::new())
             };
             let plain = opts.collapse_import_closure
                 && !opts.include_annotations
                 && !opts.annotate_defined_by
                 && !opts.annotate_derived_from;
             let mut merged = if plain {
-                // Merge each explicit `--input` file's own axioms into the model.
-                for (path, inp) in &sources {
-                    match path {
-                        None => {
-                            let other = crate::cmd::load_iri_via_catalog(inp, None, catalog)?;
-                            crate::cmd::merge::merge_into(&mut model, &other, &opts);
+                // Each input's own axioms, and those of every ontology it imports,
+                // go into the model; then the import declarations go.
+                //
+                // Inputs may import one ontology between them. Reading it again
+                // adds nothing but its anonymous individuals, so one without any is
+                // read once.
+                let mut settled: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+                let mut merge_closure = |model: &mut crate::model::Model, files: Vec<PathBuf>| -> Result<()> {
+                    for f in files {
+                        if settled.contains(&f) || crate::io::is_empty_ontology_file(&f) {
+                            continue;
                         }
-                        Some(p) if is_threaded(p) => {
-                            seen.insert(p.clone());
-                        }
-                        Some(p) => {
-                            if seen.insert(p.clone()) {
-                                merge_file_into(&mut model, p)?;
-                            }
-                        }
-                    }
-                }
-                // Resolve every input's import closure plus the model's own
-                // `owl:imports`, merge them verbatim, then drop the import
-                // declarations.
-                for (path, _) in &sources {
-                    if let Some(p) = path {
-                        for f in import_closure(p, &repo.dir, catalog, &mut seen)? {
-                            merge_file_into_as(&mut model, &f, MergeRole::Import)?;
+                        let import = crate::io::load_import(&f)?;
+                        merge_loaded_into_as(model, &import, MergeRole::Import)?;
+                        if import.ont.iter().all(|ac| crate::io::genid::referenced_anonymous(ac).is_empty()) {
+                            settled.insert(f);
                         }
                     }
-                }
-                for f in import_closure_of_model(&model, &repo.dir, catalog, &mut seen)? {
-                    merge_file_into_as(&mut model, &f, MergeRole::Import)?;
+                    Ok(())
+                };
+                let files = closure_of(&model)?;
+                merge_closure(&mut model, files)?;
+                for source in &sources {
+                    let other = read(source)?;
+                    let files = closure_of(&other)?;
+                    crate::cmd::merge::merge_into(&mut model, &other, &opts);
+                    drop(other);
+                    merge_closure(&mut model, files)?;
                 }
                 drop_imports(model)
             } else {
@@ -8371,8 +8456,7 @@ fn run_op(
                 // model's own closure is read too, as the merge attributes and
                 // collapses them input by input.
                 let read_closure = |doc: &crate::model::Model| -> Result<Vec<(crate::model::ImportSource, crate::model::Model)>> {
-                    let mut seen = std::collections::HashSet::new();
-                    import_closure_of_model(doc, &repo.dir, catalog, &mut seen)?
+                    closure_of(doc)?
                         .into_iter()
                         .map(|f| {
                             let m = crate::io::load_import(&f)?;
@@ -8381,27 +8465,14 @@ fn run_op(
                         })
                         .collect()
                 };
+                let imports = read_closure(&model)?;
+                let target = crate::cmd::merge::Input::new(model, imports, opened.is_some());
                 let mut rest = Vec::new();
-                let mut read_here = false;
-                for (path, inp) in &sources {
-                    let doc = match path {
-                        None => crate::cmd::load_iri_via_catalog(inp, None, catalog)?,
-                        Some(p) if is_threaded(p) => {
-                            read_here = true;
-                            continue;
-                        }
-                        Some(p) => {
-                            if !seen.insert(p.clone()) || crate::io::is_empty_ontology_file(p) {
-                                continue;
-                            }
-                            crate::io::load(p)?
-                        }
-                    };
+                for source in &sources {
+                    let doc = read(source)?;
                     let imports = read_closure(&doc)?;
                     rest.push(crate::cmd::merge::Input::new(doc, imports, true));
                 }
-                let imports = read_closure(&model)?;
-                let target = crate::cmd::merge::Input::new(model, imports, read_here);
                 crate::cmd::merge::merge_inputs(target, rest, &opts)?.0
             };
             merged.mark_root_changed();
@@ -9066,7 +9137,8 @@ fn resolve_repo_file(repo: &Repo, rel: &str) -> Option<PathBuf> {
 
 /// The file a step reads as `name` (a `what`, for messages): made first where it
 /// is absent and a rule of the plan makes it, and `None` where it is absent and
-/// no rule does.
+/// no rule does. A recipe reads one that its target does not say it needs as it
+/// stands, and fails naming it where it is absent ([`undeclared`]).
 ///
 /// A file whose build waits for this step is not made first: the target the
 /// step builds, or a target it is built on the way to. Nothing makes such a
@@ -9074,6 +9146,9 @@ fn resolve_repo_file(repo: &Repo, rel: &str) -> Option<PathBuf> {
 /// naming it where it is absent.
 fn step_input(repo: &Repo, name: &str, what: &str) -> Result<Option<PathBuf>> {
     if resolve_repo_file(repo, name).is_none() && repo.target(name).is_some() && circular(repo, name).is_none() {
+        if let Some(why) = undeclared(repo, name) {
+            bail!("{what} `{name}` does not exist, and {why}");
+        }
         let mut seen = std::collections::HashSet::new();
         run_target_recipe_inner(repo, name, &mut seen).with_context(|| format!("building {what} {name}"))?;
     }
@@ -9271,12 +9346,6 @@ fn unmerge_model(model: crate::model::Model, other: &crate::model::Model) -> cra
     crate::cmd::unmerge::subtract(model, &rm).0
 }
 
-/// Merge a file's axioms into `model` (skipping the file's own ontology
-/// identity/annotations, as a merge does for every secondary input).
-pub(crate) fn merge_file_into(model: &mut crate::model::Model, path: &Path) -> Result<()> {
-    merge_file_into_as(model, path, MergeRole::Input)
-}
-
 /// What a merged file IS to the target, which decides whether it is one more
 /// document a functional write's banners draw their labels from.
 #[derive(Clone, Copy, PartialEq)]
@@ -9287,28 +9356,8 @@ pub(crate) enum MergeRole {
     Import,
 }
 
-pub(crate) fn merge_file_into_as(
-    model: &mut crate::model::Model,
-    path: &Path,
-    role: MergeRole,
-) -> Result<()> {
-    // A merge prerequisite may be a *stamp* — an empty marker `touch`ed by a
-    // rule whose real outputs are written elsewhere (UBERON's `collected-%.owl`
-    // merges `$^`, which includes the 0-byte `tmp/bridges` stamp). It carries no
-    // axioms, so skip it rather than failing to determine its format.
-    if crate::io::is_empty_ontology_file(path) {
-        return Ok(());
-    }
-    let other = match role {
-        MergeRole::Import => crate::io::load_import(path)?,
-        MergeRole::Input => crate::io::load(path)?,
-    };
-    merge_loaded_into_as(model, &other, role)
-}
-
-/// `merge_file_into_as` for an ontology the caller has already loaded — so a
-/// caller that needs to look at the input (the merged-import builder seeds from
-/// a cached module's declarations) parses it once.
+/// Merge the axioms of an ontology the caller has loaded into `model`, without
+/// that ontology's own identity and annotations.
 pub(crate) fn merge_loaded_into_as(
     model: &mut crate::model::Model,
     other: &crate::model::Model,
@@ -9404,6 +9453,9 @@ fn resolve_input(
     // the way to, is read as it stands: nothing makes it first.
     if let Some(c) = circular(repo, inp) {
         bail!("input `{inp}` of `{target}` does not exist: {}", c.unmade());
+    }
+    if let Some(why) = undeclared(repo, inp) {
+        bail!("input `{inp}` does not exist, and {why}");
     }
     if let Some(planned) = repo.target(inp) {
         // An `--assume-new` input is treated as just modified and is never
@@ -9568,13 +9620,16 @@ fn selection_options(repo: &Repo, spec: &SelectionSpec, work: &Path) -> Result<c
 }
 
 /// Resolve `--term-file` arguments to concrete paths, building a generated
-/// SPARQL seed (e.g. `simple_seed.txt`) from its rule when it isn't present.
+/// SPARQL seed (e.g. `simple_seed.txt`) from its rule when it isn't present and is
+/// not one the recipe reads without its target saying so ([`undeclared`]).
 fn resolve_term_files(repo: &Repo, files: &[String], work: &Path) -> Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     for f in files {
         let p = repo.dir.join(f);
         if p.exists() {
             out.push(p);
+        } else if let Some(why) = undeclared(repo, f).filter(|_| repo.target(f).is_some()) {
+            bail!("term file `{f}` does not exist, and {why}");
         } else if repo.target(f).is_some() {
             out.push(build_seed(repo, f, work)?);
         } else {
