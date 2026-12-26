@@ -2229,10 +2229,10 @@
           "required": false,
           "possible_values": [],
           "defaults": [
-            "mirror"
+            "."
           ],
           "hidden": false,
-          "help": "Directory to write mirrored imports into"
+          "help": "Directory to write the ontology and its imports into"
         },
         {
           "id": "output",
@@ -2253,7 +2253,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Output catalog path (XML catalog v001)"
+          "help": "Catalog to write (`catalog-v001.xml` in the directory if it is not given)"
         },
         {
           "id": "input_iri",
@@ -2931,7 +2931,7 @@
             "elk"
           ],
           "hidden": false,
-          "help": "Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with; `structural`/`emr` likewise. `owlmake` is that same reasoner with sound union-elimination, which is more complete on disjunctions. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)"
+          "help": "Reasoner to use. `elk` uses the built-in EL reasoner, and is what CL, UBERON and MONDO classify their releases with. `emr` is that reasoner over superclass expressions too: with the `SubClass` axioms it asserts each class's inferred `p some C` superclasses. `owlmake` is it with sound union-elimination, which is more complete on disjunctions. `structural` takes the hierarchy as it is asserted. `whelk` uses the whelk-rs EL reasoner. `hermit`/`jfact` use the hermit-rs OWL 2 DL reasoner (full SROIQ(D), for non-EL inputs)"
         },
         {
           "id": "annotate_inferred_axioms",
@@ -2973,7 +2973,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`. Repeatable / comma-separated. Default: `SubClass`"
+          "help": "Inference types to assert: `SubClass`, `EquivalentClass`, `ClassAssertion`, `PropertyAssertion`, separated by spaces or commas. The first list given is the one read. Default: `SubClass`"
         },
         {
           "id": "properties",
@@ -9249,7 +9249,7 @@
             "include"
           ],
           "hidden": false,
-          "help": "Handle imports: include|exclude. owlmake operates on the already-merged input (it does not follow owl:imports during extract), so `include` is a no-op and `exclude` drops any owl:imports declarations"
+          "help": "Handle imports: `include` takes the module from the document and everything it imports, `exclude` from the document alone"
         },
         {
           "id": "intermediates",
@@ -12451,8 +12451,8 @@
             "false"
           ],
           "defaults": [],
-          "hidden": true,
-          "help": "Accepted for `dicer-cli policy` compatibility and ignored: it selects a Manchester loading path, which is the only syntax owlmake reads anyway"
+          "hidden": false,
+          "help": "Read each file as OWL Manchester syntax, whatever its name and first lines say it is"
         },
         {
           "id": "show_owlapi_error",
@@ -12474,7 +12474,7 @@
           ],
           "defaults": [],
           "hidden": true,
-          "help": "Accepted for `dicer-cli policy` compatibility and ignored: owlmake reports its own diagnostics rather than a loader stack trace"
+          "help": "Accepted and changes nothing: why a file cannot be read is always said"
         },
         {
           "id": "json",
@@ -12914,7 +12914,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Verify/run one or more SPARQL query files (repeatable). Results go to --output-dir (one file per query) or stdout"
+          "help": "Run one or more SPARQL query files (repeatable). Each result goes to a file in --output-dir, or in the working directory, named for the query and its format"
         },
         {
           "id": "update",
@@ -13000,7 +13000,7 @@
             ""
           ],
           "hidden": false,
-          "help": "Result format: csv, tsv, json, txt, or an RDF syntax for CONSTRUCT. The default is EMPTY, meaning \"not given\": an absent `--format` means \"derive it\", from the OUTPUT file's extension and then from the query form (see [`resolve_result_format`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` \u2014 a typo whose `tmp/pre_seed.txt` is expected to come out as CSV"
+          "help": "Result format: csv, tsv, sxml or json for a SELECT, and ttl, nt, nq, xml or jsonld for a CONSTRUCT or a DESCRIBE; an ASK writes `true` or `false` whatever it is. The default is EMPTY, meaning \"not given\": an absent `--format` means \"derive it\", from the OUTPUT file's extension and then from the query form (see [`format_name`]). A hard `tsv` default would silently write TSV into every `.csv` output. `allow_hyphen_values`, because the next token is taken whatever it looks like, and OBA's build writes `--format --csv` \u2014 a typo whose `tmp/pre_seed.txt` is expected to come out as CSV"
         },
         {
           "id": "use_graphs",
@@ -16801,6 +16801,32 @@
           "help": "`-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest"
         },
         {
+          "id": "dry_run",
+          "longs": [
+            "dry-run",
+            "just-print",
+            "recon"
+          ],
+          "shorts": [
+            "n"
+          ],
+          "action": "set_true",
+          "value_names": [
+            "DRY_RUN"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [
+            "true",
+            "false"
+          ],
+          "defaults": [],
+          "hidden": false,
+          "help": "`-n`/`--dry-run`: print the recipes this run would carry out, in the order it would, and carry out none. What a target is made from is looked at as a build looks at it, taking each target whose recipe is printed for made, and a make that a recipe starts prints its own. Nothing is written"
+        },
+        {
           "id": "jobs",
           "longs": [
             "jobs"
@@ -16842,7 +16868,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "`-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; the file itself is neither rebuilt nor touched. This is how `recreate-components` forces the component recipes over their stamps"
+          "help": "`-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; what it is made from is brought up to date, and the file itself is neither made nor touched. This is how `recreate-components` forces the component recipes over their stamps"
         },
         {
           "id": "repo",

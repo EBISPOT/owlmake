@@ -1,0 +1,5 @@
+exit 0
+echo made > sub/y-one
+echo made > sub/y-two
+echo "sub/y-one sub/y-two" > sub/two-y.txt
+cat sub/two-y.txt > out.txt

@@ -64,9 +64,9 @@ const PARSE_TYPE_LITERAL: &str = " rdf:parseType=\"Literal\"";
 
 /// A literal as a property element states it: the attribute that types it —
 /// a language, a datatype other than `xsd:string`, or `rdf:parseType` for an
-/// `rdf:XMLLiteral` in a document that is kept — and its content, the text
-/// escaped, or an XML literal's markup as it stands. In the OWL API 4.5.6
-/// profile an `xsd:string` is typed as any other datatype is.
+/// `rdf:XMLLiteral` — and its content, the text escaped, or an XML literal's
+/// markup as it stands. In the OWL API 4.5.6 profile an `xsd:string` is typed as
+/// any other datatype is.
 fn literal_parts(l: &Literal<RcStr>) -> (String, String) {
     match l {
         Literal::Simple { literal } if inline_anon() && plain_datatype() == XSD_STRING => {
@@ -76,9 +76,7 @@ fn literal_parts(l: &Literal<RcStr>) -> (String, String) {
         Literal::Language { literal, lang } => (format!(" xml:lang=\"{lang}\""), esc(literal)),
         Literal::Datatype { literal, datatype_iri } => match datatype_iri.as_ref() {
             XSD_STRING if !inline_anon() => (String::new(), esc(literal)),
-            RDF_XML_LITERAL if !READ_AS_GRAPH.with(|c| c.get()) => {
-                (PARSE_TYPE_LITERAL.to_string(), literal.clone())
-            }
+            RDF_XML_LITERAL => (PARSE_TYPE_LITERAL.to_string(), literal.clone()),
             dt => (format!(" rdf:datatype=\"{}\"", esc_attr(dt)), esc(literal)),
         },
     }
@@ -238,6 +236,16 @@ fn render_ann(prop_iri: &str, av: &AnnotationValue<RcStr>, prefixes: &[(String, 
 /// collapsing it onto `plain_datatype()` would order it as though it had come
 /// from an OFN/RDF-XML read.
 pub(crate) fn literal_key(l: &Literal<RcStr>) -> (String, String, String) {
+    owned(literal_slots(l))
+}
+
+/// A key's parts as strings of their own.
+fn owned((a, b, c): (&str, &str, &str)) -> (String, String, String) {
+    (a.to_string(), b.to_string(), c.to_string())
+}
+
+/// [`literal_key`], borrowed from the literal.
+fn literal_slots(l: &Literal<RcStr>) -> (&str, &str, &str) {
     match l {
         Literal::Language { literal, lang } => literal_parts_key(literal, lang, RDF_PLAIN_LITERAL),
         Literal::Datatype { literal, datatype_iri } => literal_parts_key(literal, "", datatype_iri.as_ref()),
@@ -247,31 +255,32 @@ pub(crate) fn literal_key(l: &Literal<RcStr>) -> (String, String, String) {
 
 /// [`literal_key`] of a literal given by its lexical value, language and the
 /// datatype it keys as.
-fn literal_parts_key(lexical: &str, lang: &str, datatype: &str) -> (String, String, String) {
+fn literal_parts_key<'a>(lexical: &'a str, lang: &'a str, datatype: &'a str) -> (&'a str, &'a str, &'a str) {
     if inline_anon() {
-        (lexical.to_string(), lang.to_string(), datatype.to_string())
+        (lexical, lang, datatype)
     } else {
-        (datatype.to_string(), lexical.to_string(), lang.to_string())
+        (datatype, lexical, lang)
     }
 }
 
 /// Sort key for annotation assertions / ontology annotations, giving a subject's
 /// RDF triples their order: by property IRI (namespace, remainder), then the
 /// object node — an IRI value (rank 0, compared on its own namespace/remainder)
-/// before a literal (rank 1, by lexical value then language tag, so a plain
-/// literal precedes a language-tagged one of the same text).
-pub(crate) type AnnKey = (String, String, u8, String, String, String);
-pub(crate) fn ann_key(prop_iri: &str, av: &AnnotationValue<RcStr>) -> AnnKey {
+/// before an anonymous individual (rank 1, by node id), and that before a
+/// literal (rank 2, by lexical value then language tag, so a plain literal
+/// precedes a language-tagged one of the same text).
+pub(crate) type AnnKey<'a> = (&'a str, &'a str, u8, &'a str, &'a str, &'a str);
+pub(crate) fn ann_key<'a>(prop_iri: &'a str, av: &'a AnnotationValue<RcStr>) -> AnnKey<'a> {
     let (pns, prem) = iri_key(prop_iri);
     // Literals take `literal_key`'s order.
     let (rank, va, vb, lang) = match av {
         AnnotationValue::IRI(i) => {
             let (n, r) = iri_key(i.as_ref());
-            (0u8, n.to_string(), r.to_string(), String::new())
+            (0u8, n, r, "")
         }
         AnnotationValue::Literal(l) => {
-            let (a, b, c) = literal_key(l);
-            (1, a, b, c)
+            let (a, b, c) = literal_slots(l);
+            (2, a, b, c)
         }
         // An anonymous individual keys by its node id. The id is not written —
         // every such value renders as the same empty `rdf:Description` — but two
@@ -279,10 +288,18 @@ pub(crate) fn ann_key(prop_iri: &str, av: &AnnotationValue<RcStr>) -> AnnKey {
         // would let the de-duplication collapse a mapping set's 51,582
         // `sssom:mappings` values into one.
         AnnotationValue::AnonymousIndividual(a) => {
-            (2, a.0.as_ref().to_string(), String::new(), String::new())
+            (1, a.0.as_ref(), "", "")
         }
     };
-    (pns.to_string(), prem.to_string(), rank, va, vb, lang)
+    (pns, prem, rank, va, vb, lang)
+}
+
+/// Two annotations, as `(property IRI, value)`, in the order of [`ann_key`].
+pub(crate) fn cmp_ann(
+    a: &(String, AnnotationValue<RcStr>),
+    b: &(String, AnnotationValue<RcStr>),
+) -> std::cmp::Ordering {
+    ann_key(&a.0, &a.1).cmp(&ann_key(&b.0, &b.1))
 }
 
 /// The namespace of an IRI: the portion up to and including the last `#`, else
@@ -406,25 +423,6 @@ thread_local! {
     /// wherever it is an object. One that appears once is written in place.
     static ANON_REPEATED: std::cell::RefCell<std::collections::HashSet<String>> =
         std::cell::RefCell::new(std::collections::HashSet::new());
-    /// Whether the document is read back as a graph rather than kept: an
-    /// `rdf:XMLLiteral` is then a literal like any other, its text escaped
-    /// under `rdf:datatype`, and markup that could not stand as element content
-    /// is no reason to refuse it.
-    static READ_AS_GRAPH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Run `f` with every document written in it read back as a graph (see
-/// `READ_AS_GRAPH`).
-pub(crate) fn read_as_graph<T>(f: impl FnOnce() -> T) -> T {
-    struct Reset;
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            READ_AS_GRAPH.with(|c| c.set(false));
-        }
-    }
-    READ_AS_GRAPH.with(|c| c.set(true));
-    let _reset = Reset;
-    f()
 }
 
 /// How many times each anonymous individual appears in the document: as either
@@ -1478,6 +1476,23 @@ pub(crate) fn plain_datatype() -> &'static str {
 /// document types its untyped literals `xsd:string`.
 const RDF_PLAIN_LITERAL: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral";
 
+/// The namespaces of the elements and attributes that every document is written
+/// with, whatever the ontology holds.
+const STRUCTURAL: [&str; 5] = [
+    "http://www.w3.org/XML/1998/namespace",
+    "http://www.w3.org/2002/07/owl#",
+    "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "http://www.w3.org/2000/01/rdf-schema#",
+    "http://www.w3.org/2001/XMLSchema#",
+];
+
+/// `prefixes` with the first alone of those that name one namespace.
+fn first_of_each_namespace(mut prefixes: Vec<(String, String)>) -> Vec<(String, String)> {
+    let mut named: HashSet<String> = HashSet::new();
+    prefixes.retain(|(_, ns)| named.insert(ns.clone()));
+    prefixes
+}
+
 /// The xmlns block this writer declares for `model`, as `(prefix, namespace)`
 /// pairs in document order.
 ///
@@ -1486,7 +1501,8 @@ const RDF_PLAIN_LITERAL: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#Plai
 /// the namespaces of every signature entity + annotation property not already
 /// declared (named from the built-in owl/rdfs/rdf/xsd/dc/skos bindings or by
 /// `generate_prefix`) ∪ the structural `xml` namespace. Order: by prefix length,
-/// then lexicographically.
+/// then lexicographically; of the prefixes a format has for one namespace, the
+/// last in that order is the one declared and written with.
 fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
     // namespace -> prefix, seeded with the built-in bindings.
     let mut ns2p: BTreeMap<String, String> = BTreeMap::new();
@@ -1523,26 +1539,27 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
     } else if !model.rdf_prefixes.is_empty() {
         model.rdf_prefixes.clone()
     } else if !model.idspaces.is_empty() {
-        // The document's own declarations come FIRST so that, when two prefixes
-        // share a namespace, the document's wins the one-prefix-per-namespace race
-        // below: MONDO declares `terms` for dc/terms/ while om's built-ins add
-        // `dcterms`, and `terms` is the one its releases carry. The rest of the
-        // CURIE map follows, minus the explicit `--add-prefixes` context (those
-        // are OBO idspaces, not OWL xmlns).
+        // The document's own declarations come FIRST, so that a namespace it has a
+        // prefix for keeps that one: MONDO declares `terms` for dc/terms/ while
+        // om's built-ins add `dcterms`, and `terms` is the one its releases carry.
+        // The rest of the CURIE map follows, minus the explicit `--add-prefixes`
+        // context (those are OBO idspaces, not OWL xmlns).
         let explicit: HashSet<&str> =
             model.explicit_prefixes.iter().map(|(p, _)| p.as_str()).collect();
-        model
-            .idspaces
-            .iter()
-            .cloned()
-            .chain(
-                model
-                    .prefixes
-                    .mappings()
-                    .filter(|(p, _)| !explicit.contains(p.as_str()))
-                    .map(|(p, ns)| (p.clone(), ns.clone())),
-            )
-            .collect()
+        first_of_each_namespace(
+            model
+                .idspaces
+                .iter()
+                .cloned()
+                .chain(
+                    model
+                        .prefixes
+                        .mappings()
+                        .filter(|(p, _)| !explicit.contains(p.as_str()))
+                        .map(|(p, ns)| (p.clone(), ns.clone())),
+                )
+                .collect(),
+        )
     } else {
         // OBO-sourced pipeline with no input xmlns and no scanned idspaces: use the
         // ontology's CURIE prefix map (the default OBO context — dc, dcterms,
@@ -1551,34 +1568,31 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
         // prefixes like ICD11/EFO belong to the OBO idspaces, NOT the OWL xmlns).
         let explicit: HashSet<&str> =
             model.explicit_prefixes.iter().map(|(p, _)| p.as_str()).collect();
-        model
-            .prefixes
-            .mappings()
-            .filter(|(p, _)| !explicit.contains(p.as_str()))
-            .map(|(p, ns)| (p.clone(), ns.clone()))
-            .collect()
+        first_of_each_namespace(
+            model
+                .prefixes
+                .mappings()
+                .filter(|(p, _)| !explicit.contains(p.as_str()))
+                .map(|(p, ns)| (p.clone(), ns.clone()))
+                .collect(),
+        )
     };
     // The prefixes the command line adds go on top, a name they bind replacing
     // the source's binding of it.
-    let format_prefixes: Vec<(String, String)> = format_prefixes
+    let mut format_prefixes: Vec<(String, String)> = format_prefixes
         .into_iter()
         .filter(|(p, _)| !model.added_prefixes.iter().any(|(a, _)| a == p))
         .chain(model.added_prefixes.iter().cloned())
         .collect();
+    format_prefixes.sort_by(|(a, _), (b, _)| (a.encode_utf16().count(), a).cmp(&(b.encode_utf16().count(), b)));
     let mut out_map: BTreeMap<String, String> = BTreeMap::new();
-    let mut declared_ns: HashSet<String> = HashSet::new();
     for (p, ns) in &format_prefixes {
-        if p.is_empty() {
+        // The structural elements are written under the names their namespaces
+        // are built in with, so no other name is declared for one.
+        if p.is_empty() || STRUCTURAL.iter().any(|structural| structural == ns && ns2p[ns] != *p) {
             continue;
         }
-        // One prefix per namespace: the xmlns block never declares two prefixes
-        // for the same IRI (MONDO's map binds both `terms` and `dcterms` to
-        // http://purl.org/dc/terms/ but the released mondo.owl declares only
-        // `terms`). First declaration wins, matching the format prefix order.
-        if declared_ns.contains(ns.as_str()) {
-            continue;
-        }
-        // …and one namespace per prefix. A format map that points an already-taken
+        // One namespace per prefix. A format map that points an already-taken
         // prefix NAME at some other namespace cannot steal it: om's CURIE map binds
         // `dc` to dc/TERMS/ (that is what `dc:contributor` expands with) while the
         // built-in binding above holds `dc` for dc/elements/1.1/. Letting it
@@ -1591,10 +1605,15 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
         if out_map.contains_key(p) || ns2p.iter().any(|(k, v)| v == p && k != ns) {
             continue;
         }
-        ns2p.insert(ns.clone(), p.clone());
+        // …and one prefix per namespace, the last: MONDO's `config/prefixes.jsonld` has
+        // `ICD11` and `icd11.foundation` for one, and `icd11.foundation` is
+        // declared.
+        if let Some(earlier) = ns2p.insert(ns.clone(), p.clone()) {
+            out_map.remove(&earlier);
+        }
         out_map.insert(p.clone(), ns.clone());
-        declared_ns.insert(ns.clone());
     }
+    let mut declared_ns: HashSet<String> = out_map.values().cloned().collect();
 
     // Entity-derived namespaces, collected from ONLY: object properties used in
     // ObjectPropertyAssertion axioms, data properties used in
@@ -1634,31 +1653,27 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
             }
             _ => {}
         }
-        // `ncname_split`, not `iri_namespace`: this namespace has to be the one an
-        // element name will be abbreviated against, and the two rules part company
-        // on an IRI whose last `#`/`/` segment is not an XML name.
-        for iri in crate::sig::annotation_properties(&ac.component) {
-            sig_ns.insert(ncname_split(&iri).0.to_string());
-            sig_ents.insert((PRIME_ANNOTATION_PROPERTY, iri));
-        }
-        // …and the properties of the axiom's OWN annotations, which are part of
-        // the signature too but are not reachable from the component. EFO's
-        // `cl`/`uberon` imports use `sssom:mapping_justification` only inside
-        // `owl:Axiom` reifications; without this sweep `xmlns:sssom` goes
-        // undeclared and the writer emits the raw IRI as an element name, which
-        // is not well-formed XML.
-        for a in ac.ann.iter() {
-            sig_ns.insert(ncname_split(a.ap.0.as_ref()).0.to_string());
-            sig_ents.insert((PRIME_ANNOTATION_PROPERTY, a.ap.0.as_ref().to_string()));
-        }
     }
-    // …and the same collection runs over the IMPORT CLOSURE, which is how MONDO's
-    // `filtered.owl` declares `xmlns:doap`/`xmlns:protege` without using either:
-    // the properties are declared in `merged_import.owl` /
-    // `omo_import.owl`, imported but not collapsed. Recorded at build time because
-    // the writer cannot resolve the catalog itself.
-    if let Some(closure) = &model.imports_closure {
-        sig_ns.extend(closure.annotation_property_namespaces());
+    // `ncname_split`, not `iri_namespace`: this namespace has to be the one an
+    // element name will be abbreviated against, and the two rules part company
+    // on an IRI whose last `#`/`/` segment is not an XML name.
+    //
+    // The properties of an axiom's OWN annotations are part of the signature too
+    // but are not reachable from the component. EFO's `cl`/`uberon` imports use
+    // `sssom:mapping_justification` only inside `owl:Axiom` reifications; without
+    // them `xmlns:sssom` goes undeclared and the writer emits the raw IRI as an
+    // element name, which is not well-formed XML.
+    for iri in crate::sig::annotation_properties_of(model.ont.iter()) {
+        sig_ns.insert(ncname_split(&iri).0.to_string());
+        sig_ents.insert((PRIME_ANNOTATION_PROPERTY, iri));
+    }
+    // …and the annotation properties of the ontologies it imports, used here or
+    // not, which is how MONDO's `filtered.owl` declares `xmlns:doap` and
+    // `xmlns:protege`: the properties are in the signatures of
+    // `merged_import.owl` and `omo_import.owl`, imported but not collapsed.
+    for iri in model.imports_closure.iter().flat_map(|closure| closure.annotation_properties()) {
+        sig_ns.insert(ncname_split(iri).0.to_string());
+        sig_ents.insert((PRIME_ANNOTATION_PROPERTY, iri.to_string()));
     }
     // The structural namespaces every document declares, whatever the ontology
     // contains: `xml`, and the four RDF/OWL vocabularies. They usually arrive via
@@ -1667,15 +1682,7 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
     // output of MONDO's mondo-simple `filter` shows it: its xmlns block is
     // `xmlns=`, dc, obo, owl, rdf, xml, xsd, foaf, rdfs, skos, mondo, sssom, terms,
     // vocab, oboInOwl: everything but owl/rdf/rdfs/xsd/xml is used by some entity.
-    for ns in [
-        "http://www.w3.org/XML/1998/namespace",
-        "http://www.w3.org/2002/07/owl#",
-        "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
-        "http://www.w3.org/2000/01/rdf-schema#",
-        "http://www.w3.org/2001/XMLSchema#",
-    ] {
-        sig_ns.insert(ns.to_string());
-    }
+    sig_ns.extend(STRUCTURAL.map(String::from));
     // The SWRL vocabularies are declared as a PAIR, and only when the ontology
     // carries at least one rule. Across OBA's release: `oba-full.owl`
     // and `oba.owl` hold 42 rules (they merge `imports/merged_import.owl`, which
@@ -1689,10 +1696,9 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
 
     // Visit order: the entities first, in hash-bucket order (bucket index over
     // `h ^ (h >> 16)`, masked to the entity set's table size). Namespaces with no
-    // entity behind them — the five structural vocabularies, SWRL, and the
-    // import-closure properties recorded at build time — cannot be placed in that
-    // order, so they follow, sorted; none of them collides, since all are
-    // pre-registered in `ns2p`.
+    // entity behind them — the five structural vocabularies and SWRL — cannot be
+    // placed in that order, so they follow, sorted; none of them collides, since
+    // all have a prefix of their own.
     let ordered_ns: Vec<String> = {
         let cap = crate::io::obo::owlapi_set_cap(sig_ents.len());
         let mut buckets: Vec<Vec<&str>> = vec![Vec::new(); cap];
@@ -1891,8 +1897,9 @@ pub fn write_header_and_ontology<W: Write>(
     // XML declaration + rdf:RDF with default namespace, xml:base, then every
     // document prefix on its own line (input order), the last closing the tag.
     write!(w, "<?xml version=\"1.0\"?>\n")?;
-    write!(w, "<rdf:RDF xmlns=\"{}#\"\n", esc_attr(&oiri))?;
-    write!(w, "     xml:base=\"{}\"", esc_attr(&oiri))?;
+    let default = model.default_namespace.clone().unwrap_or_else(|| format!("{oiri}#"));
+    write!(w, "<rdf:RDF xmlns=\"{}\"\n", esc_attr(&default))?;
+    write!(w, "     xml:base=\"{}\"", esc_attr(default.strip_suffix('#').unwrap_or(&default)))?;
     for (p, ns) in prefixes {
         if p.is_empty() {
             continue;
@@ -2418,7 +2425,7 @@ fn annotation_nodes(
         let Some(id) = ids.next() else { return };
         let mut own: Vec<(String, AnnotationValue<RcStr>)> =
             a.ann.iter().map(|x| (x.ap.0.as_ref().to_string(), x.av.clone())).collect();
-        own.sort_by_key(|x| ann_key(&x.0, &x.1));
+        own.sort_by(cmp_ann);
         let mut node = format!(
             "    <owl:Annotation>\n{source}        <owl:annotatedProperty rdf:resource=\"{}\"/>\n{}",
             esc_attr(a.ap.0.as_ref()),
@@ -2760,7 +2767,7 @@ impl Chain<'_> {
         s.push_str(&format!("        <owl:annotatedProperty rdf:resource=\"{}\"/>\n", self.pred));
         s.push_str(&slot("annotatedTarget", i + 1));
         let mut ns: Vec<&(String, AnnotationValue<RcStr>)> = self.anns.iter().collect();
-        ns.sort_by_key(|a| ann_key(&a.0, &a.1));
+        ns.sort_by(|a, b| cmp_ann(a, b));
         for (p, av) in ns {
             s.push_str(&render_ann(p, av, prefixes));
         }
@@ -2951,7 +2958,7 @@ fn inverse_source_reif(
     s.push_str(&format!("        <owl:annotatedProperty rdf:resource=\"{pred}\"/>\n"));
     s.push_str(target);
     let mut ns: Vec<&(String, AnnotationValue<RcStr>)> = anns.iter().collect();
-    ns.sort_by_key(|a| ann_key(&a.0, &a.1));
+    ns.sort_by(|a, b| cmp_ann(a, b));
     for (p, av) in ns {
         s.push_str(&render_ann(p, av, prefixes));
     }
@@ -3029,10 +3036,10 @@ fn inverse_edge(c: &Component<RcStr>) -> Option<(&OPE<RcStr>, &'static str, &'st
 
 /// Whether a list an annotated axiom names twice — as the object of its triple
 /// and as its reification's target — is one node named by id and defined after
-/// the block (Turtle, and a document read back as a graph), rather than a
-/// collection written in both places (an RDF/XML file).
+/// the block (Turtle), rather than a collection written in both places (an
+/// RDF/XML file).
 fn named_lists() -> bool {
-    OBJECT_ENDS.with(|c| c.get()) || READ_AS_GRAPH.with(|c| c.get())
+    OBJECT_ENDS.with(|c| c.get())
 }
 
 /// A list named by id and defined on its own: its first item, then the rest as
@@ -3175,7 +3182,7 @@ fn render_data_range(tag: &str, dr: &horned_owl::model::DataRange<RcStr>) -> Str
 /// The datatypes the language defines: the OWL 2 datatype map, plus the two RDF
 /// datatypes and `rdfs:Literal`. Everything else is a datatype the document brings
 /// with it, and a document that mentions one renders the stub that types it.
-fn is_builtin_datatype(iri: &str) -> bool {
+pub(crate) fn is_builtin_datatype(iri: &str) -> bool {
     const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
     let rest = match iri.strip_prefix(XSD) {
         Some(r) => r,
@@ -3486,7 +3493,7 @@ fn sorted_ce(v: Option<&Vec<CE<RcStr>>>) -> Vec<&CE<RcStr>> {
 /// the order that ranks two axioms differing only in their annotations.
 fn ann_order(anns: &[(String, AnnotationValue<RcStr>)]) -> Vec<(String, AnnotationValue<RcStr>)> {
     let mut v = anns.to_vec();
-    v.sort_by_key(|(p, av)| ann_key(p, av));
+    v.sort_by(cmp_ann);
     v
 }
 
@@ -3916,7 +3923,7 @@ fn render_all_disjoint(members: &[CE<RcStr>], g: &Genids, anns: &str) -> String 
 /// An axiom's annotations, in the order they are written.
 fn sorted_anns(ac: &AnnotatedComponent<RcStr>) -> Vec<(String, AnnotationValue<RcStr>)> {
     let mut anns = ax_anns(ac);
-    anns.sort_by_key(|a| ann_key(&a.0, &a.1));
+    anns.sort_by(cmp_ann);
     anns
 }
 
@@ -4026,7 +4033,7 @@ fn render_all_different(members: &[String], anns: &str) -> String {
 /// Comparison key for an axiom's nested-annotation list: each nested annotation's
 /// `ann_key`, sorted, so two same-(property, value) assertions order by their
 /// reified annotations (e.g. two defs differing only in hasDbXref).
-fn nested_key(nested: &[(String, AnnotationValue<RcStr>)]) -> Vec<AnnKey> {
+fn nested_key(nested: &[(String, AnnotationValue<RcStr>)]) -> Vec<AnnKey<'_>> {
     let mut v: Vec<AnnKey> = nested.iter().map(|(p, a)| ann_key(p, a)).collect();
     v.sort();
     v
@@ -4079,18 +4086,21 @@ fn annotation_body(
     let mut body = String::new();
     let mut after = String::new();
     if let Some(anns) = anns {
-        let mut sorted = anns.clone();
-        sorted.sort_by(|a, b| {
-            ann_key(&a.0, &a.1)
-                .cmp(&ann_key(&b.0, &b.1))
-                .then_with(|| nested_key(&a.2).cmp(&nested_key(&b.2)))
-        });
         // A frame with a plain/`xsd:string` twin writes its assertions in its own
         // order (see [`crate::io::frame_twins`]), and a triple two of them state
         // stands where the first of them does.
-        if let Some(order) = frame_order {
-            sorted = order.clone();
-        }
+        let sorted: Vec<&Ann> = match frame_order {
+            Some(order) => order.iter().collect(),
+            None => {
+                let mut sorted: Vec<&Ann> = anns.iter().collect();
+                sorted.sort_by(|a, b| {
+                    ann_key(&a.0, &a.1)
+                        .cmp(&ann_key(&b.0, &b.1))
+                        .then_with(|| nested_key(&a.2).cmp(&nested_key(&b.2)))
+                });
+                sorted
+            }
+        };
         // The plain annotation triple is emitted once per distinct (property,
         // value) — RDF triples are a set — even when several axioms assert it with
         // different reified annotations, and even when the axioms differ in a way
@@ -4112,18 +4122,22 @@ fn annotation_body(
         // mapping set's 51,582 `sssom:mappings` values collapse into one.
         let lines: Vec<String> =
             sorted.iter().map(|(p, av, _)| render_ann(p, av, prefixes)).collect();
-        let keys: Vec<String> = sorted
+        let keys: Vec<(&str, &str)> = sorted
             .iter()
             .zip(&lines)
             .map(|((_, av, _), line)| match av {
-                AnnotationValue::AnonymousIndividual(a) => format!("{line}\u{1}{}", a.0.as_ref()),
-                _ => line.clone(),
+                AnnotationValue::AnonymousIndividual(a) => (line.as_str(), a.0.as_ref()),
+                _ => (line.as_str(), ""),
             })
             .collect();
         let reified: Vec<bool> = sorted.iter().map(|(_, _, nested)| !nested.is_empty()).collect();
+        let mut distinct: rustc_hash::FxHashSet<&(&str, &str)> = Default::default();
+        let twinned = !keys.iter().all(|key| distinct.insert(key));
         for (i, line) in lines.iter().enumerate() {
             let twins = || (0..lines.len()).filter(|&j| j != i && keys[j] == keys[i]);
-            let keep = if frame_order.is_some() {
+            let keep = if !twinned {
+                true
+            } else if frame_order.is_some() {
                 !twins().any(|j| j < i)
             } else if reified[i] {
                 // The first reified copy speaks for all.
@@ -4149,22 +4163,39 @@ fn annotation_body(
 /// sections, the untyped-annotation catch-all, the general axioms and the rules.
 /// Serialize `model` as RDF/XML.
 ///
-/// A document with no ontology IRI puts the OWL namespace in the default position
-/// and writes its OWL elements unprefixed, so that case is buffered and rewritten
-/// at the end (see [`strip_default_owl_prefix`]). Every other document streams
+/// A document with no ontology IRI puts the OWL namespace in the default position,
+/// as one may that is written with its own default namespace, and writes its OWL
+/// elements unprefixed, so that case is buffered and rewritten at the end (see
+/// [`strip_default_owl_prefix`]). Every other document streams
 /// straight out, which is all of them but UBERON's fourteen `*-minimal` subsets.
 ///
 /// When the model holds axioms whose shape this layout cannot state, nothing is
 /// written and they come back, in functional syntax.
+///
+/// The OWL API 4.5.6 profile spells the literals of an entity's frame its own way
+/// (see [`crate::io::frame_literals`]).
 pub(crate) fn try_save<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
-    if !READ_AS_GRAPH.with(|c| c.get()) {
-        check_xml_literals(model)?;
+    if !model.owlapi_456 {
+        return save_document(model, w);
     }
+    let respelled = crate::io::frame_literals::respell(model);
+    let saved = save_document(model, w);
+    crate::io::frame_literals::restore(model, &respelled);
+    saved
+}
+
+/// [`try_save`], of a model whose literals are spelled as they are written.
+fn save_document<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
+    check_xml_literals(model)?;
     let has_iri = model.ont.iter().any(|ac| {
         matches!(&ac.component, Component::OntologyID(id) if id.iri.is_some())
     });
+    let owl_is_default = match &model.default_namespace {
+        Some(namespace) => namespace.strip_suffix('#') == Some(OWL_NS_BASE),
+        None => !has_iri,
+    };
     let anonymous = model.ont.iter().any(|ac| !crate::io::genid::referenced_anonymous(ac).is_empty());
-    if has_iri && !anonymous {
+    if !owl_is_default && !anonymous {
         return save_inner(model, w);
     }
     let mut buf: Vec<u8> = Vec::new();
@@ -4177,7 +4208,7 @@ pub(crate) fn try_save<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<Str
     if anonymous && doc.contains([ANON_SLOT, ANON_SEP, ROOT_KEY]) {
         bail!("RDF/XML writer: an anonymous individual was not written");
     }
-    let doc = if has_iri { doc } else { strip_default_owl_prefix(&doc) };
+    let doc = if owl_is_default { strip_default_owl_prefix(&doc) } else { doc };
     w.write_all(doc.as_bytes())?;
     Ok(unstated)
 }
@@ -4191,6 +4222,11 @@ pub(crate) fn warn_unstated(format: &str, unstated: &[String]) {
     );
 }
 
+/// Order this thread's untyped literals against typed ones as `model`'s are.
+pub(crate) fn key_untyped_literals_as(model: &Model) {
+    PLAIN_TYPED.with(|c| c.set(model.plain_literals_typed));
+}
+
 fn save_inner<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
     struct AnonReset;
     impl Drop for AnonReset {
@@ -4202,7 +4238,7 @@ fn save_inner<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
     let _anon_reset = AnonReset;
     // Which datatype this document's untyped literals key as; it decides their
     // sort position against typed ones (see `plain_datatype`).
-    PLAIN_TYPED.with(|c| c.set(model.plain_literals_typed));
+    key_untyped_literals_as(model);
     INLINE_ANON.with(|c| c.set(model.owlapi_456));
     let repeated: std::collections::HashSet<String> =
         anonymous_appearances(model).into_iter().filter(|(_, n)| *n > 1).map(|(id, _)| id).collect();
@@ -4210,11 +4246,12 @@ fn save_inner<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
     // The class frames holding a plain/`xsd:string` twin, each with its
     // annotation assertions in the order it writes them; read after the datatype
     // key above is set, which they are ordered by.
-    let frame_orders: std::collections::HashMap<String, Vec<Ann>> = crate::io::frame_twins::assertion_orders(model)
-        .into_iter()
+    let twin_orders = crate::io::frame_twins::assertion_orders(model);
+    let frame_orders: std::collections::HashMap<String, Vec<Ann>> = twin_orders
+        .iter()
         .map(|(subject, acs)| {
             let anns = acs
-                .into_iter()
+                .iter()
                 .filter_map(|ac| match &ac.component {
                     Component::AnnotationAssertion(aa) => {
                         Some((aa.ann.ap.0.as_ref().to_string(), aa.ann.av.clone(), ax_anns(ac)))
@@ -4222,7 +4259,7 @@ fn save_inner<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
                     _ => None,
                 })
                 .collect();
-            (subject, anns)
+            (subject.clone(), anns)
         })
         .collect();
     // Debug: dump genid pre-pass results for a window of ids
@@ -4255,7 +4292,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         let (lo, hi) = spec.split_once(':').unwrap_or(("940", "971"));
         let lo: u64 = lo.parse().unwrap_or(940);
         let hi: u64 = hi.parse().unwrap_or(971);
-        let g = crate::io::genid::compute(model, lo, hi);
+        let g = crate::io::genid::compute(model, &twin_orders, lo, hi);
         eprintln!(
             "[genid] evidence: owl_shared_owners={} entries, shared_anon={} entries",
             model.owl_shared_owners.len(),
@@ -4392,8 +4429,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     let genid_pass = if model.owlapi_456 {
         crate::io::genid::Genids::default()
     } else {
-        crate::io::genid::compute(model, 0, 0)
+        crate::io::genid::compute(model, &twin_orders, 0, 0)
     };
+    drop(twin_orders);
     // Publish which anonymous expressions ended up sharing ONE blank node, so the
     // OFN file handed on right after this can carry the fact to the next command.
     // Without it the identity is lost and the next RDF/XML write renumbers.
@@ -5992,14 +6030,11 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // class and an individual, so rendering its annotations inline would emit every
     // one of them twice AND leave the `Annotations` section short.
     //
-    // Punned = an IRI DECLARED under two or more of the six entity kinds. The
-    // declarations, not the usage signature: a property-hierarchy axiom that
-    // reaches an annotation property from the object-property side puts the IRI
-    // in the signature under both kinds, but the document still declares one
-    // entity, and that block carries the annotations.
+    // Punned = an IRI the ontology's signature has under two or more of the six
+    // entity kinds, whether it declares it as each or only uses it as one.
     let mut punned: std::collections::HashSet<String> = std::collections::HashSet::new();
     {
-        let dec = crate::cmd::select::entities(model);
+        let dec = crate::cmd::select::signature_entities(model);
         let mut seen: std::collections::HashSet<&String> = std::collections::HashSet::new();
         for kind in [
             &dec.classes,
@@ -6051,21 +6086,55 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // `IAO_0000115` is declared in `omo_import.owl` AND carries
         // `rdfs:label "definition"` in MONDO's `filtered.owl`, so it must still
         // render — while `IAO_0000231`, closure-declared and bodiless, must not.
-        let bodied = |iri: &String| {
-            ann_assertions.contains_key(iri)
-                || sub_class.contains_key(iri)
-                || equiv_class.contains_key(iri)
-                || disjoint_class.contains_key(iri)
-                || disjoint_union.contains_key(iri)
-                || ind_types.contains_key(iri)
-                || ind_types_anon.contains_key(iri)
-                || sub_ann_prop.contains_key(iri)
-                || sub_obj_prop.contains_key(iri)
-                || sub_data_prop.contains_key(iri)
-                || op_edge_inv.contains_key(iri)
-                || inverse_of.contains_key(iri)
-                || ap_domain.contains_key(iri)
-                || ap_range.contains_key(iri)
+        // What counts is what the ontology states of the entity AS that kind: a
+        // sub-property axiom between data properties gives an annotation property
+        // of the same IRI no body.
+        let annotated = |iri: &String| ann_assertions.contains_key(iri) && !punned.contains(iri);
+        let bodied = |kind: Kind, i: &String| {
+            annotated(i)
+                || match kind {
+                    Kind::Class => {
+                        sub_class.contains_key(i)
+                            || equiv_class.contains_key(i)
+                            || disjoint_class.contains_key(i)
+                            || disjoint_anon.contains_key(i)
+                            || disjoint_reif.contains_key(i)
+                            || disjoint_union.contains_key(i)
+                            || has_key.contains_key(i)
+                    }
+                    Kind::ObjectProperty => {
+                        sub_obj_prop.contains_key(i)
+                            || op_edge_inv.contains_key(i)
+                            || op_inv.contains_key(i)
+                            || inv_roots.contains_key(i)
+                            || inverse_of.contains_key(i)
+                            || op_equiv.contains_key(i)
+                            || op_disjoint.contains_key(i)
+                            || op_chains.contains_key(i)
+                            || op_domain.contains_key(i)
+                            || op_range.contains_key(i)
+                            || op_char.contains_key(i)
+                    }
+                    Kind::DataProperty => {
+                        sub_data_prop.contains_key(i)
+                            || dp_equiv.contains_key(i)
+                            || dp_disjoint.contains_key(i)
+                            || dp_domain.contains_key(i)
+                            || dp_range.contains_key(i)
+                            || dp_char.contains_key(i)
+                    }
+                    Kind::AnnotationProperty => {
+                        sub_ann_prop.contains_key(i) || ap_domain.contains_key(i) || ap_range.contains_key(i)
+                    }
+                    Kind::Datatype => datatype_defs.contains_key(i),
+                    Kind::NamedIndividual => {
+                        ind_types.contains_key(i)
+                            || ind_types_anon.contains_key(i)
+                            || ind_identity.contains_key(i)
+                            || ind_props.contains_key(i)
+                            || neg_assertions.contains_key(i)
+                    }
+                }
         };
         // …and an IRI the signature puns illegally — as two of object, data and
         // annotation property, or as a class and a datatype — gets no stub under
@@ -6074,7 +6143,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // declared once, as a data property.
         let illegal = crate::io::entities::illegal_punnings(&crate::io::entities::signature(model));
         let stub = |kind: &str, i: &String| undeclared(kind, i) && !illegal.contains(i);
-        let keep = |kind: &str, k: Kind, i: &String| (stub(kind, i) || bodied(i)) && !is_builtin(k, i);
+        let keep = |kind: &str, k: Kind, i: &String| (stub(kind, i) || bodied(k, i)) && !is_builtin(k, i);
         // …with one relaxation, for annotation properties only. A built-in never
         // gets a STUB, but one that carries a body still gets a section: the
         // sections are driven off the signature, and `rdfs:seeAlso` is in
@@ -6085,35 +6154,17 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // element is `rdf:Description` (see below) because no type triple is
         // synthesised for a built-in — conflating the two gets `mondo-base.owl`
         // wrong.
-        let keep_ap = |i: &String| bodied(i) || (stub("ap", i) && !is_builtin(Kind::AnnotationProperty, i));
+        let keep_ap =
+            |i: &String| bodied(Kind::AnnotationProperty, i) || (stub("ap", i) && !is_builtin(Kind::AnnotationProperty, i));
         ann_props.extend(sig.annotation_properties.iter().filter(|i| keep_ap(i)).cloned());
-        // A property with axioms of its own kind — a domain, a range, a
-        // characteristic, a chain — has a block as that kind whether or not it is declared
-        // as one, typed by its section.
-        let bodied_op = |i: &String| {
-            bodied(i) || op_chains.contains_key(i) || op_domain.contains_key(i) || op_range.contains_key(i) || op_char.contains_key(i)
-        };
-        let bodied_dp = |i: &String| {
-            bodied(i) || dp_domain.contains_key(i) || dp_range.contains_key(i) || dp_char.contains_key(i)
-        };
-        obj_props.extend(
-            sig.object_properties
-                .iter()
-                .filter(|i| (stub("op", i) || bodied_op(i)) && !is_builtin(Kind::ObjectProperty, i))
-                .cloned(),
-        );
-        data_props.extend(
-            sig.data_properties
-                .iter()
-                .filter(|i| (stub("dp", i) || bodied_dp(i)) && !is_builtin(Kind::DataProperty, i))
-                .cloned(),
-        );
+        obj_props.extend(sig.object_properties.iter().filter(|i| keep("op", Kind::ObjectProperty, i)).cloned());
+        data_props.extend(sig.data_properties.iter().filter(|i| keep("dp", Kind::DataProperty, i)).cloned());
         // Same relaxation as annotation properties, for the same reason: a built-in
         // never gets a STUB, but one carrying a BODY still gets a section.
         // `owl:Nothing` acquires `owl:Nothing ⊑ owl:Nothing` when the ontology
         // mentions it, and the reference writes that as an untyped
         // `rdf:Description` block (see the element choice below).
-        let keep_class = |i: &String| bodied(i) || (stub("class", i) && !is_builtin(Kind::Class, i));
+        let keep_class = |i: &String| bodied(Kind::Class, i) || (stub("class", i) && !is_builtin(Kind::Class, i));
         classes.extend(sig.classes.iter().filter(|i| keep_class(i)).cloned());
         individuals.extend(sig.individuals.iter().filter(|i| keep("ni", Kind::NamedIndividual, i)).cloned());
         // A datatype the document only ever names as a literal's type is in its
@@ -6123,7 +6174,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
             sig.datatypes
                 .iter()
                 .chain(sig.literal_datatypes.iter())
-                .filter(|d| !builtin_dt(d) && stub("dt", d))
+                .filter(|d| !builtin_dt(d) && (stub("dt", d) || bodied(Kind::Datatype, d)))
                 .cloned(),
         );
     }
@@ -7086,9 +7137,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         }
                         Some(l) if *l == anon => (format!("{}{v}", char::MAX), String::new(), String::new()),
                         Some(attrs) => match (between(attrs, "rdf:datatype=\"", "\""), between(attrs, "xml:lang=\"", "\"")) {
-                            (Some(dt), _) => literal_parts_key(v, "", &crate::io::unescape_attr(dt)),
-                            (None, Some(lang)) => literal_parts_key(v, lang, RDF_PLAIN_LITERAL),
-                            (None, None) => literal_parts_key(v, "", plain_datatype()),
+                            (Some(dt), _) => owned(literal_parts_key(v, "", &crate::io::unescape_attr(dt))),
+                            (None, Some(lang)) => owned(literal_parts_key(v, lang, RDF_PLAIN_LITERAL)),
+                            (None, None) => owned(literal_parts_key(v, "", plain_datatype())),
                         },
                     }
                 };
@@ -7123,7 +7174,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                 let mut reifs = reifs.clone();
                 let ann_list = |anns: &[(String, AnnotationValue<RcStr>)]| {
                     let mut v = anns.to_vec();
-                    v.sort_by_key(|x| ann_key(&x.0, &x.1));
+                    v.sort_by(cmp_ann);
                     v
                 };
                 reifs.sort_by(|a, b| {
@@ -7185,22 +7236,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         }
     }
     {
-        // What the numbering pass did not number, in document order, from the
-        // labels scanned off the source — NOT the label's own sort order, which
-        // is what a plain walk of the map would give. A `.ofn` naming `_:zzz`,
-        // `_:aaa`, `_:mmm` in that order renders in that order; anything the scan
-        // did not see keeps a stable place after them.
-        let pos = |id: &str| {
-            let bare = id.strip_prefix("_:").unwrap_or(id);
-            model
-                .anon_doc_order
-                .iter()
-                .position(|l| l == bare)
-                .unwrap_or(usize::MAX)
-        };
-        let mut ids: Vec<&String> = anon_ind.keys().chain(anon_ind_types.keys()).collect();
-        ids.sort_by(|a, b| pos(a).cmp(&pos(b)).then_with(|| a.cmp(b)));
-        ids.dedup();
+        // What the numbering pass did not number, in the order of the labels,
+        // which are numbers taken in document order.
+        let ids: std::collections::BTreeSet<&String> = anon_ind.keys().chain(anon_ind_types.keys()).collect();
         for id in ids {
             let mut body = String::new();
             // The type first, as it is for a named individual. It is also what
@@ -7321,8 +7359,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // variable as a bare typed `rdf:Description` in first-appearance order across
     // the rules, then the rules themselves.
     // A document that names no node by id still orders its rules by theirs.
-    let numbered =
-        model.owlapi_456.then(|| crate::io::genid::compute(model, 0, 0).rule_ids);
+    let numbered = model.owlapi_456.then(|| {
+        crate::io::genid::compute(model, &crate::io::frame_twins::assertion_orders(model), 0, 0).rule_ids
+    });
     let rule_ids = numbered.as_ref().unwrap_or(&genid_pass.rule_ids);
     write_rules(model, prefixes, rule_ids, &genid_pass.nested, &mut stated_nested, w)?;
 
@@ -7592,76 +7631,6 @@ fn swrl_vars_of(atom: &horned_owl::model::Atom<RcStr>, out: &mut Vec<String>) {
     }
 }
 
-/// The type index for a SWRL atom (`SWRL` base 6000), which is the first key of
-/// the atom sort order.
-fn swrl_atom_index(atom: &horned_owl::model::Atom<RcStr>) -> u32 {
-    use horned_owl::model::Atom;
-    match atom {
-        Atom::ClassAtom { .. } => 6002,
-        Atom::DataRangeAtom { .. } => 6003,
-        Atom::ObjectPropertyAtom { .. } => 6004,
-        Atom::DataPropertyAtom { .. } => 6005,
-        Atom::BuiltInAtom { .. } => 6006,
-        Atom::SameIndividualAtom(..) => 6010,
-        Atom::DifferentIndividualsAtom(..) => 6011,
-    }
-}
-
-/// The sort key for a SWRL atom: the type index, then the predicate and arguments
-/// in order. An argument's own key is its type index (variable 6007 before
-/// individual 6008) then its IRI.
-fn swrl_atom_key(atom: &horned_owl::model::Atom<RcStr>) -> (u32, String, Vec<(u32, String)>) {
-    use horned_owl::model::{Atom, ClassExpression as CE, DArgument, IArgument, Individual,
-        ObjectPropertyExpression as OPE};
-    let ikey = |a: &IArgument<RcStr>| match a {
-        IArgument::Variable(v) => (6007u32, v.0.as_ref().to_string()),
-        IArgument::Individual(Individual::Named(n)) => (6008, n.0.as_ref().to_string()),
-        IArgument::Individual(Individual::Anonymous(x)) => (6008, x.0.as_ref().to_string()),
-    };
-    let dkey = |a: &DArgument<RcStr>| match a {
-        DArgument::Variable(v) => (6007u32, v.0.as_ref().to_string()),
-        DArgument::Literal(l) => (6009, l.literal().clone()),
-    };
-    let idx = swrl_atom_index(atom);
-    match atom {
-        Atom::ClassAtom { pred, arg } => {
-            let p = match pred {
-                CE::Class(c) => c.0.as_ref().to_string(),
-                _ => String::new(),
-            };
-            (idx, p, vec![ikey(arg)])
-        }
-        Atom::ObjectPropertyAtom { pred, args } => {
-            let p = match pred {
-                OPE::ObjectProperty(p) | OPE::InverseObjectProperty(p) => p.0.as_ref().to_string(),
-            };
-            (idx, p, vec![ikey(&args.0), ikey(&args.1)])
-        }
-        Atom::DataPropertyAtom { pred, args } => {
-            (idx, pred.0.as_ref().to_string(), vec![ikey(&args.0), dkey(&args.1)])
-        }
-        Atom::SameIndividualAtom(a, b) | Atom::DifferentIndividualsAtom(a, b) => {
-            (idx, String::new(), vec![ikey(a), ikey(b)])
-        }
-        Atom::BuiltInAtom { pred, args } => {
-            (idx, pred.as_ref().to_string(), args.iter().map(dkey).collect())
-        }
-        Atom::DataRangeAtom { arg, .. } => (idx, String::new(), vec![dkey(arg)]),
-    }
-}
-
-/// A rule's sort key: body then head, each compared as a SET — both sides are
-/// sorted first, so the rule's own atom order does NOT decide the comparison.
-pub(crate) fn owlapi_rule_key(
-    r: &horned_owl::model::Rule<RcStr>,
-) -> (Vec<(u32, String, Vec<(u32, String)>)>, Vec<(u32, String, Vec<(u32, String)>)>) {
-    let mut body: Vec<_> = r.body.iter().map(swrl_atom_key).collect();
-    let mut head: Vec<_> = r.head.iter().map(swrl_atom_key).collect();
-    body.sort();
-    head.sort();
-    (body, head)
-}
-
 /// The `Rules` section, or nothing when the ontology holds no SWRL rule.
 fn write_rules<W: Write>(
     model: &Model,
@@ -7682,17 +7651,18 @@ fn write_rules<W: Write>(
     if rules.is_empty() {
         return Ok(());
     }
-    // In `owlapi_rule_key` order, not horned-owl's derived `Ord`: the latter
+    // In the natural order of axioms, not horned-owl's derived `Ord`: the latter
     // compares the body as a LIST in the rule's own atom order, so a rule opening
     // with a `ClassAtom` would sort before one opening with an
-    // `ObjectPropertyAtom` whatever their predicates are. The atoms are sorted
-    // first here.
-    rules.sort_by_key(|(r, _)| owlapi_rule_key(r));
+    // `ObjectPropertyAtom` whatever their predicates are. A body and a head are
+    // sets, compared in their own sorted order.
+    let order = model.natural_order();
+    rules.sort_by(|(_, a), (_, b)| order.component(&a.component, &b.component));
     write_banner(w, "Rules")?;
 
     // Each rule is an anonymous node, and the section emits the anonymous roots in
     // the order their blank-node ids sort AS STRINGS. The ids run upwards in
-    // `owlapi_rule_key` order, so a section whose ids straddle a power of ten comes
+    // that order, so a section whose ids straddle a power of ten comes
     // out rotated: RO's twenty-five rules take genid868…genid1060, and the nine
     // from genid1000 on lead. `rule_ids` is the numbering pass's answer for the
     // same order this list is in, so the two zip positionally.

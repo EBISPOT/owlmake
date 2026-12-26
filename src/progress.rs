@@ -414,6 +414,11 @@ impl Stage {
         Stage { done, handle, start: Instant::now(), tty, on, finished: false }
     }
 
+    /// A stage nothing is printed of: a run that builds nothing has none to report.
+    pub fn unsaid() -> Self {
+        Stage { done: Default::default(), handle: None, start: Instant::now(), tty: false, on: false, finished: true }
+    }
+
     /// End the stage successfully — a green `✓` and the elapsed time.
     pub fn finish_ok(self) {
         self.finish_ok_as("done");

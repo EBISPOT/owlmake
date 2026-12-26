@@ -6,6 +6,7 @@
 //! `owlmake.yaml` ([`crate::spec`]) — and once it exists nothing else is consulted:
 //! the executor ([`crate::build`]) has no route back to whatever produced it.
 
+pub(crate) mod command;
 pub mod gaps;
 pub mod listing;
 pub mod made;
@@ -292,6 +293,13 @@ impl ExportCase {
 }
 
 impl Plan {
+    /// The release artefacts that are published from the root of the repository. One
+    /// in a folder of the build directory (`subsets/…`, `reports/…`) stays there:
+    /// the root has no folder for it.
+    pub fn published(&self) -> impl Iterator<Item = &ArtefactPlan> {
+        self.artefacts.iter().filter(|a| !a.missing_rule && !a.target.contains('/'))
+    }
+
     /// Export what the cases that `selects` a run by say in place of what the
     /// plan exports otherwise, and drop every case `of_its_kind` with them.
     pub fn take_exports(
@@ -521,9 +529,10 @@ pub struct ImportPlan {
     /// from `mondo_mirror_version.txt`, the address of the release it fetches,
     /// so a build after that file is edited fetches the release it now names.
     pub mirror_inputs: Vec<String>,
-    /// The targets the mirror's rule needs made before it and is not made from:
-    /// its order-only prerequisites that another rule makes, the folder its steps
-    /// write in among them (`mirror-ro: | tmp`). None of them dates the mirror.
+    /// What has to be there before the mirror's steps run and is not what the mirror
+    /// is made from (`mirror-<id>: | tmp`): made first where it is missing and a rule
+    /// makes it, and never what dates the mirror. The directory the mirrors are in is
+    /// none of these where its rule only makes it, since the build does.
     pub mirror_order_only: Vec<String>,
 }
 
@@ -543,6 +552,17 @@ impl ImportPlan {
     /// never fetches it, and has no target of its name.
     pub fn has_no_mirror_rule(&self) -> bool {
         self.source == "<custom mirror script>" && self.mirror_steps.is_empty()
+    }
+
+    /// The file the first command of the module's pipeline opens, where that is not
+    /// the mirror: MONDO's rule for `imports/%_import.owl` reads
+    /// `mirror/merged.owl`, every mirror in one.
+    pub fn opens(&self) -> Option<&str> {
+        let first = self.steps.iter().find(|s| matches!(s, Step::Boundary { .. } | Step::Op(_) | Step::MayFail(_)))?;
+        match first {
+            Step::Boundary { input } => input.as_deref(),
+            _ => None,
+        }
     }
 
     /// The seed term-file path(s) this import extracts over — the `--term-file`
@@ -656,6 +676,43 @@ const CLOCK_REF_OPEN: &str = "{clock:";
 /// The format of a day: `2026-10-07`.
 const DAY_FORMAT: &str = "%Y-%m-%d";
 
+/// Where `sought` stands in `text`, a name or a pattern, the first time it is none of
+/// the format of a date the run computes (`{clock:%Y%m%d}`).
+pub(crate) fn outside_dates(text: &str, sought: char) -> Option<usize> {
+    let first = text.find(sought)?;
+    if !text[..first + sought.len_utf8()].contains(CLOCK_REF_OPEN) {
+        return Some(first);
+    }
+    let mut at = 0;
+    while let Some(next) = text[at..].find([sought, '{']) {
+        at += next;
+        match text[at..].strip_prefix(CLOCK_REF_OPEN).and_then(|format| format.find('}')) {
+            Some(closes) => at += CLOCK_REF_OPEN.len() + closes + 1,
+            None if text[at..].starts_with(sought) => return Some(at),
+            None => at += 1,
+        }
+    }
+    None
+}
+
+/// Whether `text` holds the `%` of a pattern.
+pub(crate) fn is_pattern(text: &str) -> bool {
+    outside_dates(text, '%').is_some()
+}
+
+/// What stands before the `%` of `pattern`, and what after it.
+pub(crate) fn around_the_percent(pattern: &str) -> Option<(&str, &str)> {
+    outside_dates(pattern, '%').map(|at| (&pattern[..at], &pattern[at + 1..]))
+}
+
+/// `pattern` with `with` in the place of its `%`.
+pub(crate) fn percent_replaced(pattern: &str, with: &str) -> String {
+    match around_the_percent(pattern) {
+        Some((before, after)) => format!("{before}{with}{after}"),
+        None => pattern.to_string(),
+    }
+}
+
 /// The time a run builds at: the time `CLOCK=` names, a day (`2026-10-07`,
 /// at midnight) or a day and a time (`2026-10-07T03:41`), in the local time
 /// zone; the time the run starts when it names none.
@@ -702,6 +759,26 @@ pub fn bind_clock(text: &str, at: &jiff::Zoned) -> anyhow::Result<String> {
     }
     out.push_str(rest);
     Ok(out)
+}
+
+/// The references to the clock that `text` holds, each as it is written and with its
+/// format.
+pub fn clock_refs(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut add = |reference: &str, format: &str| {
+        if !out.iter().any(|(known, _)| known == reference) {
+            out.push((reference.to_string(), format.to_string()));
+        }
+    };
+    if text.contains(VERSION_CLOCK) {
+        add(VERSION_CLOCK, DAY_FORMAT);
+    }
+    for (open, _) in text.match_indices(CLOCK_REF_OPEN) {
+        if let Some((format, _)) = text[open + CLOCK_REF_OPEN.len()..].split_once('}') {
+            add(&format!("{CLOCK_REF_OPEN}{format}}}"), format);
+        }
+    }
+    out
 }
 
 /// How a string in a plan refers to what a repository file holds when the
@@ -801,7 +878,8 @@ pub struct Parameter {
     pub default: String,
     /// Part of the plan's shape was decided under the default: a target's
     /// name, a prerequisite, which rules exist, a path a step names. The plan
-    /// then describes the build under that value alone, and a run that gives
+    /// then describes the build under that value, and under each a recipe of
+    /// the build gives it ([`Plan::recipe_assignments`]), and a run that gives
     /// another is refused.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fixed: bool,
@@ -1188,17 +1266,19 @@ pub struct Plan {
     /// the parameter, which the environment may give a value; everywhere else it
     /// has the value here. A command line replaces it in both places.
     pub assigned: std::collections::BTreeMap<String, Option<String>>,
-    /// The other values of [`assigned`](Self::assigned) variables that the
-    /// build itself names: each entry is what one make a recipe starts is
-    /// given (`$(MAKE) check TSV=data.tsv`), together with what the make that
-    /// runs the recipe was given. The plan describes the build under each,
-    /// as it does under each value of a switch: a target that comes out
-    /// differently carries the entry as a branch ([`BranchOf::Assigned`]).
+    /// The other values that the build itself names, of
+    /// [`assigned`](Self::assigned) variables and of the parameters that
+    /// decided part of the plan's shape ([`Parameter::fixed`]). Each entry is
+    /// what one make a recipe starts is given (`$(MAKE) check TSV=data.tsv`),
+    /// together with what the make that runs the recipe was given. The plan
+    /// describes the build under each, as it does under each value of a
+    /// switch: a target that comes out differently carries the entry as a
+    /// branch ([`BranchOf::Assigned`]).
     ///
-    /// A run whose assignments to `assigned` variables, where they differ
-    /// from the values the plan is written under, are exactly one entry
-    /// builds under it. Any other value is still refused by name. A value
-    /// may refer to the release version (`{version}`).
+    /// A run whose assignments to those variables, where they differ from the
+    /// values the plan is written under, are exactly one entry builds under
+    /// it. Any other value is still refused by name. A value may refer to the
+    /// release version (`{version}`).
     pub recipe_assignments: Vec<std::collections::BTreeMap<String, String>>,
     /// The variables the build configuration marks `export`, each with its
     /// value: each is in the environment of every process a step starts, a make

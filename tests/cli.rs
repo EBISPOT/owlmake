@@ -1896,6 +1896,80 @@ fn species_and_equivalent_set_merges_keep_axiom_annotations() {
     assert!(r.contains("\"SYN:9\""), "the translated synonym kept its provenance:\n{r}");
 }
 
+/// Merging several species in one command writes what a command for each,
+/// one after the other, writes: a species that changes nothing, one whose merge
+/// gives a later one its classes, and one whose classes an earlier merge took
+/// away. A species with classes to merge and one with none both say so.
+#[test]
+fn merging_species_together_writes_what_merging_them_one_by_one_does() {
+    let input = tmp("ms-many.ofn");
+    std::fs::write(
+        &input,
+        "Prefix(:=<http://purl.obolibrary.org/obo/>)\n\
+         Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\n\
+         Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\
+         Ontology(<http://example.org/m>\n\
+         Declaration(Class(:U_1))\nDeclaration(Class(:U_2))\nDeclaration(Class(:U_3))\n\
+         Declaration(Class(:F_1))\nDeclaration(Class(:F_2))\n\
+         Declaration(Class(:M_1))\nDeclaration(Class(:M_2))\nDeclaration(Class(:M_3))\n\
+         Declaration(Class(:T_fly))\nDeclaration(Class(:T_mouse))\nDeclaration(Class(:T_mammal))\n\
+         Declaration(Class(:T_newt))\n\
+         Declaration(ObjectProperty(:P_in))\nDeclaration(ObjectProperty(:P_part))\n\
+         SubObjectPropertyOf(ObjectPropertyChain(:P_part :P_in) :P_in)\n\
+         SubClassOf(:T_mouse :T_mammal)\n\
+         SubClassOf(:U_2 :U_1)\n\
+         EquivalentClasses(:F_1 ObjectIntersectionOf(:U_1 ObjectSomeValuesFrom(:P_in :T_fly)))\n\
+         EquivalentClasses(:M_1 ObjectIntersectionOf(:U_1 ObjectSomeValuesFrom(:P_in :T_mouse)))\n\
+         EquivalentClasses(:M_2 ObjectIntersectionOf(:U_2 ObjectSomeValuesFrom(:P_in :T_mouse)))\n\
+         SubClassOf(:F_2 ObjectSomeValuesFrom(:P_part :F_1))\n\
+         SubClassOf(:F_2 :U_3)\n\
+         SubClassOf(:M_2 ObjectSomeValuesFrom(:P_part :M_1))\n\
+         SubClassOf(:M_3 ObjectSomeValuesFrom(:P_part :M_2))\n\
+         SubClassOf(ObjectIntersectionOf(:M_3 :U_3) ObjectSomeValuesFrom(:P_part :M_1))\n\
+         AnnotationAssertion(rdfs:label :F_1 \"fly u1\")\n\
+         AnnotationAssertion(rdfs:label :M_1 \"mouse u1\")\n\
+         AnnotationAssertion(rdfs:label :M_2 \"mouse u2\")\n\
+         )\n",
+    )
+    .unwrap();
+    let species = [
+        "T:newt\tnewt\tP:in\t\n",
+        "T:fly\tfly\tP:in\t\n",
+        "T:mouse\tmouse\tP:in,P:part\t\n",
+        "T:mammal\tmammal\tP:in\t\n",
+        "T:fly\tfly again\tP:in\t\n",
+    ];
+    let merge = |input: &std::path::Path, batch: &str, out: &std::path::Path| {
+        let tsv = tmp("ms-many.tsv");
+        std::fs::write(&tsv, batch).unwrap();
+        let run = bin()
+            .args(["uberon:merge-species", "-i"])
+            .arg(input)
+            .arg("--batch-file")
+            .arg(&tsv)
+            .args(["--extended-translation", "--translate-gcas", "-o"])
+            .arg(out)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stderr).to_string();
+        assert!(run.status.success(), "{said}");
+        said
+    };
+    let together = tmp("ms-many.together.ofn");
+    let said = merge(&input, &species.concat(), &together);
+    assert!(said.contains("merge-species: newt (1 of 5): no class is specific to it"), "{said}");
+    assert!(said.contains("merge-species: fly (2 of 5): 2 class(es) specific to it, 1 of them merged"), "{said}");
+    let step = |n: usize| tmp(&format!("ms-many.step{n}.ofn"));
+    let mut from = input.clone();
+    for (n, one) in species.iter().enumerate() {
+        merge(&from, one, &step(n));
+        from = step(n);
+    }
+    let together = std::fs::read_to_string(&together).unwrap();
+    assert_eq!(together, std::fs::read_to_string(&from).unwrap());
+    assert!(!together.contains(":M_1") && !together.contains(":F_1"), "{together}");
+}
+
 /// `--trim` and `--signature` are orthogonal: trim decides ANY-vs-ALL, signature
 /// decides what counts as the axiom's objects. `--trim false` must therefore
 /// survive `--signature true`, and `--axioms annotation` has to honour it too.
@@ -4233,6 +4307,33 @@ fn report_counts_a_violation_without_a_property_and_lists_no_statement() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A quote in a literal value stands behind a backslash in a report's tables and
+/// in the rows it prints, before the table's own quoting doubles it; a line
+/// break and a backslash stand as they are, and so does a quote in the label of
+/// an entity. As ROBOT 1.9.10 writes each (`scripts/gen_report_quotes_fixture.sh`).
+#[test]
+fn a_report_escapes_the_quotes_of_a_literal_value() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/report-quotes");
+    let expected = |name: &str| std::fs::read_to_string(fixture.join(name)).unwrap();
+    let report = |args: &[&str], out: Option<&std::path::Path>| {
+        let mut cmd = bin();
+        cmd.args(["report", "-i", "quotes.ofn", "--profile", "profile.txt", "--fail-on", "none"]).args(args);
+        if let Some(out) = out {
+            cmd.arg("-o").arg(out);
+        }
+        let run = cmd.current_dir(&fixture).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        String::from_utf8(run.stdout).unwrap()
+    };
+    for (name, args) in [("labels.tsv", &["--labels", "true"][..]), ("curies.csv", &[]), ("curies.html", &[])] {
+        let out = tmp(name);
+        report(args, Some(&out));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), expected(name), "{name}");
+        let _ = std::fs::remove_file(&out);
+    }
+    assert_eq!(report(&[], None), expected("printed.txt"));
+}
+
 /// A query that does not project `?entity` is warned about like any other
 /// missing variable. It stops the report only when one of its rows comes back,
 /// as such a row names nothing to report.
@@ -4293,6 +4394,116 @@ fn convert_fixture(src: &str, out: &str, args: &[&str]) -> String {
 
 fn fixture_text(name: &str) -> String {
     std::fs::read_to_string(robot_fixture(name)).unwrap()
+}
+
+/// A qualifier in an OBO document whose key is a name the document gives a
+/// relation, by a `[Typedef]` or in a `property_value:`, is that relation:
+/// `{seeAlso="…"}` is `obo:own#seeAlso` where `seeAlso` is a typedef of ontology
+/// `own`, and the IRI of its `xref` where the typedef has one. A key that names no
+/// relation is in the oboInOwl namespace. The expected files are ROBOT 1.9.11's.
+#[test]
+fn an_obo_qualifier_named_after_a_relation_is_that_relation() {
+    for format in ["ofn", "owl", "obo"] {
+        let made = convert_fixture("obo-own-qualifiers.obo", &format!("own-qualifiers.{format}"), &["--check", "false"]);
+        assert_eq!(made, fixture_text(&format!("obo-own-qualifiers.robot.{format}")), "{format}");
+    }
+}
+
+/// An option of one value given twice is its first value, and nothing is asked
+/// of the second: `--trim false --trim bogus` reads `false`, where the other
+/// order fails on `bogus`. So it is for a method, a reasoner, a list of axiom
+/// generators, an IRI and the prefix file a CURIE is read with, though a write
+/// declares the prefixes of every file. As ROBOT 1.9.11 does.
+#[test]
+fn an_option_given_twice_is_its_first_value() {
+    let src = robot_fixture("option-twice.ofn");
+    let src = src.to_str().unwrap();
+    let context = |n: u8| robot_fixture(&format!("option-twice-{n}.json")).to_str().unwrap().to_string();
+    let (first, second) = (context(1), context(2));
+    let x = |name: &str| format!("http://example.org/x#{name}");
+    let (b, w) = (x("B"), x("W"));
+    for (name, args) in [
+        ("method", vec!["extract", "--method", "MIREOT", "--method", "BOT", "--lower-term", &w]),
+        (
+            "reason",
+            vec![
+                "reason", "--reasoner", "elk", "--reasoner", "hermit", "--axiom-generators", "EquivalentClass",
+                "--axiom-generators", "SubClass",
+            ],
+        ),
+        (
+            "annotate",
+            vec![
+                "annotate", "--add-prefixes", &first, "--add-prefixes", &second, "--annotation", "zz:q", "v",
+                "--ontology-iri", "http://a.org/1", "--ontology-iri=http://a.org/2",
+            ],
+        ),
+        ("switch", vec!["filter", "--term", &b, "--trim", "false", "-r", "bogus"]),
+    ] {
+        let out = tmp(&format!("option-twice-{name}.ofn"));
+        let run = bin().args(&args).args(["-i", src, "-o"]).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            fixture_text(&format!("option-twice.{name}.robot.ofn")),
+            "{args:?}"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+    for args in [
+        vec!["filter", "--term", &b, "--trim", "bogus", "--trim", "false"],
+        vec!["extract", "--method", "BOT", "--method", "MIREOT", "--lower-term", &w],
+        // One command works on one ontology, and `convert` writes one file.
+        vec!["relax", "-i", src],
+        vec!["convert", "-o", "option-twice-never.owl"],
+    ] {
+        let out = tmp("option-twice-none.ofn");
+        let run = bin().args(&args).args(["-i", src, "-o"]).arg(&out).output().unwrap();
+        assert!(!run.status.success(), "{args:?} succeeded");
+        assert!(!out.exists(), "{args:?} wrote its output");
+    }
+    assert!(!std::path::Path::new("option-twice-never.owl").exists());
+}
+
+/// Each `--output` a command is given is a file its ontology is written to, in
+/// the format its own name says, and the next command goes on with the ontology.
+/// A command that writes a report writes one, at the first. As ROBOT 1.9.11 does,
+/// on a command line and in a recipe.
+#[test]
+fn a_command_writes_every_output_it_is_given() {
+    let dir = tmp("option-twice-outputs");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["option-twice.ofn", "option-twice-other.ofn"] {
+        std::fs::copy(robot_fixture(name), dir.join(name)).unwrap();
+    }
+    let holds = |file: &str, robot: &str| {
+        assert_eq!(std::fs::read_to_string(dir.join(file)).unwrap(), fixture_text(robot), "{file}");
+        std::fs::remove_file(dir.join(file)).unwrap();
+    };
+    let line = "merge -i option-twice.ofn -o one.ofn -o two.owl annotate --ontology-iri http://a.org/1 -o three.ofn";
+    let written = || {
+        holds("one.ofn", "option-twice.outputs.robot.ofn");
+        holds("two.owl", "option-twice.outputs.robot.owl");
+        holds("three.ofn", "option-twice.after-outputs.robot.ofn");
+    };
+    let run = bin().args(line.split(' ')).current_dir(&dir).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    written();
+    std::fs::write(dir.join("Makefile"), format!("three.ofn: option-twice.ofn\n\trobot {line}\n")).unwrap();
+    let run = bin().args(["make", "three.ofn"]).current_dir(&dir).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    written();
+    let run = bin()
+        .args(["diff", "--left", "option-twice.ofn", "--right", "option-twice-other.ofn", "--output", "diff.txt"])
+        .args(["--output", "again.txt"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    holds("diff.txt", "option-twice.diff.robot.txt");
+    assert!(!dir.join("again.txt").exists());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Runs `cmd` to completion, failing the test once it has run for a minute.
@@ -4687,6 +4898,56 @@ fn added_prefixes_are_declared_and_used_by_every_prefix_format() {
     );
 }
 
+/// Of the prefixes a document has for one namespace, RDF/XML declares and is
+/// written with the last by length and then by name, wherever each was declared.
+/// Every line is what ROBOT 1.9.10 writes.
+#[test]
+fn rdfxml_declares_the_last_prefix_of_a_namespace() {
+    let input = tmp("two-prefixes.ofn");
+    let out = tmp("two-prefixes.owl");
+    for (given, added, declared) in [
+        (&["a", "b"][..], &[][..], "b"),
+        (&["b", "a"], &[], "b"),
+        (&["n", "longer"], &[], "longer"),
+        (&["longer", "n"], &[], "longer"),
+        (&["ns", "NS"], &[], "ns"),
+        (&["n1", "n10", "n2"], &[], "n10"),
+        (&["n.a", "n-b", "n_c"], &[], "n_c"),
+        (&["ICD11", "icd11.foundation"], &[], "icd11.foundation"),
+        (&["terms"], &["dcterms"], "dcterms"),
+        (&["dcterms"], &["terms"], "dcterms"),
+        (&[], &["ICD10CM", "icd10cm"], "icd10cm"),
+    ] {
+        let mut text = String::from("Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\n");
+        for prefix in given {
+            text.push_str(&format!("Prefix({prefix}:=<http://n.org/v#>)\n"));
+        }
+        text.push_str(
+            "Ontology(<http://e.org/o>\nDeclaration(AnnotationProperty(<http://n.org/v#p>))\n\
+             Declaration(Class(<http://e.org/A>))\n\
+             AnnotationAssertion(<http://n.org/v#p> <http://e.org/A> \"x\")\n)\n",
+        );
+        std::fs::write(&input, text).unwrap();
+        let mut om = bin();
+        for prefix in added {
+            om.arg("--add-prefix").arg(format!("{prefix}: http://n.org/v#"));
+        }
+        let ran = om.arg("convert").arg("-i").arg(&input).arg("-o").arg(&out).output().unwrap();
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        let names: Vec<&str> = written
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("xmlns:")?.split_once("=\"http://n.org/v#\""))
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, [declared], "{given:?} and {added:?}:\n{written}");
+        assert!(written.contains(&format!("<{declared}:p>x</{declared}:p>")), "{written}");
+    }
+    for file in [input, out] {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
 /// OWL/XML names an IRI by prefix only in `abbreviatedIRI`, and only with a
 /// prefix whose namespace is the IRI's own. An `IRI` value is an IRI — absolute,
 /// or relative to `xml:base` — and one that looks like a CURIE names the IRI it
@@ -4732,6 +4993,63 @@ fn obo_tags_are_read_and_written_as_robot_does() {
             "{ext}"
         );
     }
+}
+
+/// `convert --clean-obo drop-untranslatable-axioms`, and `simple`, which holds
+/// it, leave the `owl-axioms:` line out of the OBO document that `convert`
+/// writes and nothing else: a class that only an axiom of that line is about
+/// has its `[Term]`, and the next command of the chain has the axiom, whose OBO
+/// document carries the line. What `drop-gci-axioms` and the `drop-extra-*`
+/// options drop is gone from the chain. As ROBOT 1.9.10 writes each file
+/// (`scripts/gen_clean_obo_fixture.sh`).
+#[test]
+fn clean_obo_leaves_the_axioms_it_does_not_write_in_the_ontology() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clean-obo");
+    for option in ["drop-untranslatable-axioms", "simple"] {
+        let files = ["obo", "next.ofn", "next.obo"].map(|ext| tmp(&format!("clean-obo-{option}.{ext}")));
+        let run = bin()
+            .args(["__emulate-robot-version=1.9.10", "__emulate-odk-version=1.6.1"])
+            .args(["convert", "--check", "false", "--clean-obo", option, "-i"])
+            .arg(dir.join("axioms.ofn"))
+            .arg("-o")
+            .arg(&files[0])
+            .args(["convert", "-o"])
+            .arg(&files[1])
+            .args(["convert", "--check", "false", "-o"])
+            .arg(&files[2])
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{option}: {}", String::from_utf8_lossy(&run.stderr));
+        for (file, ext) in files.iter().zip(["obo", "next.ofn", "next.obo"]) {
+            let expected = std::fs::read_to_string(dir.join(format!("{option}.{ext}"))).unwrap();
+            assert_eq!(std::fs::read_to_string(file).unwrap(), expected, "{option}.{ext}");
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
+/// `convert --check false` writes ITS document however a frame of it repeats a
+/// single-valued tag. A later command of the chain that writes the ontology as
+/// OBO is refused, as a command that starts from the file would be.
+#[test]
+fn an_unchecked_conversion_leaves_the_next_command_checked() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clean-obo/axioms.ofn");
+    let (first, second) = (tmp("unchecked.obo"), tmp("unchecked-next.obo"));
+    let run = bin()
+        .args(["convert", "--check", "false", "-i"])
+        .arg(&source)
+        .arg("-o")
+        .arg(&first)
+        .args(["annotate", "--annotation", "rdfs:comment", "x", "-o"])
+        .arg(&second)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(1), "{said}");
+    assert!(said.contains("multiple name tags not allowed"), "{said}");
+    assert!(std::fs::read_to_string(&first).unwrap().contains("name: two b"));
+    let _ = std::fs::remove_file(&first);
+    let _ = std::fs::remove_file(&second);
 }
 
 /// An OBO document's `idspace:` lines, and the prefixes its ids are shortened
@@ -5092,6 +5410,356 @@ fn an_import_is_numbered_where_its_importer_names_it() {
         "root merged through a catalog the command names"
     );
     let _ = std::fs::remove_dir_all(&apart);
+}
+
+/// Check what `command`, with the options it is given after its name, writes of
+/// each input under `tests/fixtures/DIR` against the file recorded for it there.
+fn assert_fixture_writes(dir: &str, cases: &[(&str, &str, &str)]) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(dir);
+    let mut wrong = Vec::new();
+    for (command, input, expected) in cases {
+        let out = tmp(&format!("{}-{expected}", dir.file_name().unwrap().to_string_lossy()));
+        let run = bin().args(command.split(' ')).arg("-i").arg(dir.join(input)).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{command} {input}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        if written == std::fs::read_to_string(dir.join(expected)).unwrap() {
+            let _ = std::fs::remove_file(&out);
+        } else {
+            wrong.push(format!("{command} {input}: compare {expected} and {}", out.display()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A document is read by its own words, though what it imports is read in the
+/// middle of it: `nested-documents/root.obo` has the id space, the ontology id
+/// and the `[Typedef]`s it states, and not those of the OBO file it imports,
+/// which gives the same prefix and the same names other meanings. As ROBOT
+/// 1.9.11 converts and merges it.
+#[test]
+fn an_obo_document_keeps_its_ids_from_the_obo_document_it_imports() {
+    assert_fixture_writes(
+        "nested-documents",
+        &[
+            ("convert", "root.obo", "root.convert.robot.ofn"),
+            ("convert", "root.obo", "root.convert.robot.obo"),
+            ("merge", "root.obo", "root.merge.robot.ofn"),
+            ("merge", "root.obo", "root.merge.robot.obo"),
+        ],
+    );
+}
+
+/// The relative IRIs of a document fetched by its IRI are relative to that, and
+/// those of a file it imports to the file's, as ROBOT 1.9.11 reads
+/// `nested-documents/importing.ttl` behind a server.
+#[test]
+fn the_import_of_a_fetched_document_has_the_base_of_its_own_file() {
+    use std::io::{BufRead as _, Write as _};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/nested-documents");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let root = format!("http://127.0.0.1:{}/importing.ttl", listener.local_addr().unwrap().port());
+    let body = std::fs::read_to_string(dir.join("importing.ttl")).unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 && !line.trim().is_empty() {
+                line.clear();
+            }
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    let out = tmp("import-of-a-fetched-document.ofn");
+    let run = bin()
+        .args(["merge", "--catalog"])
+        .arg(dir.join("catalog-v001.xml"))
+        .args(["--input-iri", &root, "-o"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let written = std::fs::read_to_string(&out).unwrap();
+    let declared: Vec<&str> = written.lines().filter(|l| l.starts_with("Declaration(")).collect();
+    assert_eq!(
+        declared,
+        [
+            format!("Declaration(Class(<file:{}/relative.ttl#a>))", dir.display()),
+            format!("Declaration(Class(<{root}#other>))"),
+            format!("Declaration(Class(<{root}#own>))"),
+        ]
+    );
+    let _ = std::fs::remove_file(&out);
+}
+
+/// A bare name in an OBO document is one property: the one a `[Typedef]`'s
+/// `xref:` names, whatever the xref is; else the document's own when the name is
+/// used first as an id, and an oboInOwl one when it is first a qualifier or a tag.
+/// The header comes first, then the `[Typedef]`s and the `[Term]`s in the order a
+/// hash map holds them. A subset or a synonym type that is tagged as a metadata
+/// tag has its `[Typedef]` beside its header line. As ROBOT 1.9.11 converts
+/// `obo-names`.
+#[test]
+fn a_bare_name_in_obo_is_one_property() {
+    assert_fixture_writes(
+        "obo-names",
+        &[
+            ("convert", "names.obo", "names.robot.ofn"),
+            ("convert", "first-use.obo", "first-use.robot.ofn"),
+            ("convert --check false", "first-use.obo", "first-use.robot.obo"),
+            ("convert", "tagged-subsets.obo", "tagged-subsets.robot.obo"),
+        ],
+    );
+}
+
+/// The logical definitions of a document with a
+/// `logical-definition-view-relation:` are read under that relation and written
+/// without it, those in its `owl-axioms:` as well as the `intersection_of:` ones.
+/// As ROBOT 1.9.11 converts `obo-view-relation`.
+#[test]
+fn logical_definitions_are_under_the_view_relation_of_their_document() {
+    assert_fixture_writes(
+        "obo-view-relation",
+        &[
+            ("convert", "relation.obo", "relation.robot.ofn"),
+            ("convert", "relation.obo", "relation.robot.obo"),
+            ("convert", "three-operands.obo", "three-operands.robot.obo"),
+            ("convert --check false", "definitions.ofn", "definitions.robot.obo"),
+        ],
+    );
+}
+
+/// A definition that is not under the view relation cannot be stated in the
+/// document, and the command says which one it leaves out.
+#[test]
+fn a_definition_the_view_relation_leaves_out_is_reported() {
+    let out = tmp("view-relation-report.obo");
+    let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/obo-view-relation/definitions.ofn");
+    let run = bin().args(["convert", "--check", "false", "-i"]).arg(input).arg("-o").arg(&out).output().unwrap();
+    let said = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        said.contains("logical-definition-view-relation: has_part") && said.contains("1 are left out of the file: D:1"),
+        "{said}"
+    );
+    let _ = std::fs::remove_file(&out);
+}
+
+/// Every clause of an OBO frame is read: each `def:` and `name:`, the qualifiers
+/// of the relation axioms, `equivalent_to_chain:` as the chain that also holds the
+/// other way, any scope of a synonym type, an xref with spaces or commas in it.
+/// Frames of one id are one frame, an alternate id of an alternate id keeps its
+/// frame, and a byte that is not UTF-8 is U+FFFD. As ROBOT 1.9.11 converts
+/// `obo-clauses`.
+#[test]
+fn every_clause_of_an_obo_frame_is_read() {
+    assert_fixture_writes(
+        "obo-clauses",
+        &[
+            ("convert", "clauses.obo", "clauses.robot.ofn"),
+            ("convert --check false", "clauses.obo", "clauses.robot.obo"),
+            ("convert", "alternate-ids.obo", "alternate-ids.robot.ofn"),
+            ("convert", "alternate-ids.obo", "alternate-ids.robot.obo"),
+            ("convert", "not-utf-8.obo", "not-utf-8.robot.ofn"),
+            ("convert", "not-utf-8.obo", "not-utf-8.robot.obo"),
+        ],
+    );
+}
+
+/// The imports a document names are numbered where its syntax has them: ahead
+/// of its own anonymous individuals in functional syntax, OWL/XML and
+/// Manchester syntax, after those of the `owl-axioms:` clause in OBO, and among
+/// them in Turtle. A node id of the document is a name of its own, whatever it
+/// spells. The individuals of a merged ontology are written in the order of
+/// their numbers, whichever document each is from. As ROBOT 1.9.11 converts
+/// and merges `import-numbering/syntaxes`, whose `imp1.ofn` imports `deep.owl`.
+#[test]
+fn an_import_is_numbered_where_each_syntax_names_it() {
+    assert_fixture_writes(
+        "import-numbering/syntaxes",
+        &[
+            ("convert", "root.ofn", "ofn.convert.robot.ofn"),
+            ("merge", "root.ofn", "ofn.merge.robot.ofn"),
+            ("merge", "root.ofn", "ofn.merge.robot.owl"),
+            ("merge", "root.ofn", "ofn.merge.robot.ttl"),
+            ("merge", "root.ofn", "ofn.merge.robot.omn"),
+            ("convert", "root.owx", "owx.convert.robot.ofn"),
+            ("merge", "root.owx", "owx.merge.robot.ofn"),
+            ("convert", "root.omn", "omn.convert.robot.ofn"),
+            ("merge", "root.omn", "omn.merge.robot.ofn"),
+            ("convert", "root.obo", "obo.convert.robot.ofn"),
+            ("merge", "root.obo", "obo.merge.robot.ofn"),
+            ("convert", "root.ttl", "ttl.convert.robot.ofn"),
+            ("merge", "root.ttl", "ttl.merge.robot.ofn"),
+        ],
+    );
+}
+
+/// RDF/XML declares a prefix for the namespace of each annotation property the
+/// ontology or one it imports has. Those that generate one name are numbered in
+/// the order a hash set of the properties of all of them iterates. As ROBOT
+/// 1.9.11 converts `imported-prefixes/root.ofn`.
+#[test]
+fn generated_prefixes_are_numbered_over_the_properties_of_the_imports_too() {
+    assert_fixture_writes("imported-prefixes", &[("convert", "root.ofn", "root.robot.owl")]);
+}
+
+/// Of the values one annotation property has, RDF/XML and Turtle write the IRIs
+/// first, then the anonymous individuals in the order of their node ids, then
+/// the literals: of an ontology, of an entity, of an anonymous individual and
+/// of an axiom. As ROBOT 1.9.11 converts `anonymous-values.ofn`.
+#[test]
+fn anonymous_values_are_written_between_iris_and_literals() {
+    for ext in ["owl", "ttl"] {
+        assert_eq!(
+            convert_fixture("anonymous-values.ofn", &format!("anonymous-values.{ext}"), &[]),
+            fixture_text(&format!("anonymous-values.robot.{ext}")),
+            "{ext}"
+        );
+    }
+}
+
+/// Functional syntax names the imports of an ontology in the order of their
+/// IRIs, namespace before local name, and a local name starts no earlier than
+/// at a letter: `components/2DFTU.owl` is `DFTU.owl` in `components/2`, after
+/// all of `components/`. As ROBOT 1.9.11 converts `import-order/root.ofn`.
+#[test]
+fn functional_syntax_names_imports_in_the_order_of_their_iris() {
+    assert_fixture_writes("import-order", &[("convert", "root.ofn", "root.robot.ofn")]);
+}
+
+/// An import that only its own IRI leads to is numbered where the document names
+/// it as one in a file is, and is fetched once: `import-numbering/syntaxes`
+/// with its imports behind a server merges as it does through a catalog.
+#[test]
+fn a_fetched_import_is_numbered_where_its_importer_names_it() {
+    use std::io::{BufRead as _, Write as _};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/import-numbering/syntaxes");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://127.0.0.1:{}/", listener.local_addr().unwrap().port());
+    let served = |file: &str| {
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        ["imp1.owl", "imp2.owl", "deep.owl"].iter().fold(text, |text, name| {
+            text.replace(&format!("Import(<http://example.org/{name}>)"), &format!("Import(<{base}{name}>)"))
+        })
+    };
+    let documents: std::collections::HashMap<&str, String> =
+        [("/imp1.owl", served("imp1.ofn")), ("/imp2.owl", served("imp2.owl")), ("/deep.owl", served("deep.owl"))].into();
+    let root = tmp("fetched-imports-root.ofn");
+    std::fs::write(&root, served("root.ofn").replace("Import(ex:imp1.owl)", &format!("Import(<{base}imp1.owl>)"))).unwrap();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = asked.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            let _ = reader.read_line(&mut request);
+            let mut header = String::new();
+            while reader.read_line(&mut header).unwrap_or(0) > 0 && !header.trim().is_empty() {
+                header.clear();
+            }
+            let path = request.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let body = documents.get(path.as_str()).cloned().unwrap_or_default();
+            log.lock().unwrap().push(path);
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    let out = tmp("fetched-imports.ofn");
+    let run = bin().arg("merge").arg("-i").arg(&root).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        std::fs::read_to_string(dir.join("ofn.merge.robot.ofn")).unwrap()
+    );
+    assert_eq!(*asked.lock().unwrap(), ["/imp2.owl", "/imp1.owl", "/deep.owl"]);
+    let _ = std::fs::remove_file(&root);
+    let _ = std::fs::remove_file(&out);
+}
+
+/// What an ontology of a document's imports takes an IRI for, declared there or
+/// only used, the document's own RDF is read with: which assertion a statement
+/// makes, whether a restriction, a domain or a range is of data, and which
+/// kind of property a sub-, an equivalent or a disjoint property is. Of a
+/// property they have as an annotation property and as another kind too, a
+/// literal makes an annotation and an IRI an object property assertion; one
+/// nothing gives a kind is an annotation property. As ROBOT 1.9.11 converts and merges `import-kinds/root.owl`, which
+/// imports `imp.ofn`, and that `deep.owl`, and the Turtle ROBOT writes of it.
+#[test]
+fn an_rdf_document_takes_the_kinds_of_entities_from_its_imports() {
+    assert_fixture_writes(
+        "import-kinds",
+        &[
+            ("convert", "root.owl", "root.robot.ofn"),
+            ("convert", "root.owl", "root.robot.ttl"),
+            ("convert", "root.owl", "root.robot.owl"),
+            ("convert", "root.owl", "root.robot.owx"),
+            ("convert", "root.owl", "root.robot.omn"),
+            ("convert", "root.ttl", "turtle.robot.ofn"),
+            ("merge", "root.owl", "merged.robot.ofn"),
+        ],
+    );
+}
+
+/// An axiom that uses a property as an annotation property is the one of the
+/// property's own kind where the ontology and its imports declare the property
+/// once, as an object or a data property: an assertion about an individual, a
+/// domain, a range, a sub-property axiom. One that cannot be is left as it is,
+/// and so is every axiom of a property declared as two things, or as none, and
+/// what annotates an axiom or the ontology. It holds of what an import says of a
+/// property that only its importer declares. An ontology with such an axiom,
+/// corrected or not, declares what it names itself and leaves what only its
+/// imports name to them. As ROBOT 1.9.11 converts and merges
+/// `declared-properties`.
+#[test]
+fn an_axiom_fits_the_kind_its_property_is_declared_as() {
+    assert_fixture_writes(
+        "declared-properties",
+        &[
+            ("convert", "root.ofn", "root.convert.robot.ofn"),
+            ("convert", "root.ofn", "root.convert.robot.owl"),
+            ("convert", "root.ofn", "root.convert.robot.owx"),
+            ("merge", "root.ofn", "root.merge.robot.ofn"),
+            ("convert", "uncorrectable.ofn", "uncorrectable.convert.robot.ofn"),
+            ("convert", "uncorrectable.ofn", "uncorrectable.convert.robot.owx"),
+            ("convert", "alone.ofn", "alone.convert.robot.ofn"),
+            ("convert", "alone.ofn", "alone.convert.robot.ttl"),
+        ],
+    );
+}
+
+/// An OWL/XML document written from one that declares no prefixes declares the
+/// five every document has. As ROBOT 1.9.11 converts `no-prefixes`.
+#[test]
+fn a_document_that_declares_no_prefixes_has_the_builtin_ones() {
+    assert_fixture_writes(
+        "no-prefixes",
+        &[
+            ("convert", "root.ofn", "ofn.robot.owx"),
+            ("convert", "root.omn", "omn.robot.owx"),
+            ("convert", "root.owx", "owx.robot.owx"),
+            ("convert", "anonymous.ofn", "anonymous.robot.owx"),
+        ],
+    );
+}
+
+/// RDF/XML and Turtle write every axiom about an entity that only an import
+/// declares, as a block that states no type for it, whatever the axiom; and an
+/// IRI the ontology uses as two kinds of property has a block for each that
+/// some axiom gives it, with its annotations in neither but at the end. As
+/// ROBOT 1.9.11 converts `imported-entities/axioms.ofn`, which has one
+/// annotated axiom of each kind over entities `imp.ofn` declares, and
+/// `punned.ofn`.
+#[test]
+fn axioms_about_imported_entities_are_written_in_rdf() {
+    assert_fixture_writes(
+        "imported-entities",
+        &[
+            ("convert", "axioms.ofn", "axioms.robot.owl"),
+            ("convert", "axioms.ofn", "axioms.robot.ttl"),
+            ("convert", "punned.ofn", "punned.robot.owl"),
+            ("convert", "punned.ofn", "punned.robot.ttl"),
+        ],
+    );
 }
 
 /// An annotation of the ontology takes the annotations of the first node that
@@ -8503,6 +9171,207 @@ fn reason_writes_the_top_and_bottom_nodes_as_robot_does() {
     }
 }
 
+/// `reason --reasoner emr` asserts each class's inferred `p some C` superclasses
+/// beside its named ones, over the object properties and classes the ontology
+/// names: the direct ones — those over a property's equivalents among them — or
+/// with `--include-indirect true` all of them, and those of `owl:Nothing` where
+/// the ontology names it. A restriction several classes get is one node in
+/// RDF/XML. The members of a class's own node are no superclass of it, whichever
+/// reasoner is asked for the indirect ones. As ROBOT 1.9.11 reasons over both
+/// sources, the same twice.
+#[test]
+fn reason_with_emr_asserts_the_restrictions_it_infers() {
+    let text = |path: &std::path::Path| {
+        // A banner names its entity in an order of its own.
+        let text = std::fs::read_to_string(path).unwrap();
+        text.lines().filter(|l| !l.trim_start().starts_with("<!--")).collect::<Vec<_>>().join("\n")
+    };
+    let reason = |source: &str, reasoner: &str, options: &[&str], reference: &str| {
+        let out = tmp(reference);
+        let run = bin()
+            .args(["reason", "--reasoner", reasoner, "--input"])
+            .arg(robot_fixture(&format!("{source}.ofn")))
+            .args(options)
+            .arg("--output")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{reference}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(text(&out), text(&robot_fixture(reference)), "{reference}");
+        let _ = std::fs::remove_file(&out);
+    };
+    let indirect = ["--include-indirect", "true"];
+    for source in ["reason-emr", "reason-emr-nothing"] {
+        for format in ["ofn", "owl"] {
+            reason(source, "emr", &[], &format!("{source}.plain.robot.{format}"));
+            reason(source, "emr", &indirect, &format!("{source}.indirect.robot.{format}"));
+        }
+    }
+    let kept = ["--include-indirect", "true", "--remove-redundant-subclass-axioms", "false"];
+    reason("reason-emr", "elk", &kept, "reason-emr.elk-indirect.robot.ofn");
+}
+
+/// Under whelk a class's direct superclass is the member of an equivalence clique
+/// its walk over the class's subsumers reaches first, and a data restriction holds
+/// its own place in that walk: `:G27`, below `d some xsd:integer`, is below `:F28`
+/// of the three classes equivalent to it. As ROBOT 1.9.11 reasons, the same twice.
+#[test]
+fn whelk_places_a_data_restriction_among_the_subsumers_as_robot_does() {
+    let out = tmp("whelk-data-clique-out.ofn");
+    let run = bin()
+        .args(["reason", "--reasoner", "whelk", "--input"])
+        .arg(robot_fixture("whelk-data-clique.ofn"))
+        .arg("--output")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text("whelk-data-clique.robot.ofn"));
+    let _ = std::fs::remove_file(&out);
+}
+
+/// The `EquivalentClass` generator states each node of equivalent classes in one
+/// axiom, `EquivalentClasses(:A :B :C)`, whichever reasoner found it, and the
+/// classes equivalent to `owl:Thing` with it — but not under
+/// `--exclude-duplicate-axioms true`, which leaves out every axiom naming
+/// `owl:Thing` and every node the ontology states in one axiom of its own. Whelk
+/// differs in the `SubClassOf` it removes. A class whose members are related to
+/// themselves by a property lies in the property's range. As ROBOT 1.9.11 reasons
+/// over each source, the same twice.
+#[test]
+fn reason_states_a_node_of_equivalent_classes_in_one_axiom() {
+    let out = tmp("reason-equivalence-nodes-out.ofn");
+    let reason = |source: &str, reasoner: &str, options: &[&str], robot: &str| {
+        let run = bin()
+            .args(["reason", "--reasoner", reasoner, "--input"])
+            .arg(robot_fixture(source))
+            .args(options)
+            .arg("--output")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{source} {reasoner}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_text(robot), "{source} {reasoner} {options:?}");
+    };
+    let equivalents = ["--axiom-generators", "EquivalentClass"];
+    let new_ones = ["--axiom-generators", "EquivalentClass", "--exclude-duplicate-axioms", "true"];
+    for (reasoner, robot) in [("elk", ""), ("hermit", ""), ("jfact", ""), ("whelk", ".whelk")] {
+        let source = "reason-equivalence-nodes";
+        reason(&format!("{source}.ofn"), reasoner, &equivalents, &format!("{source}{robot}.robot.ofn"));
+        reason(&format!("{source}.ofn"), reasoner, &new_ones, &format!("{source}{robot}.duplicates.robot.ofn"));
+        reason("reason-self-range.ofn", reasoner, &[], "reason-self-range.robot.ofn");
+    }
+    let _ = std::fs::remove_file(&out);
+}
+
+/// A statement of an RDF document that nothing is read from — an annotation of a
+/// node the document says no more of, an `rdf:Statement` — is named on the
+/// console, those of the document that was asked for and not those of its imports,
+/// and fails it under `--strict`. The list is ROBOT 1.9.11's, line for line, the
+/// same twice.
+#[test]
+fn a_statement_left_unread_is_named() {
+    let out = tmp("rdf-unread-out.ofn");
+    const MARK: &str = " ERROR org.obolibrary.robot.IOHelper - ";
+    for source in ["rdf-unread", "rdf-nested-annotations"] {
+        let convert = |options: &[&str]| {
+            let source = robot_fixture(&format!("{source}.owl"));
+            bin().args(["convert", "--input"]).arg(source).args(options).arg("--output").arg(&out).output().unwrap()
+        };
+        let run = convert(&[]);
+        assert!(run.status.success(), "{source}: {}", String::from_utf8_lossy(&run.stderr));
+        let said = String::from_utf8_lossy(&run.stdout).to_string();
+        let list = said.split_once(MARK).map_or("", |(_, list)| list);
+        assert_eq!(list, fixture_text(&format!("{source}.unread.txt")), "{source}");
+        let strict = convert(&["--strict"]);
+        assert!(!strict.status.success(), "{source} passed --strict");
+        let why = String::from_utf8_lossy(&strict.stderr).to_string();
+        assert!(why.contains("UNPARSED TRIPLES ERROR input ontology contains"), "{source}: {why}");
+    }
+    // An import's are its own.
+    let importer = tmp("rdf-unread-importer.owl");
+    let catalog = tmp("rdf-unread-catalog.xml");
+    std::fs::write(
+        &importer,
+        "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmlns:owl=\"http://www.w3.org/2002/07/owl#\">\
+         <owl:Ontology rdf:about=\"http://example.org/importer\">\
+         <owl:imports rdf:resource=\"http://example.org/unread\"/></owl:Ontology></rdf:RDF>",
+    )
+    .unwrap();
+    std::fs::write(
+        &catalog,
+        format!(
+            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><uri name=\"http://example.org/unread\" uri=\"{}\"/></catalog>",
+            robot_fixture("rdf-unread.owl").display()
+        ),
+    )
+    .unwrap();
+    let run = bin()
+        .args(["merge", "--catalog"])
+        .arg(&catalog)
+        .arg("--input")
+        .arg(&importer)
+        .arg("--output")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert!(std::fs::read_to_string(&out).unwrap().contains("example.org/unread#A"), "the import is not merged");
+    assert!(!String::from_utf8_lossy(&run.stdout).contains(MARK), "{}", String::from_utf8_lossy(&run.stdout));
+    for file in [&out, &importer, &catalog] {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+/// A document that is not RDF leaves nothing unread, whatever the RDF document it
+/// imports does: `--strict` takes it, and nothing is named.
+#[test]
+fn what_an_import_leaves_unread_is_not_its_importers() {
+    let dir = tmp("unread-import");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let import = "http://example.org/unread";
+    std::fs::write(
+        dir.join("catalog-v001.xml"),
+        format!(
+            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><uri name=\"{import}\" uri=\"{}\"/></catalog>",
+            robot_fixture("rdf-unread.owl").display()
+        ),
+    )
+    .unwrap();
+    for (name, text) in [
+        ("root.ofn", format!("Ontology(<http://example.org/root>\nImport(<{import}>)\n)\n")),
+        ("root.obo", format!("format-version: 1.2\nontology: root\nimport: {import}\n")),
+    ] {
+        std::fs::write(dir.join(name), text).unwrap();
+        let out = dir.join("out.ofn");
+        let run = bin().args(["convert", "--strict", "-i"]).arg(dir.join(name)).arg("-o").arg(&out).output().unwrap();
+        let said = format!("{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
+        assert!(run.status.success() && !said.contains("could not be parsed"), "{name}: {said}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A Turtle document whose IRIs hold characters no IRI may — `<…/a{b}>`,
+/// `<…/x|y^z>` — is read with them as they are written. Its unlabelled nodes are
+/// numbered with its anonymous individuals, and a string it does not type stays
+/// untyped, which places it before a tagged one. As ROBOT 1.9.11 converts it, the
+/// same twice. A document that is not Turtle otherwise is still refused.
+#[test]
+fn turtle_with_characters_no_iri_holds_is_read_as_written() {
+    for format in ["ofn", "owl"] {
+        let got = convert_fixture("turtle-iri-braces.ttl", &format!("turtle-iri-braces-out.{format}"), &[]);
+        assert_eq!(got, fixture_text(&format!("turtle-iri-braces.robot.{format}")), "{format}");
+    }
+    let (source, out) = (tmp("turtle-iri-space.ttl"), tmp("turtle-iri-space-out.ofn"));
+    std::fs::write(&source, "<http://x.org/a{b}> <http://x.org/p> <http://x.org/c d> .\n").unwrap();
+    let run = bin().args(["convert", "--input"]).arg(&source).arg("--output").arg(&out).output().unwrap();
+    assert!(!run.status.success());
+    let why = String::from_utf8_lossy(&run.stderr).to_string();
+    assert!(why.contains("Unexpected character U+7B at index 14"), "{why}");
+    let _ = std::fs::remove_file(&source);
+}
+
 /// `materialize` asserts the direct superclasses its reasoner infers, the
 /// restrictions over the ontology's object properties among them. The EL
 /// reasoners infer nothing from a universal restriction or a functional
@@ -10707,6 +11576,78 @@ fn query_sorts_terms_by_value_within_a_kind_and_as_written_across_kinds() {
     }
 }
 
+/// The rows of a query nothing sorts come out in the order the graph finds its
+/// solutions in, through every shape of a pattern: the most selective pattern
+/// first, a filter cutting its block, `IN` and `VALUES` taking their nodes in
+/// turn, optionals, unions, paths, and what `OFFSET` and `LIMIT` keep. A group
+/// puts its values together in that order, and a constructed graph is built in it.
+/// `ORDER BY` puts blank nodes in the order of their names, which are numbered as
+/// the ontology's RDF numbers them. Each table is ROBOT 1.9.11's, the same four
+/// times over; its blank nodes, whose labels are new on each run, are named by the
+/// place they first appear at.
+#[test]
+fn query_gives_rows_in_the_order_the_graph_finds_them() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-rows");
+    let mut names: Vec<String> = std::fs::read_dir(&fixtures)
+        .unwrap()
+        .filter_map(|f| f.unwrap().file_name().to_str().unwrap().strip_suffix(".sparql").map(str::to_string))
+        .collect();
+    names.sort();
+    assert_eq!(names.len(), 26);
+    let mut differ = Vec::new();
+    for name in &names {
+        let (stem, format) = name.strip_suffix(".ttl").map_or((name.as_str(), "tsv"), |stem| (stem, "ttl"));
+        let out = tmp(&format!("rows-{name}.{format}"));
+        let run = bin()
+            .args(["query", "--format", format, "--input"])
+            .arg(fixtures.join(stem.split('.').next().unwrap()).with_extension("ofn"))
+            .arg("--query")
+            .arg(fixtures.join(format!("{name}.sparql")))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let want = std::fs::read_to_string(fixtures.join(format!("{stem}.robot.{format}"))).unwrap();
+        if std::fs::read_to_string(&out).unwrap() != want {
+            differ.push(name);
+        }
+        let _ = std::fs::remove_file(&out);
+    }
+    assert!(differ.is_empty(), "rows in another order, or other rows: {differ:?}");
+}
+
+/// The graph a query reads states what the ontology's RDF states, each blank node
+/// numbered as the RDF numbers it: sorted, every statement of a document with
+/// rules, annotations of annotations, axioms over properties and over many
+/// members, and twin axioms, is ROBOT 1.9.11's row for row, the same three times
+/// over (its blank nodes named by the place they first appear at).
+#[test]
+fn query_numbers_the_blank_nodes_of_a_graph_as_the_ontology_s_rdf_does() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for document in [
+        "swrl-rules.ofn",
+        "rdf-nested-annotations.ofn",
+        "rdf-property-axioms.ofn",
+        "rdf-nary-axioms.ofn",
+        "axiom-twins.ofn",
+        "explain-literals.ofn",
+    ] {
+        let out = tmp(&format!("graph-{document}.tsv"));
+        let run = bin()
+            .args(["query", "--input"])
+            .arg(fixtures.join("robot-1.9.11").join(document))
+            .arg("--query")
+            .arg(fixtures.join("query-rows/union.sorted.sparql"))
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{document}: {}", String::from_utf8_lossy(&run.stderr));
+        let want = fixtures.join(format!("query-rows/graphs/{document}.robot.tsv"));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), std::fs::read_to_string(want).unwrap(), "{document}");
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
 /// A CONSTRUCT whose block opens with a path to a fixed node (`?sub
 /// rdfs:subClassOf* <C>`) takes its solutions in the order that path is walked
 /// back from the node, whichever variable the template's subject is, and
@@ -12117,6 +13058,36 @@ fn export_parents_sizes_the_superclass_set_with_owl_thing() {
     );
 }
 
+/// `owltools FILE -o -f FORMAT` writes a document with prefixes of its own, and
+/// only functional syntax has those of the file it read. An `owl-axioms:` clause
+/// names each entity by its label, and by its IRI under `--no-check`. As OWLTools
+/// 2020-04-06 writes `owltools-formats/root.ofn`.
+#[test]
+fn owltools_writes_each_format_with_its_own_prefixes() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-formats");
+    let mut wrong = Vec::new();
+    for (options, ending) in [
+        ("-o -f obo", "obo"),
+        ("-o -f obo --no-check", "no-check.obo"),
+        ("-o", "owl"),
+        ("-o -f ofn", "ofn"),
+        ("-o -f ttl", "ttl"),
+        ("-o -f owx", "owx"),
+    ] {
+        let out = tmp(&format!("owltools-formats.{ending}"));
+        let run =
+            bin().arg("owltools").arg(dir.join("root.ofn")).args(options.split(' ')).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{options}: {}", String::from_utf8_lossy(&run.stderr));
+        let written = std::fs::read_to_string(&out).unwrap();
+        if written == std::fs::read_to_string(dir.join(format!("root.owltools.{ending}"))).unwrap() {
+            let _ = std::fs::remove_file(&out);
+        } else {
+            wrong.push(format!("{options}: compare root.owltools.{ending} and {}", out.display()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// `owltools --merge-imports-closure` makes the imports' axioms the ontology's
 /// own, drops the import and names what it merged in a comment;
 /// `--merge-axiom-annotations` then makes one axiom of the two that state one
@@ -12139,6 +13110,34 @@ fn owltools_merges_the_imports_closure_and_axiom_annotations() {
         std::fs::read_to_string(&out).unwrap(),
         std::fs::read_to_string(fixtures.join("merged.owltools.obo")).unwrap()
     );
+}
+
+/// `owltools --remove-axiom-annotations` takes the annotations off the axioms of
+/// the ontology and changes nothing else: it still imports what it did, holds
+/// none of it and declares no prefix it did not. The expected documents are
+/// owltools 2020-04-06's.
+#[test]
+fn owltools_takes_axiom_annotations_off_an_ontology_that_imports() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-merge-imports");
+    for (ext, format) in [("obo", ["-f", "obo"].as_slice()), ("owl", &[])] {
+        let out = tmp(&format!("unannotated-imports.{ext}"));
+        let run = bin()
+            .arg("owltools")
+            .arg("--use-catalog")
+            .arg(fixtures.join("main.obo"))
+            .args(["--remove-axiom-annotations", "-o"])
+            .args(format)
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("unannotated.owltools.{ext}"))).unwrap(),
+            "{ext}"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
 }
 
 /// `owltools --remove-axiom-annotations` clears the annotations of the
@@ -13545,6 +14544,9 @@ fn validate_id_ranges_prints_the_policy_as_json() {
          \x20   idsfor: \"XX\"\n\
          \n\
          AnnotationProperty: allocatedto:\n\
+         AnnotationProperty: iddigits:\n\
+         AnnotationProperty: idprefix:\n\
+         AnnotationProperty: idsfor:\n\
          \n\
          Datatype: idrange:1\n\
          \x20   Annotations:\n\
@@ -13580,13 +14582,10 @@ fn validate_id_ranges_prints_the_policy_as_json() {
     let plain = bin().arg("validate-id-ranges").arg(&good).output().unwrap();
     assert!(plain.status.success() && plain.stdout.is_empty());
 
-    // A range with no owner fails the policy: an error, and no JSON to act on.
+    // Two ranges that share numbers fail the policy: an error, and no JSON to
+    // act on.
     let bad = tmp("bad-idranges.owl");
-    let text = std::fs::read_to_string(&good).unwrap().replace(
-        "\x20   Annotations:\n\x20       allocatedto: \"AI Agent\"\n",
-        "",
-    );
-    assert!(!text.contains("AI Agent"));
+    let text = std::fs::read_to_string(&good).unwrap().replace(">= 2100000", ">= 1999");
     std::fs::write(&bad, text).unwrap();
     let out = bin().args(["validate-id-ranges", "--json"]).arg(&bad).output().unwrap();
     assert!(!out.status.success());
@@ -13788,6 +14787,329 @@ fn a_recipes_merge_reads_the_files_of_its_pattern() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// A query that names no order writes the same bytes on every run, blank nodes and
+/// a `UNION` among what it matches.
+#[test]
+fn a_query_writes_the_same_bytes_on_every_run() {
+    let (source, query, out) = (tmp("same-bytes.ofn"), tmp("same-bytes.rq"), tmp("same-bytes.tsv"));
+    let mut text = String::from(
+        "Prefix(:=<http://e.org/x#>)\nPrefix(owl:=<http://www.w3.org/2002/07/owl#>)\n\
+         Ontology(<http://e.org/x.owl>\nDeclaration(ObjectProperty(:p))\nDeclaration(ObjectProperty(:q))\n",
+    );
+    for i in 0..60 {
+        let (one, other) = ((i * 7 + 1) % 60, (i * 11 + 3) % 60);
+        text += &format!("Declaration(Class(:C{i}))\nSubClassOf(:C{i} ObjectSomeValuesFrom(:p :C{one}))\n");
+        text += &format!("SubClassOf(:C{i} ObjectSomeValuesFrom(:q :C{other}))\nSubClassOf(:C{i} :C{})\n", i / 2);
+    }
+    std::fs::write(&source, text + ")\n").unwrap();
+    std::fs::write(
+        &query,
+        "PREFIX owl: <http://www.w3.org/2002/07/owl#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n\
+         SELECT ?x ?p ?y WHERE {\n\
+         { ?x rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ?p ; owl:someValuesFrom ?y ] }\n\
+         UNION { ?x rdfs:subClassOf ?y . BIND(rdfs:subClassOf AS ?p) }\n\
+         ?x a owl:Class . ?y a owl:Class . }\n",
+    )
+    .unwrap();
+    let run = || {
+        let run = bin().args(["query", "-i"]).arg(&source).arg("--query").arg(&query).arg(&out).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        std::fs::read_to_string(&out).unwrap()
+    };
+    let first = run();
+    assert_eq!(first.lines().count(), 181);
+    for i in 1..20 {
+        assert_eq!(run(), first, "run {i}");
+    }
+    for file in [&source, &query, &out] {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+/// Every file in `dir` and below it, by its path from there.
+fn tree(dir: &std::path::Path) -> std::collections::BTreeMap<String, String> {
+    fn walk(at: &std::path::Path, root: &std::path::Path, out: &mut std::collections::BTreeMap<String, String>) {
+        for entry in std::fs::read_dir(at).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, root, out);
+            } else {
+                let name = path.strip_prefix(root).unwrap().to_str().unwrap().to_string();
+                out.insert(name, std::fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+/// Each command of a chain works on what it would read itself: `query`, `report`, `relax`,
+/// `annotate`, `rename` and `collapse` on the ontology without its imports,
+/// `reason`, `merge`, `extract`, `validate-profile`, `export` and
+/// `query --use-graphs` on the whole closure, whichever of the two the command
+/// before worked on, and whether or not that one wrote the ontology. The
+/// catalog the ontology was read with finds its imports for all of them. Each
+/// line of `chains.txt` is a chain, run with that catalog on its first command;
+/// `robot/` holds every file ROBOT 1.9.11 writes for them.
+#[test]
+fn a_chain_gives_each_command_the_ontology_or_its_closure() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/chains");
+    let dir = tmp("chains");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let sources = ["x.ofn", "shapes.ofn", "imp.ofn", "deep.ofn", "up.ru", "none.ru", "labels.rq", "closure.xml"];
+    for file in sources {
+        std::fs::copy(fixtures.join(file), dir.join(file)).unwrap();
+    }
+    for chain in std::fs::read_to_string(fixtures.join("chains.txt")).unwrap().lines() {
+        // What stands between double quotes is one argument.
+        let mut args: Vec<&str> = Vec::new();
+        for (i, part) in chain.split('"').enumerate() {
+            if i % 2 == 1 {
+                args.push(part);
+            } else {
+                args.extend(part.split_whitespace());
+            }
+        }
+        args.splice(1..1, ["--catalog", "closure.xml"]);
+        let run = bin().current_dir(&dir).args(&args).output().unwrap();
+        // A profile report that finds violations fails the command.
+        assert!(
+            run.status.success() || chain.contains("validate-profile"),
+            "{chain}: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+    }
+    for file in sources {
+        std::fs::remove_file(dir.join(file)).unwrap();
+    }
+    let (made, want) = (tree(&dir), tree(&fixtures.join("robot")));
+    assert_eq!(made.keys().collect::<Vec<_>>(), want.keys().collect::<Vec<_>>());
+    for (name, text) in &want {
+        assert_eq!(&made[name], text, "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An OBO document comments an entity that an ontology it imports labels, where
+/// the entity's id says which it is (`frag` does not say `obo:yy#frag` in
+/// ontology `xx`), and a cleaned one comments its own entities only. A command
+/// before the write changes nothing of that. The files are ROBOT 1.9.11's.
+#[test]
+fn an_obo_document_comments_the_entities_its_imports_label() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/obo-import-labels");
+    for (name, args) in [
+        ("plain", ["convert", "-i", "x.ofn"].as_slice()),
+        ("chained", &["relax", "-i", "x.ofn"]),
+        ("cleaned", &["convert", "-i", "x.ofn", "--clean-obo", "simple"]),
+    ] {
+        let out = tmp(&format!("import-labels-{name}.obo"));
+        let run = bin().current_dir(&fixtures).args(args).arg("-o").arg(&out).output().unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let want = std::fs::read_to_string(fixtures.join(format!("{name}.robot.obo"))).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), want, "{name}");
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// `mirror` writes the ontology and each ontology of its imports closure, read
+/// where the catalog finds it, in the syntax and with the default namespace of
+/// its document, at the path its IRI gives, and a catalog naming each copy.
+/// `robot/` is what ROBOT 1.9.11 writes.
+#[test]
+fn mirror_writes_the_ontology_and_everything_it_imports() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mirror");
+    let dir = tmp("mirror");
+    let _ = std::fs::remove_dir_all(&dir);
+    let mirror = |catalog: &std::path::Path, input: &std::path::Path, to: &std::path::Path| {
+        let run = bin().args(["mirror", "--catalog"]).arg(catalog).arg("-i").arg(input).arg("-d").arg(to).output().unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        tree(to)
+    };
+    let made = mirror(&fixtures.join("closure.xml"), &fixtures.join("x.ofn"), &dir.join("first"));
+    assert_eq!(made, tree(&fixtures.join("robot")));
+    // The catalog it writes finds everything it wrote.
+    let root = dir.join("first/e.org/x.owl");
+    assert_eq!(mirror(&dir.join("first/catalog-v001.xml"), &root, &dir.join("second")), made);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A mirror's catalog names a copy by the IRI it is imported by as well as by the
+/// ontology's own, so the mirrored ontology finds it: an import of a version IRI,
+/// and one of a document with no ontology IRI. An ontology whose IRI leads out of
+/// the directory is refused.
+#[test]
+fn a_mirror_names_a_copy_by_the_iri_that_imports_it() {
+    let dir = tmp("mirror-names");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ontology = |iris: &str, content: &str| {
+        format!("Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nOntology({iris}\n{content}\n)\n")
+    };
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write("x.ofn", &ontology("<http://e.org/x.owl>", "Import(<http://e.org/v1/y.owl>)\nImport(<http://e.org/z.owl>)"));
+    write("y.ofn", &ontology("<http://e.org/y.owl> <http://e.org/v1/y.owl>", "Declaration(Class(<http://e.org/Y>))"));
+    write("z.ofn", &ontology("", "Declaration(Class(<http://e.org/Z>))"));
+    write("out.ofn", &ontology("<http://e.org/../../out.owl>", "Declaration(Class(<http://e.org/O>))"));
+    write(
+        "c.xml",
+        "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\">\n\
+         <uri name=\"http://e.org/v1/y.owl\" uri=\"y.ofn\"/>\n<uri name=\"http://e.org/z.owl\" uri=\"z.ofn\"/>\n</catalog>\n",
+    );
+    let run = |args: &[&str]| bin().current_dir(&dir).args(args).output().unwrap();
+    let made = run(&["mirror", "--catalog", "c.xml", "-i", "x.ofn", "-d", "m"]);
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let copies = tree(&dir.join("m"));
+    assert_eq!(copies.keys().collect::<Vec<_>>(), ["catalog-v001.xml", "e.org/x.owl", "e.org/y.owl", "e.org/z.owl"]);
+    for (iri, path) in [("http://e.org/y.owl", "y"), ("http://e.org/v1/y.owl", "y"), ("http://e.org/z.owl", "z")] {
+        let entry = format!("<uri name=\"{iri}\" uri=\"e.org/{path}.owl\"/>");
+        assert!(copies["catalog-v001.xml"].contains(&entry), "{entry}: {}", copies["catalog-v001.xml"]);
+    }
+    let merged = run(&["merge", "--catalog", "m/catalog-v001.xml", "-i", "m/e.org/x.owl", "-o", "merged.ofn"]);
+    assert!(merged.status.success(), "{}", String::from_utf8_lossy(&merged.stderr));
+    let refused = run(&["mirror", "-i", "out.ofn", "-d", "m/deep"]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("no place under the directory"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A query's result is written in the format its name says, whichever option
+/// names it: a SELECT as a table, one of no solutions as an empty file; a
+/// CONSTRUCT and a DESCRIBE as triples, in Turtle's columns with blank nodes and
+/// lists written where they stand; and an ASK as `true` or `false` and nothing
+/// more. A name that is no format is a result's own. Each file is ROBOT 1.9.11's,
+/// and where it orders blank nodes anew on each run, one of its answers.
+#[test]
+fn a_query_result_is_written_in_the_format_it_names() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/query-results");
+    let dir = tmp("query-results");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut compared = 0;
+    for file in std::fs::read_dir(&fixtures).unwrap() {
+        let file = file.unwrap().path();
+        let name = file.file_name().unwrap().to_str().unwrap();
+        let Some((of, format)) = name.split_once(".robot.") else { continue };
+        let (document, query) = of.split_once('.').unwrap();
+        let document = fixtures.join(format!("{document}.ofn"));
+        let query_file = fixtures.join(format!("{query}.sparql"));
+        let want = std::fs::read_to_string(&file).unwrap();
+        // Named by the file it goes to, and by `--format`, under which the file
+        // is named for the query.
+        let run = bin().args(["query", "-i"]).arg(&document).arg("--query").arg(&query_file).arg(dir.join(name)).output().unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(dir.join(name)).unwrap(), want, "{name}");
+        let run = bin()
+            .args(["query", "--format", format, "--output-dir"])
+            .arg(&dir)
+            .arg("-i")
+            .arg(&document)
+            .arg("--queries")
+            .arg(&query_file)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(std::fs::read_to_string(dir.join(format!("{query}.{format}"))).unwrap(), want, "{name} by --format");
+        compared += 1;
+    }
+    assert_eq!(compared, 18);
+
+    // A format that cannot hold the result fails, and says which it is.
+    let terms = fixtures.join("terms.ofn");
+    for (query, format, why) in [
+        ("things", "tsv", "No output format for Lang:TSV"),
+        ("things", "csv", "No output format for Lang:CSV"),
+        ("describe", "sxml", "No output format for Lang:SPARQL-Results-XML"),
+        ("labels", "ttl", "Not registered as a SPARQL result set output syntax: Lang:Turtle"),
+        ("labels", "nt", "Not registered as a SPARQL result set output syntax: Lang:N-Triples"),
+    ] {
+        let run = bin()
+            .args(["query", "--format", format, "-i"])
+            .arg(&terms)
+            .arg("--queries")
+            .arg(fixtures.join(format!("{query}.sparql")))
+            .args(["--output-dir", dir.join("refused").to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(!run.status.success(), "{query} as {format}");
+        assert!(String::from_utf8_lossy(&run.stderr).contains(why), "{}", String::from_utf8_lossy(&run.stderr));
+    }
+
+    // With no folder named, a result goes into the working directory.
+    let here = dir.join("here");
+    std::fs::create_dir_all(&here).unwrap();
+    let run = bin()
+        .current_dir(&here)
+        .args(["query", "-i"])
+        .arg(&terms)
+        .arg("--queries")
+        .arg(fixtures.join("labels.sparql"))
+        .arg(fixtures.join("things.sparql"))
+        .arg(fixtures.join("ask.sparql"))
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    for (written, want) in [
+        ("labels.csv", "terms.labels.robot.csv"),
+        ("things.ttl", "terms.things.robot.ttl"),
+        ("ask.txt", "terms.ask.robot.txt"),
+    ] {
+        assert_eq!(std::fs::read(here.join(written)).unwrap(), std::fs::read(fixtures.join(want)).unwrap(), "{written}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A profile report names each violation, the axiom it is in and the ontology
+/// that states the axiom, an imported one among them, and ends the run with a
+/// failure; on standard output an empty line follows it. Each report is ROBOT
+/// 1.9.11's, line for line and in its order, but for `roles.ofn`, whose lines
+/// ROBOT puts in another order on each run.
+#[test]
+fn validate_profile_reports_each_violation_with_its_axiom() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/profiles");
+    let mut compared = 0;
+    for document in ["mixed-1", "mixed-2", "mixed-3", "mixed-4", "mixed-5", "facets", "roles", "importing", "unnamed"] {
+        for profile in ["DL", "EL", "QL", "RL", "Full"] {
+            let out = tmp(&format!("profile-{document}-{profile}.txt"));
+            let run = bin()
+                .args(["validate-profile", "--profile", profile, "-i"])
+                .arg(fixtures.join(document).with_extension("ofn"))
+                .arg("-o")
+                .arg(&out)
+                .output()
+                .unwrap();
+            let want = std::fs::read_to_string(fixtures.join(format!("{document}.{profile}.robot.txt"))).unwrap();
+            let in_profile = want.contains("[Ontology and imports closure in profile]");
+            assert_eq!(run.status.success(), in_profile, "{document} {profile}");
+            let sorted = |report: &str| {
+                let mut lines: Vec<String> = report.lines().map(str::to_string).collect();
+                lines.sort();
+                lines
+            };
+            let got = std::fs::read_to_string(&out).unwrap();
+            if document == "roles" {
+                assert_eq!(sorted(&got), sorted(&want), "{document} {profile}");
+            } else {
+                assert_eq!(got, want, "{document} {profile}");
+            }
+            let _ = std::fs::remove_file(&out);
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, 45);
+
+    let run = bin()
+        .args(["validate-profile", "--profile", "dl", "-i"])
+        .arg(fixtures.join("facets.ofn"))
+        .output()
+        .unwrap();
+    let want = std::fs::read_to_string(fixtures.join("facets.DL.robot.txt")).unwrap();
+    assert_eq!(String::from_utf8_lossy(&run.stdout), format!("{want}\n"));
+    assert!(String::from_utf8_lossy(&run.stderr)
+        .contains("PROFILE VIOLATION ERROR http://example.org/facets.owl violates profile DL"));
+}
+
 /// An ontology that imports another writes a block for each entity it states an
 /// axiom of, a property it states only chains of among them. The block of an
 /// entity only the import declares does not say what kind it is, whatever kind
@@ -13841,5 +15163,115 @@ fn owltools_reads_and_writes_in_its_own_profile() {
             );
             let _ = std::fs::remove_file(&out);
         }
+    }
+}
+
+/// An OBO file of an ontology that imports others comments a clause's target
+/// with the name its own frame gives it, and one without such a name by the
+/// label of the first ontology that has a literal one, the ontologies taken in
+/// the order of their IRIs, whatever order they are imported in and however
+/// deep. An IRI as a label names nothing. A relation's shorthand stands for
+/// the entity its frame's `xref:` names, and with no such clause for none.
+#[test]
+fn an_obo_file_names_what_only_its_imports_label() {
+    let catalog = robot_fixture("closure-names-catalog.xml");
+    let args = ["--catalog", catalog.to_str().unwrap()];
+    assert_eq!(convert_fixture("closure-names.ofn", "closure-names.obo", &args), fixture_text("closure-names.robot.obo"));
+}
+
+/// `owltools --extract-properties` makes an ontology of the properties it is
+/// given and every property they are described with, and `--set-ontology-id`
+/// names it. `tests/fixtures/owltools-extract-properties` holds what the
+/// `owltools` of the ODK 1.6.1 image writes for each of these command lines. A
+/// name no property has fails, but for an identifier in a list.
+#[test]
+fn owltools_extracts_properties() {
+    let fixtures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-extract-properties");
+    let base = "http://purl.obolibrary.org/obo/x";
+    let run = |options: &[&str], out: &std::path::Path| {
+        bin()
+            .args(["owltools", "--use-catalog"])
+            .arg(fixtures.join("relations.ofn"))
+            .arg("--extract-properties")
+            .args(options)
+            .arg("-o")
+            .arg(out)
+            .output()
+            .unwrap()
+    };
+    let (subproperties, bare) = (format!("{base}/subproperties.owl"), format!("{base}/bare.owl"));
+    let (listed, version) = (format!("{base}/listed.owl"), format!("{base}/1/listed.owl"));
+    for (name, options) in [
+        ("subproperties", &["-s", "--list", "a rel", "//", "--set-ontology-id", &subproperties][..]),
+        (
+            "listed",
+            &["--list", "e rel", "X:plainfirst", "imported rel", "//", "--set-ontology-id", "-v", &version, &listed],
+        ),
+        ("bare", &["--no-shorthand", "-p", "b_rel", "-p", "X:d", "--set-ontology-id", &bare]),
+    ] {
+        let out = tmp(&format!("extracted-{name}.owl"));
+        let ran = run(options, &out);
+        assert!(ran.status.success(), "{name}: {}", String::from_utf8_lossy(&ran.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(format!("{name}.owltools.owl"))).unwrap(),
+            "{name}"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+    let out = tmp("extracted-none.owl");
+    for (options, status) in [
+        (&["-p", "a rel"][..], 0),
+        (&["-p", "a_rel"], 1),
+        (&["-p", "X:K"], 1),
+        (&["-p", "http://purl.obolibrary.org/obo/X_zzz"], 0),
+        (&["--list", "X:K", "//"], 0),
+        (&["--list", "a  rel", "//"], 1),
+        (&["--list", "//"], 0),
+        (&[], 1),
+    ] {
+        let ran = run(options, &out);
+        assert_eq!(ran.status.code(), Some(status), "{options:?}: {}", String::from_utf8_lossy(&ran.stderr));
+        assert_eq!(out.exists(), status == 0, "{options:?}");
+        let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// `owltools --remove-tbox` takes the classes out of an ontology and
+/// `--remove-annotation-assertions -r` every annotation of an entity but the ones
+/// the options after it name, and that it is obsolete. An ontology that imports
+/// nothing has no closure to merge. `tests/fixtures/owltools-remove-tbox` holds
+/// what the `owltools` of the ODK 1.6.1 image writes for each command line.
+#[test]
+fn owltools_removes_the_classes_and_the_annotations_of_an_ontology() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-remove-tbox");
+    let run = |source: &str, options: &[&str], out: &std::path::Path| {
+        bin().arg("owltools").arg(fixtures.join(source)).args(options).arg(out).output().unwrap()
+    };
+    let chado = "--merge-imports-closure --remove-tbox --remove-annotation-assertions -r -l -s -d \
+                 --remove-dangling --set-ontology-id http://purl.obolibrary.org/obo/x/chado.obo -o -f obo";
+    for (source, options, expected) in [
+        ("chado.obo", chado, "chado.owltools.obo"),
+        ("relations.ofn", "--remove-tbox -o", "tbox.owltools.owl"),
+        ("relations.ofn", "--remove-annotation-assertions -r -o", "bare.owltools.owl"),
+    ] {
+        let out = tmp(expected);
+        let ran = run(source, &options.split_whitespace().collect::<Vec<_>>(), &out);
+        assert!(ran.status.success(), "{expected}: {}", String::from_utf8_lossy(&ran.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            std::fs::read_to_string(fixtures.join(expected)).unwrap(),
+            "{expected}"
+        );
+        let _ = std::fs::remove_file(&out);
+    }
+    // What it does without `-r`, and with `-p`, owlmake does not do and says so.
+    let out = tmp("tbox-refused.owl");
+    for options in [&["--remove-annotation-assertions", "-l", "-o"][..], &["--remove-annotation-assertions", "-r", "-p", "X:a", "-o"]] {
+        let ran = run("relations.ofn", options, &out);
+        assert_eq!(ran.status.code(), Some(1), "{options:?}");
+        assert!(String::from_utf8_lossy(&ran.stderr).contains("--remove-annotation-assertions"), "{options:?}");
+        assert!(!out.exists(), "{options:?}");
     }
 }

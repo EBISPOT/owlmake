@@ -78,12 +78,20 @@ pub struct Stem {
     pub text: String,
 }
 
+/// `pattern` around the word `any`: `%` in a rule, [`STEM`] in a plan.
+fn around<'p>(pattern: &'p str, any: &str) -> Option<(&'p str, &'p str)> {
+    match any {
+        "%" => crate::plan::around_the_percent(pattern),
+        _ => pattern.split_once(any),
+    }
+}
+
 impl Stem {
     /// The stem of `name` under `pattern`, in which `any` is the word any text
     /// stands for: `%` in a rule, [`STEM`] in a plan. The text is what is left
     /// once the text around the word is taken off each end, and is never empty.
     pub fn of(pattern: &str, any: &str, name: &str) -> Option<Stem> {
-        let (opens, closes) = pattern.split_once(any)?;
+        let (opens, closes) = around(pattern, any)?;
         let within = if pattern.contains('/') { 0 } else { name.rfind('/').map_or(0, |slash| slash + 1) };
         let (folder, last) = name.split_at(within);
         let fits = last.len() > opens.len() + closes.len() && last.starts_with(opens) && last.ends_with(closes);
@@ -108,7 +116,7 @@ impl Stem {
     /// The name `pattern`, a prerequisite, gives for it: the text in place of
     /// the word `any`, and the folder in front. One without the word is a name.
     pub fn names(&self, pattern: &str, any: &str) -> String {
-        match pattern.split_once(any) {
+        match around(pattern, any) {
             Some((opens, closes)) => format!("{}{opens}{}{closes}", self.folder, self.text),
             None => pattern.to_string(),
         }
@@ -345,10 +353,11 @@ fn read_in(
 ///
 /// Returns the names added, or `None` where no pattern target builds `goal`
 /// and the plan is as it was. A name the plan already holds a target for,
-/// whether or not it has a rule, is the plan's to build and gets none. `goals` is
-/// what the run was asked for by name ([`PatternMade::of`]).
+/// whether or not it has a rule, is the plan's to build and gets none, and no
+/// pattern target is for a phony name. `goals` is what the run was asked for by
+/// name ([`PatternMade::of`]).
 pub fn add_targets_for(plan: &mut Plan, goal: &str, goals: &[String], dir: &Path) -> Result<Option<Vec<String>>> {
-    if target_of(plan, goal).is_some() || fits(&plan.pattern_targets, goal).is_empty() {
+    if target_of(plan, goal).is_some() || plan.is_phony(goal) || fits(&plan.pattern_targets, goal).is_empty() {
         return Ok(None);
     }
     let known = PatternMade::of(plan, HashSet::new(), goals)?;
@@ -763,12 +772,16 @@ fn target_of<'p>(plan: &'p Plan, name: &str) -> Option<&'p ArtefactPlan> {
 }
 
 /// Whether `name` is one no pattern target is for: a phony name, or a path
-/// owlmake builds itself. An import module the plan states a target for is that
-/// target's: whether there is a rule for it depends on what the target needs.
+/// owlmake builds itself. An import module the plan states a target for, or that a
+/// pattern target makes, is that target's: whether there is a rule for it depends
+/// on what the target needs, and one made on the way to another file is an
+/// intermediate as any file is.
 fn built_otherwise(plan: &Plan, name: &str) -> bool {
     plan.phony.iter().any(|p| p == name)
         || plan.native_targets.iter().any(|t| t == name)
-        || (plan.imports.iter().any(|i| i.output == name) && target_of(plan, name).is_none())
+        || (plan.imports.iter().any(|i| i.output == name)
+            && target_of(plan, name).is_none()
+            && fits(&plan.pattern_targets, name).is_empty())
         || plan.merged_import.as_deref() == Some(name)
 }
 
@@ -878,7 +891,9 @@ impl PatternMade {
         }
         found.provided.extend(plan.phony.iter().chain(&plan.native_targets).chain(&plan.merged_import).cloned());
         // A module a pattern target makes is made while there is a rule for it.
-        let of_products = plan.imports.iter().map(|i| &i.output).filter(|o| !found.made.contains_key(*o));
+        let by_a_pattern = |o: &str| target_of(plan, o).is_none() && !fits(&plan.pattern_targets, o).is_empty();
+        let of_products =
+            plan.imports.iter().map(|i| &i.output).filter(|o| !found.made.contains_key(*o) && !by_a_pattern(o));
         found.provided.extend(of_products.cloned().collect::<Vec<_>>());
         found.provided.retain(|name| !found.ruleless.contains(name));
         Ok(found)

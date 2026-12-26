@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<catalog prefer="public" xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+
+  <!-- generated mapping -->
+  <uri name="http://e.org/x.owl" uri="e.org/x.owl"/>
+
+  <!-- generated mapping -->
+  <uri name="http://e.org/imp.owl" uri="e.org/imp.owl"/>
+
+  <!-- generated mapping -->
+  <uri name="http://purl.obolibrary.org/obo/yy.owl" uri="purl.obolibrary.org/obo/yy.owl"/>
+
+  <!-- generated mapping -->
+  <uri name="http://e.org/deep.owl" uri="e.org/deep.owl"/>
+</catalog>
+

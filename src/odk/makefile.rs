@@ -6,6 +6,7 @@
 //! win, which is the position `include <id>.Makefile` at the end of the standard
 //! Makefile gives it.
 
+use crate::plan::{around_the_percent, is_pattern, outside_dates, percent_replaced};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -160,8 +161,11 @@ impl Rule {
             };
             // The text stands for the first `%` of a name, and for each in what a
             // second expansion reads.
-            let times = |name: &String| if name.contains('$') { usize::MAX } else { 1 };
-            let named = |names: &[String]| names.iter().map(|name| name.replacen('%', &text, times(name))).collect();
+            let one = |name: &String| match name.contains('$') {
+                true => name.replace('%', &text),
+                false => percent_replaced(name, &text),
+            };
+            let named = |names: &[String]| names.iter().map(one).collect();
             Rule {
                 targets: vec![target.clone()],
                 prereqs: named(&self.prereqs),
@@ -446,6 +450,12 @@ pub struct MakeModel {
     /// The held commands whose output a recipe's `$(eval …)` reads as the text
     /// of an assignment, by key.
     read_as_assignment: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// The variables a recipe line assigns (`$(eval NAME := …)`), each with the
+    /// targets whose recipes do.
+    assigned_by_recipes: std::cell::RefCell<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>,
+    /// The variables a recipe reads that none of its lines has assigned, each with
+    /// the targets whose recipes do.
+    read_by_recipes: std::cell::RefCell<std::collections::BTreeMap<String, std::collections::BTreeSet<String>>>,
     /// The captures the plan file states ([`MakeModel::add_capture`]).
     stated_captures: Vec<(String, crate::plan::step::Capture)>,
     /// The variables whose only assignment gives them a value unless they
@@ -465,6 +475,11 @@ pub struct MakeModel {
     /// assigns further on is left to the run where it was read first, and has the
     /// assigned value after.
     read_unassigned: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    /// The names `mirror-<id>` whose mirror a plan file states as made from them.
+    pub mirrors_made_of: std::collections::HashSet<String>,
+    /// The names `mirror-<id>` other rules need ([`MakeModel::mirrors_others_need`]),
+    /// found when they are first asked for.
+    mirrors_others_need: std::cell::OnceCell<std::collections::HashSet<String>>,
     /// What the configuration says of the variables it names in an `export` or
     /// an `unexport`: whether each is exported ([`MakeModel::exported`]).
     exports: std::collections::BTreeMap<String, bool>,
@@ -1022,7 +1037,7 @@ impl MakeModel {
                     pattern
                 });
                 // A name with a `%` or a reference in it is no file's yet.
-                let of_the_files = |name: &str| match name.contains(['%', '$']) {
+                let of_the_files = |name: &str| match is_pattern(name) || name.contains('$') {
                     true => name.to_string(),
                     false => self.files_named(name, &targets.join(" ")),
                 };
@@ -1049,6 +1064,9 @@ impl MakeModel {
                     Some(pattern) => rule.for_each_target(&pattern).into_iter().for_each(|rule| self.add_rule(rule)),
                     None => self.add_rule(rule),
                 }
+            } else if self.holds_an_eval(line.trim()) {
+                // Its expansion is where the `$(eval …)` is refused.
+                self.expand(line.trim());
             }
         }
         Ok(())
@@ -1070,7 +1088,7 @@ impl MakeModel {
         if rule.targets.iter().any(|t| t == ".PHONY") {
             self.phony.extend(rule.prereqs.iter().cloned());
         }
-        if rule.targets.iter().any(|t| t.contains('%')) {
+        if rule.targets.iter().any(|t| is_pattern(t)) {
             // A pattern rule defined again, with the same prerequisites, takes
             // the place of the one before it. One with others is a second rule
             // for the same names.
@@ -1486,8 +1504,11 @@ impl MakeModel {
     /// them: the shortest stem first, and of stems of one length the rule that
     /// is defined first. A pattern with no `/` fits a name in any folder by its
     /// last part. One that is `%` alone, with one colon, is for the names no other
-    /// pattern fits.
+    /// pattern fits. A phony name is no file, and no pattern rule is for it.
     pub(super) fn pattern_rules_for(&self, name: &str) -> Vec<(&Rule, Stem)> {
+        if self.phony.contains(name) {
+            return Vec::new();
+        }
         let mut fits: Vec<(&Rule, &String, Stem)> = self
             .pattern_rules
             .iter()
@@ -1501,6 +1522,57 @@ impl MakeModel {
         }
         fits.sort_by_key(|(_, _, stem)| stem.whole().len());
         fits.into_iter().map(|(rule, _, stem)| (rule, stem)).collect()
+    }
+
+    /// The names `mirror-<id>` that a rule needs beside the rule for that mirror. Such a
+    /// name is a target like any other, whose recipe runs for whatever needs it.
+    pub(crate) fn mirrors_others_need(&self) -> &std::collections::HashSet<String> {
+        self.mirrors_others_need.get_or_init(|| {
+            let names: std::collections::BTreeSet<&String> = self
+                .rules
+                .keys()
+                .chain(&self.phony)
+                .filter(|name| name.len() > "mirror-".len() && name.starts_with("mirror-"))
+                .collect();
+            let mut needed = std::collections::HashSet::new();
+            if names.is_empty() {
+                return needed;
+            }
+            let dir = self.expand("$(MIRRORDIR)");
+            let dir = if dir.trim().is_empty() { "mirror" } else { dir.trim() };
+            let is_its_own = |target: &str, name: &str| {
+                crate::build::same_path(target, &format!("{dir}/{}.owl", &name["mirror-".len()..]))
+            };
+            let explicit = self.rules.iter().filter(|(target, _)| !declares_about_targets(target));
+            let by_pattern = self.pattern_rules.iter().flat_map(|rule| rule.targets.iter().map(move |t| (t, rule)));
+            for (target, rule) in explicit.chain(by_pattern) {
+                let of_a_pattern = is_pattern(target);
+                let mut autos = Autos::default();
+                autos.set("@", target);
+                for need in rule.prereqs.iter().chain(&rule.order_only) {
+                    // What a second expansion gives a pattern rule is known for one of its
+                    // targets, and not for the rule.
+                    let need = match need.contains('$') {
+                        true if of_a_pattern => continue,
+                        true => self.expand_prerequisites(need, &autos, target),
+                        false => need.clone(),
+                    };
+                    for need in need.split_whitespace().filter(|need| need.starts_with("mirror-")) {
+                        for name in &names {
+                            // The stem a pattern has where its prerequisite is the name.
+                            let stem = match of_a_pattern && is_pattern(need) {
+                                true => match_pattern(need, name),
+                                false => (need == *name).then(String::new),
+                            };
+                            if stem.is_some_and(|stem| !is_its_own(&percent_replaced(target, &stem), name)) {
+                                needed.insert(name.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            needed
+        })
     }
 
     /// The pattern rules for any name at all, which are used for a name no other
@@ -1594,7 +1666,7 @@ impl MakeModel {
     /// the same pattern needs no file that it does not need too.
     pub(super) fn never_used(&self, nth: usize, pattern: &str) -> bool {
         let needs = |rule: &Rule| -> std::collections::BTreeSet<String> {
-            let of_the_name = |p: &&String| p.contains('%') || !self.is_named_under_every_switch(p);
+            let of_the_name = |p: &&String| is_pattern(p) || !self.is_named_under_every_switch(p);
             rule.prereqs.iter().chain(&rule.order_only).filter(of_the_name).cloned().collect()
         };
         let wanted = needs(&self.pattern_rules[nth]);
@@ -1754,7 +1826,150 @@ impl MakeModel {
     /// in the text ([`park`], [`MakeModel::carry`]), the ones its shell would
     /// run between backticks among them.
     fn expand_with(&self, s: &str, autos: &Autos) -> String {
-        self.hold_backticks(&self.expand_inner(s, autos, 0))
+        let alone = autos.given.is_none().then(|| autos.apart());
+        self.hold_backticks(&self.expand_inner(s, alone.as_ref().unwrap_or(autos), 0))
+    }
+
+    /// What `$(eval TEXT)` does in a recipe: TEXT is expanded, and each line of what
+    /// that gives is read as a line of the configuration. One that assigns a
+    /// variable gives it that value for what stands after it, in the rest of its
+    /// own line and in the lines of the recipe below it, as a line of the
+    /// configuration would: a line that gives the target a variable of its own
+    /// goes before it, and so does a command line, unless it says `override`.
+    ///
+    /// All of a recipe's lines are expanded before the first of them runs, so the
+    /// value is worked out here, and a command in it is one the build runs as the
+    /// recipe starts. What that prints is read again as part of the assignment, and
+    /// its capture says so.
+    ///
+    /// A plan has no other use for one: anything else TEXT may hold is refused by
+    /// name, and so is one that no recipe holds.
+    fn assign_in_a_recipe(&self, text: &str, autos: &Autos, depth: usize) {
+        let refuse = |why: &str| {
+            self.refuse(format!("`$(eval {})`{}: {why}", crate::plan::listing::shown(text.trim_end()), match autos.target() {
+                Some(target) => format!(" in the recipe of `{}`", crate::plan::stems::spelled(target)),
+                None => String::new(),
+            }))
+        };
+        let Some(given) = &autos.given else {
+            return refuse("owlmake reads `$(eval …)` in a recipe and nowhere else, so what it states would be lost");
+        };
+        if let Some((name, ":=" | "::=" | "=", value)) = parse_assignment(text) {
+            if let Some(file) = self.eval_one_line_read(value, autos) {
+                self.assigned_by_recipes.borrow_mut().entry(name.to_string()).or_default().extend(autos.recipe_of().map(str::to_string));
+                given.borrow_mut().insert(name.to_string(), Variable::simple(crate::build::recipe::one_line_ref(&file)));
+                return;
+            }
+        }
+        // The text as it is read, each command it holds standing as one mark: what
+        // the command itself is made of is none of the assignment's.
+        let mut held: Vec<Held> = Vec::new();
+        let expanded = self.expand_inner(text, autos, depth + 1);
+        let mut read = String::new();
+        for piece in pieces(&expanded) {
+            match piece {
+                Piece::Text(text) => read.push_str(text),
+                Piece::Held(h) => {
+                    if matches!(h.kind, HeldKind::Expanded | HeldKind::Stripped) {
+                        self.read_as_assignment.borrow_mut().insert(h.key.clone());
+                    }
+                    read.push_str(&format!("{HELD_OPEN}{}{HELD_CLOSE}", held.len()));
+                    held.push(h);
+                }
+            }
+        }
+        let whole = |text: &str| {
+            held.iter().enumerate().fold(text.to_string(), |text, (n, h)| {
+                text.replace(&format!("{HELD_OPEN}{n}{HELD_CLOSE}"), &hold(h.kind, &h.key, &h.command))
+            })
+        };
+        for line in read.lines().map(strip_comment).filter(|line| !line.trim().is_empty()) {
+            let Some((name, op, value)) = parse_assignment(&line) else {
+                return refuse("a plan has a value for a variable the recipe assigns, and nothing else it may state");
+            };
+            let (modifiers, _) = modifiers(&line);
+            if modifiers.contains(&"export") {
+                return refuse("it puts the variable in the environment of every recipe run after it (`export`)");
+            }
+            if let Some(exported) = self.exported_through(name) {
+                return refuse(&format!(
+                    "`{exported}` is in the environment of every recipe (`export`), and holds the value this gives \
+                     `{name}` for the recipes run after it: a plan has one environment for them all"
+                ));
+            }
+            let value = whole(value);
+            let overrides = modifiers.contains(&"override");
+            if self.command_line_vars.contains(name) && !overrides {
+                continue;
+            }
+            // What the variable holds already, where that is not left to the run.
+            let left_to_the_run = self.defaulted.contains(name) || self.recipe_only.contains(name);
+            let before = autos.given(name).or_else(|| self.vars.get(name).filter(|_| !left_to_the_run).cloned());
+            let now = |value: &str| self.expand_inner(value, autos, depth + 1);
+            let variable = match op {
+                "?=" if before.is_some() || left_to_the_run || self.own.borrow().contains_key(name) => continue,
+                "?=" => return refuse("it gives the variable a value only where the run has none, its environment included"),
+                "+=" => {
+                    let mut variable = before.unwrap_or_else(|| {
+                        let why = || super::gate::Structural::plan_value(&format!("$({name})"));
+                        match left_to_the_run || self.vars.contains_key(name) {
+                            true => Variable::simple(self.settle_parameters(&self.value_of_the_builds(name, autos, depth), &why)),
+                            false => Variable::recursive(self.settle_parameters(&self.unassigned(name), &why)),
+                        }
+                    });
+                    let added = if variable.simple { now(&value) } else { value };
+                    if !variable.value.is_empty() {
+                        variable.value.push(' ');
+                    }
+                    variable.value.push_str(&added);
+                    variable
+                }
+                "=" => Variable::recursive(value),
+                _ => Variable::simple(now(&value)),
+            };
+            if !overrides {
+                self.assigned_by_recipes.borrow_mut().entry(name.to_string()).or_default().extend(autos.recipe_of().map(str::to_string));
+            }
+            given.borrow_mut().insert(name.to_string(), variable);
+        }
+    }
+
+    /// Settle what a run and the other recipes read of the variables a recipe
+    /// assigns (`$(eval NAME := …)`), once every recipe has been read.
+    ///
+    /// A command line's value stands in place of the one the recipe assigns, which
+    /// the steps hold: a parameter that is one of these is one the plan is written
+    /// under.
+    ///
+    /// The value stays for every recipe run after the one that assigns it, so
+    /// where only a recipe assigns the variable, whether another reads it or
+    /// nothing depends on which targets a run makes first, and is refused. One the
+    /// configuration assigns as well is read there as the configuration has it.
+    pub(super) fn settle_what_recipes_assign(&self) {
+        let assigned = self.assigned_by_recipes.borrow();
+        for name in assigned.keys().filter(|name| self.params.borrow().contains_key(*name)).collect::<Vec<_>>() {
+            self.fix_parameter(name);
+        }
+        let read = self.read_by_recipes.borrow();
+        for (name, by) in assigned.iter().filter(|(name, _)| !self.vars.contains_key(*name)) {
+            let others = read.get(name).into_iter().flatten().filter(|target| !by.contains(*target));
+            for (target, assigns) in others.zip(by.iter().cycle()) {
+                self.refuse(format!(
+                    "the recipe of `{}` reads `$({name})`, which the recipe of `{}` assigns (`$(eval {name} …)`): what it \
+                     holds depends on whether that recipe has run before",
+                    crate::plan::stems::spelled(target),
+                    crate::plan::stems::spelled(assigns)
+                ));
+            }
+        }
+    }
+
+    /// Whether expanding `text` runs an `$(eval …)`: it holds one, or reads a
+    /// variable whose text does.
+    fn holds_an_eval(&self, text: &str) -> bool {
+        let holds = |text: &str| text.contains("$(eval") || text.contains("${eval");
+        let reads = |name: &str| refers_to(text, name) || text.contains(&format!("call {name}"));
+        holds(text) || self.vars.iter().any(|(name, variable)| !variable.simple && holds(&variable.value) && reads(name))
     }
 
     /// The file a recipe's `$(eval NAME := VALUE)` reads as one line, when VALUE
@@ -1768,7 +1983,7 @@ impl MakeModel {
     /// file the rule before it writes: what the file holds is known only once
     /// that rule has run, so it is read then, by the step that uses it, and not
     /// while the build configuration is read.
-    pub(crate) fn eval_one_line_read(&self, value: &str, autos: &Autos) -> Option<String> {
+    fn eval_one_line_read(&self, value: &str, autos: &Autos) -> Option<String> {
         let value = value.trim();
         if !(value.starts_with("$(") || value.starts_with("${")) {
             return None;
@@ -1813,7 +2028,7 @@ impl MakeModel {
         self.pattern_rules.iter().filter(|r| !r.recipe.is_empty()).any(|r| {
             r.targets.iter().filter(|t| t.as_str() != "%" || r.double_colon).any(|t| {
                 Stem::of(t, "%", file).is_some_and(|stem| {
-                    r.prereqs.iter().filter(|p| p.contains('%')).all(|p| there(&stem.names(p, "%")))
+                    r.prereqs.iter().filter(|p| is_pattern(p)).all(|p| there(&stem.names(p, "%")))
                 })
             })
         })
@@ -1855,6 +2070,14 @@ impl MakeModel {
         let mut out = String::with_capacity(s.len());
         let mut i = 0;
         while i < bytes.len() {
+            // A command the text holds is the build's to run, and a `$` in it no
+            // reference of the configuration.
+            if bytes[i] == HELD_OPEN as u8 {
+                let end = i + held_length(&s[i..]);
+                out.push_str(&s[i..end]);
+                i = end;
+                continue;
+            }
             if bytes[i] == b'$' && i + 1 < bytes.len() {
                 let c = bytes[i + 1];
                 if c == b'(' || c == b'{' {
@@ -1942,14 +2165,14 @@ impl MakeModel {
         parts(&written)?;
         let why = || super::gate::Structural::function(inner);
         let (name, from, to) = parts(&self.settle(expanded, &why))?;
-        let (from, to) = if from.contains('%') { (from, to) } else { (format!("%{from}"), format!("%{to}")) };
+        let (from, to) = if is_pattern(&from) { (from, to) } else { (format!("%{from}"), format!("%{to}")) };
         let of = self.settle(&self.named_value(&name, autos, depth), &why);
         match self.of_the_name("patsubst", &[&from, &to, &of]) {
             OfTheName::AsText => {}
             OfTheName::Value(value) => return Some(value),
             OfTheName::Unstated => self.stem_use(format!("is read by `$({expanded})`")),
         }
-        let made = self.words_renamed(inner, &from, &to, &of);
+        let made = self.of_the_run(inner, &[from, to, of], &|a| self.words_renamed(inner, &a[0], &a[1], &a[2]));
         Some(self.hold_computed(inner, made))
     }
 
@@ -1976,6 +2199,13 @@ impl MakeModel {
         }
         if let Some(value) = self.own_value(name, autos, depth) {
             return value;
+        }
+        if let Some(given) = autos.given(name) {
+            let value = self.value_of(&given, autos, depth + 1);
+            return crate::plan::listing::read_again(&value, &mut || self.next_reading());
+        }
+        if let Some(target) = autos.recipe_of() {
+            self.read_by_recipes.borrow_mut().entry(name.to_string()).or_default().insert(target.to_string());
         }
         self.value_of_the_builds(name, autos, depth)
     }
@@ -2031,7 +2261,7 @@ impl MakeModel {
         let value = self.function_value(name, args, autos, depth);
         // What `foreach` and `call` give is made of what their bodies gave,
         // each held as it is; a listing is held as itself.
-        if matches!(name, "shell" | "wildcard" | "foreach" | "call" | "eval") {
+        if matches!(name, "shell" | "wildcard" | "foreach" | "call" | "eval") || value.is_empty() {
             return value;
         }
         self.hold_computed(&format!("{name} {}", args.trim()), value)
@@ -2046,13 +2276,48 @@ impl MakeModel {
         hold(HeldKind::Computed, &format!("$({call})"), &value)
     }
 
+    /// What `function`, which the reference `$(call)` asks for, gives for `args`, where
+    /// they may hold what only a run knows ([`super::run_text`]): its version, its day
+    /// or its clock. Where the answer depends on what that is, the build runs a
+    /// replacement of text as a command ([`replacement`]), and any other function is
+    /// refused by name.
+    fn of_the_run(&self, call: &str, args: &[String], function: &dyn Fn(&[String]) -> String) -> String {
+        use super::run_text;
+        if !args.iter().any(|arg| run_text::holds(arg)) {
+            return function(args);
+        }
+        // The function is asked for several texts, and what it finds in the first
+        // stands for them all.
+        let asked = std::cell::Cell::new(false);
+        let once = |args: &[String]| {
+            let before = (self.uncarried.borrow().clone(), self.stem_uses.borrow().clone());
+            let made = function(args);
+            if asked.replace(true) {
+                (*self.uncarried.borrow_mut(), *self.stem_uses.borrow_mut()) = before;
+            }
+            made
+        };
+        run_text::computed(args, &once).unwrap_or_else(|references| {
+            if let Some(command) = call.starts_with("subst ").then(|| replacement(args)).flatten() {
+                return self.substitution(HeldKind::Expanded, &command);
+            }
+            self.refuse(format!(
+                "what `$({})` makes of {}: each run gives that its value, and the answer is another one for \
+                 another value. A plan refers to it, and to a time in any format `date` prints",
+                call.trim(),
+                references.iter().map(|r| format!("`{r}`")).collect::<Vec<_>>().join(" and ")
+            ));
+            String::new()
+        })
+    }
+
     /// The words of `text`, each that fits `pattern` made into `to`: the first `%` of `to`
     /// is what the `%` of `pattern` stands for in the word, and any other is a `%`. A
     /// pattern with no `%` fits the word it is, and `to` is then the word it becomes.
     /// `call` is the reference that asks for it.
     fn words_renamed(&self, call: &str, pattern: &str, to: &str, text: &str) -> String {
         let renamed = |word: &str| match fit(pattern, word) {
-            Fit::Matches(stem) if pattern.contains('%') => self.made_for_one(call, word, to.replacen('%', &stem, 1)),
+            Fit::Matches(stem) if is_pattern(pattern) => self.made_for_one(call, word, percent_replaced(to, &stem)),
             Fit::Matches(_) => self.made_for_one(call, word, to.to_string()),
             Fit::No => word.to_string(),
             Fit::Undecided => {
@@ -2276,12 +2541,17 @@ impl MakeModel {
         }
         match name {
             "<" => first_prerequisite(value, autos.target().unwrap_or("")),
-            "^" | "+" | "?" | "|" => hold(HeldKind::Computed, &format!("$({name})"), value),
+            "^" | "+" | "|" => hold(HeldKind::Computed, &format!("$({name})"), value),
             _ => value.to_string(),
         }
     }
 
     fn function_value(&self, name: &str, args: &str, autos: &Autos, depth: usize) -> String {
+        // `eval TEXT` gives nothing: what it does is assign.
+        if name == "eval" {
+            self.assign_in_a_recipe(args.trim_start(), autos, depth);
+            return String::new();
+        }
         // `foreach VAR,LIST,BODY`: expand LIST now, BODY once per item with VAR
         // bound (BODY must NOT be pre-expanded).
         if name == "foreach" {
@@ -2292,6 +2562,7 @@ impl MakeModel {
                 // The list is walked word by word, so a command it holds is
                 // answered now.
                 let list = self.settle(&list, &|| super::gate::Structural::function(&format!("foreach {args}")));
+                let list = super::run_text::a_reference_a_word(&list);
                 let body = a[2];
                 return list
                     .split_whitespace()
@@ -2338,7 +2609,8 @@ impl MakeModel {
             if var != "call" && is_make_function(&var) {
                 return self.function_value(&var, &a[1..].join(","), autos, depth + 1);
             }
-            let Some(called) = self.vars.get(&var) else {
+            let given = autos.given(&var);
+            let Some(called) = given.as_ref().or_else(|| self.vars.get(&var)) else {
                 return String::new();
             };
             let mut sub = autos.without_parameters();
@@ -2365,8 +2637,8 @@ impl MakeModel {
         let given = arguments(name, args);
         let expanded: Vec<String> = given.iter().map(|a| self.expand_inner(a, autos, depth + 1)).collect();
         // A function computes on text, so a command its arguments hold is
-        // answered now. `shell` takes one as part of its own command, `eval`
-        // computes nothing, and `wildcard` is itself held: what its patterns
+        // answered now. `shell` takes one as part of its own command, and
+        // `wildcard` is itself held: what its patterns
         // hold — a parameter, a command — is answered where the listing is
         // read off the repository, and left to the build where the build
         // lists the files.
@@ -2376,12 +2648,23 @@ impl MakeModel {
             return held;
         }
         let expanded: Vec<String> = match name {
-            "shell" | "eval" | "wildcard" => expanded,
+            "shell" | "wildcard" => expanded,
             _ => expanded
                 .iter()
                 .map(|a| self.settle(a, &|| super::gate::Structural::function(&format!("{name} {args}"))))
                 .collect(),
         };
+        match name {
+            "shell" | "eval" | "wildcard" => self.function_of_text(name, args, &expanded, autos),
+            _ => self.of_the_run(&format!("{name} {}", args.trim()), &expanded, &|expanded| {
+                self.function_of_text(name, args, expanded, autos)
+            }),
+        }
+    }
+
+    /// What the function `name`, given `args` as they are written, makes of `expanded`,
+    /// the text each of them is.
+    fn function_of_text(&self, name: &str, args: &str, expanded: &[String], autos: &Autos) -> String {
         let a: Vec<&str> = expanded.iter().map(String::as_str).collect();
         // What a function of one argument is given.
         let eargs = a[0];
@@ -2403,17 +2686,6 @@ impl MakeModel {
             // products — with `sort` expanding to nothing, UBERON's `SUBSET_FILES`
             // was empty too, so `all_subsets` had no prerequisites and its 92
             // subset release artefacts could not be NAMED, let alone built.
-            // `$(eval …)` expands to the empty string — its whole effect is the
-            // side effect of evaluating its argument as makefile text. So the empty
-            // result here is CORRECT, not a missing implementation, and reporting it
-            // as unimplemented refused every plan for a repo that uses it: ODK spells
-            // its per-target variables `$(eval TERM_ID := …)` in a recipe, which is
-            // resolved at ingest by `planner::parse_eval_assignment`.
-            //
-            // What is NOT implemented is the side effect in a VARIABLE DEFINITION,
-            // where the empty value is all there is — and that is caught separately,
-            // against `vars`, so this arm cannot hide it.
-            "eval" => String::new(),
             "sort" => {
                 let mut words: Vec<&str> = eargs.split_whitespace().collect();
                 words.sort_unstable();
@@ -2526,7 +2798,7 @@ impl MakeModel {
                                 },
                             );
                             match named {
-                                Some(name) if !keep_if_match && !p.contains('%') && !listing::holds_stand_in(p) => {
+                                Some(name) if !keep_if_match && !is_pattern(p) && !listing::holds_stand_in(p) => {
                                     word = listing::leaving_out(&word, &name);
                                 }
                                 _ => self.refuse_of_listing(&call, "whether a name is kept depends on the name"),
@@ -2666,17 +2938,56 @@ impl Needed {
     }
 }
 
-/// Automatic variables ($@, $<, $^, $+, $|, $*) and `foreach` loop variables.
+/// Automatic variables ($@, $<, $^, $+, $|, $*) and `foreach` loop variables, and what
+/// the lines of a recipe assign.
 #[derive(Debug, Default, Clone)]
 pub struct Autos {
     map: HashMap<String, String>,
+    /// What the `$(eval …)` of the recipe lines read so far assigns, for what is
+    /// read after it: one table for the whole recipe, which the variables of a
+    /// `foreach` or a `call` inside it share. `None` outside a recipe.
+    given: Option<std::rc::Rc<std::cell::RefCell<HashMap<String, Variable>>>>,
 }
 
 impl Autos {
+    /// The variables of a recipe before its first line, with no automatic one set.
+    pub(super) fn of_a_recipe() -> Autos {
+        Autos { given: Some(Default::default()), ..Autos::default() }
+    }
+
+    /// These variables for a reader of its own: what the lines it reads assign,
+    /// no other reader of the recipe sees.
+    pub(super) fn apart(&self) -> Autos {
+        let given = self.given.as_ref().map(|given| given.borrow().clone()).unwrap_or_default();
+        Autos { map: self.map.clone(), given: Some(std::rc::Rc::new(std::cell::RefCell::new(given))) }
+    }
+
+    /// The parameters that the variables hold which the recipe lines read so far
+    /// assign at once (`:=`).
+    pub(super) fn read_by_assignments(&self) -> Vec<String> {
+        let opens = format!("{HELD_OPEN}p");
+        let read = |text: &str| -> Vec<String> {
+            text.split(&opens).skip(1).filter_map(|read| Some(read.split_once(HELD_SEP)?.0.to_string())).collect()
+        };
+        let given = self.given.iter().flat_map(|given| given.borrow().values().cloned().collect::<Vec<_>>());
+        given.filter(|variable| variable.simple).flat_map(|variable| read(&variable.value)).collect()
+    }
+
+    /// The target whose recipe is read with these variables, where one is.
+    fn recipe_of(&self) -> Option<&str> {
+        self.given.as_ref()?;
+        self.target().filter(|target| !target.contains(NO_TARGET))
+    }
+
+    /// The variable `name` as a line of the recipe has assigned it.
+    fn given(&self, name: &str) -> Option<Variable> {
+        self.given.as_ref()?.borrow().get(name).cloned()
+    }
+
     /// Each automatic variable bound to text no file name holds, so that a value
     /// made of the target being built shows that it is.
     fn bound() -> Autos {
-        let mut autos = Autos::default();
+        let mut autos = Autos::of_a_recipe();
         for automatic in ["@", "<", "^", "+", "?", "*", "|"] {
             autos.set(automatic, &format!("{NO_TARGET}/{NO_TARGET}"));
         }
@@ -2688,7 +2999,7 @@ impl Autos {
     /// The order-only prerequisites are `$|` and no other list; a name given as
     /// both is a normal one.
     pub(super) fn of_rule(target: &str, needs: &Needed, order_only: &[String], stem: Option<&Stem>) -> Autos {
-        let mut autos = Autos::default();
+        let mut autos = Autos::of_a_recipe();
         autos.set("@", target);
         autos.set_needs(needs);
         let mut last: Vec<&str> = Vec::new();
@@ -2705,11 +3016,14 @@ impl Autos {
         autos
     }
     /// Bind what the target needs, those of its prerequisites that are not
-    /// order-only: `$^` has each name once, `$+` every name its rule gives.
+    /// order-only: `$^` has each name once, `$+` every name its rule gives, and `$?` is
+    /// the build's to say ([`HeldKind::Newer`]).
     pub(super) fn set_needs(&mut self, needs: &Needed) {
         self.set("<", needs.once.first().map_or("", String::as_str));
         self.set("^", &needs.once.join(" "));
         self.set("+", &needs.every.join(" "));
+        let newer = if needs.once.is_empty() { String::new() } else { hold(HeldKind::Newer, "$?", &needs.once.join(" ")) };
+        self.set("?", &newer);
     }
     pub fn set(&mut self, k: &str, v: &str) {
         self.map.insert(k.to_string(), v.to_string());
@@ -2731,8 +3045,24 @@ impl Autos {
             .filter(|(k, _)| !k.bytes().all(|b| b.is_ascii_digit()))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
-        Autos { map }
+        Autos { map, given: self.given.clone() }
     }
+}
+
+/// The command that prints what `$(subst FROM,TO,TEXT)` gives for `args`, where TEXT
+/// alone holds what a run gives: the build runs it once that is known.
+fn replacement(args: &[String]) -> Option<String> {
+    let [from, to, text] = args else { return None };
+    let as_written = |part: &String| !super::run_text::holds(part) && !part.contains('\n');
+    if from.is_empty() || !as_written(from) || !as_written(to) || crate::plan::listing::holds_stand_in(text) {
+        return None;
+    }
+    let escaped = |part: &str, special: &str| {
+        part.chars().fold(String::new(), |out, c| if special.contains(c) { out + "\\" + &c.to_string() } else { out + &c.to_string() })
+    };
+    let script = format!("s/{}/{}/g", escaped(from, "\\/.*[]^$"), escaped(to, "\\/&"));
+    let quoted = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
+    Some(format!("printf %s {} | sed {}", quoted(text), quoted(&script)))
 }
 
 /// Names recognised as Makefile functions (vs. variable references).
@@ -3201,9 +3531,9 @@ fn unquoted_semicolon(text: &str) -> Option<usize> {
 /// The target pattern of a static pattern rule, whose colon `needs` holds, and
 /// what follows it: `%.out` and `%.in` for `b.out: %.out: %.in`.
 fn static_pattern(needs: &str) -> Option<(String, String)> {
-    let (pattern, rest) = needs.split_once(':')?;
-    let pattern = pattern.trim();
-    let one = pattern.contains('%') && !pattern.contains(char::is_whitespace);
+    let colon = outside_dates(needs, ':')?;
+    let (pattern, rest) = (needs[..colon].trim(), &needs[colon + 1..]);
+    let one = is_pattern(pattern) && !pattern.contains(char::is_whitespace);
     one.then(|| (crate::plan::plain_name(pattern).to_string(), rest.to_string()))
 }
 
@@ -3322,7 +3652,7 @@ fn fit(pat: &str, word: &str) -> Fit {
         return if pat == word { Fit::Matches(String::new()) } else { Fit::Undecided };
     }
     let (head, tail) = listing::literal_ends(word);
-    let Some((pre, suf)) = pat.split_once('%') else {
+    let Some((pre, suf)) = around_the_percent(pat) else {
         let could_be = pat.len() >= head.len() + tail.len() && pat.starts_with(head) && pat.ends_with(tail);
         return if could_be { Fit::Undecided } else { Fit::No };
     };
@@ -3363,7 +3693,7 @@ fn the_stem_decides_what_fits(pattern: &str, text: &str) -> bool {
             let (Some(from), Some(last)) = (word.find(is_mark), word.rfind(is_mark)) else { return true };
             let before = &word[..from];
             let after = &word[last + word[last..].chars().next().map_or(0, char::len_utf8)..];
-            match pattern.split_once('%') {
+            match around_the_percent(pattern) {
                 Some((opens, closes)) => opens.len() > before.len() || closes.len() > after.len(),
                 None => {
                     pattern.len() > before.len() + after.len() && pattern.starts_with(before) && pattern.ends_with(after)
@@ -3389,7 +3719,7 @@ enum OfTheName {
 
 /// Match a `%` pattern against a word, returning the stem if it matches.
 pub(crate) fn match_pattern(pat: &str, word: &str) -> Option<String> {
-    match pat.split_once('%') {
+    match around_the_percent(pat) {
         Some((pre, suf)) => {
             if word.len() >= pre.len() + suf.len()
                 && word.starts_with(pre)
@@ -3444,6 +3774,9 @@ enum HeldKind {
     /// plan says it ([`MakeModel::park_line`]). Its key is how the
     /// configuration wrote it and its command the text.
     Computed,
+    /// No command: `$?`, those of the prerequisites its command names that are newer
+    /// than the target, which the build finds out as the recipe is about to run.
+    Newer,
 }
 
 /// A command an expansion holds.
@@ -3466,6 +3799,7 @@ fn hold(kind: HeldKind, key: &str, command: &str) -> String {
         HeldKind::Param => 'p',
         HeldKind::Computed => 'c',
         HeldKind::Wildcard => 'w',
+        HeldKind::Newer => 'q',
     };
     format!("{HELD_OPEN}{kind}{key}{HELD_SEP}{command}{HELD_CLOSE}")
 }
@@ -3512,6 +3846,7 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
             Some('p') => HeldKind::Param,
             Some('c') => HeldKind::Computed,
             Some('w') => HeldKind::Wildcard,
+            Some('q') => HeldKind::Newer,
             _ => break,
         };
         let Some((key, command)) = body[1..].split_once(HELD_SEP) else { break };
@@ -3525,6 +3860,21 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
         out.push(Piece::Text(rest));
     }
     out
+}
+
+/// How much of `text`, which opens with [`HELD_OPEN`], the held command it opens
+/// with is.
+fn held_length(text: &str) -> usize {
+    let mut depth = 0usize;
+    for (i, c) in text.char_indices() {
+        match c {
+            HELD_OPEN => depth += 1,
+            HELD_CLOSE if depth == 1 => return i + c.len_utf8(),
+            HELD_CLOSE => depth -= 1,
+            _ => {}
+        }
+    }
+    text.len()
 }
 
 /// The parameter `text` is, where it is one read of a parameter and nothing
@@ -3644,6 +3994,12 @@ enum Quoting {
 }
 
 impl Parked {
+    /// Whether the line runs nothing: no more than the marks a recipe line may
+    /// open with is left of it, as of one that only assigns (`@$(eval X := 1)`).
+    pub(super) fn is_blank(&self) -> bool {
+        super::robot::recipe_prefix(&self.line).0.trim().is_empty()
+    }
+
     /// Whether the line's shell runs a command between backticks.
     pub(super) fn runs_backticks(&self) -> bool {
         self.held.iter().zip(&self.by_file).any(|((h, _), by_file)| h.kind == HeldKind::Backticks && !by_file)
@@ -3884,7 +4240,7 @@ impl MakeModel {
         let command = match h.kind {
             HeldKind::Expanded | HeldKind::Stripped | HeldKind::Backticks => h.command.clone(),
             HeldKind::Named => self.named_command(&h.key),
-            HeldKind::Param | HeldKind::Computed | HeldKind::Wildcard => return None,
+            HeldKind::Param | HeldKind::Computed | HeldKind::Wildcard | HeldKind::Newer => return None,
         };
         let file = read_file_command(&command)?;
         (!self.makes(file) && !file.contains(crate::plan::stems::MARK)).then(|| file.to_string())
@@ -4000,6 +4356,14 @@ impl MakeModel {
                     continue;
                 }
                 out.push_str(&self.settle(&held.command, why));
+                continue;
+            }
+            if held.kind == HeldKind::Newer {
+                self.refuse(format!(
+                    "`$?`, where {}: which prerequisites are newer than the target is known when the build is about \
+                     to make it, and a plan states them only as words of a recipe",
+                    why().decides()
+                ));
                 continue;
             }
             // A name that is what a file of the repository holds is stated as that,
@@ -4226,7 +4590,7 @@ impl MakeModel {
                 Piece::Held(h) if h.kind == HeldKind::Backticks => {
                     format!("`{}`", self.written(&h.command, captures, target))
                 }
-                Piece::Held(h) if h.kind == HeldKind::Computed && target.is_none() => {
+                Piece::Held(h) if matches!(h.kind, HeldKind::Computed | HeldKind::Newer) && target.is_none() => {
                     self.uncarried.borrow_mut().insert(format!(
                         "what `{}` makes of a listing, as part of a command the build runs once when it \
                          starts: the files are listed when a recipe runs",
@@ -4257,7 +4621,9 @@ impl MakeModel {
         // What was made of a listing is told from another by what it is, not
         // by how the configuration wrote it.
         let key = match h.kind {
-            HeldKind::Computed => format!("{}{HELD_SEP}{}", h.key, crate::plan::listing::shown(&h.command)),
+            HeldKind::Computed | HeldKind::Newer => {
+                format!("{}{HELD_SEP}{}", h.key, crate::plan::listing::shown(&h.command))
+            }
             _ => h.key.clone(),
         };
         let n = match captures.numbered.get(&key) {
@@ -4265,6 +4631,11 @@ impl MakeModel {
             None => {
                 let capture = match h.kind {
                     HeldKind::Computed => self.listed_capture(h, target),
+                    HeldKind::Newer => {
+                        let mut capture = self.listed_capture(h, target);
+                        capture.words = vec![crate::plan::step::CaptureWord::Newer { newer: capture.words }];
+                        capture
+                    }
                     _ => {
                         let command = match h.kind {
                             HeldKind::Wildcard => {
@@ -4460,8 +4831,45 @@ impl MakeModel {
         read: &dyn Fn(&str) -> Vec<Step>,
         ontology: &dyn Fn(&str) -> bool,
     ) -> (Parked, Vec<Step>) {
-        let held = self.word_parameters_fixed(&self.expand_with(line, autos), target, read, ontology);
+        let line = self.marked_as_ignored(self.expand_with(line, autos), autos.target().unwrap_or(target));
+        let held = self.word_parameters_fixed(&line, target, read, ontology);
         self.park_line(&held, target, read)
+    }
+
+    /// The recipe line `line` of `target` with the mark of a line a recipe goes on
+    /// past (`-`), where the configuration says so of the target's whole recipe:
+    /// `.IGNORE: TARGET…` of those it names, and a `.IGNORE:` that names none of
+    /// every target.
+    fn marked_as_ignored(&self, line: String, target: &str) -> String {
+        let of_all = self.rules.get(".IGNORE").is_some_and(|ignored| ignored.prereqs.is_empty());
+        if of_all || self.ignored_names().any(|name| name == target) {
+            format!("-{line}")
+        } else {
+            line
+        }
+    }
+
+    /// The targets whose recipes go on past what fails in them, as the configuration
+    /// names them (`.IGNORE: TARGET…`).
+    pub(super) fn ignored_names(&self) -> impl Iterator<Item = &String> {
+        self.rules.get(".IGNORE").into_iter().flat_map(|ignored| &ignored.prereqs)
+    }
+
+    /// Refuse a `.IGNORE` that names some of the targets one recipe makes and not
+    /// the others: whether the recipe goes on past what fails would depend on which
+    /// of them a run asks for.
+    pub(super) fn refuse_a_recipe_ignored_for_some(&self) {
+        let named: Vec<&String> = self.ignored_names().collect();
+        for (target, lead) in &self.made_by {
+            let of_one = named.contains(&target);
+            if !named.is_empty() && of_one != named.contains(&lead) {
+                let (one, other) = if of_one { (target, lead) } else { (lead, target) };
+                self.refuse(format!(
+                    "`.IGNORE` names `{one}` and not `{other}`, which the same recipe makes: whether it goes on past \
+                     what fails depends on which of the two a run asks for"
+                ));
+            }
+        }
     }
 
     /// The words of a recipe line of `target`, for a reader that takes no
@@ -4539,10 +4947,13 @@ impl MakeModel {
         read: &dyn Fn(&str) -> Vec<Step>,
     ) -> Vec<Step> {
         // An engine is given no value by a run: a parameter stands at its default.
-        let expanded = self.expand_with(line, autos);
-        let expanded = self.settle_parameters(&expanded, &|| super::gate::Structural::engine_recipe(what));
         let target = autos.target().unwrap_or("");
+        let expanded = self.marked_as_ignored(self.expand_with(line, autos), target);
+        let expanded = self.settle_parameters(&expanded, &|| super::gate::Structural::engine_recipe(what));
         let mut parked = park(&expanded, target, Listed::Text);
+        if parked.is_blank() {
+            return Vec::new();
+        }
         let mut steps = read(&parked.line);
         if self.refuse_held(&parked, what) {
             return Vec::new();
@@ -4566,21 +4977,6 @@ impl MakeModel {
             ));
         }
         steps
-    }
-
-    /// The value a recipe's `$(eval NAME := VALUE)` gives NAME. What a command
-    /// in it prints is read as the text of the assignment before it is the
-    /// value, so its capture says so.
-    pub(super) fn expand_eval_value(&self, value: &str, autos: &Autos) -> String {
-        let expanded = self.expand_with(value, autos);
-        for piece in pieces(&expanded) {
-            if let Piece::Held(h) = piece {
-                if !matches!(h.kind, HeldKind::Named | HeldKind::Param | HeldKind::Computed | HeldKind::Wildcard) {
-                    self.read_as_assignment.borrow_mut().insert(h.key);
-                }
-            }
-        }
-        expanded
     }
 }
 
@@ -5309,11 +5705,10 @@ mod tests {
             assert_eq!(read(other), None, "{other}");
         }
         // The assignment binds NAME to a reference to the file, not to its text.
-        let line = r"$(eval SL_OL := $(shell tr '\n' ' ' < $< | sed 's/\#/\\#/g'))";
-        assert_eq!(
-            crate::odk::planner::parse_eval_assignment(line, &m, &autos),
-            Some(("SL_OL".to_string(), crate::build::recipe::one_line_ref("tmp/sl_subclassof.sparql")))
-        );
+        let mut autos = Autos::of_a_recipe();
+        autos.set("<", "tmp/sl_subclassof.sparql");
+        assert_eq!(m.expand_with(r"$(eval SL_OL := $(shell tr '\n' ' ' < $< | sed 's/\#/\\#/g'))", &autos), "");
+        assert_eq!(m.expand_with("$(SL_OL)", &autos), crate::build::recipe::one_line_ref("tmp/sl_subclassof.sparql"));
     }
 
     /// A configuration whose `VERSION` is what one file holds names that file
@@ -5665,6 +6060,30 @@ mod tests {
         assert_eq!(rule.prereqs, vec!["in.owl", "extra.owl"]);
         assert_eq!(rule.order_only, vec!["tmp", "plugins"]);
     }
+
+    /// The names `mirror-<id>` rules need are read from the prerequisites as they are
+    /// held. What a second expansion gives a pattern rule depends on the target, and
+    /// asking for the names reads no variable for it.
+    #[test]
+    fn asking_which_mirror_names_are_needed_reads_no_variable_of_a_pattern_rule() {
+        let dir = std::env::temp_dir().join(format!("owlmake_mirror_names_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let main = dir.join("Makefile");
+        std::fs::write(
+            &main,
+            ".SECONDEXPANSION:\nNAMES = mirror-ro\nPARTS_a_ALL = one two\nall: $$(NAMES)\nmirrors: mirror-go\n\
+             get-x.%: mirror-x.%\n%.out: $$(PARTS_$$*_ALL)\n\tcat $^ > $@\n\
+             mirror/%.owl: mirror-%\n\tcp tmp/$<.owl $@\nmirror-ro mirror-go mirror-cl mirror-x.y: src\n\tcp $< tmp/$@.owl\n\
+             mirror/cl.owl: mirror-cl\n.PHONY: mirror-ro mirror-go mirror-cl\n",
+        )
+        .unwrap();
+        let m = MakeModel::parse_file(&main).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut names: Vec<&String> = m.mirrors_others_need().iter().collect();
+        names.sort();
+        assert_eq!(names, ["mirror-go", "mirror-ro", "mirror-x.y"]);
+        assert_eq!(m.parameters().keys().collect::<Vec<_>>(), Vec::<&String>::new());
+    }
 }
 
 #[cfg(test)]
@@ -5879,7 +6298,7 @@ impl MakeModel {
         for of in targets.split_whitespace().map(|name| crate::plan::plain_name(name).to_string()).collect::<Vec<_>>() {
             // What is read now is read with what the lines before gave this target
             // by name: those for a pattern, and one's own, are the recipe's.
-            let so_far = match of.contains('%') {
+            let so_far = match is_pattern(&of) {
                 true => Default::default(),
                 false => self.as_lines_give(self.target_variables.iter().filter(|line| line.of == of)),
             };
@@ -5910,12 +6329,12 @@ impl MakeModel {
         if self.target_variables.is_empty() {
             return Default::default();
         }
-        let fits = |line: &&TargetVariable| match line.of.contains('%') {
+        let fits = |line: &&TargetVariable| match is_pattern(&line.of) {
             true => self.fits_a_variables_pattern(&line.of, target),
             false => line.of == target,
         };
         let mut lines: Vec<&TargetVariable> = self.target_variables.iter().filter(fits).collect();
-        lines.sort_by_key(|line| if line.of.contains('%') { line.of.len() } else { usize::MAX });
+        lines.sort_by_key(|line| if is_pattern(&line.of) { line.of.len() } else { usize::MAX });
         self.as_lines_give(lines.into_iter())
     }
 
@@ -5952,7 +6371,7 @@ impl MakeModel {
     /// target is no one target for all ([`MakeModel::stem_uses`]).
     fn fits_a_variables_pattern(&self, pattern: &str, target: &str) -> bool {
         use crate::plan::stems::MARK;
-        let (Some((before, after)), Some((opens, closes))) = (pattern.split_once('%'), target.split_once(MARK)) else {
+        let (Some((before, after)), Some((opens, closes))) = (around_the_percent(pattern), target.split_once(MARK)) else {
             return match_pattern(pattern, target).is_some();
         };
         let fits = opens.starts_with(before) && closes.ends_with(after);
@@ -6015,7 +6434,7 @@ impl MakeModel {
 
     /// The targets a line gives a variable by name.
     pub fn given_variables(&self) -> impl Iterator<Item = &String> {
-        self.target_variables.iter().map(|line| &line.of).filter(|of| !of.contains('%'))
+        self.target_variables.iter().map(|line| &line.of).filter(|of| !is_pattern(of))
     }
 
     /// `value`, a variable's, where a command line can spell it: `None` for one
@@ -6341,6 +6760,36 @@ impl MakeModel {
             .collect()
     }
 
+    /// The variable in the environment of the recipes' commands that holds what
+    /// `name` does: `name` itself where it is exported, or an exported one whose
+    /// value reads it where it is used.
+    fn exported_through(&self, name: &str) -> Option<String> {
+        let all = self.exports_all || self.rules.contains_key(".EXPORT_ALL_VARIABLES");
+        if self.exports.get(name).copied().unwrap_or(all && crate::plan::is_parameter_name(name)) {
+            return Some(name.to_string());
+        }
+        let reads = |exported: &&str| {
+            let mut seen = std::collections::BTreeSet::new();
+            let mut todo = vec![*exported];
+            while let Some(next) = todo.pop() {
+                let Some(variable) = self.vars.get(next).filter(|variable| !variable.simple) else { continue };
+                for read in references(&variable.value).filter_map(|read| match read {
+                    Reference::Variable(read) => Some(read),
+                    _ => None,
+                }) {
+                    if read == name {
+                        return true;
+                    }
+                    if seen.insert(read) {
+                        todo.push(read);
+                    }
+                }
+            }
+            false
+        };
+        self.exported_names().iter().find(|exported| reads(exported)).map(|exported| exported.to_string())
+    }
+
     /// Whether the build exports the variable `name` to the commands of its
     /// recipes.
     pub(super) fn exports(&self, name: &str) -> bool {
@@ -6421,13 +6870,24 @@ impl MakeModel {
             let value = self.stated_value(&self.value_of(var, &autos, 0));
             out.insert(name, value);
         }
+        // One a recipe assigns holds that in the recipe, and would hold a command
+        // line's in its place.
+        for name in self.assigned_by_recipes.borrow().keys() {
+            let declared_otherwise = !crate::plan::is_parameter_name(name)
+                || Self::is_run_input(name)
+                || self.cond_vars.contains_key(name)
+                || self.params.borrow().contains_key(name);
+            if !declared_otherwise {
+                out.insert(name.clone(), None);
+            }
+        }
         out
     }
 
     /// The recipe line `expanded` of `target` with each parameter that is a
     /// whole word of a step owlmake runs itself at its default: any such word
-    /// of an ontology command (`ontology` says whether a line is one), whose
-    /// steps only owlmake runs, and of another line the words its steps, as
+    /// of an ontology command (`ontology` says whether a line is one) but in a
+    /// test, whose steps only owlmake runs, and of another line the words its steps, as
     /// `read` makes them, take as they stand. A line its shell reads whole
     /// keeps every parameter.
     fn word_parameters_fixed(
@@ -6480,7 +6940,19 @@ impl MakeModel {
         };
         let mut fixed = vec![false; parked.held.len()];
         match steps {
-            None => (0..fixed.len()).for_each(|n| fixed[n] = word(n)),
+            None => {
+                // A test is its shell's to run, whatever the commands beside it are:
+                // `if [ $(MIR) = true ]; then curl … && robot …; fi`.
+                let in_a_test = |n: usize| {
+                    let words = parked_word(n);
+                    let of_the_word = parked.line.split(['|', ';', '&']).find(|command| command.contains(&words));
+                    of_the_word.is_some_and(|command| {
+                        let before = |word: &&str| !matches!(*word, "if" | "elif" | "then" | "else" | "!" | "while" | "until");
+                        command.split_whitespace().find(before).is_some_and(|first| matches!(first, "[" | "[[" | "test"))
+                    })
+                };
+                (0..fixed.len()).for_each(|n| fixed[n] = word(n) && !in_a_test(n));
+            }
             Some(steps) => {
                 // The address of a fetch is one word whatever a run gives it:
                 // an empty one is a fetch that fails, as its tool's would. Not

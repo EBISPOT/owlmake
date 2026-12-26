@@ -1,0 +1,48 @@
+format-version: 1.2
+idspace: oio http://www.geneontology.org/formats/oboInOwl# 
+ontology: t
+
+[Term]
+id: T:0000001
+name: one
+
+[Term]
+id: T:0000002
+name: two a
+name: two b
+def: "d a" []
+def: "d b" []
+comment: c a
+comment: c b
+
+[Term]
+id: T:0000003
+comment: c three
+
+[Term]
+id: T:0000006
+disjoint_from: T:0000007
+
+[Term]
+id: T:0000010
+relationship: T:1000002 T:0000001 {gci_filler="T:0000001", gci_relation="T:1000001"} ! one
+
+[Term]
+id: T:0000013
+name: thirteen
+is_a: T:0000001 {gci_filler="T:0000001", gci_relation="T:1000001"} ! one
+
+[Term]
+id: T:0000017
+
+[Term]
+id: T:0000019
+
+[Term]
+id: T:0000020
+
+[Typedef]
+id: T:1000008
+name: p a
+name: p b
+

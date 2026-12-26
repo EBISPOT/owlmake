@@ -1,0 +1,12 @@
+Makefile
+a.ofn
+a.owl
+components/a.owl
+components/keep
+imports/a_import.owl
+mirror/a.owl
+other/imports/a_import.owl
+other/imports/keep
+other/mirror/a.owl
+other/mirror/keep
+x-edit.ofn

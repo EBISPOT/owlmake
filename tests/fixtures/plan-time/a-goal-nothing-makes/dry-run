@@ -1,0 +1,13 @@
+exit 0
+make a.txt none.txt b.txt; echo "a none b: $?" > out.txt
+cp data.txt a.txt
+make -k none.txt c.txt; echo "-k none c: $?" >> out.txt
+cp data.txt c.txt
+make d.txt beside-d.txt; echo "d beside-d: $?" >> out.txt
+cp data.txt d.txt
+echo beside > beside-d.txt
+make data.txt e.txt; echo "data e: $?" >> out.txt
+cp data.txt e.txt
+make all; echo "all: $?" >> out.txt
+cp data.txt f.txt
+make none.txt g.txt; echo "none g: $?" >> out.txt

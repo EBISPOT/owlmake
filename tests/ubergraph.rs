@@ -61,7 +61,7 @@ fn fixture() -> (Model, HashSet<String>) {
 #[test]
 fn redundant_graph_is_the_full_closure() {
     let (m, _) = fixture();
-    let r = Reasoner::classify(&m);
+    let r = Reasoner::classify_linked(&m);
     let g = edges::redundant_graph(&r, &HashSet::new());
 
     let sc = iri::RDFS_SUBCLASS_OF.to_string();
@@ -85,7 +85,7 @@ fn redundant_graph_is_the_full_closure() {
 #[test]
 fn nonredundant_prunes_inherited_transitive_and_reflexive() {
     let (m, transitive) = fixture();
-    let r = Reasoner::classify(&m);
+    let r = Reasoner::classify_linked(&m);
     let redundant = edges::redundant_graph(&r, &HashSet::new());
     let subprop = vec![(format!("{OBO}in_deep_part_of"), format!("{OBO}part_of"))];
     let nr = prune::nonredundant(&redundant, &transitive, &subprop);
@@ -113,7 +113,7 @@ fn nonredundant_prunes_inherited_transitive_and_reflexive() {
 #[test]
 fn information_content_is_well_defined_and_ordered() {
     let (m, _) = fixture();
-    let r = Reasoner::classify(&m);
+    let r = Reasoner::classify_linked(&m);
     let redundant = edges::redundant_graph(&r, &HashSet::new());
     let lines = ic::information_content(&redundant);
 

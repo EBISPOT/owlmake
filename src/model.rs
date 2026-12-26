@@ -25,8 +25,9 @@ pub type Onto = SetOntology<RcStr>;
 /// Component-mapped ontology, required by horned-owl's serializers.
 pub type CmOnto = ComponentMappedOntology<RcStr, RcAnnotatedComponent>;
 
-/// A loaded document as a functional write's banners see it.
-#[derive(Clone, Debug)]
+/// A loaded document as a functional write's banners see it, and as the names
+/// of an OBO write's clauses do ([`ImportsClosure::names`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BannerDoc {
     pub iri: Option<String>,
     pub version: Option<String>,
@@ -97,6 +98,11 @@ pub struct ImportsClosure {
     /// functional syntax and OWL/XML write an ontology that imports nothing
     /// among no closure.
     pub outlives_imports: bool,
+    /// The labels each imported ontology gives, which an OBO document names a
+    /// clause's target by where it has no name for it itself. Empty for a
+    /// document that names only what it labels itself, as those of a release
+    /// `ontology-release-runner` writes do.
+    pub labels: Vec<BannerDoc>,
 }
 
 impl ImportsClosure {
@@ -106,6 +112,7 @@ impl ImportsClosure {
         let mut closure = ImportsClosure::default();
         closure.add_entities(imported);
         closure.documents = imported.import_sources.clone();
+        closure.labels = imported.banner_docs.iter().filter(|doc| !doc.root).cloned().collect();
         closure
     }
 
@@ -115,19 +122,40 @@ impl ImportsClosure {
         self.documents.push(source);
     }
 
+    /// The name each entity has among `root` and the ontologies of its closure:
+    /// the literal label of the first that gives it one, the ontologies taken in
+    /// the order of their identities, `root` among them.
+    pub fn names(&self, root: &BannerDoc) -> std::collections::HashMap<String, String> {
+        // An ontology's identity compares as the text that states it.
+        let identity = |doc: &BannerDoc| -> Vec<u16> {
+            let text = match &doc.iri {
+                Some(iri) => format!("<{iri}> <{}>", doc.version.as_deref().unwrap_or("null")),
+                None => String::new(),
+            };
+            text.encode_utf16().collect()
+        };
+        let mut docs: Vec<&BannerDoc> = self.labels.iter().chain([root]).collect();
+        docs.sort_by_key(|doc| identity(doc));
+        let mut names = std::collections::HashMap::new();
+        for doc in docs {
+            for (subject, label) in doc.labels.iter() {
+                if let DocLabel::Literal(text) = label {
+                    names.entry(subject.clone()).or_insert_with(|| text.clone());
+                }
+            }
+        }
+        names
+    }
+
     fn add_entities(&mut self, imported: &Model) {
         use crate::io::entities::{closure_key, declared, signature};
         self.signature.extend(signature(imported).into_iter().map(|(kind, iri)| closure_key(kind, &iri)));
         self.declared.extend(declared(imported).into_iter().map(|(kind, iri)| closure_key(kind, &iri)));
     }
 
-    /// The namespaces of the closure's annotation properties, split as an
-    /// RDF/XML element name is.
-    pub fn annotation_property_namespaces(&self) -> impl Iterator<Item = String> + '_ {
-        self.signature
-            .iter()
-            .filter_map(|key| key.strip_prefix("ap\0"))
-            .map(|iri| crate::io::owlrdf::ncname_split(iri).0.to_string())
+    /// The annotation properties in the closure's signature.
+    pub fn annotation_properties(&self) -> impl Iterator<Item = &str> {
+        self.signature.iter().filter_map(|key| key.strip_prefix("ap\0"))
     }
 }
 
@@ -190,10 +218,26 @@ pub struct Model {
     /// Whether this stands for no ontology at all: what a pipeline that names
     /// no input starts from, until one is read or made ([`Model::unopened`]).
     pub unopened: bool,
+    /// Where a pipeline read this ontology from, until a command works on it: a
+    /// `merge` whose inputs name that document names the one reading of it that
+    /// was made. Every other mention is a reading of its own, and so is one a
+    /// later command makes.
+    pub read_from: Option<ReadFrom>,
+    /// The default namespace an RDF/XML document declared as it was read.
+    pub declared_default: Option<String>,
+    /// The default namespace the document is written with; `None` for the one its
+    /// ontology IRI gives.
+    pub default_namespace: Option<String>,
+    /// The syntax the document was read in; `None` for an ontology a command made.
+    pub syntax: Option<crate::io::Format>,
     /// Whether an OBO write of this model refuses a frame that carries a
     /// single-valued tag twice. On by default; `convert --check false` turns it
-    /// off for the document it writes.
+    /// off for the document it writes (see [`Model::begin_command`]).
     pub obo_structure_check: bool,
+    /// Whether the comments an OBO write's `owl-axioms:` clause has over each
+    /// entity name it by its label, as those of a functional-syntax document do,
+    /// and not by its IRI.
+    pub obo_axioms_labelled: bool,
     /// Per owning entity, the FNV-1a hashes of the anonymous class-expression
     /// signatures that shared ONE blank node in the RDF/XML this model came from.
     ///
@@ -222,7 +266,7 @@ pub struct Model {
     /// Its `Import` components are what it imports, whether this is so or not,
     /// and no other record says it. While it is so they stand for content the
     /// ontology holds, so a rendering of it states none; a save of the root
-    /// (`crate::cmd::restore_root_for_save`) takes the content back out, and the
+    /// (`crate::cmd::set_imports_apart`) takes the content back out, and the
     /// document it writes imports what the components say.
     pub closure_lent: bool,
     /// Where each inlined import was read from, in the order they were
@@ -243,6 +287,16 @@ pub struct Model {
     /// [`Model::detach_import_closure`], and then what came from an import is its
     /// own content and is written.
     pub imported_components: std::collections::HashSet<AnnotatedComponent<RcStr>>,
+    /// The components an import states and the root asserts as well. They are the
+    /// root's, and once the root drops one the closure still holds it.
+    pub also_imported: std::collections::HashSet<AnnotatedComponent<RcStr>>,
+    /// The content of the imports closure while it is held apart from the root:
+    /// a command that works on the root alone, and a save, leave it here for the
+    /// next command that works on the closure.
+    pub imports_apart: Option<ImportsApart>,
+    /// Where the imports of this document are found, for a command that works on
+    /// the closure of a document read without it.
+    pub imports_from: Option<ImportsFrom>,
     /// Whether this model came from a source that EXPRESSES blank-node identity
     /// at all — an RDF/XML document, where two occurrences are one node only if
     /// the document says so with an `rdf:nodeID`.
@@ -333,14 +387,6 @@ pub struct Model {
     /// functional-syntax or OWL/XML write of an ontology whose content is no
     /// longer as read declares none of the entities only its imports name.
     pub root_as_read: Option<u64>,
-    /// Anonymous-individual node labels in the order the SOURCE DOCUMENT first
-    /// mentions them. An anonymous individual is re-minted the first time it is
-    /// asked for and the set renders sorted by the minted id, so for a
-    /// functional-syntax document — where the parser meets them in document order
-    /// — the rendered order IS document order. The model is a set and cannot
-    /// recover that, so it is scanned off the text.
-    pub anon_doc_order: Vec<String>,
-
     /// True when this model's untyped literals are `xsd:string` rather than
     /// `rdf:PlainLiteral` — which changes the RDF/XML writer's ordering.
     ///
@@ -445,16 +491,52 @@ pub struct Model {
     /// `idspace:` line.
     pub obo_source: bool,
     /// `convert --clean-obo drop-untranslatable-axioms` was asked for, so
-    /// the OBO writer emits no `owl-axioms:` header.
+    /// the OBO writer emits no `owl-axioms:` header for the document that
+    /// `convert` writes (see [`Model::begin_command`]).
     ///
-    /// The flag throws the untranslatable remainder away instead of parking it in
-    /// the header. That is not the same as deleting the axioms — an n-ary
-    /// `DisjointClasses` is PARTIALLY translatable, and OBA's `oba.obo` carries
-    /// its `disjoint_from:` clause while having no `owl-axioms:` line at all.
+    /// The axioms stay in the ontology. One that has no OBO spelling still
+    /// decides which frames there are — `ro-base.obo` has a `[Term]` of nothing
+    /// but an id for a class only such an axiom is about — and an n-ary
+    /// `DisjointClasses` is PARTIALLY translatable: OBA's `oba.obo` carries its
+    /// `disjoint_from:` clause while having no `owl-axioms:` line at all.
     pub obo_drop_untranslatable: bool,
+    /// Written as OBO, this document is a cleaned one (`convert --clean-obo`).
+    pub obo_cleaned: bool,
+}
+
+/// The content a document's imports closure holds, apart from the document (see
+/// [`Model::imports_apart`]).
+#[derive(Clone)]
+pub struct ImportsApart {
+    /// The ontologies the content is from; the direct ones are what the document
+    /// imported when it was taken.
+    pub sources: Vec<ImportSource>,
+    pub components: std::collections::HashSet<AnnotatedComponent<RcStr>>,
+}
+
+/// Where the imports of a document are found: through the catalog a command
+/// names, else through the one beside the document.
+#[derive(Clone, Debug, Default)]
+pub struct ImportsFrom {
+    pub catalog: Option<std::path::PathBuf>,
+    pub input: Option<std::path::PathBuf>,
+}
+
+/// Where a document was read from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadFrom {
+    File(std::path::PathBuf),
+    Iri(String),
 }
 
 impl Model {
+    /// Start another command of a chain on this model: what `convert` was told
+    /// of the OBO document it writes holds for that document only.
+    pub fn begin_command(&mut self) {
+        self.obo_structure_check = true;
+        self.obo_drop_untranslatable = false;
+    }
+
     /// The natural order of this document's objects, in which its sets are
     /// stored: how its untyped literals key is [`Model::plain_literals_typed`].
     pub fn natural_order(&self) -> crate::io::natural_order::NaturalOrder {
@@ -469,12 +551,20 @@ impl Model {
             banner_labels: std::collections::HashMap::new(),
             banner_docs: Vec::new(),
             unopened: false,
+            read_from: None,
+            declared_default: None,
+            default_namespace: None,
+            syntax: None,
             obo_structure_check: true,
+            obo_axioms_labelled: false,
             shared_anon: std::collections::HashMap::new(),
             rdf_shared_anon: std::collections::HashMap::new(),
             closure_lent: false,
             import_sources: Vec::new(),
             imported_components: Default::default(),
+            also_imported: Default::default(),
+            imports_apart: None,
+            imports_from: None,
             rdf_blank_node_identity: false,
             owl_shared_owners: std::collections::HashMap::new(),
             import_order: Vec::new(),
@@ -487,7 +577,6 @@ impl Model {
             owl_label_order: std::collections::HashMap::new(),
             imports_closure: None,
             root_as_read: None,
-            anon_doc_order: Vec::new(),
             plain_literals_typed: false,
             owlapi_456: false,
             context: Default::default(),
@@ -498,6 +587,7 @@ impl Model {
             format_is_new: false,
             obo_source: false,
             obo_drop_untranslatable: false,
+            obo_cleaned: false,
         }
     }
 
@@ -515,12 +605,20 @@ impl Model {
             banner_labels: std::collections::HashMap::new(),
             banner_docs: Vec::new(),
             unopened: false,
+            read_from: None,
+            declared_default: None,
+            default_namespace: None,
+            syntax: None,
             obo_structure_check: true,
+            obo_axioms_labelled: false,
             shared_anon: std::collections::HashMap::new(),
             rdf_shared_anon: std::collections::HashMap::new(),
             closure_lent: false,
             import_sources: Vec::new(),
             imported_components: Default::default(),
+            also_imported: Default::default(),
+            imports_apart: None,
+            imports_from: None,
             rdf_blank_node_identity: false,
             owl_shared_owners: std::collections::HashMap::new(),
             import_order: Vec::new(),
@@ -533,7 +631,6 @@ impl Model {
             owl_label_order: std::collections::HashMap::new(),
             imports_closure: None,
             root_as_read: None,
-            anon_doc_order: Vec::new(),
             plain_literals_typed: false,
             owlapi_456: false,
             context: Default::default(),
@@ -544,6 +641,7 @@ impl Model {
             format_is_new: false,
             obo_source: false,
             obo_drop_untranslatable: false,
+            obo_cleaned: false,
         }
     }
 
@@ -557,12 +655,18 @@ impl Model {
     pub fn carry_meta_from(&mut self, other: &Model) {
         self.banner_labels = other.banner_labels.clone();
         self.banner_docs = other.banner_docs.clone();
+        self.syntax = other.syntax;
+        self.declared_default = other.declared_default.clone();
         self.obo_structure_check = other.obo_structure_check;
+        self.obo_axioms_labelled = other.obo_axioms_labelled;
         self.shared_anon = other.shared_anon.clone();
         self.rdf_shared_anon = other.rdf_shared_anon.clone();
         self.closure_lent = other.closure_lent;
         self.import_sources = other.import_sources.clone();
         self.imported_components = other.imported_components.clone();
+        self.also_imported = other.also_imported.clone();
+        self.imports_apart = other.imports_apart.clone();
+        self.imports_from = other.imports_from.clone();
         self.rdf_blank_node_identity = other.rdf_blank_node_identity;
         self.owl_shared_owners = other.owl_shared_owners.clone();
         self.import_order = other.import_order.clone();
@@ -575,7 +679,6 @@ impl Model {
         self.owl_label_order = other.owl_label_order.clone();
         self.imports_closure = other.imports_closure.clone();
         self.root_as_read = other.root_as_read;
-        self.anon_doc_order = other.anon_doc_order.clone();
         self.plain_literals_typed = other.plain_literals_typed;
         self.owlapi_456 = other.owlapi_456;
         self.context = other.context.clone();
@@ -586,6 +689,7 @@ impl Model {
         self.format_is_new = other.format_is_new;
         self.obo_source = other.obo_source;
         self.obo_drop_untranslatable = other.obo_drop_untranslatable;
+        self.obo_cleaned = other.obo_cleaned;
     }
 
     /// Declare that this model is a brand-new ontology, whose document format
@@ -595,6 +699,7 @@ impl Model {
     pub fn new_document_format(&mut self) {
         self.format_prefixes_cleared = true;
         self.format_is_new = true;
+        self.syntax = None;
     }
 
     /// Declare that this model is a NEW ontology in its own right, not the root
@@ -610,7 +715,9 @@ impl Model {
             self.drop_imports();
         }
         self.imported_components.clear();
+        self.also_imported.clear();
         self.import_sources.clear();
+        self.imports_apart = None;
         // The closure's entities described a document that still imported;
         // once the closure's axioms are the document's own, an entity the
         // closure declared is declared HERE, and suppressing its stub or its
@@ -716,36 +823,9 @@ impl Clone for Model {
     /// no-op.)
     fn clone(&self) -> Self {
         let mut m = Model::from_parts(self.ont.clone(), clone_prefixes(&self.prefixes));
-        m.banner_labels = self.banner_labels.clone();
-        m.banner_docs = self.banner_docs.clone();
+        m.carry_meta_from(self);
         m.unopened = self.unopened;
-        m.obo_structure_check = self.obo_structure_check;
-        m.shared_anon = self.shared_anon.clone();
-        m.rdf_shared_anon = self.rdf_shared_anon.clone();
-        m.closure_lent = self.closure_lent;
-        m.import_sources = self.import_sources.clone();
-        m.imported_components = self.imported_components.clone();
-        m.owl_shared_owners = self.owl_shared_owners.clone();
-        m.import_order = self.import_order.clone();
-        m.idspaces = self.idspaces.clone();
-        m.rdf_prefixes = self.rdf_prefixes.clone();
-        m.built_prefixes = self.built_prefixes.clone();
-        m.added_prefixes = self.added_prefixes.clone();
-        m.explicit_prefixes = self.explicit_prefixes.clone();
-        m.owl_genid_refs = self.owl_genid_refs.clone();
-        m.owl_label_order = self.owl_label_order.clone();
-        m.imports_closure = self.imports_closure.clone();
-        m.root_as_read = self.root_as_read;
-        m.anon_doc_order = self.anon_doc_order.clone();
-        m.plain_literals_typed = self.plain_literals_typed;
-        m.owlapi_456 = self.owlapi_456;
-        m.context = self.context.clone();
-        m.span_shared = self.span_shared.clone();
-        m.cross_shared = self.cross_shared.clone();
-        m.shared_occurrences = self.shared_occurrences.clone();
-        m.format_prefixes_cleared = self.format_prefixes_cleared;
-        m.format_is_new = self.format_is_new;
-        m.obo_drop_untranslatable = self.obo_drop_untranslatable;
+        m.read_from = self.read_from.clone();
         m
     }
 }

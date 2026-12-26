@@ -1,0 +1,14 @@
+exit 0
+if [ -f b.ofn ]; then robot convert -i b.ofn -o named.ofn; fi
+if [ -f flag ]; then robot convert -i b.ofn -o chosen.ofn; else robot convert -i a.ofn -o chosen.ofn; fi
+if [ -f a.ofn ]; then if [ -f b.ofn ]; then robot convert -i b.ofn -o nested.ofn || true; fi; fi
+if [ true = true ]; then robot convert -i b.ofn -o decided.ofn; fi
+if [ -f b.ofn ]; then robot convert -i b.ofn -o needs-nothing.ofn; fi
+if [ -f b.ofn ]; then robot convert -i b.ofn -o staged.tmp.ofn; robot merge -i staged.tmp.ofn -i a.ofn -o staged.ofn; fi
+if [ -f b.ofn ]; then cp b.ofn copied.tmp.ofn; robot convert -i copied.tmp.ofn -o copied.ofn; fi
+robot merge -i a.ofn -o merged-again.ofn
+if [ -f flag ]; then robot merge -i merged-again.ofn -i b.ofn -o merged-again.ofn; fi
+robot convert -i a.ofn -o converted-again.ofn
+if [ -f flag ]; then robot merge -i converted-again.ofn -i b.ofn convert -f ofn -o converted-again.ofn; fi
+robot convert -i a.ofn -o queried.ofn
+if [ -f flag ]; then robot query -i queried.ofn -q classes.rq queried.csv; fi

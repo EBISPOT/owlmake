@@ -193,82 +193,14 @@ fn assert_existentials(
         })?;
     }
 
-    // Restrictions the ontology asserts WITH axiom annotations: the reification
-    // points at a labeled node, and a materialized twin at the same owner
-    // shares that node instead of joining the cross-owner group.
-    let annotated_asserted: std::collections::HashSet<(String, String, String)> = model
-        .ont
-        .iter()
-        .filter(|ac| !ac.ann.is_empty())
-        .filter_map(|ac| {
-            let Component::SubClassOf(SubClassOf {
-                sub: CE::Class(c),
-                sup: CE::ObjectSomeValuesFrom { ope: OPE::ObjectProperty(p), bce },
-            }) = &ac.component
-            else {
-                return None;
-            };
-            let CE::Class(d) = bce.as_ref() else { return None };
-            Some((c.0.to_string(), p.0.to_string(), d.0.to_string()))
-        })
-        .collect();
-
-    // One restriction OBJECT per (property, filler), however many classes get it:
-    // every newly-asserted `C ⊑ ∃R.D` with the same (R, D) is the same object, so
-    // it takes ONE blank node across all of them. Each owner references it once,
-    // so it renders inline at each — `span_shared` is the carrier for that, and
-    // only the numbering moves. An ANNOTATED assertion is different: its
-    // reification has to point at a labeled node, so the group renders as
-    // `rdf:nodeID` and belongs in `cross_shared`. An axiom that was ALREADY
-    // asserted keeps the node it came with and joins no group.
-    let mut groups: std::collections::HashMap<(String, String), u64> =
-        std::collections::HashMap::new();
-    let mut next_group: u64 = model
-        .cross_shared
-        .values()
-        .chain(model.span_shared.values())
-        .copied()
-        .max()
-        .map_or(0, |m| m + 1);
-
+    let mut restrictions = NewRestrictions::of(&model);
     let mut added = 0usize;
     for (c, r, d) in relations {
         // Reflexive self-edges `C ⊑ ∃R.C` (e.g. a part_of self-loop falling out of
         // a cycle) are not asserted: they restate a class in terms of itself and
         // tell a consumer nothing.
-        if c == d {
-            continue;
-        }
-        let (c, r, d) = (c.clone(), r.clone(), d.clone());
-        let comp = Component::SubClassOf(SubClassOf {
-            sub: CE::Class(model.build.class(c.clone())),
-            sup: CE::ObjectSomeValuesFrom {
-                ope: OPE::ObjectProperty(model.build.object_property(r.clone())),
-                bce: Box::new(CE::Class(model.build.class(d.clone()))),
-            },
-        });
-        if model.ont.insert(comp) {
+        if c != d && restrictions.assert(&mut model, &c, &r, &d, Default::default()) {
             added += 1;
-            let g = *groups.entry((r.clone(), d.clone())).or_insert_with(|| {
-                let v = next_group;
-                next_group += 1;
-                v
-            });
-            if annotated_asserted.contains(&(c.clone(), r.clone(), d.clone())) {
-                // A reification points at a labeled node, so the minted object
-                // renders as ONE `rdf:nodeID` across every class that received
-                // it: an annotated sibling of this class's new twin adopts the
-                // node. A class whose annotated axiom predates this step (its
-                // twin was NOT inserted here) keeps its own node — the sibling
-                // share there stays per-class.
-                model.cross_shared.insert(format!("{c}\u{1}{r}\u{1}{d}"), g);
-            } else {
-                let sig = crate::io::genid::ce_sig(&CE::ObjectSomeValuesFrom {
-                    ope: OPE::ObjectProperty(model.build.object_property(r.clone())),
-                    bce: Box::new(CE::Class(model.build.class(d.clone()))),
-                });
-                model.span_shared.insert(format!("{c}\u{1}{sig}"), g);
-            }
         }
     }
 
@@ -290,6 +222,196 @@ fn assert_existentials(
     }
     status!("materialize: asserted {added} existential restriction(s), {named_added} named subsumption(s)");
     Ok(model)
+}
+
+/// The existential restrictions an inference asserts, each of them one object
+/// however many classes get it.
+pub(crate) struct NewRestrictions {
+    /// The restrictions the ontology asserts WITH axiom annotations: the
+    /// reification points at a labeled node, and an inferred twin at the same
+    /// owner shares that node instead of joining the cross-owner group.
+    annotated: HashSet<(String, String, String)>,
+    /// One restriction OBJECT per (property, filler), however many classes get
+    /// it: every newly-asserted `C ⊑ ∃R.D` with the same (R, D) is the same
+    /// object, so it takes ONE blank node across all of them. Each owner
+    /// references it once, so it renders inline at each — `span_shared` is the
+    /// carrier for that, and only the numbering moves. An ANNOTATED assertion is
+    /// different: its reification has to point at a labeled node, so the group
+    /// renders as `rdf:nodeID` and belongs in `cross_shared`. An axiom that was
+    /// ALREADY asserted keeps the node it came with and joins no group.
+    groups: std::collections::HashMap<(String, String), u64>,
+    next_group: u64,
+}
+
+impl NewRestrictions {
+    pub(crate) fn of(model: &crate::model::Model) -> NewRestrictions {
+        let annotated = model
+            .ont
+            .iter()
+            .filter(|ac| !ac.ann.is_empty())
+            .filter_map(|ac| existential(&ac.component))
+            .collect();
+        let groups = model.cross_shared.values().chain(model.span_shared.values());
+        let next_group = groups.copied().max().map_or(0, |m| m + 1);
+        NewRestrictions { annotated, groups: Default::default(), next_group }
+    }
+
+    /// Assert `c ⊑ ∃r.d` with `ann`. Whether the ontology did not state it.
+    pub(crate) fn assert(
+        &mut self,
+        model: &mut crate::model::Model,
+        c: &str,
+        r: &str,
+        d: &str,
+        ann: std::collections::BTreeSet<horned_owl::model::Annotation<crate::model::Str>>,
+    ) -> bool {
+        let restriction = CE::ObjectSomeValuesFrom {
+            ope: OPE::ObjectProperty(model.build.object_property(r)),
+            bce: Box::new(CE::Class(model.build.class(d))),
+        };
+        let sig = crate::io::genid::ce_sig(&restriction);
+        let annotated = !ann.is_empty();
+        let component = Component::SubClassOf(SubClassOf { sub: CE::Class(model.build.class(c)), sup: restriction });
+        if !model.ont.insert(horned_owl::model::AnnotatedComponent { component, ann }) {
+            return false;
+        }
+        let next = &mut self.next_group;
+        let group = *self.groups.entry((r.to_string(), d.to_string())).or_insert_with(|| {
+            *next += 1;
+            *next - 1
+        });
+        if annotated || self.annotated.contains(&(c.to_string(), r.to_string(), d.to_string())) {
+            // A reification points at a labeled node, so the minted object
+            // renders as ONE `rdf:nodeID` across every class that received
+            // it: an annotated sibling of this class's new twin adopts the
+            // node. A class whose annotated axiom predates this step (its
+            // twin was NOT inserted here) keeps its own node — the sibling
+            // share there stays per-class.
+            model.cross_shared.insert(format!("{c}\u{1}{r}\u{1}{d}"), group);
+        } else {
+            model.span_shared.insert(format!("{c}\u{1}{sig}"), group);
+        }
+        true
+    }
+}
+
+/// The class, property and filler of `C ⊑ ∃R.D`.
+pub(crate) fn existential(component: &Component<crate::model::Str>) -> Option<(String, String, String)> {
+    let Component::SubClassOf(SubClassOf {
+        sub: CE::Class(c),
+        sup: CE::ObjectSomeValuesFrom { ope: OPE::ObjectProperty(p), bce },
+    }) = component
+    else {
+        return None;
+    };
+    let CE::Class(d) = bce.as_ref() else { return None };
+    Some((c.0.to_string(), p.0.to_string(), d.0.to_string()))
+}
+
+/// The classes above `owl:Nothing` and every other class, beside the ones a
+/// classification alone finds, as `emr` gives them.
+pub(crate) struct ExpressionSuperclasses {
+    /// The existential superclasses of each class, as `(class, property, filler)`.
+    pub relations: Vec<(String, String, String)>,
+    /// The named classes above `owl:Nothing`.
+    pub above_nothing: Vec<String>,
+}
+
+/// The superclasses `emr` gives each class of `model` over every object property
+/// and class the ontology's own axioms name: the direct ones, or all of them.
+/// Directly above `owl:Nothing` are the classes no other satisfiable class is
+/// below; they are found only `with_nothing`.
+///
+/// Each restriction is a class of its own in what is classified. What is above
+/// `owl:Nothing` takes one for every property and class; what is above any other
+/// class takes only those that some class of the ontology is below.
+pub(crate) fn expression_superclasses(
+    model: &crate::model::Model,
+    direct: bool,
+    with_nothing: bool,
+) -> ExpressionSuperclasses {
+    const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
+    const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
+    let mut classes = std::collections::BTreeSet::new();
+    let mut properties = std::collections::BTreeSet::new();
+    for ac in model.ont.iter().filter(|ac| !model.imported_components.contains(*ac)) {
+        for (k, iri) in crate::sig::typed_signature(&ac.component) {
+            if k == crate::sig::kind::CLASS && iri != OWL_THING && iri != OWL_NOTHING {
+                classes.insert(iri);
+            } else if k == crate::sig::kind::OBJECT_PROPERTY {
+                properties.insert(iri);
+            }
+        }
+    }
+    crate::reason::el::set_whelk_mode(false);
+    let (named, restrictions) = if with_nothing {
+        with_restriction_classes(model, properties.iter().flat_map(|p| classes.iter().map(move |c| (p, c))))
+    } else {
+        let reasoner = Reasoner::classify_linked(model);
+        let held = reasoner.restrictions_held();
+        let held = held.iter().filter_map(|(p, c)| Some((properties.get(*p)?, classes.get(*c)?)));
+        with_restriction_classes(model, held.collect::<std::collections::BTreeSet<_>>())
+    };
+    let reasoner = Reasoner::classify(&named);
+    let subsumptions = if direct { reasoner.direct_subsumptions() } else { reasoner.all_subsumptions() };
+    let unsat: HashSet<String> = reasoner.unsatisfiable().into_iter().collect();
+    let pairs: HashSet<(&str, &str)> = subsumptions.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    // The members of a class's own node are no superclass of it.
+    let above = |a: &str, b: &str| pairs.contains(&(a, b)) && !pairs.contains(&(b, a));
+    let mut relations = Vec::new();
+    let mut has_a_subclass: HashSet<&str> = HashSet::new();
+    for (sub, sup) in subsumptions.iter().filter(|(a, b)| !unsat.contains(a) && above(a, b)) {
+        has_a_subclass.insert(sup);
+        if let (None, Some((r, d))) = (restrictions.get(sub), restrictions.get(sup)) {
+            relations.push((sub.clone(), r.clone(), d.clone()));
+        }
+    }
+    let mut above_nothing = Vec::new();
+    let mut every: Vec<String> = if with_nothing { signature(&named) } else { Vec::new() };
+    every.retain(|c| c != OWL_THING && c != OWL_NOTHING && !unsat.contains(c));
+    for class in every.into_iter().filter(|c| !direct || !has_a_subclass.contains(c.as_str())) {
+        match restrictions.get(&class) {
+            Some((r, d)) => relations.push((OWL_NOTHING.to_string(), r.clone(), d.clone())),
+            None => above_nothing.push(class),
+        }
+    }
+    relations.sort();
+    relations.dedup();
+    ExpressionSuperclasses { relations, above_nothing }
+}
+
+/// The classes `model` names.
+fn signature(model: &crate::model::Model) -> Vec<String> {
+    let classes: std::collections::BTreeSet<String> = model
+        .ont
+        .iter()
+        .flat_map(|ac| crate::sig::typed_signature(&ac.component))
+        .filter(|(k, _)| *k == crate::sig::kind::CLASS)
+        .map(|(_, iri)| iri)
+        .collect();
+    classes.into_iter().collect()
+}
+
+/// `model` with one class for each of `restrictions`, a property and a class,
+/// equivalent to the restriction it stands for, and what each stands for.
+fn with_restriction_classes<'a>(
+    model: &crate::model::Model,
+    restrictions: impl IntoIterator<Item = (&'a String, &'a String)>,
+) -> (crate::model::Model, std::collections::HashMap<String, (String, String)>) {
+    let mut aux = model.clone();
+    let mut aux_map: std::collections::HashMap<String, (String, String)> = Default::default();
+    for (r, c) in restrictions {
+        let iri = format!("{c}__{}", r.replace([':', '/'], "_"));
+        aux.ont.insert(Component::EquivalentClasses(horned_owl::model::EquivalentClasses(vec![
+            CE::Class(aux.build.class(iri.clone())),
+            CE::ObjectSomeValuesFrom {
+                ope: OPE::ObjectProperty(aux.build.object_property(r.clone())),
+                bce: Box::new(CE::Class(aux.build.class(c.clone()))),
+            },
+        ])));
+        aux_map.insert(iri, (r.clone(), c.clone()));
+    }
+    (aux, aux_map)
 }
 
 /// What the classification behind materialize finds (see
@@ -329,23 +451,8 @@ pub(crate) fn existential_relations(
     classes: &std::collections::BTreeSet<String>,
     kind: ReasonerKind,
 ) -> Result<Existentials> {
-        let mut aux = model.clone();
-        let mut aux_map: std::collections::HashMap<String, (String, String)> = Default::default();
-        for r in prop_list {
-            for c in classes {
-                let iri = format!("{c}__{}", r.replace([':', '/'], "_"));
-                aux.ont.insert(Component::EquivalentClasses(
-                    horned_owl::model::EquivalentClasses(vec![
-                        CE::Class(aux.build.class(iri.clone())),
-                        CE::ObjectSomeValuesFrom {
-                            ope: OPE::ObjectProperty(aux.build.object_property(r.clone())),
-                            bce: Box::new(CE::Class(aux.build.class(c.clone()))),
-                        },
-                    ]),
-                ));
-                aux_map.insert(iri, (r.clone(), c.clone()));
-            }
-        }
+        let (aux, aux_map) =
+            with_restriction_classes(model, prop_list.iter().flat_map(|p| classes.iter().map(move |c| (p, c))));
         if !kind.is_builtin_el() {
             let direct = crate::cmd::reason::direct_superclass_nodes(&aux, kind, kind.datatypes(true))?;
             let mut relations: Vec<(String, String, String)> = Vec::new();
