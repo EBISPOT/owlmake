@@ -12,15 +12,14 @@ use std::collections::HashSet;
 
 use horned_owl::model::{
     Annotation, AnnotationAssertion, AnnotationSubject, AnnotationValue, ClassExpression as CE,
-    Component, MutableOntology, ObjectPropertyExpression as OPE, OntologyID, RcStr,
+    Component, Individual, MutableOntology, OntologyID, RcStr,
 };
 use horned_owl::ontology::set::SetOntology;
 
+use crate::locality::{Locality, Reading};
 use crate::model::Model;
 use crate::sig;
 
-const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
-const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 
 /// A signature: TYPED entities, keyed by IRI with a bitmask of the kinds that
 /// IRI carries. See [`crate::sig::kind`] for why the typing is load-bearing.
@@ -29,10 +28,10 @@ const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 /// test — millions of them on a CHEBI-sized mirror — is one hash lookup on a
 /// borrowed `&str` and allocates nothing.
 #[derive(Default, Clone)]
-struct Sigma(std::collections::HashMap<String, u8>);
+pub(crate) struct Sigma(std::collections::HashMap<String, u8>);
 
 impl Sigma {
-    fn has(&self, kind: u8, iri: &str) -> bool {
+    pub(crate) fn has(&self, kind: u8, iri: &str) -> bool {
         self.0.get(iri).is_some_and(|k| k & kind != 0)
     }
     fn add(&mut self, kind: u8, iri: &str) {
@@ -81,14 +80,15 @@ impl Method {
 /// How to treat OWL individuals when assembling a module (`-n,--individuals`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Individuals {
-    /// Keep individuals and their assertions (the default).
+    /// Assertions take part in the extraction as any axiom does (the default).
     Include,
-    /// Drop all individual declarations and assertions.
+    /// The module is extracted from the ontology without its assertions.
     Exclude,
-    /// Keep only individuals reachable from the module signature (best-effort;
-    /// treated like `definitions` here).
+    /// As `Exclude`, then every individual the ontology gives a class of the
+    /// module as its type, with what is said of it.
     Minimal,
-    /// Keep individuals that have type/definition assertions in the module.
+    /// As `Exclude`, then every individual a definition of a class of the module
+    /// names, or a class expression below one, with what is said of it.
     Definitions,
 }
 
@@ -135,8 +135,8 @@ pub struct ExtractOptions {
     /// Copy the source ontology's ontology-level annotations into the module
     /// (`-c,--copy-ontology-annotations`).
     pub copy_ontology_annotations: bool,
-    /// Annotate every extracted term with `rdfs:isDefinedBy` (and
-    /// `oboInOwl:source`) = its source ontology IRI (`-a,--annotate-with-source`).
+    /// Say of every entity of the module which ontology defines it
+    /// (`-a,--annotate-with-source`, [`annotate_with_source`]).
     pub annotate_with_source: bool,
     /// How to treat individuals.
     pub individuals: Individuals,
@@ -144,8 +144,8 @@ pub struct ExtractOptions {
     pub intermediates: Intermediates,
     /// Override the module's ontology IRI (`-O,--output-iri`).
     pub output_iri: Option<String>,
-    /// Per-term source ontology IRI, from a `-s,--sources` mapping file. When a
-    /// term is absent the source falls back to the input ontology IRI.
+    /// The ontology that defines an entity, by the entity, from a `-s,--sources`
+    /// file.
     pub sources: std::collections::HashMap<String, String>,
 }
 
@@ -165,8 +165,8 @@ impl Default for ExtractOptions {
 /// Extract a locality-based module for `seed` from `model` with default options.
 pub fn extract(model: &Model, seed: &HashSet<String>, method: Method) -> Model {
     let opts = ExtractOptions::default();
-    let module = select_individuals(locality(model, seed, method, &opts), &opts);
-    finish(module, model, &opts)
+    let module = select_individuals(model, locality(model, seed, method, &opts), &opts);
+    named(annotated(module, model, &opts), &opts)
 }
 
 /// Extract a locality-based module, honoring the post-extraction `opts`.
@@ -176,9 +176,9 @@ pub fn extract_with(
     method: Method,
     opts: &ExtractOptions,
 ) -> anyhow::Result<Model> {
-    let module = select_individuals(locality(model, seed, method, opts), opts);
-    let module = intermediates(module, seed, opts.intermediates)?;
-    Ok(finish(module, model, opts))
+    let module = select_individuals(model, locality(model, seed, method, opts), opts);
+    let module = intermediates(annotated(module, model, opts), seed, opts.intermediates)?;
+    Ok(named(module, opts))
 }
 
 /// The locality-based module of `seed` in `model`, before the options that
@@ -194,7 +194,7 @@ fn locality(model: &Model, seed: &HashSet<String>, method: Method, opts: &Extrac
     // whole IAO fragment — `SubClassOf(IAO_0000027 IAO_0000030)` with neither term
     // in the 27,535-term seed — off the curation-status individuals' type
     // assertions.
-    let candidate: Vec<usize> = if opts.individuals == Individuals::Exclude {
+    let candidate: Vec<usize> = if opts.individuals != Individuals::Include {
         (0..comps.len()).filter(|&i| !is_abox(&comps[i])).collect()
     } else {
         all_indices(&comps)
@@ -307,12 +307,6 @@ fn star_module(comps: &[Component<RcStr>], seed: &Sigma, start: &[usize]) -> Vec
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Locality {
-    Bot,
-    Top,
-}
-
 /// Compute the locality module: from `candidate` indices, keep iterating,
 /// adding any non-local axiom (growing Σ) until fixpoint.
 fn locality_module(
@@ -329,7 +323,7 @@ fn locality_module(
             if in_module[i] {
                 continue;
             }
-            if !is_local(&comps[i], &sigma, loc) {
+            if !(Reading { sigma: &sigma, locality: loc }).is_local(&comps[i]) {
                 in_module[i] = true;
                 sigma.add_component(&comps[i]);
                 changed = true;
@@ -458,106 +452,153 @@ fn build_output(
     out
 }
 
-/// Apply `--individuals` to an assembled module: drop or filter individual
-/// declarations and assertions.
-fn select_individuals(mut module: Model, opts: &ExtractOptions) -> Model {
-    if opts.individuals != Individuals::Include {
-        let keep_defined = opts.individuals == Individuals::Definitions
-            || opts.individuals == Individuals::Minimal;
-        // Individuals that have a ClassAssertion (a "definition") in the module.
-        let defined: HashSet<String> = if keep_defined {
-            module
-                .ont
-                .iter()
-                .filter_map(|ac| match &ac.component {
-                    Component::ClassAssertion(ca) => {
-                        Some(individual_iri(&ca.i))
-                    }
-                    _ => None,
-                })
-                .flatten()
-                .collect()
-        } else {
-            HashSet::new()
+/// Apply `--individuals` to a module extracted from `model`: `exclude` declares an
+/// individual only where an axiom names it as one, and `minimal` and
+/// `definitions` add individuals back with what is said of them.
+fn select_individuals(model: &Model, mut module: Model, opts: &ExtractOptions) -> Model {
+    if opts.individuals == Individuals::Include {
+        return module;
+    }
+    module = crate::cmd::select::retain(module, |comp| !is_abox(comp));
+    if opts.individuals == Individuals::Exclude {
+        // An axiom of individuals alone, such as one enumeration below another,
+        // says something of them and of nothing else.
+        let of_individuals = |comp: &Component<RcStr>| {
+            let signature = sig::typed_signature(comp);
+            !signature.is_empty() && signature.iter().all(|(kind, _)| *kind == sig::kind::NAMED_INDIVIDUAL)
         };
         module = crate::cmd::select::retain(module, |comp| {
-            if !mentions_individual(comp) {
-                return true;
-            }
-            if !keep_defined {
-                // A DECLARATION is not an assertion: `--individuals exclude` strips
-                // ABox AXIOMS, and everything left in the module's signature is then
-                // declared. So an individual still named by a retained TBox axiom
-                // keeps its declaration — ECTO's `IAO_0000078 ≡ ObjectOneOf(
-                // IAO_0000002 …)` survives `--individuals exclude`, so its merged
-                // import declares all nine members — while an individual whose only
-                // mention was the dropped `ClassAssertion` gets nothing. Decided
-                // below, once the assertions are gone and the surviving signature is
-                // known.
-                return matches!(comp, Component::DeclareNamedIndividual(_));
-            }
-            // definitions/minimal: keep only assertions whose individual is defined.
-            individual_signature(comp).iter().any(|i| defined.contains(i))
+            matches!(comp, Component::DeclareNamedIndividual(_)) || !of_individuals(comp)
         });
-        if !keep_defined {
-            // The LOGICAL signature, not every IRI the module mentions: an
-            // individual declaration survives exactly when some retained axiom still
-            // names that individual AS an individual. An individual named only as an
-            // ANNOTATION ASSERTION'S SUBJECT is not in that signature (an annotation
-            // subject is an `IRI`, not an entity), so ENVO_01001862 — which reaches
-            // ECTO's merged import through three annotation assertions and nothing
-            // else — keeps no declaration. Keying on every IRI the module mentions
-            // would give it one.
-            let sig: HashSet<String> = individual_signature_of(&module);
-            module = crate::cmd::select::retain(module, |comp| match comp {
-                Component::DeclareNamedIndividual(d) => sig.contains(d.0 .0.as_ref()),
-                _ => true,
-            });
-        }
+        // The LOGICAL signature, not every IRI the module mentions: an individual
+        // that is only the SUBJECT of an annotation assertion is not in it (an
+        // annotation subject is an `IRI`, not an entity), so ENVO_01001862 — which
+        // reaches ECTO's merged import through three annotation assertions and
+        // nothing else — keeps no declaration. ECTO's `IAO_0000078 ≡
+        // ObjectOneOf(IAO_0000002 …)` does name its members, and the module
+        // declares all nine.
+        let named = individual_signature_of(&module);
+        return crate::cmd::select::retain(module, |comp| match comp {
+            Component::DeclareNamedIndividual(d) => named.contains(d.0 .0.as_ref()),
+            _ => true,
+        });
     }
 
+    let mut classes = Sigma::default();
+    for ac in module.ont.iter() {
+        classes.add_component(&ac.component);
+    }
+    let in_module = |ce: &CE<RcStr>| matches!(ce, CE::Class(c) if classes.has(sig::kind::CLASS, c.0.as_ref()));
+    let root = || model.ont.iter().filter(|ac| !model.imported_components.contains(*ac));
+    let mut individuals: HashSet<Individual<RcStr>> = HashSet::new();
+    for ac in root() {
+        match (&ac.component, opts.individuals) {
+            (Component::ClassAssertion(ax), Individuals::Minimal) if in_module(&ax.ce) => {
+                individuals.insert(ax.i.clone());
+            }
+            (Component::EquivalentClasses(ax), Individuals::Definitions) if ax.0.iter().any(in_module) => {
+                individuals.extend(ax.0.iter().flat_map(named_in));
+            }
+            (Component::SubClassOf(ax), Individuals::Definitions) if in_module(&ax.sup) => {
+                individuals.extend(named_in(&ax.sub));
+            }
+            _ => {}
+        }
+    }
+    for ac in model.ont.iter().filter(|ac| is_about(&ac.component, &individuals)) {
+        module.ont.insert(ac.clone());
+    }
+    for ac in root() {
+        if let Component::AnnotationAssertion(ax) = &ac.component {
+            if let AnnotationSubject::IRI(iri) = &ax.subject {
+                if individuals.contains(&Individual::Named(horned_owl::model::NamedIndividual(iri.clone()))) {
+                    module.ont.insert(ac.clone());
+                }
+            }
+        }
+    }
     module
+}
+
+/// The classes `ce` names.
+fn classes_in(ce: &CE<RcStr>) -> Vec<String> {
+    use horned_owl::visitor::immutable::{Visit, Walk};
+    #[derive(Default)]
+    struct Classes(Vec<String>);
+    impl Visit<RcStr> for Classes {
+        fn visit_class(&mut self, c: &horned_owl::model::Class<RcStr>) {
+            self.0.push(c.0.to_string());
+        }
+    }
+    let mut walk = Walk::new(Classes::default());
+    walk.class_expression(ce);
+    walk.into_visit().0
+}
+
+/// The named individuals `ce` names.
+fn named_in(ce: &CE<RcStr>) -> Vec<Individual<RcStr>> {
+    use horned_owl::visitor::immutable::{Visit, Walk};
+    #[derive(Default)]
+    struct Named(Vec<Individual<RcStr>>);
+    impl Visit<RcStr> for Named {
+        fn visit_named_individual(&mut self, i: &horned_owl::model::NamedIndividual<RcStr>) {
+            self.0.push(Individual::Named(i.clone()));
+        }
+    }
+    let mut walk = Walk::new(Named::default());
+    walk.class_expression(ce);
+    walk.into_visit().0
+}
+
+/// Whether `comp` is an assertion about one of `individuals`: of its type, of a
+/// property it is the subject of, or that it is or is not another.
+fn is_about(comp: &Component<RcStr>, individuals: &HashSet<Individual<RcStr>>) -> bool {
+    match comp {
+        Component::ClassAssertion(ax) => individuals.contains(&ax.i),
+        Component::ObjectPropertyAssertion(ax) => individuals.contains(&ax.from),
+        Component::NegativeObjectPropertyAssertion(ax) => individuals.contains(&ax.from),
+        Component::DataPropertyAssertion(ax) => individuals.contains(&ax.from),
+        Component::NegativeDataPropertyAssertion(ax) => individuals.contains(&ax.from),
+        Component::SameIndividual(ax) => ax.0.iter().any(|i| individuals.contains(i)),
+        Component::DifferentIndividuals(ax) => ax.0.iter().any(|i| individuals.contains(i)),
+        _ => false,
+    }
 }
 
 /// Apply `--intermediates` to a module of the terms `seed`. Under `minimal`
 /// the module is collapsed at threshold 2, keeping the terms. Under `none`
-/// every class goes but the terms and their asserted named superclasses, with
-/// every axiom naming one that goes, and nothing bridges across them.
+/// every class goes but the terms and those a term's superclasses, equivalents
+/// and disjoints name, `owl:Thing` like any other, with every axiom naming one
+/// that goes, and nothing bridges across them.
 fn intermediates(mut module: Model, seed: &HashSet<String>, mode: Intermediates) -> anyhow::Result<Model> {
     match mode {
         Intermediates::All => Ok(module),
         Intermediates::Minimal => Ok(crate::cmd::collapse::collapse(module, 2, seed)?.0),
         Intermediates::None => {
+            let of_seed = |ce: &CE<RcStr>| matches!(ce, CE::Class(c) if seed.contains(c.0.as_ref()));
             let mut keep: HashSet<String> = seed.clone();
             let mut classes: HashSet<String> = HashSet::new();
             for ac in module.ont.iter() {
-                for (k, iri) in sig::typed_signature(&ac.component) {
-                    if k == sig::kind::CLASS {
-                        classes.insert(iri);
-                    }
-                }
-                if let Component::SubClassOf(sc) = &ac.component {
-                    if let (CE::Class(sub), CE::Class(sup)) = (&sc.sub, &sc.sup) {
-                        if seed.contains(sub.0.as_ref()) {
-                            keep.insert(sup.0.to_string());
-                        }
-                    }
-                }
+                let named = sig::typed_signature(&ac.component).into_iter().filter(|(k, _)| *k == sig::kind::CLASS);
+                classes.extend(named.map(|(_, iri)| iri));
+                let beside_seed: &[CE<RcStr>] = match &ac.component {
+                    Component::SubClassOf(ax) if of_seed(&ax.sub) => std::slice::from_ref(&ax.sup),
+                    Component::EquivalentClasses(ax) if ax.0.iter().any(of_seed) => &ax.0,
+                    Component::DisjointClasses(ax) if ax.0.iter().any(of_seed) => &ax.0,
+                    _ => &[],
+                };
+                keep.extend(beside_seed.iter().flat_map(classes_in));
             }
-            classes.retain(|c| !keep.contains(c) && c != OWL_THING && c != OWL_NOTHING);
+            classes.retain(|c| !keep.contains(c));
             crate::cmd::collapse::remove_classes(&mut module, &classes)?;
             Ok(module)
         }
     }
 }
 
-/// Apply the options that annotate a module and name it: ontology-annotation
-/// copying, per-term source provenance, and the output IRI override.
-fn finish(mut module: Model, source: &Model, opts: &ExtractOptions) -> Model {
-    // A fresh IRI builder; interned IRIs compare by value across `Build`s.
-    let build: horned_owl::model::Build<RcStr> = horned_owl::model::Build::new();
-
-    // -c,--copy-ontology-annotations: copy the source's ontology annotations.
+/// Apply the options that annotate a module: the source's ontology annotations
+/// copied, and the ontology that defines each entity stated.
+fn annotated(mut module: Model, source: &Model, opts: &ExtractOptions) -> Model {
     if opts.copy_ontology_annotations {
         for ac in source.ont.iter() {
             if matches!(ac.component, Component::OntologyAnnotation(_)) {
@@ -565,47 +606,58 @@ fn finish(mut module: Model, source: &Model, opts: &ExtractOptions) -> Model {
             }
         }
     }
-
-    // -a,--annotate-with-source: annotate each extracted term with
-    // rdfs:isDefinedBy (and oboInOwl:source) = its source ontology IRI. The source
-    // is looked up per-term (from -s,--sources), falling back to the input ontology
-    // IRI, so a module built from a merged mirror still records where each term came
-    // from.
     if opts.annotate_with_source {
-        let default_source = ontology_iri(source);
-        let is_defined_by = "http://www.w3.org/2000/01/rdf-schema#isDefinedBy";
-        let oio_source = "http://www.geneontology.org/formats/oboInOwl#source";
-        // Terms that ended up in the module (named entities by declaration).
-        let mut terms: Vec<String> = Vec::new();
-        for ac in module.ont.iter() {
-            if is_declaration(&ac.component) {
-                terms.extend(crate::sig::signature(&ac.component));
+        annotate_with_source(&mut module, &opts.sources);
+    }
+    module
+}
+
+const IS_DEFINED_BY: &str = "http://www.w3.org/2000/01/rdf-schema#isDefinedBy";
+
+/// State of every entity `module` names, with an `rdfs:isDefinedBy`, which
+/// ontology defines it, unless the module states one: the one `sources` gives it,
+/// else the one its IRI says.
+pub(crate) fn annotate_with_source(module: &mut Model, sources: &std::collections::HashMap<String, String>) {
+    let build: horned_owl::model::Build<RcStr> = horned_owl::model::Build::new();
+    let mut entities: HashSet<String> =
+        crate::io::entities::signature(module).into_iter().map(|(_, iri)| iri).collect();
+    for ac in module.ont.iter() {
+        if let Component::AnnotationAssertion(aa) = &ac.component {
+            if let AnnotationSubject::IRI(subject) = &aa.subject {
+                if aa.ann.ap.0.as_ref() == IS_DEFINED_BY {
+                    entities.remove(subject.as_ref());
+                }
             }
-        }
-        terms.sort();
-        terms.dedup();
-        let mut adds = Vec::new();
-        for t in terms {
-            let src = opts
-                .sources
-                .get(&t)
-                .cloned()
-                .or_else(|| default_source.clone());
-            let Some(src) = src else { continue };
-            for prop in [is_defined_by, oio_source] {
-                adds.push(Component::AnnotationAssertion(AnnotationAssertion {
-                    subject: AnnotationSubject::IRI(build.iri(t.as_str())),
-                    ann: Annotation { ann: Default::default(),
-                        ap: build.annotation_property(prop),
-                        av: AnnotationValue::IRI(build.iri(src.as_str())),
-                    },
-                }));
-            }
-        }
-        for c in adds {
-            module.ont.insert(c);
         }
     }
+    for entity in entities {
+        let Some(source) = sources.get(&entity).cloned().or_else(|| defining_ontology(&entity)) else {
+            status!("extract: the ontology that defines {entity} cannot be told from its IRI");
+            continue;
+        };
+        module.ont.insert(Component::AnnotationAssertion(AnnotationAssertion {
+            subject: AnnotationSubject::IRI(build.iri(entity)),
+            ann: Annotation {
+                ann: Default::default(),
+                ap: build.annotation_property(IS_DEFINED_BY),
+                av: AnnotationValue::IRI(build.iri(source)),
+            },
+        }));
+    }
+}
+
+/// The ontology an entity's IRI says it is from: what comes before its last `#`,
+/// `_` or `/`, in lower case, as an `.owl` document.
+fn defining_ontology(entity: &str) -> Option<String> {
+    let by = ['#', '_', '/'].into_iter().find(|by| entity.contains(*by))?;
+    let base = entity[..entity.rfind(by)?].to_lowercase();
+    Some(if by == '#' && entity.contains(".owl#") { base } else { format!("{base}.owl") })
+}
+
+/// Give a module the ontology IRI `-O,--output-iri` names.
+fn named(mut module: Model, opts: &ExtractOptions) -> Model {
+    // A fresh IRI builder; interned IRIs compare by value across `Build`s.
+    let build: horned_owl::model::Build<RcStr> = horned_owl::model::Build::new();
 
     // -O,--output-iri: set the module's ontology IRI.
     if let Some(iri) = &opts.output_iri {
@@ -683,31 +735,8 @@ fn is_declaration(comp: &Component<RcStr>) -> bool {
     )
 }
 
-/// Whether a component is about an OWL individual (declaration or assertion).
-fn mentions_individual(comp: &Component<RcStr>) -> bool {
-    matches!(
-        comp,
-        Component::DeclareNamedIndividual(_)
-            | Component::ClassAssertion(_)
-            | Component::ObjectPropertyAssertion(_)
-            | Component::NegativeObjectPropertyAssertion(_)
-            | Component::DataPropertyAssertion(_)
-            | Component::NegativeDataPropertyAssertion(_)
-            | Component::SameIndividual(_)
-            | Component::DifferentIndividuals(_)
-    )
-}
-
-/// IRIs of named individuals mentioned by an individual-related component.
-fn individual_signature(comp: &Component<RcStr>) -> HashSet<String> {
-    // Reuse the general signature; for individual components this is the set of
-    // entities involved, which is sufficient for the definitions/minimal filter.
-    crate::sig::signature(comp)
-}
-
-/// The named individuals a component actually mentions AS individuals — the
-/// individual part of its typed signature, which `individual_signature` (the
-/// whole signature of an ABox axiom) deliberately over-approximates.
+/// The named individuals a component mentions as individuals: the individual part
+/// of its typed signature.
 fn named_individuals(comp: &Component<RcStr>) -> Vec<String> {
     use horned_owl::model::Component as C;
     let one = |i: &horned_owl::model::Individual<RcStr>| individual_iri(i).into_iter().collect();
@@ -795,274 +824,6 @@ fn is_individual_identity_on(comp: &Component<RcStr>, sigma: &Sigma) -> bool {
         .any(|i| sigma.has(sig::kind::NAMED_INDIVIDUAL, i))
 }
 
-// --- Locality checking ---------------------------------------------------
-
-/// Whether `comp` is local (trivially satisfied) w.r.t. signature `sigma` under
-/// the given locality. Local axioms are excluded from the module.
-fn is_local(comp: &Component<RcStr>, sigma: &Sigma, loc: Locality) -> bool {
-    match comp {
-        // Declarations / metadata / annotations are not module-forming logical
-        // axioms; treat as local so they don't pull terms in (they are
-        // re-added for the module signature afterwards).
-        Component::DeclareClass(_)
-        | Component::DeclareObjectProperty(_)
-        | Component::DeclareDataProperty(_)
-        | Component::DeclareAnnotationProperty(_)
-        | Component::DeclareNamedIndividual(_)
-        | Component::DeclareDatatype(_)
-        | Component::AnnotationAssertion(_)
-        | Component::OntologyAnnotation(_)
-        | Component::OntologyID(_)
-        | Component::DocIRI(_)
-        | Component::Import(_)
-        | Component::SubAnnotationPropertyOf(_)
-        | Component::AnnotationPropertyDomain(_)
-        | Component::AnnotationPropertyRange(_)
-        // A datatype definition is UNCONDITIONALLY local: syntactic locality gives
-        // it no signature test at all, so no module ever contains one. Letting it
-        // fall through to the non-local catch-all would put NCIT's nineteen
-        // `*-enum` datatypes and their declarations into MONDO's
-        // `imports/merged_import.owl`.
-        | Component::DatatypeDefinition(_) => true,
-
-        Component::SubClassOf(ax) => {
-            is_bot_ce(&ax.sub, sigma, loc) || is_top_ce(&ax.sup, sigma, loc)
-        }
-        Component::EquivalentClasses(ax) => {
-            ax.0.iter().all(|c| is_bot_ce(c, sigma, loc))
-                || ax.0.iter().all(|c| is_top_ce(c, sigma, loc))
-        }
-        Component::DisjointClasses(ax) => {
-            // Local if at most one disjunct is non-bottom.
-            ax.0.iter().filter(|c| !is_bot_ce(c, sigma, loc)).count() <= 1
-        }
-        // DisjointUnion(C, D1..Dn) ≡ EquivalentClasses(C, ObjectUnionOf(D1..Dn))
-        // ⊓ DisjointClasses(D1..Dn). Local iff BOTH constituents are local, so an
-        // external class's disjoint-union definition is dropped — without this arm
-        // the catch-all below treats it as non-local and pulls the whole
-        // {C, D1..Dn} block into the module.
-        Component::DisjointUnion(ax) => {
-            let c = CE::Class(ax.0.clone());
-            let union = CE::ObjectUnionOf(ax.1.clone());
-            let equiv_local = (is_bot_ce(&c, sigma, loc) && is_bot_ce(&union, sigma, loc))
-                || (is_top_ce(&c, sigma, loc) && is_top_ce(&union, sigma, loc));
-            let disjoint_local =
-                ax.1.iter().filter(|d| !is_bot_ce(d, sigma, loc)).count() <= 1;
-            equiv_local && disjoint_local
-        }
-        Component::SubObjectPropertyOf(ax) => {
-            is_top_ope(&ax.sup, sigma, loc) || sub_property_is_bot(&ax.sub, sigma, loc)
-        }
-        // InverseObjectProperties(p, q) ≡ p ≡ q⁻: a tautology under the locality
-        // substitution iff BOTH properties vanish (both external). Without this arm
-        // the catch-all treats it as non-local and drags both properties into Σ,
-        // cascading to their domain/range, sub-property, characteristic and chain
-        // axioms.
-        Component::InverseObjectProperties(ax) => match loc {
-            Locality::Bot => is_bot_ope(&ax.0, sigma, loc) && is_bot_ope(&ax.1, sigma, loc),
-            Locality::Top => is_top_ope(&ax.0, sigma, loc) && is_top_ope(&ax.1, sigma, loc),
-        },
-        Component::ObjectPropertyDomain(ax) => {
-            is_bot_ope(&ax.ope, sigma, loc) || is_top_ce(&ax.ce, sigma, loc)
-        }
-        Component::ObjectPropertyRange(ax) => {
-            is_bot_ope(&ax.ope, sigma, loc) || is_top_ce(&ax.ce, sigma, loc)
-        }
-        // Property characteristics are local iff the property is bottom.
-        Component::TransitiveObjectProperty(ax) => is_bot_ope(&ax.0, sigma, loc),
-        // Reflexive(R) with R external is a tautology only under TOP-locality
-        // (R→top property, which is reflexive); under BOT it is non-trivial.
-        Component::ReflexiveObjectProperty(ax) => is_top_ope(&ax.0, sigma, loc),
-        Component::SymmetricObjectProperty(ax) => is_bot_ope(&ax.0, sigma, loc),
-        Component::AsymmetricObjectProperty(ax) => is_bot_ope(&ax.0, sigma, loc),
-        Component::FunctionalObjectProperty(ax) => is_bot_ope(&ax.0, sigma, loc),
-        Component::InverseFunctionalObjectProperty(ax) => is_bot_ope(&ax.0, sigma, loc),
-        Component::IrreflexiveObjectProperty(ax) => is_bot_ope(&ax.0, sigma, loc),
-        Component::EquivalentObjectProperties(ax) => {
-            ax.0.iter().all(|p| is_bot_ope(p, sigma, loc))
-        }
-        Component::DisjointObjectProperties(ax) => {
-            ax.0.iter().filter(|p| !is_bot_ope(p, sigma, loc)).count() <= 1
-        }
-
-        // HasKey is UNCONDITIONALLY local: syntactic locality gives it no signature
-        // test, like the datatype-definition and annotation arms above. Local under
-        // every signature means it never enters a module, so no extracted module
-        // carries a HasKey axiom — not even when its class and every one of its
-        // properties is already in Σ.
-        Component::HasKey(_) => true,
-
-        // The ABox. Each assertion form gets its own locality rule, because a
-        // catch-all `false` (non-local) over-includes: one non-local assertion
-        // puts its individuals into Σ, the module then pulls in every annotation
-        // and declaration they carry, and their class assertions drag classes in
-        // after them. GSSO's single `owl:differentFrom` would grow its BOT module
-        // by 97 individuals and 225 classes that way.
-        //
-        // `ClassAssertion(C, a)` is local iff C is ⊤-equivalent — under ⊥-locality
-        // that means C is literally `owl:Thing`.
-        Component::ClassAssertion(ax) => is_top_ce(&ax.ce, sigma, loc),
-        // A positive property assertion is never local under ⊥; under ⊤ it is
-        // local exactly when its property is external.
-        Component::ObjectPropertyAssertion(ax) => match loc {
-            Locality::Bot => false,
-            Locality::Top => !named_ope_in(&ax.ope, sigma),
-        },
-        Component::DataPropertyAssertion(ax) => match loc {
-            Locality::Bot => false,
-            Locality::Top => !sigma.has(sig::kind::DATA_PROPERTY, ax.dp.0.as_ref()),
-        },
-        // The negative forms are exactly dual.
-        Component::NegativeObjectPropertyAssertion(ax) => match loc {
-            Locality::Bot => !named_ope_in(&ax.ope, sigma),
-            Locality::Top => false,
-        },
-        Component::NegativeDataPropertyAssertion(ax) => match loc {
-            Locality::Bot => !sigma.has(sig::kind::DATA_PROPERTY, ax.dp.0.as_ref()),
-            Locality::Top => false,
-        },
-        // Same/different individuals are local under every locality: locality does
-        // not reason about them at all, and the ones whose individuals ended up in
-        // the signature are added back afterwards anyway.
-        Component::SameIndividual(_) | Component::DifferentIndividuals(_) => true,
-
-        // Data-property axioms — the object-property locality rules, run over the
-        // data-property ⊥/⊤ substitution. Without these arms the catch-all below
-        // treats every data axiom as non-local and includes it.
-        Component::SubDataPropertyOf(ax) => {
-            is_top_dp(&ax.sup, sigma, loc) || is_bot_dp(&ax.sub, sigma, loc)
-        }
-        Component::DataPropertyDomain(ax) => {
-            is_bot_dp(&ax.dp, sigma, loc) || is_top_ce(&ax.ce, sigma, loc)
-        }
-        Component::DataPropertyRange(ax) => is_bot_dp(&ax.dp, sigma, loc),
-        Component::FunctionalDataProperty(ax) => is_bot_dp(&ax.0, sigma, loc),
-        Component::EquivalentDataProperties(ax) => {
-            ax.0.iter().all(|p| is_bot_dp(p, sigma, loc))
-        }
-        Component::DisjointDataProperties(ax) => {
-            ax.0.iter().filter(|p| !is_bot_dp(p, sigma, loc)).count() <= 1
-        }
-
-        // Anything not explicitly modeled: conservatively non-local (included),
-        // which keeps the module a sound (possibly larger) superset.
-        _ => false,
-    }
-}
-
-/// Whether a class expression is ⊥ under the locality substitution.
-fn is_bot_ce(ce: &CE<RcStr>, sigma: &Sigma, loc: Locality) -> bool {
-    match ce {
-        CE::Class(c) => {
-            let iri = c.0.as_ref();
-            if iri == OWL_NOTHING {
-                return true;
-            }
-            if iri == OWL_THING {
-                return false;
-            }
-            // A class outside Σ becomes ⊥ under bottom-locality, ⊤ under top.
-            !sigma.has(sig::kind::CLASS, iri) && loc == Locality::Bot
-        }
-        CE::ObjectIntersectionOf(parts) => parts.iter().any(|p| is_bot_ce(p, sigma, loc)),
-        CE::ObjectUnionOf(parts) => {
-            !parts.is_empty() && parts.iter().all(|p| is_bot_ce(p, sigma, loc))
-        }
-        CE::ObjectComplementOf(inner) => is_top_ce(inner, sigma, loc),
-        CE::ObjectSomeValuesFrom { ope, bce } => {
-            is_bot_ope(ope, sigma, loc) || is_bot_ce(bce, sigma, loc)
-        }
-        CE::ObjectHasValue { ope, .. } => is_bot_ope(ope, sigma, loc),
-        // ObjectHasSelf(R) (things R-related to themselves) is ⊥-equivalent when R
-        // maps to the empty property (external R under ⊥-locality). Without this
-        // arm the catch-all returns false, so `EquivalentClasses(C, hasSelf R)` is
-        // wrongly non-local and drags R (and its domain/range/annotations) in.
-        CE::ObjectHasSelf(ope) => is_bot_ope(ope, sigma, loc),
-        CE::ObjectMinCardinality { ope, bce, n } => {
-            *n > 0 && (is_bot_ope(ope, sigma, loc) || is_bot_ce(bce, sigma, loc))
-        }
-        CE::ObjectExactCardinality { ope, bce, n } => {
-            *n > 0 && (is_bot_ope(ope, sigma, loc) || is_bot_ce(bce, sigma, loc))
-        }
-        // Data restrictions: an external data property maps to the empty property
-        // under ⊥-locality, making `∃`, `value`, and `≥n (n>0)` unsatisfiable.
-        CE::DataSomeValuesFrom { dp, .. } => is_bot_dp(dp, sigma, loc),
-        CE::DataHasValue { dp, .. } => is_bot_dp(dp, sigma, loc),
-        CE::DataMinCardinality { dp, n, .. } => *n > 0 && is_bot_dp(dp, sigma, loc),
-        CE::DataExactCardinality { dp, n, .. } => *n > 0 && is_bot_dp(dp, sigma, loc),
-        _ => false,
-    }
-}
-
-/// Whether a class expression is ⊤ under the locality substitution.
-fn is_top_ce(ce: &CE<RcStr>, sigma: &Sigma, loc: Locality) -> bool {
-    match ce {
-        CE::Class(c) => {
-            let iri = c.0.as_ref();
-            if iri == OWL_THING {
-                return true;
-            }
-            if iri == OWL_NOTHING {
-                return false;
-            }
-            !sigma.has(sig::kind::CLASS, iri) && loc == Locality::Top
-        }
-        CE::ObjectIntersectionOf(parts) => {
-            !parts.is_empty() && parts.iter().all(|p| is_top_ce(p, sigma, loc))
-        }
-        CE::ObjectUnionOf(parts) => parts.iter().any(|p| is_top_ce(p, sigma, loc)),
-        CE::ObjectComplementOf(inner) => is_bot_ce(inner, sigma, loc),
-        CE::ObjectSomeValuesFrom { ope, bce } => {
-            // ∃r.C is ⊤ only in degenerate top-locality with a top role and top
-            // filler; conservatively false otherwise.
-            is_top_ope(ope, sigma, loc) && is_top_ce(bce, sigma, loc)
-        }
-        CE::ObjectMaxCardinality { ope, .. } => is_bot_ope(ope, sigma, loc),
-        // ObjectHasSelf(R) is ⊤-equivalent when R maps to the universal property
-        // (external R under ⊤-locality: everything is R-related to itself).
-        CE::ObjectHasSelf(ope) => is_top_ope(ope, sigma, loc),
-        // ∀R.C is ⊤ when R maps to the empty property (external R under ⊥) or the
-        // filler is ⊤.
-        CE::ObjectAllValuesFrom { ope, bce } => {
-            is_bot_ope(ope, sigma, loc) || is_top_ce(bce, sigma, loc)
-        }
-        // Data universals/max over an external (⊥) data property are ⊤.
-        CE::DataAllValuesFrom { dp, .. } => is_bot_dp(dp, sigma, loc),
-        CE::DataMaxCardinality { dp, .. } => is_bot_dp(dp, sigma, loc),
-        _ => false,
-    }
-}
-
-/// A data property is ⊥ under bottom-locality if it is outside Σ.
-fn is_bot_dp(dp: &horned_owl::model::DataProperty<RcStr>, sigma: &Sigma, loc: Locality) -> bool {
-    !sigma.has(sig::kind::DATA_PROPERTY, dp.0.as_ref()) && loc == Locality::Bot
-}
-
-/// A data property is ⊤ under top-locality if it is outside Σ.
-fn is_top_dp(dp: &horned_owl::model::DataProperty<RcStr>, sigma: &Sigma, loc: Locality) -> bool {
-    !sigma.has(sig::kind::DATA_PROPERTY, dp.0.as_ref()) && loc == Locality::Top
-}
-
-/// A role is ⊥ under bottom-locality if it is outside Σ.
-fn is_bot_ope(ope: &OPE<RcStr>, sigma: &Sigma, loc: Locality) -> bool {
-    !named_ope_in(ope, sigma) && loc == Locality::Bot
-}
-
-/// Whether an object-property expression's NAMED property is in Σ; an inverse is
-/// unwrapped to the property it names.
-fn named_ope_in(ope: &OPE<RcStr>, sigma: &Sigma) -> bool {
-    match ope {
-        OPE::ObjectProperty(p) | OPE::InverseObjectProperty(p) => {
-            sigma.has(sig::kind::OBJECT_PROPERTY, p.0.as_ref())
-        }
-    }
-}
-
-/// A role is ⊤ under top-locality if it is outside Σ.
-fn is_top_ope(ope: &OPE<RcStr>, sigma: &Sigma, loc: Locality) -> bool {
-    !named_ope_in(ope, sigma) && loc == Locality::Top
-}
-
 // --- MIREOT --------------------------------------------------------------
 
 /// The MIREOT module of `model` (see [`crate::mireot`]): the `lower` terms with
@@ -1109,16 +870,4 @@ pub fn mireot(
         }
     }
     Ok(Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes)))
-}
-
-fn sub_property_is_bot(
-    sub: &horned_owl::model::SubObjectPropertyExpression<RcStr>,
-    sigma: &Sigma,
-    loc: Locality,
-) -> bool {
-    use horned_owl::model::SubObjectPropertyExpression as S;
-    match sub {
-        S::ObjectPropertyExpression(ope) => is_bot_ope(ope, sigma, loc),
-        S::ObjectPropertyChain(chain) => chain.iter().any(|o| is_bot_ope(o, sigma, loc)),
-    }
 }

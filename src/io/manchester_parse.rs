@@ -43,7 +43,7 @@
 //! none of the template's resolve it.
 
 use horned_owl::model::{
-    Build, ClassExpression as CE, DataProperty, DataRange, FacetRestriction, Individual, Literal,
+    Build, ClassExpression as CE, DataProperty, DataRange, Datatype, FacetRestriction, Individual, Literal,
     ObjectPropertyExpression as OPE, RcStr,
 };
 use horned_owl::vocab::Facet;
@@ -497,7 +497,7 @@ impl Parser<'_> {
                 let dt = self.b.datatype(iri);
                 if self.peek().map(|t| t.kind) == Some(Kind::BracketOpen) {
                     self.advance();
-                    let facets = self.parse_facets()?;
+                    let facets = self.parse_facets(&dt)?;
                     Ok(DataRange::DatatypeRestriction(dt, facets))
                 } else {
                     Ok(DataRange::Datatype(dt))
@@ -506,8 +506,10 @@ impl Parser<'_> {
         }
     }
 
-    /// The facet restrictions between `[` and `]`, each a facet and a literal.
-    fn parse_facets(&mut self) -> Result<Vec<FacetRestriction<RcStr>>, String> {
+    /// The facet restrictions between `[` and `]`, each a facet and a literal. A
+    /// value written without quotes is of the datatype restricted, `datatype`, as
+    /// it is written: `xsd:integer[>= 0100000]` holds `"0100000"^^xsd:integer`.
+    fn parse_facets(&mut self, datatype: &Datatype<RcStr>) -> Result<Vec<FacetRestriction<RcStr>>, String> {
         let mut out = Vec::new();
         loop {
             let tok = self.advance().ok_or_else(|| "expected a facet".to_string())?;
@@ -525,7 +527,15 @@ impl Parser<'_> {
                 (Kind::Word, "fractionDigits") => Facet::FractionDigits,
                 _ => return Err(format!("expected a facet, found '{}'", tok.text)),
             };
-            let l = self.parse_literal()?;
+            let bare = self.toks.get(self.pos).filter(|t| matches!(t.kind, Kind::Number | Kind::Word));
+            let l = match bare.map(|t| if t.float { format!("{}f", t.text) } else { t.text.clone() }) {
+                Some(literal) => {
+                    self.pos += 1;
+                    let made = Literal::Datatype { literal, datatype_iri: datatype.0.clone() };
+                    crate::model::literal_as_made(made)
+                }
+                None => self.parse_literal()?,
+            };
             out.push(FacetRestriction { f, l });
             match self.advance() {
                 Some(t) if t.kind == Kind::Comma => continue,
@@ -570,11 +580,11 @@ impl Parser<'_> {
                 } else if tok.text.contains('.') {
                     (tok.text, "decimal")
                 } else {
-                    let n: i64 = tok
-                        .text
-                        .parse()
-                        .map_err(|_| format!("'{}' is not an integer", tok.text))?;
-                    (n.to_string(), "integer")
+                    // A number of more than 32 bits is a decimal.
+                    match tok.text.parse::<i32>() {
+                        Ok(n) => (n.to_string(), "integer"),
+                        Err(_) => (tok.text, "decimal"),
+                    }
                 };
                 Literal::Datatype { literal, datatype_iri: self.b.iri(format!("{XSD}{datatype}")) }
             }
@@ -1161,7 +1171,13 @@ mod tests {
             parse_kinds("'dee' some (xsd:string or xsd:integer)").unwrap(),
             CE::DataSomeValuesFrom { dr: DataRange::DataUnionOf(_), .. }
         ));
-        assert!(parse_kinds("'dee' some xsd:integer[length cell]").is_err());
+        match parse_kinds("'dee' some xsd:integer[length cell, >= 007]").unwrap() {
+            CE::DataSomeValuesFrom { dr: DataRange::DatatypeRestriction(_, facets), .. } => {
+                let of_int = |text: &str| Literal::Datatype { literal: text.to_string(), datatype_iri: int.0.clone() };
+                assert_eq!(facets.iter().map(|f| f.l.clone()).collect::<Vec<_>>(), [of_int("cell"), of_int("007")]);
+            }
+            other => panic!("got {other:?}"),
+        }
     }
 
     #[test]

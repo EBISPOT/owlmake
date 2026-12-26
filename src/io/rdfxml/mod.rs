@@ -21,7 +21,13 @@ use order::{Lit, Term};
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+const XSD_BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
 const OWL_IMPORTS: &str = "http://www.w3.org/2002/07/owl#imports";
+const OWL_FUNCTIONAL: &str = "http://www.w3.org/2002/07/owl#FunctionalProperty";
+const OWL_DEPRECATED: &str = "http://www.w3.org/2002/07/owl#deprecated";
+/// The types that say a class or a property is deprecated.
+const DEPRECATED_TYPES: [&str; 2] =
+    ["http://www.w3.org/2002/07/owl#DeprecatedClass", "http://www.w3.org/2002/07/owl#DeprecatedProperty"];
 
 /// A document read: its statements, in the order the parse made them, and
 /// what reading them names.
@@ -51,6 +57,10 @@ pub(crate) struct Read {
     /// ontology it imports gives it: the statements are translated as though it
     /// declared each, which it does not ([`crate::io::model_from_statements`]).
     pub lent: Vec<(Kind, Term)>,
+    /// The properties that are annotation properties by their `rdfs:domain`, which
+    /// no other statement gives a kind. A statement read as the document is parsed,
+    /// as an `rdfs:subPropertyOf` is, does not have it.
+    pub annotation_by_domain: Vec<Term>,
     /// The statements nothing is read from.
     pub unread: Vec<Unread>,
 }
@@ -304,6 +314,16 @@ impl Statements {
     pub(crate) fn finish(mut self) -> Read {
         self.strings = Default::default();
         let mut names = self.order.end();
+        // What is functional, and neither an object nor a data property, is no
+        // functional property of either kind.
+        let kindless: FxHashSet<Term> = names
+            .unread
+            .iter()
+            .filter(|(_, p, o)| {
+                self.order.name(*p) == RDF_TYPE && o.as_ref().is_ok_and(|o| self.order.name(*o) == OWL_FUNCTIONAL)
+            })
+            .map(|(s, _, _)| *s)
+            .collect();
         let unread = self.unread(std::mem::take(&mut names.unread));
         // The reader holds a document's statements as a set: a statement made
         // twice is one statement.
@@ -318,7 +338,13 @@ impl Statements {
             if !seen.insert(*statement) {
                 continue;
             }
-            let (s, p, _) = statement;
+            let (s, p, o) = statement;
+            if kindless.contains(s)
+                && self.order.name(*p) == RDF_TYPE
+                && matches!(o, Object::Node(o) if self.order.name(*o) == OWL_FUNCTIONAL)
+            {
+                continue;
+            }
             if !names.individuals.is_empty()
                 && OWL_ANNOTATION_PROPERTIES.contains(&self.order.name(*p))
                 && names.individuals.contains_key(s)
@@ -385,7 +411,16 @@ impl Statements {
         };
         let individual_annotations =
             set_aside.into_iter().map(|(t, typed)| (statements.triple(t), typed)).collect();
-        Read { statements, order, next: names.next, prefixes: self.prefixes, individual_annotations, lent, unread }
+        Read {
+            statements,
+            order,
+            next: names.next,
+            prefixes: self.prefixes,
+            individual_annotations,
+            lent,
+            annotation_by_domain: names.annotation_by_domain,
+            unread,
+        }
     }
 
     /// What [`Read::lent`] holds: the kinds a statement of the document is read
@@ -485,7 +520,17 @@ impl parse::Sink for Statements {
             eprintln!("T {s} {p} {o}");
         }
         let (st, pt, ot) = (self.order.term(s), self.order.term(p), self.order.term(o));
-        self.statements.push((st, self.order.synonym(pt), Object::Node(self.order.synonym(ot))));
+        // A deprecated class or property is annotated `owl:deprecated true`, and
+        // its type says no more of it.
+        let statement = if p == RDF_TYPE && DEPRECATED_TYPES.contains(&o) && !s.starts_with("_:") {
+            let boolean = self.order.term(XSD_BOOLEAN);
+            let spelling = self.spelling(Spelling { datatype: Some(boolean), lang: None });
+            let literal = self.order.lit("true", None, Some(XSD_BOOLEAN));
+            (st, self.order.term(OWL_DEPRECATED), Object::Literal(literal, spelling))
+        } else {
+            (st, self.order.synonym(pt), Object::Node(self.order.synonym(ot)))
+        };
+        self.statements.push(statement);
         self.order.resource(st, pt, ot);
         // An imported document is numbered where its importer names it.
         if p == OWL_IMPORTS && !o.starts_with("_:") {

@@ -1,0 +1,46 @@
+Prefix(:=<http://e.org/x.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x.owl>
+
+Declaration(Class(<http://e.org/x#A>))
+Declaration(Class(<http://e.org/x#D>))
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/x#A> (<http://e.org/x#A>)
+
+SubClassOf(<http://e.org/x#A> <http://e.org/x#D>)
+
+# Class: <http://e.org/x#B> (b)
+
+SubClassOf(<http://e.org/x#B> <http://e.org/x#C>)
+
+# Class: <http://e.org/x#C> (<http://e.org/x#C>)
+
+SubClassOf(<http://e.org/x#C> <http://e.org/x#H>)
+
+# Class: <http://e.org/x#D> (<http://e.org/x#D>)
+
+SubClassOf(<http://e.org/x#D> <http://e.org/x#B>)
+
+# Class: <http://e.org/x#F> (f)
+
+SubClassOf(<http://e.org/x#F> owl:Thing)
+
+# Class: <http://e.org/x#G> (<http://e.org/x#G>)
+
+SubClassOf(<http://e.org/x#G> <http://e.org/x#F>)
+
+# Class: <http://e.org/x#H> (<http://e.org/x#H>)
+
+SubClassOf(<http://e.org/x#H> owl:Thing)
+
+
+)

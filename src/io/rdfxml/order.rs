@@ -552,6 +552,9 @@ pub(crate) struct Names {
     pub next: u64,
     /// The statements no axiom, annotation or expression is read from.
     pub unread: Vec<(Term, Term, Result<Term, Lit>)>,
+    /// The properties whose `rdfs:domain` alone says what they are: annotation
+    /// properties.
+    pub annotation_by_domain: Vec<Term>,
 }
 
 pub(crate) struct Order {
@@ -586,6 +589,8 @@ pub(crate) struct Order {
     object_properties: HashSet<Term>,
     data_properties: HashSet<Term>,
     annotation_properties: HashSet<Term>,
+    /// [`Names::annotation_by_domain`].
+    annotation_by_domain: Vec<Term>,
     data_ranges: HashSet<Term>,
     individuals: HashSet<Term>,
     restrictions: HashSet<Term>,
@@ -653,6 +658,7 @@ impl Order {
             object_properties: HashSet::default(),
             data_properties: HashSet::default(),
             annotation_properties: HashSet::default(),
+            annotation_by_domain: Vec::new(),
             data_ranges: HashSet::default(),
             individuals: HashSet::default(),
             restrictions: HashSet::default(),
@@ -1018,7 +1024,8 @@ impl Order {
         (s, p, l)
     }
 
-    fn lit(&mut self, value: &str, lang: Option<&str>, datatype: Option<&str>) -> Lit {
+    /// The number of a literal.
+    pub(crate) fn lit(&mut self, value: &str, lang: Option<&str>, datatype: Option<&str>) -> Lit {
         let (datatype, lang) = match datatype {
             Some(d) => (self.term(d), String::new()),
             None => (self.v.xsd_string, lang.unwrap_or("").to_ascii_lowercase()),
@@ -1731,7 +1738,9 @@ impl Order {
                 } else if self.is_annotation_property(s) && !self.blank(o) {
                     self.consume(s, p, o);
                 } else {
-                    self.annotation_properties.insert(s);
+                    if self.annotation_properties.insert(s) {
+                        self.annotation_by_domain.push(s);
+                    }
                     self.consume(s, p, o);
                 }
             }
@@ -1931,6 +1940,7 @@ impl Order {
         let unread = self.unread();
         Names {
             unread,
+            annotation_by_domain: std::mem::take(&mut self.annotation_by_domain),
             individuals: std::mem::take(&mut self.named),
             axiom_nodes: self.axiom_nodes.iter().map(|t| self.name(*t).to_string()).collect(),
             annotation_nodes: self.annotation_order.iter().map(|t| self.name(*t).to_string()).collect(),

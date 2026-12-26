@@ -1,0 +1,52 @@
+Prefix(:=<http://e.org/x#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x>
+
+Declaration(Class(:C0))
+Declaration(Class(:C2))
+Declaration(Class(:C3))
+Declaration(Class(:C8))
+Declaration(ObjectProperty(:p0))
+Declaration(ObjectProperty(:p1))
+Declaration(ObjectProperty(:p2))
+Declaration(DataProperty(:d2))
+Declaration(NamedIndividual(:a3))
+############################
+#   Object Properties
+############################
+
+# Object Property: :p0 (:p0)
+
+EquivalentObjectProperties(:p0 :p1)
+
+# Object Property: :p2 (:p2)
+
+TransitiveObjectProperty(:p2)
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :C3 (:C3)
+
+DisjointUnion(:C3 :C0 ObjectComplementOf(ObjectExactCardinality(2 ObjectInverseOf(:p2) :C3)))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: :a3 (:a3)
+
+ObjectPropertyAssertion(:p0 :a3 :a3)
+
+
+)

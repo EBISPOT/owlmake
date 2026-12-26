@@ -1,0 +1,6 @@
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(:=<http://e.org/t#>)
+Ontology(<http://e.org/a.owl>
+Declaration(Class(:C))
+AnnotationAssertion(rdfs:label :C "C of an import before the root")
+)

@@ -861,7 +861,7 @@ pub(crate) struct Normalised {
 /// An `IRI` value (attribute or element) that is not absolute is appended to
 /// `xml:base`; an `abbreviatedIRI` value is expanded with its declared prefix —
 /// a name without a colon uses the default prefix — and an undeclared prefix is
-/// an error.
+/// an error, as is a text that is no IRI ([`crate::iri_syntax`]).
 pub(crate) fn normalise(text: &str) -> Result<Normalised> {
     use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 
@@ -902,22 +902,17 @@ pub(crate) fn normalise(text: &str) -> Result<Normalised> {
             }
         }
     }
-    let resolve = |v: &str| -> String {
-        let v = v.trim();
-        if has_scheme(v) {
-            v.to_string()
-        } else {
-            match &base {
-                Some(b) => format!("{b}{v}"),
-                None => v.to_string(),
-            }
-        }
+    let resolve = |v: &str| -> Result<String> {
+        crate::iri_syntax::check(v).context("reading an OWL/XML IRI")?;
+        Ok(match &base {
+            Some(b) if !has_scheme(v) => format!("{b}{v}"),
+            _ => v.to_string(),
+        })
     };
     let expand = |v: &str| -> Result<String> {
-        let v = v.trim();
         let (name, local) = v.split_once(':').unwrap_or(("", v));
         match prefixes.iter().rev().find(|(n, _)| n == name) {
-            Some((_, ns)) => Ok(resolve(&format!("{ns}{local}"))),
+            Some((_, ns)) => resolve(&format!("{ns}{local}")),
             None => bail!("OWL/XML: prefix name not declared: {name}:"),
         }
     };
@@ -960,7 +955,7 @@ pub(crate) fn normalise(text: &str) -> Result<Normalised> {
             Event::Empty(e) => {
                 let local = e.local_name().as_ref().to_vec();
                 if local == b"AbbreviatedIRI" || local == b"IRI" {
-                    let value = if local == b"AbbreviatedIRI" { expand("")? } else { resolve("") };
+                    let value = if local == b"AbbreviatedIRI" { expand("")? } else { resolve("")? };
                     out.write_event(Event::Start(BytesStart::new("IRI")))?;
                     out.write_event(Event::Text(BytesText::new(&value)))?;
                     out.write_event(Event::End(BytesEnd::new("IRI")))?;
@@ -970,11 +965,12 @@ pub(crate) fn normalise(text: &str) -> Result<Normalised> {
             }
             Event::Text(t) if in_iri.is_some() => {
                 let raw = t.unescape().context("reading an OWL/XML IRI")?;
-                let value = if in_iri == Some(true) { expand(&raw)? } else { resolve(&raw) };
+                let value = if in_iri == Some(true) { expand(raw.trim())? } else { resolve(raw.trim())? };
                 out.write_event(Event::Text(BytesText::new(&value)))?;
             }
             Event::Text(t) if in_import => {
                 let iri = t.unescape().context("reading an OWL/XML import")?.trim().to_string();
+                resolve(&iri)?;
                 super::imports::named_first([iri]);
                 out.write_event(Event::Text(t))?;
             }
@@ -1014,7 +1010,7 @@ impl NodeIds {
 /// one the individual is read under.
 fn rewrite_attrs<'a>(
     e: &quick_xml::events::BytesStart<'a>,
-    resolve: &dyn Fn(&str) -> String,
+    resolve: &dyn Fn(&str) -> Result<String>,
     expand: &dyn Fn(&str) -> Result<String>,
     nodes: &mut NodeIds,
 ) -> Result<quick_xml::events::BytesStart<'static>> {
@@ -1025,7 +1021,8 @@ fn rewrite_attrs<'a>(
         let key = String::from_utf8_lossy(a.key.as_ref()).into_owned();
         let value = a.unescape_value().context("reading an OWL/XML attribute")?;
         match key.as_str() {
-            "IRI" | "URI" => out.push_attribute(("IRI", resolve(&value).as_str())),
+            "IRI" | "URI" => out.push_attribute(("IRI", resolve(&value)?.as_str())),
+            "datatypeIRI" | "facet" => out.push_attribute((key.as_str(), resolve(&value)?.as_str())),
             "nodeID" => out.push_attribute(("nodeID", nodes.label(&value).as_str())),
             "abbreviatedIRI" => out.push_attribute(("IRI", expand(&value)?.as_str())),
             _ => out.push_attribute((key.as_str(), value.as_ref())),

@@ -1310,6 +1310,37 @@ impl MergeInput {
     }
 }
 
+/// The ontology an invocation opens: a file or an IRI, or one with the catalog it
+/// finds imports by.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum InvocationInput {
+    Named(String),
+    /// The documents the invocation reads find their imports by `catalog`, in
+    /// place of the plan's `catalog_file`.
+    ByCatalog { file: String, catalog: String },
+}
+
+/// How an extraction takes its module: a method's name, or one with what the
+/// module leaves out and what it says of its entities.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum ExtractMethod {
+    Named(String),
+    With {
+        name: String,
+        /// Take the module from the ontology's own axioms, without its imports'.
+        #[serde(default, skip_serializing_if = "is_false")]
+        exclude_imports: bool,
+        /// State which ontology defines each entity of the module.
+        #[serde(default, skip_serializing_if = "is_false")]
+        annotate_with_source: bool,
+        /// A `.tsv` or `.csv` table of entities and the ontology that defines each.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sources: Option<String>,
+    },
+}
+
 /// One step of an artefact's pipeline. Most variants are owlmake's own ops,
 /// applied to the model in memory; `shell` carries a command line run
 /// outside the pipeline, and `unsupported-subcommand` records an ontology subcommand
@@ -1323,7 +1354,7 @@ pub enum StepSpec {
     /// carried over from the previous command line.
     Boundary {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        input: Option<String>,
+        input: Option<InvocationInput>,
     },
     /// Merge `--input` files (and their import closures) into the ontology.
     Merge {
@@ -1684,7 +1715,7 @@ pub enum StepSpec {
     },
     /// Extract a module for a seed term set.
     Extract {
-        method: String,
+        method: ExtractMethod,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         terms: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -3047,7 +3078,7 @@ const DATA_FIELDS: [&str; 10] = [
 /// `command` is listed for the steps that name a command without being a
 /// shell's line; a `shell` or `or-else` step's command, and a branch's
 /// condition, are [`StepText::ShellLine`] wherever they stand.
-const STATED_FIELDS: [&str; 102] = [
+const STATED_FIELDS: [&str; 104] = [
     "add_annotation",
     "add_annotation_iri",
     "add_prefix",
@@ -3064,6 +3095,7 @@ const STATED_FIELDS: [&str; 102] = [
     "batch_file",
     "branch_from_term_files",
     "branch_from_terms",
+    "catalog",
     "clean_obo",
     "command",
     "condition",
@@ -3135,6 +3167,7 @@ const STATED_FIELDS: [&str; 102] = [
     "selects",
     "set_prefix",
     "signature",
+    "sources",
     "src",
     "subset",
     "suffix",
@@ -3257,7 +3290,12 @@ impl StepSpec {
             // (the coverage gaps) is re-derived on load from the op's options.
             Step::Op(op) | Step::Partial { op, .. } => Self::from_op(op),
             Step::MayFail(cmd) => StepSpec::MayFail { steps: cmd.iter().map(StepSpec::from_step).collect() },
-            Step::Boundary { input } => StepSpec::Boundary { input: input.clone() },
+            Step::Boundary { input, catalog } => StepSpec::Boundary {
+                input: input.clone().map(|file| match catalog.clone() {
+                    Some(catalog) => InvocationInput::ByCatalog { file, catalog },
+                    None => InvocationInput::Named(file),
+                }),
+            },
             // `Inert` never reaches a plan (the planner drops it); mapped for
             // exhaustiveness only.
             Step::Inert(c) => StepSpec::Shell { command: c.clone(), requires: vec![] },
@@ -3540,10 +3578,20 @@ impl StepSpec {
             Op::Extract {
                 method, terms, term_files, copy_ontology_annotations, individuals,
                 branch_from_terms, branch_from_term_files, lower_terms, lower_term_files,
-                upper_terms, upper_term_files, intermediates, force,
+                upper_terms, upper_term_files, intermediates, force, exclude_imports, annotate_with_source,
+                sources,
             } => {
+                let method = match *exclude_imports || *annotate_with_source || sources.is_some() {
+                    true => ExtractMethod::With {
+                        name: method.clone(),
+                        exclude_imports: *exclude_imports,
+                        annotate_with_source: *annotate_with_source,
+                        sources: sources.clone(),
+                    },
+                    false => ExtractMethod::Named(method.clone()),
+                };
                 StepSpec::Extract {
-                    method: method.clone(),
+                    method,
                     terms: terms.clone(),
                     term_files: term_files.clone(),
                     copy_ontology_annotations: *copy_ontology_annotations,
@@ -3679,7 +3727,14 @@ impl StepSpec {
 
     pub(crate) fn into_step(self) -> Step {
         match self {
-            StepSpec::Boundary { input } => Step::Boundary { input },
+            StepSpec::Boundary { input } => {
+                let (input, catalog) = match input {
+                    Some(InvocationInput::ByCatalog { file, catalog }) => (Some(file), Some(catalog)),
+                    Some(InvocationInput::Named(file)) => (Some(file), None),
+                    None => (None, None),
+                };
+                Step::Boundary { input, catalog }
+            }
             StepSpec::Merge {
                 inputs,
                 collapse_import_closure,
@@ -3837,10 +3892,17 @@ impl StepSpec {
                 branch_from_terms, branch_from_term_files, lower_terms, lower_term_files,
                 upper_terms, upper_term_files, intermediates, force,
             } => {
+                let (method, exclude_imports, annotate_with_source, sources) = match method {
+                    ExtractMethod::Named(name) => (name, false, false, None),
+                    ExtractMethod::With { name, exclude_imports, annotate_with_source, sources } => {
+                        (name, exclude_imports, annotate_with_source, sources)
+                    }
+                };
                 Step::Op(Op::Extract {
                     method, terms, term_files, copy_ontology_annotations, individuals,
                     branch_from_terms, branch_from_term_files, lower_terms, lower_term_files,
-                    upper_terms, upper_term_files, intermediates, force,
+                    upper_terms, upper_term_files, intermediates, force, exclude_imports, annotate_with_source,
+                    sources,
                 })
             }
             StepSpec::Repair { invalid_references, merge_axiom_annotations, annotation_properties, annotation_properties_file } => {
@@ -5606,7 +5668,7 @@ mod tests {
     fn a_command_that_may_fail_is_written_with_the_steps_it_is_made_of() {
         use crate::plan::step::Op;
         let step = Step::MayFail(vec![
-            Step::Boundary { input: Some("a.owl".into()) },
+            Step::Boundary { input: Some("a.owl".into()), catalog: Some("other.xml".into()) },
             Step::Op(Op::Merge {
                 inputs: vec!["a.owl".into(), "b.owl".into()],
                 inputs_matching: Vec::new(),
@@ -6849,10 +6911,16 @@ mod format_floor_tests {
         // An older build reads the entry and refuses, by name, a run that gives the
         // parameter a value, as it does without the entry, so the floor stays.
         //
+        // An extraction's `method` may say, besides its name, that the module leaves
+        // out what the ontology imports and which ontology defines each entity, and
+        // an invocation's `input` may name the catalog it finds imports by. An older
+        // build takes a text in both places and refuses the file, so the floor stays;
+        // as keys of the step they would have been ignored.
+        //
         // The file says how a build tells the values of a switch apart, where it is not
         // by the word `true` alone (`switch_words`). An older build does not know the key
         // and refuses a file that states it, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "f7e0029e9322ac6a";
+        const PLAN_SCHEMA_DIGEST: &str = "5e6e104b7cbad33b";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7278,6 +7346,9 @@ mod round_trip_tests {
                 upper_term_files: vec![],
                 intermediates: None,
                 force: true,
+                exclude_imports: true,
+                annotate_with_source: true,
+                sources: Some("sources.tsv".into()),
             }),
             Step::Op(Op::Extract {
                 method: "MIREOT".into(),
@@ -7293,6 +7364,9 @@ mod round_trip_tests {
                 upper_term_files: vec!["upper.txt".into()],
                 intermediates: Some("minimal".into()),
                 force: false,
+                exclude_imports: false,
+                annotate_with_source: false,
+                sources: None,
             }),
             Step::Op(Op::Reduce {
                 reasoner: Some("ELK".into()),
