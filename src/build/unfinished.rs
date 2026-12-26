@@ -220,8 +220,12 @@ mod interrupts {
         }
     }
 
-    /// End the process by `signal`, once what it was making is gone.
+    /// End the process by `signal`, once what it was making is gone and the commands its
+    /// recipes started have ended: one of them may be a make that has a file of its own to
+    /// remove. The same signal a second time ends it at once.
     fn end(signal: libc::c_int) {
+        // SAFETY: the signal's own action is put back, and it is one that ends a process.
+        unsafe { libc::signal(signal, libc::SIG_DFL) };
         let state = locked();
         // A key pressed at a terminal reaches every process of the run. This signal is
         // sent to one.
@@ -232,9 +236,15 @@ mod interrupts {
             }
         }
         state.recipes.iter().flat_map(|(_, made)| made).for_each(Made::remove);
-        // SAFETY: the signal's own action is put back, and it is one that ends a process.
+        // A process that has ended is there until the thread that runs its recipe, which is
+        // waiting for it, has been told.
+        // SAFETY: no signal is sent by this one; it asks whether there is such a process.
+        let there = |child: &u32| unsafe { libc::kill(*child as libc::pid_t, 0) == 0 };
+        while state.children.iter().any(there) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // SAFETY: the process ends here, by the signal it was sent.
         unsafe {
-            libc::signal(signal, libc::SIG_DFL);
             libc::raise(signal);
             libc::_exit(128 + signal);
         }
