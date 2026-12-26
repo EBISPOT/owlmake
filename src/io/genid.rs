@@ -313,7 +313,7 @@ pub(crate) fn cmp_annotated_axiom(a: &AnnotatedComponent<RcStr>, b: &AnnotatedCo
         let list = |anns: &std::collections::BTreeSet<Annotation<RcStr>>| {
             let mut v: Vec<(String, AnnotationValue<RcStr>)> =
                 anns.iter().map(|x| (x.ap.0.as_ref().to_string(), x.av.clone())).collect();
-            v.sort_by_key(|x| crate::io::owlrdf::ann_key(&x.0, &x.1));
+            v.sort_by(crate::io::owlrdf::cmp_ann);
             v
         };
         crate::io::owlrdf::cmp_ann_list(&list(&a.ann), &list(&b.ann))
@@ -649,10 +649,15 @@ impl Genids {
     }
 
     /// The graph being made is whole: write it, from `root` where it is about a
-    /// node.
-    fn end_graph(&mut self, root: Option<&str>) {
+    /// node, and hand what is written on `to` whoever reads it once there is a
+    /// good deal of it.
+    fn end_graph(&mut self, root: Option<&str>, to: &mut dyn FnMut(Vec<Statement>)) {
+        const AT_ONCE: usize = 4096;
         if let Some(r) = &mut self.recording {
             r.finish(root.map(|iri| Node::Iri(RcStr::from(iri))));
+            if r.statements.len() >= AT_ONCE {
+                to(std::mem::take(&mut r.statements));
+            }
         }
     }
 
@@ -1673,16 +1678,33 @@ impl Genids {
 }
 
 /// Run the numbering pass over the model, in the writer's graph-build order.
-pub fn compute(model: &Model, debug_lo: u64, debug_hi: u64) -> Genids {
-    walk(model, debug_lo, debug_hi, None)
+/// A class frame holding a plain/`xsd:string` twin numbers its annotation
+/// assertions in the order the frame writes them, which `frame_orders` gives
+/// ([`crate::io::frame_twins::assertion_orders`]).
+pub fn compute(model: &Model, frame_orders: &FrameOrders, debug_lo: u64, debug_hi: u64) -> Genids {
+    walk(model, frame_orders, debug_lo, debug_hi, None, &mut |_| ())
 }
 
-/// The statements of `model`'s graph, in order ([`crate::io::statements`]).
-pub(crate) fn statements(model: &Model) -> Vec<Statement> {
-    walk(model, 0, 0, Some(Recording::default())).recording.map(|r| r.statements).unwrap_or_default()
+/// Hand on the statements of `model`'s graph, in order, some at a time
+/// ([`crate::io::statements`]).
+pub(crate) fn statements(model: &Model, to: &mut dyn FnMut(Vec<Statement>)) {
+    let frame_orders = crate::io::frame_twins::assertion_orders(model);
+    let walked = walk(model, &frame_orders, 0, 0, Some(Recording::default()), to);
+    to(walked.recording.map(|r| r.statements).unwrap_or_default());
 }
 
-fn walk(model: &Model, debug_lo: u64, debug_hi: u64, recording: Option<Recording>) -> Genids {
+/// The annotation assertions of each frame that writes them in an order of its
+/// own, by subject.
+type FrameOrders<'a> = std::collections::HashMap<String, Vec<&'a AnnotatedComponent<RcStr>>>;
+
+fn walk(
+    model: &Model,
+    frame_orders: &FrameOrders,
+    debug_lo: u64,
+    debug_hi: u64,
+    recording: Option<Recording>,
+    to: &mut dyn FnMut(Vec<Statement>),
+) -> Genids {
     // An ANONYMOUS ontology is itself a blank node, so it takes the first id and
     // every other node in the document shifts by one. (A 25-line fixture through
     // both writers: the same shared restriction is `genid2` when the ontology is
@@ -1920,10 +1942,6 @@ fn walk(model: &Model, debug_lo: u64, debug_hi: u64, recording: Option<Recording
         r.finish_header(&ontology);
     }
 
-    // A class frame holding a plain/`xsd:string` twin numbers its annotation
-    // assertions in the order the frame writes them (see `io::frame_twins`).
-    let frame_orders = crate::io::frame_twins::assertion_orders(model);
-
     // Entities in render order; each entity's axioms by axiom-type index, then
     // per-type field order.
     for (kind, section) in [
@@ -2004,13 +2022,13 @@ fn walk(model: &Model, debug_lo: u64, debug_hi: u64, recording: Option<Recording
                     }
                     g.translate_axiom(iri, ac);
                 }
-                g.end_graph(Some(iri));
+                g.end_graph(Some(iri), to);
             } else if !illegal.contains(iri)
                 && g.recording.as_ref().is_some_and(|r| r.untyped.contains(&(kind, iri.clone())))
             {
                 g.begin_graph(iri.clone());
                 g.state_type(&Node::Iri(RcStr::from(iri.as_str())), kind.type_iri());
-                g.end_graph(Some(iri));
+                g.end_graph(Some(iri), to);
             }
         }
     }
@@ -2066,7 +2084,7 @@ fn walk(model: &Model, debug_lo: u64, debug_hi: u64, recording: Option<Recording
             for ac in axioms {
                 g.translate_axiom("__anon_individuals__", ac);
             }
-            g.end_graph(None);
+            g.end_graph(None, to);
             if g.anon_order.len() > before {
                 g.anon_roots.push(x);
             }
@@ -2126,7 +2144,7 @@ fn walk(model: &Model, debug_lo: u64, debug_hi: u64, recording: Option<Recording
                     g.translate_axiom(&iri, ac);
                 }
             }
-            g.end_graph(Some(&iri));
+            g.end_graph(Some(&iri), to);
         }
     }
 
@@ -2145,7 +2163,7 @@ fn walk(model: &Model, debug_lo: u64, debug_hi: u64, recording: Option<Recording
         let recorded = g.shared_seq.get("__general__").map_or(0, Vec::len);
         g.general_reif_for = Some(axiom_identity(ac));
         g.translate_axiom("__general__", ac);
-        g.end_graph(None);
+        g.end_graph(None, to);
         g.general_reif_for = None;
         let shared: Vec<u64> = g
             .shared_seq
@@ -2209,7 +2227,7 @@ fn walk(model: &Model, debug_lo: u64, debug_hi: u64, recording: Option<Recording
         if let Some(r) = &mut g.recording {
             variables.iter().for_each(|v| r.write_from(v));
         }
-        g.end_graph(None);
+        g.end_graph(None, to);
     }
 
     // An annotated chain whose super-property is an inverse is stated under the
@@ -2258,7 +2276,7 @@ fn walk(model: &Model, debug_lo: u64, debug_hi: u64, recording: Option<Recording
         }
         g.reif.entry(owner).or_default().push((format!("~{pred}\u{1}C\u{1}{members}"), rid));
         g.translate_node_annotations(rid, &ac.ann);
-        g.end_graph(None);
+        g.end_graph(None, to);
     }
 
     // An annotated assertion on an inverse property is stated of the named
@@ -2294,7 +2312,7 @@ fn walk(model: &Model, debug_lo: u64, debug_hi: u64, recording: Option<Recording
             g.translate_node_annotations(rid, &ac.ann);
             g.restating = false;
             g.cur_anon_axiom = None;
-            g.end_graph(None);
+            g.end_graph(None, to);
             continue;
         };
         let owner = subject.to_string();
@@ -2314,7 +2332,7 @@ fn walk(model: &Model, debug_lo: u64, debug_hi: u64, recording: Option<Recording
         g.restating = true;
         g.translate_node_annotations(rid, &ac.ann);
         g.restating = false;
-        g.end_graph(None);
+        g.end_graph(None, to);
     }
 
     // The axioms about an individual a rule names that no graph reached are
@@ -4213,8 +4231,10 @@ pub(crate) fn referenced_anonymous(ac: &AnnotatedComponent<RcStr>) -> Vec<String
         anns(&oa.0.ann, &mut out);
     }
     anns(&ac.ann, &mut out);
-    let mut seen = std::collections::HashSet::new();
-    out.retain(|x| seen.insert(x.clone()));
+    if out.len() > 1 {
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|x| seen.insert(x.clone()));
+    }
     out
 }
 
@@ -4422,7 +4442,7 @@ mod tests {
                    Declaration(ObjectProperty(:r))\n\
                    SubClassOf(:A ObjectSomeValuesFrom(:r :D))\n\
                    SubClassOf(Annotation(oio:source \"x\") :B ObjectSomeValuesFrom(:r :D))";
-        let plain = compute(&model(ofn), 0, 0);
+        let plain = compute(&model(ofn), &Default::default(), 0, 0);
         let mut grouped = model(ofn);
         let b = horned_owl::model::Build::new();
         let sup = CE::ObjectSomeValuesFrom {
@@ -4431,7 +4451,7 @@ mod tests {
         };
         grouped.span_shared.insert(format!("http://x/A\u{1}{}", ce_sig(&sup)), 7);
         grouped.cross_shared.insert("http://x/B\u{1}http://x/r\u{1}http://x/D".to_string(), 7);
-        let shared = compute(&grouped, 0, 0);
+        let shared = compute(&grouped, &Default::default(), 0, 0);
         assert_eq!(shared.counter, plain.counter - 1);
         let a_node = shared.entity_start["http://x/A"];
         assert_eq!(shared.shared["http://x/B"][&ce_sig(&sup)], a_node);
@@ -4483,7 +4503,7 @@ mod tests {
                 }
             }
             let m = crate::cmd::relax::relax(m);
-            compute(&m, 0, 0)
+            compute(&m, &Default::default(), 0, 0)
         };
         let plain = numbered(false);
         let shared = numbered(true);

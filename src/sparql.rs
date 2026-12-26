@@ -310,7 +310,7 @@ impl StatementOrder {
 }
 
 /// The store of a model's graph.
-pub(crate) fn store_of(model: &Model) -> Result<Store> {
+pub(crate) fn store_of(model: &mut Model) -> Result<Store> {
     Ok(load_graph(model, |_| true)?.0)
 }
 
@@ -323,8 +323,11 @@ pub(crate) fn store_of(model: &Model) -> Result<Store> {
 /// text, so `genid10` comes before `genid2`.
 ///
 /// The type of an entity `declared` denies is left out.
-fn load_graph(model: &Model, declared: impl Fn(&str) -> bool) -> Result<(Store, StatementOrder)> {
-    use crate::io::rdf_graph::Node;
+///
+/// The model is lent for it ([`crate::io::statements`]), and the store is filled
+/// while the graph is still being made.
+fn load_graph(model: &mut Model, declared: impl Fn(&str) -> bool) -> Result<(Store, StatementOrder)> {
+    use crate::io::rdf_graph::{Node, Statement};
     use horned_owl::model::Literal as L;
     use oxigraph::model::{vocab::rdf, BlankNode, Literal, NamedNode, NamedOrBlankNode, Quad};
     const ENTITY_TYPES: [&str; 6] = [
@@ -338,11 +341,11 @@ fn load_graph(model: &Model, declared: impl Fn(&str) -> bool) -> Result<(Store, 
     let store = Store::matching_values().map_err(|e| anyhow!("store init: {e}"))?;
     let mut order = StatementOrder::default();
     let blank = |n: u64| BlankNode::new_unchecked(format!("genid{n}"));
-    let mut quads = Vec::new();
-    for (s, p, o) in crate::io::statements(model) {
+    // A statement as the store takes it, its place in the order noted.
+    let mut quad = |(s, p, o): Statement| -> Option<Quad> {
         if let (Node::Iri(s), Node::Iri(o)) = (&s, &o) {
             if *p == *rdf::TYPE.as_str() && ENTITY_TYPES.contains(&o.as_ref()) && !declared(s) {
-                continue;
+                return None;
             }
         }
         let predicate = order.intern(&p);
@@ -352,7 +355,7 @@ fn load_graph(model: &Model, declared: impl Fn(&str) -> bool) -> Result<(Store, 
                 NamedOrBlankNode::NamedNode(NamedNode::new_unchecked(iri.as_ref())),
             ),
             Node::Blank(n) => (BLANK | *n as u32, NamedOrBlankNode::BlankNode(blank(*n))),
-            Node::Literal(_) => bail!("internal: a literal is the subject of a statement"),
+            Node::Literal(_) => unreachable!("a literal is the subject of no statement"),
         };
         let (object_id, object) = match &o {
             Node::Iri(iri) => (
@@ -374,9 +377,13 @@ fn load_graph(model: &Model, declared: impl Fn(&str) -> bool) -> Result<(Store, 
             }
         };
         order.statements.push((subject_id, predicate, object_id));
-        quads.push(Quad::new(subject, NamedNode::new_unchecked(p.as_ref()), object, GraphName::DefaultGraph));
-    }
-    store.extend(quads).map_err(|e| anyhow!("loading ontology triples: {e}"))?;
+        Some(Quad::new(subject, NamedNode::new_unchecked(p.as_ref()), object, GraphName::DefaultGraph))
+    };
+    let (filled, ()) = crate::handed_over(
+        |quads: &mut dyn Iterator<Item = Quad>| store.extend(quads),
+        |to| crate::io::statements(model, &mut |some| some.into_iter().filter_map(&mut quad).for_each(&mut *to)),
+    );
+    filled.map_err(|e| anyhow!("loading ontology triples: {e}"))?;
     Ok((store, order))
 }
 
@@ -400,6 +407,13 @@ impl Queryable {
     /// carrying them then keeps axioms `filter` should drop, all the way into
     /// `mondo-simple.owl`.
     pub fn from_model(model: &Model) -> Result<Queryable> {
+        Self::from_lent_model(&mut model.clone())
+    }
+
+    /// [`Queryable::from_model`] of a model the caller can lend, which spares a
+    /// second copy of the ontology. The model holds what it held once this
+    /// returns.
+    pub fn from_lent_model(model: &mut Model) -> Result<Queryable> {
         use horned_owl::model::Component;
         use std::collections::HashSet;
         let closure_unread = model.imports_closure.is_none()
