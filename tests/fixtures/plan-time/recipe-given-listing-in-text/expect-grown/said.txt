@@ -1,0 +1,11 @@
+needs data/a.tsv data/b.tsv data/c.tsv
+files <data/a.tsv data/b.tsv data/c.tsv>, named a b c
+loop data/a.tsv
+loop data/b.tsv
+loop data/c.tsv
+a
+b
+c
+needs data/a.tsv data/b.tsv data/c.tsv
+files <data/a.tsv data/b.tsv data/c.tsv>, named a b c
+passed on data/a.tsv data/b.tsv data/c.tsv

@@ -209,7 +209,7 @@ fn union_elim_through_defined_class() {
     // D ≡ G ⊓ ∃r.F ; A ⊑ G,∃r.F ; B ⊑ G,∃r.F ; U ≡ A ⊔ B  ⟹  U ⊑ D.
     // Union-elimination is on only in the `owlmake` reasoner config;
     // `--reasoner elk` leaves it off.
-    owlmake::reason::el::set_whelk_mode(true);
+    let _unions = owlmake::reason::el::eliminate_unions(true);
     let b = Build::new_rc();
     let c = |n: &str| CE::Class(b.class(format!("{NS}{n}")));
     let r = b.object_property(format!("{NS}r"));
@@ -243,7 +243,7 @@ fn union_elim_over_existential_with_subsumed_filler_into_defined_class() {
     // D ≡ G ⊓ ∃r.F ; A,B ⊑ G ; A,B ⊑ ∃r.F2 ; F2 ⊑ F ; U ≡ A ⊔ B  ⟹  U ⊑ D.
     // Union-elimination is on only in the `owlmake` reasoner config;
     // `--reasoner elk` leaves it off.
-    owlmake::reason::el::set_whelk_mode(true);
+    let _unions = owlmake::reason::el::eliminate_unions(true);
     let b = Build::new_rc();
     let c = |n: &str| CE::Class(b.class(format!("{NS}{n}")));
     let r = b.object_property(format!("{NS}r"));
@@ -347,7 +347,7 @@ fn elk_mode_drops_non_el_conjunct_owlmake_salvages() {
     // `A ⊑ B` and leaves published taxonomies unchanged; `--reasoner owlmake`
     // salvages the EL conjunct (sound, more complete). This is the one
     // reasoner-level difference between the two modes.
-    use owlmake::reason::el::set_whelk_mode;
+    use owlmake::reason::el::eliminate_unions;
     let b = Build::new_rc();
     let c = |n: &str| CE::Class(b.class(format!("{NS}{n}")));
     let r = b.object_property(format!("{NS}r"));
@@ -366,7 +366,6 @@ fn elk_mode_drops_non_el_conjunct_owlmake_salvages() {
     let bb = format!("{NS}B");
 
     // elk mode (the default): the whole axiom is dropped.
-    set_whelk_mode(false);
     let elk = Reasoner::classify(&m);
     assert!(
         !elk.is_subsumed(&a, &bb),
@@ -374,15 +373,16 @@ fn elk_mode_drops_non_el_conjunct_owlmake_salvages() {
     );
 
     // owlmake mode: the EL conjunct survives.
-    set_whelk_mode(true);
+    let unions = eliminate_unions(true);
     let owl = Reasoner::classify(&m);
     assert!(
         owl.is_subsumed(&a, &bb),
         "owlmake mode must salvage the EL conjunct A ⊑ B"
     );
 
-    // Reset so other tests sharing this OS thread see the default (elk) mode.
-    set_whelk_mode(false);
+    // What asks for it asks for itself alone.
+    drop(unions);
+    assert!(!Reasoner::classify(&m).is_subsumed(&a, &bb));
 }
 
 /// A bare `reason` asserts `X ⊑ owl:Thing` for each root class; any of

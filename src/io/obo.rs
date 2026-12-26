@@ -586,7 +586,7 @@ fn value_grammar(kind: Option<&str>, tag: &str) -> ValueGrammar {
         },
         Some("Typedef") => match tag {
             "name" | "comment" | "created_by" => return ValueGrammar::Unquoted,
-            "namespace" | "alt_id" | "subset" | "disjoint_over" => {
+            "id" | "namespace" | "alt_id" | "subset" | "disjoint_over" => {
                 return ValueGrammar::Id { optional: false }
             }
             "creation_date" => return ValueGrammar::Id { optional: true },
@@ -594,7 +594,7 @@ fn value_grammar(kind: Option<&str>, tag: &str) -> ValueGrammar {
         },
         Some(kind) => match tag {
             "name" | "comment" | "created_by" | "subset" => return ValueGrammar::Unquoted,
-            "namespace" | "alt_id" => return ValueGrammar::Id { optional: false },
+            "id" | "namespace" | "alt_id" => return ValueGrammar::Id { optional: false },
             "creation_date" => return ValueGrammar::Id { optional: true },
             t => TERM_TAGS.contains(&t) || (kind == "Instance" && t == "instance_of"),
         },
@@ -855,15 +855,15 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
             current = Some((kind, Stanza::default()));
             continue;
         }
-        if let Some((key, value)) = trimmed.split_once(':') {
+        // `text` is what follows the tag's `:`, as the line has it but for its
+        // `!` comment.
+        if let Some((key, text)) = line.trim_start().split_once(':') {
             let kind = current.as_ref().map(|(kind, _)| kind.as_str());
             let mut tag = current_tag(key.trim()).to_string();
             if kind == Some("Typedef") && tag == "is_metadata" {
                 tag = "is_metadata_tag".to_string();
             }
-            // The text after the tag's `:` as the line has it, `!` comment and all.
-            let text = line.trim_start().split_once(':').map_or("", |(_, text)| text);
-            let value = value.trim();
+            let value = text.trim_matches(' ');
             let refuse = |e: anyhow::Error| anyhow::anyhow!("OBO line {}: {e}: {line}", n + 1);
             let deprecated_synonym = deprecated_synonym_scope(&tag).filter(|_| kind.is_some());
             let clause = match (deprecated_synonym, value_grammar(kind, &tag)) {
@@ -987,8 +987,8 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
             tag_prop(&format!("{OIO}{parent}"));
         }
         for s in header.all(tag) {
-            let id = s.split_whitespace().next().unwrap_or(s);
-            let iri = property_iri(id);
+            let (id, rest) = split_id(s);
+            let iri = property_iri(&id);
             insert_annotated(
                 &mut ont,
                 Component::SubAnnotationPropertyOf(SubAnnotationPropertyOf {
@@ -997,24 +997,22 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
                 }),
                 qualifier_anns(&b, s),
             );
-            if let Some(rest) = s.strip_prefix(id) {
-                if let Some((name, after)) = parse_quoted(rest.trim()) {
-                    assert_ann(&b, &mut ont, &iri, tag_prop(descr_prop), &name);
-                    // A synonym type's scope is the synonym property its
-                    // synonyms take.
-                    let scope = after.split_whitespace().next().filter(|s| !s.starts_with('{'));
-                    if let (true, Some(scope)) = (tag == "synonymtypedef", scope) {
-                        // `hasScope` and the synonym property it names are both
-                        // introduced here.
-                        ont.insert(Component::AnnotationAssertion(AnnotationAssertion {
-                            subject: AnnotationSubject::IRI(b.iri(iri.as_str())),
-                            ann: ann_iri(
-                                &b,
-                                tag_prop(&format!("{OIO}hasScope")),
-                                tag_prop(&tag_iri(scope)),
-                            ),
-                        }));
-                    }
+            if let Some((name, after)) = parse_quoted(rest.trim()) {
+                assert_ann(&b, &mut ont, &iri, tag_prop(descr_prop), &name);
+                // A synonym type's scope is the synonym property its
+                // synonyms take.
+                let scope = after.split_whitespace().next().filter(|s| !s.starts_with('{'));
+                if let (true, Some(scope)) = (tag == "synonymtypedef", scope) {
+                    // `hasScope` and the synonym property it names are both
+                    // introduced here.
+                    ont.insert(Component::AnnotationAssertion(AnnotationAssertion {
+                        subject: AnnotationSubject::IRI(b.iri(iri.as_str())),
+                        ann: ann_iri(
+                            &b,
+                            tag_prop(&format!("{OIO}hasScope")),
+                            tag_prop(&tag_iri(scope)),
+                        ),
+                    }));
                 }
             }
         }
@@ -1183,18 +1181,18 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
 /// its property.
 fn first_uses(header: &Stanza, stanzas: &[(String, Stanza)]) -> HashMap<String, NameUse> {
     // The property a clause names by an id, when it names one by a bare name.
-    fn property_of(c: &Clause) -> Option<std::borrow::Cow<'_, str>> {
+    fn property_of(c: &Clause) -> Option<String> {
         if c.tag == "property_value" {
             return property_of_value(c.value.trim()).map(|(id, _)| id).filter(|id| !id.contains(':'));
         }
-        let mut words = c.value.split_whitespace();
+        let mut words = clause_ids(&c.value);
         let first = words.next()?;
         let names_one = match c.tag.as_str() {
             "relationship" | "subsetdef" | "synonymtypedef" => true,
-            "intersection_of" => words.next().is_some_and(|w| !w.starts_with(['{', '!'])),
+            "intersection_of" => words.next().is_some(),
             _ => false,
         };
-        (names_one && !first.contains(':')).then_some(first.into())
+        (names_one && !first.contains(':')).then_some(first)
     }
     // Names as a hash map of them iterates.
     fn in_map_order<'a, T>(named: impl Iterator<Item = (&'a str, T)>) -> Vec<T> {
@@ -1209,11 +1207,7 @@ fn first_uses(header: &Stanza, stanzas: &[(String, Stanza)]) -> HashMap<String, 
         undecided.extend(typedef_id(kind, st).filter(|id| !id.contains(':')));
     }
     for st in std::iter::once(header).chain(stanzas.iter().map(|(_, st)| st)) {
-        for name in st.tags.iter().filter_map(property_of) {
-            if !undecided.contains(&*name) {
-                undecided.insert(name.into_owned());
-            }
-        }
+        undecided.extend(st.tags.iter().filter_map(property_of));
     }
     // A name an xref renames is that xref's IRI however it is used, and a tag of
     // the OBO vocabulary the property the vocabulary gives it.
@@ -1252,7 +1246,7 @@ fn first_uses(header: &Stanza, stanzas: &[(String, Stanza)]) -> HashMap<String, 
                     here.push((&c.tag, name.clone(), NameUse::Tag));
                 }
             }
-            if let Some(name) = property_of(c).and_then(|name| undecided.get(&*name)) {
+            if let Some(name) = property_of(c).and_then(|name| undecided.get(&name)) {
                 here.push((&c.tag, name.clone(), NameUse::Id));
             }
         }
@@ -1384,8 +1378,8 @@ fn strip_comment(line: &str) -> String {
             }
             b'"' => in_quote = !in_quote,
             b'!' if !in_quote => {
-                // A comment: trim trailing whitespace before it.
-                return line[..i].trim_end().to_string();
+                // A comment, and the spaces before it.
+                return line[..i].trim_end_matches(' ').to_string();
             }
             _ => {}
         }
@@ -1429,6 +1423,39 @@ fn ann_iri(b: &Build<RcStr>, prop: &str, iri: &str) -> Annotation<RcStr> {
         ap: b.annotation_property(prop),
         av: AnnotationValue::IRI(b.iri(iri)),
     }
+}
+
+/// The id a clause's text starts with and the text after it. A space (a tab is
+/// not one), a `{qualifier}` block and a comment end an id, and a backslash
+/// before a character that would makes it part of the id. The id is empty in a
+/// text that starts with none.
+fn split_id(text: &str) -> (String, &str) {
+    let text = text.trim_start_matches(' ');
+    let mut escaped = false;
+    let end = text
+        .find(|c: char| {
+            let ends = !escaped && matches!(c, ' ' | '{' | '!');
+            escaped = !escaped && c == '\\';
+            ends
+        })
+        .unwrap_or(text.len());
+    (unescape_obo(&text[..end]), &text[end..])
+}
+
+/// The id a clause's text starts with.
+fn clause_id(text: &str) -> String {
+    split_id(text).0
+}
+
+/// Every id a clause's text starts with, up to its `{qualifier}` block or its
+/// comment.
+fn clause_ids(text: &str) -> impl Iterator<Item = String> + '_ {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let (id, after) = split_id(rest);
+        rest = after;
+        (!id.is_empty()).then_some(id)
+    })
 }
 
 /// Split a clause's text into what precedes its `{qualifier}` block and the
@@ -1950,11 +1977,13 @@ fn assert_ann_typed(
 
 /// The id of the property a `property_value:` states, which may be quoted, and
 /// the text after it.
-fn property_of_value(v: &str) -> Option<(std::borrow::Cow<'_, str>, &str)> {
+fn property_of_value(v: &str) -> Option<(String, &str)> {
     if let Some((id, rest)) = parse_quoted(v) {
-        return Some((id.into(), rest.trim()));
+        return Some((id, rest.trim()));
     }
-    v.split_once(char::is_whitespace).map(|(id, rest)| (id.into(), rest.trim()))
+    let (id, rest) = split_id(v);
+    let value = rest.trim();
+    (!id.is_empty() && !value.is_empty()).then_some((id, value))
 }
 
 /// Emit an OBO `property_value:` tag as an annotation assertion. Forms:
@@ -1993,17 +2022,17 @@ fn property_value_annotation(
             })
         }
     } else {
-        let mut tokens = rest.split_whitespace();
-        let target = tokens.next().unwrap_or(rest);
-        match tokens.next() {
+        let mut ids = clause_ids(rest);
+        let target = ids.next().unwrap_or_default();
+        match ids.next() {
             // `REL value DATATYPE` with the value unquoted is a literal of that
             // datatype (`dc:date 2026-07-22T15:36:48Z xsd:dateTime`). Only a
             // bare value, alone or before `{…}` qualifiers, is an IRI.
-            Some(dt) if !dt.starts_with('{') => AnnotationValue::Literal(Literal::Datatype {
-                literal: unescape_obo(target),
-                datatype_iri: b.iri(expand_datatype(dt)),
+            Some(dt) => AnnotationValue::Literal(Literal::Datatype {
+                literal: target,
+                datatype_iri: b.iri(expand_datatype(&dt)),
             }),
-            _ => AnnotationValue::IRI(b.iri(property_iri(target))),
+            None => AnnotationValue::IRI(b.iri(property_iri(&target))),
         }
     };
     Some((Annotation { ann: Default::default(), ap: b.annotation_property(prop.as_str()), av }, anns))
@@ -2135,11 +2164,10 @@ fn frame_annotations_to_owl(
     ont: &mut SetOntology<RcStr>,
     st: &Stanza,
     iri: &str,
-    id: &str,
     default_ns: Option<&str>,
 ) {
     // Every frame carries its OBO id as an `oboInOwl:id` annotation.
-    assert_ann(b, ont, iri, tag_prop(&format!("{OIO}id")), id);
+    assert_clauses(b, ont, iri, st, "id", &format!("{OIO}id"));
 
     // EVERY `name:` clause, not just the first. One line is written per
     // `rdfs:label` (see the `name` emission), so a stanza can legitimately carry
@@ -2171,13 +2199,13 @@ fn frame_annotations_to_owl(
             // `hasSynonymType` annotation (matching the OBO→OWL mapping).
             let mut anns = dbxref_anns(b, rest);
             let before_brackets = rest.split('[').next().unwrap_or("");
-            let mut toks = before_brackets.split_whitespace();
+            let mut toks = clause_ids(before_brackets);
             toks.next(); // skip the scope token (EXACT/NARROW/…)
             if let Some(type_id) = toks.next() {
                 anns.push(ann_iri(
                     b,
                     tag_prop(&format!("{OIO}hasSynonymType")),
-                    &property_iri(type_id),
+                    &property_iri(&type_id),
                 ));
             }
             anns.extend(qualifier_anns(b, rest));
@@ -2195,12 +2223,12 @@ fn frame_annotations_to_owl(
     // at other entities, and that pointer is an **IRI** (e.g.
     // `<obo/UBERON_0000965>`), not a literal id string.
     for rb in st.all("replaced_by") {
-        let t = rb.split_whitespace().next().unwrap_or(rb);
-        assert_pointer(b, ont, iri, IAO_TERM_REPLACED_BY, t, qualifier_anns(b, rb));
+        let t = clause_id(rb);
+        assert_pointer(b, ont, iri, IAO_TERM_REPLACED_BY, &t, qualifier_anns(b, rb));
     }
     for c in st.all("consider") {
-        let t = c.split_whitespace().next().unwrap_or(c);
-        assert_pointer(b, ont, iri, &format!("{OIO}consider"), t, qualifier_anns(b, c));
+        let t = clause_id(c);
+        assert_pointer(b, ont, iri, &format!("{OIO}consider"), &t, qualifier_anns(b, c));
     }
     assert_clauses(b, ont, iri, st, "alt_id", &format!("{OIO}hasAlternativeId"));
 }
@@ -2299,14 +2327,13 @@ fn term_to_owl(
     };
     let iri = expand_curie(id);
     ont.insert(Component::DeclareClass(DeclareClass(b.class(iri.clone()))));
-    frame_annotations_to_owl(b, ont, st, &iri, id, default_ns);
+    frame_annotations_to_owl(b, ont, st, &iri, default_ns);
     custom_tags(b, ont, &iri, st, |tag| TERM_TAGS.contains(&tag));
     // Each alt_id is also materialised as its own *deprecated* class, merged
     // into (replaced_by) the primary term with obsolescence reason "terms
     // merged": owl:deprecated + IAO_0100001 + IAO_0000231.
     for a in st.all("alt_id") {
-        let t = a.split_whitespace().next().unwrap_or(a);
-        let alt = expand_curie(t);
+        let alt = expand_curie(a);
         if alt != *iri {
             ont.insert(Component::DeclareClass(DeclareClass(b.class(alt.as_str()))));
             assert_ann_typed(b, ont, &alt, OWL_DEPRECATED, "true", XSD_BOOLEAN);
@@ -2317,13 +2344,13 @@ fn term_to_owl(
 
     // Logical axioms.
     for parent in st.all("is_a") {
-        let pid = parent.split_whitespace().next().unwrap_or(parent);
+        let pid = clause_id(parent);
         let sub = clause_subject(b, ont, &iri, &parse_qualifiers(parent), class_level);
         insert_annotated(
             ont,
             Component::SubClassOf(SubClassOf {
                 sub,
-                sup: CE::Class(b.class(expand_curie(pid))),
+                sup: CE::Class(b.class(expand_curie(&pid))),
             }),
             qualifier_anns(b, parent),
         );
@@ -2332,32 +2359,32 @@ fn term_to_owl(
     // relation is a metadata tag, otherwise the term's subclass axiom of the
     // relation expression the line's qualifiers make, annotated with the rest.
     for rel in st.all("relationship") {
-        let mut parts = rel.split_whitespace();
+        let mut parts = clause_ids(rel);
         if let (Some(r), Some(target)) = (parts.next(), parts.next()) {
-            let rel_iri = expand_curie(r);
+            let rel_iri = expand_curie(&r);
             if metadata_tags.contains(&rel_iri) {
                 insert_annotated(
                     ont,
                     Component::AnnotationAssertion(AnnotationAssertion {
                         subject: AnnotationSubject::IRI(b.iri(iri.as_str())),
-                        ann: ann_iri(b, &rel_iri, &expand_curie(target)),
+                        ann: ann_iri(b, &rel_iri, &expand_curie(&target)),
                     }),
                     qualifier_anns(b, rel),
                 );
             } else {
                 let quals = parse_qualifiers(rel);
                 let sub = clause_subject(b, ont, &iri, &quals, class_level);
-                let sup = relation_ce(b, ont, r, target, &quals, class_level);
+                let sup = relation_ce(b, ont, &r, &target, &quals, class_level);
                 insert_annotated(ont, Component::SubClassOf(SubClassOf { sub, sup }), quals_anns(b, &quals));
             }
         }
     }
     for d in st.all("disjoint_from") {
-        let did = d.split_whitespace().next().unwrap_or(d);
+        let did = clause_id(d);
         let sub = clause_subject(b, ont, &iri, &parse_qualifiers(d), class_level);
         insert_annotated(
             ont,
-            Component::DisjointClasses(DisjointClasses(vec![sub, CE::Class(b.class(expand_curie(did)))])),
+            Component::DisjointClasses(DisjointClasses(vec![sub, CE::Class(b.class(expand_curie(&did)))])),
             qualifier_anns(b, d),
         );
     }
@@ -2368,10 +2395,7 @@ fn term_to_owl(
         let mut anns: Vec<Annotation<RcStr>> = Vec::new();
         for line in inter {
             anns.extend(qualifier_anns(b, line));
-            // Strip the trailing `{…}` qualifier block before tokenizing operands.
-            let body = line.split('{').next().unwrap_or(line);
-            let toks: Vec<&str> = body.split_whitespace().collect();
-            match toks.as_slice() {
+            match clause_ids(line).collect::<Vec<_>>().as_slice() {
                 [genus] => conj.push(CE::Class(b.class(expand_curie(genus)))),
                 [rel, filler] => {
                     conj.push(relation_ce(b, ont, rel, filler, &parse_qualifiers(line), class_level))
@@ -2397,9 +2421,8 @@ fn term_to_owl(
         let mut anns: Vec<Annotation<RcStr>> = Vec::new();
         for line in union {
             anns.extend(qualifier_anns(b, line));
-            let body = line.split('{').next().unwrap_or(line);
-            if let Some(member) = body.split_whitespace().next() {
-                disj.push(CE::Class(b.class(expand_curie(member))));
+            if let Some(member) = clause_ids(line).next() {
+                disj.push(CE::Class(b.class(expand_curie(&member))));
             }
         }
         if disj.len() >= 2 {
@@ -2414,11 +2437,11 @@ fn term_to_owl(
         }
     }
     for line in st.all("equivalent_to") {
-        let eq = line.split_whitespace().next().unwrap_or(line);
+        let eq = clause_id(line);
         let sub = clause_subject(b, ont, &iri, &parse_qualifiers(line), class_level);
         insert_annotated(
             ont,
-            Component::EquivalentClasses(EquivalentClasses(vec![sub, CE::Class(b.class(expand_curie(eq)))])),
+            Component::EquivalentClasses(EquivalentClasses(vec![sub, CE::Class(b.class(expand_curie(&eq)))])),
             qualifier_anns(b, line),
         );
     }
@@ -2455,7 +2478,7 @@ fn typedef_to_owl(
             b.object_property(iri.clone()),
         )));
     }
-    assert_ann(b, ont, &iri, tag_prop(&format!("{OIO}id")), id);
+    assert_clauses(b, ont, &iri, st, "id", &format!("{OIO}id"));
     // Every `name:` clause — see the term reader above.
     assert_clauses(b, ont, &iri, st, "name", RDFS_LABEL);
     frame_namespace(b, ont, &iri, st, default_ns);
@@ -2524,12 +2547,12 @@ fn typedef_to_owl(
     // release carries is lost.
     boolean_tags(b, ont, &iri, st, &[("is_obsolete", OWL_DEPRECATED), ("builtin", OIO_BUILTIN), ("is_anonymous", OIO_IS_ANONYMOUS)]);
     for rb in st.all("replaced_by") {
-        let t = rb.split_whitespace().next().unwrap_or(rb);
-        assert_pointer(b, ont, &iri, IAO_TERM_REPLACED_BY, t, qualifier_anns(b, rb));
+        let t = clause_id(rb);
+        assert_pointer(b, ont, &iri, IAO_TERM_REPLACED_BY, &t, qualifier_anns(b, rb));
     }
     for c in st.all("consider") {
-        let t = c.split_whitespace().next().unwrap_or(c);
-        assert_pointer(b, ont, &iri, &format!("{OIO}consider"), t, qualifier_anns(b, c));
+        let t = clause_id(c);
+        assert_pointer(b, ont, &iri, &format!("{OIO}consider"), &t, qualifier_anns(b, c));
     }
     // The OBO macro tags map back to their IAO annotation properties (the value is
     // a quoted Manchester template, so the leading `"` must be consumed).
@@ -2550,10 +2573,10 @@ fn typedef_to_owl(
         if let Some((text, rest)) = parse_quoted(syn.trim()) {
             let mut anns = dbxref_anns(b, rest);
             let before_brackets = rest.split('[').next().unwrap_or("");
-            let mut toks = before_brackets.split_whitespace();
+            let mut toks = clause_ids(before_brackets);
             toks.next();
             if let Some(type_id) = toks.next() {
-                anns.push(ann_iri(b, tag_prop(&format!("{OIO}hasSynonymType")), &property_iri(type_id)));
+                anns.push(ann_iri(b, tag_prop(&format!("{OIO}hasSynonymType")), &property_iri(&type_id)));
             }
             anns.extend(qualifier_anns(b, rest));
             anns.extend(quals_anns(b, &c.quals));
@@ -2567,9 +2590,8 @@ fn typedef_to_owl(
             "equivalent_to", "disjoint_from", "intersection_of", "union_of", "relationship",
         ] {
             for v in st.all(tag) {
-                let (head, quals) = split_qualifier_block(v);
-                if let Some(first) = head.split_whitespace().next() {
-                    assert_ann_with(b, ont, &iri, &tag_iri(tag), first, qualifier_anns(b, quals));
+                if let Some(first) = clause_ids(v).next() {
+                    assert_ann_with(b, ont, &iri, &tag_iri(tag), &first, qualifier_anns(b, v));
                 }
             }
         }
@@ -2587,28 +2609,27 @@ fn typedef_to_owl(
         }
     }
     for line in st.all("is_a") {
-        let parent = line.split_whitespace().next().unwrap_or(line);
+        let parent = clause_id(line);
         let axiom = Component::SubObjectPropertyOf(SubObjectPropertyOf {
             sub: horned_owl::model::SubObjectPropertyExpression::ObjectPropertyExpression(
                 OPE::ObjectProperty(b.object_property(iri.clone())),
             ),
-            sup: OPE::ObjectProperty(b.object_property(property_iri(parent))),
+            sup: OPE::ObjectProperty(b.object_property(property_iri(&parent))),
         });
         insert_annotated(ont, axiom, qualifier_anns(b, line));
     }
     for rel in st.all("relationship") {
-        let (head, quals) = split_qualifier_block(rel);
-        let mut parts = head.split_whitespace();
+        let mut parts = clause_ids(rel);
         if let (Some(r), Some(target)) = (parts.next(), parts.next()) {
-            let rel_iri = expand_curie(r);
+            let rel_iri = expand_curie(&r);
             if metadata_tags.contains(&rel_iri) {
                 insert_annotated(
                     ont,
                     Component::AnnotationAssertion(AnnotationAssertion {
                         subject: AnnotationSubject::IRI(b.iri(iri.as_str())),
-                        ann: ann_iri(b, &rel_iri, &expand_curie(target)),
+                        ann: ann_iri(b, &rel_iri, &expand_curie(&target)),
                     }),
-                    qualifier_anns(b, quals),
+                    qualifier_anns(b, rel),
                 );
             }
         }
@@ -2616,23 +2637,23 @@ fn typedef_to_owl(
     // An object property's `equivalent_to:` and `disjoint_from:` relate it to
     // another object property.
     for line in st.all("equivalent_to") {
-        let other = line.split_whitespace().next().unwrap_or(line);
+        let other = clause_id(line);
         insert_annotated(
             ont,
             Component::EquivalentObjectProperties(horned_owl::model::EquivalentObjectProperties(vec![
                 OPE::ObjectProperty(b.object_property(iri.clone())),
-                OPE::ObjectProperty(b.object_property(property_iri(other))),
+                OPE::ObjectProperty(b.object_property(property_iri(&other))),
             ])),
             qualifier_anns(b, line),
         );
     }
     for line in st.all("disjoint_from") {
-        let other = line.split_whitespace().next().unwrap_or(line);
+        let other = clause_id(line);
         insert_annotated(
             ont,
             Component::DisjointObjectProperties(horned_owl::model::DisjointObjectProperties(vec![
                 OPE::ObjectProperty(b.object_property(iri.clone())),
-                OPE::ObjectProperty(b.object_property(property_iri(other))),
+                OPE::ObjectProperty(b.object_property(property_iri(&other))),
             ])),
             qualifier_anns(b, line),
         );
@@ -2643,34 +2664,30 @@ fn typedef_to_owl(
     // (`{IAO:0000116="This is redundant with the more specific …"}`) on an obo→obo
     // trip. The writer emits them, so the reader has to keep them.
     for d in st.all("domain") {
-        let (head, quals) = split_qualifier_block(d);
-        let d = head.split_whitespace().next().unwrap_or(head);
         insert_annotated(
             ont,
             Component::ObjectPropertyDomain(ObjectPropertyDomain {
                 ope: OPE::ObjectProperty(b.object_property(iri.clone())),
-                ce: CE::Class(b.class(expand_curie(d))),
+                ce: CE::Class(b.class(expand_curie(&clause_id(d)))),
             }),
-            qualifier_anns(b, quals),
+            qualifier_anns(b, d),
         );
     }
     for r in st.all("range") {
-        let (head, quals) = split_qualifier_block(r);
-        let r = head.split_whitespace().next().unwrap_or(head);
         insert_annotated(
             ont,
             Component::ObjectPropertyRange(ObjectPropertyRange {
                 ope: OPE::ObjectProperty(b.object_property(iri.clone())),
-                ce: CE::Class(b.class(expand_curie(r))),
+                ce: CE::Class(b.class(expand_curie(&clause_id(r)))),
             }),
-            qualifier_anns(b, quals),
+            qualifier_anns(b, r),
         );
     }
     for line in st.all("inverse_of") {
-        let inv = line.split_whitespace().next().unwrap_or(line);
+        let inv = clause_id(line);
         let axiom = Component::InverseObjectProperties(InverseObjectProperties(
             OPE::ObjectProperty(b.object_property(iri.clone())),
-            OPE::ObjectProperty(b.object_property(property_iri(inv))),
+            OPE::ObjectProperty(b.object_property(property_iri(&inv))),
         ));
         insert_annotated(ont, axiom, qualifier_anns(b, line));
     }
@@ -2679,11 +2696,8 @@ fn typedef_to_owl(
     // chain that holds in both directions, which OWL cannot state.
     let chains = st.all("holds_over_chain").map(|c| (c, false)).chain(st.all("equivalent_to_chain").map(|c| (c, true)));
     for (chain, reversible) in chains {
-        let links: Vec<OPE<RcStr>> = chain
-            .split_whitespace()
-            .take_while(|t| !t.starts_with('{') && !t.starts_with('!'))
-            .map(|t| OPE::ObjectProperty(b.object_property(property_iri(t))))
-            .collect();
+        let links: Vec<OPE<RcStr>> =
+            clause_ids(chain).map(|t| OPE::ObjectProperty(b.object_property(property_iri(&t)))).collect();
         if links.len() >= 2 {
             let axiom = Component::SubObjectPropertyOf(SubObjectPropertyOf {
                 sub: horned_owl::model::SubObjectPropertyExpression::ObjectPropertyChain(links),
@@ -2696,11 +2710,11 @@ fn typedef_to_owl(
     }
     // `transitive_over: R` → `this ∘ R ⊑ this`.
     for line in st.all("transitive_over") {
-        let to = line.split_whitespace().next().unwrap_or(line);
+        let to = clause_id(line);
         let axiom = Component::SubObjectPropertyOf(SubObjectPropertyOf {
             sub: horned_owl::model::SubObjectPropertyExpression::ObjectPropertyChain(vec![
                 OPE::ObjectProperty(b.object_property(iri.clone())),
-                OPE::ObjectProperty(b.object_property(property_iri(to))),
+                OPE::ObjectProperty(b.object_property(property_iri(&to))),
             ]),
             sup: OPE::ObjectProperty(b.object_property(iri.clone())),
         });
@@ -2725,24 +2739,24 @@ fn instance_to_owl(
     ont.insert(Component::DeclareNamedIndividual(DeclareNamedIndividual(
         b.named_individual(iri.as_str()),
     )));
-    frame_annotations_to_owl(b, ont, st, &iri, id, default_ns);
+    frame_annotations_to_owl(b, ont, st, &iri, default_ns);
     custom_tags(b, ont, &iri, st, |tag| TERM_TAGS.contains(&tag) || tag == "instance_of");
     for class in st.all("instance_of") {
-        let cid = class.split_whitespace().next().unwrap_or(class);
+        let cid = clause_id(class);
         insert_annotated(
             ont,
             Component::ClassAssertion(ClassAssertion {
-                ce: CE::Class(b.class(expand_curie(cid))),
+                ce: CE::Class(b.class(expand_curie(&cid))),
                 i: Individual::Named(b.named_individual(iri.as_str())),
             }),
             qualifier_anns(b, class),
         );
     }
     for rel in st.all("relationship") {
-        let mut parts = rel.split_whitespace();
+        let mut parts = clause_ids(rel);
         let (Some(r), Some(target)) = (parts.next(), parts.next()) else { continue };
-        let rel_iri = expand_curie(r);
-        let target_iri = expand_curie(target);
+        let rel_iri = expand_curie(&r);
+        let target_iri = expand_curie(&target);
         let component = if metadata_tags.contains(&rel_iri) {
             Component::AnnotationAssertion(AnnotationAssertion {
                 subject: AnnotationSubject::IRI(b.iri(iri.as_str())),
@@ -2755,7 +2769,7 @@ fn instance_to_owl(
                 b.named_individual(target_iri.as_str()),
             )));
             Component::ObjectPropertyAssertion(ObjectPropertyAssertion {
-                ope: OPE::ObjectProperty(b.object_property(property_iri(r))),
+                ope: OPE::ObjectProperty(b.object_property(property_iri(&r))),
                 from: Individual::Named(b.named_individual(iri.as_str())),
                 to: Individual::Named(b.named_individual(target_iri)),
             })
@@ -2816,6 +2830,41 @@ struct Ctx {
 /// The OBO identifier of an entity, as the writer spells it: a CURIE in the
 /// document's own prefixes, or the full IRI.
 pub struct IdCtx(Ctx);
+
+/// The shorthand that is the id of each of `entities`, which have several: the
+/// first of them, in the order the ontology holds an entity's annotations.
+fn first_shorthands(model: &Model, entities: &std::collections::HashSet<&str>) -> HashMap<String, String> {
+    if entities.is_empty() {
+        return HashMap::new();
+    }
+    let order = model.natural_order();
+    let mut assertions = 0;
+    let mut of: HashMap<&str, Vec<(i32, Option<&str>)>> = HashMap::new();
+    for ac in model.ont.iter() {
+        let Component::AnnotationAssertion(aa) = &ac.component else { continue };
+        assertions += 1;
+        let AnnotationSubject::IRI(entity) = &aa.subject else { continue };
+        if !entities.contains(entity.as_ref()) {
+            continue;
+        }
+        let property = aa.ann.ap.0.as_ref();
+        let hash = crate::owlapi_hash::annotation_assertion_hash(entity, property, &aa.ann.av, &ac.ann, order);
+        let shorthand = match &aa.ann.av {
+            AnnotationValue::Literal(l) if property.strip_prefix(OIO) == Some("shorthand") => Some(l.literal().as_str()),
+            _ => None,
+        };
+        of.entry(entity).or_default().push((hash, shorthand));
+    }
+    let mut first = HashMap::new();
+    for (entity, annotations) in of {
+        let hashes: Vec<i32> = annotations.iter().map(|(hash, _)| *hash).collect();
+        let held = crate::owlapi_hash::subject_assertion_order(&hashes, hashes.len(), assertions);
+        if let Some(shorthand) = held.into_iter().find_map(|i| annotations[i].1) {
+            first.insert(entity.to_string(), shorthand.to_string());
+        }
+    }
+    first
+}
 
 impl IdCtx {
     pub fn new(model: &Model) -> IdCtx {
@@ -2905,6 +2954,7 @@ impl Ctx {
                 .then_with(|| b.0.cmp(&a.0))
         });
         let mut shorthands = HashMap::new();
+        let mut several: std::collections::HashSet<&str> = Default::default();
         let mut metadata_tags: std::collections::HashSet<String> = std::collections::HashSet::new();
         for ac in model.ont.iter() {
             if let Component::AnnotationAssertion(aa) = &ac.component {
@@ -2917,7 +2967,9 @@ impl Ctx {
                             Literal::Language { literal, .. } => literal,
                             Literal::Datatype { literal, .. } => literal,
                         };
-                        shorthands.insert(subj.as_ref().to_string(), text.clone());
+                        if shorthands.insert(subj.as_ref().to_string(), text.clone()).is_some() {
+                            several.insert(subj.as_ref());
+                        }
                     }
                 } else if aa.ann.ap.0.as_ref() == format!("{OIO}is_metadata_tag") {
                     if let AnnotationSubject::IRI(subj) = &aa.subject {
@@ -2926,6 +2978,7 @@ impl Ctx {
                 }
             }
         }
+        shorthands.extend(first_shorthands(model, &several));
         // The ontology-level `oboInOwl:default-namespace` annotation, if present.
         let default_namespace = model.ont.iter().find_map(|ac| {
             if let Component::OntologyAnnotation(oa) = &ac.component {
@@ -4261,17 +4314,17 @@ pub fn save<W: Write>(model: &Model, writer: &mut W) -> Result<()> {
     // value — which is the order that settles where two tags of one rank fall.
     let mut header: Vec<HeaderClause> = Vec::new();
     for imp in &imports {
-        header.push(HeaderClause::new("import", imp, None, imp.clone()));
+        header.push(HeaderClause::new("import", imp, None, escape_name(imp)));
     }
     {
         // An ANONYMOUS ontology still has the tag, with an empty value: the
         // fourteen `*-minimal.obo` subsets are written from ontologies that carry
         // no IRI, and each has a bare `ontology: ` line.
         let short = ont_iri.as_deref().map(ontology_name).unwrap_or_default();
-        header.push(HeaderClause::new("ontology", &short, None, short.clone()));
+        header.push(HeaderClause::new("ontology", &short, None, escape_name(&short)));
     }
     if let Some(dv) = data_version(ont_iri.as_deref(), ont_version_iri.as_deref()) {
-        header.push(HeaderClause::new("data-version", &dv, None, dv.clone()));
+        header.push(HeaderClause::new("data-version", &dv, None, escape_name(&dv)));
     }
     header_anns.sort_by(|(a, _), (b, _)| {
         crate::owlapi_hash::iri_cmp(a.ap.0.as_ref(), b.ap.0.as_ref())
@@ -5974,7 +6027,7 @@ fn qualifier_iri_value(ctx: &Ctx, iri: &str) -> String {
 ///   parts joined by `_`, the last by `:` (`NCBITaxon_Union_0000030` →
 ///   `NCBITaxon_Union:0000030`).
 /// - Else the IRI itself.
-fn iri_identifier(iri: &str) -> String {
+pub(crate) fn iri_identifier(iri: &str) -> String {
     let id = match iri.rfind('/') {
         Some(i) => &iri[i + 1..],
         None => iri,
@@ -7104,7 +7157,7 @@ fn write_stanza<W: Write>(
     for (ns, anns) in nss {
         writeln!(writer, "namespace: {}{}", escape_name(ns), clause_quals(ctx, anns))?;
     }
-    write_sorted(writer, "alt_id", sd.alt_ids.iter().map(|(a, anns)| (fold(a), format!("{a}{}", clause_quals(ctx, anns)))).collect())?;
+    write_sorted(writer, "alt_id", sd.alt_ids.iter().map(|(a, anns)| (fold(a), format!("{}{}", escape_name(a), clause_quals(ctx, anns)))).collect())?;
     // One `def:` clause per distinct IAO:0000115 definition. A term
     // with several (e.g. EFO_0004253's two MeSH-sourced defs, or AfPO defs that share
     // text but differ in `def=` source) yields one line each, ordered by
@@ -7160,7 +7213,7 @@ fn write_stanza<W: Write>(
             owlapi_aa_axiom_hash(iri, &format!("{OIO}inSubset"), raw, *is_iri, coll), aa_cap);
         (
             format!("{}\u{1}{bucket:020}", fold(s)),
-            format!("{s}{}", render_quals(&quals_with_xrefs_hashset(&dbxrefs, &quals))),
+            format!("{}{}", escape_name(s), render_quals(&quals_with_xrefs_hashset(&dbxrefs, &quals))),
         )
     }).collect())?;
     write_sorted_dedup(writer, "synonym", sd.synonyms.iter().filter(|(_, t, _, _)| !t.is_empty()).map(|(scope, text, lang, anns)| {
@@ -7394,7 +7447,7 @@ fn write_stanza<W: Write>(
             // GCI alike — tie and fall to the SubClassOf axiom-set bucket order.
             let bucket = owlapi_aa_bucket(*hash, subclass_cap);
             let key = format!("{}\u{0}{}\u{1}{bucket:020}", fold(p), p);
-            (key, format!("{p}{}{}", render_quals(&quals), label_comment(labels, &[p])))
+            (key, format!("{}{}{}", escape_name(p), render_quals(&quals), label_comment(labels, &[p])))
         }).chain(tag_value_clauses(ctx, labels, sd, "is_a")).collect())?;
         // A genus line (one token) always precedes the differentiae, which are then
         // sorted among themselves — the clause key leads with its argument count.
@@ -7416,26 +7469,26 @@ fn write_stanza<W: Write>(
             let value = toks.join(" ");
             (
                 format!("{}\u{0}{}\u{0}{value}", toks.len(), fold(&value)),
-                format!("{value}{}{}", render_quals(&quals), label_comment_pred(labels, &declared_prefixes, &refs)),
+                format!("{}{}{}", escape_name(&value), render_quals(&quals), label_comment_pred(labels, &declared_prefixes, &refs)),
             )
         }).chain(tag_value_clauses(ctx, labels, sd, "intersection_of").into_iter().map(|(key, line)| (format!("1\u{0}{key}"), line))).collect())?;
         let union_of: Vec<(String, String)> = sd
             .union_of
             .iter()
             .filter(|_| sd.union_of.len() >= 2)
-            .map(|u| (fold(u), format!("{u}{}", label_comment(labels, &[u]))))
+            .map(|u| (fold(u), format!("{}{}", escape_name(u), label_comment(labels, &[u]))))
             .chain(tag_value_clauses(ctx, labels, sd, "union_of"))
             .collect();
         write_sorted(writer, "union_of", union_of)?;
         write_sorted(writer, "equivalent_to", sd.equivalent_to.iter().map(|(e, anns)| {
             let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(e), format!("{e}{}{}", render_quals(&quals), label_comment(labels, &[e])))
+            (fold(e), format!("{}{}{}", escape_name(e), render_quals(&quals), label_comment(labels, &[e])))
         }).chain(tag_value_clauses(ctx, labels, sd, "equivalent_to")).collect())?;
         write_sorted(writer, "disjoint_from", sd.disjoint_from.iter().map(|(dj, anns)| {
             let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(dj), format!("{dj}{}{}", render_quals(&quals), label_comment(labels, &[dj])))
+            (fold(dj), format!("{}{}{}", escape_name(dj), render_quals(&quals), label_comment(labels, &[dj])))
         }).chain(tag_value_clauses(ctx, labels, sd, "disjoint_from")).collect())?;
         // In a [Term], the deferred shorthand-IRI annotations are `relationship:`s.
         let mut all_rels: Vec<(String, String, BTreeSet<Annotation<RcStr>>, Vec<(String, String)>, i32)> =
@@ -7471,7 +7524,7 @@ fn write_stanza<W: Write>(
             // clauses tie and break in the SubClassOf axiom-set bucket order.
             let bucket = owlapi_aa_bucket(*hash, subclass_cap);
             let key = format!("{}\u{0}{r} {t}\u{1}{bucket:020}", fold(&format!("{r} {t}")));
-            (key, format!("{r} {t}{}{}", render_quals(&quals), label_comment_pred(labels, &declared_prefixes, &[r, t])))
+            (key, format!("{} {}{}{}", escape_name(r), escape_name(t), render_quals(&quals), label_comment_pred(labels, &declared_prefixes, &[r, t])))
         }).chain(tag_value_clauses(ctx, labels, sd, "relationship")).collect())?;
         write_sorted(writer, "property_value", property_values)?;
     } else if typedef {
@@ -7493,7 +7546,7 @@ fn write_stanza<W: Write>(
                 let bucket = owlapi_aa_bucket(*hash, cap);
                 (
                     format!("{}\u{0}{v}\u{1}{bucket:020}", fold(v)),
-                    format!("{v}{}{}", render_quals(&quals), label_comment(labels, &[v])),
+                    format!("{}{}{}", escape_name(v), render_quals(&quals), label_comment(labels, &[v])),
                 )
             }).chain(tag_value_clauses(ctx, labels, sd, tag)).collect())?;
         }
@@ -7528,12 +7581,12 @@ fn write_stanza<W: Write>(
             if transitive {
                 transitive_over.push((
                     format!("{}\u{0}{second}\u{1}{bucket:020}", fold(second)),
-                    format!("{second}{quals}{}", label_comment(labels, &[second])),
+                    format!("{}{quals}{}", escape_name(second), label_comment(labels, &[second])),
                 ));
             } else {
                 let value = format!("{first} {second}");
                 let clauses = if reversible.is_some() { &mut equivalent_to_chain } else { &mut chains };
-                clauses.push((format!("{}\u{0}{value}\u{1}{bucket:020}", fold(&value)), format!("{value}{quals}")));
+                clauses.push((format!("{}\u{0}{value}\u{1}{bucket:020}", fold(&value)), format!("{}{quals}", escape_name(&value))));
             }
         }
         chains.extend(tag_value_clauses(ctx, labels, sd, "holds_over_chain"));
@@ -7551,7 +7604,7 @@ fn write_stanza<W: Write>(
         write_sorted(writer, "is_a", sd.sub_property_of.iter().map(|(sp, anns)| {
             let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(sp), format!("{sp}{}{}", render_quals(&quals), label_comment(labels, &[sp])))
+            (fold(sp), format!("{}{}{}", escape_name(sp), render_quals(&quals), label_comment(labels, &[sp])))
         }).chain(tag_value_clauses(ctx, labels, sd, "is_a")).collect())?;
         write_sorted(writer, "intersection_of", tag_value_clauses(ctx, labels, sd, "intersection_of"))?;
         write_sorted(writer, "union_of", tag_value_clauses(ctx, labels, sd, "union_of"))?;
@@ -7560,17 +7613,17 @@ fn write_stanza<W: Write>(
         write_sorted(writer, "equivalent_to", sd.equivalent_to.iter().map(|(e, anns)| {
             let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(e), format!("{e}{}{}", render_quals(&quals), label_comment(labels, &[e])))
+            (fold(e), format!("{}{}{}", escape_name(e), render_quals(&quals), label_comment(labels, &[e])))
         }).chain(tag_value_clauses(ctx, labels, sd, "equivalent_to")).collect())?;
         write_sorted(writer, "disjoint_from", sd.disjoint_from.iter().map(|(dj, anns)| {
             let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(dj), format!("{dj}{}{}", render_quals(&quals), label_comment(labels, &[dj])))
+            (fold(dj), format!("{}{}{}", escape_name(dj), render_quals(&quals), label_comment(labels, &[dj])))
         }).chain(tag_value_clauses(ctx, labels, sd, "disjoint_from")).collect())?;
         write_sorted(writer, "inverse_of", sd.inverse_of.iter().map(|(inv, anns)| {
             let (dbxrefs, quals) = ax_ann_pieces(ctx, anns);
             let quals = quals_with_xrefs(&dbxrefs, &quals);
-            (fold(inv), format!("{inv}{}{}", render_quals(&quals), label_comment(labels, &[inv])))
+            (fold(inv), format!("{}{}{}", escape_name(inv), render_quals(&quals), label_comment(labels, &[inv])))
         }).chain(tag_value_clauses(ctx, labels, sd, "inverse_of")).collect())?;
         transitive_over.extend(tag_value_clauses(ctx, labels, sd, "transitive_over"));
         write_sorted(writer, "transitive_over", transitive_over)?;
@@ -7587,7 +7640,7 @@ fn write_stanza<W: Write>(
             let quals = quals_relationship(&dbxrefs, &quals, &[]);
             (
                 format!("{}\u{0}{class}", fold(class)),
-                format!("{class}{}{}", render_quals(&quals), label_comment(labels, &[class])),
+                format!("{}{}{}", escape_name(class), render_quals(&quals), label_comment(labels, &[class])),
             )
         }).collect())?;
         write_sorted(writer, "relationship", sd.assertions.iter().map(|(r, t, anns)| {
@@ -7596,7 +7649,7 @@ fn write_stanza<W: Write>(
             let value = format!("{r} {t}");
             (
                 format!("{}\u{0}{value}", fold(&value)),
-                format!("{value}{}{}", render_quals(&quals), label_comment_pred(labels, &declared_prefixes, &[r, t])),
+                format!("{}{}{}", escape_name(&value), render_quals(&quals), label_comment_pred(labels, &declared_prefixes, &[r, t])),
             )
         }).collect())?;
         // `relationship:` in an [Instance] is an object property assertion, so the
@@ -7620,7 +7673,7 @@ fn write_stanza<W: Write>(
             // set like xref/def/synonym (not the ascending property/value sort), so
             // their block order is hash-bucket order, not alphabetical.
             let quals = quals_with_xrefs_hashset(&dbxrefs, &quals);
-            (fold(v), format!("{v}{}", render_quals(&quals)))
+            (fold(v), format!("{}{}", escape_name(v), render_quals(&quals)))
         }).collect())?;
     }
     // The clauses of a repeated tag sort by value, case-insensitively and then
@@ -7813,8 +7866,9 @@ fn escape_unquoted(s: &str) -> String {
 }
 
 /// Escaping for an unquoted value other than a `comment:` (`name:`,
-/// `namespace:`, `created_by:`, `owl-axioms:` …): as `escape_unquoted`, plus the
-/// double quote.
+/// `namespace:`, `created_by:`, `owl-axioms:`, the ids of `is_a:` and
+/// `relationship:` …): as `escape_unquoted`, plus the double quote. The id of a
+/// frame, and the ids and IRIs of a `property_value:`, are not escaped by it.
 fn escape_name(s: &str) -> String {
     escape_unquoted(s).replace('"', "\\\"")
 }

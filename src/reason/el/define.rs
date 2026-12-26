@@ -10,8 +10,8 @@
 //! together. Saturation only ever adds conclusions, and what it ends with is
 //! the least set the rules are closed over, whatever order they fire in; so
 //! starting from what the ontology alone concludes reaches the same set.
-//! (Union elimination is outside that argument, and [`Definable::of`] refuses an
-//! ontology it applies to.)
+//! Union elimination is outside that argument, since what it concludes depends on
+//! the order it draws conclusions in; a [`Definable`] is classified without it.
 
 use std::cell::UnsafeCell;
 use std::ops::Deref;
@@ -34,17 +34,13 @@ pub struct Definable {
 }
 
 impl Definable {
-    /// Classify `model`, to take definitions over `roles`; `None` where the
-    /// reasoner in force eliminates unions and the ontology has some, because
-    /// which conclusions that draws depends on the order it draws them in.
-    pub fn of<'r>(model: &Model, roles: impl IntoIterator<Item = &'r str>) -> Option<Definable> {
+    /// Classify `model`, to take definitions over `roles`.
+    pub fn of<'r>(model: &Model, roles: impl IntoIterator<Item = &'r str>) -> Definable {
+        let _unions = eliminate_unions(false);
         let _mem_guard = spawn_mem_watchdog();
         let t0 = crate::time::Instant::now();
         let timing = std::env::var_os("OWLMAKE_TIMING").is_some();
         let mut builder = Reasoner::normalize(model, &[], t0, timing);
-        if builder.whelk && !builder.unions.is_empty() {
-            return None;
-        }
         builder.inline_passthrough_conjunctions(timing);
         let roles: Vec<RId> =
             roles.into_iter().filter_map(|r| builder.role_to_rid.get(r).copied()).collect();
@@ -77,7 +73,7 @@ impl Definable {
             status!("el: saturated in {:.1}s [RSS {} MB]", t0.elapsed().as_secs_f64(), vmrss_mb());
         }
         let classified = builder.classified(State::default(), false);
-        Some(Definable { builder, ax, shared, classified, roles })
+        Definable { builder, ax, shared, classified, roles }
     }
 
     /// The classification of the ontology with `name ≡ role some filler` in it,
@@ -570,7 +566,7 @@ mod tests {
             let (model, mut made) = ontology(seed);
             // A definition is over one of the roles given and no other.
             let roles: Vec<String> = (0..1 + made.n.below(2)).map(|_| format!("urn:r{}", made.n.below(5))).collect();
-            let mut ontology = Definable::of(&model, roles.iter().map(String::as_str)).expect("no unions");
+            let mut ontology = Definable::of(&model, roles.iter().map(String::as_str));
             for _ in 0..4 {
                 // One past those the ontology's axioms are made of, for a name
                 // it may not have.
