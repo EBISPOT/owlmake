@@ -188,8 +188,9 @@ pub struct OdkRepo {
     pub assumed: Vec<(String, crate::plan::Case)>,
 }
 
-/// Resolve a repository's build configuration: the main file, then the override
-/// file it includes last, whose assignments and rules therefore win.
+/// Resolve a repository's build configuration: the main file, with each file it
+/// includes read where its line stands. The standard one includes the override file
+/// last, whose assignments and rules therefore win.
 ///
 /// `flags` binds switches to a chosen value before the parse, because the
 /// conditionals are evaluated as the file is read and so decide which rules the
@@ -240,13 +241,7 @@ fn parse_configuration_under(
     // working directory; record it so relative paths resolve there rather than
     // against the process cwd.
     make.base_dir = Some(dir.to_path_buf());
-    let make_id = make.expand("$(ONT)").trim().to_string();
-    if !make_id.is_empty() {
-        let override_mk = dir.join(format!("{make_id}.Makefile"));
-        if override_mk.exists() {
-            make.overlay_file(&override_mk)?;
-        }
-    }
+    make.refuse_files_not_read();
     // The release version is a run input too, so the configuration resolves it to
     // a reference and records what it defaults to.
     make.name_prerequisites_as_ruled();
@@ -296,7 +291,8 @@ fn configuration_under(
             // that file states them under this resolution's switches. Where it
             // has no rule for a target here, the target has none either.
             if !changed.is_empty() {
-                let generated = makefile::MakeModel::parse_file_with_flags(&dir.join("Makefile"), seeded, under)?;
+                let own = standard.map(|config| format!("{}.Makefile", config.id)).unwrap_or_default();
+                let generated = makefile::MakeModel::parse_without(&dir.join("Makefile"), &own, seeded, under)?;
                 for target in changed {
                     match generated.rules.get(target) {
                         Some(rule) => make.rules.insert(target.clone(), rule.clone()),
@@ -438,6 +434,7 @@ fn configuration_under(
             make.mirrors_made_of = spec.imports.iter().filter_map(crate::spec::ImportSpec::mirror_made_of).collect();
         }
     }
+    make.refuse_files_not_read();
     make.name_prerequisites_as_ruled();
     make.join_pattern_rules();
     make.bind_release_version();
@@ -730,6 +727,9 @@ impl OdkRepo {
             .then(|| builtin::Config::from_options(spec.options()))
             .transpose()?
             .map(|config| config.emulating(spec.emulated_odk_release()));
+        if let Some(line) = config.as_ref().and_then(|c| makefile::including_line(&c.custom_makefile_header)) {
+            bail!("`custom_makefile_header` includes a file (`{line}`), and a build is stated by this one alone: state what that file says here");
+        }
         // An import stated its own way is one of the standard build's imports,
         // built differently: one the configuration does not list would be a module
         // nothing merges.
@@ -1011,6 +1011,14 @@ impl OdkRepo {
             );
             return None;
         }
+        let text = std::fs::read_to_string(self.dir.join(&config_file)).ok()?;
+        let raw = serde_json::to_value(odk_document(&text).ok()?).ok()?;
+        // The file would state the header as it stands, and with it a file that is part of
+        // the configuration it takes the place of.
+        if let Some(line) = raw["custom_makefile_header"].as_str().and_then(makefile::including_line) {
+            status!("plan: recording the build as the repository's own: its `custom_makefile_header` includes a file (`{line}`)");
+            return None;
+        }
         let standard = OdkRepo::load_with_builtin_rules(&self.dir).and_then(|r| r.plan(&[]));
         let changed = match standard {
             Ok(standard) => {
@@ -1047,8 +1055,6 @@ impl OdkRepo {
                 return None;
             }
         };
-        let text = std::fs::read_to_string(self.dir.join(&config_file)).ok()?;
-        let raw = serde_json::to_value(odk_document(&text).ok()?).ok()?;
         // The options under owlmake's names: what configures a tool owlmake does
         // not run is left out here, with a note.
         let stated = builtin::from_odk_options(raw, true);
@@ -1479,9 +1485,9 @@ fn find_owlmake_json(path: &Path) -> Result<Option<PathBuf>> {
     Ok(None)
 }
 
-/// Whether the configuration reads `ONT`: a conditional tests it, it names the
-/// override file `<ONT>.Makefile` that is read with the configuration, or a
-/// rule, recipe or variable is written with it. A variable defined from it
+/// Whether the configuration reads `ONT`: a conditional tests it, it names a file
+/// the configuration includes, as `<ONT>.Makefile` is, or a rule, recipe or
+/// variable is written with it. A variable defined from it
 /// counts whether or not a rule reads that variable, because ingest reads the
 /// standard ones (`SRC`, `MAIN_FILES`, …) itself.
 ///
@@ -1499,7 +1505,7 @@ fn configuration_reads_ont(
         return true;
     }
     let id = make.expand("$(ONT)").trim().to_string();
-    if !id.is_empty() && dir.join(format!("{id}.Makefile")).exists() {
+    if !id.is_empty() && make.includes(&format!("{id}.Makefile")) {
         return true;
     }
     const PROBE: &str = "omontprobe7f3c1e";
@@ -1511,7 +1517,8 @@ fn configuration_reads_ont(
     let reads = |s: &String| s.contains(PROBE) || makefile::refers_to(s, "ONT");
     let rule_reads =
         |r: &makefile::Rule| r.targets.iter().chain(&r.prereqs).chain(&r.order_only).chain(&r.recipe).any(reads);
-    probe.rules.iter().any(|(t, r)| t.contains(PROBE) || rule_reads(r))
+    probe.includes_one_whose_name_has(PROBE)
+        || probe.rules.iter().any(|(t, r)| t.contains(PROBE) || rule_reads(r))
         || probe.pattern_rules.iter().any(rule_reads)
         // A simply expanded variable that read `ONT` holds what it read; the
         // text of one names no variable.

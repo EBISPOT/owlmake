@@ -68,15 +68,20 @@ fn plan_the_file_was_written_from(root: &Path) -> BTreeMap<String, serde_json::V
     resolved(&OdkRepo::load_as_its_file_is_written(root).expect("loading"))
 }
 
-/// Take a repository's Makefile, its own rules and its configuration out of
-/// its ontology directory.
+/// Take a repository's Makefile, its own rules, every file either includes and its
+/// configuration out of its ontology directory.
 fn remove_build_files(root: &Path) {
-    for entry in std::fs::read_dir(root.join("src/ontology")).unwrap().flatten() {
-        let n = entry.file_name().to_string_lossy().to_string();
-        if n == "Makefile" || n.ends_with(".Makefile") || n.ends_with("-odk.yaml") {
-            std::fs::remove_file(entry.path()).unwrap();
+    fn remove_from(dir: &Path) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let n = entry.file_name().to_string_lossy().to_string();
+            if entry.path().is_dir() {
+                remove_from(&entry.path());
+            } else if n == "Makefile" || n.ends_with(".Makefile") || n.ends_with(".mk") || n.ends_with("-odk.yaml") {
+                std::fs::remove_file(entry.path()).unwrap();
+            }
         }
     }
+    remove_from(&root.join("src/ontology"));
 }
 
 /// Plan in this process as `om` does: a `$(shell …)` in a repository's rules
@@ -373,11 +378,15 @@ use owlmake::odk::builtin::differences;
 /// order the targets are listed in, with no blank collapsed and no path
 /// respelled. A spelling that differs is a difference. Every fixture's file
 /// has to keep the standard build: one that states every target resolves to the
-/// same plan and holds none of the repository's options.
+/// same plan and holds none of the repository's options. [`HEADER_INCLUDED`] is
+/// the one whose file does state them all.
 #[test]
 fn a_standard_file_alone_resolves_to_the_same_plan() {
     let mut failed = Vec::new();
     for fixture in &fixtures_of("odk-1.6.1").into_iter().chain(fixtures_of("odk-1.6")).collect::<Vec<_>>() {
+        if fixture.ends_with(HEADER_INCLUDED) {
+            continue;
+        }
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
         let root = repository_for(fixture, "standard");
         let (lines, problems) = file_alone_differences(&root, &name, true);
@@ -393,6 +402,10 @@ fn a_standard_file_alone_resolves_to_the_same_plan() {
     assert!(failed.is_empty(), "fixtures whose plan changed: {failed:?}");
 }
 
+/// The fixture whose `custom_makefile_header` includes a file. An `owlmake.yaml` with that
+/// header would need the file beside it, so its own states the whole build.
+const HEADER_INCLUDED: &str = "odk-1.6.1/header-included";
+
 /// The same for a repository whose file states the whole build, every target
 /// of it: the plan its build configuration resolves to and the plan its file
 /// alone resolves to are one plan, compared as they stand. These fixtures hold
@@ -402,7 +415,8 @@ fn a_standard_file_alone_resolves_to_the_same_plan() {
 #[test]
 fn a_file_that_states_every_target_alone_resolves_to_the_same_plan() {
     let mut failed = Vec::new();
-    for fixture in fixtures_of("odk-1.5.4").iter().chain(&fixtures_of("odk-1.7")) {
+    let header_included = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(HEADER_INCLUDED);
+    for fixture in fixtures_of("odk-1.5.4").iter().chain(&fixtures_of("odk-1.7")).chain([&header_included]) {
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
         let root = repository_for(fixture, "own");
         let (lines, problems) = file_alone_differences(&root, &name, false);
@@ -1955,10 +1969,11 @@ fn a_file_states_its_version_and_iri_over_the_standard_build() {
 /// that leaves its version out, one that merges imports and leaves out the IRI
 /// they are named after, that IRI where no imports are merged, the merged import
 /// stated beside `import_group`, an import stated its own way that the standard
-/// build does not have, and a key nothing reads.
+/// build does not have, a header that includes a file the build would need beside
+/// this one, and a key nothing reads.
 #[test]
 fn a_file_is_refused_for_what_its_base_cannot_honour() {
-    let cases: [(&str, &str, &[&str]); 9] = [
+    let cases: [(&str, &str, &[&str]); 10] = [
         (
             "own-with-option",
             "use_builtin_rules: false\nid: tiny\nversion: '1'\nrelease_artefacts:\n- full\n",
@@ -1994,6 +2009,11 @@ fn a_file_is_refused_for_what_its_base_cannot_honour() {
                  \x20 output: src/ontology/imports/zzz_import.owl\n"
             ),
             &["zzz", "import_group"],
+        ),
+        (
+            "header-that-includes",
+            &format!("{TINY_OPTIONS}custom_makefile_header: |\n  A = a\n  -include settings.mk\n"),
+            &["custom_makefile_header", "`-include settings.mk`"],
         ),
         ("old-key", &format!("{TINY_OPTIONS}artefacts: []\n"), &["artefacts"]),
     ];
