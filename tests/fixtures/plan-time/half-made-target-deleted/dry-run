@@ -1,0 +1,35 @@
+exit 0
+make -k new.txt touched.txt untouched.txt kept.txt beside.txt dir named precious/x.txt precious/own.txt a.g one.txt mid.txt
+echo start > new.txt
+false
+echo more >> touched.txt
+false
+false
+echo start > kept.txt
+false
+echo said > said.txt
+echo start > beside.txt; exit 3
+mkdir -p dir
+false
+echo start > named
+false
+mkdir -p precious
+echo start > precious/x.txt
+false
+mkdir -p precious
+echo start > precious/own.txt
+false
+echo start > a.g
+echo start > a.h
+false
+echo start > one.txt
+echo start > two.txt
+false
+echo start > first.txt && false
+cat first.txt > mid.txt
+false
+for f in new.txt touched.txt untouched.txt kept.txt beside.txt dir named precious/x.txt precious/own.txt a.g one.txt mid.txt said.txt a.h two.txt; do if [ -e $f ]; then echo "$f is there"; else echo "$f is not there"; fi; done > out.txt
+make new.txt && echo "made the second time" >> out.txt || echo "fails the second time" >> out.txt
+echo start > new.txt
+false
+cat in.txt >> out.txt
