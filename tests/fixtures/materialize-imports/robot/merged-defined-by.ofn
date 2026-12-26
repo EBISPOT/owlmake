@@ -1,0 +1,79 @@
+Prefix(:=<http://example.org/edit.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/edit.owl>
+
+Declaration(Class(<http://example.org/A>))
+Declaration(Class(<http://example.org/B>))
+Declaration(Class(<http://example.org/C>))
+Declaration(Class(<http://example.org/D>))
+Declaration(Class(<http://example.org/E>))
+Declaration(Class(<http://example.org/F>))
+Declaration(Class(<http://example.org/G>))
+Declaration(ObjectProperty(<http://example.org/r>))
+Declaration(ObjectProperty(<http://example.org/s>))
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://example.org/r> (<http://example.org/r>)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://example.org/r> <http://example.org/below.owl>)
+
+# Object Property: <http://example.org/s> (<http://example.org/s>)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://example.org/s> <http://example.org/edit.owl>)
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/A> (<http://example.org/A>)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://example.org/A> <http://example.org/below.owl>)
+EquivalentClasses(<http://example.org/A> ObjectIntersectionOf(<http://example.org/B> ObjectSomeValuesFrom(<http://example.org/r> <http://example.org/C>)))
+SubClassOf(<http://example.org/A> <http://example.org/B>)
+SubClassOf(<http://example.org/A> ObjectSomeValuesFrom(<http://example.org/r> <http://example.org/C>))
+
+# Class: <http://example.org/B> (<http://example.org/B>)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://example.org/B> <http://example.org/below.owl>)
+
+# Class: <http://example.org/C> (<http://example.org/C>)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://example.org/C> <http://example.org/below.owl>)
+SubClassOf(<http://example.org/C> <http://example.org/E>)
+
+# Class: <http://example.org/D> (<http://example.org/D>)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://example.org/D> <http://example.org/edit.owl>)
+
+# Class: <http://example.org/E> (<http://example.org/E>)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://example.org/E> <http://example.org/below.owl>)
+
+# Class: <http://example.org/F> (<http://example.org/F>)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://example.org/F> <http://example.org/part.owl>)
+SubClassOf(<http://example.org/F> <http://example.org/A>)
+SubClassOf(<http://example.org/F> <http://example.org/B>)
+SubClassOf(<http://example.org/F> <http://example.org/E>)
+SubClassOf(<http://example.org/F> ObjectSomeValuesFrom(<http://example.org/r> <http://example.org/C>))
+
+# Class: <http://example.org/G> (<http://example.org/G>)
+
+AnnotationAssertion(rdfs:isDefinedBy <http://example.org/G> <http://example.org/edit.owl>)
+EquivalentClasses(<http://example.org/G> ObjectIntersectionOf(<http://example.org/F> ObjectSomeValuesFrom(<http://example.org/s> <http://example.org/E>)))
+SubClassOf(<http://example.org/G> <http://example.org/D>)
+SubClassOf(<http://example.org/G> <http://example.org/F>)
+SubClassOf(<http://example.org/G> ObjectSomeValuesFrom(<http://example.org/s> <http://example.org/E>))
+
+
+)

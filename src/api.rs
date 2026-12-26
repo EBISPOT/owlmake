@@ -205,26 +205,16 @@ fn parse_fragment(model: &Model, ofn: &str) -> Result<Vec<AnnotatedComponent<Str
 /// is a set). Example fragment: `SubClassOf(:A :B) Declaration(Class(:C))`.
 pub fn add_axioms(model: &mut Model, ofn: &str) -> Result<usize> {
     let comps = parse_fragment(model, ofn)?;
-    let mut n = 0;
-    for c in comps {
-        if model.ont.insert(c) {
-            n += 1;
-        }
-    }
-    Ok(n)
+    let mut held = crate::identity::Held::beside(&model.ont, &comps);
+    Ok(comps.into_iter().filter(|c| held.insert(&mut model.ont, c.clone())).count())
 }
 
 /// Remove the axioms in an OWL Functional-Syntax fragment from the model.
 /// Returns the number actually removed (axioms not present are skipped).
 pub fn remove_axioms(model: &mut Model, ofn: &str) -> Result<usize> {
     let comps = parse_fragment(model, ofn)?;
-    let mut n = 0;
-    for c in comps {
-        if model.ont.remove(&c) {
-            n += 1;
-        }
-    }
-    Ok(n)
+    let mut held = crate::identity::Held::beside(&model.ont, &comps);
+    Ok(comps.iter().filter(|c| held.remove(&mut model.ont, c)).count())
 }
 
 /// The IRIs of every declared class in the model (declaration order is not

@@ -741,6 +741,75 @@ fn an_ontologys_strings_are_told_apart_by_their_datatype() {
     let _ = std::fs::remove_dir_all(written_as_robot_writes("strings", &commands));
 }
 
+/// Axioms that differ only in the order they state the members of a set in are one: a
+/// document that states both, a merge and an imports closure hold it once, `unmerge`
+/// takes it out by either, `diff` finds no difference and `measure` counts one. The
+/// operands of an expression inside an axiom are such a set, and so are the atoms of a
+/// rule, which are written in the order of the copy that is held: the first a document
+/// states, or the first of the closure's ontologies by their IRIs, but that of the
+/// ontology a command is given first before any other. As ROBOT 1.9.11 writes them
+/// (`scripts/gen_set_order_fixture.sh`).
+#[test]
+fn axioms_that_differ_in_the_order_of_a_set_are_one() {
+    let commands = [
+        ("merge -i left.ofn -i right.ofn", "merged.ofn"),
+        ("merge -i left.ofn -i right.ofn", "merged.owl"),
+        ("merge -i right.ofn -i left.ofn", "merged-right.ofn"),
+        ("merge -i left.ofn -i right.ofn measure --metrics extended", "merged.tsv"),
+        ("convert -i twice.ofn", "twice.ofn"),
+        ("convert -i twice.ofn", "twice.owl"),
+        ("measure -i twice.ofn --metrics extended", "twice.tsv"),
+        ("unmerge -i left.ofn -i right.ofn", "left-only.ofn"),
+        ("unmerge -i right.ofn -i left.ofn", "right-only.ofn"),
+        ("diff --left left.ofn --right right.ofn", "diff.txt"),
+        ("merge -i edit.ofn", "closure.ofn"),
+        ("merge -i twice.ofn -i edit.ofn", "closure-second.ofn"),
+        ("merge -i edit.ofn -i twice.ofn --collapse-import-closure false", "closure-kept.ofn"),
+        ("extract -i edit.ofn --method STAR --term http://example.org/A", "module.ofn"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("set-order", &commands));
+}
+
+/// An ontology that is subtracted takes out what it imports states too, at any depth, and
+/// whether it is named by its file or its IRI. The imports of the ontology it is taken
+/// from stay. As ROBOT 1.9.11 writes them (`scripts/gen_unmerge_imports_fixture.sh`).
+#[test]
+fn an_unmerge_subtracts_what_an_ontology_imports() {
+    let commands = [
+        ("unmerge -i base.ofn -i part.ofn", "nested.ofn"),
+        ("unmerge -i base.ofn -i deep.ofn -i part.ofn", "both.ofn"),
+        ("unmerge -i base.ofn -i back.ofn", "back.ofn"),
+        ("unmerge -i base.ofn --catalog catalog-v001.xml -I http://example.org/part.owl", "iri.ofn"),
+        ("merge -i base.ofn --collapse-import-closure false unmerge -i part.ofn", "chain.ofn"),
+        ("unmerge -i base.ofn -i part.ofn merge", "after.ofn"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("unmerge-imports", &commands));
+}
+
+/// Each ontology an import closure holds is materialized before the one that imports it, as
+/// an ontology of its own, and what it comes to state is the import's: the ontology that
+/// imports it does not state it again, and a later command of the chain finds it there. As
+/// ROBOT 1.9.11 writes them (`scripts/gen_materialize_imports_fixture.sh`).
+#[test]
+fn a_materialization_leaves_an_import_what_it_entails() {
+    let commands = [
+        ("materialize -i edit.ofn", "all.ofn"),
+        ("materialize -i edit.ofn --term http://example.org/r", "one.ofn"),
+        ("materialize -i edit.ofn --reasoner hermit", "hermit.ofn"),
+        ("materialize -i edit.ofn --create-new-ontology true", "new.ofn"),
+        ("materialize -i ring.ofn", "ring.ofn"),
+        ("materialize -i edit.ofn materialize", "twice.ofn"),
+        ("materialize -i edit.ofn reduce", "reduced.ofn"),
+        ("materialize -i edit.ofn merge", "merged.owl"),
+        ("materialize -i edit.ofn merge --annotate-defined-by true", "merged-defined-by.ofn"),
+        ("materialize -i edit.ofn measure", "measured.tsv"),
+    ];
+    let commands = commands.map(|(command, name)| (command.to_string(), name.to_string(), name.to_string()));
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("materialize-imports", &commands));
+}
+
 /// `extract --method subset` takes the options of every module: the ontology's
 /// annotations copied, the ontology IRI given, and the ontology that defines each entity
 /// stated, which it is not of a property only the copied annotations name. As ROBOT 1.9.10
@@ -760,7 +829,8 @@ fn a_subset_module_takes_the_options_of_every_module() {
 /// and its imports entail: a union is what each of its members is, or is stated to have a
 /// link to, and a class may be linked to itself. A disjoint union, and an axiom with a
 /// minimum or an exact cardinality or an inverse property in it, entails nothing, by none
-/// of its parts. A term is left out that names two entities, as an individual with an
+/// of its parts. An `only` or an at-most-one restriction is a class of its own, which every
+/// class stated with it is below. A term is left out that names two entities, as an individual with an
 /// entailed type does. An entity the language defines is written
 /// in the section of its kind where something is stated of it. As ROBOT 1.9.10 writes them
 /// (`scripts/gen_subset_module_fixture.sh`).
@@ -772,7 +842,7 @@ fn a_subset_module_and_the_built_in_entities_are_written_as_robot_writes_them() 
         (format!("{} --imports exclude", subset("root", "property")), "property-excluded.ofn".to_string()),
         (format!("{} --annotate-with-source true", subset("root", "root")), "sources.owl".to_string()),
     ];
-    commands.extend(["root", "individuals", "unions", "itself", "unread"].map(|name| (subset(name, name), format!("{name}.ofn"))));
+    commands.extend(["root", "individuals", "unions", "itself", "unread", "only"].map(|name| (subset(name, name), format!("{name}.ofn"))));
     commands.extend(["ttl", "owl"].map(|format| ("convert -i built-in.ofn".to_string(), format!("built-in.{format}"))));
     let commands: Vec<_> = commands.into_iter().map(|(command, name)| (command, name.clone(), name)).collect();
     let _ = std::fs::remove_dir_all(written_as_robot_writes("subset-module", &commands));

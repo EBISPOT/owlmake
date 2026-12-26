@@ -1138,7 +1138,7 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted"
+          "help": "Input ontology files (repeatable). The FIRST is the base; every subsequent input has its axioms, and those of what it imports, subtracted from it. When a model is piped in, the piped model is the base and all `-i` inputs are subtracted"
         },
         {
           "id": "second_input",

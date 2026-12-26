@@ -1,0 +1,11 @@
+http://example.org/Meal
+http://example.org/Plant
+http://example.org/VeganMeal
+http://example.org/Salad
+http://example.org/Menu
+http://example.org/Health
+http://example.org/Single
+http://example.org/Solo
+http://example.org/has_part
+http://example.org/good_for
+http://example.org/offers
