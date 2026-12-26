@@ -84,6 +84,7 @@ grep -o 'ab.' lines.txt
 grep -on 'a*b*' text.txt
 grep -ob 'foo' text.txt
 grep -o -v ab lines.txt
+grep -o -v -n -B1 'b 2' lines.txt
 grep -Z -l ab lines.txt | tr '\0' '@'
 grep -z -c ab binary.dat
 grep --colour=never ab lines.txt
@@ -168,6 +169,15 @@ grep -in 'É' text.txt
 grep -n '[[:upper:]]' text.txt
 grep -o 'cole' text.txt
 grep -on 'é.' text.txt
+# Within a line, however many of them a file holds
+grep -xn '[^a]*' text.txt
+grep -wn '[^o]*' text.txt
+grep -wE '[^a]+' text.txt
+grep -n 'b[^x]*$' text.txt
+grep -n 'a\W' lines.txt
+grep -n 'b[[:space:]]' lines.txt
+grep -nE '\s' lines.txt
+grep -n '^[^#]*seven' lines.txt
 # As Perl writes them
 grep -oP 'HP[_:]\K\d+' text.txt
 grep -oP '(?<=HP_)\d+' text.txt

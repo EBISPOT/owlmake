@@ -386,6 +386,9 @@ $ grep -ob 'foo' text.txt
 exit 0
 $ grep -o -v ab lines.txt
 exit 0
+$ grep -o -v -n -B1 'b 2' lines.txt
+ 6-b 2
+exit 0
 $ grep -Z -l ab lines.txt | tr '\0' '@'
  lines.txt@
 exit 0
@@ -1011,6 +1014,104 @@ exit 0
 $ grep -on 'é.' text.txt
  27:é 
  28:éc
+exit 0
+$ grep -xn '[^a]*' text.txt
+ 2:Prefix(dc:=<http://y>)
+ 18:HP_0001 HP:0002
+ 24:x*y
+ 28:ÉCOLE école
+ 29:
+ 31:1234 56
+ 33:"quoted" 'single'
+ 35:xref: X:1
+exit 0
+$ grep -wn '[^o]*' text.txt
+ 1:Prefix(obda:=<http://x>)
+ 2:Prefix(dc:=<http://y>)
+ 3:ab
+ 4:abc
+ 5:abcabc
+ 6:a.c
+ 7:a+b
+ 8:a|b
+ 9:a{2}
+ 10:aa
+ 11:aaa
+ 12:foo bar foo
+ 14:foo-bar_baz
+ 15: leading
+ 16:trailing 
+ 17:	tab
+ 18:HP_0001 HP:0002
+ 19:^caret
+ 20:dollar$
+ 21:back\slash
+ 22:[brack]
+ 23:(paren)
+ 24:x*y
+ 25:*star
+ 26:{brace}
+ 27:é accent
+ 28:ÉCOLE école
+ 29:
+ 30:ends with a
+ 31:1234 56
+ 32:a/b/c
+ 33:"quoted" 'single'
+ 34:name: UBERON:1
+ 35:xref: X:1
+ 36:is_a: Y ! z
+exit 0
+$ grep -wE '[^a]+' text.txt
+ Prefix(obda:=<http://x>)
+ Prefix(dc:=<http://y>)
+ a.c
+ a+b
+ a|b
+ a{2}
+ foo bar foo
+ foo-bar_baz
+ HP_0001 HP:0002
+ x*y
+ é accent
+ ÉCOLE école
+ ends with a
+ 1234 56
+ a/b/c
+ "quoted" 'single'
+ name: UBERON:1
+ xref: X:1
+ is_a: Y ! z
+exit 0
+$ grep -n 'b[^x]*$' text.txt
+ 3:ab
+ 4:abc
+ 5:abcabc
+ 7:a+b
+ 8:a|b
+ 12:foo bar foo
+ 13:foobar
+ 14:foo-bar_baz
+ 17:	tab
+ 21:back\slash
+ 22:[brack]
+ 26:{brace}
+ 32:a/b/c
+exit 0
+$ grep -n 'a\W' lines.txt
+exit 1
+$ grep -n 'b[[:space:]]' lines.txt
+ 2:ab 1
+ 6:ab 2
+ 8:ab 3
+exit 0
+$ grep -nE '\s' lines.txt
+ 2:ab 1
+ 6:ab 2
+ 8:ab 3
+exit 0
+$ grep -n '^[^#]*seven' lines.txt
+ 7:seven
 exit 0
 $ grep -oP 'HP[_:]\K\d+' text.txt
  0001

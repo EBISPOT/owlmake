@@ -480,7 +480,7 @@ impl Wanted {
         let syntax = o.syntax.unwrap_or(Syntax::Basic);
         let mut warnings = Vec::new();
         let read: Vec<(String, bool)> =
-            o.patterns.iter().map(|p| pattern::read(p, syntax, &mut warnings)).collect::<Result<_, _>>()?;
+            o.patterns.iter().map(|p| pattern::read(p, syntax, !o.null_data, &mut warnings)).collect::<Result<_, _>>()?;
         warnings.iter().for_each(|w| eprintln!("grep: warning: {w}"));
         if read.is_empty() {
             return Ok(Wanted::Nothing);
@@ -509,7 +509,10 @@ impl Wanted {
         let lines = regex::bytes::RegexBuilder::new(&whole)
             .multi_line(true)
             .case_insensitive(o.ignore_case)
-            .size_limit(1 << 28)
+            // A file of patterns (`-f`) may hold thousands, each a long line. The states
+            // they come to are kept, and not worked out again for each line.
+            .size_limit(1 << 30)
+            .dfa_size_limit(1 << 30)
             .build()
             .map_err(|e| refused(e.to_string()))?;
         let longest = match o.only_matching {
@@ -532,8 +535,9 @@ impl Wanted {
     fn may_match_from(&self, text: &[u8]) -> Option<usize> {
         match self {
             Wanted::Nothing => Some(text.len()),
-            Wanted::Any { lines, .. } => Some(lines.find(text).map_or(text.len(), |m| {
-                memchr::memrchr(b'\n', &text[..m.start()]).map_or(0, |newline| newline + 1)
+            // A match is within a line, and no line ahead of the first one holds any.
+            Wanted::Any { lines, .. } => Some(lines.shortest_match(text).map_or(text.len(), |end| {
+                memchr::memrchr(b'\n', &text[..end]).map_or(0, |newline| newline + 1)
             })),
             Wanted::AnyOf(_) => None,
         }
@@ -850,7 +854,9 @@ impl<W: Write> Run<'_, W> {
             self.out.write_all(line)?;
             return self.out.write_all(&end);
         }
-        if !selected || o.invert {
+        // Only a line that matches holds any of it: a selected one, or with `-v` one that
+        // is context.
+        if selected == o.invert {
             return Ok(());
         }
         let mut from = 0;
@@ -863,7 +869,7 @@ impl<W: Write> Run<'_, W> {
                 }
                 continue;
             }
-            self.ahead(name, named, number, offset + start as u64, true)?;
+            self.ahead(name, named, number, offset + start as u64, selected)?;
             self.out.write_all(&line[start..stop])?;
             self.out.write_all(&end)?;
             from = stop;

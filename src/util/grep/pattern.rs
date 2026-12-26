@@ -15,15 +15,22 @@ pub enum Syntax {
 }
 
 /// `pattern` in the engine's syntax, and whether it looks for what a group matched
-/// (`\1`). What is odd about it and not wrong is added to `warnings`.
-pub fn read(pattern: &str, syntax: Syntax, warnings: &mut Vec<String>) -> Result<(String, bool), String> {
+/// (`\1`). Where a newline ends a line (`in_a_line`), nothing in the pattern matches
+/// one, so that a match is within a line of the text searched, however many it holds.
+/// What is odd about the pattern and not wrong is added to `warnings`.
+pub fn read(
+    pattern: &str,
+    syntax: Syntax,
+    in_a_line: bool,
+    warnings: &mut Vec<String>,
+) -> Result<(String, bool), String> {
     match syntax {
         Syntax::Fixed => Ok((regex::escape(pattern), false)),
         Syntax::Perl => Ok((pattern.to_string(), true)),
         Syntax::Basic | Syntax::Extended => {
             let extended = syntax == Syntax::Extended;
             let mut reader =
-                Reader { text: pattern.chars().collect(), at: 0, extended, groups: 0, refers: false, warnings };
+                Reader { text: pattern.chars().collect(), at: 0, extended, in_a_line, groups: 0, refers: false, warnings };
             let read = reader.alternatives(0)?;
             Ok((read, reader.refers))
         }
@@ -34,6 +41,7 @@ struct Reader<'w> {
     text: Vec<char>,
     at: usize,
     extended: bool,
+    in_a_line: bool,
     /// How many groups have been closed.
     groups: usize,
     /// Whether one of them is referred to.
@@ -152,6 +160,7 @@ impl Reader<'_> {
                     let Some(&next) = self.text.get(self.at) else { return Err("Trailing backslash".to_string()) };
                     self.at += 1;
                     match next {
+                        'W' | 's' if self.in_a_line => out.push_str(&format!("[\\{next}--\\n]")),
                         'w' | 'W' | 's' | 'S' | 'b' | 'B' => out.extend(['\\', next]),
                         '<' => out.push_str("\\b{start}"),
                         '>' => out.push_str("\\b{end}"),
@@ -252,6 +261,9 @@ impl Reader<'_> {
         let mut out = String::from("[");
         if self.text.get(self.at) == Some(&'^') {
             out.push('^');
+            if self.in_a_line {
+                out.push_str("\\n");
+            }
             self.at += 1;
         }
         let from = self.at;
@@ -268,7 +280,13 @@ impl Reader<'_> {
             if let Some(kind @ (':' | '=')) = kind {
                 let name = self.named(kind).ok_or_else(unmatched)?;
                 match kind {
-                    ':' => out.push_str(class(&name).ok_or("Invalid character class name")?),
+                    ':' => {
+                        let holds = class(&name).ok_or("Invalid character class name")?;
+                        match name.as_str() {
+                            "space" | "cntrl" if self.in_a_line => out.push_str(&format!("[{holds}--\\n]")),
+                            _ => out.push_str(holds),
+                        }
+                    }
                     _ => out.push_str(&in_brackets(one(&name)?)),
                 }
                 continue;
