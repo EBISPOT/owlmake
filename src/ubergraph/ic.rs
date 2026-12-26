@@ -1,7 +1,9 @@
 //! Information-content metrics, computed over the redundant graph.
 //!
 //! For every term `t` (any subject in the graph):
-//! - `referenceCount(t)` = number of triples with `t` as **object**;
+//! - `referenceCount(t)` = number of triples with `t` as **object**, of those
+//!   from `t` itself only `t rdfs:subClassOf t`: a term references itself once,
+//!   however many properties relate it to itself;
 //! - `subClassOfReferenceCount(t)` = number of `rdfs:subClassOf` triples with
 //!   `t` as object;
 //! - `maxIC = -ln(1/total)`, `scale = 100/maxIC`;
@@ -36,10 +38,14 @@ fn compute(rdf: &[IriTriple]) -> Counts {
     for (s, _, _) in rdf {
         terms.insert(s.as_str());
     }
-    // referenceCount(t) = #triples with t as object (t must be a term).
+    // referenceCount(t) = #triples with t as object (t must be a term), its own
+    // reference to itself counted once.
     let mut reference: HashMap<String, usize> = HashMap::new();
     let mut subclass_reference: HashMap<String, usize> = HashMap::new();
-    for (_, p, o) in rdf {
+    for (s, p, o) in rdf {
+        if s == o && p != iri::RDFS_SUBCLASS_OF {
+            continue;
+        }
         if terms.contains(o.as_str()) {
             *reference.entry(o.clone()).or_insert(0) += 1;
             if p == iri::RDFS_SUBCLASS_OF {
@@ -196,6 +202,12 @@ mod tests {
         // C is referenced by A, B and itself = 3; A only by itself = 1.
         assert_eq!(c.reference["C"], 3);
         assert_eq!(c.reference["A"], 1);
+
+        // A property that relates A to itself is no second reference.
+        let mut related = rdf.clone();
+        related.push(t("A", "part_of", "A"));
+        related.push(t("A", "overlaps", "A"));
+        assert_eq!(compute(&related).reference, c.reference);
 
         let lines = information_content(&rdf);
         // A references itself once → ic = -ln(1/3)*100/ln(3) = 100 (the max).
