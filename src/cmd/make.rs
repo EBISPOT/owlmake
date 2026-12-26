@@ -837,6 +837,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
             // A pattern target is a target for every name of its shape, and so
             // is no one file.
             .chain(full_plan.pattern_targets.iter().filter(|_| !args.list_files).map(|p| p.target.clone()))
+            .filter(|name| !args.list_files || full_plan.names_a_file(name))
             .collect();
         names.sort();
         names.dedup();

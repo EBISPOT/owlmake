@@ -7592,6 +7592,29 @@ fn a_module_stands_where_the_run_leaves_its_mirror_without_a_rule() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `--list-files` names files alone: the mirror of an import, and not the phony name that
+/// fetches it, which `--list-targets` gives with the rest.
+#[test]
+fn a_list_of_files_holds_no_phony_mirror() {
+    let root = scratch("files_listed");
+    write(&root.join("owlmake.yaml"), "id: tiny\nimport_group:\n  products:\n  - id: ro\n");
+    let ont = root.join("src/ontology");
+    write(&ont.join("tiny-edit.owl"), "Ontology(<http://purl.obolibrary.org/obo/tiny.owl>)\n");
+    write(&ont.join("imports/ro_terms.txt"), "http://purl.obolibrary.org/obo/BFO_0000050\n");
+    let listed = |how: &str| -> Vec<String> {
+        let out = bin().args(["make", how, "-C"]).arg(&ont).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect()
+    };
+    let (targets, files) = (listed("--list-targets"), listed("--list-files"));
+    for name in ["mirror/ro.owl", "imports/ro_import.owl"] {
+        assert!(targets.iter().chain(&files).filter(|n| *n == name).count() == 2, "`{name}` is a target and a file");
+    }
+    assert!(targets.iter().any(|name| name == "mirror-ro"), "`mirror-ro` is a target: {targets:?}");
+    assert!(!files.iter().any(|name| name == "mirror-ro"), "`mirror-ro` is no file: {files:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// **The acceptance test applied to the switches an engine's recipes test.**
 ///
 /// A build whose mirror, module and pattern recipes test `MIR`, `IMP` and `PAT`
