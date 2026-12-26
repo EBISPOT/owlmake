@@ -1,0 +1,19 @@
+Level	Rule Name	Subject	Property	Value
+ERROR	file:annotations	"one ""quoted"" label"	"a ""quoted"" property"	"says \""hello\"""
+ERROR	file:annotations	"one ""quoted"" label"	rdfs:label	"one \""quoted\"" label"
+ERROR	file:annotations	two	"a ""quoted"" property"	"back\slash and \\""both\\"""
+ERROR	file:annotations	two	rdfs:label	two
+ERROR	file:annotations	three	"a ""quoted"" property"	"line one
+line two	tabbed"
+ERROR	file:annotations	three	rdfs:label	three
+ERROR	file:annotations	four	"a ""quoted"" property"	"in \""English\""@en"
+ERROR	file:annotations	four	rdfs:label	four
+ERROR	file:annotations	five	"a ""quoted"" property"	"typed \""one\""^^http://www.w3.org/2001/XMLSchema#token"
+ERROR	file:annotations	five	rdfs:label	five
+ERROR	file:annotations	six	"a ""quoted"" property"	"\"""
+ERROR	file:annotations	six	rdfs:label	six
+ERROR	file:annotations	seven	"a ""quoted"" property"	it's, plain; é <b>&amp;</b>
+ERROR	file:annotations	seven	rdfs:label	seven
+ERROR	file:annotations	eight	"a ""quoted"" property"	"one ""quoted"" label"
+ERROR	file:annotations	eight	rdfs:label	eight
+ERROR	file:annotations	"a ""quoted"" property"	rdfs:label	"a \""quoted\"" property"

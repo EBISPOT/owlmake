@@ -1476,6 +1476,23 @@ pub(crate) fn plain_datatype() -> &'static str {
 /// document types its untyped literals `xsd:string`.
 const RDF_PLAIN_LITERAL: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral";
 
+/// The namespaces of the elements and attributes that every document is written
+/// with, whatever the ontology holds.
+const STRUCTURAL: [&str; 5] = [
+    "http://www.w3.org/XML/1998/namespace",
+    "http://www.w3.org/2002/07/owl#",
+    "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "http://www.w3.org/2000/01/rdf-schema#",
+    "http://www.w3.org/2001/XMLSchema#",
+];
+
+/// `prefixes` with the first alone of those that name one namespace.
+fn first_of_each_namespace(mut prefixes: Vec<(String, String)>) -> Vec<(String, String)> {
+    let mut named: HashSet<String> = HashSet::new();
+    prefixes.retain(|(_, ns)| named.insert(ns.clone()));
+    prefixes
+}
+
 /// The xmlns block this writer declares for `model`, as `(prefix, namespace)`
 /// pairs in document order.
 ///
@@ -1484,7 +1501,8 @@ const RDF_PLAIN_LITERAL: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#Plai
 /// the namespaces of every signature entity + annotation property not already
 /// declared (named from the built-in owl/rdfs/rdf/xsd/dc/skos bindings or by
 /// `generate_prefix`) ∪ the structural `xml` namespace. Order: by prefix length,
-/// then lexicographically.
+/// then lexicographically; of the prefixes a format has for one namespace, the
+/// last in that order is the one declared and written with.
 fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
     // namespace -> prefix, seeded with the built-in bindings.
     let mut ns2p: BTreeMap<String, String> = BTreeMap::new();
@@ -1521,26 +1539,27 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
     } else if !model.rdf_prefixes.is_empty() {
         model.rdf_prefixes.clone()
     } else if !model.idspaces.is_empty() {
-        // The document's own declarations come FIRST so that, when two prefixes
-        // share a namespace, the document's wins the one-prefix-per-namespace race
-        // below: MONDO declares `terms` for dc/terms/ while om's built-ins add
-        // `dcterms`, and `terms` is the one its releases carry. The rest of the
-        // CURIE map follows, minus the explicit `--add-prefixes` context (those
-        // are OBO idspaces, not OWL xmlns).
+        // The document's own declarations come FIRST, so that a namespace it has a
+        // prefix for keeps that one: MONDO declares `terms` for dc/terms/ while
+        // om's built-ins add `dcterms`, and `terms` is the one its releases carry.
+        // The rest of the CURIE map follows, minus the explicit `--add-prefixes`
+        // context (those are OBO idspaces, not OWL xmlns).
         let explicit: HashSet<&str> =
             model.explicit_prefixes.iter().map(|(p, _)| p.as_str()).collect();
-        model
-            .idspaces
-            .iter()
-            .cloned()
-            .chain(
-                model
-                    .prefixes
-                    .mappings()
-                    .filter(|(p, _)| !explicit.contains(p.as_str()))
-                    .map(|(p, ns)| (p.clone(), ns.clone())),
-            )
-            .collect()
+        first_of_each_namespace(
+            model
+                .idspaces
+                .iter()
+                .cloned()
+                .chain(
+                    model
+                        .prefixes
+                        .mappings()
+                        .filter(|(p, _)| !explicit.contains(p.as_str()))
+                        .map(|(p, ns)| (p.clone(), ns.clone())),
+                )
+                .collect(),
+        )
     } else {
         // OBO-sourced pipeline with no input xmlns and no scanned idspaces: use the
         // ontology's CURIE prefix map (the default OBO context — dc, dcterms,
@@ -1549,34 +1568,31 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
         // prefixes like ICD11/EFO belong to the OBO idspaces, NOT the OWL xmlns).
         let explicit: HashSet<&str> =
             model.explicit_prefixes.iter().map(|(p, _)| p.as_str()).collect();
-        model
-            .prefixes
-            .mappings()
-            .filter(|(p, _)| !explicit.contains(p.as_str()))
-            .map(|(p, ns)| (p.clone(), ns.clone()))
-            .collect()
+        first_of_each_namespace(
+            model
+                .prefixes
+                .mappings()
+                .filter(|(p, _)| !explicit.contains(p.as_str()))
+                .map(|(p, ns)| (p.clone(), ns.clone()))
+                .collect(),
+        )
     };
     // The prefixes the command line adds go on top, a name they bind replacing
     // the source's binding of it.
-    let format_prefixes: Vec<(String, String)> = format_prefixes
+    let mut format_prefixes: Vec<(String, String)> = format_prefixes
         .into_iter()
         .filter(|(p, _)| !model.added_prefixes.iter().any(|(a, _)| a == p))
         .chain(model.added_prefixes.iter().cloned())
         .collect();
+    format_prefixes.sort_by(|(a, _), (b, _)| (a.encode_utf16().count(), a).cmp(&(b.encode_utf16().count(), b)));
     let mut out_map: BTreeMap<String, String> = BTreeMap::new();
-    let mut declared_ns: HashSet<String> = HashSet::new();
     for (p, ns) in &format_prefixes {
-        if p.is_empty() {
+        // The structural elements are written under the names their namespaces
+        // are built in with, so no other name is declared for one.
+        if p.is_empty() || STRUCTURAL.iter().any(|structural| structural == ns && ns2p[ns] != *p) {
             continue;
         }
-        // One prefix per namespace: the xmlns block never declares two prefixes
-        // for the same IRI (MONDO's map binds both `terms` and `dcterms` to
-        // http://purl.org/dc/terms/ but the released mondo.owl declares only
-        // `terms`). First declaration wins, matching the format prefix order.
-        if declared_ns.contains(ns.as_str()) {
-            continue;
-        }
-        // …and one namespace per prefix. A format map that points an already-taken
+        // One namespace per prefix. A format map that points an already-taken
         // prefix NAME at some other namespace cannot steal it: om's CURIE map binds
         // `dc` to dc/TERMS/ (that is what `dc:contributor` expands with) while the
         // built-in binding above holds `dc` for dc/elements/1.1/. Letting it
@@ -1589,10 +1605,15 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
         if out_map.contains_key(p) || ns2p.iter().any(|(k, v)| v == p && k != ns) {
             continue;
         }
-        ns2p.insert(ns.clone(), p.clone());
+        // …and one prefix per namespace, the last: MONDO's `config/prefixes.jsonld` has
+        // `ICD11` and `icd11.foundation` for one, and `icd11.foundation` is
+        // declared.
+        if let Some(earlier) = ns2p.insert(ns.clone(), p.clone()) {
+            out_map.remove(&earlier);
+        }
         out_map.insert(p.clone(), ns.clone());
-        declared_ns.insert(ns.clone());
     }
+    let mut declared_ns: HashSet<String> = out_map.values().cloned().collect();
 
     // Entity-derived namespaces, collected from ONLY: object properties used in
     // ObjectPropertyAssertion axioms, data properties used in
@@ -1661,15 +1682,7 @@ fn owlapi_prefixes(model: &Model) -> Vec<(String, String)> {
     // output of MONDO's mondo-simple `filter` shows it: its xmlns block is
     // `xmlns=`, dc, obo, owl, rdf, xml, xsd, foaf, rdfs, skos, mondo, sssom, terms,
     // vocab, oboInOwl: everything but owl/rdf/rdfs/xsd/xml is used by some entity.
-    for ns in [
-        "http://www.w3.org/XML/1998/namespace",
-        "http://www.w3.org/2002/07/owl#",
-        "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
-        "http://www.w3.org/2000/01/rdf-schema#",
-        "http://www.w3.org/2001/XMLSchema#",
-    ] {
-        sig_ns.insert(ns.to_string());
-    }
+    sig_ns.extend(STRUCTURAL.map(String::from));
     // The SWRL vocabularies are declared as a PAIR, and only when the ontology
     // carries at least one rule. Across OBA's release: `oba-full.owl`
     // and `oba.owl` hold 42 rules (they merge `imports/merged_import.owl`, which
@@ -4158,7 +4171,21 @@ fn annotation_body(
 ///
 /// When the model holds axioms whose shape this layout cannot state, nothing is
 /// written and they come back, in functional syntax.
+///
+/// The OWL API 4.5.6 profile spells the literals of an entity's frame its own way
+/// (see [`crate::io::frame_literals`]).
 pub(crate) fn try_save<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
+    if !model.owlapi_456 {
+        return save_document(model, w);
+    }
+    let respelled = crate::io::frame_literals::respell(model);
+    let saved = save_document(model, w);
+    crate::io::frame_literals::restore(model, &respelled);
+    saved
+}
+
+/// [`try_save`], of a model whose literals are spelled as they are written.
+fn save_document<W: Write>(model: &mut Model, w: &mut W) -> Result<Vec<String>> {
     check_xml_literals(model)?;
     let has_iri = model.ont.iter().any(|ac| {
         matches!(&ac.component, Component::OntologyID(id) if id.iri.is_some())

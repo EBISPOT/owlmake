@@ -2143,3 +2143,41 @@ fn a_release_is_built_in_the_order_make_builds_it() {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+/// A release artefact the run takes as new (`--assume-new`) is made by no run,
+/// and what needs it is made again: from the file as it stands, or, where it is
+/// not there, not at all. What the run exits with and which files it writes are
+/// GNU Make's for the generated Makefile of the same repository.
+#[test]
+fn a_release_artefact_taken_as_new_is_not_made() {
+    let root = file_repo("taken_as_new", &TINY_OPTIONS.replace("- owl\n", "- owl\n- obo\n"));
+    let dir = root.join("src/ontology");
+    let files = ["tiny.owl", "tiny-full.owl", "tiny.obo"];
+    let made = || files.map(|f| std::fs::metadata(dir.join(f)).and_then(|m| m.modified()).ok());
+    let (out, said) = om_in(&root, &["make", "tiny.owl", "tiny.obo"]);
+    assert!(out.status.success(), "{said}");
+    for (gone, taken, goal, status, writes) in [
+        (&[][..], "tiny-full.owl", "tiny.owl", 0, &["tiny.owl"][..]),
+        (&[], "tiny-full.owl", "tiny-full.owl", 0, &[]),
+        (&[], "tiny.owl", "tiny.obo", 0, &["tiny.obo"]),
+        (&[], "tiny-edit.ofn", "tiny.obo", 0, &["tiny.owl", "tiny-full.owl", "tiny.obo"]),
+        (&["tiny-full.owl"], "tiny-full.owl", "tiny.owl", 2, &[]),
+        (&["tiny-full.owl"], "tiny-full.owl", "tiny-full.owl", 0, &[]),
+        (&["tiny-full.owl", "tiny.owl"], "tiny-full.owl", "tiny.obo", 2, &[]),
+        (&["tiny-full.owl", "tiny.owl"], "tiny.owl", "tiny.obo", 2, &["tiny-full.owl"]),
+        (&["tiny-full.owl", "tiny.owl"], "tiny.owl", "tiny.owl", 0, &["tiny-full.owl"]),
+    ] {
+        for file in gone {
+            let _ = std::fs::remove_file(dir.join(file));
+        }
+        let before = made();
+        let (out, said) = om_in(&root, &["make", &format!("--assume-new={taken}"), goal]);
+        let case = format!("--assume-new={taken} {goal}, without {gone:?}");
+        assert_eq!(out.status.code(), Some(status), "{case}:\n{said}");
+        let after = made();
+        let written: Vec<&str> =
+            files.iter().enumerate().filter(|&(i, _)| after[i] != before[i]).map(|(_, f)| *f).collect();
+        assert_eq!(written, writes, "{case}:\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

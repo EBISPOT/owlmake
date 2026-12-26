@@ -1077,17 +1077,27 @@ pub(crate) fn is_env_assignment(t: &str) -> bool {
     }
 }
 
+/// Whether `toks` is a chain of ontology commands: a launcher — the expanded
+/// `$(ROBOT)`, or a word that names `robot` or `run.sh` — whose first word past
+/// its own options is a command. `robot --version`, `robot help merge` and a
+/// line whose first word names no command read no ontology and make none. The
+/// step's shell runs those, and the command line answers them.
 pub(crate) fn is_robot(toks: &[String], robot_prefix: &str) -> bool {
-    // The command is a `robot` invocation if it begins with the expanded $(ROBOT)
-    // launcher, or its launcher token mentions robot/run.sh, or a known
-    // subcommand appears right after a recognisable launcher.
     let prefix_toks: Vec<String> = tokenize(robot_prefix);
-    if !prefix_toks.is_empty() && toks.len() >= prefix_toks.len() && toks[..prefix_toks.len()] == prefix_toks[..] {
-        return true;
+    let mut i = if !prefix_toks.is_empty() && toks.starts_with(&prefix_toks) {
+        prefix_toks.len()
+    } else if toks[0].contains("robot") || toks[0].ends_with("run.sh") {
+        1 + toks[1..].iter().take_while(|t| t.rsplit('/').next() == Some("robot")).count()
+    } else {
+        return false;
+    };
+    while let Some(option) = toks.get(i).filter(|t| t.starts_with('-')) {
+        if matches!(option.as_str(), "--version" | "-V" | "--help" | "-h") {
+            return false;
+        }
+        i += if crate::cmd::GLOBAL_OPTIONS.contains(&(option, true)) { 2 } else { 1 };
     }
-    let first = &toks[0];
-    (first.contains("robot") || first.ends_with("run.sh"))
-        && toks.iter().any(|t| is_subcommand_token(t))
+    toks.get(i).is_some_and(|t| is_subcommand_token(t))
 }
 
 /// A token that begins a new subcommand in a `robot` command line: either a

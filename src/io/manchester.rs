@@ -33,6 +33,7 @@ use crate::model::{Model, Onto};
 pub fn load<R: BufRead>(mut reader: R, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
     let mut text = String::new();
     reader.read_to_string(&mut text)?;
+    let text = with_every_prefix_first(&text);
     // The imports stand ahead of every node id, so what they hold is numbered
     // first.
     super::imports::named_first(imports(&text));
@@ -79,45 +80,139 @@ fn imports(text: &str) -> Vec<String> {
     imports
 }
 
-/// The byte spans of the `_:label` node ids a Manchester document states, in
-/// document order. A `_:` inside a quoted string or a full IRI is not one, nor
-/// is one that continues a name; a `<` followed by a space or `=` is a facet,
-/// not the start of an IRI.
-fn node_id_spans(text: &str) -> Vec<(usize, usize)> {
-    let b = text.as_bytes();
-    let name_byte = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.' | b':');
+/// A piece of a Manchester document that is neither white space nor a comment.
+#[derive(Clone, Copy, PartialEq)]
+enum Token {
+    /// `"…"`, its escapes and all.
+    Quoted,
+    /// `<…>` with no white space in it. A `<` that opens anything else is a
+    /// facet's.
+    FullIri,
+    /// A name, a keyword or a number: the characters up to the next that no
+    /// name holds.
+    Word,
+    /// One character of punctuation.
+    Mark,
+}
+
+/// The tokens of a Manchester document and the bytes each spans, in document
+/// order. A `#` where a token would start opens a comment, to the line's end.
+fn tokens(text: &str) -> Vec<(Token, usize, usize)> {
+    const MARKS: &str = "\"<>=,()[]{}^@";
     let mut out = Vec::new();
-    let mut i = 0usize;
-    while i < b.len() {
-        match b[i] {
-            b'"' => {
-                i += 1;
-                while i < b.len() && b[i] != b'"' {
-                    i += if b[i] == b'\\' { 2 } else { 1 };
-                }
-                i += 1;
+    let mut at = 0usize;
+    while let Some(c) = text[at..].chars().next() {
+        let rest = &text[at..];
+        let (token, len) = match c {
+            _ if c.is_whitespace() => (None, c.len_utf8()),
+            '#' => (None, rest.find('\n').unwrap_or(rest.len())),
+            '"' => {
+                let mut escaped = true;
+                let end = rest.find(|c| {
+                    let closes = c == '"' && !escaped;
+                    escaped = c == '\\' && !escaped;
+                    closes
+                });
+                (Some(Token::Quoted), end.map_or(rest.len(), |e| e + 1))
             }
-            b'<' if i + 1 < b.len() && !matches!(b[i + 1], b' ' | b'=' | b'\t' | b'\n' | b'\r') => {
-                while i < b.len() && b[i] != b'>' {
-                    i += 1;
-                }
-                i += 1;
+            '<' => match rest.find(|c: char| c == '>' || c.is_whitespace()) {
+                Some(end) if rest[end..].starts_with('>') => (Some(Token::FullIri), end + 1),
+                _ => (Some(Token::Mark), 1),
+            },
+            _ if MARKS.contains(c) => (Some(Token::Mark), 1),
+            _ => {
+                let end = rest.find(|c: char| c.is_whitespace() || MARKS.contains(c));
+                (Some(Token::Word), end.unwrap_or(rest.len()))
             }
-            b'_' if i + 1 < b.len() && b[i + 1] == b':' && (i == 0 || !name_byte(b[i - 1])) => {
-                let s = i;
-                let mut e = s + 2;
-                while e < b.len() && (b[e].is_ascii_alphanumeric() || matches!(b[e], b'_' | b'-' | b'.')) {
-                    e += 1;
-                }
-                while e > s + 2 && b[e - 1] == b'.' {
-                    e -= 1;
-                }
-                if e > s + 2 {
-                    out.push((s, e));
-                }
-                i = e.max(s + 2);
-            }
-            _ => i += 1,
+        };
+        if let Some(token) = token {
+            out.push((token, at, at + len));
+        }
+        at += len;
+    }
+    out
+}
+
+/// The namespaces a Manchester document names without declaring them.
+const PREDECLARED: [(&str, &str); 5] = [
+    ("owl:", "http://www.w3.org/2002/07/owl#"),
+    ("rdf:", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"),
+    ("rdfs:", "http://www.w3.org/2000/01/rdf-schema#"),
+    ("xsd:", "http://www.w3.org/2001/XMLSchema#"),
+    ("xml:", "http://www.w3.org/XML/1998/namespace"),
+];
+
+/// `text` with every prefix it uses declared at its start, spelled as the
+/// grammar has it: `Prefix: name: <IRI>`. A document may write an `=` before the
+/// IRI (`Prefix: name:=<IRI>`, `Prefix: name=<IRI>`), declare a prefix between
+/// its frames, and use [`PREDECLARED`] without declaring them. The
+/// declarations go on the first line, so every line keeps its number.
+fn with_every_prefix_first(text: &str) -> String {
+    let tokens = tokens(text);
+    let mut declared: Vec<(String, &str)> = Vec::new();
+    let mut body = String::with_capacity(text.len());
+    let mut last = 0usize;
+    for (i, &(token, start, end)) in tokens.iter().enumerate() {
+        if token != Token::Word || !text[start..end].eq_ignore_ascii_case("Prefix:") {
+            continue;
+        }
+        let Some(&(Token::Word, name, name_end)) = tokens.get(i + 1) else { continue };
+        let equals = tokens.get(i + 2).is_some_and(|&(_, s, e)| &text[s..e] == "=");
+        let Some(&(Token::FullIri, iri, iri_end)) = tokens.get(i + 2 + usize::from(equals)) else { continue };
+        let name = &text[name..name_end];
+        let colon = if name.ends_with(':') { "" } else { ":" };
+        declared.push((format!("{name}{colon}"), &text[iri..iri_end]));
+        body.push_str(&text[last..start]);
+        body.extend(text[start..iri_end].chars().filter(|&c| c == '\n'));
+        last = iri_end;
+    }
+    body.push_str(&text[last..]);
+    let mut out = String::with_capacity(text.len() + 256);
+    for (name, iri) in PREDECLARED {
+        if !declared.iter().any(|(declared, _)| declared == name) {
+            out.push_str(&format!("Prefix: {name} <{iri}> "));
+        }
+    }
+    for (name, iri) in declared {
+        out.push_str(&format!("Prefix: {name} {iri} "));
+    }
+    out + &body
+}
+
+/// The line of the first `Datatype:` frame of each datatype `text` has one for,
+/// by IRI. `prefixes` are the document's.
+pub(crate) fn datatype_lines(
+    text: &str,
+    prefixes: &horned_owl::curie::PrefixMapping,
+) -> std::collections::HashMap<String, usize> {
+    let tokens = tokens(text);
+    let mut lines = std::collections::HashMap::new();
+    let (mut line, mut counted) = (1usize, 0usize);
+    for frame in tokens.windows(2) {
+        let [(Token::Word, start, end), (_, name, name_end)] = *frame else { continue };
+        if !text[start..end].eq_ignore_ascii_case("Datatype:") {
+            continue;
+        }
+        line += text[counted..start].matches('\n').count();
+        counted = start;
+        lines.entry(resolve(prefixes, &text[name..name_end])).or_insert(line);
+    }
+    lines
+}
+
+/// The byte spans of the `_:label` node ids a Manchester document states, in
+/// document order.
+fn node_id_spans(text: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    for (token, start, end) in tokens(text) {
+        if token != Token::Word || !text[start..end].starts_with("_:") {
+            continue;
+        }
+        let label = &text[start + 2..end];
+        let stop = label.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')));
+        let label = label[..stop.unwrap_or(label.len())].trim_end_matches('.');
+        if !label.is_empty() {
+            out.push((start, start + 2 + label.len()));
         }
     }
     out
@@ -401,4 +496,49 @@ fn resolve(prefixes: &horned_owl::curie::PrefixMapping, tok: &str) -> String {
         return expanded;
     }
     crate::io::obo::expand_id(tok)
+}
+
+#[cfg(test)]
+mod prefix_tests {
+    use super::*;
+
+    fn axioms(text: &str) -> Result<Vec<String>> {
+        let model = load(text.as_bytes(), ParserConfiguration::new(Build::new_rc()))?;
+        let mut out: Vec<String> = model.ont.iter().map(|ac| format!("{ac:?}")).collect();
+        out.sort();
+        Ok(out)
+    }
+
+    const BODY: &str = "Ontology: <http://e.org/o>\n\
+        AnnotationProperty: rdfs:label\n\
+        Class: ex:A\n    Annotations: rdfs:label \"a\"\n";
+
+    /// A prefix is declared by its name and its IRI, with an `=` between them or
+    /// not and the name's colon or not, at the start or between two frames.
+    #[test]
+    fn a_prefix_is_declared_in_each_spelling() {
+        let rdfs = "Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n";
+        let plain = axioms(&format!("{rdfs}Prefix: ex: <http://e.org/>\n{BODY}")).unwrap();
+        for prefix in ["ex:=<http://e.org/>", "ex=<http://e.org/>", "ex: = <http://e.org/>", "ex <http://e.org/>"] {
+            assert_eq!(axioms(&format!("{rdfs}Prefix: {prefix}\n{BODY}")).unwrap(), plain, "{prefix}");
+        }
+        let late = "Prefix: late: <http://l.org/>\nClass: late:B\n";
+        let read = axioms(&format!("Prefix: ex: <http://e.org/>\n{BODY}{late}")).unwrap();
+        assert!(read.iter().any(|a| a.contains("http://l.org/B")), "{read:?}");
+        // A string and a comment hold no declaration.
+        let quoted = "# Prefix: ex:=<x> \"\nPrefix: ex: <http://e.org/>\n";
+        let body = BODY.replace("\"a\"", "\"Prefix: ex:=<z>\"");
+        let read = axioms(&format!("{quoted}{body}")).unwrap();
+        assert!(read.iter().any(|a| a.contains("Prefix: ex:=<z>")), "{read:?}");
+    }
+
+    /// OWL's own namespaces have their names in a document that declares none,
+    /// and no other namespace has.
+    #[test]
+    fn owls_own_prefixes_need_no_declaration() {
+        for name in ["owl", "rdf", "rdfs", "xsd", "xml"] {
+            axioms(&format!("Ontology: <http://e.org/o>\nClass: {name}:Zed\n")).unwrap();
+        }
+        assert!(axioms("Ontology: <http://e.org/o>\nClass: skos:Zed\n").is_err());
+    }
 }

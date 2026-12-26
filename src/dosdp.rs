@@ -944,7 +944,7 @@ pub fn is_pattern_file_name(path: &std::path::Path) -> bool {
 }
 /// Declare every signature entity of `ont`, skipping built-in vocabulary and
 /// anything already declared.
-fn declare_signature(ont: &mut SetOntology<RcStr>, b: &Build<RcStr>) {
+pub(crate) fn declare_signature(ont: &mut SetOntology<RcStr>, b: &Build<RcStr>) {
     use horned_owl::model::{
         DeclareAnnotationProperty, DeclareDataProperty, DeclareDatatype, DeclareNamedIndividual,
         DeclareObjectProperty,
