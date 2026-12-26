@@ -1,0 +1,35 @@
+Prefix(:=<http://e.org/x#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x>
+
+Declaration(Class(<http://e.org/imp#B>))
+Declaration(Class(:A))
+Declaration(Class(:D))
+Declaration(ObjectProperty(<http://e.org/imp#p>))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :A (a)
+
+AnnotationAssertion(rdfs:label :A "a")
+SubClassOf(:A ObjectSomeValuesFrom(<http://e.org/imp#p> <http://e.org/imp#B>))
+
+# Class: :D (:D)
+
+EquivalentClasses(:D ObjectIntersectionOf(<http://e.org/imp#B> ObjectSomeValuesFrom(<http://e.org/imp#p> :A)))
+SubClassOf(:D <http://e.org/imp#B>)
+SubClassOf(:D :A)
+SubClassOf(:D ObjectSomeValuesFrom(<http://e.org/imp#p> :A))
+
+
+)

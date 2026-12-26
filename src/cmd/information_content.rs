@@ -220,7 +220,7 @@ fn subclass_scores(model: &crate::model::Model, args: &Args) -> anyhow::Result<V
 /// the reference-based IC (`crate::ubergraph::ic::reference_ic`).
 fn relation_scores(model: &crate::model::Model) -> Vec<(String, usize, f64)> {
     status!("information-content: classifying with the EL reasoner …");
-    let reasoner = crate::reason::Reasoner::classify(model);
+    let reasoner = crate::reason::Reasoner::classify_linked(model);
     if !reasoner.is_consistent() {
         status!("information-content: WARNING ontology is inconsistent; IC may be degenerate");
     }

@@ -21,6 +21,8 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use rustc_hash::FxHashSet;
+
 use horned_owl::model::{
     Annotation, AnnotatedComponent, AnnotationSubject, AnnotationValue, ClassExpression as CE, Component,
     Literal, RcStr,
@@ -115,23 +117,31 @@ struct Frame<'a> {
 /// annotation assertions in the order the frame writes them.
 pub(crate) fn assertion_orders(model: &Model) -> HashMap<String, Vec<&AnnotatedComponent<RcStr>>> {
     let order = model.natural_order();
-    let mut seen: HashMap<(&str, &str, &str), (bool, bool)> = HashMap::new();
+    // A twin takes one value of each spelling, and most documents hold only one
+    // of the two or few of one; those of the rarer are looked for among the
+    // other.
     let mut assertions_total = 0usize;
+    let mut spelled = [0usize; 2];
     for ac in model.ont.iter() {
         if matches!(ac.component, Component::AnnotationAssertion(_)) {
             assertions_total += 1;
         }
-        if let Some((s, p, t, typed)) = twin_value(&ac.component) {
-            let e = seen.entry((s, p, t)).or_default();
-            if typed {
-                e.1 = true;
-            } else {
-                e.0 = true;
-            }
+        if let Some((_, _, _, typed)) = twin_value(&ac.component) {
+            spelled[usize::from(typed)] += 1;
         }
     }
-    let twins: HashSet<&str> =
-        seen.iter().filter(|(_, (plain, typed))| *plain && *typed).map(|((s, _, _), _)| *s).collect();
+    if spelled.contains(&0) {
+        return HashMap::new();
+    }
+    let rarer_is_typed = spelled[1] < spelled[0];
+    let of = |wanted: bool| {
+        model.ont.iter().filter_map(move |ac| match twin_value(&ac.component) {
+            Some((s, p, t, typed)) if typed == wanted => Some((s, p, t)),
+            _ => None,
+        })
+    };
+    let rarer: FxHashSet<(&str, &str, &str)> = of(rarer_is_typed).collect();
+    let twins: HashSet<&str> = of(!rarer_is_typed).filter(|value| rarer.contains(value)).map(|(s, _, _)| s).collect();
     if twins.is_empty() {
         return HashMap::new();
     }

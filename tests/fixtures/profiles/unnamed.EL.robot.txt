@@ -1,0 +1,2 @@
+OWL 2 EL Profile Report: Ontology and imports closure NOT in profile. The following violations are present:
+Use of undeclared class: <http://example.org/B> [SubClassOf(<http://example.org/A> <http://example.org/B>) in OntologyID(Anonymous-3)]

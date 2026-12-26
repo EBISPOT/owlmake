@@ -1,0 +1,20 @@
+exit 0
+jq . < in.json > redirected.json
+jq .a in.json > moved.json.tmp && mv moved.json.tmp moved.json
+cat in.json | jq '.b = 2' > piped.json
+sh copy.sh in.json scripted.json.tmp
+mv scripted.json.tmp scripted.json
+make side.txt
+cp note.txt side.txt
+jq '.c = 3' in.json > after-make.json
+jq '.d = 4' in.json > before-make.json.tmp
+mv before-make.json.tmp before-make.json
+make side.txt
+cp note.txt side.txt
+if [ -f note.txt ]; then jq -c . in.json > branched.json; else echo no > branched.json; fi
+jq . in.json > tolerated.json
+jq .a.b.c in.json 2> /dev/null || true
+jq -r .a in.json > text.txt
+cp in.obo edited.obo
+sed -i 's/one/two/' edited.obo
+sed -i 's/two/three/' edited.obo

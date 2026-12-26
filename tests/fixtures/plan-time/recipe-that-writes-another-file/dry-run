@@ -1,0 +1,9 @@
+exit 0
+echo hi > other.txt
+echo after > after.txt
+mkdir -p reports
+robot diff --left x.owl --right y.owl --output reports/xy.txt
+echo moved > moved.txt
+mv moved.txt reports/moved.txt
+cp x.owl reports/v.owl
+robot query --input x.owl --query labels.rq reports/labels.tsv

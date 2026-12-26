@@ -1,0 +1,10 @@
+?c	?v
+<http://example.org/r#C16>	"pi 5"
+<http://example.org/r#C26>	"zeta 8"
+<http://example.org/r#C11>	"lambda 3"
+<http://example.org/r#C21>	"alpha"@en
+<http://example.org/r#C1>	"alpha"@en
+<http://example.org/r#C1>	"alpha 0"
+<http://example.org/r#C21>	"alpha 6"
+<http://example.org/r#C16>	"About delta."
+<http://example.org/r#C1>	"About alpha."

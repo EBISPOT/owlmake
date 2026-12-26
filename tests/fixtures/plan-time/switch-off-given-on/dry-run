@@ -1,0 +1,12 @@
+exit 0
+echo base > base.txt
+cp base.txt out.txt
+sed 's/^/other /' plain.other > plain.gen
+echo on > half.txt
+echo on > mid.txt
+cat in.txt >> mid.txt
+cp last.raw last.fin
+cat mid.txt base.txt last.fin > extra.txt
+sed 's/^/seed /' seeded.seed > seeded.gen
+echo yes > said.txt
+cp in.txt patterns.txt

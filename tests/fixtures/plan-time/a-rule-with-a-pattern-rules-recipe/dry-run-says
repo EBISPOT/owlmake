@@ -1,0 +1,14 @@
+# `make -n` runs a line that starts a make, all of it: this one writes out.txt. A dry run
+# of owlmake's runs no part of such a line, and says on standard error that what its make
+# would do is not printed.
+make p.out; echo "p.out: $?" > out.txt
+make x.out; echo "x.out: $?" >> out.txt
+make absent.out; echo "absent.out: $?" >> out.txt
+make e.out; echo "e.out: $?" >> out.txt
+make x.end; echo "x.end: $?" >> out.txt
+make y.out; echo "y.out: $?" >> out.txt
+make y.out BRI=true; echo "y.out BRI=true: $?" >> out.txt
+make w.res; echo "w.res: $?" >> out.txt
+make late.out; echo "late.out: $?" >> out.txt
+make sub/o-x; echo "sub/o-x: $?" >> out.txt
+make sub/o-z; echo "sub/o-z: $?" >> out.txt
