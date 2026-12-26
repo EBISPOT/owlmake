@@ -455,13 +455,23 @@ pub fn without_a_rule(target: &str, needed_by: Option<&str>) -> anyhow::Error {
     NoRule { target: target.to_string(), needed_by: needed_by.map(str::to_string), missing: None, under: None }.into()
 }
 
-/// Whether a build failed for want of a rule: something it needs is not there and
-/// nothing makes it. That is no result of a check and no step gone wrong, but a
-/// build that cannot be made as the plan states it, so a run stops at it and
-/// makes nothing that would have come after, unless it was told to keep going
-/// (`-k`).
-pub fn lacks_a_rule(e: &anyhow::Error) -> bool {
-    e.downcast_ref::<NoRule>().is_some()
+/// Have `make` make each of `needs`, what a target needs, in order. The first that
+/// fails ends it. Under `-k` the others are made all the same, for whatever else
+/// needs them, and the target fails by the first.
+fn each_need<'n>(
+    repo: &Repo,
+    needs: impl IntoIterator<Item = &'n String>,
+    mut make: impl FnMut(&'n String) -> Result<()>,
+) -> Result<()> {
+    let mut first = Ok(());
+    for need in needs {
+        let made = make(need);
+        if made.is_err() && !repo.keep_going {
+            return made;
+        }
+        first = first.and(made);
+    }
+    first
 }
 
 /// `built`, what came of building a prerequisite of `target`: where no rule makes
@@ -1635,12 +1645,9 @@ fn execute_plan(repo: &Repo, plan: &Plan, opts: &ExecOpts) -> Result<()> {
         // (`subsets/%-tags.ofn` is built from `cl-full.owl`), so it can only be
         // built once the artefacts ahead of it in the plan exist.
         let prereqs = (|| -> Result<()> {
-            for need in &a.needs {
-                needed_by(
-                    &a.target,
-                    ensure_prerequisite(repo, need, &prereq_index, &catalog, &work, opts),
-                )?;
-            }
+            each_need(repo, &a.needs, |need| {
+                needed_by(&a.target, ensure_prerequisite(repo, need, &prereq_index, &catalog, &work, opts))
+            })?;
             refuse_without_its_prerequisites(repo, a)
         })();
         if let Err(e) = prereqs {
@@ -3267,16 +3274,9 @@ fn visit_target_recipe(
 
     // An AGGREGATE target — prerequisites plus nothing but bookkeeping (EFO's
     // `qc: sparql_test all_reports label_synonym_dup_check check_mondo_obsoletes`,
-    // a `test:` roll-up and its `echo "Finished…"`) — runs KEEP-GOING, reporting
-    // every member.
-    //
-    // Fail-fast is wrong for a QC roll-up specifically: stopping at the first
-    // failing check tells a curator that `sparql_test` found something and
-    // nothing at all about the other three, so each fix-and-rerun cycle
-    // rediscovers one problem. Ordinary targets keep fail-fast, because there a
-    // later step genuinely depends on an earlier one having succeeded. A member
-    // that cannot be made for want of a rule has found nothing, and the roll-up
-    // stops at it ([`lacks_a_rule`]).
+    // a `test:` roll-up and its `echo "Finished…"`) — says of each member whether it
+    // passed, and at its end how many did not. As with every target, the first that
+    // fails ends the run, and `-k` goes on: with it a roll-up runs all its checks.
     let aggregate = !a.needs.is_empty()
         && a.steps.iter().all(|s| {
             matches!(s, Step::Inert(_))
@@ -3352,20 +3352,22 @@ fn visit_target_recipe(
             }
             r
         };
-        let outcomes = schedule::run(&graph, repo.jobs, aggregate, &job);
+        let outcomes = schedule::run(&graph, repo.jobs, repo.keep_going, &job);
         for (i, outcome) in outcomes.into_iter().enumerate() {
             seen.insert(to_build[i].clone());
             if let schedule::Outcome::Failed(e) = outcome {
-                if !aggregate || (lacks_a_rule(&e) && !repo.keep_going) {
-                    return Err(e);
-                }
                 failures.push((to_build[i].clone(), e));
             }
         }
     } else {
         for pre in to_build {
+            if !repo.keep_going && !failures.is_empty() {
+                break;
+            }
             if !aggregate {
-                needed_by(target, run_target_recipe_inner(repo, pre, seen))?;
+                if let Err(e) = needed_by(target, run_target_recipe_inner(repo, pre, seen)) {
+                    failures.push((pre.clone(), e));
+                }
                 continue;
             }
             // Already visited via another path: it ran, and reporting it twice
@@ -3381,13 +3383,15 @@ fn visit_target_recipe(
                 Ok(()) => status!("[PASS] {pre}"),
                 Err(e) => {
                     status!("[FAIL] {pre}: {e:#}");
-                    if lacks_a_rule(&e) && !repo.keep_going {
-                        return Err(e);
-                    }
                     failures.push((pre.clone(), e));
                 }
             }
         }
+    }
+    // The target is not made: without `-k` the first prerequisite that fails ends the
+    // run, and with it the others are made for whatever else needs them.
+    if !failures.is_empty() && !(aggregate && repo.keep_going) {
+        return Err(failures.remove(0).1);
     }
     if !failures.is_empty() {
         let names: Vec<&str> = failures.iter().map(|(n, _)| n.as_str()).collect();
@@ -7471,17 +7475,17 @@ fn visit_prerequisite(
     // the release must not carry. Building the tsv first makes it newer, so the
     // translation is regenerated every run.
     let (looked_at, unmade_intermediates) = looked_at_before(repo, target, &p.needs);
-    for need in looked_at {
+    each_need(repo, looked_at, |need| {
         if assumed_new(repo, need) {
-            continue;
+            return Ok(());
         }
         // A prerequisite nothing makes fails the target however new its own file
-        // is, and what stands after it is not made.
+        // is.
         if !can_be_had(repo, need) {
             return Err(no_rule(need, target));
         }
-        needed_by(target, ensure_prerequisite(repo, need, by_target, catalog, work, opts))?;
-    }
+        needed_by(target, ensure_prerequisite(repo, need, by_target, catalog, work, opts))
+    })?;
     refuse_without_its_prerequisites(repo, p)?;
     // A file another target's steps write is made when that target is, and it
     // was just brought up to date.
@@ -10096,8 +10100,8 @@ mod aggregate_tests {
         }
     }
 
-    /// The predicate `run_target_recipe_inner` uses to decide keep-going. Kept in
-    /// step with it by construction: if the rule there changes, this must too.
+    /// The predicate `run_target_recipe_inner` tells a roll-up by, which says of each
+    /// member how it went. If the rule there changes, this must too.
     fn is_aggregate(a: &ArtefactPlan) -> bool {
         !a.needs.is_empty()
             && a.steps.iter().all(|s| {
@@ -10117,8 +10121,8 @@ mod aggregate_tests {
     }
 
     /// A `test:` roll-up ends with `echo "Finished running all tests
-    /// successfully."`, which ingest records as a `FileOp::Print`. Requiring an
-    /// EMPTY step list would exclude the very target keep-going exists for.
+    /// successfully."`, which ingest records as a `FileOp::Print`, so a roll-up may
+    /// have steps.
     #[test]
     fn a_roll_up_whose_only_step_is_a_banner_is_still_an_aggregate() {
         let banner = Step::File(recipe::FileOp::Print {
@@ -10130,10 +10134,10 @@ mod aggregate_tests {
         assert!(is_aggregate(&target(&["reason_test", "sparql_test"], vec![banner])));
     }
 
-    /// A target that does real work is NOT an aggregate: there a later step
-    /// depends on an earlier one having succeeded, so fail-fast is right.
+    /// A target that does real work is NOT an aggregate: what it needs is what it is
+    /// made from.
     #[test]
-    fn a_target_with_real_steps_keeps_fail_fast() {
+    fn a_target_with_real_steps_is_no_aggregate() {
         let work = Step::Op(Op::Relax { include_subclass_of: false });
         assert!(!is_aggregate(&target(&["a.owl"], vec![work])));
     }

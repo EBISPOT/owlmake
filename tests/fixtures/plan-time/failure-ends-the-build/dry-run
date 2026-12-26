@@ -1,0 +1,29 @@
+exit 0
+make failing.txt goal.txt
+test -f nowhere
+cp a.txt goal.txt
+make -k failing.txt goal-kept.txt
+test -f nowhere
+cp a.txt goal-kept.txt
+make earlier.txt failing.txt
+cp a.txt earlier.txt
+test -f nowhere
+make checks
+cp a.txt check-before.made
+test -f nowhere
+cp a.txt check-after.made
+make -k checks-kept
+test -f nowhere
+cp a.txt check-kept.made
+make needing.txt
+test -f nowhere
+cp a.txt beside.txt
+cp a.txt needing.txt
+make -k needing-kept.txt
+test -f nowhere
+cp a.txt beside-kept.txt
+cp a.txt needing-kept.txt
+make checks-parted last.txt
+test -f nowhere
+cp a.txt last.txt
+cp a.txt out.txt

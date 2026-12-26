@@ -1111,10 +1111,7 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
                     no_targets.push((t, format!("{e:#}")));
                 }
                 failures.push(t.to_string());
-                // A check that fails says nothing of whether the release can be
-                // built. A target there is no rule for does: the build is not
-                // made as the plan states it, and nothing after it is.
-                if !keep_going && (matches!(kind, Kind::Source) || build::lacks_a_rule(&e)) {
+                if !keep_going {
                     if i < kinds.len() {
                         status!("make: stopping here: what comes after it is not made (`-k` goes on)");
                     }
