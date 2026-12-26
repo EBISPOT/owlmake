@@ -286,6 +286,13 @@ pub enum Op {
         /// `--force true`: extract even when the ontology names none of the
         /// terms, which otherwise fails the step.
         force: bool,
+        /// `--imports exclude`: the module is of the ontology's own axioms.
+        exclude_imports: bool,
+        /// `--annotate-with-source true`: the module says which ontology defines
+        /// each entity.
+        annotate_with_source: bool,
+        /// `--sources`: the table that gives an entity the ontology that defines it.
+        sources: Option<String>,
     },
     /// Write the in-flight model to `path`, in the format the path's extension
     /// names, and go on with it: a command's `-o` part way through a chain. What
@@ -747,7 +754,10 @@ pub enum Step {
     /// `input` is the invocation's own `--input`, and the model is re-established
     /// from it. `None` means the invocation names no input of its own and starts
     /// empty; the steps that follow build the model themselves.
-    Boundary { input: Option<String> },
+    ///
+    /// `catalog` is the file the invocation finds its documents' imports by, where
+    /// it names one that is not the plan's.
+    Boundary { input: Option<String>, catalog: Option<String> },
     /// A fully-mapped, executable operation.
     Op(Op),
     /// A mapped operation that uses options owlmake can't execute yet.
@@ -890,7 +900,7 @@ impl Step {
     /// recipe lets fail or in either body of a branch.
     pub fn opens(&self, is_file: &dyn Fn(&str) -> bool) -> bool {
         match self {
-            Step::Boundary { input: Some(input) } => is_file(input),
+            Step::Boundary { input: Some(input), .. } => is_file(input),
             Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().any(|s| s.opens(is_file)),
             Step::Branch { then_steps, else_steps, .. } => {
                 then_steps.iter().chain(else_steps).any(|s| s.opens(is_file))
@@ -947,10 +957,11 @@ impl Step {
     pub fn label(&self) -> String {
         match self {
             Step::Op(op) | Step::Partial { op, .. } => op_label(op),
-            Step::Boundary { input } => match input {
-                Some(i) => format!("── new invocation, from {i}"),
-                None => "── new invocation".to_string(),
-            },
+            Step::Boundary { input, catalog } => {
+                let from = input.as_ref().map(|i| format!(", from {i}")).unwrap_or_default();
+                let by = catalog.as_ref().map(|c| format!(", imports by {c}")).unwrap_or_default();
+                format!("── new invocation{from}{by}")
+            }
             Step::UnsupportedSubcommand(n) => format!("{n} (UNSUPPORTED)"),
             Step::UnsupportedOptions { command, options } => format!("{command} {} (UNSUPPORTED)", options.join(" ")),
             Step::Refused { message } => format!("refused: {message}"),

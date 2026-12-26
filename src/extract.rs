@@ -135,8 +135,8 @@ pub struct ExtractOptions {
     /// Copy the source ontology's ontology-level annotations into the module
     /// (`-c,--copy-ontology-annotations`).
     pub copy_ontology_annotations: bool,
-    /// Annotate every extracted term with `rdfs:isDefinedBy` (and
-    /// `oboInOwl:source`) = its source ontology IRI (`-a,--annotate-with-source`).
+    /// Say of every entity of the module which ontology defines it
+    /// (`-a,--annotate-with-source`, [`annotate_with_source`]).
     pub annotate_with_source: bool,
     /// How to treat individuals.
     pub individuals: Individuals,
@@ -144,8 +144,8 @@ pub struct ExtractOptions {
     pub intermediates: Intermediates,
     /// Override the module's ontology IRI (`-O,--output-iri`).
     pub output_iri: Option<String>,
-    /// Per-term source ontology IRI, from a `-s,--sources` mapping file. When a
-    /// term is absent the source falls back to the input ontology IRI.
+    /// The ontology that defines an entity, by the entity, from a `-s,--sources`
+    /// file.
     pub sources: std::collections::HashMap<String, String>,
 }
 
@@ -166,7 +166,7 @@ impl Default for ExtractOptions {
 pub fn extract(model: &Model, seed: &HashSet<String>, method: Method) -> Model {
     let opts = ExtractOptions::default();
     let module = select_individuals(model, locality(model, seed, method, &opts), &opts);
-    finish(module, model, &opts)
+    named(annotated(module, model, &opts), &opts)
 }
 
 /// Extract a locality-based module, honoring the post-extraction `opts`.
@@ -177,8 +177,8 @@ pub fn extract_with(
     opts: &ExtractOptions,
 ) -> anyhow::Result<Model> {
     let module = select_individuals(model, locality(model, seed, method, opts), opts);
-    let module = intermediates(module, seed, opts.intermediates)?;
-    Ok(finish(module, model, opts))
+    let module = intermediates(annotated(module, model, opts), seed, opts.intermediates)?;
+    Ok(named(module, opts))
 }
 
 /// The locality-based module of `seed` in `model`, before the options that
@@ -596,13 +596,9 @@ fn intermediates(mut module: Model, seed: &HashSet<String>, mode: Intermediates)
     }
 }
 
-/// Apply the options that annotate a module and name it: ontology-annotation
-/// copying, per-term source provenance, and the output IRI override.
-fn finish(mut module: Model, source: &Model, opts: &ExtractOptions) -> Model {
-    // A fresh IRI builder; interned IRIs compare by value across `Build`s.
-    let build: horned_owl::model::Build<RcStr> = horned_owl::model::Build::new();
-
-    // -c,--copy-ontology-annotations: copy the source's ontology annotations.
+/// Apply the options that annotate a module: the source's ontology annotations
+/// copied, and the ontology that defines each entity stated.
+fn annotated(mut module: Model, source: &Model, opts: &ExtractOptions) -> Model {
     if opts.copy_ontology_annotations {
         for ac in source.ont.iter() {
             if matches!(ac.component, Component::OntologyAnnotation(_)) {
@@ -610,47 +606,58 @@ fn finish(mut module: Model, source: &Model, opts: &ExtractOptions) -> Model {
             }
         }
     }
-
-    // -a,--annotate-with-source: annotate each extracted term with
-    // rdfs:isDefinedBy (and oboInOwl:source) = its source ontology IRI. The source
-    // is looked up per-term (from -s,--sources), falling back to the input ontology
-    // IRI, so a module built from a merged mirror still records where each term came
-    // from.
     if opts.annotate_with_source {
-        let default_source = ontology_iri(source);
-        let is_defined_by = "http://www.w3.org/2000/01/rdf-schema#isDefinedBy";
-        let oio_source = "http://www.geneontology.org/formats/oboInOwl#source";
-        // Terms that ended up in the module (named entities by declaration).
-        let mut terms: Vec<String> = Vec::new();
-        for ac in module.ont.iter() {
-            if is_declaration(&ac.component) {
-                terms.extend(crate::sig::signature(&ac.component));
+        annotate_with_source(&mut module, &opts.sources);
+    }
+    module
+}
+
+const IS_DEFINED_BY: &str = "http://www.w3.org/2000/01/rdf-schema#isDefinedBy";
+
+/// State of every entity `module` names, with an `rdfs:isDefinedBy`, which
+/// ontology defines it, unless the module states one: the one `sources` gives it,
+/// else the one its IRI says.
+pub(crate) fn annotate_with_source(module: &mut Model, sources: &std::collections::HashMap<String, String>) {
+    let build: horned_owl::model::Build<RcStr> = horned_owl::model::Build::new();
+    let mut entities: HashSet<String> =
+        crate::io::entities::signature(module).into_iter().map(|(_, iri)| iri).collect();
+    for ac in module.ont.iter() {
+        if let Component::AnnotationAssertion(aa) = &ac.component {
+            if let AnnotationSubject::IRI(subject) = &aa.subject {
+                if aa.ann.ap.0.as_ref() == IS_DEFINED_BY {
+                    entities.remove(subject.as_ref());
+                }
             }
-        }
-        terms.sort();
-        terms.dedup();
-        let mut adds = Vec::new();
-        for t in terms {
-            let src = opts
-                .sources
-                .get(&t)
-                .cloned()
-                .or_else(|| default_source.clone());
-            let Some(src) = src else { continue };
-            for prop in [is_defined_by, oio_source] {
-                adds.push(Component::AnnotationAssertion(AnnotationAssertion {
-                    subject: AnnotationSubject::IRI(build.iri(t.as_str())),
-                    ann: Annotation { ann: Default::default(),
-                        ap: build.annotation_property(prop),
-                        av: AnnotationValue::IRI(build.iri(src.as_str())),
-                    },
-                }));
-            }
-        }
-        for c in adds {
-            module.ont.insert(c);
         }
     }
+    for entity in entities {
+        let Some(source) = sources.get(&entity).cloned().or_else(|| defining_ontology(&entity)) else {
+            status!("extract: the ontology that defines {entity} cannot be told from its IRI");
+            continue;
+        };
+        module.ont.insert(Component::AnnotationAssertion(AnnotationAssertion {
+            subject: AnnotationSubject::IRI(build.iri(entity)),
+            ann: Annotation {
+                ann: Default::default(),
+                ap: build.annotation_property(IS_DEFINED_BY),
+                av: AnnotationValue::IRI(build.iri(source)),
+            },
+        }));
+    }
+}
+
+/// The ontology an entity's IRI says it is from: what comes before its last `#`,
+/// `_` or `/`, in lower case, as an `.owl` document.
+fn defining_ontology(entity: &str) -> Option<String> {
+    let by = ['#', '_', '/'].into_iter().find(|by| entity.contains(*by))?;
+    let base = entity[..entity.rfind(by)?].to_lowercase();
+    Some(if by == '#' && entity.contains(".owl#") { base } else { format!("{base}.owl") })
+}
+
+/// Give a module the ontology IRI `-O,--output-iri` names.
+fn named(mut module: Model, opts: &ExtractOptions) -> Model {
+    // A fresh IRI builder; interned IRIs compare by value across `Build`s.
+    let build: horned_owl::model::Build<RcStr> = horned_owl::model::Build::new();
 
     // -O,--output-iri: set the module's ontology IRI.
     if let Some(iri) = &opts.output_iri {

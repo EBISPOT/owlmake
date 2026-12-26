@@ -5182,6 +5182,26 @@ fn dump_step(target: &str, model: &crate::model::Model) {
     crate::status!("step dump: {}", path.display());
 }
 
+/// The catalog an invocation that names one finds its documents' imports by, as
+/// long as the invocation lasts.
+struct OpenedBy {
+    catalog: BTreeMap<String, PathBuf>,
+    _through: crate::io::imports::Given,
+}
+
+impl OpenedBy {
+    /// The catalog `file`. One that is not there names nothing.
+    fn catalog(repo: &Repo, file: &str) -> OpenedBy {
+        let path = repo.dir.join(file);
+        if !path.is_file() {
+            status!("catalog {file} is not a file: imports are read without a catalog");
+        }
+        let catalog = read_catalog(path.parent().unwrap_or(&repo.dir), &path);
+        let _through = crate::io::imports::read_through(&catalog);
+        OpenedBy { catalog, _through }
+    }
+}
+
 /// Sequence number for `OM_DUMP_STEPS` dumps.
 static DUMP_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
 
@@ -5215,7 +5235,11 @@ fn run_steps(
     // `Boundary`, so it is state rather than a parameter: the ops after a boundary
     // must see the new invocation's input, not the one the caller opened with.
     let mut pipe: Option<PathBuf> = pipeline_input.map(|p| p.to_path_buf());
+    // So does the catalog the invocation's documents find their imports by.
+    let planned = catalog;
+    let mut opened_by: Option<OpenedBy> = None;
     for (step_ix, step) in steps.iter().enumerate() {
+        let catalog = opened_by.as_ref().map_or(planned, |by| &by.catalog);
         let before = *made;
         // Whether the caller's write stands in for this step's own write of the
         // target. It does unless a later step goes on past it.
@@ -5226,10 +5250,14 @@ fn run_steps(
             // A new invocation. It shares nothing with the last but files, so the
             // model it starts from is its OWN `--input` — never what the previous
             // command line happened to leave in memory.
-            Step::Boundary { input } => {
+            Step::Boundary { input, catalog: named } => {
                 // A new command line is a new run, so its blank nodes number from
                 // the start again.
                 crate::io::reset_anon_counter();
+                // The one before is put back first.
+                drop(opened_by.take());
+                opened_by = named.as_deref().map(|file| OpenedBy::catalog(repo, file));
+                let catalog = opened_by.as_ref().map_or(planned, |by| &by.catalog);
                 match input.as_deref() {
                     Some(first) if first.starts_with("http://") || first.starts_with("https://") => {
                         model = open_iri(first, catalog)?;
@@ -6864,7 +6892,12 @@ fn run_artefact_steps(
     let no_model_op = !a.steps.is_empty()
         && !a.steps.iter().any(|s| matches!(s, Step::Op(_) | Step::Partial { .. }));
     let model_written = !no_model_op && !repo.plan.is_phony(&a.target) && !a.side_effect_only;
+    // The catalog the invocation's documents find their imports by, as in
+    // `run_steps`.
+    let planned = catalog;
+    let mut opened_by: Option<OpenedBy> = None;
     for (ix, step) in a.steps.iter().enumerate() {
+        let catalog = opened_by.as_ref().map_or(planned, |by| &by.catalog);
         let later = &a.steps[ix + 1..];
         let read_back = model_read_by(later);
         // Whether the write at the end stands in for this step's own write of
@@ -6909,8 +6942,12 @@ fn run_artefact_steps(
             // `../translations/mondo-jp.babelon.owl`, whose recipe has one — and
             // without this arm the step fell through to the catch-all and failed
             // the target outright.
-            Step::Boundary { input } => {
+            Step::Boundary { input, catalog: named } => {
                 crate::io::reset_anon_counter();
+                // The one before is put back first.
+                drop(opened_by.take());
+                opened_by = named.as_deref().map(|file| OpenedBy::catalog(repo, file));
+                let catalog = opened_by.as_ref().map_or(planned, |by| &by.catalog);
                 match input.as_deref() {
                     // A boundary whose input is an IRI is fetched, exactly as the
                     // prerequisite loop does. Both loops walk the same step list,
@@ -6933,6 +6970,9 @@ fn run_artefact_steps(
                         threaded_from = None;
                     }
                 }
+                // Another document has a closure of its own.
+                (closure, closure_loaded) = (None, false);
+                prime_banner_docs(repo, &mut model, catalog, &a.target, &a.steps)?;
                 made = after(made);
                 continue;
             }
@@ -7042,6 +7082,7 @@ fn run_artefact_steps(
             model = strip_external_subject_axioms(model, &internal_classes);
         }
     }
+    let catalog = opened_by.as_ref().map_or(planned, |by| &by.catalog);
     write_artefact(repo, a, model, &mut closure, &mut closure_loaded, catalog, out, made, no_model_op)
 }
 
@@ -8586,17 +8627,15 @@ fn run_op(
             )
         }
         Op::Template { templates, merge, collapse_import_closure, ancestors, force } => {
-            // The ancestors of the generated terms are read over the input's
-            // imports closure too.
+            // The names a cell can use, and the ancestors of the generated terms,
+            // are those of the input's imports closure too.
             let mut model = model;
-            if *ancestors {
-                closure_for_rendering(repo, &mut model, catalog, closure)?;
-            }
+            lend_closure(repo, &mut model, catalog)?;
             let rp = |s: &str| repo.dir.join(s);
             let targs = cmd::template::Args {
                 template: templates.iter().map(|t| rp(t)).collect(),
                 input: None,
-                output: None,
+                output: vec![],
                 format: None,
                 force: Some(*force),
                 errors: None,
@@ -8637,7 +8676,8 @@ fn run_op(
         Op::Extract {
             method, terms, term_files, copy_ontology_annotations, individuals,
             branch_from_terms, branch_from_term_files, lower_terms, lower_term_files,
-            upper_terms, upper_term_files, intermediates, force,
+            upper_terms, upper_term_files, intermediates, force, exclude_imports, annotate_with_source,
+            sources,
         } => {
             // A MIREOT climbs the input's imports closure, and every other method
             // takes the module from the closure as a whole.
@@ -8662,11 +8702,11 @@ fn run_op(
                 branch_from_term: branch_from_terms.clone(),
                 branch_from_terms: branch_from_term_files.iter().map(rp).collect(),
                 copy_ontology_annotations: Some(*copy_ontology_annotations),
-                annotate_with_source: None,
+                annotate_with_source: Some(*annotate_with_source),
                 individuals: individuals.clone().unwrap_or_else(|| "include".into()),
-                imports: "include".into(),
+                imports: if *exclude_imports { "exclude".into() } else { "include".into() },
                 intermediates: intermediates.clone().unwrap_or_else(|| "all".into()),
-                sources: None,
+                sources: sources.as_ref().map(rp),
                 force: Some(*force),
                 output_iri: None,
                 common: Default::default(),

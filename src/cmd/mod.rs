@@ -1141,6 +1141,10 @@ pub(crate) fn imports_of(model: &Model) -> Vec<String> {
 /// `<uri name="IRI" uri="PATH"/>` entries curators and Protégé write; relative
 /// `uri` paths resolve against the catalog file's directory.
 pub(crate) fn parse_catalog(path: &Path) -> Result<std::collections::BTreeMap<String, std::path::PathBuf>> {
+    if !path.is_file() {
+        status!("catalog {} is not a file: imports are read without a catalog", path.display());
+        return Ok(Default::default());
+    }
     let text = std::fs::read_to_string(path)?;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let mut map = std::collections::BTreeMap::new();

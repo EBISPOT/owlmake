@@ -357,7 +357,7 @@ fn a_build_of_odk_1_7_asks_for_no_odk_helper() {
         steps
             .iter()
             .flat_map(|s| match s {
-                Step::Boundary { input: Some(input) } => vec![input.clone()],
+                Step::Boundary { input: Some(input), .. } => vec![input.clone()],
                 Step::Branch { then_steps, .. } => opened(then_steps),
                 _ => Vec::new(),
             })

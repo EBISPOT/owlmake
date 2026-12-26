@@ -3916,3 +3916,66 @@ fn a_planned_fetch_keeps_the_bytes_unless_it_asks_for_a_compressed_transfer() {
     assert_eq!(std::fs::read_to_string(root.join("decoded.owl")).unwrap(), CODED_DOCUMENT);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// An ontology command does the same on the command line and as the line of a
+/// recipe: `extract` with its options over an ontology that imports, under the
+/// catalog beside it or the one the line names, and `template` with the names its
+/// input's imports give. `robot/` holds every file ROBOT 1.9.11 writes for the
+/// lines of `lines.txt`, each after the file it is for; a line that writes no such
+/// file fails. A line marked `refused` is one no plan can state, and its target
+/// fails by name.
+#[test]
+fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
+    fn files(dir: &Path) -> std::collections::BTreeMap<String, String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_file())
+            .map(|path| {
+                (path.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(path).unwrap())
+            })
+            .collect()
+    }
+    for set in ["extract", "template"] {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines").join(set);
+        let (inputs, robot) = (files(&fixture), files(&fixture.join("robot")));
+        let lines: Vec<(&str, &str, bool)> = inputs["lines.txt"]
+            .lines()
+            .map(|line| {
+                let mut parts = line.split('\t');
+                (parts.next().unwrap(), parts.next().unwrap(), parts.next() == Some("refused"))
+            })
+            .collect();
+        let (typed, made) = (workdir(&format!("lines-{set}-typed")), workdir(&format!("lines-{set}-made")));
+        for dir in [&typed, &made] {
+            for (name, text) in &inputs {
+                std::fs::write(dir.join(name), text).unwrap();
+            }
+        }
+        let mut makefile = format!("ROBOT=robot\nall: {}\n\n", lines.iter().map(|l| l.0).collect::<Vec<_>>().join(" "));
+        for (target, line, _) in &lines {
+            let ran = std::process::Command::new(BIN).args(line.split_whitespace()).current_dir(&typed).output().unwrap();
+            assert_eq!(ran.status.success(), robot.contains_key(*target), "{line}");
+            makefile.push_str(&format!("{target}:\n\t$(ROBOT) {line}\n"));
+        }
+        std::fs::write(made.join("Makefile"), makefile).unwrap();
+        let out = std::process::Command::new(BIN).args(["make", "-k"]).current_dir(&made).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        for (dir, in_recipe) in [(&typed, false), (&made, true)] {
+            let wrote = files(dir);
+            for (target, line, refused) in &lines {
+                // `t9.ofn` and what else that line writes: `t9.x.ofn`.
+                let stem = format!("{}.", target.split('.').next().unwrap());
+                let of_line = |files: &std::collections::BTreeMap<String, String>| -> Vec<(String, String)> {
+                    files.iter().filter(|(name, _)| name.starts_with(&stem)).map(|(n, t)| (n.clone(), t.clone())).collect()
+                };
+                if *refused && in_recipe {
+                    assert!(said.contains(&format!("cannot run target `{target}`")), "{line}: {said}");
+                    assert!(of_line(&wrote).is_empty(), "{line}");
+                } else {
+                    assert_eq!(of_line(&wrote), of_line(&robot), "{line} (in a recipe: {in_recipe})\n{said}");
+                }
+            }
+        }
+    }
+}

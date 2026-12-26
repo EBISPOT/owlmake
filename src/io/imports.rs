@@ -222,8 +222,9 @@ pub(crate) fn forget() {
     STATE.with(|s| s.borrow_mut().set_aside.clear());
 }
 
-/// The catalog the run read imports through before [`through`] named another.
-struct Given(Option<Rc<Catalog>>);
+/// The catalog the run read imports through before another was named, which it
+/// goes back to when this is dropped.
+pub(crate) struct Given(Option<Rc<Catalog>>);
 
 impl Drop for Given {
     fn drop(&mut self) {
@@ -234,6 +235,12 @@ impl Drop for Given {
 /// Run `f` with `catalog` as the one imports are read through, in place of
 /// the catalog beside each document.
 pub(crate) fn through<T>(catalog: &Catalog, f: impl FnOnce() -> T) -> T {
-    let _before = Given(STATE.with(|s| s.borrow_mut().given.replace(Rc::new(catalog.clone()))));
+    let _before = read_through(catalog);
     f()
+}
+
+/// Read imports through `catalog`, in place of the catalog beside each document,
+/// until what this gives is dropped.
+pub(crate) fn read_through(catalog: &Catalog) -> Given {
+    Given(STATE.with(|s| s.borrow_mut().given.replace(Rc::new(catalog.clone()))))
 }

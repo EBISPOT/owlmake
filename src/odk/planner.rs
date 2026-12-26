@@ -1576,7 +1576,7 @@ pub(crate) fn closure_module_needs(dir: &Path, plan: &mut Plan) {
                 Step::Op(Op::Merge { inputs, .. }) | Step::Partial { op: Op::Merge { inputs, .. }, .. } => {
                     inputs.iter().any(|i| same_file(i, &edit_path))
                 }
-                Step::Boundary { input: Some(i) } => same_file(i, &edit_path),
+                Step::Boundary { input: Some(i), .. } => same_file(i, &edit_path),
                 _ => false,
             });
         // Reading the closure: an ontology step does; a query reads only the
@@ -1877,8 +1877,9 @@ fn drop_inert_targets(plan: &mut Plan) {
 /// Read the catalog an ontology command names where it is the plan's own
 /// (EFO's `merge --catalog catalog-v001.xml`): every ontology command of the
 /// plan resolves its imports by that file, so naming it changes nothing a step
-/// does, and the option is no longer one the step cannot carry out. A command
-/// that names another catalog is still refused, by name, where it would run.
+/// does, and the option is no longer one the step cannot carry out. Where the
+/// target's input is what the command opens, the step that opens it is no longer
+/// one either. A chain that opens on another catalog says which.
 fn read_own_catalog(plan: &mut Plan) {
     let Some(own) = plan.catalog_file.clone() else { return };
     let path = |p: &str| p.trim().trim_start_matches("./").to_string();
@@ -1888,28 +1889,43 @@ fn read_own_catalog(plan: &mut Plan) {
             .split_once(' ')
             .is_some_and(|(name, value)| name == "--catalog" && path(value) == own)
     };
-    fn read(steps: &mut Vec<Step>, names_own: &dyn Fn(&str) -> bool) {
+    let is_own = |file: &str| path(file) == own;
+    fn read(steps: &mut Vec<Step>, names_own: &dyn Fn(&str) -> bool, is_own: &dyn Fn(&str) -> bool) {
         steps.retain_mut(|s| match s {
+            Step::Boundary { catalog, .. } => {
+                *catalog = catalog.take().filter(|file| !is_own(file));
+                true
+            }
             Step::UnsupportedOptions { options, .. } => {
                 options.retain(|o| !names_own(o));
                 !options.is_empty()
             }
             Step::Branch { then_steps, else_steps, .. } => {
-                read(then_steps, names_own);
-                read(else_steps, names_own);
+                read(then_steps, names_own, is_own);
+                read(else_steps, names_own, is_own);
                 true
             }
             Step::MayFail(steps) | Step::OrElse { steps, .. } => {
-                read(steps, names_own);
+                read(steps, names_own, is_own);
                 true
             }
             _ => true,
         });
     }
     for a in plan.prerequisites.iter_mut().chain(plan.artefacts.iter_mut()).chain(plan.pattern_targets.iter_mut()) {
-        read(&mut a.steps, &names_own);
+        let opened_by_own = |steps: &[Step], input: &Option<String>| {
+            matches!(steps.first(), Some(Step::Boundary { input: Some(i), catalog: Some(c) })
+                if is_own(c) && Some(i) == input.as_ref())
+        };
+        if opened_by_own(&a.steps, &a.input) {
+            a.steps.remove(0);
+        }
+        read(&mut a.steps, &names_own, &is_own);
         for b in &mut a.branches {
-            read(&mut b.steps, &names_own);
+            if opened_by_own(&b.steps, &b.input) {
+                b.steps.remove(0);
+            }
+            read(&mut b.steps, &names_own, &is_own);
         }
     }
 }
@@ -2450,7 +2466,7 @@ fn plan_rule_read(
                     .filter(|file| command_lines > 0 || file == target)
             });
             if let Some(input) = opens_with {
-                first_command(&mut line_steps).insert(0, Step::Boundary { input: Some(input) });
+                first_command(&mut line_steps).insert(0, Step::Boundary { input: Some(input), catalog: None });
             }
         }
         // Each command the line holds for the build to run, and each parameter
@@ -2478,7 +2494,7 @@ fn plan_rule_read(
         // An `if` decided as its line was read leaves the commands of its body as
         // the recipe's own, and the first of them opens the recipe's input.
         if in_an_if && steps.is_empty() {
-            if let Some(Step::Boundary { input: Some(file) }) = line_steps.first() {
+            if let Some(Step::Boundary { input: Some(file), catalog: None }) = line_steps.first() {
                 if opens_as_the_input(file, target) {
                     recipe_input = Some(file.clone());
                     line_steps.remove(0);
@@ -2497,6 +2513,11 @@ fn plan_rule_read(
     // as one asks execution to build the target in order to build the target.
     if input.as_deref() == Some(target) {
         input = None;
+    }
+    // A recipe that opens on nothing says so where it would be handed an ontology.
+    let handed_none = !input.as_deref().is_some_and(|i| crate::io::Format::from_path(Path::new(i)).is_ok());
+    if handed_none && matches!(steps.first(), Some(Step::Boundary { input: None, .. })) {
+        steps.remove(0);
     }
     let is_target = is_target_of(repo, target);
     drop_target_write(&mut steps, &is_target);
@@ -5190,7 +5211,7 @@ fn mirror_steps(repo: &OdkRepo, id: &str) -> Vec<Step> {
         Step::File(crate::build::recipe::FileOp::Fetch { dst, .. }) => Some(dst.clone()),
         _ => None,
     });
-    if fetched.is_some() && matches!(steps.get(files), Some(Step::Boundary { input }) if *input == fetched) {
+    if fetched.is_some() && matches!(steps.get(files), Some(Step::Boundary { input, catalog: None }) if *input == fetched) {
         steps.remove(files);
     }
     steps
@@ -5431,7 +5452,7 @@ fn works_on_an_ontology(step: &Step) -> bool {
 fn open_the_first_listed(steps: &mut [Step], target: &str) {
     for step in steps {
         match step {
-            Step::Boundary { input: Some(file) } => *file = first_prerequisite(file, target),
+            Step::Boundary { input: Some(file), .. } => *file = first_prerequisite(file, target),
             Step::MayFail(steps) | Step::OrElse { steps, .. } => open_the_first_listed(steps, target),
             Step::Branch { then_steps, else_steps, .. } => {
                 open_the_first_listed(then_steps, target);
@@ -5446,7 +5467,7 @@ fn open_the_first_listed(steps: &mut [Step], target: &str) {
 /// ([`Step::Boundary`]).
 fn first_opened(step: &Step) -> Option<&str> {
     match step {
-        Step::Boundary { input } => input.as_deref(),
+        Step::Boundary { input, .. } => input.as_deref(),
         Step::MayFail(steps) | Step::OrElse { steps, .. } => steps.iter().find_map(first_opened),
         Step::Branch { then_steps, else_steps, .. } => then_steps.iter().chain(else_steps).find_map(first_opened),
         _ => None,
@@ -5460,7 +5481,7 @@ fn first_opened(step: &Step) -> Option<&str> {
 /// command saying which file it opens, and the engine has it open.
 fn on_the_engines_ontology(mut steps: Vec<Step>) -> Vec<Step> {
     match steps.first_mut() {
-        Some(Step::Boundary { input: Some(_) }) => {
+        Some(Step::Boundary { input: Some(_), catalog: None }) => {
             steps.remove(0);
         }
         Some(Step::MayFail(list) | Step::OrElse { steps: list, .. }) => {
@@ -5482,7 +5503,7 @@ fn opening_its_own_files(steps: Vec<Step>, line: &str, robot_prefix: &str) -> Ve
         let Some(at) = steps.iter().position(works_on_an_ontology) else { return };
         match &mut steps[at] {
             Step::MayFail(list) | Step::OrElse { steps: list, .. } => open(list, input),
-            _ => steps.insert(at, Step::Boundary { input: Some(input) }),
+            _ => steps.insert(at, Step::Boundary { input: Some(input), catalog: None }),
         }
     }
     let is_address = |input: &str| input.starts_with("http://") || input.starts_with("https://");
@@ -5947,6 +5968,9 @@ fn synth_import_pipeline(p: &super::ImportProduct, obobase: &str) -> Vec<Step> {
         upper_term_files: vec![],
         intermediates: None,
         force: true,
+        exclude_imports: false,
+        annotate_with_source: false,
+        sources: None,
     }));
     steps
 }
