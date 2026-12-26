@@ -1259,10 +1259,6 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             make.refuse(format!("the switches `{other}` and `{flag}`, which a plan calls by one name, `{name}`"));
         }
     }
-    let gating_flags: std::collections::BTreeMap<String, String> =
-        make.engine_switches().into_iter().chain(make.cond_vars.clone()).collect();
-    let switch_words = make.switch_vars.iter().map(|flag| (flag.clone(), make.switch_words(flag)));
-    let switch_words = switch_words.filter(|(_, words)| *words != Default::default()).collect();
     let guarded_there: Vec<(String, String)> = under_other_values
         .iter()
         .flat_map(|half| half.guarded.iter().flat_map(|t| half.values.keys().map(|flag| (flag.clone(), t.clone()))))
@@ -1374,6 +1370,10 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             .map(|dir| plan_dosdp(&repo.dir, &dir, Some(make), Some(repo), &ontbase, version))
     };
     let variables = exec_variables(repo);
+    let gating_flags: std::collections::BTreeMap<String, String> =
+        make.engine_switches().into_iter().chain(make.cond_vars.clone()).collect();
+    let switch_words = make.switch_vars.iter().map(|flag| (flag.clone(), make.switch_words(flag)));
+    let switch_words = switch_words.filter(|(_, words)| *words != Default::default()).collect();
     let mut plan = Plan {
         emulate_odk_version,
         native_targets,
