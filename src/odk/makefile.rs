@@ -573,6 +573,8 @@ pub struct MakeModel {
     /// The variables a process is known to read from its environment, once asked for
     /// ([`MakeModel::read_from_environments`]).
     environment_reads: std::cell::OnceCell<std::collections::HashSet<String>>,
+    /// Whether a recipe starts a make, once asked for ([`MakeModel::is_read_by_a_make`]).
+    starts_a_make: std::cell::OnceCell<bool>,
     /// The variables of the environment the recipes of the targets a
     /// configuration keeps for managing itself read ([`SELF_MANAGEMENT`]).
     read_to_manage: std::collections::BTreeSet<String>,
@@ -2593,6 +2595,7 @@ impl MakeModel {
     /// among them.
     fn replaced_by_a_command_line(&self, name: &str) -> bool {
         !self.command_line_vars.contains(name)
+            && !self.overriding.contains(name)
             && name != crate::plan::LAUNCHER
             && !self.cond_vars.contains_key(name)
             && !self.untold.borrow().contains(name)
@@ -7087,12 +7090,11 @@ impl MakeModel {
     /// reads by itself. A default the configuration gives (`?=`) yields to the
     /// environment, and stands in the place of nothing there.
     fn replacing_names(&self) -> std::collections::BTreeSet<&str> {
-        let read = self.read_from_environments();
         let exported = self.exported_names();
         self.vars
             .keys()
             .map(String::as_str)
-            .filter(|name| read.contains(*name))
+            .filter(|name| self.reads_from_an_environment(name))
             .filter(|name| !exported.contains(name) && self.exports.get(*name) != Some(&false))
             .filter(|name| !self.defaulted.contains(*name) && !self.run_switches.contains_key(*name))
             .filter(|name| !matches!(*name, "MAKE" | "SHELL" | "MAKEFLAGS"))
@@ -7101,7 +7103,19 @@ impl MakeModel {
 
     /// Whether a process is known to read the variable `name` from its environment.
     pub(super) fn reads_from_an_environment(&self, name: &str) -> bool {
-        self.read_from_environments().contains(name)
+        self.read_from_environments().contains(name) || self.is_read_by_a_make(name)
+    }
+
+    /// Whether a make that a recipe starts reads the variable `name` from its
+    /// environment: the configuration reads it where nothing has assigned it yet, or
+    /// gives it only a default.
+    fn is_read_by_a_make(&self, name: &str) -> bool {
+        let starts_one = || {
+            let mut lines = self.rules.values().chain(&self.pattern_rules).flat_map(|rule| &rule.recipe);
+            lines.any(|line| line.contains("MAKE") || line.contains("make"))
+        };
+        let of_the_caller = self.defaulted.contains(name) || self.read_unassigned.borrow().contains(name);
+        of_the_caller && *self.starts_a_make.get_or_init(starts_one)
     }
 
     /// The variables a process is known to read from its environment.
@@ -7184,6 +7198,9 @@ impl MakeModel {
                 continue;
             }
             match holds(&crate::plan::listing::holds_stand_in) {
+                // It stands in the place of one a make alone reads, where the run's
+                // environment has it.
+                true if !exports.contains(name) && !self.read_from_environments().contains(name) => {}
                 true => self.refuse(format!(
                     "the exported variable `{name}`, whose value is made of the names of the files a pattern names"
                 )),
@@ -7241,11 +7258,10 @@ impl MakeModel {
         let own = self.own.borrow().clone();
         let mut names = self.exports_of_the_target().clone();
         if !own.is_empty() {
-            let read = self.read_from_environments();
             let stated = |name: &String, own: &OwnVariable| {
                 own.how.exported
                     || self.exports(name)
-                    || (read.contains(name) && self.exports.get(name) != Some(&false))
+                    || (self.reads_from_an_environment(name) && self.exports.get(name) != Some(&false))
             };
             names.extend(own.iter().filter(|(name, own)| stated(name, own)).map(|(name, _)| name.clone()));
         }
