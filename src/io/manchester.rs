@@ -20,6 +20,7 @@ use horned_owl::model::{
 };
 use horned_owl::ontology::set::SetOntology;
 
+use crate::io::entities::Kind;
 use crate::io::natural_order::{iri_cmp, NaturalOrder};
 use crate::model::{Model, Onto};
 
@@ -33,20 +34,118 @@ use crate::model::{Model, Onto};
 pub fn load<R: BufRead>(mut reader: R, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
     let mut text = String::new();
     reader.read_to_string(&mut text)?;
-    let text = with_every_prefix_first(&text);
+    let text = with_typed_facets(&with_every_prefix_first(&text));
     // The imports stand ahead of every node id, so what they hold is numbered
     // first.
-    super::imports::named_first(imports(&text));
-    let text = remint_node_ids(&type_facet_values(&text));
+    let imported = super::imports::named_first(imports(&text));
+    let text = remint_node_ids(&text);
     let (ont, prefixes): (Onto, horned_owl::curie::PrefixMapping) =
-        horned_owl::io::omn::read(text.as_bytes(), cfg)
+        horned_owl::io::omn::read(with_bare_classes_apart(&text).as_bytes(), cfg)
             .map_err(|e| anyhow::anyhow!("Manchester syntax parse error: {e}"))?;
+    let ont = give_bare_classes(ont, &prefixes)?;
     let declared: Vec<(String, String)> = prefixes.mappings().map(|(p, ns)| (p.clone(), ns.clone())).collect();
     let mut model = Model::from_parts(normalise(ont), prefixes);
     // The document's `Prefix:` declarations are its format prefixes, which a
     // write in another format carries over.
     model.rdf_prefixes = declared;
+    refuse_undeclared(&model, &text, &imported)?;
     Ok(model)
+}
+
+/// Refuse a document that uses a name nothing says is of the kind it is used as.
+/// Every class, property, individual and datatype has a frame of its kind, anywhere
+/// in the document, or is declared by an ontology of its imports closure (`imported`,
+/// what naming each import told): what a name stands for decides how an expression reads (`p some x` is over a class or over a
+/// datatype), and a name with no frame is a slip of the pen. The entities of the
+/// vocabularies the syntax is written in need none ([`needs_no_frame`]).
+///
+/// An import that was not read to be numbered may declare anything, and then nothing
+/// is refused.
+fn refuse_undeclared(model: &Model, text: &str, imported: &[super::imports::Named]) -> Result<()> {
+    use crate::io::entities::{declared, signature};
+    let of_the_document = declared(model);
+    let mut undeclared: Vec<(Kind, String)> = signature(model)
+        .into_iter()
+        .filter(|entity| !of_the_document.contains(entity) && !needs_no_frame(entity.0, &entity.1))
+        .collect();
+    let imports = model.ont.iter().filter(|ac| matches!(ac.component, Component::Import(_))).count();
+    if imported.len() < imports || imported.iter().any(|import| import.kinds.is_empty()) {
+        return Ok(());
+    }
+    let known: Vec<_> = imported.iter().flat_map(|import| &import.kinds).collect();
+    undeclared.retain(|(kind, iri)| !known.iter().any(|o| o.get(iri).is_some_and(|kinds| kinds.declares(*kind))));
+    if undeclared.is_empty() {
+        return Ok(());
+    }
+    // Each where the document first names it, but for the frame it has as another
+    // kind.
+    const FRAMES: [&str; 6] = ["Class:", "ObjectProperty:", "DataProperty:", "Individual:", "AnnotationProperty:", "Datatype:"];
+    let mut first: std::collections::HashMap<String, (usize, &str)> = std::collections::HashMap::new();
+    let (mut line, mut counted) = (1usize, 0usize);
+    let mut before = "";
+    for (token, start, end) in tokens(text) {
+        let name = &text[start..end];
+        line += text[counted..start].matches('\n').count();
+        counted = start;
+        if matches!(token, Token::Word | Token::FullIri) && !FRAMES.iter().any(|frame| before.eq_ignore_ascii_case(frame)) {
+            first.entry(resolve_name(&model.prefixes, name)).or_insert((line, name));
+        }
+        before = name;
+    }
+    let mut named: Vec<(usize, String)> = undeclared
+        .iter()
+        .map(|(kind, iri)| {
+            let (line, name) = first.get(iri).copied().unwrap_or((0, iri));
+            let (kind, frame) = match kind {
+                Kind::Class => ("a class", "Class:"),
+                Kind::ObjectProperty => ("an object property", "ObjectProperty:"),
+                Kind::DataProperty => ("a data property", "DataProperty:"),
+                Kind::NamedIndividual => ("an individual", "Individual:"),
+                Kind::AnnotationProperty => ("an annotation property", "AnnotationProperty:"),
+                Kind::Datatype => ("a datatype", "Datatype:"),
+            };
+            (line, format!("line {line}: `{name}` is used as {kind}, and has no `{frame}` frame"))
+        })
+        .collect();
+    named.sort();
+    const SHOWN: usize = 10;
+    let more = named.len().saturating_sub(SHOWN);
+    let mut said: Vec<String> = named.into_iter().take(SHOWN).map(|(_, said)| said).collect();
+    if more > 0 {
+        said.push(format!("and {more} more"));
+    }
+    anyhow::bail!("Manchester syntax: a name is not declared\n  {}", said.join("\n  "))
+}
+
+/// Whether an entity is one of the vocabularies Manchester syntax is written in: a
+/// built-in class, property or datatype of OWL, an annotation property of OWL and
+/// RDFS, or a datatype of XML Schema.
+fn needs_no_frame(kind: Kind, iri: &str) -> bool {
+    let of = |ns: &str, names: &[&str]| iri.strip_prefix(ns).is_some_and(|name| names.contains(&name));
+    const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
+    match kind {
+        Kind::Class => of(OWL, &["Thing", "Nothing"]),
+        Kind::ObjectProperty => of(OWL, &["topObjectProperty", "bottomObjectProperty"]),
+        Kind::DataProperty => of(OWL, &["topDataProperty", "bottomDataProperty"]),
+        Kind::NamedIndividual => false,
+        Kind::AnnotationProperty => {
+            of(RDFS, &["label", "comment", "seeAlso", "isDefinedBy"])
+                || of(OWL, &["versionInfo", "backwardCompatibleWith", "priorVersion", "incompatibleWith", "deprecated"])
+        }
+        Kind::Datatype => is_datatype_of_the_syntax(iri),
+    }
+}
+
+/// Whether an IRI is a datatype Manchester syntax knows without being told: one of
+/// OWL, RDF, RDFS or XML Schema.
+pub(crate) fn is_datatype_of_the_syntax(iri: &str) -> bool {
+    const OF_XSD: [&str; 17] = [
+        "anyType", "anySimpleType", "QName", "NOTATION", "ID", "IDREF", "IDREFS", "ENTITY", "ENTITIES", "duration",
+        "time", "date", "gYearMonth", "gYear", "gMonthDay", "gDay", "gMonth",
+    ];
+    crate::io::owlrdf::is_builtin_datatype(iri)
+        || iri == "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString"
+        || iri.strip_prefix("http://www.w3.org/2001/XMLSchema#").is_some_and(|name| OF_XSD.contains(&name))
 }
 
 /// The IRIs a Manchester document's `Import:` statements name, in document
@@ -179,6 +278,105 @@ fn with_every_prefix_first(text: &str) -> String {
     out + &body
 }
 
+/// `text` with each literal that bounds a datatype without quotes written as one of
+/// that datatype: `xsd:long[>= 5, < 10]` as
+/// `xsd:long[>= "5"^^xsd:long, < "10"^^xsd:long]`. The datatype says what it is,
+/// and it may be any word (`xsd:date[>= 2000-01-01]`, `xsd:string[pattern abc]`).
+fn with_typed_facets(text: &str) -> String {
+    let tokens = tokens(text);
+    let is = |i: usize, mark: &str| tokens.get(i).is_some_and(|&(_, s, e)| &text[s..e] == mark);
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    let mut of: Option<&str> = None;
+    for (i, &(token, start, end)) in tokens.iter().enumerate() {
+        if is(i, "[") {
+            of = tokens[..i].last().filter(|(t, ..)| matches!(t, Token::Word | Token::FullIri)).map(|&(_, s, e)| &text[s..e]);
+        } else if is(i, "]") {
+            of = None;
+        }
+        // A literal ends its facet and comes after the name or the symbol of one.
+        let (Some(of), Token::Word) = (of, token) else { continue };
+        if i < 2 || is(i - 1, "[") || is(i - 1, ",") || is(i - 1, "^") || is(i - 1, "@") || !(is(i + 1, ",") || is(i + 1, "]")) {
+            continue;
+        }
+        out.push_str(&text[last..start]);
+        out.push('"');
+        // A backslash stands for the character after it.
+        let mut chars = text[start..end].chars();
+        while let Some(c) = chars.next() {
+            out.push(if c == '\\' { chars.next().unwrap_or(c) } else { c });
+        }
+        out.push_str("\"^^");
+        out.push_str(of);
+        last = end;
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+const OWL: &str = "http://www.w3.org/2002/07/owl#";
+
+/// The namespace `Thing` and `Nothing` standing alone are parsed in.
+const BARE: &str = "urn:owlmake:bare#";
+
+/// `text` with each `Thing` and `Nothing` that stands alone written as a name of
+/// [`BARE`], or as the class of OWL where it heads a `Class:` frame. Such a name is
+/// OWL's class where a class stands and a name of the default prefix anywhere else,
+/// which the parsed document tells ([`give_bare_classes`]).
+fn with_bare_classes_apart(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    let mut before = "";
+    for (token, start, end) in tokens(text) {
+        let name = &text[start..end];
+        if token == Token::Word && matches!(name, "Thing" | "Nothing") {
+            let namespace = if before.eq_ignore_ascii_case("Class:") { OWL } else { BARE };
+            out.push_str(&text[last..start]);
+            out.push_str(&format!("<{namespace}{name}>"));
+            last = end;
+        }
+        before = name;
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+/// `ont` with each name of [`BARE`] given the IRI it stands for: a class is OWL's, and
+/// anything else is of the default prefix, which `prefixes` must then declare.
+fn give_bare_classes(ont: Onto, prefixes: &horned_owl::curie::PrefixMapping) -> Result<Onto> {
+    use horned_owl::model::{Class, IRI};
+    use horned_owl::visitor::mutable::{VisitMut, WalkMut};
+    struct Give<'a> {
+        build: Build<RcStr>,
+        prefixes: &'a horned_owl::curie::PrefixMapping,
+        without_a_prefix: Option<String>,
+    }
+    impl VisitMut<RcStr> for Give<'_> {
+        fn visit_class(&mut self, class: &mut Class<RcStr>) {
+            if let Some(name) = class.0.strip_prefix(BARE) {
+                class.0 = self.build.iri(format!("{OWL}{name}"));
+            }
+        }
+        fn visit_iri(&mut self, iri: &mut IRI<RcStr>) {
+            let Some(name) = iri.strip_prefix(BARE) else { return };
+            match self.prefixes.expand_curie_string(&format!(":{name}")) {
+                Ok(named) => *iri = self.build.iri(named),
+                Err(_) => self.without_a_prefix = Some(name.to_string()),
+            }
+        }
+    }
+    let mut give = WalkMut::new(Give { build: Build::new_rc(), prefixes, without_a_prefix: None });
+    let mut out: Onto = SetOntology::new();
+    for mut ac in ont {
+        give.annotated_component(&mut ac);
+        out.insert(ac);
+    }
+    if let Some(name) = give.into_visit().without_a_prefix {
+        anyhow::bail!("Manchester syntax: `{name}` names no class here, and the document declares no default prefix it could be a name of");
+    }
+    Ok(out)
+}
+
 /// The line of the first `Datatype:` frame of each datatype `text` has one for,
 /// by IRI. `prefixes` are the document's.
 pub(crate) fn datatype_lines(
@@ -195,7 +393,7 @@ pub(crate) fn datatype_lines(
         }
         line += text[counted..start].matches('\n').count();
         counted = start;
-        lines.entry(resolve(prefixes, &text[name..name_end])).or_insert(line);
+        lines.entry(resolve_name(prefixes, &text[name..name_end])).or_insert(line);
     }
     lines
 }
@@ -214,69 +412,6 @@ fn node_id_spans(text: &str) -> Vec<(usize, usize)> {
         if !label.is_empty() {
             out.push((start, start + 2 + label.len()));
         }
-    }
-    out
-}
-
-/// The document with the datatype restricted given to each facet value written
-/// without quotes: `xsd:integer[>= 0100000]` restricts to the literal
-/// `"0100000"^^xsd:integer`, as it is written, where the number alone would be
-/// the integer 100000.
-fn type_facet_values(text: &str) -> String {
-    let b = text.as_bytes();
-    let after_quoted = |mut i: usize, end: u8| {
-        i += 1;
-        while i < b.len() && b[i] != end {
-            i += if b[i] == b'\\' && end == b'"' { 2 } else { 1 };
-        }
-        (i + 1).min(b.len())
-    };
-    // An IRI begins with its scheme, and a `<` before anything else is a facet.
-    let opens_iri = |i: usize| b[i] == b'<' && b.get(i + 1).is_some_and(u8::is_ascii_alphabetic);
-    let part_of_word = |c: u8| !c.is_ascii_whitespace() && !b"[](){},\"<>".contains(&c);
-    let mut out = String::with_capacity(text.len());
-    // The last name read, a datatype where a `[` follows it, and the datatype
-    // whose facets are being read.
-    let (mut name, mut restricted) = ("", None);
-    let mut i = 0;
-    while i < b.len() {
-        let start = i;
-        if b[i] == b'"' {
-            i = after_quoted(i, b'"');
-            // The quoted value's own datatype or language follows it.
-            while i < b.len() && part_of_word(b[i]) {
-                i += 1;
-            }
-        } else if opens_iri(i) {
-            i = after_quoted(i, b'>');
-            name = &text[start..i];
-        } else if part_of_word(b[i]) {
-            while i < b.len() && part_of_word(b[i]) {
-                i += 1;
-            }
-            let word = &text[start..i];
-            let facet = word.trim_start_matches('=').is_empty()
-                || ["length", "minLength", "maxLength", "pattern", "langRange", "totalDigits", "fractionDigits"]
-                    .iter()
-                    .any(|facet| facet.eq_ignore_ascii_case(word));
-            match restricted {
-                Some(datatype) if !facet => {
-                    let (sign, value) = word.split_at(word.len() - word.trim_start_matches('=').len());
-                    out.push_str(&format!("{sign}\"{value}\"^^{datatype}"));
-                    continue;
-                }
-                Some(_) => {}
-                None => name = word,
-            }
-        } else {
-            match b[i] {
-                b'[' => restricted = Some(name),
-                b']' => restricted = None,
-                _ => {}
-            }
-            i += 1;
-        }
-        out.push_str(&text[start..i]);
     }
     out
 }
@@ -561,6 +696,14 @@ fn resolve(prefixes: &horned_owl::curie::PrefixMapping, tok: &str) -> String {
     crate::io::obo::expand_id(tok)
 }
 
+/// The IRI a document's `name` names: one with no colon is of the default prefix.
+fn resolve_name(prefixes: &horned_owl::curie::PrefixMapping, name: &str) -> String {
+    if name.contains(':') || name.starts_with('<') {
+        return resolve(prefixes, name);
+    }
+    prefixes.expand_curie_string(&format!(":{name}")).unwrap_or_else(|_| resolve(prefixes, name))
+}
+
 #[cfg(test)]
 mod prefix_tests {
     use super::*;
@@ -603,5 +746,16 @@ mod prefix_tests {
             axioms(&format!("Ontology: <http://e.org/o>\nClass: {name}:Zed\n")).unwrap();
         }
         assert!(axioms("Ontology: <http://e.org/o>\nClass: skos:Zed\n").is_err());
+    }
+
+    /// A name of the default prefix that nothing declares is refused by the name and the
+    /// line it stands on.
+    #[test]
+    fn a_name_of_the_default_prefix_is_refused_where_it_stands() {
+        for name in ["B", "Thing"] {
+            let text = format!("Prefix: : <http://e.org/>\nOntology: <http://e.org/o>\nClass: A\nDataProperty: d\nClass: A\n  SubClassOf: d some {name}\n");
+            let said = axioms(&text).unwrap_err().to_string();
+            assert!(said.contains(&format!("line 6: `{name}` is used as a datatype")), "{said}");
+        }
     }
 }

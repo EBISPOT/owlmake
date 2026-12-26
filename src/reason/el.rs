@@ -361,23 +361,22 @@ impl Reasoner {
         // Pass 1: role box. Pass 2: class box (after effective ranges known).
         // A single "normalize" bar spans both passes (TBox is the bulk) so the
         // gap between the parse bar and the saturate heartbeat isn't blank.
-        // Each pass takes an axiom half of its way.
-        let base = comps.len() as u64;
-        let mut bar = crate::progress::Progress::of("normalize", base, "axioms");
+        let mut bar = crate::progress::Progress::new("normalize", (comps.len() as u64) * 2);
         for (i, ac) in comps.iter().enumerate() {
             b.process_rbox(&ac.component);
             if i % 50_000 == 0 {
-                bar.set(i as u64 / 2);
+                bar.set(i as u64);
             }
         }
         b.compute_effective_ranges();
+        let base = comps.len() as u64;
         for (i, ac) in comps.iter().enumerate() {
             b.process_tbox(&ac.component);
             if i % 50_000 == 0 {
-                bar.set((base + i as u64) / 2);
+                bar.set(base + i as u64);
             }
         }
-        bar.finish(base);
+        bar.finish(base * 2);
         // What is related to itself by r is an r-successor, and lies in r's range.
         for (c, r) in b.self_roles.clone() {
             for d in b.eff_range.get(&r).cloned().unwrap_or_default() {

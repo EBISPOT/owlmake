@@ -1,0 +1,5 @@
+Prefix(e:=<http://e.org/>)
+Ontology(<http://e.org/imported>
+Declaration(Class(e:B))
+Declaration(ObjectProperty(e:r))
+)
