@@ -204,22 +204,6 @@ pub fn is_discard_path(path: &Path) -> bool {
     }
 }
 
-/// Whether `path` is an *empty* file — zero bytes, or only whitespace. Such a
-/// file denotes an empty ontology (no axioms): notably a build *stamp*, `touch`ed
-/// as a marker whose real outputs are written elsewhere (e.g. UBERON's
-/// `tmp/bridges`, whose step emits the bridge modules then touches the stamp). The
-/// stamp still appears in a `merge`'s input list — merging it contributes nothing
-/// — so merge callers skip it rather than failing to determine its format.
-pub fn is_empty_ontology_file(path: &Path) -> bool {
-    match std::fs::metadata(path) {
-        Ok(m) if m.len() == 0 => true,
-        Ok(m) if m.len() <= 64 => {
-            std::fs::read(path).is_ok_and(|b| b.iter().all(|c| c.is_ascii_whitespace()))
-        }
-        _ => false,
-    }
-}
-
 /// Load an ontology from `path`. The format is inferred from the extension, but
 /// the `.owl`/`.rdf` extensions are ambiguous — such a file may hold RDF/XML *or*
 /// Functional Syntax — so the file's leading bytes are sniffed to pick the right
@@ -442,8 +426,18 @@ pub(crate) fn format_of(path: &Path) -> Result<Format> {
 /// The format of a document read from `path` as `bytes`: its extension's,
 /// unless its leading bytes settle another, or theirs when the extension names
 /// none.
+///
+/// A file with nothing in it is a Turtle document whatever its name, and holds an
+/// ontology with no IRI and no axiom: a CONSTRUCT that found nothing (MONDO's
+/// `tmp/excluded-subsumption-is-inferred-tags.ttl`), or a stamp among the files a
+/// `merge` takes (UBERON's `tmp/bridges`). Only a JSON document has to hold
+/// something.
 pub(crate) fn document_format(path: &Path, bytes: &[u8]) -> Result<Format> {
-    match Format::from_path(path) {
+    let named = Format::from_path(path);
+    if bytes.iter().all(u8::is_ascii_whitespace) && !matches!(named, Ok(Format::OboGraph)) {
+        return Ok(Format::Turtle);
+    }
+    match named {
         Ok(f) => Ok(disambiguate(f, bytes)),
         Err(_) => sniff(bytes).with_context(|| format!("cannot determine ontology format of {}", path.display())),
     }

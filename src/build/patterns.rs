@@ -385,9 +385,7 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         let mut definitions = empty_model();
         for module in &modules {
             let read = crate::io::load(&repo.dir.join(module)).with_context(|| format!("reading {module}"))?;
-            // The prefixes of a module are its own: its `:` is the number the generator
-            // gave it, and that of the definitions is their IRI.
-            merge_model_into(&mut definitions, Model { prefixes: crate::model::default_prefixes(), ..read });
+            merge_model_into(&mut definitions, read);
         }
         // What the repository does with the merged modules (`dosdp.steps`): the two IRI
         // stamps, and any step it adds, such as OBA's `query --update`.
