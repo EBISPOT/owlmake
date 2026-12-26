@@ -79,6 +79,7 @@ pub struct ImportGroup {
 #[derive(
     Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
+#[schemars(deny_unknown_fields)]
 pub struct ImportProduct {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

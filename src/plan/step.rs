@@ -587,6 +587,7 @@ pub fn filter_step(spec: SelectionSpec) -> Step {
 /// One command of a [`Step::Capture`], or of a plan's own captures
 /// ([`crate::plan::Plan::captures`]).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Capture {
     /// The command line, run by `sh` from the build directory. Empty where
     /// the capture states `words`.
@@ -618,7 +619,7 @@ pub struct Capture {
 
 /// A word of a [`Capture`] that states its words.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum CaptureWord {
     /// The word as it is written.
     Plain(String),

@@ -4003,6 +4003,47 @@ fn a_prerequisite_that_is_no_file_is_neither_written_nor_read() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A key of an `owlmake.yaml` that nothing reads is refused wherever it stands, by its
+/// name, its line and what holds it, and nothing is built: a step that ran without it
+/// would do something else than the file says (#739).
+#[test]
+fn a_misspelled_key_of_a_step_is_refused() {
+    let dir = scratch("misspelled_key");
+    let file = |target_key: &str, step: &str| {
+        format!(
+            "use_builtin_rules: false\nversion: \"1\"\ntargets:\n- target: y\n  {target_key}: [b]\n  steps:\n  - {step}\n"
+        )
+    };
+    let copy = "{op: copy-file, src: [b], dst: y}";
+    // The file, and what is said of it: nothing where it is one owlmake reads.
+    let cases = [
+        (file("needs", copy), None),
+        (
+            file("needs", "{op: copy-file, src: [b], dst: y, recursve: true}"),
+            Some("line 7: unknown key `recursve` in the `copy-file` step of target `y`"),
+        ),
+        (
+            file("needs", "{op: rule, need: [b]}\n  - {op: touch, paths: [y]}"),
+            Some("line 7: unknown key `need` in the `rule` step of target `y`"),
+        ),
+        (
+            file("needs", "{op: boundary, input: {file: b, catalg: c.xml}}\n  - {op: write, output: y}"),
+            Some("line 7: unknown key `catalg` in `input` of the `boundary` step of target `y`"),
+        ),
+        (file("need", copy), Some("line 5: unknown key `need` in target `y`")),
+    ];
+    for (text, refused) in cases {
+        let _ = std::fs::remove_dir_all(&dir);
+        write(&dir.join("owlmake.yaml"), &text);
+        write(&dir.join("b"), "b\n");
+        let out = bin().args(["make", "y", "-C"]).arg(&dir).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!((out.status.success(), dir.join("y").exists()), (refused.is_none(), refused.is_none()), "{text}\n{said}");
+        assert!(refused.is_none_or(|refused| said.contains(refused)), "{text}\n{said}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A recipe reads the file it names or none. Where that is not there the command
 /// fails and says which file it wanted, whatever another folder holds under the same
 /// name: as what the recipe opens with, what it merges or takes away, and what a later

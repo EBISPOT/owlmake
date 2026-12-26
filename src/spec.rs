@@ -17,6 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+mod keys;
 mod yaml;
 
 use crate::plan::{ArtefactPlan, ImportPlan, Plan};
@@ -129,7 +130,7 @@ fn parse_version(s: &str) -> Option<(u32, u32, u32)> {
 /// file names every target, every path and every switch, and an option of the
 /// standard build is refused because nothing would read it.
 ///
-/// An unknown key is an error ([`OwlmakeSpec::check`]).
+/// An unknown key is an error wherever it stands ([`OwlmakeSpec::check`], [`keys`]).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct OwlmakeSpec {
     /// Optional pointer to a (shared) JSON Schema for editor/CI validation. Not
@@ -1357,7 +1358,7 @@ pub enum ReasonerChoice {
 /// owlmake has no implementation for, so a coverage gap shows up in the plan
 /// rather than vanishing from it.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "op", rename_all = "kebab-case")]
+#[serde(tag = "op", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum StepSpec {
     /// The start of a new tool invocation: the model is re-established from this
     /// invocation's own `input` (or from nothing when it names none), never
@@ -3243,6 +3244,7 @@ fn substitute(value: &mut serde_json::Value, from: &str, to: &str) {
 
 /// One of a plan's own captures: its name, and the command that is run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct PlanCapture {
     pub name: String,
     #[serde(flatten)]
@@ -4937,13 +4939,20 @@ pub fn load(path: &Path) -> Result<OwlmakeSpec> {
     // An `each` states what is made from each file a pattern names, wherever
     // an element of a list stands: the document is held to the schema as it
     // is written, and again as the elements it states.
-    validate(&value).with_context(|| format!("validating {}", path.display()))?;
+    let checked = validate(&value).and_then(|()| {
+        let mut stated = value.clone();
+        crate::plan::names::read(&mut stated);
+        crate::plan::listing::read(&mut stated);
+        validate(&stated)
+    });
+    if let Err(refused) = checked {
+        let unknown = keys::unknown(&schema_value(), &value, &text, PlanFormat::of_path(path));
+        let refused = if unknown.is_empty() { refused } else { anyhow::anyhow!(unknown.join("\n")) };
+        return Err(refused.context(format!("validating {}", path.display())));
+    }
     // What the file states once for several names is one element for each
     // from here on.
     crate::plan::names::read(&mut value);
-    let mut stated = value.clone();
-    crate::plan::listing::read(&mut stated);
-    validate(&stated).with_context(|| format!("validating {}", path.display()))?;
     // On disk every declared path is relative to this file; the build runs in the
     // ontology directory, so translate them to that base before anything reads
     // them.
@@ -7293,7 +7302,11 @@ mod format_floor_tests {
         // An invocation that opens no ontology may name the catalog the documents its
         // steps read find their imports by (`input: {catalog: FILE}`). An older build
         // wants a `file` beside it and refuses the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "9b3e4a77725c7c7b";
+        //
+        // A step, a command whose output one takes, and an import's product hold the
+        // keys they are given and no others. No file an older build reads changes in
+        // that, and it reads every one this build does, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "2f0d29dae4a50a95";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
