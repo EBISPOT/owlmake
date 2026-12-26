@@ -316,14 +316,16 @@ sparopt = { path = "deps/sparopt" }
 # that appear in real query files and a repo's own QC query still runs. See
 # deps/spargebra/src/parser.rs.
 spargebra = { path = "deps/spargebra" }
-# spareval (the SPARQL evaluator) — vendored for three things. The order `ORDER BY`, `MIN` and `MAX` put terms in
+# spareval (the SPARQL evaluator) — vendored for four things. The order `ORDER BY`, `MIN` and `MAX` put terms in
 # (`cmp_terms` in deps/spareval/src/eval.rs, which src/sparql/sorted.rs uses too): by value within one kind of
 # literal, as written across kinds (a plain string before a language-tagged one
 # before a typed one), sorted by a merge sort that takes a comparison which is
 # not a total order. `GROUP_CONCAT` (`GroupConcatAccumulator`, there too), which
 # joins the text of an IRI or of any literal. And the spelling of a literal,
 # which whatever hands a term on unchanged keeps (`build_term_evaluator` in
-# deps/spareval/src/expression.rs).
+# deps/spareval/src/expression.rs). And the numbers a query computes: decimals of
+# any size, how each number is written, and the casts between numbers and text
+# (deps/spareval/src/number.rs).
 spareval = { path = "deps/spareval" }
 # oxigraph (the triple store) — vendored to keep each literal as it is written.
 # Upstream holds a number or a date as its value, so `"01"^^xsd:integer` and
