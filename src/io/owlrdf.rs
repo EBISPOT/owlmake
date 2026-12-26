@@ -594,6 +594,13 @@ enum AnonEdge {
     Property(String),
 }
 
+/// How many of the statements about the anonymous individual `x` have it as their
+/// object too.
+fn about_itself(x: &str, edges: &[AnonEdge]) -> u32 {
+    let object = format!("{ANON_SEP}{x}\n");
+    edges.iter().filter(|e| matches!(e, AnonEdge::Property(text) if text.ends_with(&object))).count() as u32
+}
+
 /// What the document states about its anonymous individuals, graph by graph.
 #[derive(Default)]
 struct AnonDoc {
@@ -609,12 +616,15 @@ struct AnonDoc {
     /// For a graph and an individual, the statements of the graph about it, in
     /// the order they are made.
     edges: HashMap<(String, String), Vec<AnonEdge>>,
+    /// The graphs and individuals with a statement among `edges` that no
+    /// reification states again.
+    unreified: HashSet<(String, String)>,
     /// For a graph, the roots its anonymous individuals add to it, by node.
     roots: HashMap<String, Vec<(u64, String)>>,
     /// For a graph, the definitions of the class expressions its anonymous
     /// individuals name by id.
     defs: HashMap<String, Vec<(String, String)>>,
-    /// The individuals whose definition has been written.
+    /// The individuals defined where a statement names them by id.
     written: HashSet<String>,
     /// For an individual named by id as the object of a statement, the graph
     /// that defines it: the first to name it so.
@@ -704,19 +714,14 @@ fn opening_node_id(block: &str) -> Option<String> {
 fn named_node_ids(block: &str) -> Vec<String> {
     let own = opening_node_id(block);
     let mut out = Vec::new();
-    let mut first_open = true;
     for line in block.lines() {
-        if line.starts_with("    <") && !line.starts_with("    </") && !line.starts_with("    <!--") && first_open {
-            first_open = false;
-            if own.is_some() {
-                continue;
-            }
-        }
         let mut rest = line;
         while let Some(at) = rest.find("rdf:nodeID=\"") {
             rest = &rest[at + "rdf:nodeID=\"".len()..];
             let id = &rest[..rest.find('"').unwrap_or(0)];
-            out.push(id.to_string());
+            if own.as_deref() != Some(id) {
+                out.push(id.to_string());
+            }
         }
     }
     out
@@ -755,10 +760,15 @@ impl AnonDoc {
         self.repeated.contains(x) || self.objects.get(&(graph.to_string(), x.to_string())).copied().unwrap_or(0) >= 2
     }
 
-    /// `x`'s statement `edge` in `graph`. Axioms that differ only in their
+    /// `x`'s statement `edge` in `graph`, of an axiom `reified` in the graph for
+    /// its annotations or of one that is not. Axioms that differ only in their
     /// annotations make one statement.
-    fn edge(&mut self, graph: &str, x: &str, edge: AnonEdge) {
-        let edges = self.edges.entry((graph.to_string(), x.to_string())).or_default();
+    fn edge(&mut self, graph: &str, x: &str, edge: AnonEdge, reified: bool) {
+        let key = (graph.to_string(), x.to_string());
+        if !reified {
+            self.unreified.insert(key.clone());
+        }
+        let edges = self.edges.entry(key).or_default();
         if !edges.contains(&edge) {
             edges.push(edge);
         }
@@ -812,7 +822,9 @@ impl AnonDoc {
             let (q, x) = rest.split_once(ANON_SEP).unwrap_or(("", rest));
             let id = self.node_id(x);
             if q == ANON_ROOT {
-                let id = self.repeated.contains(x).then_some(id);
+                let edges = self.edges.get(&(graph.to_string(), x.to_string()));
+                let named = self.repeated.contains(x) || edges.is_some_and(|edges| about_itself(x, edges) > 0);
+                let id = named.then_some(id);
                 out.push_str(&self.node(graph, x, pad, id, open));
             } else if self.by_id(graph, x) || open.iter().any(|o| o == x) {
                 match q {
@@ -832,11 +844,10 @@ impl AnonDoc {
     fn resolve(&mut self, graph: &str, text: &str) -> String {
         let text = self.expand(graph, text, &mut Vec::new());
         let blocks = top_level_blocks(&text);
-        // A root of the graph that carries its own id defines its individual,
-        // with what the graph states about it.
+        // A root of the graph that carries its own id has what the graph states
+        // about its individual, which a statement elsewhere may still name.
         for b in &blocks {
             if let Some(x) = opening_node_id(b).and_then(|g| self.by_gid.get(&g).cloned()) {
-                self.written.insert(x.clone());
                 self.stated.insert((graph.to_string(), x));
             }
         }
@@ -867,12 +878,13 @@ impl AnonDoc {
                 let def = match self.by_gid.get(&g).cloned() {
                     // An individual is defined once, in the graph that defines
                     // it, with what that graph states about it. What another
-                    // graph states about it is a block of its own there.
+                    // graph states about it is a block of its own there, unless
+                    // reifications there state all of it.
                     Some(x) => {
                         let key = (graph.to_string(), x.clone());
                         let define =
                             self.definer.get(&x).is_none_or(|d| d == graph) && !self.written.contains(&x);
-                        if !define && (self.stated.contains(&key) || !self.edges.contains_key(&key)) {
+                        if !define && (self.stated.contains(&key) || !self.unreified.contains(&key)) {
                             continue;
                         }
                         if define {
@@ -1147,26 +1159,26 @@ fn build_anon_doc<'m>(
                 // The target of an annotated assertion is named by id.
                 let target = match &ax.ce {
                     CE::Class(c) if matches!(c.0.as_ref(), "http://www.w3.org/2002/07/owl#Thing" | "http://www.w3.org/2002/07/owl#Nothing") => {
-                        doc.edge(graph, x, AnonEdge::Element(qname(c.0.as_ref(), prefixes)));
+                        doc.edge(graph, x, AnonEdge::Element(qname(c.0.as_ref(), prefixes)), annotated);
                         format!("        <owl:annotatedTarget rdf:resource=\"{}\"/>\n", esc_attr(c.0.as_ref()))
                     }
                     CE::Class(c) => {
                         let edge = format!("        <rdf:type rdf:resource=\"{}\"/>\n", esc_attr(c.0.as_ref()));
-                        doc.edge(graph, x, AnonEdge::Property(edge));
+                        doc.edge(graph, x, AnonEdge::Property(edge), annotated);
                         format!("        <owl:annotatedTarget rdf:resource=\"{}\"/>\n", esc_attr(c.0.as_ref()))
                     }
                     ce if !annotated => {
                         match typed.get(&(x, crate::io::genid::ce_sig(ce))) {
                             Some(id) => {
                                 let gid = format!("genid{id}");
-                                doc.edge(graph, x, AnonEdge::Property(format!("        <rdf:type rdf:nodeID=\"{gid}\"/>\n")));
+                                doc.edge(graph, x, AnonEdge::Property(format!("        <rdf:type rdf:nodeID=\"{gid}\"/>\n")), annotated);
                                 let def = inject_nodeid(&render_ce(ce, 4, &Genids::new()), &gid);
                                 doc.defs.entry(graph.clone()).or_default().push((gid, def));
                             }
                             None => {
                                 let edge =
                                     format!("        <rdf:type>\n{}        </rdf:type>\n", render_ce(ce, 12, &Genids::new()));
-                                doc.edge(graph, x, AnonEdge::Property(edge));
+                                doc.edge(graph, x, AnonEdge::Property(edge), annotated);
                             }
                         }
                         String::new()
@@ -1174,7 +1186,7 @@ fn build_anon_doc<'m>(
                     ce => match g.anon_ce.get(key) {
                         Some(id) => {
                             let gid = format!("genid{id}");
-                            doc.edge(graph, x, AnonEdge::Property(format!("        <rdf:type rdf:nodeID=\"{gid}\"/>\n")));
+                            doc.edge(graph, x, AnonEdge::Property(format!("        <rdf:type rdf:nodeID=\"{gid}\"/>\n")), annotated);
                             let def = inject_nodeid(&render_ce(ce, 4, &Genids::new()), &gid);
                             doc.defs.entry(graph.clone()).or_default().push((gid.clone(), def));
                             format!("        <owl:annotatedTarget rdf:nodeID=\"{gid}\"/>\n")
@@ -1220,14 +1232,14 @@ fn build_anon_doc<'m>(
                         }
                         Individual::Anonymous(y) => {
                             let q = qname(p.0.as_ref(), prefixes);
-                            doc.edge(graph, y.0.as_ref(), AnonEdge::Property(individual_slot(&q, &ax.from, "        ")));
+                            doc.edge(graph, y.0.as_ref(), AnonEdge::Property(individual_slot(&q, &ax.from, "        ")), annotated);
                         }
                     }
                     continue;
                 };
                 let x = a.0.as_ref();
                 let q = qname(p.0.as_ref(), prefixes);
-                doc.edge(graph, x, AnonEdge::Property(individual_slot(&q, &ax.to, "        ")));
+                doc.edge(graph, x, AnonEdge::Property(individual_slot(&q, &ax.to, "        ")), annotated);
                 if annotated {
                     let block = anon_reification(
                         &anon_slot("owl:annotatedSource", x, "        "),
@@ -1242,7 +1254,7 @@ fn build_anon_doc<'m>(
                 let Individual::Anonymous(a) = &ax.from else { continue };
                 let x = a.0.as_ref();
                 let q = qname(ax.dp.0.as_ref(), prefixes);
-                doc.edge(graph, x, AnonEdge::Property(render_literal_tag(&q, &ax.to, 8)));
+                doc.edge(graph, x, AnonEdge::Property(render_literal_tag(&q, &ax.to, 8)), annotated);
                 if annotated {
                     let block = anon_reification(
                         &anon_slot("owl:annotatedSource", x, "        "),
@@ -1277,7 +1289,7 @@ fn build_anon_doc<'m>(
                 let horned_owl::model::AnnotationSubject::AnonymousIndividual(a) = &ax.subject else { continue };
                 let x = a.0.as_ref();
                 let p = ax.ann.ap.0.as_ref();
-                doc.edge(graph, x, AnonEdge::Property(render_ann(p, &ax.ann.av, prefixes)));
+                doc.edge(graph, x, AnonEdge::Property(render_ann(p, &ax.ann.av, prefixes)), annotated);
                 if annotated {
                     let target = match &ax.ann.av {
                         AnnotationValue::AnonymousIndividual(v) => {
@@ -1309,7 +1321,7 @@ fn build_anon_doc<'m>(
                 for (i, (a, b)) in pairs.iter().enumerate() {
                     match a {
                         Individual::Anonymous(x) => {
-                            doc.edge(graph, x.0.as_ref(), AnonEdge::Property(individual_slot(&q, b, "        ")))
+                            doc.edge(graph, x.0.as_ref(), AnonEdge::Property(individual_slot(&q, b, "        ")), annotated)
                         }
                         // A named member's pair is stated by the layout of the
                         // named individuals (see the layout pass): in this graph
@@ -1366,7 +1378,7 @@ fn build_anon_doc<'m>(
                 // of that graph when nothing there names the individual.
                 (OPEx::InverseObjectProperty(p), Individual::Named(s), Individual::Anonymous(x)) if ac.ann.is_empty() => {
                     let q = qname(p.0.as_ref(), prefixes);
-                    doc.edge(s.0.as_ref(), x.0.as_ref(), AnonEdge::Property(individual_slot(&q, &ax.from, "        ")));
+                    doc.edge(s.0.as_ref(), x.0.as_ref(), AnonEdge::Property(individual_slot(&q, &ax.from, "        ")), false);
                 }
                 (OPEx::InverseObjectProperty(_), _, _) => left_out.push(ac),
                 _ => {}
@@ -1398,13 +1410,13 @@ fn build_anon_doc<'m>(
             _ => {}
         }
     }
-    // An individual a graph states something about and names as no statement's
-    // object is a root of that graph.
+    // An individual a graph states something about and names as the object of no
+    // statement but its own is a root of that graph.
     let mut own_roots: Vec<(String, String)> = doc
         .edges
-        .keys()
-        .filter(|(graph, x)| doc.objects.get(&(graph.clone(), x.clone())).copied().unwrap_or(0) == 0)
-        .cloned()
+        .iter()
+        .filter(|(key, edges)| doc.objects.get(key).copied().unwrap_or(0) <= about_itself(&key.1, edges))
+        .map(|(key, _)| key.clone())
         .collect();
     own_roots.sort();
     for (graph, x) in own_roots {
@@ -1885,6 +1897,9 @@ fn document_namespace(iri: &str) -> String {
     if iri.ends_with(['#', '/']) { iri.to_string() } else { format!("{iri}#") }
 }
 
+/// The id of an ontology with no IRI. Every other node takes a number from 1.
+const ONTOLOGY_NODE: &str = "genid0";
+
 /// Write the RDF/XML header, with the prefixes the document `declared`s, and the
 /// `owl:Ontology` block, rendered with `prefixes`. Returns the ontology IRI (for
 /// callers that continue with the entity sections).
@@ -1899,6 +1914,8 @@ fn write_header_and_ontology<W: Write>(
     let mut version_iri: Option<String> = None;
     let mut imports: Vec<String> = Vec::new();
     let mut ont_anns: Vec<(String, AnnotationValue<RcStr>)> = Vec::new();
+    // Whether an annotation of the ontology is itself annotated.
+    let mut annotated = false;
     for ac in model.ont.iter() {
         match &ac.component {
             Component::OntologyID(id) => {
@@ -1912,6 +1929,7 @@ fn write_header_and_ontology<W: Write>(
             Component::Import(im) => imports.push(im.0.as_ref().to_string()),
             Component::OntologyAnnotation(oa) => {
                 ont_anns.push((oa.0.ap.0.as_ref().to_string(), oa.0.av.clone()));
+                annotated |= !oa.0.ann.is_empty();
             }
             _ => {}
         }
@@ -1943,10 +1961,13 @@ fn write_header_and_ontology<W: Write>(
     let empty_ont = version_iri.is_none() && imports.is_empty() && ont_anns.is_empty();
     let close = if empty_ont { "/>" } else { ">" };
     // An ontology with no IRI is an ANONYMOUS node — the owl namespace serves as
-    // xmlns/base default above, but must not become an `rdf:about`.
+    // xmlns/base default above, but must not become an `rdf:about`. It has an id
+    // where the annotations of its annotations name it as their source: they are
+    // of this ontology's annotations, and no other's, only by naming it.
     let mut ontology = String::new();
     if ont_iri.is_none() || oiri.is_empty() {
-        ontology.push_str(&format!("    <owl:Ontology{close}\n"));
+        let id = if annotated { format!(" rdf:nodeID=\"{ONTOLOGY_NODE}\"") } else { String::new() };
+        ontology.push_str(&format!("    <owl:Ontology{id}{close}\n"));
     } else {
         ontology.push_str(&format!("    <owl:Ontology rdf:about=\"{}\"{close}\n", esc_attr(&oiri)));
     }
@@ -4545,7 +4566,9 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     /// change what the mirror says.
     // A data value carries the key it sorts by: its rendering leaves an
     // `xsd:string` literal untyped, and the two sort apart.
-    type IndProp = (String, String, Option<String>, Option<(String, String, String)>);
+    // An object property assertion has the axiom that states it, which orders it.
+    type IndProp<'a> =
+        (String, String, Option<String>, Option<(String, String, String)>, Option<&'a Component<RcStr>>);
     let mut ind_props: BTreeMap<String, Vec<IndProp>> = BTreeMap::new();
     // An annotated property assertion is reified as an `<owl:Axiom>` after the
     // individual, like an annotated `rdf:type`: COHO's `has_data_collection_location`
@@ -4655,8 +4678,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     let mut chain_tail: HashMap<String, String> = HashMap::new();
     // The axiom nodes whose annotations' annotations have been stated.
     let mut stated_nested: HashSet<u64> = HashSet::new();
-    let has_ontology_iri =
-        model.ont.iter().any(|ac| matches!(&ac.component, Component::OntologyID(id) if id.iri.is_some()));
     #[allow(clippy::type_complexity)]
     let mut op_chains: BTreeMap<String, Vec<(Vec<OPE<RcStr>>, Vec<(String, AnnotationValue<RcStr>)>)>> =
         BTreeMap::new();
@@ -4697,7 +4718,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     // A document that numbers no node has none to state an individual from, and
     // writes what is stated of each where the individuals stand.
     let anon_model =
-        !model.owlapi_456 && model.ont.iter().any(|ac| crate::io::genid::names_anonymous(&ac.component));
+        !model.owlapi_456 && model.ont.iter().any(|ac| !crate::io::genid::referenced_anonymous(ac).is_empty());
     let individual_roots = individual_roots(model, &genid_pass);
     // The statements of root blocks that an axiom about an anonymous
     // individual makes, by the position the numbering pass reached the axiom
@@ -4722,11 +4743,6 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
         // An annotation of an annotation is stated on the ontology, and on an
         // axiom the numbering pass numbered its nodes for.
         if !nested_annotations_stated(ac, &genid_pass.nested_axioms, anon_model) {
-            left_out.push(ac);
-        }
-        // …and the ontology's are stated of its IRI, so an ontology with none
-        // cannot carry them.
-        if matches!(&ac.component, Component::OntologyAnnotation(oa) if !oa.0.ann.is_empty()) && !has_ontology_iri {
             left_out.push(ac);
         }
         match &ac.component {
@@ -5312,6 +5328,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                             o.0.as_ref().to_string(),
                             Some(ANON_SLOT.to_string()),
                             None,
+                            Some(&ac.component),
                         )),
                     }
                 }
@@ -5321,6 +5338,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         o.0.as_ref().to_string(),
                         None,
                         None,
+                        Some(&ac.component),
                     ));
                     if !ac.ann.is_empty() {
                         prop_reif.entry(s.0.as_ref().to_string()).or_default().push((
@@ -5344,6 +5362,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                         dpa.to.literal().clone(),
                         Some(attrs.clone()),
                         Some(literal_key(&dpa.to)),
+                        None,
                     ));
                     if !ac.ann.is_empty() {
                         prop_reif.entry(s.0.as_ref().to_string()).or_default().push((
@@ -5986,7 +6005,7 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     for (a, ids) in ontology_nested {
         let source = match &ont_iri {
             Some(iri) => format!("        <owl:annotatedSource rdf:resource=\"{}\"/>\n", esc_attr(iri)),
-            None => String::new(),
+            None => format!("        <owl:annotatedSource rdf:nodeID=\"{ONTOLOGY_NODE}\"/>\n"),
         };
         let mut roots = Vec::new();
         annotation_nodes(&BTreeSet::from([a.clone()]), &source, "", &mut ids.iter().copied(), &mut roots, &prefixes);
@@ -7140,23 +7159,20 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     }
                 }
             }
-            // Property assertions sit between the types and the annotations, in
-            // triple order: property IRI (namespace then remainder), then object.
+            // Property assertions sit between the types and the annotations.
             if let Some(props) = ind_props.get(iri) {
-                // Object assertions before data ones, each by property and then
-                // by value — a literal in literal order.
+                // Object assertions before data ones. An object assertion stands
+                // where its axiom sorts: by the individual the axiom is about,
+                // which for one on an inverse property is not this one, then by
+                // property and by object. A data assertion stands by property and
+                // then by value, in literal order.
                 let anon = ANON_SLOT.to_string();
-                let is_data = |lit: &Option<String>| lit.as_ref().is_some_and(|l| *l != anon);
-                let value_key = |(_, v, lit, key): &IndProp| -> (String, String, String) {
+                let value_key = |(_, v, lit, key, _): &IndProp| -> (String, String, String) {
                     if let Some(key) = key {
                         return key.clone();
                     }
                     match lit {
-                        None => {
-                            let (ns, rem) = iri_key(v);
-                            (ns.to_string(), rem.to_string(), String::new())
-                        }
-                        Some(l) if *l == anon => (format!("{}{v}", char::MAX), String::new(), String::new()),
+                        None => Default::default(),
                         Some(attrs) => match (between(attrs, "rdf:datatype=\"", "\""), between(attrs, "xml:lang=\"", "\"")) {
                             (Some(dt), _) => owned(literal_parts_key(v, "", &crate::io::unescape_attr(dt))),
                             (None, Some(lang)) => owned(literal_parts_key(v, lang, RDF_PLAIN_LITERAL)),
@@ -7165,14 +7181,17 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
                     }
                 };
                 let mut props = props.clone();
-                props.sort_by(|a, b| {
-                    is_data(&a.2)
-                        .cmp(&is_data(&b.2))
-                        .then_with(|| iri_key(&a.0).cmp(&iri_key(&b.0)))
-                        .then_with(|| value_key(a).cmp(&value_key(b)))
+                props.sort_by(|a, b| match (a.4, b.4) {
+                    (Some(x), Some(y)) => document_order().component(x, y),
+                    (None, None) => iri_key(&a.0)
+                        .cmp(&iri_key(&b.0))
+                        .then_with(|| value_key(a).cmp(&value_key(b))),
+                    (x, y) => x.is_none().cmp(&y.is_none()),
                 });
-                props.dedup();
-                for (p, v, lit, _) in props {
+                // An assertion and the one on the inverse make one statement.
+                let mut stated = HashSet::new();
+                props.retain(|(p, v, lit, key, _)| stated.insert((p.clone(), v.clone(), lit.clone(), key.clone())));
+                for (p, v, lit, ..) in props {
                     let q = qname(&p, prefixes);
                     match lit {
                         Some(l) if l == anon => body.push_str(&anon_slot(&q, &v, "        ")),
@@ -7399,13 +7418,13 @@ idspaces={} rdf_prefixes={} explicit_prefixes={} plain_typed={} prefixes_cleared
     if let Some(gid) = UNPLACED_DEFS.with(|u| u.borrow().first().cloned()) {
         bail!("RDF/XML writer: the definition of node {gid} was not written");
     }
-    // Every statement about an anonymous individual has been written, in the
-    // node of the graph that makes it.
+    // Every statement about an anonymous individual that no reification states has
+    // been written, in the node of the graph that makes it.
     let unwritten = ANON_DOC.with(|d| {
         let d = d.borrow();
         let doc = d.as_ref()?;
         let rendered = doc.rendered.borrow();
-        doc.edges.keys().filter(|k| !rendered.contains(*k)).min().cloned()
+        doc.unreified.iter().filter(|k| !rendered.contains(*k)).min().cloned()
     });
     if let Some((graph, x)) = unwritten {
         bail!("RDF/XML writer: what graph {graph:?} states about the anonymous individual {x} was not written");

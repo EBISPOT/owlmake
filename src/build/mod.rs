@@ -6472,13 +6472,9 @@ fn run_artefact_steps(
                 _ => None,
             });
             model.banner_docs = closure_banner_docs(&model, &repo.dir, catalog)?;
-            let root_iri = model_ontology_id(&model).0;
-            model.banner_labels = crate::cmd::fold_banner_docs(
-                &model.banner_docs,
-                root_iri.as_deref(),
-                write_version.as_deref().or(model_ontology_id(&model).1.as_deref()),
-                &crate::cmd::doc_labels(&model),
-            );
+            let mut root = crate::cmd::banner_doc_of(&model, true);
+            root.version = write_version.or(root.version);
+            model.banner_labels = crate::cmd::fold_banner_docs(&model.banner_docs, &root);
             crate::io::set_anon_counter(mark);
         }
         // A file a step writes in functional syntax on the way is bannered from
@@ -6598,13 +6594,9 @@ fn run_artefact_steps(
                 _ => None,
             });
             m.banner_docs = closure_banner_docs(&m, &repo.dir, catalog)?;
-            let root_iri = model_ontology_id(&m).0;
-            m.banner_labels = crate::cmd::fold_banner_docs(
-                &m.banner_docs,
-                root_iri.as_deref(),
-                write_version.as_deref().or(model_ontology_id(&m).1.as_deref()),
-                &crate::cmd::doc_labels(&m),
-            );
+            let mut root = crate::cmd::banner_doc_of(&m, true);
+            root.version = write_version.or(root.version);
+            m.banner_labels = crate::cmd::fold_banner_docs(&m.banner_docs, &root);
             crate::io::set_anon_counter(mark);
         }
         // A file a step writes in functional syntax on the way is bannered from

@@ -1833,11 +1833,14 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str, ordere
     // what it makes.
     let sub_properties =
         if rdf_cfg.lax { sub_property_kinds(&read.statements, &read.lent, ordered) } else { Default::default() };
+    let by_domain = read.annotation_by_domain.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
     let lent: Vec<(entities::Kind, String)> = read
         .lent
         .iter()
         .chain(&sub_properties.lent)
-        .map(|&(kind, t)| (kind, read.statements.name(t).to_string()))
+        .copied()
+        .chain(by_domain)
+        .map(|(kind, t)| (kind, read.statements.name(t).to_string()))
         .collect();
     let statements = read.statements.into_iter().chain(lent.iter().map(|(kind, iri)| {
         use oxigraph::model::{NamedNode, Triple};

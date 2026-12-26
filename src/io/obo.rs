@@ -715,6 +715,51 @@ impl<'a> Cursor<'a> {
         Ok(text)
     }
 
+    /// Past an id, and the spaces before it.
+    fn id(&mut self) -> Result<()> {
+        self.spaces();
+        if self.until(" !{")?.is_empty() {
+            anyhow::bail!("expected an id but found: {}", self.rest());
+        }
+        Ok(())
+    }
+
+    /// Past a quoted text.
+    fn quoted(&mut self) -> Result<()> {
+        if !self.consume("\"") {
+            anyhow::bail!("expected a quoted text but found: {}", self.rest());
+        }
+        self.through("\"").map(drop)
+    }
+
+    /// Past an xref: its id, its quoted description and its qualifiers.
+    fn xref(&mut self) -> Result<()> {
+        if self.xref_id()?.is_empty() {
+            return Ok(());
+        }
+        if self.at('"') {
+            self.quoted()?;
+        }
+        self.spaces();
+        self.qualifier_block(&mut Vec::new())
+    }
+
+    /// Past a list of xrefs in brackets.
+    fn xref_list(&mut self) -> Result<()> {
+        if !self.consume("[") {
+            anyhow::bail!("expected an xref list, or at least an empty list '[]'");
+        }
+        self.xref()?;
+        while self.consume(",") {
+            self.xref()?;
+        }
+        self.spaces();
+        if !self.consume("]") {
+            anyhow::bail!("missing closing ']' for the xref list");
+        }
+        Ok(())
+    }
+
     /// A `{key="value", …}` block, when the cursor is at one.
     fn qualifier_block(&mut self, quals: &mut Vec<(String, String)>) -> Result<()> {
         if self.consume("{") {
@@ -818,6 +863,84 @@ fn read_value(text: &str, grammar: ValueGrammar, in_frame: bool) -> Result<(Stri
     Ok((value, quals))
 }
 
+/// Check the text of a clause whose tag has a rule of its own, in a frame of
+/// `kind` or in the header: what the rule reads, then a qualifier block and a
+/// comment, and nothing else. The rule itself takes the parts it finds and leaves
+/// the rest.
+fn check_own(kind: Option<&str>, tag: &str, text: &str) -> Result<()> {
+    let mut c = Cursor::new(text);
+    match tag {
+        "is_a" | "union_of" | "equivalent_to" | "disjoint_from" | "replaced_by" | "consider" | "inverse_of"
+        | "transitive_over" | "domain" | "range" | "instance_of" => c.id()?,
+        "relationship" | "holds_over_chain" | "equivalent_to_chain" => {
+            c.id()?;
+            c.id()?;
+        }
+        "intersection_of" => {
+            c.id()?;
+            c.spaces();
+            if kind != Some("Typedef") {
+                c.until(" !{")?;
+            }
+        }
+        "def" | "expand_assertion_to" | "expand_expression_to" => {
+            c.quoted()?;
+            c.spaces();
+            if c.at('[') {
+                c.xref_list()?;
+            }
+        }
+        "synonym" => {
+            c.quoted()?;
+            // Its scope and its type.
+            for _ in 0..2 {
+                c.spaces();
+                if !c.at('[') {
+                    c.until(" !{")?;
+                }
+            }
+            c.spaces();
+            c.xref_list()?;
+        }
+        "xref" => c.xref()?,
+        "property_value" => {
+            for _ in 0..2 {
+                c.spaces();
+                if c.at('"') {
+                    c.quoted()?;
+                } else {
+                    c.id()?;
+                }
+            }
+            c.spaces();
+            if c.at('"') {
+                c.quoted()?;
+            } else {
+                c.until(" !{")?;
+            }
+        }
+        "subsetdef" | "synonymtypedef" => {
+            c.id()?;
+            c.spaces();
+            c.quoted()?;
+            if tag == "synonymtypedef" {
+                c.spaces();
+                c.until(" !{")?;
+            }
+        }
+        t if t == "builtin" || t.starts_with("is_") => {
+            if !c.consume("true") && !c.consume("false") {
+                anyhow::bail!("expected true or false");
+            }
+        }
+        _ => return Ok(()),
+    }
+    c.spaces();
+    c.qualifier_block(&mut Vec::new())?;
+    c.comment();
+    c.end()
+}
+
 /// Load an ontology from OBO format.
 pub fn load<R: BufRead>(reader: R) -> Result<Model> {
     let b = Build::new();
@@ -876,11 +999,9 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
                     if !rest.trim_start_matches(' ').starts_with('[') {
                         return Err(refuse(anyhow::anyhow!("expected an xref list, or at least an empty list '[]'")));
                     }
-                    Clause {
-                        tag: "synonym".to_string(),
-                        value: format!("{} {scope}{rest}", &value[..value.len() - rest.len()]),
-                        quals: Vec::new(),
-                    }
+                    let value = format!("{} {scope}{rest}", &value[..value.len() - rest.len()]);
+                    check_own(kind, "synonym", &value).map_err(refuse)?;
+                    Clause { tag: "synonym".to_string(), value, quals: Vec::new() }
                 }
                 // Unquoted, it is a synonym all the same: an unquoted string with no
                 // scope, which reads as RELATED.
@@ -888,7 +1009,10 @@ pub fn load<R: BufRead>(reader: R) -> Result<Model> {
                     let (text, quals) = read_value(text, ValueGrammar::Unquoted, true).map_err(refuse)?;
                     Clause { tag: "synonym".to_string(), value: format!("\"{}\" RELATED", escape(&text)), quals }
                 }
-                (None, ValueGrammar::Own) => Clause { tag, value: value.to_string(), quals: Vec::new() },
+                (None, ValueGrammar::Own) => {
+                    check_own(kind, &tag, value).map_err(refuse)?;
+                    Clause { tag, value: value.to_string(), quals: Vec::new() }
+                }
                 (None, grammar) => {
                     let (value, quals) = read_value(text, grammar, kind.is_some()).map_err(refuse)?;
                     Clause { tag, value, quals }
