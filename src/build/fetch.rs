@@ -995,7 +995,7 @@ mod tests {
     /// one curl 8.5.0 sent for each of these lines.
     #[test]
     fn a_multipart_form_is_sent_as_curl_sends_it() {
-        let dir = std::env::temp_dir().join(format!("owlmake_fetch_form_{}", std::process::id()));
+        let dir = crate::scratch::dir().join("fetch_form");
         std::fs::create_dir_all(&dir).unwrap();
         for (name, held) in [("in.txt", "one\n"), ("x.xml", "<a/>\n"), ("in.owl", "owl")] {
             std::fs::write(dir.join(name), held).unwrap();
