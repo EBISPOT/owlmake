@@ -32,6 +32,7 @@ const RDFS_DATATYPE: &str = "http://www.w3.org/2000/01/rdf-schema#Datatype";
 const OWL_DEPRECATED: &str = "http://www.w3.org/2002/07/owl#deprecated";
 const OWL_AXIOM_PARTS: [&str; 2] =
     ["http://www.w3.org/2002/07/owl#annotatedSource", "http://www.w3.org/2002/07/owl#annotatedTarget"];
+const OWL_NAMED_INDIVIDUAL: &str = "http://www.w3.org/2002/07/owl#NamedIndividual";
 const OWL_ANNOTATED_PROPERTY: &str = "http://www.w3.org/2002/07/owl#annotatedProperty";
 /// What the reader names an entity it makes for a node it can read none from,
 /// before its number.
@@ -62,6 +63,10 @@ pub(crate) struct Read {
     /// annotation properties ([`OWL_ANNOTATION_PROPERTIES`]) and a cardinality. A
     /// statement under one is about a node of its own ([`stood_for`]).
     pub stand_ins: Vec<Term>,
+    /// Whether an ontology goes by another IRI in what `statements` say of the
+    /// ontology ([`stood_for_iri`]): the document says something else of its
+    /// own, as that it is an individual of a class.
+    pub ontologies_apart: bool,
     /// The kinds the document's statements read an IRI under that only an
     /// ontology it imports gives it: the statements are translated as though it
     /// declared each, which it does not ([`crate::io::model_from_statements`]).
@@ -75,6 +80,9 @@ pub(crate) struct Read {
     pub by_range: Vec<(Kind, Term)>,
     /// What each `rdfs:domain` and `rdfs:range` statement is read as.
     pub sides: Vec<order::Side>,
+    /// The properties an `owl:inverseOf` makes object properties, where no statement
+    /// ahead of it says so.
+    pub by_inverse: Vec<Term>,
     /// The statements nothing is read from.
     pub unread: Vec<Unread>,
     /// The classes the reader made, in the order it made them: each stands where
@@ -127,6 +135,19 @@ pub(crate) fn stood_for<'a>(property: &'a str, node: &'a str) -> Option<(&'a str
     Some((property.strip_prefix(STAND_IN)?, node.trim_end_matches(STOOD_IN)))
 }
 
+/// What an IRI that stands for an ontology's starts with, before the ontology's.
+const ONTOLOGY_STAND_IN: &str = "urn:owlmake:names-an-ontology:";
+
+/// What an IRI that stands for a property's where it is a class or a datatype starts
+/// with, before the property's.
+const CLASS_STAND_IN: &str = "urn:owlmake:names-a-class:";
+
+/// The IRI that `iri` stands for in statements with [`Read::ontologies_apart`], or
+/// where [`Triples::declare_properties_last`] named a class.
+pub(crate) fn stood_for_iri(iri: &str) -> Option<&str> {
+    iri.strip_prefix(ONTOLOGY_STAND_IN).or_else(|| iri.strip_prefix(CLASS_STAND_IN))
+}
+
 /// The label of the anonymous individual numbered `n`.
 fn individual_label(n: u64) -> String {
     format!("genid{n}")
@@ -155,6 +176,29 @@ struct Spelling {
     lang: Option<String>,
 }
 
+impl Read {
+    /// Leave out the statements at `places`, in ascending order and counted as
+    /// [`Triples::stated`] gives them. `order` names statements by where they are, so
+    /// what it names after one of them moves up.
+    pub(crate) fn leave_out(&mut self, places: &[usize]) {
+        if places.is_empty() {
+            return;
+        }
+        let mut at = 0;
+        self.statements.statements.retain(|_| {
+            at += 1;
+            places.binary_search(&(at - 1)).is_err()
+        });
+        let moved = |at: usize| places.binary_search(&at).err().map(|before| at - before);
+        self.order.typed_strings = self.order.typed_strings.iter().filter_map(|&at| moved(at)).collect();
+        for copy in &mut self.order.header_copies {
+            if let horned_owl::io::rdf::reader::HeaderCopy::Statement(at) = copy {
+                *at = moved(*at).unwrap_or(*at);
+            }
+        }
+    }
+}
+
 /// A document's statements by the numbers of their terms and literals, with
 /// what each number stands for. Each term's name and each literal's text is
 /// held once, however many statements it is in, and a statement becomes a
@@ -179,15 +223,6 @@ impl Triples {
         &self.names[t as usize]
     }
 
-    /// Leave out the statements at `places`, counted as [`Self::stated`] gives them.
-    pub(crate) fn leave_out(&mut self, places: &std::collections::HashSet<usize>) {
-        let mut at = 0;
-        self.statements.retain(|_| {
-            at += 1;
-            !places.contains(&(at - 1))
-        });
-    }
-
     /// The text of `o`, where it is a literal.
     pub(crate) fn text(&self, o: Object) -> Option<&str> {
         match o {
@@ -210,6 +245,116 @@ impl Triples {
     /// first numbers, so a term of it is found at once.
     pub(crate) fn term(&self, name: &str) -> Option<Term> {
         self.names.iter().position(|n| **n == *name).map(|t| t as Term)
+    }
+
+    /// Add a declaration of each of `lent`, after what the document states.
+    pub(crate) fn lend(&mut self, lent: &[(Kind, Term)]) {
+        let Some(rdf_type) = self.term(RDF_TYPE) else { return };
+        for (kind, t) in lent {
+            let named = DECLARED.iter().find(|(_, k)| k == kind).and_then(|(name, _)| self.term(name));
+            self.statements.extend(named.map(|named| (*t, rdf_type, Object::Node(named))));
+        }
+    }
+
+    /// The kind a statement of `p` and `o` declares its subject.
+    fn declares(&self, p: Term, o: Object) -> Option<Kind> {
+        let Object::Node(o) = o else { return None };
+        if self.name(p) != RDF_TYPE {
+            return None;
+        }
+        DECLARED.iter().find(|(name, _)| *name == self.name(o)).map(|(_, kind)| *kind)
+    }
+
+    /// Declare each property that is also an individual, a class or a datatype as the
+    /// property last, since the reader takes an IRI for what it was last declared. One
+    /// that is a class or a datatype goes by a name of its own where it stands as that
+    /// ([`Self::name_classes_apart`]).
+    ///
+    /// Returns what those names are declared, by name.
+    pub(crate) fn declare_properties_last(&mut self) -> Vec<(Kind, String)> {
+        let rank = |kind: Kind| match kind {
+            Kind::NamedIndividual => 0,
+            Kind::Class | Kind::Datatype => 1,
+            _ => 2,
+        };
+        let mut ranks: FxHashMap<Term, u8> = FxHashMap::default();
+        for (s, p, o) in &self.statements {
+            if let Some(kind) = self.declares(*p, *o) {
+                *ranks.entry(*s).or_default() |= 1 << rank(kind);
+            }
+        }
+        ranks.retain(|_, ranks| ranks.count_ones() > 1);
+        if ranks.is_empty() {
+            return Vec::new();
+        }
+        // Where each is declared, by the rank of the kind.
+        let mut declared: FxHashMap<Term, Vec<(u8, usize)>> = FxHashMap::default();
+        let mut classes: FxHashMap<Term, Vec<Kind>> = FxHashMap::default();
+        for (at, (s, p, o)) in self.statements.iter().enumerate() {
+            let Some(ranks) = ranks.get(s) else { continue };
+            let Some(kind) = self.declares(*p, *o) else { continue };
+            declared.entry(*s).or_default().push((rank(kind), at));
+            if rank(kind) == 1 && ranks & 0b100 != 0 {
+                classes.entry(*s).or_default().push(kind);
+            }
+        }
+        for mut by_rank in declared.into_values() {
+            let places: Vec<usize> = by_rank.iter().map(|(_, at)| *at).collect();
+            by_rank.sort_unstable();
+            let ranked: Vec<Statement> = by_rank.iter().map(|(_, at)| self.statements[*at]).collect();
+            for (at, statement) in places.into_iter().zip(ranked) {
+                self.statements[at] = statement;
+            }
+        }
+        if classes.is_empty() {
+            return Vec::new();
+        }
+        self.name_classes_apart(&classes)
+    }
+
+    /// Have each property of `classes`, which has the kinds a class or a datatype it is
+    /// too is declared, go by a name of its own ([`stood_for_iri`]) where the reader asks
+    /// whether what stands there is a class or a datatype: as the subject of a statement
+    /// of `CLASSES`, and, for a datatype, as the object of one of `RANGES`.
+    ///
+    /// Returns what those names are declared, by name.
+    fn name_classes_apart(&mut self, classes: &FxHashMap<Term, Vec<Kind>>) -> Vec<(Kind, String)> {
+        let terms = |names: &[&str]| names.iter().filter_map(|name| self.term(name)).collect::<FxHashSet<Term>>();
+        let (as_class, as_range) = (terms(&CLASSES), terms(&RANGES));
+        let property = self.term(OWL_ANNOTATED_PROPERTY);
+        let [source, target] = OWL_AXIOM_PARTS.map(|part| self.term(part));
+        // The property of the statement each axiom node annotates.
+        let annotated: FxHashMap<Term, Term> = self
+            .statements
+            .iter()
+            .filter_map(|(s, p, o)| match o {
+                Object::Node(o) if Some(*p) == property => Some((*s, *o)),
+                _ => None,
+            })
+            .collect();
+        let mut names: FxHashMap<Term, Term> = FxHashMap::default();
+        for t in classes.keys() {
+            names.insert(*t, self.names.len() as Term);
+            self.names.push(Rc::from(format!("{CLASS_STAND_IN}{}", self.name(*t))));
+        }
+        for (s, p, o) in &mut self.statements {
+            if let (true, Some(class)) = (as_class.contains(p), names.get(s)) {
+                *s = *class;
+            }
+            let Object::Node(node) = o else { continue };
+            let Some(class) = names.get(node) else { continue };
+            // An axiom node has either end of the statement it annotates as an object.
+            let of = annotated.get(s).copied().unwrap_or(*p);
+            let subject = Some(*p) == source && as_class.contains(&of);
+            let object = (Some(*p) == target || of == *p) && as_range.contains(&of);
+            if subject || object && classes[node].contains(&Kind::Datatype) {
+                *node = *class;
+            }
+        }
+        let declared: Vec<(Kind, Term)> =
+            classes.iter().flat_map(|(t, kinds)| kinds.iter().map(|kind| (*kind, names[t]))).collect();
+        self.lend(&declared);
+        declared.into_iter().map(|(kind, t)| (kind, self.name(t).to_string())).collect()
     }
 
     /// A node as a triple names it: a blank node that is an anonymous
@@ -508,6 +653,8 @@ impl Statements {
         self.statements.retain(|_| keep.next().unwrap_or(true));
         drop(keep);
         self.name_made_classes(&class_of);
+        let ontologies_apart = self.name_ontologies_apart(&names.individuals);
+        self.name_expressions_apart(&mut names);
         let typed_strings = self
             .statements
             .iter()
@@ -551,10 +698,12 @@ impl Statements {
             next: names.next,
             prefixes: self.prefixes,
             stand_ins,
+            ontologies_apart,
             lent,
             annotation_by_domain: names.annotation_by_domain,
             by_range: names.by_range,
             sides: names.sides,
+            by_inverse: names.by_inverse,
             unread,
             made_classes: made_classes.into_iter().map(|(_, class)| class).collect(),
             made: before + names.made,
@@ -630,6 +779,176 @@ impl Statements {
             }
         }
         stand_ins
+    }
+
+    /// Where the document says of an ontology's IRI, or of its node, what is no
+    /// annotation of the ontology, as that it is an individual of a class or a class
+    /// below another, have what it says of the ontology name a stand-in: the header's
+    /// statements, and the axiom nodes that annotate one of them. Whether it does.
+    fn name_ontologies_apart(&mut self, individuals: &FxHashMap<Term, u64>) -> bool {
+        let [source, target] = OWL_AXIOM_PARTS.map(|part| self.order.term(part));
+        let property = self.order.term(OWL_ANNOTATED_PROPERTY);
+        let mut described: FxHashSet<Term> = FxHashSet::default();
+        // The axiom nodes about an ontology, with the property and the target each names.
+        let mut nodes: FxHashMap<Term, (Term, Option<Term>, Option<Term>)> = FxHashMap::default();
+        for &(s, p, o) in &self.statements {
+            let Object::Node(o) = o else { continue };
+            if self.order.is_ontology(s) && self.order.describes_an_entity(p, o) {
+                described.insert(s);
+            }
+            if p == source && self.order.is_ontology(o) {
+                nodes.insert(s, (o, None, None));
+            }
+        }
+        if !nodes.is_empty() {
+            for (s, p, o) in &self.statements {
+                let Object::Node(o) = o else { continue };
+                let Some((_, of, to)) = nodes.get_mut(s) else { continue };
+                if *p == property {
+                    *of = Some(*o);
+                } else if *p == target {
+                    *to = Some(*o);
+                }
+            }
+        }
+        nodes.retain(|_, (ontology, of, to)| {
+            let of_an_entity = of.zip(*to).is_some_and(|(p, o)| self.order.describes_an_entity(p, o));
+            if of_an_entity {
+                described.insert(*ontology);
+            }
+            !of_an_entity
+        });
+        let stand_ins: FxHashMap<Term, Term> = described
+            .into_iter()
+            .map(|t| {
+                let name = match (self.order.name(t), individuals.get(&t)) {
+                    (_, Some(n)) => format!("_:{}{STOOD_IN}", individual_label(*n)),
+                    (name, None) if name.starts_with("_:") => format!("{name}{STOOD_IN}"),
+                    (name, None) => format!("{ONTOLOGY_STAND_IN}{name}"),
+                };
+                (t, self.order.term(&name))
+            })
+            .collect();
+        if stand_ins.is_empty() {
+            return false;
+        }
+        for (s, p, o) in &mut self.statements {
+            let object = match o {
+                Object::Node(o) => Some(*o),
+                Object::Literal(..) => None,
+            };
+            let of_an_ontology =
+                self.order.is_ontology(*s) && !object.is_some_and(|o| self.order.describes_an_entity(*p, o));
+            if of_an_ontology || nodes.contains_key(s) && [source, target].contains(p) {
+                if let Some(stand_in) = object.and_then(|o| stand_ins.get(&o)) {
+                    *o = Object::Node(*stand_in);
+                }
+            }
+            if of_an_ontology {
+                if let Some(stand_in) = stand_ins.get(s) {
+                    *s = *stand_in;
+                }
+            }
+        }
+        true
+    }
+
+    /// Where a blank node is both an anonymous individual and an expression, a cell of a
+    /// list, or what a built-in type says, as a restriction with a label is, have it go by
+    /// a label of its own as the second. A statement is about the one or the other by its
+    /// predicate, and an axiom node's part by what the node annotates.
+    fn name_expressions_apart(&mut self, names: &mut order::Names) {
+        // One that a document only types owl:NamedIndividual is an individual nothing is
+        // said of, and takes no name.
+        let mut individuals: FxHashSet<Term> = names.individuals.keys().copied().collect();
+        individuals.extend(
+            self.statements
+                .iter()
+                .filter(|(s, p, o)| {
+                    matches!(o, Object::Node(o) if self.order.is_named_individual(*p, *o))
+                        && self.order.name(*s).starts_with("_:")
+                })
+                .map(|(s, _, _)| *s),
+        );
+        if individuals.is_empty() {
+            return;
+        }
+        let cardinalities = &names.cardinalities;
+        let of_an_expression = |order: &order::Order, (s, p, o): Statement| match o {
+            Object::Node(o) => order.describes_an_expression(p, Some(o)),
+            Object::Literal(l, _) => order.describes_an_expression(p, None) && !cardinalities.contains(&(s, p, l)),
+        };
+        let nodes: FxHashSet<Term> = self
+            .statements
+            .iter()
+            .filter(|(s, p, o)| {
+                individuals.contains(s)
+                    && !self.order.is_ontology(*s)
+                    && of_an_expression(&self.order, (*s, *p, *o))
+            })
+            .map(|(s, _, _)| *s)
+            .collect();
+        if nodes.is_empty() {
+            return;
+        }
+        let expressions: FxHashMap<Term, Term> = nodes
+            .into_iter()
+            .map(|node| (node, self.order.term(&format!("{}{STOOD_IN}", self.order.name(node)))))
+            .collect();
+        let [source, target] = OWL_AXIOM_PARTS.map(|part| self.order.term(part));
+        let property = self.order.term(OWL_ANNOTATED_PROPERTY);
+        // What each axiom node about one of them annotates: its property and its target.
+        let mut annotated: FxHashMap<Term, (Option<Term>, Option<Term>)> = self
+            .statements
+            .iter()
+            .filter(|(_, p, o)| {
+                [source, target].contains(p) && matches!(o, Object::Node(o) if expressions.contains_key(o))
+            })
+            .map(|(s, _, _)| (*s, (None, None)))
+            .collect();
+        if !annotated.is_empty() {
+            for (s, p, o) in &self.statements {
+                let Object::Node(o) = o else { continue };
+                let Some((of, to)) = annotated.get_mut(s) else { continue };
+                if *p == property {
+                    *of = Some(*o);
+                } else if *p == target {
+                    *to = Some(*o);
+                }
+            }
+        }
+        for (s, p, o) in &mut self.statements {
+            let as_expression = of_an_expression(&self.order, (*s, *p, *o));
+            if let Object::Node(node) = o {
+                if let Some(expression) = expressions.get(node) {
+                    let individual = match annotated.get(s) {
+                        Some((of, to)) if *p == source => {
+                            of.is_some_and(|of| !self.order.describes_an_expression(of, *to))
+                        }
+                        Some((of, _)) if *p == target => of.is_some_and(|of| self.order.has_an_individual(of)),
+                        _ => self.order.has_an_individual(*p),
+                    };
+                    if !individual {
+                        *node = *expression;
+                    }
+                }
+            }
+            if let Some(expression) = expressions.get(s).filter(|_| as_expression) {
+                *s = *expression;
+            }
+        }
+        for (node, p, o) in &mut names.definitions {
+            *node = expressions.get(node).copied().unwrap_or(*node);
+            if let Ok(o) = o {
+                if !self.order.has_an_individual(*p) {
+                    *o = expressions.get(o).copied().unwrap_or(*o);
+                }
+            }
+        }
+        names.cardinalities = std::mem::take(&mut names.cardinalities)
+            .into_iter()
+            .map(|(node, p, l)| (expressions.get(&node).copied().unwrap_or(node), p, l))
+            .collect();
     }
 
     /// Name the class of each node of `class_of` where a statement wants a class of
@@ -738,12 +1057,31 @@ impl Statements {
 }
 
 /// The type a declaration of each kind of entity states.
-pub(crate) const DECLARED: [(&str, Kind); 5] = [
+pub(crate) const DECLARED: [(&str, Kind); 6] = [
     ("http://www.w3.org/2002/07/owl#Class", Kind::Class),
     ("http://www.w3.org/2002/07/owl#ObjectProperty", Kind::ObjectProperty),
     ("http://www.w3.org/2002/07/owl#DatatypeProperty", Kind::DataProperty),
     ("http://www.w3.org/2002/07/owl#AnnotationProperty", Kind::AnnotationProperty),
     ("http://www.w3.org/2000/01/rdf-schema#Datatype", Kind::Datatype),
+    (OWL_NAMED_INDIVIDUAL, Kind::NamedIndividual),
+];
+
+/// The predicates whose subject is read by whether it is a class.
+const CLASSES: [&str; 5] = [
+    "http://www.w3.org/2002/07/owl#equivalentClass",
+    CONNECTIVES[0],
+    CONNECTIVES[1],
+    CONNECTIVES[2],
+    CONNECTIVES[3],
+];
+
+/// The predicates whose object is read by whether it is a datatype.
+const RANGES: [&str; 5] = [
+    "http://www.w3.org/2000/01/rdf-schema#range",
+    "http://www.w3.org/2002/07/owl#equivalentClass",
+    "http://www.w3.org/2002/07/owl#someValuesFrom",
+    "http://www.w3.org/2002/07/owl#allValuesFrom",
+    "http://www.w3.org/2002/07/owl#onDataRange",
 ];
 
 /// The predicates that define a named class where it is their subject.
