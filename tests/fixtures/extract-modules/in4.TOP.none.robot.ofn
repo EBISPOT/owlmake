@@ -1,0 +1,42 @@
+Prefix(:=<http://e.org/x#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/x>
+
+Declaration(Class(:C1))
+Declaration(Class(:C5))
+Declaration(ObjectProperty(:p1))
+Declaration(ObjectProperty(:p2))
+Declaration(DataProperty(:d0))
+Declaration(DataProperty(:d1))
+Declaration(DataProperty(:d2))
+Declaration(NamedIndividual(:a0))
+Declaration(NamedIndividual(:a1))
+Declaration(NamedIndividual(:a2))
+Declaration(NamedIndividual(:a3))
+Declaration(Datatype(:DT1))
+
+
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: :a0 (:a0)
+
+SameIndividual(:a0 :a3)
+NegativeObjectPropertyAssertion(:p2 :a0 :a3)
+
+# Individual: :a3 (:a3)
+
+ClassAssertion(ObjectIntersectionOf(ObjectComplementOf(ObjectIntersectionOf(:C1 :C5)) DataMaxCardinality(0 :d1 DataComplementOf(xsd:dateTime))) :a3)
+
+
+SubClassOf(ObjectComplementOf(DataExactCardinality(1 :d0 :DT1)) ObjectOneOf(:a1))
+)

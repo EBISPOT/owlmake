@@ -700,7 +700,7 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
                 if skip < toks.len() && is_robot(&toks[skip..], robot_prefix) {
                     if opens_its_own || steps.iter().chain(&command).any(may_write_a_file) {
                         if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
-                            parsed.insert(0, Step::Boundary { input: Some(input) });
+                            open_over(&mut parsed, input);
                         }
                     }
                 }
@@ -817,7 +817,7 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
                     chain = vec![shell_step(sub.to_string())];
                 } else if (opens_its_own || steps.iter().any(may_write_a_file)) && !chain.is_empty() {
                     if let Some(input) = super::planner::opening_robot_input(sub, robot_prefix) {
-                        chain.insert(0, Step::Boundary { input: Some(input) });
+                        open_over(&mut chain, input);
                     }
                 }
                 steps.extend(chain);
@@ -1381,7 +1381,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                 }
                 // Which file the chain opens is known when the command reads its
                 // pattern: the chain starts from no ontology.
-                steps.push(Step::Boundary { input: None });
+                steps.push(Step::Boundary { input: None, catalog: None });
             }
             let next = parsed.next.clone().or_else(|| toks.get(i).cloned());
             if let Some(next) = next.filter(|n| !is_subcommand_token(n)) {
@@ -1405,6 +1405,22 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             steps.push(step);
             return steps;
         }
+        // A catalog is what the documents the command opens find their imports by.
+        // The chain's first command opens what the chain works on, and the step
+        // that opens it says by which catalog; a command that opens nothing reads
+        // the option and does nothing with it. One run from its own command line is
+        // given its options as they stand.
+        let named = |keys: [&str; 2]| {
+            opts.iter().find(|(k, _)| keys.contains(&k.as_str())).and_then(|(_, v)| v.first().cloned())
+        };
+        let opens = named(["--input", "-i"]).or_else(|| named(["--input-iri", "-I"]));
+        let is_op = matches!(step, Step::Op(_) | Step::Partial { .. });
+        let catalog_is_read = is_op && (first_command || opens.is_none());
+        if first_command && is_op {
+            if let (Some(catalog), Some(input)) = (named(["--catalog", "--catalog"]), opens) {
+                steps.push(Step::Boundary { input: Some(input), catalog: Some(catalog) });
+            }
+        }
         // The options the command is given that the plan cannot carry out.
         let mut unread: Vec<String> = Vec::new();
         if let Step::Op(Op::Template { merge, collapse_import_closure, .. }) = &mut step {
@@ -1415,6 +1431,11 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                 let switch = if given("--merge-after") { "--merge-after" } else { "--merge-before" };
                 steps.push(Step::Refused { message: format!("template: {switch} has no input ontology to merge into") });
                 return steps;
+            }
+            // One that names no input finds no ontology's labels: it starts from
+            // none, whatever the recipe has at hand.
+            if first_command && !given("--input") && !given("--input-iri") {
+                steps.push(Step::Boundary { input: None, catalog: None });
             }
             // `--merge-after` writes the generated axioms alone where `-o` says,
             // and goes on with the merge. Ending the chain, what it writes is
@@ -1487,6 +1508,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                     "--output" | "-o" | "--verbose" | "-v" | "--very-verbose" | "-vv" | "--very-very-verbose" | "-vvv"
                 )
                 || (input && !input_named)
+                || (option == "--catalog" && catalog_is_read)
                 || sets_iri(option);
             input_named |= input;
             if !read && !read_by_chain {
@@ -1521,6 +1543,14 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         }
     }
     steps
+}
+
+/// Have the commands `chain` open over `input`, unless its first says what it
+/// opens.
+fn open_over(chain: &mut Vec<Step>, input: String) {
+    if !matches!(chain.first(), Some(Step::Boundary { .. })) {
+        chain.insert(0, Step::Boundary { input: Some(input), catalog: None });
+    }
 }
 
 /// How many values option `opt` of a command ROBOT does not have takes — a
@@ -1751,7 +1781,8 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             // MIREOT names no module IRI and neither trims nor annotates its
             // module as a locality module's options do: given, they are read
             // and set nothing.
-            if method.eq_ignore_ascii_case("MIREOT") {
+            let mireot = method.eq_ignore_ascii_case("MIREOT");
+            if mireot {
                 take(&["--output-iri", "--annotate-with-source", "--sources", "--imports"]);
             }
             Step::Op(Op::Extract {
@@ -1769,6 +1800,9 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 intermediates: val("--intermediates"),
                 // Read as ROBOT reads it: `true` or `yes`, in any case.
                 force: val2("--force", "-f").is_some_and(|v| crate::cmd::option_is_true(&v)),
+                exclude_imports: !mireot && val("--imports").is_some_and(|v| v.eq_ignore_ascii_case("exclude")),
+                annotate_with_source: !mireot && lenient("--annotate-with-source", true, false).unwrap_or(false),
+                sources: val("--sources").filter(|_| !mireot),
             })
         }
         "collapse" => Step::Op(Op::Collapse {
@@ -3402,7 +3436,7 @@ mod tests {
     #[test]
     fn a_command_opens_the_file_an_earlier_command_of_its_line_may_have_written() {
         let opened = |line: &str| -> Vec<bool> {
-            parse_command(line, "robot").iter().map(|s| matches!(s, Step::Boundary { input: Some(i) } if i == "x.obo")).collect()
+            parse_command(line, "robot").iter().map(|s| matches!(s, Step::Boundary { input: Some(i), .. } if i == "x.obo")).collect()
         };
         for first in ["owltools a.obo -o -f obo x.obo", "cp a.obo x.obo", "./make-it.sh", "robot convert -i a.obo -o x.obo"] {
             assert_eq!(opened(&format!("{first} && robot convert -i x.obo -o y.obo")), [false, true, false], "{first}");
@@ -3412,7 +3446,7 @@ mod tests {
         }
         assert_eq!(opened("robot convert -i x.obo -o y.obo"), [false]);
         let steps = parse_command("cp a.obo x.obo && robot convert -i x.obo -o y.obo || true", "robot");
-        assert!(matches!(&steps[..], [Step::MayFail(list)] if matches!(&list[1], Step::Boundary { input: Some(i) } if i == "x.obo")), "{steps:?}");
+        assert!(matches!(&steps[..], [Step::MayFail(list)] if matches!(&list[1], Step::Boundary { input: Some(i), .. } if i == "x.obo")), "{steps:?}");
     }
 
     /// The shell goes on past a command a `;` ends, so the plan says that it may
@@ -3512,7 +3546,7 @@ mod tests {
             steps
                 .iter()
                 .flat_map(|s| match s {
-                    Step::Boundary { input } => vec![input.as_deref().unwrap_or("nothing")],
+                    Step::Boundary { input, .. } => vec![input.as_deref().unwrap_or("nothing")],
                     Step::Branch { then_steps, else_steps, .. } => [opened(then_steps), opened(else_steps)].concat(),
                     Step::MayFail(steps) | Step::OrElse { steps, .. } => opened(steps),
                     _ => vec![],
@@ -3722,7 +3756,8 @@ mod tests {
         assert!(!steps.iter().any(|s| matches!(s, Step::Op(Op::Annotate(_)))), "{steps:?}");
         let bot = parse_command("robot extract -i i.owl --method BOT -T t.txt -O http://x/o --imports exclude -o x.owl", "robot");
         assert!(bot.iter().any(|s| matches!(s, Step::Op(Op::Annotate(_)))), "{bot:?}");
-        assert!(bot.iter().any(|s| matches!(s, Step::UnsupportedOptions { .. })), "{bot:?}");
+        assert!(bot.iter().any(|s| matches!(s, Step::Op(Op::Extract { exclude_imports: true, .. }))), "{bot:?}");
+        assert!(bot.iter().all(|s| s.gaps().is_empty()), "{bot:?}");
         let ancestors = |cmd: &str| {
             parse_command(cmd, "robot").iter().find_map(|s| match s {
                 Step::Op(Op::Template { ancestors, .. }) => Some(*ancestors),
@@ -4020,7 +4055,7 @@ mod tests {
         // With no other input the first file it matches is what the chain opens.
         let steps = parse_command("robot merge --inputs 'parts/*.owl' -o y.owl", "robot");
         assert!(
-            matches!(steps.as_slice(), [Step::Boundary { input: None }, Step::Op(Op::Merge { inputs, inputs_matching, .. }), _]
+            matches!(steps.as_slice(), [Step::Boundary { input: None, .. }, Step::Op(Op::Merge { inputs, inputs_matching, .. }), _]
                 if inputs.is_empty() && inputs_matching == &["parts/*.owl"]),
             "{steps:?}"
         );
@@ -4276,7 +4311,7 @@ mod tests {
                 cmd.as_slice(),
                 [
                     Step::Op(Op::Convert { output: Some(first), .. }),
-                    Step::Boundary { input: Some(input) },
+                    Step::Boundary { input: Some(input), .. },
                     Step::Op(Op::Convert { output: Some(out), .. })
                 ] if first == "t.owl" && input == "missing.owl" && out == "x.owl"
             ),

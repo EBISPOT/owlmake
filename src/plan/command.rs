@@ -149,6 +149,8 @@ struct Chain {
     commands: Vec<Command>,
     /// The prefix options in force.
     prefixes: Vec<String>,
+    /// The catalog the first command names, until it is written.
+    catalog: Option<String>,
 }
 
 struct Lines<'a, 'b> {
@@ -203,6 +205,9 @@ impl<'a> Lines<'a, '_> {
             words.push(if is_address(&input) { "--input-iri" } else { "--input" }.to_string());
             words.push(input);
         }
+        if let Some(catalog) = chain.catalog.take() {
+            words.extend(["--catalog".to_string(), catalog]);
+        }
         words.extend(options);
         chain.commands.push(Command { words, output: None, keeps: false });
         chain.commands.last_mut().expect("the command just added")
@@ -228,10 +233,10 @@ impl<'a> Lines<'a, '_> {
 
     fn step(&mut self, step: &'a Step) {
         match step {
-            Step::Boundary { input } => {
+            Step::Boundary { input, catalog } => {
                 self.end_chain();
                 self.input = None;
-                self.chain = Some(Chain { opens: input.clone(), ..Chain::default() });
+                self.chain = Some(Chain { opens: input.clone(), catalog: catalog.clone(), ..Chain::default() });
             }
             Step::Op(op) | Step::Partial { op, .. } => self.op(op, step),
             Step::OwlmakeCli { name, args } if name == "make" => {
@@ -511,6 +516,9 @@ impl<'a> Lines<'a, '_> {
                 upper_term_files,
                 intermediates,
                 force,
+                exclude_imports,
+                annotate_with_source,
+                sources,
             } => {
                 o.option("--method", method);
                 o.all("--term", terms);
@@ -525,6 +533,11 @@ impl<'a> Lines<'a, '_> {
                 o.one("--individuals", individuals);
                 o.on("--copy-ontology-annotations", *copy_ontology_annotations);
                 o.on("--force", *force);
+                if *exclude_imports {
+                    o.option("--imports", "exclude");
+                }
+                o.on("--annotate-with-source", *annotate_with_source);
+                o.one("--sources", sources);
                 ("extract", &[])
             }
             Op::MergeEquivalentSets { set_prefix, label_prefix, definition_prefix } => {

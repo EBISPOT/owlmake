@@ -242,7 +242,7 @@ impl Made {
         let in_model = if matches!(self, Made::Nowhere | Made::Opened | Made::Edited) { Made::InModel } else { self };
         let written = if self == Made::Put { self } else { Made::Written };
         match step {
-            Step::Boundary { input } => match self {
+            Step::Boundary { input, .. } => match self {
                 Made::Put => self,
                 _ if input.as_deref().is_some_and(is_target) => Made::Opened,
                 Made::InModel => Made::Nowhere,
@@ -362,7 +362,7 @@ mod tests {
         for line in lines {
             if line.starts_with("robot ") {
                 let input = line.split_whitespace().skip_while(|t| *t != "-i").nth(1).map(str::to_string);
-                out.push(Step::Boundary { input });
+                out.push(Step::Boundary { input, catalog: None });
             }
             out.extend(parse_command(line, "robot"));
         }

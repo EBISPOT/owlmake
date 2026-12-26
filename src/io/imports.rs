@@ -462,8 +462,9 @@ pub(crate) fn forget() {
     STATE.with(|s| s.borrow_mut().set_aside.clear());
 }
 
-/// Where the run found imports before [`through`] said another place.
-struct Given(Option<Rc<Places>>);
+/// Where the run found imports before it was said to be another place, which it
+/// goes back to when this is dropped.
+pub(crate) struct Given(Option<Rc<Places>>);
 
 impl Drop for Given {
     fn drop(&mut self) {
@@ -474,6 +475,12 @@ impl Drop for Given {
 /// Run `f` with imports found in `places`, in place of the catalog and the
 /// folder beside each document.
 pub(crate) fn through<T>(places: Places, f: impl FnOnce() -> T) -> T {
-    let _before = Given(STATE.with(|s| s.borrow_mut().given.replace(Rc::new(places))));
+    let _before = read_through(places);
     f()
+}
+
+/// Find imports in `places`, in place of the catalog and the folder beside each
+/// document, until what this gives is dropped.
+pub(crate) fn read_through(places: Places) -> Given {
+    Given(STATE.with(|s| s.borrow_mut().given.replace(Rc::new(places))))
 }

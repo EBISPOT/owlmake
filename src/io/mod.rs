@@ -2951,11 +2951,13 @@ fn write_to_with<W: Write>(
                 PENDING_MARKERS.with(|c| *c.borrow_mut() = Some(mk));
             }
             // The entities the document declares although the ontology does
-            // not, the same ones an OWL/XML document declares.
-            let declare: Vec<(horned_owl::model::NamedOWLEntityKind, String)> = entities::missing_declarations(model)
-                .into_iter()
-                .map(|(kind, iri)| (kind.named(), iri))
-                .collect();
+            // not, the same ones an OWL/XML document declares. A file one
+            // command of a build hands another declares none of them: it stands
+            // for the ontology, and a check of what the ontology leaves
+            // undeclared reads it.
+            let undeclared = if ofn_cache() { Vec::new() } else { entities::missing_declarations(model) };
+            let declare: Vec<(horned_owl::model::NamedOWLEntityKind, String)> =
+                undeclared.into_iter().map(|(kind, iri)| (kind.named(), iri)).collect();
             let cm = take_cm(model);
             // Which class this document's untyped literals take, which decides where
             // they sort against `xsd:anyURI` — see `Model::plain_literals_typed`.

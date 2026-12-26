@@ -1280,11 +1280,6 @@ fn first_values(seg: Vec<String>, cmd_flags: &CommandFlags) -> Result<(Vec<Strin
         }
         read.extend(tokens.iter().cloned());
     }
-    let holds = |flag: &str| cmd_flags.get(flag).is_some_and(|f| given.contains(&f.option));
-    if !further.is_empty() && seg[0] == "template" && holds("--merge-after") {
-        // What it writes is not the ontology the next command goes on with.
-        bail!("template: --merge-after writes the template's own ontology to one --output");
-    }
     // A query that updates nothing writes its answers alone.
     let updates = cmd_flags.get("--update").map(|f| f.option);
     if updates.is_some_and(|u| !read.iter().any(|t| is_flag(t) && option_given(cmd_flags, t).is_some_and(|f| f.option == u))) {

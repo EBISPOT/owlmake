@@ -37,7 +37,7 @@ pub fn load<R: BufRead>(mut reader: R, cfg: ParserConfiguration<RcStr>) -> Resul
     // The imports stand ahead of every node id, so what they hold is numbered
     // first.
     super::imports::named_first(imports(&text));
-    let text = remint_node_ids(&text);
+    let text = remint_node_ids(&type_facet_values(&text));
     let (ont, prefixes): (Onto, horned_owl::curie::PrefixMapping) =
         horned_owl::io::omn::read(text.as_bytes(), cfg)
             .map_err(|e| anyhow::anyhow!("Manchester syntax parse error: {e}"))?;
@@ -214,6 +214,69 @@ fn node_id_spans(text: &str) -> Vec<(usize, usize)> {
         if !label.is_empty() {
             out.push((start, start + 2 + label.len()));
         }
+    }
+    out
+}
+
+/// The document with the datatype restricted given to each facet value written
+/// without quotes: `xsd:integer[>= 0100000]` restricts to the literal
+/// `"0100000"^^xsd:integer`, as it is written, where the number alone would be
+/// the integer 100000.
+fn type_facet_values(text: &str) -> String {
+    let b = text.as_bytes();
+    let after_quoted = |mut i: usize, end: u8| {
+        i += 1;
+        while i < b.len() && b[i] != end {
+            i += if b[i] == b'\\' && end == b'"' { 2 } else { 1 };
+        }
+        (i + 1).min(b.len())
+    };
+    // An IRI begins with its scheme, and a `<` before anything else is a facet.
+    let opens_iri = |i: usize| b[i] == b'<' && b.get(i + 1).is_some_and(u8::is_ascii_alphabetic);
+    let part_of_word = |c: u8| !c.is_ascii_whitespace() && !b"[](){},\"<>".contains(&c);
+    let mut out = String::with_capacity(text.len());
+    // The last name read, a datatype where a `[` follows it, and the datatype
+    // whose facets are being read.
+    let (mut name, mut restricted) = ("", None);
+    let mut i = 0;
+    while i < b.len() {
+        let start = i;
+        if b[i] == b'"' {
+            i = after_quoted(i, b'"');
+            // The quoted value's own datatype or language follows it.
+            while i < b.len() && part_of_word(b[i]) {
+                i += 1;
+            }
+        } else if opens_iri(i) {
+            i = after_quoted(i, b'>');
+            name = &text[start..i];
+        } else if part_of_word(b[i]) {
+            while i < b.len() && part_of_word(b[i]) {
+                i += 1;
+            }
+            let word = &text[start..i];
+            let facet = word.trim_start_matches('=').is_empty()
+                || ["length", "minLength", "maxLength", "pattern", "langRange", "totalDigits", "fractionDigits"]
+                    .iter()
+                    .any(|facet| facet.eq_ignore_ascii_case(word));
+            match restricted {
+                Some(datatype) if !facet => {
+                    let (sign, value) = word.split_at(word.len() - word.trim_start_matches('=').len());
+                    out.push_str(&format!("{sign}\"{value}\"^^{datatype}"));
+                    continue;
+                }
+                Some(_) => {}
+                None => name = word,
+            }
+        } else {
+            match b[i] {
+                b'[' => restricted = Some(name),
+                b']' => restricted = None,
+                _ => {}
+            }
+            i += 1;
+        }
+        out.push_str(&text[start..i]);
     }
     out
 }
