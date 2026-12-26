@@ -317,11 +317,88 @@ impl StatementOrder {
     }
 }
 
-/// The store of a model's graph.
-pub(crate) fn store_of(model: &mut Model) -> Result<Store> {
-    let store = new_store()?;
-    load_graph(&store, model, |_| true, 0, None)?;
-    Ok(store)
+/// A model's graph in a store, for updates to change, and the order its statements
+/// went in.
+pub(crate) struct Updated {
+    pub(crate) store: Store,
+    order: StatementOrder,
+}
+
+impl Updated {
+    pub(crate) fn of(model: &mut Model) -> Result<Updated> {
+        let store = new_store()?;
+        let order = load_graph(&store, model, |_| true, 0, None)?;
+        Ok(Updated { store, order })
+    }
+
+    /// The graph as Turtle, as it is written after the updates: the statements
+    /// there were go on in the order they went in, ahead of the ones the updates
+    /// added.
+    pub(crate) fn turtle(self) -> Result<Vec<u8>> {
+        use crate::io::jena_ttl::{write_pretty, Dialect, JNode, JenaGraph};
+        use oxigraph::model::{GraphNameRef, NamedOrBlankNode};
+        let Updated { store, order } = self;
+        let mut at: rustc_hash::FxHashMap<(u32, u32, OrderObject), u32> = Default::default();
+        at.reserve(order.statements.len());
+        for (i, statement) in order.statements.iter().enumerate() {
+            at.entry(*statement).or_insert(i as u32);
+        }
+        let mut quads = Vec::with_capacity(order.statements.len());
+        for quad in store.quads_for_pattern(None, None, None, Some(GraphNameRef::DefaultGraph)) {
+            let quad = quad.map_err(|e| anyhow!("reading updated store: {e}"))?;
+            let subject = match &quad.subject {
+                NamedOrBlankNode::NamedNode(n) => order.id(n.as_str()),
+                NamedOrBlankNode::BlankNode(b) => order.id(&format!("_:{}", b.as_str())),
+            };
+            let object = match &quad.object {
+                Term::NamedNode(n) => order.id(n.as_str()).map(OrderObject::Node),
+                Term::BlankNode(b) => order.id(&format!("_:{}", b.as_str())).map(OrderObject::Node),
+                Term::Literal(l) => Some(OrderObject::literal(l)),
+                #[allow(unreachable_patterns)]
+                _ => None,
+            };
+            let place = match (subject, order.id(quad.predicate.as_str()), object) {
+                (Some(s), Some(p), Some(o)) => at.get(&(s, p, o)).copied(),
+                _ => None,
+            };
+            quads.push((place.unwrap_or(u32::MAX), quad));
+        }
+        drop((store, order, at));
+        quads.sort_by_key(|(place, _)| *place);
+        let mut graph = JenaGraph::default();
+        for (_, quad) in quads {
+            let subject = match quad.subject {
+                NamedOrBlankNode::NamedNode(n) => JNode::Iri(n.into_string()),
+                NamedOrBlankNode::BlankNode(b) => JNode::Bnode(b.into_string()),
+            };
+            let Some(object) = jena_node(&quad.object) else { continue };
+            // A store holds each statement once.
+            graph.add_new(subject, quad.predicate.as_str(), object);
+        }
+        write_pretty(&graph, &[], Dialect::Query).ok_or_else(|| anyhow!("the updated graph is written as no Turtle"))
+    }
+}
+
+/// A term as a graph holds it. A blank node among solutions in the graph's own
+/// order is an IRI whose name starts `_:`.
+pub(crate) fn jena_node(term: &Term) -> Option<crate::io::jena_ttl::JNode> {
+    use crate::io::jena_ttl::JNode;
+    const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+    Some(match term {
+        Term::NamedNode(n) => match n.as_str().strip_prefix("_:") {
+            Some(label) => JNode::Bnode(label.to_string()),
+            None => JNode::Iri(n.as_str().to_string()),
+        },
+        Term::BlankNode(b) => JNode::Bnode(b.as_str().to_string()),
+        Term::Literal(l) => JNode::Lit {
+            lex: l.value().to_string(),
+            lang: l.language().map(|s| s.to_string()),
+            dt: (l.language().is_none() && l.datatype().as_str() != XSD_STRING)
+                .then(|| l.datatype().as_str().to_string()),
+        },
+        #[allow(unreachable_patterns)]
+        _ => return None,
+    })
 }
 
 fn new_store() -> Result<Store> {

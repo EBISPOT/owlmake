@@ -1148,152 +1148,6 @@ fn rdfxml_idspaces(prefixes: &[(String, String)]) -> Vec<(String, String)> {
     prefixes.iter().filter(|(_, ns)| idspace_namespace(ns) && seen.insert(ns.as_str())).cloned().collect()
 }
 
-/// Owning class IRIs whose body references the SAME `rdf:nodeID` more than once —
-/// a blank node genuinely shared between, say, an `intersectionOf` operand and an
-/// `rdfs:subClassOf` edge. That is the only positive evidence a document carries
-/// that two structurally-equal anonymous expressions are ONE node; without it each
-/// occurrence takes a node of its own (EFO asserts the pair separately, and the
-/// artefact then carries two `owl:Restriction` blocks). `scan_owl_body_genids`
-/// dedups the ids and so cannot answer this.
-pub(crate) fn scan_owl_shared_owners(
-    bytes: &[u8],
-    definitions: &shared_key::Definitions,
-) -> std::collections::HashMap<String, std::collections::HashSet<String>> {
-    let text = String::from_utf8_lossy(bytes);
-    // How many times each id is REFERENCED (total `rdf:nodeID` occurrences minus
-    // the one that DEFINES it). Two or more references means one blank node stood
-    // in several places — the class body alone is too narrow a window, because an
-    // annotated axiom's `owl:Axiom` reification sits outside it.
-    let mut refs: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    let nid_pat = "rdf:nodeID=\"";
-    let mut q = 0usize;
-    while let Some(r) = text[q..].find(nid_pat) {
-        let a = q + r + nid_pat.len();
-        let Some(be) = text[a..].find('"') else { break };
-        let id = &text[a..a + be];
-        // A definition opens a typed node: `<owl:Restriction rdf:nodeID="X">` or
-        // `<owl:Class rdf:nodeID="X">`. Everything else is a reference.
-        let line_start = text[..q + r].rfind('<').map(|i| i + 1).unwrap_or(0);
-        let tag = &text[line_start..q + r];
-        let is_def = tag.starts_with("owl:Restriction ") || tag.starts_with("owl:Class ");
-        // An `owl:Axiom`'s back-reference to the axiom it reifies is not a second
-        // PLACE the node stands in — every annotated axiom has one, and such a node
-        // still takes an id of its own. Only references from real axiom positions
-        // count towards sharing.
-        let is_reif = tag.starts_with("owl:annotatedTarget")
-            || tag.starts_with("owl:annotatedSource")
-            || tag.starts_with("owl:annotatedProperty");
-        if !is_def && !is_reif {
-            *refs.entry(id).or_default() += 1;
-        }
-        q = a + be;
-    }
-
-    let mut out: std::collections::HashMap<String, std::collections::HashSet<String>> =
-        std::collections::HashMap::new();
-    let open = "    <owl:Class rdf:about=\"";
-    let close = "\n    </owl:Class>\n";
-    let mut idx = 0usize;
-    while let Some(rel) = text[idx..].find(open) {
-        let s0 = idx + rel + open.len();
-        let Some(qe) = text[s0..].find('"') else { break };
-        let iri = text[s0..s0 + qe].to_string();
-        if text[s0 + qe..].starts_with("\"/>") {
-            idx = s0 + qe + 1;
-            continue;
-        }
-        let body_end = text[s0 + qe..].find(close).map(|e| s0 + qe + e).unwrap_or(text.len());
-        let body = &text[s0 + qe..body_end];
-        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
-        let nid = "rdf:nodeID=\"";
-        let mut p = 0usize;
-        while let Some(r) = body[p..].find(nid) {
-            let gs0 = p + r + nid.len();
-            let Some(ge) = body[gs0..].find('"') else { break };
-            let id = &body[gs0..gs0 + ge];
-            let _ = &seen;
-            if refs.get(id).copied().unwrap_or(0) >= 2 {
-                // A repeated node of a form that has no key still shows that
-                // this class shares a node, so the wildcard is recorded for it.
-                let key = definitions.key(id).unwrap_or_else(|| "*".to_string());
-                out.entry(iri.clone()).or_default().insert(key);
-            }
-            p = gs0 + ge;
-        }
-        idx = (body_end + 1).min(text.len());
-    }
-    out
-}
-
-/// Blank nodes the source document shares between SEVERAL classes: one node, one
-/// id, referenced from each. `scan_owl_shared_owners` records only that a class
-/// HAS a shared node, and the numbering pass interns per entity, so it can reuse
-/// within one class but never across two — UBERON's `uberon_bot.owl` makes 2,578
-/// `rdfs:subClassOf` nodeID references to 2,164 distinct nodes. Returns
-/// `owner\u{1}key -> group`, the key the node's expression has (`shared_key`).
-pub(crate) fn scan_cross_owner_shared(
-    bytes: &[u8],
-    definitions: &shared_key::Definitions,
-) -> std::collections::HashMap<String, u64> {
-    let text = String::from_utf8_lossy(bytes);
-    let mut owners: std::collections::HashMap<&str, Vec<String>> = Default::default();
-    let open = "    <owl:Class rdf:about=\"";
-    let close = "\n    </owl:Class>\n";
-    let mut idx = 0usize;
-    while let Some(rel) = text[idx..].find(open) {
-        let s0 = idx + rel + open.len();
-        let Some(qe) = text[s0..].find('"') else { break };
-        let iri = text[s0..s0 + qe].to_string();
-        if text[s0 + qe..].starts_with("\"/>") {
-            idx = s0 + qe + 1;
-            continue;
-        }
-        let body_end = text[s0 + qe..].find(close).map(|e| s0 + qe + e).unwrap_or(text.len());
-        let body = &text[s0 + qe..body_end];
-        let nid = "rdf:nodeID=\"";
-        let mut p = 0usize;
-        while let Some(r) = body[p..].find(nid) {
-            let gs0 = p + r + nid.len();
-            let Some(ge) = body[gs0..].find('"') else { break };
-            let id = &body[gs0..gs0 + ge];
-            let line_start = body[..p + r].rfind('<').map(|k| k + 1).unwrap_or(0);
-            let tag = &body[line_start..p + r];
-            let is_reif = tag.starts_with("owl:annotatedTarget")
-                || tag.starts_with("owl:annotatedSource")
-                || tag.starts_with("owl:annotatedProperty");
-            if !is_reif {
-                let e = owners.entry(id).or_default();
-                if !e.contains(&iri) {
-                    e.push(iri.clone());
-                }
-            }
-            p = gs0 + ge;
-        }
-        idx = (body_end + 1).min(text.len());
-    }
-    let mut out = std::collections::HashMap::new();
-    let mut group = 0u64;
-    // Sorted, and first writer wins: two distinct shared nodes on one class can
-    // carry the same property/filler key, so iterating the map directly would leave
-    // the winner to Rust's randomised hash order and make the blank-node numbering
-    // of the whole build vary between runs.
-    let mut ids: Vec<_> = owners.into_iter().collect();
-    ids.sort_by(|a, b| a.0.cmp(b.0));
-    for (id, os) in ids {
-        if os.len() < 2 {
-            continue;
-        }
-        let Some(key) = definitions.key(id) else { continue };
-        // Offset: `span_shared` and `cross_shared` are looked up into the SAME
-        // `span_intern` keyed by group id, so their id spaces must not overlap.
-        group += 1;
-        for o in os {
-            out.entry(format!("{o}\u{1}{key}")).or_insert(group + 1_000_000);
-        }
-    }
-    out
-}
-
 /// Per class IRI, the `genidN` blank-node ids referenced in the class body (the
 /// annotated anonymous superclasses), in document order — so the RDF/XML writer can
 /// reproduce the source's parse-time blank-node numbering, which is not
@@ -1616,15 +1470,16 @@ pub fn load_from<R: BufRead>(reader: R, fmt: Format) -> Result<Model> {
 /// read.
 pub(crate) fn load_bytes(bytes: Vec<u8>, fmt: Format) -> Result<Model> {
     match fmt {
-        Format::RdfXml => loaded(fmt, move || load_rdfxml(bytes, true)),
+        Format::RdfXml => loaded(fmt, move || load_rdfxml(bytes)),
         _ => load_from(std::io::Cursor::new(bytes), fmt),
     }
 }
 
-/// The ontology a graph written as RDF/XML is. A document's statements are read in
-/// their order; a graph's have none.
-pub(crate) fn load_graph(rdfxml: Vec<u8>) -> Result<Model> {
-    loaded(Format::RdfXml, move || load_rdfxml(rdfxml, false))
+/// The ontology a graph written as Turtle is. A literal with no datatype is read
+/// as one that states none.
+pub(crate) fn load_graph(turtle: Vec<u8>) -> Result<Model> {
+    let _apart = turtle::tell_strings_apart();
+    load_from(std::io::Cursor::new(turtle), Format::Turtle)
 }
 
 /// The ontology `parse` gives, as a document of `fmt` that was read.
@@ -1814,9 +1669,9 @@ fn canonicalize_rules(model: &mut Model) {
 
 /// The model a document's statements translate to, its anonymous individuals
 /// named as [`rdfxml::Statements`] named them; the run's counter goes on after
-/// them. `syntax` names the document's syntax in an error, and `ordered` says
-/// whether the order of the statements is the document's or only a graph's.
-pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str, ordered: bool) -> Result<Model> {
+/// them. `syntax` names the document's syntax in an error.
+pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Result<Model> {
+    shared_key::define_once(&mut read.statements);
     UNREAD.with(|u| *u.borrow_mut() = std::mem::take(&mut read.unread));
     let b = horned_owl::model::Build::new_rc();
     let mut rdf_cfg = ParserConfiguration::new(&b);
@@ -1826,7 +1681,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str, ordere
     // statements a property, are stated for the translation and taken back out of
     // what it makes.
     let sub_properties =
-        if rdf_cfg.lax { sub_property_kinds(&read.statements, &read.lent, ordered) } else { Default::default() };
+        if rdf_cfg.lax { sub_property_kinds(&read.statements, &read.lent) } else { Default::default() };
     let by_domain = read.annotation_by_domain.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
     let lent: Vec<(entities::Kind, String)> = read
         .lent
@@ -1836,6 +1691,9 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str, ordere
         .chain(by_domain)
         .map(|(kind, t)| (kind, read.statements.name(t).to_string()))
         .collect();
+    // Which expressions are one node is a property of the source that every later
+    // step needs, and the expressions the statements translate to do not say it.
+    let sharing = shared_key::sharing(&read.statements);
     let statements = read.statements.into_iter().chain(lent.iter().map(|(kind, iri)| {
         use oxigraph::model::{NamedNode, Triple};
         let named = rdfxml::DECLARED.iter().find(|(_, k)| k == kind).map(|(name, _)| *name).unwrap_or_default();
@@ -1872,6 +1730,8 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str, ordere
     // sharing is what stops a module with no shared node being treated like an
     // OBO source and falling back to structural equality.
     model.rdf_blank_node_identity = true;
+    model.owl_shared_owners = sharing.owners;
+    model.cross_shared = sharing.across;
     Ok(model)
 }
 
@@ -1895,10 +1755,8 @@ struct SubPropertyKinds {
 /// `rdfs:subPropertyOf` passes a kind on, in document order: the super-property's
 /// to the sub-property, and where the super-property has none yet, the
 /// sub-property's to it. A super-property that is a data property passes nothing
-/// down. In statements that are not `ordered`, every kind is passed on, however
-/// the statements stand. What a property is used for says nothing: one that is
-/// the predicate of a statement about a class or an individual is no object
-/// property by that.
+/// down. What a property is used for says nothing: one that is the predicate of a
+/// statement about a class or an individual is no object property by that.
 ///
 /// The statement is between object properties where the super-property is one,
 /// else between data properties where that is one, else between annotation
@@ -1906,7 +1764,6 @@ struct SubPropertyKinds {
 fn sub_property_kinds(
     statements: &rdfxml::Triples,
     lent: &[(entities::Kind, rdfxml::order::Term)],
-    ordered: bool,
 ) -> SubPropertyKinds {
     use entities::Kind::{self, AnnotationProperty as Annotation, DataProperty as Data, ObjectProperty as Object};
     use rdfxml::order::Term;
@@ -1955,10 +1812,7 @@ fn sub_property_kinds(
         known.get(&t).is_some_and(|k| k.has(kind)) || entities::is_builtin(kind, statements.name(t))
     };
     // The property each restriction to a datatype is on, once the document says.
-    let mut restricted: FxHashMap<Term, Term> = match ordered {
-        true => FxHashMap::default(),
-        false => nodes().filter(|(s, p, _)| *p == on_property && to_a_datatype.contains(s)).map(|(s, _, o)| (s, o)).collect(),
-    };
+    let mut restricted: FxHashMap<Term, Term> = FxHashMap::default();
     // What a statement of an object or a data property is about: one that is an
     // annotation property is not read as one there.
     let mut structural: FxHashSet<Term> = FxHashSet::default();
@@ -1967,17 +1821,15 @@ fn sub_property_kinds(
         let (t, kind) = if is(known, Object, o) {
             (s, Object)
         } else if is(known, Data, o) {
-            return false;
+            return;
         } else if is(known, Annotation, o) {
             (s, Annotation)
         } else if let Some(kind) = [Object, Data, Annotation].into_iter().find(|kind| is(known, *kind, s)) {
             (o, kind)
         } else {
-            return false;
+            return;
         };
-        let new = !is(known, kind, t);
         known.entry(t).or_default().add(kind);
-        new
     };
     for (s, p, o) in nodes() {
         if p == rdf_type {
@@ -2005,17 +1857,8 @@ fn sub_property_kinds(
                 known.entry(*property).or_default().add(Data);
             }
         } else if p == sub_property && named(&s) && named(&o) {
-            if ordered {
-                pass(&mut known, s, o);
-            }
+            pass(&mut known, s, o);
             sub_properties.push((s, o));
-        }
-    }
-    let mut passed = !ordered;
-    while passed {
-        passed = false;
-        for &(s, o) in &sub_properties {
-            passed |= pass(&mut known, s, o);
         }
     }
     let mut read = SubPropertyKinds::default();
@@ -2130,10 +1973,10 @@ fn individual_annotation(
     .into()
 }
 
-/// Read an RDF/XML document, or a graph written as one, which is not `ordered`.
-fn load_rdfxml(buf: Vec<u8>, ordered: bool) -> Result<Model> {
-    // Read unconditionally, for the same reason the SHARING scan below is:
-    // these describe the SOURCE, and every RDF/XML file owlmake writes goes
+/// Read an RDF/XML document.
+fn load_rdfxml(buf: Vec<u8>) -> Result<Model> {
+    // Read unconditionally: these describe the SOURCE, and every RDF/XML file
+    // owlmake writes goes
     // through the writer that consumes them. Anything that made the scans
     // conditional would leave that writer with no record of the source on an
     // ordinary build.
@@ -2153,25 +1996,14 @@ fn load_rdfxml(buf: Vec<u8>, ordered: bool) -> Result<Model> {
     let rdf_prefixes = rdfxml_prefixes(&read.prefixes);
     let declared_default = read.prefixes.iter().rfind(|(name, _)| name.is_empty()).map(|(_, ns)| ns.clone());
     let idspaces = rdfxml_idspaces(&rdf_prefixes);
-    // The SHARING scans are read on the same terms as the two above:
-    // blank-node sharing is a property of the source that every later step
-    // needs. `om make` turns the owlrdf writer on per artefact through a
-    // thread-local, so a scan that only ran when that writer was already on
-    // would reach it with no record of which expressions were one node.
-    let definitions = shared_key::Definitions::new(&read.statements);
-    let owl_shared_owners = scan_owl_shared_owners(&buf, &definitions);
-    let cross_shared = scan_cross_owner_shared(&buf, &definitions);
-    drop(definitions);
     // Everything the text says is read.
     drop(buf);
-    let mut model = model_from_statements(read, "RDF/XML", ordered)?;
+    let mut model = model_from_statements(read, "RDF/XML")?;
     model.idspaces = idspaces;
     model.rdf_prefixes = rdf_prefixes;
     model.declared_default = declared_default;
     model.owl_genid_refs = owl_genid_refs;
     model.owl_label_order = owl_label_order;
-    model.owl_shared_owners = owl_shared_owners;
-    model.cross_shared = cross_shared;
     Ok(model)
 }
 
@@ -2192,7 +2024,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
         Format::RdfXml => {
             let mut buf = Vec::new();
             reader.read_to_end(&mut buf)?;
-            load_rdfxml(buf, true)
+            load_rdfxml(buf)
         }
         Format::OwlXml => {
             // Every IRI is made absolute before the document is parsed, so the

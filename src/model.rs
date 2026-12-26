@@ -316,10 +316,10 @@ pub struct Model {
     /// node: 159 restrictions where ROBOT writes 163, and 1,032 bytes that
     /// propagated into `efo.owl` and `efo.obo`.
     pub rdf_blank_node_identity: bool,
-    /// Classes whose RDF/XML source referenced one `rdf:nodeID` twice in the same
-    /// body — positive evidence that two structurally-equal anonymous expressions
+    /// Entities whose axioms hold a blank node the source names from more than one
+    /// place — positive evidence that two structurally-equal anonymous expressions
     /// really are ONE blank node. Absent that evidence, each occurrence is a node
-    /// of its own. Each class has the keys of the expressions it shares
+    /// of its own. Each entity has the keys of the expressions it shares
     /// (`io::shared_key`), or `*` for one of a form that has none.
     pub owl_shared_owners:
         std::collections::HashMap<String, std::collections::HashSet<String>>,
@@ -433,8 +433,9 @@ pub struct Model {
     /// members render as `rdf:nodeID` references.
     pub span_shared: std::collections::HashMap<String, u64>,
     /// `owner\u{1}key -> group` for blank nodes the SOURCE shared between several
-    /// classes (see `io::scan_cross_owner_shared`), the key being the node's
-    /// expression's (`io::shared_key`).
+    /// entities (see `io::shared_key::sharing`), the key being the node's
+    /// expression's (`io::shared_key`), marked where the entity holds the node
+    /// inside another expression (`io::shared_key::inside`).
     pub cross_shared: std::collections::HashMap<String, u64>,
     /// Per axiom (`genid::axiom_identity`), the class expressions in it that
     /// are ONE object with the other recorded occurrences of the same group:
@@ -690,6 +691,19 @@ impl Model {
         self.obo_source = other.obo_source;
         self.obo_drop_untranslatable = other.obo_drop_untranslatable;
         self.obo_cleaned = other.obo_cleaned;
+    }
+
+    /// Take from `read`, the document this model's ontology was read back from, which
+    /// expressions are one blank node.
+    pub(crate) fn take_nodes_of(&mut self, read: Model) {
+        self.rdf_blank_node_identity = read.rdf_blank_node_identity;
+        self.owl_shared_owners = read.owl_shared_owners;
+        self.cross_shared = read.cross_shared;
+        self.span_shared = read.span_shared;
+        self.shared_occurrences = read.shared_occurrences;
+        self.shared_anon = read.shared_anon;
+        self.rdf_shared_anon = read.rdf_shared_anon;
+        self.owl_genid_refs = read.owl_genid_refs;
     }
 
     /// Declare that this model is a brand-new ontology, whose document format

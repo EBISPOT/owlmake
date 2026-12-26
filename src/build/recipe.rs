@@ -2211,13 +2211,18 @@ pub fn run_bundled_tools_as(exe: impl Into<PathBuf>) {
 }
 
 /// The owlmake binary that runs the bundled tools: the one named with
-/// [`run_bundled_tools_as`], else this process. Falls back to the literal name
-/// if the current exe can't be resolved.
+/// [`run_bundled_tools_as`], else this process, by the file it is and not by a
+/// link it was started through, whose name can be a command's
+/// ([`crate::cli::program_argv`]). Falls back to the literal name if the current
+/// exe can't be resolved.
 pub fn owlmake_exe() -> PathBuf {
     if let Some(exe) = BUNDLED_TOOLS_EXE.get() {
         return exe.clone();
     }
-    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("owlmake"))
+    match std::env::current_exe() {
+        Ok(exe) => exe.canonicalize().unwrap_or(exe),
+        Err(_) => PathBuf::from("owlmake"),
+    }
 }
 
 /// Run one recorded command line in `dir`, with the same decomposition
