@@ -279,6 +279,15 @@ pub struct OwlmakeSpec {
     /// the chain that needed it is done. Joined to the standard build's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transient_targets: Vec<String>,
+    /// A recipe that fails takes the file it was making with it. Without this the file
+    /// stays as the recipe left it, and a later run may take it for made.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delete_on_error: bool,
+    /// Targets whose files stay as they are when their recipe fails or the run is
+    /// interrupted; `{stem}` in a name says it of what that pattern target makes.
+    /// Joined to the standard build's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub precious: Vec<String>,
     /// Commands a build runs once, when it starts: a step that writes
     /// `{capture:NAME}` gets what the command of that name printed, as one
     /// line. They run in the order listed, and one may refer to another before
@@ -2097,6 +2106,8 @@ impl OwlmakeSpec {
             default_target_cases: plan.default_target_cases.iter().map(GoalCaseSpec::from_case).collect(),
             phony: plan.phony.clone(),
             transient_targets: plan.transient_targets.clone(),
+            delete_on_error: plan.delete_on_error,
+            precious: plan.precious.clone(),
             captures: plan.captures.iter().map(PlanCapture::from_plan).collect(),
             parameters: plan.parameters.clone(),
             native_targets: plan.native_targets.clone(),
@@ -2233,6 +2244,8 @@ impl OwlmakeSpec {
             default_target_cases: self.default_target_cases.into_iter().map(GoalCaseSpec::into_case).collect(),
             phony: self.phony,
             transient_targets: self.transient_targets,
+            delete_on_error: self.delete_on_error,
+            precious: self.precious,
             captures: self.captures.into_iter().map(|c| (c.name, c.capture)).collect(),
             parameters: self.parameters,
             native_targets: self.native_targets,
@@ -2360,6 +2373,8 @@ impl OwlmakeSpec {
         };
         join(&mut plan.phony, &self.phony);
         join(&mut plan.transient_targets, &self.transient_targets);
+        join(&mut plan.precious, &self.precious);
+        plan.delete_on_error |= self.delete_on_error;
         for c in &self.captures {
             if !plan.captures.iter().any(|(name, _)| *name == c.name) {
                 plan.captures.push((c.name.clone(), c.capture.clone()));
@@ -5125,6 +5140,8 @@ impl OwlmakeSpec {
             });
         }
         self.phony = mine.phony.iter().filter(|p| !base.phony.contains(p)).cloned().collect();
+        self.precious = mine.precious.iter().filter(|p| !base.precious.contains(p)).cloned().collect();
+        self.delete_on_error = mine.delete_on_error && !base.delete_on_error;
         // What its own rules decide beyond their targets: the switches they test,
         // with the values the repository gives them, and the targets they reach
         // only as intermediates.
@@ -5973,6 +5990,8 @@ imports:
             default_target_cases: vec![],
             phony: vec!["release".into()],
             transient_targets: vec![],
+            delete_on_error: true,
+            precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
             captures: vec![],
             parameters: Default::default(),
             native_targets: vec![],
@@ -6846,7 +6865,11 @@ mod format_floor_tests {
         // The file names the shell its command lines run in (`shell`), for the plan and
         // for a case of what it exports. An older build refuses the key, and the floor
         // stays.
-        const PLAN_SCHEMA_DIGEST: &str = "5c55acf3bdfe6989";
+        //
+        // The file says that a recipe which fails takes the file it was making with it
+        // (`delete_on_error`), and which targets' files stay (`precious`). An older build
+        // refuses either key, and the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "307cef3138bee516";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7008,6 +7031,8 @@ mod round_trip_tests {
             ],
             phony: vec!["qc".into()],
             transient_targets: vec![],
+            delete_on_error: true,
+            precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
             captures: vec![],
             parameters: [(
                 "QUICK".to_string(),
@@ -7213,6 +7238,8 @@ mod round_trip_tests {
         assert_eq!(back.exported, plan.exported, "exported was dropped: no process a step starts would find it");
         assert_eq!(back.exported_cases, plan.exported_cases, "exported_cases was dropped");
         assert_eq!(back.shell, plan.shell, "shell was dropped");
+        assert_eq!(back.delete_on_error, plan.delete_on_error, "delete_on_error was dropped");
+        assert_eq!(back.precious, plan.precious, "precious was dropped");
         assert_eq!(
             back.switch_variables, plan.switch_variables,
             "switch_variables was dropped: a run could give a variable a value its switches do not have it take"
@@ -7463,6 +7490,8 @@ mod round_trip_tests {
             default_target_cases: vec![],
             phony: vec![],
             transient_targets: vec![],
+            delete_on_error: true,
+            precious: vec!["src/ontology/imports/{stem}_import.owl".into()],
             captures: vec![],
             parameters: Default::default(),
             native_targets: vec![],

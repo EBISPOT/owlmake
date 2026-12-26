@@ -1,0 +1,18 @@
+new.txt is not there
+touched.txt is not there
+untouched.txt is there
+kept.txt is there
+beside.txt is not there
+dir is there
+named is there
+precious/x.txt is there
+precious/own.txt is not there
+a.g is not there
+one.txt is not there
+mid.txt is not there
+said.txt is there
+a.h is not there
+two.txt is not there
+fails the second time
+a
+b

@@ -92,7 +92,7 @@ fn egrep_and_fgrep_are_grep_with_its_syntax() {
     }
     let path = format!("{}:{}", machines.display(), std::env::var("PATH").unwrap());
     let run = |line: &str| {
-        let environment = [("PATH".to_string(), Some(path.clone()))];
+        let environment = recipe::Environment { variables: vec![("PATH".to_string(), Some(path.clone()))], ..Default::default() };
         recipe::run_line(line, &dir, Path::new(BIN), "robot", &environment).expect(line);
     };
     run("egrep '^(id|name):' in.txt > line.txt; fgrep 'a|b' in.txt >> line.txt");
@@ -4262,6 +4262,66 @@ fn a_reason_step_writes_the_module_of_the_unsatisfiable_classes() {
         assert!(module.contains(&axiom), "{axiom} is not in\n{module}");
     }
     assert!(!module.contains("http://example.org/D"), "{module}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A run that is interrupted takes with it the file it was making, whatever the plan says
+/// of a recipe that fails, and ends by the signal that interrupted it. A file the recipe
+/// had not touched stays, and so does one the plan calls precious. So it is where a make a
+/// recipe starts is the one that was making the file.
+#[test]
+#[cfg(unix)]
+fn an_interrupted_run_leaves_no_target_half_made() {
+    use std::os::unix::process::ExitStatusExt;
+    let root = workdir("interrupted");
+    std::fs::create_dir_all(&root).unwrap();
+    let target = |name: &str, first: &str| {
+        format!(
+            "- target: {name}\n  needs: [in.txt]\n  steps:\n  - {{op: shell, command: \"{first}\"}}\n\
+             \x20 - {{op: shell, command: \"echo begun >> begun.txt; sleep 20\"}}\n"
+        )
+    };
+    let nested = "- target: outer.txt\n  steps:\n  - {op: owlmake-cli, command: make, args: [half.txt]}\n";
+    let plan = "id: ex\nversion: '2026-10-05'\nuse_builtin_rules: false\nprecious: [kept.txt]\ntargets:\n".to_string()
+        + &target("half.txt", "echo start > half.txt")
+        + &target("kept.txt", "echo start > kept.txt")
+        + &target("old.txt", "true")
+        + nested;
+    std::fs::write(root.join("owlmake.yaml"), plan).unwrap();
+    let there = |name: &str| root.join(name).exists();
+    for (signal, number) in [("INT", 2), ("TERM", 15), ("HUP", 1)] {
+        for (goal, file, stays) in [
+            ("half.txt", "half.txt", false),
+            ("outer.txt", "half.txt", false),
+            ("kept.txt", "kept.txt", true),
+            ("old.txt", "old.txt", true),
+        ] {
+            for name in ["half.txt", "kept.txt", "begun.txt"] {
+                let _ = std::fs::remove_file(root.join(name));
+            }
+            std::fs::write(root.join("old.txt"), "old\n").unwrap();
+            std::fs::write(root.join("in.txt"), "in\n").unwrap();
+            // Every process of the run is in one group, as those a terminal starts are.
+            use std::os::unix::process::CommandExt;
+            let mut run = std::process::Command::new(BIN)
+                .args(["make", "-B", goal])
+                .current_dir(&root)
+                .stderr(std::process::Stdio::null())
+                .process_group(0)
+                .spawn()
+                .unwrap();
+            let waited = std::time::Instant::now();
+            while !there("begun.txt") {
+                assert!(waited.elapsed().as_secs() < 20, "{goal} was not begun");
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let group = format!("-{}", run.id());
+            assert!(std::process::Command::new("kill").args(["-s", signal, "--", &group]).status().unwrap().success());
+            let ended = run.wait().unwrap();
+            assert_eq!(ended.signal(), Some(number), "{goal}, {signal}: {ended:?}");
+            assert_eq!(there(file), stays, "{file}, made for {goal} and ended by {signal}");
+        }
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -989,6 +989,9 @@ fn build_what_is_asked(args: &Args, files_are_goals: bool) -> Result<Option<Mode
     }
     let build_dirs: &[&Path] = if dry_run { &[] } else { &[&output_dir, &repo.dir] };
     let _run_dirs = crate::build::RunDirs::begin(build_dirs);
+    if !dry_run {
+        build::unfinished::watch();
+    }
 
     // One selection, run in three phases so the repo's declared order is kept
     // while the release artefacts still share a single merge/reason pipeline:

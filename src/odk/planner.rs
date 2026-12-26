@@ -1404,6 +1404,11 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
         switch_goals(&under_other_values, &goal, &artefacts, &prerequisites);
     let exported = make.exported();
     let shell = make.recipe_shell();
+    let delete_on_error = make.deletes_on_error();
+    for half in under_other_values.iter().filter(|half| half.repo.make.deletes_on_error() != delete_on_error) {
+        make.refuse(format!("`.DELETE_ON_ERROR` under one value of a switch alone (`{}`)", half.shown()));
+    }
+    let precious = precious_targets(make, &under_other_values, &artefacts, &prerequisites, &imports);
     let exported_cases = switch_exports(&under_other_values, (&exported, &shell))?;
     let switch_variables = switch_variables(make, &under_other_values);
     // The targets whose rule stands under a switch in its other half, with the
@@ -1584,6 +1589,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             v.dedup();
             v
         },
+        delete_on_error,
+        precious,
         transient_targets: transient_targets(repo, &imports, &artefacts, &with_patterns)
             .iter()
             .filter(|t| !goals.contains(*t))
@@ -4074,7 +4081,7 @@ impl Reach {
         // Every rule a reading has for each target, the one of `make` first. What the
         // lines for a special target name, they name one by one, each its own.
         let special = |target: &&String| {
-            [".PHONY", ".PRECIOUS", ".INTERMEDIATE", ".SECONDARY"].contains(&target.as_str())
+            [".PHONY", ".PRECIOUS", ".INTERMEDIATE", ".SECONDARY", super::makefile::KEPT].contains(&target.as_str())
         };
         let rules: Vec<(&String, Vec<Option<&Rule>>)> = targets
             .into_iter()
@@ -5934,6 +5941,8 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         // A spec repo states its targets outright; none is reached only through a
         // pattern, so none is a stage file the build throws away.
         transient_targets: Vec::new(),
+        delete_on_error: false,
+        precious: Vec::new(),
         // …and no rule for a name of a shape.
         pattern_targets: Vec::new(),
         captures: Vec::new(),
@@ -6950,7 +6959,7 @@ fn kept_after_build(make: &MakeModel, path: &str) -> bool {
     };
     // `.PRECIOUS` keeps what it covers, whether it names a file or a pattern, and
     // `.SECONDARY` the files it names.
-    if covers(".PRECIOUS") || is_secondary(make, path) {
+    if covers(".PRECIOUS") || covers(super::makefile::KEPT) || is_secondary(make, path) {
         return true;
     }
     // `.INTERMEDIATE` makes a file an intermediate however it is named: a
@@ -6966,6 +6975,33 @@ fn kept_after_build(make: &MakeModel, path: &str) -> bool {
         list.iter().any(|p| make.expand(p).split_whitespace().any(same))
     };
     make.rules.values().any(|r| names(&r.prereqs) || names(&r.order_only))
+}
+
+/// The targets the plan calls precious ([`crate::plan::Plan::precious`]), by name: each
+/// the configuration names that the build makes, and each pattern it names that is the
+/// target of a pattern rule, under either value of a switch.
+fn precious_targets(
+    make: &MakeModel,
+    halves: &[OtherHalf],
+    artefacts: &[ArtefactPlan],
+    prerequisites: &[ArtefactPlan],
+    imports: &[ImportPlan],
+) -> Vec<String> {
+    let readings: Vec<&MakeModel> = std::iter::once(make).chain(halves.iter().map(|half| &half.repo.make)).collect();
+    let made = |name: &String| {
+        artefacts.iter().chain(prerequisites).any(|a| a.target == *name)
+            || imports.iter().any(|imp| imp.output == *name || format!("{}/{}.owl", mirror_dir(make), imp.id) == *name)
+    };
+    let of_a_rule = |pattern: &String| {
+        let mut rules = readings.iter().flat_map(|reading| &reading.pattern_rules);
+        rules.any(|rule| rule.targets.iter().any(|target| crate::plan::plain_name(target) == pattern))
+    };
+    let named: std::collections::BTreeSet<String> = readings.iter().flat_map(|reading| reading.precious()).collect();
+    let (patterns, names): (Vec<String>, Vec<String>) = named.into_iter().partition(|name| crate::plan::is_pattern(name));
+    let patterns = patterns.into_iter().filter(of_a_rule).map(|p| p.replacen('%', crate::plan::stems::STEM, 1));
+    let mut out: Vec<String> = names.into_iter().filter(made).chain(patterns).collect();
+    out.sort();
+    out
 }
 
 /// Every path the build writes on its way to something else and does not keep:

@@ -329,6 +329,16 @@ fn configuration_under(
             for c in &spec.captures {
                 make.add_capture(&c.name, &c.capture);
             }
+            for (special, names) in [(".DELETE_ON_ERROR", spec.delete_on_error.then(Vec::new)), (
+                ".PRECIOUS",
+                (!spec.precious.is_empty()).then(|| {
+                    spec.precious.iter().map(|name| name.replacen(crate::plan::stems::STEM, "%", 1)).collect()
+                }),
+            )] {
+                if let Some(prereqs) = names {
+                    make.add_rule(makefile::Rule { targets: vec![special.to_string()], prereqs, ..Default::default() });
+                }
+            }
             if !spec.transient_targets.is_empty() {
                 make.add_rule(makefile::Rule {
                     targets: vec![".INTERMEDIATE".to_string()],
@@ -368,7 +378,7 @@ fn configuration_under(
                     // stays, unless the file says it goes.
                     if !spec.transient_targets.contains(&t.target) {
                         make.add_rule(makefile::Rule {
-                            targets: vec![".PRECIOUS".to_string()],
+                            targets: vec![makefile::KEPT.to_string()],
                             prereqs: vec![target.clone()],
                             order_only: Vec::new(),
                             recipe: Vec::new(),

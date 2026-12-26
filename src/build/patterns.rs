@@ -400,7 +400,9 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         // own (an `exact_synonym` whose column coincides with a computed synonym that
         // has an `xref`). RDF/XML cannot hold both: the plain one is lost in the other.
         let out = repo.dir.join(&dosdp.output);
-        crate::io::save_as(&mut definitions, &out, crate::io::Format::Functional)?;
+        repo.making(&dosdp.output, &out, || {
+            crate::io::save_as(&mut definitions, &out, crate::io::Format::Functional)
+        })?;
         // The file the steps end on (`definitions.ofn`) is this one on its way to its
         // name, which it is moved to: nothing is left where it was.
         for staged in staged_writes(&steps).iter().map(|path| repo.dir.join(path)).filter(|path| *path != out) {

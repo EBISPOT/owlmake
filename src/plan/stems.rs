@@ -842,6 +842,26 @@ impl PatternMade {
         Ok(found)
     }
 
+    /// Which of the plan's pattern targets makes `target`, by its place among them.
+    pub fn maker(&self, target: &str) -> Option<usize> {
+        self.made.get(target).map(|(at, _)| *at)
+    }
+
+    /// The other targets the recipe that makes `target` makes, where a pattern target of
+    /// `patterns` does: those of the pattern targets that state the same steps from the
+    /// same needs, which are one rule's (`%.g %.h: …`).
+    pub fn made_with(&self, target: &str, patterns: &[ArtefactPlan]) -> Vec<String> {
+        let Some(maker) = self.maker(target).map(|at| &patterns[at]) else { return Vec::new() };
+        let Some(stem) = Stem::of(&maker.target, STEM, target) else { return Vec::new() };
+        let steps = |a: &ArtefactPlan| {
+            let steps: Vec<_> = a.steps.iter().map(crate::spec::StepSpec::from_step).collect();
+            serde_json::to_string(&steps).unwrap_or_default()
+        };
+        let others = patterns.iter().filter(|p| p.target != maker.target && p.needs == maker.needs);
+        let of_the_rule = others.filter(|p| !p.steps.is_empty() && steps(p) == steps(maker));
+        of_the_rule.map(|p| stem.names(&p.target, STEM)).collect()
+    }
+
     /// Whether a pattern target that fits every name makes `target`, which is then
     /// not made on the way to a name another pattern target makes.
     fn made_for_any_name(&self, target: &str) -> bool {

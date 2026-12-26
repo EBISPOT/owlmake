@@ -297,6 +297,11 @@ impl Variable {
     }
 }
 
+/// The special target that names what a build made from a plan file keeps of the files
+/// it makes on the way to others, as `.PRECIOUS` does, without a word on what becomes of
+/// one whose recipe does not finish.
+pub const KEPT: &str = ".KEPT";
+
 /// A variable a line of the configuration gives a value for one target, or for
 /// each whose name fits a pattern: `x: V = 1`, `%.txt: V += 1`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -7160,6 +7165,23 @@ impl MakeModel {
             false
         };
         self.exported_names().iter().find(|exported| reads(exported)).map(|exported| exported.to_string())
+    }
+
+    /// Whether a recipe that fails takes the file it was making with it.
+    pub(super) fn deletes_on_error(&self) -> bool {
+        self.rules.contains_key(".DELETE_ON_ERROR")
+    }
+
+    /// The names and the patterns the configuration calls precious. One known only when
+    /// the build runs is left out.
+    pub(super) fn precious(&self) -> Vec<String> {
+        let named = self.rules.get(".PRECIOUS").into_iter().flat_map(|rule| &rule.prereqs);
+        let mut out: Vec<String> = Vec::new();
+        for text in named.map(|text| self.expand(text)) {
+            let plain = |name: &&str| !holds_command(name) && !crate::plan::listing::holds_stand_in(name);
+            out.extend(text.split_whitespace().filter(plain).map(|name| crate::plan::plain_name(name).to_string()));
+        }
+        out
     }
 
     /// The values of `SHELL` and `.SHELLFLAGS` as the configuration stands.

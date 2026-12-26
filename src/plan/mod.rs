@@ -1656,6 +1656,15 @@ pub struct Plan {
     /// unless it is said to go (`.INTERMEDIATE: mid.txt`).
     /// EFO's imports leave eleven ⊥-modules in the tree where a release keeps two.
     pub transient_targets: Vec<String>,
+    /// Whether a recipe that fails takes the file it was making with it
+    /// (`.DELETE_ON_ERROR`), so that no later run finds it newer than what it is made
+    /// from and takes it for made. Otherwise such a file stays as the recipe left it.
+    pub delete_on_error: bool,
+    /// The targets whose files stay as they are when their recipe does not finish: it
+    /// fails in a build that says [`delete_on_error`](Self::delete_on_error), or the run
+    /// is interrupted. A name with [`stems::STEM`] in it is that of a pattern target,
+    /// and says it of every target made from that one.
+    pub precious: Vec<String>,
     /// Paths the build produces that no recorded rule names, because owlmake
     /// writes them from its own engines: the DOSDP pattern products and seed
     /// files, and the per-import mirrors.
