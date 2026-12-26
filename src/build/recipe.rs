@@ -1395,6 +1395,12 @@ fn run_tool(exe: &Path, args: &[String], shown: &str, dir: &Path, redir: &Redire
     Ok(())
 }
 
+/// The shell in which a tool a step starts runs a command line of its own (`e` of `sed`),
+/// where it is, with owlmake's commands under the names the line calls them by.
+pub(crate) fn tools_shell(line: &str) -> Result<Command> {
+    Ok(step_shell(line, Path::new("."), &owlmake_exe(), "robot", &Environment::default())?.0)
+}
+
 /// The shell of a step: the one make has unless it is told of another, named by its
 /// path and not looked up on the `PATH` the step is given.
 ///

@@ -1,5 +1,5 @@
-//! How `grep` reads a pattern: basic and extended regular expressions with the GNU
-//! operators, as the expression the regex engine takes.
+//! How `grep` and `sed` read a pattern: basic and extended regular expressions with the
+//! GNU operators, as the expression the regex engine takes.
 
 /// What a pattern is written in.
 #[derive(Clone, Copy, PartialEq)]
@@ -14,25 +14,58 @@ pub enum Syntax {
     Perl,
 }
 
-/// `pattern` in the engine's syntax, and whether it looks for what a group matched
-/// (`\1`). Where a newline ends a line (`in_a_line`), nothing in the pattern matches
-/// one, so that a match is within a line of the text searched, however many it holds.
-/// What is odd about the pattern and not wrong is added to `warnings`.
-pub fn read(
-    pattern: &str,
-    syntax: Syntax,
-    in_a_line: bool,
-    warnings: &mut Vec<String>,
-) -> Result<(String, bool), String> {
+/// What is said of a pattern such as `[:space:]`.
+pub const CLASS_IN_NO_BRACKETS: &str = "character class syntax is [[:space:]], not [:space:]";
+
+/// Whose pattern it is, where the two commands read one differently.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Command {
+    /// `grep`. Where a newline ends a line (`in_a_line`), nothing in the pattern matches
+    /// one, so that a match is within a line of the text searched, however many it holds.
+    Grep { in_a_line: bool },
+    /// `sed`, whose text may hold newlines that a pattern matches. Where it is read as
+    /// `lines`, a list of what is not to match holds the newline too. An operator with
+    /// nothing to repeat, a brace that opens no count and a `)` that closes nothing are
+    /// errors.
+    Sed { lines: bool },
+}
+
+/// A pattern as it is read.
+pub struct Read {
+    /// The pattern in the engine's syntax.
+    pub text: String,
+    /// How many groups it has.
+    pub groups: usize,
+    /// Whether it looks for what one of them matched (`\1`).
+    pub refers: bool,
+}
+
+/// `pattern`, which `command` was given in `syntax`. What is odd about it and not wrong is
+/// added to `warnings`.
+pub fn read(pattern: &str, syntax: Syntax, command: Command, warnings: &mut Vec<String>) -> Result<Read, String> {
     match syntax {
-        Syntax::Fixed => Ok((regex::escape(pattern), false)),
-        Syntax::Perl => Ok((pattern.to_string(), true)),
+        Syntax::Fixed => Ok(Read { text: regex::escape(pattern), groups: 0, refers: false }),
+        Syntax::Perl => Ok(Read { text: pattern.to_string(), groups: 0, refers: true }),
         Syntax::Basic | Syntax::Extended => {
             let extended = syntax == Syntax::Extended;
-            let mut reader =
-                Reader { text: pattern.chars().collect(), at: 0, extended, in_a_line, groups: 0, refers: false, warnings };
-            let read = reader.alternatives(0)?;
-            Ok((read, reader.refers))
+            let (in_a_line, strict, lines) = match command {
+                Command::Grep { in_a_line } => (in_a_line, false, in_a_line),
+                Command::Sed { lines } => (false, true, lines),
+            };
+            let mut reader = Reader {
+                text: pattern.chars().collect(),
+                at: 0,
+                extended,
+                in_a_line,
+                strict,
+                lines,
+                groups: 0,
+                closed: Vec::new(),
+                refers: false,
+                warnings,
+            };
+            let text = reader.alternatives(0)?;
+            Ok(Read { text, groups: reader.groups, refers: reader.refers })
         }
     }
 }
@@ -42,8 +75,14 @@ struct Reader<'w> {
     at: usize,
     extended: bool,
     in_a_line: bool,
-    /// How many groups have been closed.
+    /// It is a pattern of `sed` ([`Command::Sed`]).
+    strict: bool,
+    /// `[^a]` matches no newline.
+    lines: bool,
+    /// How many groups have been opened.
     groups: usize,
+    /// Those that may be referred to: they are closed, and stand in no other branch.
+    closed: Vec<usize>,
     /// Whether one of them is referred to.
     refers: bool,
     warnings: &'w mut Vec<String>,
@@ -88,11 +127,14 @@ impl Reader<'_> {
     /// The branches from here to the end or to the `)` that ends the group, which is
     /// left to be read.
     fn alternatives(&mut self, depth: usize) -> Result<String, String> {
+        let ahead = self.closed.clone();
         let mut out = self.branch(depth)?;
         while let Some((Operator::Or, length)) = self.operator() {
             self.at += length;
             out.push('|');
+            let others = std::mem::replace(&mut self.closed, ahead.clone());
             out.push_str(&self.branch(depth)?);
+            self.closed.extend(others);
         }
         Ok(out)
     }
@@ -110,18 +152,28 @@ impl Reader<'_> {
                 match operator {
                     Operator::Or => return Ok(out),
                     Operator::Close if depth > 0 => return Ok(out),
-                    Operator::Close if !self.extended => return Err("Unmatched ) or \\)".to_string()),
+                    Operator::Close if !self.extended || self.strict => return Err("Unmatched ) or \\)".to_string()),
                     Operator::Open => {
                         self.at += length;
+                        self.groups += 1;
+                        let number = self.groups;
                         let group = self.alternatives(depth + 1)?;
                         match self.operator() {
                             Some((Operator::Close, length)) => self.at += length,
                             _ => return Err("Unmatched ( or \\(".to_string()),
                         }
-                        self.groups += 1;
+                        self.closed.push(number);
                         (last, repeated, first) = (Some(out.len()), false, false);
                         out.push_str(&format!("({group})"));
                         continue;
+                    }
+                    // What `sed` has nothing to repeat for, or has repeated already.
+                    Operator::Interval if self.strict && first => return Err(nothing_to_repeat()),
+                    Operator::Star | Operator::Plus | Operator::Optional if self.strict && self.extended && first => {
+                        return Err(nothing_to_repeat());
+                    }
+                    Operator::Star | Operator::Interval if self.strict && !self.extended && repeated => {
+                        return Err(nothing_to_repeat());
                     }
                     // One that opens a basic expression is the character, as a `)`
                     // that closes nothing is.
@@ -164,10 +216,13 @@ impl Reader<'_> {
                         'w' | 'W' | 's' | 'S' | 'b' | 'B' => out.extend(['\\', next]),
                         '<' => out.push_str("\\b{start}"),
                         '>' => out.push_str("\\b{end}"),
+                        // The ends of the text, which are not those of a line of it.
+                        '`' if self.strict => out.push_str("\\A"),
+                        '\'' if self.strict => out.push_str("\\z"),
                         '`' => out.push('^'),
                         '\'' => out.push('$'),
                         '1'..='9' => {
-                            if next.to_digit(10).is_some_and(|n| n as usize > self.groups) {
+                            if next.to_digit(10).is_some_and(|n| !self.closed.contains(&(n as usize))) {
                                 return Err("Invalid back reference".to_string());
                             }
                             self.refers = true;
@@ -175,16 +230,25 @@ impl Reader<'_> {
                         }
                         _ => out.push_str(&regex::escape(&next.to_string())),
                     }
+                    // No operator repeats an anchor: there is nothing before it.
+                    if self.strict && matches!(next, '<' | '>' | '`' | '\'' | 'b' | 'B') {
+                        (last, repeated, first) = (None, false, true);
+                        continue;
+                    }
                 }
                 '^' if self.extended || from == 0 => {
                     self.at += 1;
                     out.push('^');
-                    (last, repeated) = (Some(from), false);
+                    (last, repeated, first) = (Some(from), false, first || self.strict);
                     continue;
                 }
                 '$' if self.extended || self.ends_a_branch(self.at + 1) => {
                     self.at += 1;
                     out.push('$');
+                    if self.strict {
+                        (last, repeated, first) = (None, false, true);
+                        continue;
+                    }
                 }
                 '.' => {
                     self.at += 1;
@@ -220,11 +284,19 @@ impl Reader<'_> {
             _ => {
                 let rest = &self.text[self.at + length..];
                 let closes: &[char] = if self.extended { &['}'] } else { &['\\', '}'] };
+                let invalid = || Err("Invalid content of \\{\\}".to_string());
                 let Some(end) = rest.windows(closes.len()).position(|w| w == closes) else {
-                    return if self.extended { Ok(None) } else { Err("Unmatched \\{".to_string()) };
+                    // What stands ahead of a comma is wrong before the end is missed.
+                    let counts: Vec<&[char]> = rest.split(|c| *c == ',').collect();
+                    let ahead = &counts[..counts.len() - 1];
+                    let wrong = |count: &&[char]| !count.iter().all(char::is_ascii_digit);
+                    return match self.extended && !self.strict {
+                        true => Ok(None),
+                        false if self.strict && (ahead.iter().any(wrong) || ahead.len() > 1) => invalid(),
+                        false => Err("Unmatched \\{".to_string()),
+                    };
                 };
                 let count: String = rest[..end].iter().collect();
-                let invalid = || Err("Invalid content of \\{\\}".to_string());
                 let (least, most) = match count.split_once(',') {
                     Some((least, most)) => (least, Some(most)),
                     None => (count.as_str(), None),
@@ -233,7 +305,7 @@ impl Reader<'_> {
                 // brace is the character.
                 let no_number = |text: &str| !text.chars().all(|c| c.is_ascii_digit());
                 if no_number(least) || most.is_some_and(|most| no_number(most.split(',').next().unwrap_or_default())) {
-                    return if self.extended { Ok(None) } else { invalid() };
+                    return if self.extended && !self.strict { Ok(None) } else { invalid() };
                 }
                 if count.is_empty() || most.is_some_and(|most| most.contains(',')) {
                     return invalid();
@@ -261,7 +333,7 @@ impl Reader<'_> {
         let mut out = String::from("[");
         if self.text.get(self.at) == Some(&'^') {
             out.push('^');
-            if self.in_a_line {
+            if self.lines {
                 out.push_str("\\n");
             }
             self.at += 1;
@@ -291,6 +363,11 @@ impl Reader<'_> {
                 }
                 continue;
             }
+            // A `-` that is neither first nor last can only be a range, and one that has no
+            // beginning is wrong.
+            if self.strict && c == '-' && self.at > from && self.text.get(self.at + 1) != Some(&']') {
+                return Err("Invalid range end".to_string());
+            }
             let least = self.element().ok_or_else(unmatched)??;
             // `-` is a range where something stands on either side of it.
             let ranges = self.text.get(self.at) == Some(&'-') && self.text.get(self.at + 1).is_some_and(|c| *c != ']');
@@ -307,7 +384,7 @@ impl Reader<'_> {
         }
         let inside: String = self.text[from..self.at - 1].iter().collect();
         if out.starts_with("[:") && inside.len() > 1 && inside.starts_with(':') && inside.ends_with(':') {
-            return Err("character class syntax is [[:space:]], not [:space:]".to_string());
+            return Err(CLASS_IN_NO_BRACKETS.to_string());
         }
         out.push(']');
         Ok(out)
@@ -332,6 +409,10 @@ impl Reader<'_> {
         self.at += 2 + end + 2;
         Some(name)
     }
+}
+
+fn nothing_to_repeat() -> String {
+    "Invalid preceding regular expression".to_string()
 }
 
 fn one(name: &str) -> Result<char, String> {
