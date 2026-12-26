@@ -1,0 +1,43 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Ontology(<http://example.org/reflexive.owl>
+
+# Every class an axiom names is related to itself by a reflexive property and by
+# the properties above it.
+Declaration(ObjectProperty(:overlaps))
+Declaration(ObjectProperty(:near))
+Declaration(ObjectProperty(:has_part))
+Declaration(DataProperty(:mass))
+ReflexiveObjectProperty(:overlaps)
+SubObjectPropertyOf(:overlaps :near)
+
+Declaration(Class(:sub))
+Declaration(Class(:super))
+Declaration(Class(:holder))
+Declaration(Class(:filler))
+Declaration(Class(:only-filler))
+Declaration(Class(:domain))
+Declaration(Class(:operand-1))
+Declaration(Class(:operand-2))
+Declaration(Class(:weighed))
+SubClassOf(:sub :super)
+SubClassOf(:holder ObjectSomeValuesFrom(:has_part :filler))
+SubClassOf(:holder ObjectAllValuesFrom(:has_part :only-filler))
+ObjectPropertyDomain(:has_part :domain)
+SubClassOf(ObjectIntersectionOf(:operand-1 :operand-2) :super)
+SubClassOf(:weighed DataSomeValuesFrom(:mass xsd:decimal))
+
+# These are named by no axiom that is read: one is only declared, one only
+# annotated, and a cardinality of one or more and an inverse are not read.
+Declaration(Class(:declared))
+Declaration(Class(:obsolete))
+Declaration(Class(:counted))
+Declaration(Class(:counter))
+Declaration(Class(:inverse-filler))
+AnnotationAssertion(rdfs:label :obsolete "obsolete thing")
+AnnotationAssertion(owl:deprecated :obsolete "true"^^xsd:boolean)
+SubClassOf(:counter ObjectMinCardinality(2 :has_part :counted))
+SubClassOf(:counter ObjectSomeValuesFrom(ObjectInverseOf(:has_part) :inverse-filler))
+)

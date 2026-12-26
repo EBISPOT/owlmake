@@ -1715,7 +1715,8 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
     // Which expressions are one node is a property of the source that every later
     // step needs, and the expressions the statements translate to do not say it.
     let sharing = shared_key::sharing(&read.statements);
-    let statements = read.statements.into_iter().chain(lent.iter().map(|(kind, iri)| {
+    let several = property_kinds::Several::of(&read.statements, &read.sides);
+    let statements = read.statements.into_iter().filter(|t| several.states(t)).chain(lent.iter().map(|(kind, iri)| {
         use oxigraph::model::{NamedNode, Triple};
         let named = rdfxml::DECLARED.iter().find(|(_, k)| k == kind).map(|(name, _)| *name).unwrap_or_default();
         Triple::new(
@@ -1735,6 +1736,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         ont.remove(&entities::declaration_of(&b, *kind, iri).into());
     }
     annotation_sub_properties(&b, &mut ont, &sub_properties.annotation);
+    several.restate(&b, &mut ont);
     if !read.stand_ins.is_empty() {
         name_individuals_annotated(&b, &mut ont);
     }
@@ -2827,7 +2829,7 @@ fn write_to_with<W: Write>(
                 // The labels of what the ontology imported are out of reach of the
                 // command once it imports nothing.
                 if model.banner_docs.len() > 1 && order.is_empty() {
-                    mk.labels = labels.clone();
+                    mk.labels = crate::cmd::closure_doc_labels(model);
                 }
                 PENDING_MARKERS.with(|c| *c.borrow_mut() = Some(mk));
             }

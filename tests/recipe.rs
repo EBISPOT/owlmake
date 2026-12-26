@@ -22,7 +22,7 @@ fn workdir(name: &str) -> PathBuf {
 }
 
 fn run(line: &str, dir: &Path) {
-    recipe::run_line(line, dir, Path::new(BIN), "robot", &[]).expect(line);
+    recipe::run_line(line, dir, Path::new(BIN), "robot", &Default::default()).expect(line);
 }
 
 /// A small mixed recipe: a `robot` chain (dispatched to the owlmake binary), a
@@ -94,7 +94,7 @@ fn egrep_and_fgrep_are_grep_with_its_syntax() {
     }
     let path = format!("{}:{}", machines.display(), std::env::var("PATH").unwrap());
     let run = |line: &str| {
-        let environment = [("PATH".to_string(), Some(path.clone()))];
+        let environment = recipe::Environment { variables: vec![("PATH".to_string(), Some(path.clone()))], ..Default::default() };
         recipe::run_line(line, &dir, Path::new(BIN), "robot", &environment).expect(line);
     };
     run("egrep '^(id|name):' in.txt > line.txt; fgrep 'a|b' in.txt >> line.txt");
@@ -113,7 +113,7 @@ fn commands_run_in_sequence_and_a_line_that_fails_is_an_error() {
     assert!(dir.join("a/b/c.txt").exists());
     assert!(dir.join("a/d.txt").exists());
 
-    assert!(recipe::run_line("rm does-not-exist", &dir, Path::new(BIN), "robot", &[]).is_err());
+    assert!(recipe::run_line("rm does-not-exist", &dir, Path::new(BIN), "robot", &Default::default()).is_err());
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -289,13 +289,14 @@ fn the_parts_of_a_line_share_one_shell() {
     run("false; echo status=$? > status.txt", &dir);
     assert_eq!(std::fs::read_to_string(dir.join("status.txt")).unwrap().trim(), "status=1");
     // A parameter is expanded where it stands, as the shell expands it.
-    recipe::run_line("echo x=$X > x.txt", &dir, Path::new(BIN), "robot", &[("X".into(), Some("1".into()))])
+    let with_x = recipe::Environment { variables: vec![("X".into(), Some("1".into()))], ..Default::default() };
+    recipe::run_line("echo x=$X > x.txt", &dir, Path::new(BIN), "robot", &with_x)
         .unwrap();
     assert_eq!(std::fs::read_to_string(dir.join("x.txt")).unwrap().trim(), "x=1");
     run("echo '$X' > literal.txt", &dir);
     assert_eq!(std::fs::read_to_string(dir.join("literal.txt")).unwrap().trim(), "$X");
     // A part that fails still fails the line.
-    assert!(recipe::run_line("cd a && ls not-in-a", &dir, Path::new(BIN), "robot", &[]).is_err());
+    assert!(recipe::run_line("cd a && ls not-in-a", &dir, Path::new(BIN), "robot", &Default::default()).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -705,8 +706,10 @@ fn a_subset_module_takes_the_options_of_every_module() {
 
 /// `extract --method subset` takes the axioms the ontology states itself and those that it
 /// and its imports entail: a union is what each of its members is, or is stated to have a
-/// link to, and a class may be linked to itself. A term is left out that names two entities,
-/// as an individual with an entailed type does. An entity the language defines is written
+/// link to, and a class may be linked to itself. A disjoint union, and an axiom with a
+/// minimum or an exact cardinality or an inverse property in it, entails nothing, by none
+/// of its parts. A term is left out that names two entities, as an individual with an
+/// entailed type does. An entity the language defines is written
 /// in the section of its kind where something is stated of it. As ROBOT 1.9.10 writes them
 /// (`scripts/gen_subset_module_fixture.sh`).
 #[test]
@@ -717,7 +720,7 @@ fn a_subset_module_and_the_built_in_entities_are_written_as_robot_writes_them() 
         (format!("{} --imports exclude", subset("root", "property")), "property-excluded.ofn".to_string()),
         (format!("{} --annotate-with-source true", subset("root", "root")), "sources.owl".to_string()),
     ];
-    commands.extend(["root", "individuals", "unions", "itself"].map(|name| (subset(name, name), format!("{name}.ofn"))));
+    commands.extend(["root", "individuals", "unions", "itself", "unread"].map(|name| (subset(name, name), format!("{name}.ofn"))));
     commands.extend(["ttl", "owl"].map(|format| ("convert -i built-in.ofn".to_string(), format!("built-in.{format}"))));
     let commands: Vec<_> = commands.into_iter().map(|(command, name)| (command, name.clone(), name)).collect();
     let _ = std::fs::remove_dir_all(written_as_robot_writes("subset-module", &commands));
@@ -4693,6 +4696,66 @@ fn a_script_called_validate_id_ranges_sc_is_owlmakes_own_when_amm_is_handed_it()
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A run that is interrupted takes with it the file it was making, whatever the plan says
+/// of a recipe that fails, and ends by the signal that interrupted it. A file the recipe
+/// had not touched stays, and so does one the plan calls precious. So it is where a make a
+/// recipe starts is the one that was making the file.
+#[test]
+#[cfg(unix)]
+fn an_interrupted_run_leaves_no_target_half_made() {
+    use std::os::unix::process::ExitStatusExt;
+    let root = workdir("interrupted");
+    std::fs::create_dir_all(&root).unwrap();
+    let target = |name: &str, first: &str| {
+        format!(
+            "- target: {name}\n  needs: [in.txt]\n  steps:\n  - {{op: shell, command: \"{first}\"}}\n\
+             \x20 - {{op: shell, command: \"echo begun >> begun.txt; sleep 20\"}}\n"
+        )
+    };
+    let nested = "- target: outer.txt\n  steps:\n  - {op: owlmake-cli, command: make, args: [half.txt]}\n";
+    let plan = "id: ex\nversion: '2026-10-05'\nuse_builtin_rules: false\nprecious: [kept.txt]\ntargets:\n".to_string()
+        + &target("half.txt", "echo start > half.txt")
+        + &target("kept.txt", "echo start > kept.txt")
+        + &target("old.txt", "true")
+        + nested;
+    std::fs::write(root.join("owlmake.yaml"), plan).unwrap();
+    let there = |name: &str| root.join(name).exists();
+    for (signal, number) in [("INT", 2), ("TERM", 15), ("HUP", 1)] {
+        for (goal, file, stays) in [
+            ("half.txt", "half.txt", false),
+            ("outer.txt", "half.txt", false),
+            ("kept.txt", "kept.txt", true),
+            ("old.txt", "old.txt", true),
+        ] {
+            for name in ["half.txt", "kept.txt", "begun.txt"] {
+                let _ = std::fs::remove_file(root.join(name));
+            }
+            std::fs::write(root.join("old.txt"), "old\n").unwrap();
+            std::fs::write(root.join("in.txt"), "in\n").unwrap();
+            // Every process of the run is in one group, as those a terminal starts are.
+            use std::os::unix::process::CommandExt;
+            let mut run = std::process::Command::new(BIN)
+                .args(["make", "-B", goal])
+                .current_dir(&root)
+                .stderr(std::process::Stdio::null())
+                .process_group(0)
+                .spawn()
+                .unwrap();
+            let waited = std::time::Instant::now();
+            while !there("begun.txt") {
+                assert!(waited.elapsed().as_secs() < 20, "{goal} was not begun");
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let group = format!("-{}", run.id());
+            assert!(std::process::Command::new("kill").args(["-s", signal, "--", &group]).status().unwrap().success());
+            let ended = run.wait().unwrap();
+            assert_eq!(ended.signal(), Some(number), "{goal}, {signal}: {ended:?}");
+            assert_eq!(there(file), stays, "{file}, made for {goal} and ended by {signal}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A plan's shell step runs its command line as one shell, so a `cd` in it
 /// reaches the commands after it.
 #[test]
@@ -5096,7 +5159,9 @@ fn a_test_that_makes_no_ontology_fails_for_what_an_import_says() {
 /// is built without it. `robot/` holds every file ROBOT 1.9.11 writes for the lines of `lines.txt`, each after
 /// the file it is for; a line that writes no such file fails, and one marked
 /// `fails` fails having written it. A line marked `refused` is one no plan can
-/// state, and its target fails by name.
+/// state, and its target fails by name. A module of unsatisfiable classes has the
+/// ontology's IRI, where ROBOT gives it another one each time, so the files of
+/// `unsatisfiable` have the ontology's.
 #[test]
 fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
     fn files(dir: &Path) -> std::collections::BTreeMap<String, String> {
@@ -5109,7 +5174,9 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
             })
             .collect()
     }
-    for set in ["extract", "template", "imports", "report", "unread"] {
+    for set in
+        ["extract", "template", "imports", "report", "unread", "module", "undeclared", "labels", "unsatisfiable"]
+    {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recipe-lines").join(set);
         let (inputs, robot) = (files(&fixture), files(&fixture.join("robot")));
         let lines: Vec<(&str, &str, &str)> = inputs["lines.txt"]
@@ -5127,7 +5194,11 @@ fn a_line_gives_the_same_in_a_recipe_as_on_the_command_line() {
         }
         let mut makefile = format!("ROBOT=robot\nall: {}\n\n", lines.iter().map(|l| l.0).collect::<Vec<_>>().join(" "));
         for (target, line, how) in &lines {
-            let ran = std::process::Command::new(BIN).args(line.split_whitespace()).current_dir(&typed).output().unwrap();
+            let ran = std::process::Command::new("sh")
+                .args(["-c", &format!("{BIN} {line}")])
+                .current_dir(&typed)
+                .output()
+                .unwrap();
             assert_eq!(ran.status.success(), robot.contains_key(*target) && *how != "fails", "{line}");
             makefile.push_str(&format!("{target}:\n\t$(ROBOT) {line}\n"));
         }

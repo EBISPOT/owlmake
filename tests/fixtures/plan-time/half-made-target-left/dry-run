@@ -1,0 +1,9 @@
+exit 0
+make half.txt
+echo start > half.txt
+false
+make half.txt
+echo start > half.txt
+false
+echo "taken for made the second time" > out.txt
+cat half.txt in.txt >> out.txt

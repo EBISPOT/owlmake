@@ -1,0 +1,19 @@
+{
+  "graphs" : [ {
+    "id" : "http://e.org/x.owl",
+    "nodes" : [ {
+      "id" : "http://purl.obolibrary.org/obo/AA_3",
+      "lbl" : "three",
+      "type" : "CLASS",
+      "meta" : {
+        "definition" : {
+          "val" : " lower"
+        },
+        "synonyms" : [ {
+          "pred" : "hasExactSynonym",
+          "val" : "syn"
+        } ]
+      }
+    } ]
+  } ]
+}

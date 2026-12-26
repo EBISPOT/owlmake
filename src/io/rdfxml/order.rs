@@ -585,6 +585,18 @@ pub(crate) struct Names {
     /// from the node by something else it states, and those of a node that is no
     /// expression and names no property.
     pub cardinalities: HashSet<(Term, Term, Lit)>,
+    /// What each `rdfs:domain` and `rdfs:range` statement is read as.
+    pub sides: Vec<Side>,
+}
+
+/// An `rdfs:domain` or an `rdfs:range` statement, with the kind of property the
+/// axiom it is read as is about. A property may be declared as several kinds, and
+/// the kind its domain is read by need not be the one its range is.
+pub(crate) struct Side {
+    pub property: Term,
+    pub range: bool,
+    pub object: Term,
+    pub kind: Kind,
 }
 
 pub(crate) struct Order {
@@ -623,6 +635,8 @@ pub(crate) struct Order {
     annotation_by_domain: Vec<Term>,
     /// [`Names::by_range`].
     by_range: Vec<(Kind, Term)>,
+    /// [`Names::sides`].
+    sides: Vec<Side>,
     data_ranges: HashSet<Term>,
     individuals: HashSet<Term>,
     restrictions: HashSet<Term>,
@@ -704,6 +718,7 @@ impl Order {
             annotation_properties: HashSet::default(),
             annotation_by_domain: Vec::new(),
             by_range: Vec::new(),
+            sides: Vec::new(),
             data_ranges: HashSet::default(),
             individuals: HashSet::default(),
             restrictions: HashSet::default(),
@@ -1843,21 +1858,21 @@ impl Order {
                 }
             }
             PredKind::Domain => {
-                if self.object_properties.contains(&s) {
+                let kind = if self.object_properties.contains(&s) {
                     self.translate_property(s);
                     self.translate_class(o);
-                    self.consume(s, p, o);
+                    Kind::ObjectProperty
                 } else if self.data_properties.contains(&s) {
                     self.translate_class(o);
-                    self.consume(s, p, o);
-                } else if self.is_annotation_property(s) && !self.blank(o) {
-                    self.consume(s, p, o);
+                    Kind::DataProperty
                 } else {
-                    if self.annotation_properties.insert(s) {
+                    if !self.is_annotation_property(s) && self.annotation_properties.insert(s) {
                         self.annotation_by_domain.push(s);
                     }
-                    self.consume(s, p, o);
-                }
+                    Kind::AnnotationProperty
+                };
+                self.sides.push(Side { property: s, range: false, object: o, kind });
+                self.consume(s, p, o);
             }
             PredKind::Range => self.range(s, p, o),
             PredKind::SubClassOf => {
@@ -1934,35 +1949,36 @@ impl Order {
     }
 
     fn range(&mut self, s: Term, p: Term, o: Term) {
-        let object_range = |this: &mut Self| {
-            this.translate_property(s);
-            this.translate_class(o);
-            this.consume(s, p, o);
-        };
-        let data_range = |this: &mut Self| {
-            this.translate_data_range(o);
-            this.consume(s, p, o);
-        };
-        if self.object_property_only(s) && self.class_expressions.contains(&o) {
-            object_range(self);
+        let kind = if self.object_property_only(s) && self.class_expressions.contains(&o) {
+            Kind::ObjectProperty
         } else if self.data_property_only(s) && self.data_ranges.contains(&o) {
-            data_range(self);
-        } else if (self.is_annotation_property(s) || self.annotation_property_only(s)) && !self.blank(o) {
-            self.consume(s, p, o);
+            Kind::DataProperty
+        } else if self.is_annotation_property(s) && !self.blank(o) {
+            Kind::AnnotationProperty
         } else if self.class_lax(o) {
             self.kind_by_range(s, Kind::ObjectProperty);
-            object_range(self);
+            Kind::ObjectProperty
         } else if self.data_range_lax(o) {
             self.kind_by_range(s, Kind::DataProperty);
-            data_range(self);
+            Kind::DataProperty
         } else if self.object_properties.contains(&s) {
-            object_range(self);
+            Kind::ObjectProperty
         } else if self.data_properties.contains(&s) {
-            data_range(self);
+            Kind::DataProperty
         } else {
             self.annotation_properties.insert(s);
-            self.consume(s, p, o);
+            Kind::AnnotationProperty
+        };
+        match kind {
+            Kind::ObjectProperty => {
+                self.translate_property(s);
+                self.translate_class(o);
+            }
+            Kind::DataProperty => self.translate_data_range(o),
+            _ => {}
         }
+        self.sides.push(Side { property: s, range: true, object: o, kind });
+        self.consume(s, p, o);
     }
 
     /// Take the property `s` for one of `kind`, which its range is of. A strict
@@ -2080,6 +2096,7 @@ impl Order {
             cardinalities: std::mem::take(&mut self.cardinalities),
             annotation_by_domain: std::mem::take(&mut self.annotation_by_domain),
             by_range: std::mem::take(&mut self.by_range),
+            sides: std::mem::take(&mut self.sides),
             individuals: std::mem::take(&mut self.named),
             axiom_nodes: self.axiom_nodes.iter().map(|t| self.name(*t).to_string()).collect(),
             annotation_nodes: self.annotation_order.iter().map(|t| self.name(*t).to_string()).collect(),

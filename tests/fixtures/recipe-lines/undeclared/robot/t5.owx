@@ -1,0 +1,184 @@
+<?xml version="1.0"?>
+<Ontology xmlns="http://www.w3.org/2002/07/owl#"
+     xml:base="http://e.org/x.owl"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     ontologyIRI="http://e.org/x.owl">
+    <Prefix name="obo" IRI="http://purl.obolibrary.org/obo/"/>
+    <Prefix name="owl" IRI="http://www.w3.org/2002/07/owl#"/>
+    <Prefix name="rdf" IRI="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>
+    <Prefix name="xml" IRI="http://www.w3.org/XML/1998/namespace"/>
+    <Prefix name="xsd" IRI="http://www.w3.org/2001/XMLSchema#"/>
+    <Prefix name="rdfs" IRI="http://www.w3.org/2000/01/rdf-schema#"/>
+    <Declaration>
+        <Class abbreviatedIRI="obo:AA_1"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="obo:AA_2"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="obo:AA_3"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="obo:AA_4"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="obo:AA_5"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="obo:CC_1"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="obo:CC_2"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="obo:CC_3"/>
+    </Declaration>
+    <Declaration>
+        <Class abbreviatedIRI="obo:CC_4"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty abbreviatedIRI="obo:IAO_0000115"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://www.w3.org/2004/02/skos/core#notation"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://ex.org/link"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://www.w3.org/2004/02/skos/core#closeMatch"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://ex.org/note"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#hasExactSynonym"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://www.w3.org/2004/02/skos/core#broadMatch"/>
+    </Declaration>
+    <Declaration>
+        <AnnotationProperty IRI="http://www.w3.org/2004/02/skos/core#exactMatch"/>
+    </Declaration>
+    <SubClassOf>
+        <Class abbreviatedIRI="obo:AA_1"/>
+        <Class abbreviatedIRI="obo:AA_4"/>
+    </SubClassOf>
+    <SubClassOf>
+        <Class abbreviatedIRI="obo:AA_2"/>
+        <Class abbreviatedIRI="obo:CC_1"/>
+    </SubClassOf>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://ex.org/link"/>
+        <AbbreviatedIRI>obo:AA_1</AbbreviatedIRI>
+        <IRI>http://ex.org/three</IRI>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://ex.org/note"/>
+        <AbbreviatedIRI>obo:AA_1</AbbreviatedIRI>
+        <Literal>n</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="obo:IAO_0000115"/>
+        <AbbreviatedIRI>obo:AA_1</AbbreviatedIRI>
+        <Literal>Def one</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="obo:IAO_0000115"/>
+        <AbbreviatedIRI>obo:AA_1</AbbreviatedIRI>
+        <Literal>Def one again</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+        <AbbreviatedIRI>obo:AA_1</AbbreviatedIRI>
+        <Literal>one</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.w3.org/2004/02/skos/core#closeMatch"/>
+        <AbbreviatedIRI>obo:AA_1</AbbreviatedIRI>
+        <IRI>http://ex.org/two</IRI>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.w3.org/2004/02/skos/core#exactMatch"/>
+        <AbbreviatedIRI>obo:AA_1</AbbreviatedIRI>
+        <IRI>http://ex.org/one</IRI>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.w3.org/2004/02/skos/core#notation"/>
+        <AbbreviatedIRI>obo:AA_1</AbbreviatedIRI>
+        <Literal>1</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+        <AbbreviatedIRI>obo:AA_2</AbbreviatedIRI>
+        <Literal>two</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.w3.org/2004/02/skos/core#broadMatch"/>
+        <AbbreviatedIRI>obo:AA_2</AbbreviatedIRI>
+        <AbbreviatedIRI>obo:AA_1</AbbreviatedIRI>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="obo:IAO_0000115"/>
+        <AbbreviatedIRI>obo:AA_3</AbbreviatedIRI>
+        <Literal> lower</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#hasExactSynonym"/>
+        <AbbreviatedIRI>obo:AA_3</AbbreviatedIRI>
+        <Literal>syn</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+        <AbbreviatedIRI>obo:AA_3</AbbreviatedIRI>
+        <Literal>three</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#hasExactSynonym"/>
+        <AbbreviatedIRI>obo:AA_4</AbbreviatedIRI>
+        <Literal>syn</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+        <AbbreviatedIRI>obo:AA_4</AbbreviatedIRI>
+        <Literal>three</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="owl:deprecated"/>
+        <AbbreviatedIRI>obo:AA_4</AbbreviatedIRI>
+        <Literal datatypeIRI="http://www.w3.org/2001/XMLSchema#boolean">true</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty IRI="http://www.geneontology.org/formats/oboInOwl#hasExactSynonym"/>
+        <AbbreviatedIRI>obo:AA_5</AbbreviatedIRI>
+        <Literal>syn</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+        <AbbreviatedIRI>obo:AA_5</AbbreviatedIRI>
+        <Literal>it  is  five</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+        <AbbreviatedIRI>obo:CC_2</AbbreviatedIRI>
+        <Literal>see see two</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+        <AbbreviatedIRI>obo:CC_3</AbbreviatedIRI>
+        <Literal>see see two</Literal>
+    </AnnotationAssertion>
+    <AnnotationAssertion>
+        <AnnotationProperty abbreviatedIRI="rdfs:label"/>
+        <AbbreviatedIRI>obo:IAO_0000115</AbbreviatedIRI>
+        <Literal>definition</Literal>
+    </AnnotationAssertion>
+</Ontology>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi -->
+

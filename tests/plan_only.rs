@@ -5423,6 +5423,68 @@ fn a_pattern_rule_only_the_off_half_has_makes_nothing_with_the_switch_on() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A target of several double-colon rules runs the recipe of each whose own needs are
+/// newer than the file was before any of them ran, and of every one where there is no
+/// file. One that fails ends the target, and under `-k` those after it are run all the
+/// same. The lines `log.txt` holds after each run are those GNU Make 4.3 leaves.
+#[test]
+fn each_of_a_targets_rules_is_run_for_what_it_needs_itself() {
+    let root = scratch("several_rules");
+    let makefile = "log.txt:: a.in\n\techo a >> $@\n\
+                    log.txt:: b.in | dir\n\ttest ! -e bad\n\techo b >> $@\n\
+                    log.txt:: c.mid\n\techo c >> $@\n\
+                    c.mid: c.in\n\tcp $< $@\ndir:\n\tmkdir $@\n";
+    // What is newer than the files are, whether the second rule fails, whether there is
+    // no `log.txt`, the options, and what is then in it: `Err` where the run fails.
+    type Run<'a> = (&'a [&'a str], bool, bool, &'a [&'a str], Result<&'a str, &'a str>);
+    let runs: [Run; 7] = [
+        (&[], false, false, &[], Ok("a b c")),
+        (&[], false, false, &[], Ok("a b c")),
+        (&["b.in"], false, false, &[], Ok("a b c b")),
+        (&["a.in", "b.in", "c.in"], true, false, &[], Err("a b c b a")),
+        (&["a.in", "b.in", "c.in"], true, false, &["-k"], Err("a b c b a a c")),
+        (&[], true, true, &["-k"], Err("a c")),
+        (&[], false, true, &[], Ok("a b c")),
+    ];
+    for how in ["with the Makefile", "from the file alone"] {
+        let _ = std::fs::remove_dir_all(&root);
+        write(&root.join("Makefile"), makefile);
+        for name in ["a.in", "b.in", "c.in"] {
+            write(&root.join(name), name);
+        }
+        let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&root).output().unwrap();
+        let out = om(&["--plan-only", "--regenerate"]);
+        assert!(out.status.success(), "the build did not plan:\n{}", String::from_utf8_lossy(&out.stderr));
+        if how == "from the file alone" {
+            std::fs::remove_file(root.join("Makefile")).unwrap();
+        }
+        for (at, (newer, bad, gone, options, left)) in runs.iter().enumerate() {
+            for name in *newer {
+                let later = std::time::SystemTime::now() + std::time::Duration::from_secs(1);
+                std::fs::File::options().append(true).open(root.join(name)).unwrap().set_modified(later).unwrap();
+            }
+            let _ = std::fs::remove_file(root.join("bad"));
+            if *bad {
+                write(&root.join("bad"), "");
+            }
+            if *gone {
+                std::fs::remove_file(root.join("log.txt")).unwrap();
+            }
+            let out = om(&[&["log.txt"][..], options].concat());
+            let told = format!("run {}, {how}:\n{}", at + 1, String::from_utf8_lossy(&out.stderr));
+            assert_eq!(out.status.success(), left.is_ok(), "{told}");
+            let lines = std::fs::read_to_string(root.join("log.txt")).unwrap();
+            assert_eq!(lines.split_whitespace().collect::<Vec<_>>().join(" "), left.unwrap_or_else(|l| l), "{told}");
+            // What the run after this one finds is no newer than what this one made.
+            let before = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+            for name in ["a.in", "b.in", "c.in", "c.mid"] {
+                std::fs::File::options().append(true).open(root.join(name)).unwrap().set_modified(before).unwrap();
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// What make does with a rule and no plan states is refused by name, for the
 /// target it is about: nothing is made on the way to it, it is refused however new
 /// a file of its name is, and under `-k` every other target is made. With the
@@ -5437,15 +5499,15 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
             "x.txt: V = one\nx.txt: mid.txt Makefile\n\tcp $< $@\nmid.txt: need.txt\n\tcp $< $@\nneed.txt:\n\techo $(V) > $@\n",
             "the line `x.txt: … V = …` gives `V` to all it needs as well, and the recipe of `need.txt` reads it",
         ),
-        // Each rule is run by the age of what it needs itself.
+        // Whether the second has `V` depends on whether the first was run.
         (
-            "x.txt:: need.txt\n\techo a >> $@\nx.txt:: other.txt\n\techo b >> $@\nneed.txt:\n\techo need > $@\n",
-            "`x.txt` has 2 double-colon rules",
+            "x.txt:: need.txt\n\t$(eval V := 1)echo a >> $@\nx.txt:: other.txt\n\techo $(V) >> $@\nneed.txt:\n\techo need > $@\n",
+            "`x.txt` has 2 double-colon rules, and the recipe of one of them assigns a variable (`$(eval …)`)",
         ),
-        // What the second needs is made once the first has run.
+        // The first is run by the recipe of the pattern rule.
         (
-            ".PHONY: x.txt\nx.txt::\n\techo a\nx.txt:: need.txt\n\techo b\nneed.txt:\n\techo need > $@\n",
-            "`x.txt` has 2 double-colon rules",
+            "x.txt:: need.txt\nx.txt:: other.txt\n\techo b >> $@\n%.txt: %.in\n\tcp $< $@\nneed.txt:\n\techo need > $@\n",
+            "`x.txt` has 2 double-colon rules, one of them with no recipe, which a pattern rule then gives it",
         ),
         (
             "x.txt: export V = one\nx.txt: need.txt\n\techo $$V > $@\nneed.txt:\n\techo $$V > $@\n",
@@ -5972,6 +6034,54 @@ fn a_default_goal_that_reaches_the_release_through_a_group_is_the_release() {
     bare("from the file alone");
 
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// What `om all` writes outside the ontology directory is what a rule names there:
+/// a prerequisite of `all` at the root of the repository or in a folder of it, and
+/// a goal given by such a path beside `all`. With the Makefile and from the file
+/// alone.
+#[test]
+fn all_writes_outside_the_ontology_directory_only_what_a_rule_says() {
+    let artefact = "x.owl: x-edit.ofn\n\trobot convert -i $< -o $@\n";
+    let says = |all: &str| format!("ONT = x\n{all}.PHONY: all\n{artefact}");
+    let plain = says("all: x.owl\n");
+    let paths = says("all: x.owl ../../x.owl ../../release/x.owl\n")
+        + "../../x.owl: x.owl\n\tcp $< $@\n\
+           ../../release/x.owl: x.owl\n\tmkdir -p $(dir $@)\n\tcp $< $@\n";
+    let table = plain.clone() + "../../table.csv: x.owl\n\techo made > $@\n";
+    let cases: [(&str, &str, &[&str], &[&str]); 3] = [
+        ("plain", &plain, &["all"], &["src/ontology/x.owl"]),
+        ("paths", &paths, &["all"], &["release/x.owl", "src/ontology/x.owl", "x.owl"]),
+        ("table", &table, &["all", "../../table.csv"], &["src/ontology/x.owl", "table.csv"]),
+    ];
+    for (name, makefile, goals, expected) in cases {
+        let root = scratch(&format!("all_{name}"));
+        let ont = root.join("src/ontology");
+        write(&ont.join("Makefile"), makefile);
+        write(
+            &ont.join("x-edit.ofn"),
+            "Ontology(<http://example.org/x.owl>\nDeclaration(Class(<http://example.org/X_1>))\n)\n",
+        );
+        let files = ["release/x.owl", "src/ontology/x.owl", "table.csv", "x.owl"];
+        for alone in [false, true] {
+            if alone {
+                let out = bin().args(["make", "--plan-only", "--regenerate", "-C"]).arg(&ont).output().unwrap();
+                assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+                std::fs::remove_file(ont.join("Makefile")).unwrap();
+            }
+            for command in [&[][..], &["make"]] {
+                for file in files {
+                    let _ = std::fs::remove_file(root.join(file));
+                }
+                let out = bin().args(command).args(goals).arg("-C").arg(&ont).output().unwrap();
+                let said = String::from_utf8_lossy(&out.stderr);
+                assert!(out.status.success(), "{name}, `om {command:?} {goals:?}`, alone: {alone}:\n{said}");
+                let made: Vec<&str> = files.into_iter().filter(|f| root.join(f).is_file()).collect();
+                assert_eq!(made, expected, "{name}, `om {command:?} {goals:?}`, alone: {alone}:\n{said}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 /// A target's recipe runs at most once in an invocation, however many ways the

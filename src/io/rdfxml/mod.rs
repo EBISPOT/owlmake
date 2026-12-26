@@ -73,6 +73,8 @@ pub(crate) struct Read {
     /// The object and the data properties that are one by their `rdfs:range`, where
     /// no statement read before it gives a kind.
     pub by_range: Vec<(Kind, Term)>,
+    /// What each `rdfs:domain` and `rdfs:range` statement is read as.
+    pub sides: Vec<order::Side>,
     /// The statements nothing is read from.
     pub unread: Vec<Unread>,
     /// The classes the reader made, in the order it made them: each stands where
@@ -552,6 +554,7 @@ impl Statements {
             lent,
             annotation_by_domain: names.annotation_by_domain,
             by_range: names.by_range,
+            sides: names.sides,
             unread,
             made_classes: made_classes.into_iter().map(|(_, class)| class).collect(),
             made: before + names.made,
