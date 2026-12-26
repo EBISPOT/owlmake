@@ -128,6 +128,9 @@ pub mod profile;
 pub mod progress;
 pub mod reason;
 pub mod report;
+#[cfg(test)]
+#[path = "../tests/scratch/mod.rs"]
+mod scratch;
 // The ontology SQL database (`semsql make`). Native-only: the database is
 // SQLite, whose C amalgamation is statically linked and has no wasm target.
 #[cfg(not(target_arch = "wasm32"))]

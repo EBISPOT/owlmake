@@ -6,6 +6,8 @@
 //! written by `scripts/gen_odk_update_fixture.sh` — never by hand. owlmake's
 //! `update_repo` has to leave the same bytes, and nothing else.
 
+mod scratch;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -42,8 +44,7 @@ fn om(root: &Path, args: &[&str]) -> std::process::Output {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let mut root = std::env::temp_dir();
-    root.push(format!("owlmake_update_repo_{}_{name}", std::process::id()));
+    let root = scratch::dir().join(name);
     let _ = std::fs::remove_dir_all(&root);
     root
 }

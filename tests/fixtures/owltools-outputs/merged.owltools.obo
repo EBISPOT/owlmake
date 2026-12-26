@@ -1,0 +1,22 @@
+format-version: 1.2
+remark: Includes Ontology(OntologyID(OntologyIRI(<http://purl.obolibrary.org/obo/support.owl>) VersionIRI(<http://purl.obolibrary.org/obo/2026/support.owl>))) [Axioms: 11 Logical Axioms: 2]
+remark: own
+ontology: main
+owl-axioms: Prefix(owl:=<http://www.w3.org/2002/07/owl#>)\nPrefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)\nPrefix(xml:=<http://www.w3.org/XML/1998/namespace>)\nPrefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)\nPrefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)\n\n\nOntology(\nDeclaration(Class(<http://purl.obolibrary.org/obo/X_1>))\nDeclaration(DataProperty(<http://purl.obolibrary.org/obo/d>))\n\n\n############################\n#   Classes\n############################\n\n# Class: <http://purl.obolibrary.org/obo/X_1> (<http://purl.obolibrary.org/obo/X_1>)\n\nSubClassOf(<http://purl.obolibrary.org/obo/X_1> DataHasValue(<http://purl.obolibrary.org/obo/d> \"v\"^^xsd:string))\n\n\n)
+
+[Term]
+id: X:1
+name: one
+name: other
+is_a: X:2
+property_value: http://purl.obolibrary.org/obo/q "same" xsd:string
+
+[Term]
+id: X:2
+property_value: http://purl.obolibrary.org/obo/q "same" xsd:string {http://purl.obolibrary.org/obo/q="n"}
+
+[Term]
+id: X:3
+name: three
+is_a: X:1 ! other
+
