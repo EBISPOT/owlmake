@@ -524,10 +524,13 @@ impl<'a> Lines<'a, '_> {
                 o.on("--force", *force);
                 ("extract", &[])
             }
-            Op::MergeEquivalentSets { set_prefix, label_prefix, definition_prefix } => {
-                o.all("--set-prefix", set_prefix);
-                o.all("--label-prefix", label_prefix);
-                o.all("--definition-prefix", definition_prefix);
+            Op::MergeEquivalentSets { iri_priority, label_priority, comment_priority, definition_priority, preserve, reasoner } => {
+                o.all("--iri-priority", iri_priority);
+                o.all("--label-priority", label_priority);
+                o.all("--comment-priority", comment_priority);
+                o.all("--definition-priority", definition_priority);
+                o.all("--preserve", preserve);
+                o.one("--reasoner", reasoner);
                 ("uberon:merge-equivalent-sets", &[])
             }
             Op::Expand { expand_terms, expand_term_files, no_expand_terms, no_expand_term_files } => {
@@ -966,7 +969,7 @@ mod tests {
              --add-source true -o c.owl",
             "robot odk:subset -i a.owl --subset mini -r WHELK -a true --fill-gaps false -q 'A:1 some A:2' -t A:3 \
              -T t.txt -o c.owl",
-            "robot uberon:merge-equivalent-sets -i a.owl -s A=1 -l B=2 -d C=3 -o c.owl",
+            "robot uberon:merge-equivalent-sets -i a.owl -s A=1 -l B=2 -c D -d C=3 -p E -r whelk -o c.owl",
             "robot uberon:merge-species -i a.owl -b b.tsv -t NCBITaxon:1 -s '(x)' -p RO:1 -q RO:2 -x -g -G -d -o c.owl",
             "robot flybase:rewrite-def -i a.owl -s -d -D --no-ids --include-obsolete -f FB --add-annotation 'a b' \
              --add-annotation-iri 'c d' -o c.owl",

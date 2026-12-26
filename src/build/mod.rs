@@ -6692,8 +6692,9 @@ fn run_artefact_steps(
             _ => bail!("internal: uncovered step reached executor: {}", step.label()),
         };
         // Use the import closure only when the model still carries uncollapsed
-        // import declarations at a reason/reduce step.
-        let use_closure = matches!(op, Op::Reason { .. } | Op::Reduce { .. }) && model_has_imports(&model);
+        // import declarations at a step that reasons.
+        let use_closure = matches!(op, Op::Reason { .. } | Op::Reduce { .. } | Op::MergeEquivalentSets { .. })
+            && model_has_imports(&model);
         if use_closure && !closure_loaded {
             closure = load_closure(repo, &model, catalog)?;
             closure_loaded = true;
@@ -6701,6 +6702,13 @@ fn run_artefact_steps(
         let cl = if use_closure { closure.as_ref() } else { None };
         let docs = model.banner_docs.clone();
         model = apply_op(repo, op, model, catalog, work, cl, threaded_from.as_deref())?;
+        // A merge of equivalent classes renames them in the imports as well, for
+        // the steps after it.
+        if matches!(op, Op::MergeEquivalentSets { .. }) {
+            if let (Some(closure), Some(apart)) = (&mut closure, &model.imports_apart) {
+                closure.ont = apart.components.iter().cloned().collect();
+            }
+        }
         if model.banner_docs.is_empty() {
             model.banner_docs = docs;
         }
@@ -7570,6 +7578,24 @@ fn reason_with_closure(
     Ok(out)
 }
 
+/// `root` with the content of `closure`, the ontologies it imports, lent to it.
+fn lend_closure(root: crate::model::Model, closure: &crate::model::Model) -> crate::model::Model {
+    let mut union = union_with_closure(&root, closure);
+    union.carry_meta_from(&root);
+    let root_set: std::collections::HashSet<_> = root.ont.iter().collect();
+    let (stated, lent): (Vec<_>, Vec<_>) =
+        closure.ont.iter().filter(|ac| union.ont.i().contains(ac)).cloned().partition(|ac| root_set.contains(ac));
+    union.imported_components = lent.into_iter().collect();
+    union.also_imported = stated.into_iter().collect();
+    union.import_sources = root
+        .imports()
+        .into_iter()
+        .map(|iri| crate::model::ImportSource { iri, path: None, direct: true })
+        .collect();
+    union.closure_lent = true;
+    union
+}
+
 /// Reduce `root` using `closure` as a read-only entailment context, removing only
 /// redundant *root* axioms. The imported axioms are kept verbatim: a reduce over
 /// an import closure never reduces the closure.
@@ -8046,6 +8072,11 @@ fn run_op(
                     }
                     Ok(())
                 };
+                // What a step before this one did to the imports is held with the
+                // model.
+                if crate::cmd::take_imports_back(&mut model) {
+                    model.detach_import_closure();
+                }
                 let files = closure_of(&model)?;
                 merge_closure(&mut model, files)?;
                 for source in &sources {
@@ -8594,14 +8625,28 @@ fn run_op(
             };
             cmd::rewrite_def::rewrite_with_maps(model, &maps, &opts)
         }
-        Op::MergeEquivalentSets { set_prefix, label_prefix, definition_prefix } => {
-            use crate::cmd::merge_equivalent_sets as mes;
-            mes::merge_equivalent_sets(
-                model,
-                &mes::parse_prio(set_prefix),
-                &mes::parse_prio(label_prefix),
-                &mes::parse_prio(definition_prefix),
-            )?
+        Op::MergeEquivalentSets {
+            iri_priority,
+            label_priority,
+            comment_priority,
+            definition_priority,
+            preserve,
+            reasoner,
+        } => {
+            use crate::cmd::merge_equivalent_sets::{merge_equivalent_sets, Options, Scores};
+            let options = Options {
+                iri: Scores::read(iri_priority)?,
+                label: Scores::read(label_priority)?,
+                comment: Scores::read(comment_priority)?,
+                definition: Scores::read(definition_priority)?,
+                preserve: preserve.clone(),
+                reasoner: cmd::reason::ReasonerKind::parse_without_emr(reasoner.as_deref().unwrap_or("elk"))?,
+            };
+            let model = match closure {
+                None => model,
+                Some(c) => lend_closure(model, c),
+            };
+            merge_equivalent_sets(model, &options)?
         }
         Op::Query { updates, selects, constructs, queries, output_dir, format, use_graphs, tdb } => {
             // Recipe paths are relative to the ontology dir.

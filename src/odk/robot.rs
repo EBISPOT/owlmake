@@ -1584,9 +1584,12 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 root_files: all2("--root-phenotype-file", "-P"),
             }),
             "merge-equivalent-sets" => Step::Op(Op::MergeEquivalentSets {
-                set_prefix: all2("-s", "--set-prefix"),
-                label_prefix: all2("-l", "--label-prefix"),
-                definition_prefix: all2("-d", "--definition-prefix"),
+                iri_priority: all2("-s", "--iri-priority"),
+                label_priority: all2("-l", "--label-priority"),
+                comment_priority: all2("-c", "--comment-priority"),
+                definition_priority: all2("-d", "--definition-priority"),
+                preserve: all2("-p", "--preserve"),
+                reasoner: val2("--reasoner", "-r"),
             }),
             "merge-species" => Step::Op(Op::MergeSpecies {
                 batch_file: val2("--batch-file", "-b"),
@@ -1643,9 +1646,12 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             add_source: boolv("--add-source").unwrap_or(false),
         }),
         "merge-equivalent-sets" => Step::Op(Op::MergeEquivalentSets {
-            set_prefix: all2("-s", "--set-prefix"),
-            label_prefix: all2("-l", "--label-prefix"),
-            definition_prefix: all2("-d", "--definition-prefix"),
+            iri_priority: all2("-s", "--iri-priority"),
+            label_priority: all2("-l", "--label-priority"),
+            comment_priority: all2("-c", "--comment-priority"),
+            definition_priority: all2("-d", "--definition-priority"),
+            preserve: all2("-p", "--preserve"),
+            reasoner: val2("--reasoner", "-r"),
         }),
         "template" => {
             let mut templates = all2("--template", "-t");

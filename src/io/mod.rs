@@ -1875,7 +1875,6 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str, ordere
     // share any node. Recording the CAPABILITY separately from the observed
     // sharing is what stops a module with no shared node being treated like an
     // OBO source and falling back to structural equality.
-    model.rdf_blank_node_identity = true;
     Ok(model)
 }
 

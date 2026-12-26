@@ -823,16 +823,16 @@
           "help": null
         },
         {
-          "id": "set_prefix",
+          "id": "iri_priority",
           "longs": [
-            "set-prefix"
+            "iri-priority"
           ],
           "shorts": [
             "s"
           ],
           "action": "append",
           "value_names": [
-            "SET_PREFIX"
+            "IRI_PRIORITY"
           ],
           "min_values": 1,
           "max_values": 1,
@@ -841,19 +841,19 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Leader-selection priority `PREFIX=SCORE` (repeatable). Highest wins"
+          "help": "Priority of the classes whose IRI has a prefix to be the one a set is merged into: `PREFIX=SCORE`, the highest first, or `PREFIX` alone, each before the next. Repeatable"
         },
         {
-          "id": "label_prefix",
+          "id": "label_priority",
           "longs": [
-            "label-prefix"
+            "label-priority"
           ],
           "shorts": [
             "l"
           ],
           "action": "append",
           "value_names": [
-            "LABEL_PREFIX"
+            "LABEL_PRIORITY"
           ],
           "min_values": 1,
           "max_values": 1,
@@ -862,19 +862,40 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Label-source priority `PREFIX=SCORE` (repeatable)"
+          "help": "Priority of the classes the labels are taken from, as `--iri-priority`"
         },
         {
-          "id": "definition_prefix",
+          "id": "comment_priority",
           "longs": [
-            "definition-prefix"
+            "comment-priority"
+          ],
+          "shorts": [
+            "c"
+          ],
+          "action": "append",
+          "value_names": [
+            "COMMENT_PRIORITY"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Priority of the classes the comments are taken from, as `--iri-priority`"
+        },
+        {
+          "id": "definition_priority",
+          "longs": [
+            "definition-priority"
           ],
           "shorts": [
             "d"
           ],
           "action": "append",
           "value_names": [
-            "DEFINITION_PREFIX"
+            "DEFINITION_PRIORITY"
           ],
           "min_values": 1,
           "max_values": 1,
@@ -883,7 +904,51 @@
           "possible_values": [],
           "defaults": [],
           "hidden": false,
-          "help": "Definition-source priority `PREFIX=SCORE` (repeatable)"
+          "help": "Priority of the classes the definitions are taken from, as `--iri-priority`"
+        },
+        {
+          "id": "preserve",
+          "longs": [
+            "preserve"
+          ],
+          "shorts": [
+            "p"
+          ],
+          "action": "append",
+          "value_names": [
+            "PRESERVE"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [],
+          "hidden": false,
+          "help": "Refuse to merge two classes whose IRIs both have this prefix. Repeatable"
+        },
+        {
+          "id": "reasoner",
+          "longs": [
+            "reasoner"
+          ],
+          "shorts": [
+            "r"
+          ],
+          "action": "set",
+          "value_names": [
+            "REASONER"
+          ],
+          "min_values": 1,
+          "max_values": 1,
+          "variadic": false,
+          "required": false,
+          "possible_values": [],
+          "defaults": [
+            "elk"
+          ],
+          "hidden": false,
+          "help": "Reasoner that finds the equivalent classes, as in `reason`"
         },
         {
           "id": "input_iri",

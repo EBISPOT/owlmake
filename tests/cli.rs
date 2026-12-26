@@ -1902,7 +1902,13 @@ fn species_and_equivalent_set_merges_keep_axiom_annotations() {
 /// class kept has every label and definition of the one member they are taken
 /// from, and without a priority for them those of every member. A value that is a
 /// merged class is renamed in an assertion about a merged class, and in no other.
-/// The document keeps the prefixes it declares. Recorded by `scripts/gen_uberon_plugin_fixture.sh`.
+/// The document keeps the prefixes it declares.
+///
+/// Priorities without a score rank as they are given, a score is any number, and
+/// of several prefixes an IRI has, the first in a hash table's order scores it.
+/// `whelk` leaves one member of each set out. The classes of an import are merged
+/// where the ontology names one, and the import stays one: what it holds is
+/// renamed for the next command and not written. Recorded by `scripts/gen_uberon_plugin_fixture.sh`.
 #[test]
 fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin");
@@ -1911,7 +1917,22 @@ fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
     let cases = [
         ("equivalent-sets.ofn", "equivalent-sets.scored", [&["-s", "UBERON=10", "-s", "CL=9", "-s", "CARO=5"][..], &scored].concat()),
         ("equivalent-sets.ofn", "equivalent-sets.leader-only", vec!["-s", "CL=9"]),
+        (
+            "equivalent-sets.ofn",
+            "equivalent-sets.in-order",
+            "-s UBERON -s CL -s ZFA -l UBERON -l CL -d CL -d ZFA -c ZFA -c MA".split(' ').collect(),
+        ),
+        (
+            "equivalent-sets.ofn",
+            "equivalent-sets.overlapping",
+            "-s C=5 -s CL=9.5 -s U=7 -s UBERON=-3 -s Z=4 -s ZFA=1.1e1 -s http://purl.obolibrary.org/obo/M=8"
+                .split(' ')
+                .collect(),
+        ),
+        ("equivalent-sets.ofn", "equivalent-sets.whelk", vec!["-s", "CL=9", "-r", "whelk"]),
         ("prefixes.owl", "prefixes", vec!["-s", "CL=9", "-l", "CL=9"]),
+        ("imports.ofn", "imports", vec!["-s", "UBERON=10", "-s", "CL=9", "-l", "UBERON=10", "-l", "CL=9"]),
+        ("imports.ofn", "imports.merged", vec!["-s", "UBERON=10", "-s", "CL=9", "merge"]),
     ];
     for (input, name, args) in cases {
         let run = bin()
@@ -1925,6 +1946,32 @@ fn equivalent_sets_are_merged_as_uberons_plugin_merges_them() {
         assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
         let expected = std::fs::read_to_string(fixtures.join(format!("{name}.robot.owl"))).unwrap();
         assert_eq!(std::fs::read_to_string(&out).unwrap(), expected, "{name}");
+    }
+}
+
+/// A priority whose score is no number, two classes of a preserved prefix that
+/// would be merged, and a reasoner there is not are errors, and nothing is written.
+#[test]
+fn merging_equivalent_sets_refuses_what_it_cannot_do() {
+    let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/uberon-plugin/equivalent-sets.ofn");
+    let out = tmp("equivalent-sets.refused.owl");
+    for (args, why) in [
+        (&["-s", "CL=x"][..], "Invalid score value for prefix CL: x"),
+        (&["-s", "CL=9", "-l", "UBERON="], "Invalid score value for prefix UBERON: "),
+        (
+            &["-s", "UBERON=2", "-p", "ZFA", "-p", "MA"],
+            "Some preserved classes would be merged: http://purl.obolibrary.org/obo/ZFA_3737843 \
+             http://purl.obolibrary.org/obo/MA_0422351 ",
+        ),
+        (&["-r", "emr"], "INVALID REASONER ERROR unknown reasoner: emr"),
+    ] {
+        let _ = std::fs::remove_file(&out);
+        let run =
+            bin().args(["uberon:merge-equivalent-sets", "-i"]).arg(&input).args(args).arg("-o").arg(&out).output().unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(1), "{args:?}: {said}");
+        assert!(said.contains(why), "{args:?}: {said}");
+        assert!(!out.exists(), "{args:?}");
     }
 }
 

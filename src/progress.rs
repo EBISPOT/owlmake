@@ -506,10 +506,12 @@ fn term_cols() -> usize {
 
 /// A progress indicator. With a known `total` it shows a percentage bar; with
 /// `total == 0` it shows a "heartbeat" (count + rate + elapsed) for phases whose
-/// size isn't known ahead of time.
+/// size isn't known ahead of time. The total is of bytes, or of whatever
+/// [`Progress::of`] is told it counts.
 pub struct Progress {
     label: String,
     total: u64,
+    counted: Option<&'static str>,
     start: Instant,
     last: Instant,
     tty: bool,
@@ -523,6 +525,7 @@ impl Progress {
         Progress {
             label: label.into(),
             total,
+            counted: None,
             start: now,
             // Force the first render by backdating `last` well past the throttle
             // window. `checked_sub` (not `-`) so this can't underflow on the wasm
@@ -534,6 +537,11 @@ impl Progress {
             on: enabled(),
             finished: false,
         }
+    }
+
+    /// A bar over `total` things, `counted` being what they are called.
+    pub fn of(label: impl Into<String>, total: u64, counted: &'static str) -> Self {
+        Progress { counted: Some(counted), ..Self::new(label, total) }
     }
 
     /// Report current progress, throttled (100 ms on a TTY, 2 s to a file).
@@ -607,14 +615,16 @@ impl Progress {
             let frac = (done as f64 / self.total as f64).min(1.0);
             let w = 28usize;
             let filled = (frac * w as f64).round() as usize;
+            let amount = match self.counted {
+                Some(counted) => format!("{done}/{} {counted}", self.total),
+                None => format!("{:.0}/{:.0} MB", done as f64 / 1.0e6, self.total as f64 / 1.0e6),
+            };
             format!(
-                "{}: [{}{}] {:>3.0}%  {:.0}/{:.0} MB  {:.0}s",
+                "{}: [{}{}] {:>3.0}%  {amount}  {:.0}s",
                 self.label,
                 "#".repeat(filled),
                 "-".repeat(w - filled),
                 frac * 100.0,
-                done as f64 / 1.0e6,
-                self.total as f64 / 1.0e6,
                 el,
             )
         } else {

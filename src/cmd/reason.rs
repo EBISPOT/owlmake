@@ -1847,6 +1847,19 @@ pub(crate) fn told_parents(model: &Model) -> HashMap<&str, Vec<&str>> {
     told
 }
 
+/// The classes `kind` infers to be equivalent, in pairs, and the unsatisfiable
+/// ones.
+pub(crate) fn equivalences(model: &Model, kind: ReasonerKind) -> Result<(Vec<(String, String)>, Vec<String>)> {
+    if matches!(kind, ReasonerKind::Elk | ReasonerKind::Owlmake) {
+        let _unions = crate::reason::el::eliminate_unions(kind == ReasonerKind::Owlmake);
+        let classified = Reasoner::classify(model);
+        return Ok((classified.equivalent_class_pairs(), classified.unsatisfiable()));
+    }
+    let (none, datatypes) = (HashSet::new(), kind.datatypes(false));
+    let found = classify(model, kind, false, true, Types::None, false, &none, PropertyCheck::None, datatypes)?;
+    Ok((found.equiv, found.unsat))
+}
+
 /// Each class's direct superclasses as `kind` gives them: every class of each
 /// node directly above the class's own. Under `structural` those are the told
 /// parents; under any other reasoner the superclasses with none of the class's
