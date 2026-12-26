@@ -120,12 +120,15 @@ fn record_parameter_cases(repo: &OdkRepo, only: &[String], plan: &mut Plan) -> R
         plan.parameters.remove(&name);
         plan.parameters.extend(first.get(&name).map(|read| (name, crate::plan::Parameter { computed: false, ..read.clone() })));
     }
-    // One it does tell such a run by has no target of its own value to hold it to.
+    // Where such a run's value stands in the place of the one a target has of its own, no
+    // run is held to that.
     let told: std::collections::BTreeSet<&String> =
         plan.parameters.iter().filter(|(_, p)| p.is_told_by_name()).map(|(name, _)| name).collect();
     for a in plan.artefacts.iter_mut().chain(&mut plan.prerequisites).chain(&mut plan.pattern_targets) {
-        a.own_variables.retain(|name, _| !told.contains(name));
-        a.branches.iter_mut().for_each(|b| b.own_variables.retain(|name, _| !told.contains(name)));
+        let own = repo.make.own_variables(&a.target);
+        let is_told = |name: &String| told.contains(name) && own.get(name).is_some_and(|own| repo.make.yields_to_a_run(name, own));
+        a.own_variables.retain(|name, _| !is_told(name));
+        a.branches.iter_mut().for_each(|b| b.own_variables.retain(|name, _| !is_told(name)));
     }
     Ok(())
 }

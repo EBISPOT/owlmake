@@ -726,7 +726,8 @@ impl Model {
 
     /// A digest of the ontology's own content: every component but its document
     /// IRI and what its imports lent it. The components are taken in no order,
-    /// so the same content has the same digest however it was arrived at.
+    /// so the same content has the same digest however it was arrived at, and under
+    /// either typing of its strings ([`crate::strings`]).
     pub fn root_digest(&self) -> u64 {
         use horned_owl::model::Component;
         use std::hash::{Hash, Hasher};
@@ -742,7 +743,7 @@ impl Model {
                 _ if self.imported_components.contains(ac) => {}
                 _ => {
                     let mut h = std::collections::hash_map::DefaultHasher::new();
-                    ac.hash(&mut h);
+                    crate::strings::untyped(ac).hash(&mut h);
                     sum = sum.wrapping_add(h.finish());
                     count += 1;
                 }

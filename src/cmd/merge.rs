@@ -1,6 +1,7 @@
 //! `merge` — combine multiple ontologies (and optionally their import
 //! closures) into a single ontology.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use clap::Args as ClapArgs;
@@ -8,11 +9,12 @@ use std::collections::{BTreeSet, HashSet};
 
 use horned_owl::model::{
     Annotation, AnnotationAssertion, AnnotationSubject, AnnotationValue, AnnotatedComponent,
-    Component, Literal, MutableOntology, RcStr,
+    Component, MutableOntology, RcStr,
 };
 
 use crate::io;
 use crate::model::Model;
+use crate::strings;
 
 #[derive(ClapArgs)]
 pub struct Args {
@@ -126,10 +128,6 @@ pub fn step(piped: Option<Model>, args: &Args) -> anyhow::Result<Option<Model>> 
     if let Some(pattern) = args.input_globs.first() {
         sources.extend(expand_glob(pattern, Path::new(""))?.into_iter().map(Source::File));
     }
-    // Drop empty *stamp* inputs (e.g. UBERON's `tmp/bridges`, a `touch`ed marker
-    // listed among a `merge`'s prerequisites): they carry no axioms, so merging
-    // them is a no-op — but `io::load` would fail to determine a format.
-    sources.retain(|s| !matches!(s, Source::File(p) if io::is_empty_ontology_file(p)));
     let fmt = args.common.input_format.as_deref();
     let catalog = args.common.catalog.as_deref();
     let iri_catalog = match catalog {
@@ -509,10 +507,14 @@ fn derive(dst: &mut Model, axioms: Vec<AnnotatedComponent<RcStr>>, source: &str)
 /// already says what it was derived from is not taken from an ontology other
 /// than the target.
 pub(crate) fn merge_inputs(
-    target: Input,
-    rest: Vec<Input>,
+    mut target: Input,
+    mut rest: Vec<Input>,
     opts: &MergeOptions,
 ) -> anyhow::Result<(Model, Vec<Imported>)> {
+    let inputs = std::iter::once(&mut target).chain(&mut rest);
+    strings::agree_all(
+        inputs.flat_map(|i| std::iter::once(&mut i.doc).chain(i.imports.iter_mut().map(|i| &mut i.doc))).collect(),
+    );
     let collapse = opts.collapse_import_closure;
     let Input { doc: mut t, imports: mut t_imports, fresh: mut t_fresh } = target;
     if collapse {
@@ -593,7 +595,10 @@ pub(crate) fn merge_inputs(
         let own = own_axioms(&doc);
         merge_into(&mut t, &doc, opts);
         for ax in &own {
-            t.imported_components.remove(ax);
+            let lent = strings::as_held(ax, |ax| t.imported_components.contains(ax)).map(Cow::into_owned);
+            if let Some(lent) = lent {
+                t.imported_components.remove(&lent);
+            }
         }
         if collapse {
             for imp in &imports {
@@ -643,38 +648,6 @@ fn collapse_inverse_pairs(model: &mut Model) {
     }
 }
 
-/// A literal typed `xsd:string` and the same text untyped are one literal, so
-/// two axioms that differ only there are one axiom. This is the form the
-/// comparison is made in: every `xsd:string` literal of an axiom untyped.
-fn untyped_strings(ac: &AnnotatedComponent<RcStr>) -> Option<AnnotatedComponent<RcStr>> {
-    const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
-    let mut changed = false;
-    let mut av = |v: &AnnotationValue<RcStr>| -> AnnotationValue<RcStr> {
-        match v {
-            AnnotationValue::Literal(Literal::Datatype { literal, datatype_iri })
-                if datatype_iri.as_ref() == XSD_STRING =>
-            {
-                changed = true;
-                AnnotationValue::Literal(Literal::Simple { literal: literal.clone() })
-            }
-            other => other.clone(),
-        }
-    };
-    let ann: BTreeSet<Annotation<RcStr>> =
-        ac.ann.iter().map(|a| Annotation { ap: a.ap.clone(), av: av(&a.av), ann: a.ann.clone() }).collect();
-    let component = match &ac.component {
-        Component::AnnotationAssertion(aa) => Component::AnnotationAssertion(AnnotationAssertion {
-            subject: aa.subject.clone(),
-            ann: Annotation { ap: aa.ann.ap.clone(), av: av(&aa.ann.av), ann: aa.ann.ann.clone() },
-        }),
-        Component::OntologyAnnotation(oa) => Component::OntologyAnnotation(
-            horned_owl::model::OntologyAnnotation(Annotation { ap: oa.0.ap.clone(), av: av(&oa.0.av), ann: oa.0.ann.clone() }),
-        ),
-        c => c.clone(),
-    };
-    changed.then_some(AnnotatedComponent { component, ann })
-}
-
 /// The axioms already in a merge result, in the form two axioms are compared
 /// in: an incoming axiom that is already there under either typing of its
 /// strings is not added again.
@@ -684,30 +657,36 @@ pub(crate) struct MergedAxioms {
 
 impl MergedAxioms {
     pub(crate) fn of(merged: &Model) -> Self {
-        MergedAxioms { untyped: merged.ont.iter().filter_map(untyped_strings).collect() }
+        MergedAxioms { untyped: merged.ont.iter().filter_map(under_another_typing).collect() }
     }
 
     /// Whether `ac` is already in `merged`, under any typing of its strings.
     pub(crate) fn holds(&self, merged: &Model, ac: &AnnotatedComponent<RcStr>) -> bool {
-        match untyped_strings(ac) {
-            Some(u) => merged.ont.i().contains(&u) || self.untyped.contains(&u),
-            None => self.untyped.contains(ac),
-        }
+        let untyped = strings::untyped(ac);
+        merged.ont.i().contains(&*untyped) || self.untyped.contains(&*untyped)
     }
 
     /// `ac` has been added to `merged`.
     pub(crate) fn added(&mut self, ac: &AnnotatedComponent<RcStr>) {
-        if let Some(u) = untyped_strings(ac) {
-            self.untyped.insert(u);
-        }
+        self.untyped.extend(under_another_typing(ac));
+    }
+}
+
+/// `ac` in the form it is compared in, where that is not the one it has.
+fn under_another_typing(ac: &AnnotatedComponent<RcStr>) -> Option<AnnotatedComponent<RcStr>> {
+    match strings::untyped(ac) {
+        Cow::Owned(untyped) => Some(untyped),
+        Cow::Borrowed(_) => None,
     }
 }
 
 /// Merge `other`'s contents into `merged` honoring `opts`: keep only the primary
 /// ontology's identity (the OFN writer rejects multiple ontology IRIs);
 /// ontology-level annotations from secondaries are dropped unless
-/// `include_annotations` is set.
+/// `include_annotations` is set. The result is written with the primary's
+/// prefixes: those of the others say how their own documents are written.
 pub fn merge_into(merged: &mut Model, other: &Model, opts: &MergeOptions) {
+    let state = strings::agree(merged, other);
     let mut present = MergedAxioms::of(merged);
 
     // A merge keeps the primary's header: its identity, or none where the
@@ -715,7 +694,15 @@ pub fn merge_into(merged: &mut Model, other: &Model, opts: &MergeOptions) {
     // ontology annotations are added under `--include-annotations`, as the
     // ontology adds annotations, in the order the other's readers see them.
     if opts.include_annotations {
-        crate::owlapi_annotations::add(&mut merged.ont, crate::owlapi_annotations::held_by(&other.ont));
+        let held = crate::owlapi_annotations::held_by(&other.ont).into_iter().map(|a| {
+            let held = Component::OntologyAnnotation(horned_owl::model::OntologyAnnotation(a)).into();
+            state(&held).into_owned().component
+        });
+        let added = held.filter_map(|c| match c {
+            Component::OntologyAnnotation(a) => Some(a.0),
+            _ => None,
+        });
+        crate::owlapi_annotations::add(&mut merged.ont, added);
     }
 
     for component in other.ont.iter() {
@@ -731,21 +718,11 @@ pub fn merge_into(merged: &mut Model, other: &Model, opts: &MergeOptions) {
                 if present.holds(merged, component) {
                     continue;
                 }
-                merged.ont.insert(component.clone());
-                present.added(component);
+                let component = state(component).into_owned();
+                present.added(&component);
+                merged.ont.insert(component);
             }
         }
-    }
-
-
-    // Carry over any prefixes declared by the additional inputs — both the
-    // formal prefix map and the `xmlns:` bindings an RDF/XML input surfaces in
-    // `idspaces` (a component's non-OBO prefix, e.g. a brain-atlas taxonomy).
-    for (prefix, value) in other.prefixes.mappings() {
-        let _ = merged.prefixes.add_prefix(prefix, value);
-    }
-    for (prefix, ns) in &other.idspaces {
-        let _ = merged.prefixes.add_prefix(prefix, ns);
     }
 
     carry_shared_anon(merged, other);
@@ -762,9 +739,9 @@ pub fn merge_into(merged: &mut Model, other: &Model, opts: &MergeOptions) {
 ///
 /// Public because the BUILD merges by a different route (`build::merge_loaded_into`,
 /// which streams a file's axioms into the threaded model rather than building a
-/// merge result). That route must carry this alongside prefixes and idspaces, or a
-/// product like EFO's `build/efo.owl` loses MONDO's shared relax nodes and shifts
-/// every blank-node id after the first of them.
+/// merge result). That route must carry this too, or a product like EFO's
+/// `build/efo.owl` loses MONDO's shared relax nodes and shifts every blank-node id
+/// after the first of them.
 pub(crate) fn carry_shared_anon(merged: &mut Model, other: &Model) {
     for (owner, keys) in &other.owl_shared_owners {
         merged.owl_shared_owners.entry(owner.clone()).or_default().extend(keys.iter().cloned());

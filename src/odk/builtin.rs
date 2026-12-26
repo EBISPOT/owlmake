@@ -1209,6 +1209,7 @@ pub fn model(
     under: super::makefile::Under,
 ) -> Result<MakeModel> {
     let mut m = MakeModel::with_flags(dir, overrides, under);
+    m.starts_a_make = true;
     let mut b = Build { m: &mut m };
     // What the repository wants said before anything else.
     if !config.custom_makefile_header.trim().is_empty() {

@@ -5424,8 +5424,8 @@ fn a_pattern_rule_only_the_off_half_has_makes_nothing_with_the_switch_on() {
 
 /// What make does with a rule and no plan states is refused by name, for the
 /// target it is about: nothing is made on the way to it, it is refused however new
-/// a file of its name is, and every other target is made. With the Makefile and
-/// from the file alone.
+/// a file of its name is, and under `-k` every other target is made. With the
+/// Makefile and from the file alone.
 #[test]
 fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
     let root = scratch("refused_target");
@@ -5497,9 +5497,10 @@ fn a_target_no_plan_can_state_is_refused_and_the_others_are_made() {
 /// What a run's command line gives a variable stands in the place of what a line
 /// gives one target, as it does in the place of what every other target has. What the
 /// run's environment gives does not, and nor does a command line where the line says
-/// `override`. A variable nothing gives the other targets is the environment's for them
-/// and not for this one, so a run whose command line gives it is refused where it would
-/// make the target, by the variable. With the Makefile and from the file alone.
+/// `override`. A variable nothing gives the other targets, or that they have only a
+/// default of, is the environment's for them and not for this one, so a run whose command
+/// line gives it is refused where it would make the target, by the variable. With the
+/// Makefile and from the file alone.
 #[test]
 fn a_command_line_gives_a_variable_of_one_target_as_it_does_any() {
     let root = scratch("own_variable_given");
@@ -5514,7 +5515,14 @@ fn a_command_line_gives_a_variable_of_one_target_as_it_does_any() {
                     \techo \"$(V)\" > $@\n\
                     alone.txt: W = its own\n\
                     alone.txt:\n\
-                    \techo \"$(W)\" > $@\n";
+                    \techo \"$(W)\" > $@\n\
+                    PART ?= one\n\
+                    D ?= $(PART)-made\n\
+                    made.txt: D = its own\n\
+                    made.txt:\n\
+                    \techo \"$(D)\" > $@\n\
+                    rest.txt:\n\
+                    \techo \"$(D)\" > $@\n";
     let err = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).to_string();
     // The target, what the run gives it, and what it then holds.
     for (target, given, holds) in [
@@ -5526,6 +5534,9 @@ fn a_command_line_gives_a_variable_of_one_target_as_it_does_any() {
         ("other.txt", "V=given", Some("given\n")),
         ("alone.txt", "W=its own", Some("its own\n")),
         ("alone.txt", "W=given", None),
+        ("made.txt", "D=its own", Some("its own\n")),
+        ("made.txt", "D=given", None),
+        ("rest.txt", "D=given", Some("given\n")),
     ] {
         for how in ["with the Makefile", "from the file alone"] {
             let _ = std::fs::remove_dir_all(&root);

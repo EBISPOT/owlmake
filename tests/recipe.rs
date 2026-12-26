@@ -72,6 +72,37 @@ fn external_script_resolves_bundled_tool_via_shim() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `egrep` and `fgrep` are owlmake's `grep -E` and `grep -F`, on a recipe's line and in a
+/// script it runs, whether or not the machine has either.
+#[test]
+fn egrep_and_fgrep_are_grep_with_its_syntax() {
+    let dir = workdir("egrep");
+    std::fs::write(dir.join("in.txt"), "id: X:1\nname: a\nxref: a|b\n").unwrap();
+    std::fs::write(dir.join("nested.sh"), "#!/bin/sh\negrep '^(id|name):' in.txt\nfgrep 'a|b' in.txt\n").unwrap();
+    // An `egrep` of the machine's, which would say so.
+    let machines = dir.join("bin");
+    std::fs::create_dir_all(&machines).unwrap();
+    for name in ["egrep", "fgrep"] {
+        std::fs::write(machines.join(name), "#!/bin/sh\necho the machine\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(machines.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    let path = format!("{}:{}", machines.display(), std::env::var("PATH").unwrap());
+    let run = |line: &str| {
+        let environment = [("PATH".to_string(), Some(path.clone()))];
+        recipe::run_line(line, &dir, Path::new(BIN), "robot", &environment).expect(line);
+    };
+    run("egrep '^(id|name):' in.txt > line.txt; fgrep 'a|b' in.txt >> line.txt");
+    run("sh nested.sh > script.txt");
+    for out in ["line.txt", "script.txt"] {
+        assert_eq!(std::fs::read_to_string(dir.join(out)).unwrap(), "id: X:1\nname: a\nxref: a|b\n", "{out}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `&&`/`;`-separated commands run in sequence, and a line that fails is an error.
 #[test]
 fn commands_run_in_sequence_and_a_line_that_fails_is_an_error() {
@@ -542,6 +573,94 @@ fn a_robot_line_opens_over_its_input_file_before_an_input_iri() {
         );
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Hold what each of `commands` writes to a file of `fixture`'s `robot` folder, run as a
+/// command and as the recipe of a build from the plan alone. A command is given with the
+/// name of its output and that of the file it is held to; the fixture's other files are
+/// where it runs. Returns that directory.
+fn written_as_robot_writes(fixture: &str, commands: &[(String, String, String)]) -> PathBuf {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
+    let dir = workdir(fixture);
+    for file in std::fs::read_dir(&fixtures).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()) {
+        std::fs::copy(&file, dir.join(file.file_name().unwrap())).unwrap();
+    }
+    let same = |by: &str| {
+        for (command, wrote, robot) in commands {
+            let read = |path: PathBuf| std::fs::read_to_string(path).unwrap_or_default();
+            let recorded = std::fs::read_to_string(fixtures.join("robot").join(robot)).unwrap();
+            assert_eq!(read(dir.join(by).join(wrote)), recorded, "{by}: {command} -> {wrote}");
+        }
+    };
+    let om = |line: &str| {
+        let args: Vec<&str> = line.split(' ').collect();
+        let out = std::process::Command::new(BIN).args(args).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "om {line}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    std::fs::create_dir_all(dir.join("command")).unwrap();
+    for (command, wrote, _) in commands {
+        om(&format!("{command} -o command/{wrote}"));
+    }
+    same("command");
+
+    let targets: Vec<String> = commands.iter().map(|(_, wrote, _)| format!("build/{wrote}")).collect();
+    let mut makefile = format!("all: {}\n", targets.join(" "));
+    for ((command, _, _), target) in commands.iter().zip(&targets) {
+        makefile += &format!("\n{target}:\n\tmkdir -p build && robot {command} -o $@\n");
+    }
+    std::fs::write(dir.join("Makefile"), makefile).unwrap();
+    om("make --plan-only --regenerate");
+    std::fs::remove_file(dir.join("Makefile")).unwrap();
+    om("make all");
+    same("build");
+    dir
+}
+
+/// What a merge writes has the identity of its first input and the prefixes that one
+/// declares, and none of the others'. An empty file, whatever its name, is an ontology
+/// with neither, first or on its own, and only an empty JSON file is refused. As ROBOT
+/// 1.9.10 writes them (`scripts/gen_merge_first_input_fixture.sh`).
+#[test]
+fn a_merge_is_written_as_its_first_input() {
+    let mut merges: Vec<(String, String, String)> = Vec::new();
+    for first in ["empty.ttl", "bare.ofn"] {
+        for format in ["ttl", "ofn", "owl", "obo", "owx"] {
+            let file = format!("{first}.{format}");
+            merges.push((format!("merge -i {first} -i second.ttl"), file.clone(), file));
+        }
+    }
+    for first in ["stamp", "blank.ofn"] {
+        let merge = format!("merge -i {first} -i second.ttl");
+        merges.push((merge, format!("{first}.ttl"), "empty.ttl.ttl".to_string()));
+    }
+    merges.push(("merge -i empty.ttl -i stamp".into(), "nothing.ttl".into(), "nothing.ttl".into()));
+    let dir = written_as_robot_writes("merge-first-input", &merges);
+    let refused = ["merge", "-i", "empty.json", "-i", "second.ttl", "-o", "none.ttl"];
+    let out = std::process::Command::new(BIN).args(refused).current_dir(&dir).output().unwrap();
+    assert!(!out.status.success() && !dir.join("none.ttl").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The strings of a merge keep the datatype their own document gives them, which their
+/// order goes by, whichever input is the Turtle one, and so do those of an import. An
+/// axiom both inputs state is there once under either typing, wherever its strings
+/// stand, and `unmerge` takes it out again. As ROBOT 1.9.10 writes them
+/// (`scripts/gen_merge_strings_fixture.sh`).
+#[test]
+fn a_merge_keeps_the_datatype_of_each_inputs_strings() {
+    let case = |command: &str, name: &str| (command.to_string(), name.to_string(), name.to_string());
+    let mut commands = vec![
+        case("merge -i a.ofn -i c.ttl unmerge -i c.ttl", "unmerged.ofn"),
+        case("merge -i a.ofn -i c.ttl --annotate-derived-from true", "derived.ofn"),
+    ];
+    for format in ["ttl", "ofn", "owl", "omn"] {
+        commands.push(case("merge -i a.ofn -i c.ttl", &format!("typed-second.{format}")));
+        commands.push(case("merge -i a.ttl -i c.ofn", &format!("typed-first.{format}")));
+    }
+    for format in ["ttl", "ofn"] {
+        commands.push(case("reason -i root.ofn", &format!("typed-import.{format}")));
+    }
+    let _ = std::fs::remove_dir_all(written_as_robot_writes("merge-strings", &commands));
 }
 
 /// A merge reads each input once for each time the command names it. The input
@@ -2900,7 +3019,7 @@ fn a_build_that_fails_exits_2() {
 }
 
 /// A target that failed is reported failed by every path that reaches it in the
-/// same run, and is not built again. `broken.obo` is made by the recipe of
+/// same run, which goes on past it (`-k`), and is not built again. `broken.obo` is made by the recipe of
 /// `broken.txt` (`made_by`), as chebi_obo_slim's `chebi_slim.obo` is by that of
 /// `chebi_slim.owl`, so `all` reaches `broken.txt` once as its own prerequisite
 /// and again through `broken.obo`. The second is the same failure, not a pass.
@@ -2910,7 +3029,7 @@ fn a_target_that_failed_is_reported_failed_wherever_it_is_reached_again() {
     let targets = "  - target: broken.txt\n    steps:\n      - op: shell\n        command: echo tried >> tries.txt && exit 3\n\
                    \x20 - target: broken.obo\n    needs: [broken.txt]\n    made_by: broken.txt\n\
                    \x20 - target: all\n    needs: [broken.txt, broken.obo]\n";
-    let (ok, err) = make_own_plan_stating(&root, "phony: [all]\n", targets, &["all"]);
+    let (ok, err) = make_own_plan_stating(&root, "phony: [all]\n", targets, &["-k", "all"]);
     assert!(!ok, "the build succeeded:\n{err}");
     assert!(!err.contains("[PASS] broken.txt"), "a target that failed was reported passed:\n{err}");
     assert!(err.contains("[FAIL] broken.txt: `broken.txt` failed earlier in this run"), "the second path to the target that failed did not report it:\n{err}");
