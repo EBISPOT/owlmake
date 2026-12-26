@@ -60,7 +60,7 @@ pub(crate) fn lines<'a>(recipe: &Recipe<'a, '_>) -> Vec<CommandLine<'a>> {
     out.write(steps);
     out.end_chain();
     let mut lines = out.done;
-    if let Some(Line::Chain { commands, printed_to }) = lines.iter_mut().rev().find(|l| matches!(l, Line::Chain { .. })) {
+    if let Some(Line::Chain { commands, printed_to, .. }) = lines.iter_mut().rev().find(|l| matches!(l, Line::Chain { .. })) {
         if recipe.writes_at_the_end {
             write_at_the_end(commands, target);
         }
@@ -103,18 +103,23 @@ fn shown(text: &str) -> String {
 enum Line<'a> {
     /// The line of one step.
     Of { text: String, step: &'a Step },
-    /// The ontology commands one program is given, and the file what it prints
-    /// goes to.
-    Chain { commands: Vec<Command>, printed_to: Option<&'a str> },
+    /// The ontology commands one program is given, the catalog it opens its
+    /// documents by where that is not the plan's, and the file what it prints goes
+    /// to.
+    Chain { commands: Vec<Command>, catalog: Option<String>, printed_to: Option<&'a str> },
 }
 
 impl<'a> Line<'a> {
     fn said(self, launcher: &str) -> CommandLine<'a> {
         match self {
             Line::Of { text, step } => CommandLine { text: shown(&text), step: Some(step) },
-            Line::Chain { commands, printed_to } => {
+            Line::Chain { commands, catalog, printed_to } => {
+                let program = match &catalog {
+                    Some(file) => opening_by(launcher, file),
+                    None => launcher.to_string(),
+                };
                 let words = commands.iter().flat_map(|c| c.words.iter()).map(|w| word(w));
-                let mut text = std::iter::once(launcher.to_string()).chain(words).collect::<Vec<_>>().join(" ");
+                let mut text = std::iter::once(program).chain(words).collect::<Vec<_>>().join(" ");
                 if let Some(file) = printed_to {
                     text = into_file(text, file, false);
                 }
@@ -122,6 +127,18 @@ impl<'a> Line<'a> {
             }
         }
     }
+}
+
+/// The ontology command `launcher` with `catalog` in place of the one it names: what
+/// it is given ahead of its commands holds for each of them.
+fn opening_by(launcher: &str, catalog: &str) -> String {
+    let mut words = crate::odk::robot::tokenize(launcher);
+    while let Some(at) = words.iter().position(|w| w == "--catalog" || w.starts_with("--catalog=")) {
+        let given = if words[at] == "--catalog" { 2 } else { 1 };
+        words.drain(at..(at + given).min(words.len()));
+    }
+    words.extend(["--catalog".to_string(), catalog.to_string()]);
+    words.iter().map(|w| word(w)).collect::<Vec<_>>().join(" ")
 }
 
 /// One command of a chain.
@@ -149,7 +166,7 @@ struct Chain {
     commands: Vec<Command>,
     /// The prefix options in force.
     prefixes: Vec<String>,
-    /// The catalog the first command names, until it is written.
+    /// The catalog the chain opens its documents by, where that is not the plan's.
     catalog: Option<String>,
 }
 
@@ -173,7 +190,7 @@ impl<'a> Lines<'a, '_> {
 
     fn end_chain(&mut self) {
         if let Some(chain) = self.chain.take().filter(|chain| !chain.commands.is_empty()) {
-            self.done.push(Line::Chain { commands: chain.commands, printed_to: None });
+            self.done.push(Line::Chain { commands: chain.commands, catalog: chain.catalog, printed_to: None });
         }
     }
 
@@ -204,9 +221,6 @@ impl<'a> Lines<'a, '_> {
         for input in inputs {
             words.push(if is_address(&input) { "--input-iri" } else { "--input" }.to_string());
             words.push(input);
-        }
-        if let Some(catalog) = chain.catalog.take() {
-            words.extend(["--catalog".to_string(), catalog]);
         }
         words.extend(options);
         chain.commands.push(Command { words, output: None, keeps: false });
@@ -260,7 +274,12 @@ impl<'a> Lines<'a, '_> {
                     self.chain().opens = None;
                 }
                 let name = if name == "create-species-subset" { "uberon:create-species-subset" } else { name };
-                let command = self.command(name, &[], args.clone());
+                // The chain says by which catalog it opens its documents.
+                let mut args = args.clone();
+                if let Some(at) = args.windows(2).position(|w| w[0] == "--catalog" && self.chain().catalog.as_ref() == Some(&w[1])) {
+                    args.drain(at..at + 2);
+                }
+                let command = self.command(name, &[], args);
                 // A report, or a table: its options say where it goes.
                 (command.output, command.keeps) = (Some(String::new()), true);
             }
@@ -292,7 +311,7 @@ impl<'a> Lines<'a, '_> {
             }
             // What a capture prints stands where the steps take it, and what a recipe
             // exports, or which of several rules it is, is in no line of it.
-            Step::Capture { .. } | Step::Export { .. } | Step::Rule { .. } | Step::Inert(_) => {}
+            Step::Capture { .. } | Step::Export { .. } | Step::Rule { .. } | Step::Inert(_) | Step::NextLine => {}
         }
     }
 

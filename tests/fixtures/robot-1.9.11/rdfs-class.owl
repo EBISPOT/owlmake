@@ -1,0 +1,43 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://example.org/schema#"
+     xml:base="http://example.org/schema"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://example.org/schema"/>
+    <owl:AnnotationProperty rdf:about="#p"/>
+    <rdfs:Class rdf:about="#Alone">
+        <rdfs:label>alone</rdfs:label>
+    </rdfs:Class>
+    <rdfs:Class rdf:about="#Individual">
+        <rdf:type rdf:resource="#Kind"/>
+        <rdfs:label>class and individual</rdfs:label>
+    </rdfs:Class>
+    <rdfs:Class rdf:about="#Twice">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
+    </rdfs:Class>
+    <rdfs:Class rdf:about="#Defined">
+        <owl:equivalentClass>
+            <rdfs:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="#Alone"/>
+                    <rdf:Description rdf:about="#Twice"/>
+                </owl:unionOf>
+            </rdfs:Class>
+        </owl:equivalentClass>
+        <p rdf:resource="http://www.w3.org/2000/01/rdf-schema#Class"/>
+    </rdfs:Class>
+    <rdfs:Class rdf:about="#Noted"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="#Noted"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2000/01/rdf-schema#Class"/>
+        <rdfs:comment>of the type</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="#Defined"/>
+        <owl:annotatedProperty rdf:resource="#p"/>
+        <owl:annotatedTarget rdf:resource="http://www.w3.org/2000/01/rdf-schema#Class"/>
+        <rdfs:comment>of an annotation</rdfs:comment>
+    </owl:Axiom>
+</rdf:RDF>

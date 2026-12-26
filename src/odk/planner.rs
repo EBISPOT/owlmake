@@ -1209,7 +1209,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                 cached,
                 // What it lacks is a fact about the checkout, settled where the
                 // plan is resolved over it ([`crate::plan::gaps::import_state`]).
-                gaps: Vec::new(),
+                absent: None,
                 product: Some(p.clone()),
                 mirror_steps: mirror_steps(repo, &p.id),
                 mirror_inputs: mirror_inputs(repo, &p.id),
@@ -1286,6 +1286,7 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
                     order_only: vec![],
                     steps: vec![],
                     gaps: vec![],
+                    absent: Vec::new(),
                     missing_rule: true,
                     side_effect_only: false,
                     stdout_file: None,
@@ -1439,8 +1440,8 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             imports.iter().filter(|i| !i.steps.is_empty()).map(|i| i.output.clone()).collect();
         let recipes = crate::plan::gaps::Recipes::of(artefacts.iter().chain(prerequisites.iter()));
         for a in artefacts.iter_mut().chain(prerequisites.iter_mut()) {
-            a.gaps.extend(crate::plan::gaps::term_file_gaps(&repo.dir, &a.steps, &planned, &recipes));
-            a.gaps.extend(crate::plan::gaps::prerequisite_gaps(
+            a.absent.extend(crate::plan::gaps::absent_term_files(&repo.dir, &a.steps, &planned, &recipes));
+            a.absent.extend(crate::plan::gaps::absent_prerequisites(
                 &repo.dir, &a.target, &a.needs, &planned, &phony, &products, &recipes,
             ));
         }
@@ -1560,12 +1561,14 @@ fn rules_as_resolved(repo: &OdkRepo, only: &[String]) -> Result<Plan> {
             edit_file_in_use(artefacts.iter().chain(&with_patterns))
         }
     };
-    // The catalog the rules read, as the configuration names it (`CATALOG`,
-    // which the standard build sets from the `catalog_file` option). A
-    // configuration that names none has the conventional catalog; a build of
-    // the repository's own names its own or has none.
+    // The catalog the rules read, as the configuration names it: in the command
+    // `$(ROBOT)` is (`robot --catalog FILE`), or in `CATALOG`, which the standard
+    // build sets from the `catalog_file` option. A configuration that names none
+    // has the conventional catalog; a build of the repository's own names its own
+    // or has none.
     let catalog_file = {
-        let named = make.expand("$(CATALOG)").trim().to_string();
+        let of_the_launcher = robot::launcher_catalog(&robot::tokenize(&robot_prefix));
+        let named = of_the_launcher.unwrap_or_else(|| make.expand("$(CATALOG)")).trim().to_string();
         if !named.is_empty() {
             Some(named)
         } else if repo.own_build() {
@@ -2200,6 +2203,12 @@ fn read_own_catalog(plan: &mut Plan) {
                 options.retain(|o| !names_own(o));
                 !options.is_empty()
             }
+            Step::OwlmakeCli { name, args, .. } if name != "make" => {
+                if let Some(at) = args.windows(2).position(|w| w[0] == "--catalog" && is_own(&w[1])) {
+                    args.drain(at..at + 2);
+                }
+                true
+            }
             Step::Branch { then_steps, else_steps, .. } => {
                 read(then_steps, names_own, is_own);
                 read(else_steps, names_own, is_own);
@@ -2576,6 +2585,7 @@ fn plan_rule_read(
             order_only: Vec::new(),
             steps: Vec::new(),
             gaps: Vec::new(),
+            absent: Vec::new(),
             missing_rule: false,
             side_effect_only: false,
             stdout_file: None,
@@ -2663,6 +2673,8 @@ fn plan_rule_read(
     // `--input`, so a `merge` that leads such a line REPLACES the model rather
     // than adding to it.
     let mut command_lines = 0usize;
+    // Whether something since the end of a line was last stated can fail.
+    let mut can_fail = false;
     // The commands whose output the steps take, run before the first of them.
     let mut captures = super::makefile::Captures::default();
     // Whether any recipe line names the target as something it writes: `$@`
@@ -2742,7 +2754,7 @@ fn plan_rule_read(
                 saw_robot_line = true;
                 recipe_input = first_robot_input(&expanded, robot_prefix)
                     .filter(|file| owlmakes_own || !crate::build::recipe::has_shell_expansion(file))
-                    .map(|file| first_prerequisite(&file, target));
+                    .map(|file| parked.from_the_build_dir(first_prerequisite(&file, target)));
             }
         }
         if stdout_file.is_none() && !as_lines {
@@ -2837,6 +2849,11 @@ fn plan_rule_read(
         if !line_steps.is_empty() {
             command_lines += 1;
         }
+        if can_fail && !line_steps.iter().all(|s| matches!(s, Step::Inert(_))) {
+            steps.push(Step::NextLine);
+            can_fail = false;
+        }
+        can_fail |= !line_steps.iter().all(crate::plan::lines::cannot_fail);
         steps.extend(line_steps);
     }
     let (named, process) = (names_read_in_the_shell(&steps), steps.iter().any(has_an_environment));
@@ -2872,7 +2889,8 @@ fn plan_rule_read(
         && !make.asks_its_level
         && make.handed.is_empty()
         && steps.iter().all(|s| {
-            matches!(s, Step::OwlmakeCli { name, environment, .. } if name == "make" && environment.is_empty())
+            matches!(s, Step::NextLine)
+                || matches!(s, Step::OwlmakeCli { name, environment, .. } if name == "make" && environment.is_empty())
         });
     if all_make {
         let args: Vec<&String> = steps
@@ -2889,6 +2907,7 @@ fn plan_rule_read(
         }
     }
     resolve_build_config_branches(&mut steps, repo);
+    crate::plan::lines::tidy(&mut steps);
     if !steps.is_empty() {
         let mut exported = make.own_exports(target, &autos, &mut captures);
         exported.extend(environment);
@@ -2901,7 +2920,7 @@ fn plan_rule_read(
     }
     // Step-level gaps only. Term-file gaps need the full set of planned targets,
     // which does not exist yet, so they are added once at the end of `build` —
-    // by `crate::plan::gaps::term_file_gaps`, the same function the loader calls,
+    // by `crate::plan::gaps::absent_term_files`, the same function the loader calls,
     // so a plan cannot report different gaps depending on how it was obtained.
     let gaps: Vec<String> = steps.iter().flat_map(|s| s.gaps()).collect();
     // Only a recipe that THREADS A MODEL can be side-effect only in the sense
@@ -2930,6 +2949,7 @@ fn plan_rule_read(
         order_only,
         steps,
         gaps,
+        absent: Vec::new(),
         missing_rule: false,
         side_effect_only,
         stdout_file,
@@ -3329,8 +3349,8 @@ fn default_targets(
     if crate::plan::reaches(std::slice::from_ref(&goal), &needs_of, &|t| make.gives_a_variable(t)) {
         return vec![goal];
     }
-    // The release in the order a build of the goal makes it.
-    let release = crate::plan::artefacts_as_made(artefacts, &members, &needs_of);
+    // The release in the order a build of the goal comes to it.
+    let release = crate::plan::artefacts_as_reached(artefacts, &members, &needs_of);
     // Whether the goal is the release. Only then does the release pipeline run,
     // so only then are the targets it covers left to it.
     let reaches_release = {
@@ -5105,7 +5125,7 @@ const PATTERN_SWITCHES: [&str; 1] = ["PAT"];
 /// Named whether or not the tree holds it, so a catalog added after the plan
 /// was written is read by the next build; a build that finds none there
 /// resolves imports as it does with no catalog.
-const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
+pub(super) const CONVENTIONAL_CATALOG: &str = "catalog-v001.xml";
 
 /// The query the ODK runs over the COMMITTED `definitions.owl` to seed the
 /// import when patterns are not regenerated (`PAT=false`).
@@ -6003,6 +6023,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             Step::Op(ann_primary()),
         ],
         gaps: vec![],
+        absent: Vec::new(),
         missing_rule: false,
         side_effect_only: false,
         stdout_file: None,
@@ -6037,6 +6058,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
             Step::Op(ann(&base_target)),
         ],
         gaps: vec![],
+        absent: Vec::new(),
         missing_rule: false,
         side_effect_only: false,
         stdout_file: None,
@@ -6065,6 +6087,7 @@ fn build_edit_only(repo: &OdkRepo, only: &[String]) -> Plan {
         order_only: vec![],
         steps: vec![Step::Op(Op::Convert { format: Some(fmt.clone()), clean_obo: None, output: None, check: None })],
             gaps: vec![],
+            absent: Vec::new(),
             missing_rule: false,
         side_effect_only: false,
             stdout_file: None,
@@ -6504,7 +6527,7 @@ fn mirror_only(repo: &OdkRepo, id: &str, source: String, steps: Vec<Step>) -> Im
         output: String::new(),
         steps: Vec::new(),
         cached: repo.dir.join(format!("{}/{id}.owl", mirror_dir(&repo.make))).exists(),
-        gaps: Vec::new(),
+        absent: None,
         product: None,
         mirror_steps: steps,
         mirror_inputs: mirror_inputs(repo, id),
@@ -7461,6 +7484,19 @@ fn changes_model(step: &Step) -> bool {
 /// the same IRI — there the order is the meaning.
 fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn Fn(&str) -> bool) {
     use crate::build::recipe::FileOp;
+    // Where a line ends says nothing of what its steps do. Each end is taken out as the
+    // place of the step after it, and put back there while there is one.
+    let mut ends: Vec<usize> = Vec::new();
+    let mut at = 0;
+    steps.retain(|s| {
+        let is_end = matches!(s, Step::NextLine);
+        if is_end {
+            ends.push(at);
+        } else {
+            at += 1;
+        }
+        !is_end
+    });
     let same_file = |a: &str, b: &str| {
         std::path::Path::new(a).file_name() == std::path::Path::new(b).file_name()
     };
@@ -7541,6 +7577,8 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
             continue;
         }
         let Step::Op(robot::Op::Annotate(b)) = steps.remove(i + 1) else { unreachable!() };
+        ends.retain(|end| *end != i + 1);
+        ends.iter_mut().filter(|end| **end > i + 1).for_each(|end| *end -= 1);
         let Step::Op(robot::Op::Annotate(a)) = &mut steps[i] else { unreachable!() };
         a.ontology_iri = a.ontology_iri.take().or(b.ontology_iri);
         a.version_iri = a.version_iri.take().or(b.version_iri);
@@ -7548,6 +7586,10 @@ fn fold_output_bookkeeping(steps: &mut Vec<Step>, target: &str, is_target: &dyn 
         a.link_annotations.extend(b.link_annotations);
         a.language_annotations.extend(b.language_annotations);
         a.typed_annotations.extend(b.typed_annotations);
+    }
+    let held = steps.len();
+    for end in ends.into_iter().rev().filter(|end| (1..held).contains(end)) {
+        steps.insert(end, Step::NextLine);
     }
 }
 
