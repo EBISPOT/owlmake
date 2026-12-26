@@ -196,3 +196,41 @@ fn an_import_is_fetched_once_in_a_build() {
     }
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// Every command of a build on eight threads starts, whatever its threads have
+/// reserved for their stacks: here a third of the machine's memory each, of which
+/// next to none is used. Where a C library puts no guard mapping between two stacks,
+/// as glibc 2.42 and later do not, stacks beside each other are one mapping larger
+/// than the memory there is, and a system refuses to copy the process. Elsewhere
+/// this holds however a command is started.
+#[test]
+fn every_command_of_a_parallel_build_starts() {
+    const TARGETS: usize = 8;
+    let base = scratch("commands");
+    let targets: Vec<String> = (0..TARGETS).map(|i| format!("m{i}.txt")).collect();
+    let rules: String = (0..TARGETS).map(|i| format!("m{i}.txt:\n\tsleep 0.2\n\techo {i} > $@\n\n")).collect();
+    let given = [("Makefile", format!("all: every.txt\n\nevery.txt: {}\n\tcat $^ > $@\n\n{rules}", targets.join(" ")))];
+    let given = planned(&base.join("source"), &given);
+
+    let memory = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let kib = |line: &str| line.split_whitespace().nth(1).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+    let total: u64 = memory.lines().filter(|l| l.starts_with("MemTotal") || l.starts_with("SwapTotal")).map(kib).sum();
+    let stack = (total / 1024 / 1024 / 3).max(4).to_string();
+    for round in 0..5 {
+        let dir = base.join(format!("round{round}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (file, bytes) in &given {
+            std::fs::write(dir.join(file), bytes).unwrap();
+        }
+        let out = Command::new(env!("CARGO_BIN_EXE_om"))
+            .args(["make", "-j8", "every.txt"])
+            .current_dir(&dir)
+            .env("OWLMAKE_STACK_GIB", &stack)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "round {round}, with stacks of {stack} GiB:\n{said}");
+        assert_eq!(std::fs::read_to_string(dir.join("every.txt")).unwrap().lines().count(), TARGETS);
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
