@@ -1,7 +1,7 @@
 //! End-to-end tests for the Ubergraph pipeline: classify a small ontology,
 //! materialize the redundant relation graph, prune it to the non-redundant
 //! graph, and check both against hand-computed expectations. The invariants
-//! asserted here — full closure, non-redundant ⊆ redundant, no reflexive edges
+//! asserted here — full closure, non-redundant ⊆ redundant, no class below itself
 //! after pruning — are the ones that must hold at full OBO release scale.
 
 use std::collections::HashSet;
@@ -62,7 +62,7 @@ fn fixture() -> (Model, HashSet<String>) {
 fn redundant_graph_is_the_full_closure() {
     let (m, _) = fixture();
     let r = Reasoner::classify_linked(&m);
-    let g = edges::redundant_graph(&r, &HashSet::new());
+    let g = edges::redundant_graph(&m, &r, &HashSet::new());
 
     let sc = iri::RDFS_SUBCLASS_OF.to_string();
     let part_of = format!("{OBO}part_of");
@@ -86,7 +86,7 @@ fn redundant_graph_is_the_full_closure() {
 fn nonredundant_prunes_inherited_transitive_and_reflexive() {
     let (m, transitive) = fixture();
     let r = Reasoner::classify_linked(&m);
-    let redundant = edges::redundant_graph(&r, &HashSet::new());
+    let redundant = edges::redundant_graph(&m, &r, &HashSet::new());
     let subprop = vec![(format!("{OBO}in_deep_part_of"), format!("{OBO}part_of"))];
     let nr = prune::nonredundant(&redundant, &transitive, &subprop);
 
@@ -114,7 +114,7 @@ fn nonredundant_prunes_inherited_transitive_and_reflexive() {
 fn information_content_is_well_defined_and_ordered() {
     let (m, _) = fixture();
     let r = Reasoner::classify_linked(&m);
-    let redundant = edges::redundant_graph(&r, &HashSet::new());
+    let redundant = edges::redundant_graph(&m, &r, &HashSet::new());
     let lines = ic::information_content(&redundant);
 
     // Every class gets an IC and a reference count.

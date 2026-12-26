@@ -227,7 +227,7 @@ fn relation_scores(model: &crate::model::Model) -> Vec<(String, usize, f64)> {
     // An empty property set means "materialize over every object property", which
     // is what a full relation graph requires.
     let all_props: HashSet<String> = HashSet::new();
-    let redundant = crate::ubergraph::edges::redundant_graph(&reasoner, &all_props);
+    let redundant = crate::ubergraph::edges::redundant_graph(model, &reasoner, &all_props);
     status!("information-content: relation graph has {} edge(s)", redundant.len());
     crate::ubergraph::ic::reference_ic(&redundant)
 }

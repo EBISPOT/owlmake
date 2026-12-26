@@ -1,0 +1,66 @@
+Prefix(:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/self-links.owl>
+
+# A restriction on the class itself, and what a subclass takes from it.
+Declaration(Class(:stated))
+Declaration(Class(:stated-sub))
+Declaration(ObjectProperty(:part_of))
+SubClassOf(:stated ObjectSomeValuesFrom(:part_of :stated))
+SubClassOf(:stated-sub :stated)
+
+# A cycle, of a transitive property and of one that is not.
+Declaration(Class(:cycle-1))
+Declaration(Class(:cycle-2))
+Declaration(Class(:beyond-cycle))
+Declaration(Class(:open-1))
+Declaration(Class(:open-2))
+Declaration(ObjectProperty(:inside))
+Declaration(ObjectProperty(:beside))
+TransitiveObjectProperty(:inside)
+SubClassOf(:cycle-1 ObjectSomeValuesFrom(:inside :cycle-2))
+SubClassOf(:cycle-2 ObjectSomeValuesFrom(:inside :cycle-1))
+SubClassOf(:cycle-2 ObjectSomeValuesFrom(:inside :beyond-cycle))
+SubClassOf(:open-1 ObjectSomeValuesFrom(:beside :open-2))
+SubClassOf(:open-2 ObjectSomeValuesFrom(:beside :open-1))
+
+# A property chain that comes back to its start, and a superproperty of what it makes.
+Declaration(Class(:chain-1))
+Declaration(Class(:chain-2))
+Declaration(ObjectProperty(:first))
+Declaration(ObjectProperty(:second))
+Declaration(ObjectProperty(:composed))
+Declaration(ObjectProperty(:above-composed))
+SubObjectPropertyOf(ObjectPropertyChain(:first :second) :composed)
+SubObjectPropertyOf(:composed :above-composed)
+SubClassOf(:chain-1 ObjectSomeValuesFrom(:first :chain-2))
+SubClassOf(:chain-2 ObjectSomeValuesFrom(:second :chain-1))
+
+# A filler below the class, one equivalent to it, and a range it takes.
+Declaration(Class(:whole))
+Declaration(Class(:special-whole))
+Declaration(Class(:same-1))
+Declaration(Class(:same-2))
+Declaration(Class(:in-range))
+Declaration(Class(:outside-range))
+Declaration(ObjectProperty(:to-range))
+SubClassOf(:whole ObjectSomeValuesFrom(:part_of :special-whole))
+SubClassOf(:special-whole :whole)
+EquivalentClasses(:same-1 :same-2)
+SubClassOf(:same-1 ObjectSomeValuesFrom(:part_of :same-2))
+ObjectPropertyRange(:to-range :in-range)
+SubClassOf(:in-range ObjectSomeValuesFrom(:to-range :outside-range))
+
+# A self restriction.
+Declaration(Class(:mirror))
+Declaration(ObjectProperty(:reflects))
+SubClassOf(:mirror ObjectHasSelf(:reflects))
+
+# An unsatisfiable class.
+Declaration(Class(:impossible))
+Declaration(Class(:denied))
+SubClassOf(:impossible :denied)
+SubClassOf(:impossible ObjectComplementOf(:denied))
+SubClassOf(:impossible ObjectSomeValuesFrom(:part_of :impossible))
+)

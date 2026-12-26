@@ -15637,6 +15637,28 @@ fn validate_id_ranges_prints_the_policy_as_json() {
     assert!(out.stdout.is_empty(), "{}", String::from_utf8_lossy(&out.stdout));
 }
 
+/// The redundant graph `om ubergraph` writes is the relation graph of the ontology,
+/// each link of a class to itself in it: from a restriction on the class, a cycle, a
+/// property chain, a filler below the class, a range, a self restriction, an
+/// unsatisfiable class, and a reflexive property, which gives none to a class no axiom
+/// names. scripts/gen_relation_graph_fixture.sh records the expected graphs.
+#[test]
+fn ubergraph_writes_the_links_of_a_class_to_itself() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relation-graph");
+    for name in ["self-links", "reflexive"] {
+        let out = tmp(&format!("ubergraph-{name}"));
+        let input = fixtures.join(format!("{name}.ofn"));
+        let ran = bin().args(["ubergraph", "--offline", "-i"]).arg(&input).arg("-o").arg(&out).output().unwrap();
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+        let graph = std::fs::read_to_string(out.join("properties-redundant.nt")).unwrap();
+        let expected = std::fs::read_to_string(fixtures.join(format!("{name}.nt"))).unwrap();
+        let missing: Vec<&str> = expected.lines().filter(|l| !graph.lines().any(|g| g == *l)).collect();
+        let extra: Vec<&str> = graph.lines().filter(|l| !expected.lines().any(|e| e == *l)).collect();
+        assert!(missing.is_empty() && extra.is_empty(), "{name}: missing {missing:#?}, extra {extra:#?}");
+        assert_eq!(graph, expected, "{name}");
+    }
+}
+
 /// `om ubergraph` over one input writes the same bytes every time: a blank node
 /// has a label of its own document's making, and the dataset states when it was
 /// made only where `--created` says so.

@@ -71,6 +71,25 @@ pub(crate) fn translate(model: &Model) -> whelk::whelk::model::TranslatedOntolog
     translated
 }
 
+/// The named classes the reasoner holds: those an axiom it reads names. A class
+/// that is only declared, or only annotated, is not one of them.
+pub(crate) fn held_classes(model: &Model) -> HashSet<String> {
+    let translated = translate(model);
+    let interner = &translated.interner;
+    translated
+        .concept_inclusions
+        .iter()
+        .flat_map(|ci| [ci.subclass, ci.superclass])
+        .chain(translated.role_ranges.iter().map(|rr| rr.range))
+        .flat_map(|c| interner.concept_signature(c))
+        .filter(|&c| is_class(interner, c))
+        .filter_map(|c| match interner.concept_data(c) {
+            ConceptData::AtomicConcept(name) => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// `translated` with the filler of each restriction its axioms read as a
 /// class ([`object_restriction`]), and of each restriction such a filler
 /// names in turn, as a concept the reasoner holds: `F ⊑ F`. The reasoner reads

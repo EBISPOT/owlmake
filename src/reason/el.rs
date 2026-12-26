@@ -241,6 +241,16 @@ pub struct Reasoner {
     probes: Vec<(CId, String)>,
 }
 
+/// A named class that is entailed to be related to itself by an object property.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SelfLink {
+    pub class: String,
+    pub property: String,
+    /// Whether the property relates every class to itself, as a reflexive
+    /// property does.
+    pub of_every_class: bool,
+}
+
 /// Whether classifications on this thread apply the union-elimination completion
 /// rule, for as long as the value returned is held. The rule is sound but lies
 /// outside the plain EL completion calculus, so `--reasoner elk` — what CL, UBERON
@@ -478,9 +488,8 @@ impl Reasoner {
     /// class C and object property R in `props`, return **every** named D such
     /// that `C ⊑ (R some D)` is entailed — not only the most-specific ones.
     /// This is the un-pruned closure the "redundant" graph carries. If `props`
-    /// is empty, all properties are considered. Reflexive property self-edges
-    /// (`C R C`) are omitted; the redundant graph records reflexivity only as
-    /// `C rdfs:subClassOf C` (see [`Reasoner::satisfiable_named_classes`]).
+    /// is empty, all properties are considered. A link of a class to itself
+    /// (`C R C`) is left out; [`Reasoner::self_links`] gives those.
     pub fn materialize_all(
         &self,
         props: &std::collections::HashSet<String>,
@@ -522,8 +531,52 @@ impl Reasoner {
         out
     }
 
-    /// Every satisfiable named class IRI (excluding ⊤/⊥). Used to emit reflexive
-    /// `C rdfs:subClassOf C` edges in the "redundant" graph.
+    /// The links of a class to itself: every `C ⊑ (R some C)` that is entailed,
+    /// for a named class C and an object property R in `props`, or any object
+    /// property if `props` is empty. A cycle of a transitive property, a
+    /// property chain that comes back to its start, a filler that C subsumes
+    /// and a reflexive property each entail one.
+    pub fn self_links(&self, props: &std::collections::HashSet<String>) -> Vec<SelfLink> {
+        assert!(self.linked, "the role links are asked for of a classification without them");
+        let links_back = |r: RId, x: CId| {
+            self.state.r_succ.get(&(r, x)).is_some_and(|ys| ys.iter().any(|&y| self.state.s[y as usize].contains(&x)))
+        };
+        let mut out = Vec::new();
+        for &(r, x) in self.state.r_succ.keys() {
+            let property = &self.role_iri[r as usize];
+            if property.starts_with("__owlmake_aux_role_")
+                || property == OWL_TOP_OP
+                || !props.is_empty() && !props.contains(property)
+            {
+                continue;
+            }
+            if x == TOP || x == BOT || !self.is_named[x as usize] || !links_back(r, x) {
+                continue;
+            }
+            out.push(SelfLink {
+                class: self.class_iri[x as usize].clone().unwrap(),
+                property: property.clone(),
+                of_every_class: links_back(r, TOP),
+            });
+        }
+        out.sort();
+        out
+    }
+
+    /// Every named class IRI (excluding ⊤/⊥), unsatisfiable ones included, sorted.
+    pub fn named_classes(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .named
+            .iter()
+            .filter(|&&c| c != TOP && c != BOT)
+            .filter_map(|&c| self.class_iri[c as usize].clone())
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// Every satisfiable named class IRI (excluding ⊤/⊥), sorted.
     pub fn satisfiable_named_classes(&self) -> Vec<String> {
         let mut out = Vec::new();
         for &c in &self.named {
