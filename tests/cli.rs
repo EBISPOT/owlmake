@@ -9995,6 +9995,19 @@ fn a_header_after_an_expression_with_two_definitions_keeps_its_annotations() {
     }
 }
 
+/// A property that a document also declares an individual, a class or a datatype is a
+/// property in its own axioms, in its assertions and in a restriction whose filler does
+/// not say its kind, whichever it is declared first, and a class or a datatype where one
+/// stands. As ROBOT 1.9.11 writes the document.
+#[test]
+fn a_property_declared_as_something_else_too_keeps_its_kind() {
+    for format in ["ofn", "owl"] {
+        let to = format!("properties-that-are-more.{format}");
+        let made = convert_fixture("properties-that-are-more.owl", &to, &[]);
+        assert_eq!(made, fixture_text(&format!("properties-that-are-more.robot.{format}")), "{format}");
+    }
+}
+
 /// A document that is not RDF leaves nothing unread, whatever the RDF document it
 /// imports does: `--strict` takes it, and nothing is named.
 #[test]

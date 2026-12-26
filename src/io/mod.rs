@@ -1667,7 +1667,7 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         if rdf_cfg.lax { sub_property_kinds(&read.statements, &read.lent, &read.by_range) } else { Default::default() };
     let by_domain = read.annotation_by_domain.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
     let stand_ins = read.stand_ins.iter().map(|&t| (entities::Kind::AnnotationProperty, t));
-    let lent: Vec<(entities::Kind, String)> = read
+    let lent: Vec<(entities::Kind, rdfxml::order::Term)> = read
         .lent
         .iter()
         .chain(&sub_properties.lent)
@@ -1675,21 +1675,18 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         .copied()
         .chain(by_domain)
         .chain(stand_ins)
-        .map(|(kind, t)| (kind, read.statements.name(t).to_string()))
         .collect();
     // Which expressions are one node is a property of the source that every later
     // step needs, and the expressions the statements translate to do not say it.
     let sharing = shared_key::sharing(&read.statements);
     let several = property_kinds::Several::of(&read.statements, &read.sides);
-    let statements = read.statements.into_iter().filter(|t| several.states(t)).chain(lent.iter().map(|(kind, iri)| {
-        use oxigraph::model::{NamedNode, Triple};
-        let named = rdfxml::DECLARED.iter().find(|(_, k)| k == kind).map(|(name, _)| *name).unwrap_or_default();
-        Triple::new(
-            NamedNode::new_unchecked(iri),
-            oxigraph::model::vocab::rdf::TYPE,
-            NamedNode::new_unchecked(named),
-        )
-    }));
+    read.statements.lend(&lent);
+    let mut lent: Vec<(entities::Kind, String)> =
+        lent.into_iter().map(|(kind, t)| (kind, read.statements.name(t).to_string())).collect();
+    let classes_apart = read.statements.declare_properties_last();
+    let iris_stood_for = read.ontologies_apart || !classes_apart.is_empty();
+    lent.extend(classes_apart);
+    let statements = read.statements.into_iter().filter(|t| several.states(t));
     let (rdfo, _): (horned_owl::io::rdf::reader::ConcreteRcRDFOntology, _) =
         horned_owl::io::rdf::reader::read_statements(statements, rdf_cfg, &read.order)
             .map_err(|e| anyhow::anyhow!("{syntax} parse error: {e}"))?;
@@ -1701,13 +1698,13 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str) -> Res
         ont.remove(&entities::declaration_of(&b, *kind, iri).into());
     }
     annotation_sub_properties(&b, &mut ont, &sub_properties.annotation);
-    several.restate(&b, &mut ont);
     if !read.stand_ins.is_empty() {
         name_individuals_annotated(&b, &mut ont);
     }
-    if read.ontologies_apart {
-        name_ontologies(&mut ont);
+    if iris_stood_for {
+        name_iris_stood_for(&mut ont);
     }
+    several.restate(&b, &mut ont);
     set_anon_counter(read.next);
     set_made_entities(read.made);
     for class in &read.made_classes {
@@ -1980,12 +1977,12 @@ fn name_individuals_annotated(b: &horned_owl::model::Build<horned_owl::model::Rc
     }
 }
 
-/// Puts the IRI of an ontology where one stands for it ([`rdfxml::ontology_stood_for`]).
-struct OntologyNames(horned_owl::model::Build<horned_owl::model::RcStr>);
+/// Puts an IRI where another stands for it ([`rdfxml::stood_for_iri`]).
+struct IrisStoodFor(horned_owl::model::Build<horned_owl::model::RcStr>);
 
-impl horned_owl::visitor::mutable::VisitMut<horned_owl::model::RcStr> for OntologyNames {
+impl horned_owl::visitor::mutable::VisitMut<horned_owl::model::RcStr> for IrisStoodFor {
     fn visit_iri(&mut self, iri: &mut horned_owl::model::IRI<horned_owl::model::RcStr>) {
-        if let Some(named) = rdfxml::ontology_stood_for(iri.as_ref()) {
+        if let Some(named) = rdfxml::stood_for_iri(iri.as_ref()) {
             *iri = self.0.iri(named);
         }
     }
@@ -1996,25 +1993,27 @@ impl horned_owl::visitor::mutable::VisitMut<horned_owl::model::RcStr> for Ontolo
 fn hold_with_ontologies_named(
     mut added: Vec<horned_owl::model::Annotation<horned_owl::model::RcStr>>,
 ) -> Vec<horned_owl::model::Annotation<horned_owl::model::RcStr>> {
-    let mut walk = horned_owl::visitor::mutable::WalkMut::new(OntologyNames(horned_owl::model::Build::new_rc()));
+    let mut walk = horned_owl::visitor::mutable::WalkMut::new(IrisStoodFor(horned_owl::model::Build::new_rc()));
     added.iter_mut().for_each(|a| walk.annotation(a));
     crate::owlapi_annotations::hold(added)
 }
 
-/// Have the ID of `ont` and its imports name each ontology by its own IRI, where they
-/// were read with [`rdfxml::Read::ontologies_apart`].
-fn name_ontologies(ont: &mut Onto) {
-    use horned_owl::model::{Component, MutableOntology};
+/// Have what `ont` says of an IRI another stands for ([`rdfxml::stood_for_iri`]) name
+/// that IRI.
+fn name_iris_stood_for(ont: &mut Onto) {
+    use horned_owl::model::MutableOntology;
+    let mut walk = horned_owl::visitor::mutable::WalkMut::new(IrisStoodFor(horned_owl::model::Build::new_rc()));
     let read: Vec<_> = ont
         .iter()
-        .filter(|ac| matches!(ac.component, Component::OntologyID(_) | Component::Import(_)))
-        .cloned()
+        .filter_map(|ac| {
+            let mut named = ac.clone();
+            walk.annotated_component(&mut named);
+            (named != *ac).then(|| (ac.clone(), named))
+        })
         .collect();
-    let mut walk = horned_owl::visitor::mutable::WalkMut::new(OntologyNames(horned_owl::model::Build::new_rc()));
-    for mut ac in read {
-        ont.remove(&ac);
-        walk.annotated_component(&mut ac);
-        ont.insert(ac);
+    for (stand_in, named) in read {
+        ont.remove(&stand_in);
+        ont.insert(named);
     }
 }
 
