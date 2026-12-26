@@ -358,6 +358,22 @@ pub(crate) fn load_import(path: &Path) -> Result<Model> {
     read_document(path, None)
 }
 
+/// The document at `path`, read for what it states while another document is being
+/// read: the run's count, and what it has to say of that document, stand as they
+/// were. None for a document that cannot be read.
+fn read_apart(path: &Path) -> Option<Model> {
+    let (resume, unlabelled) = (anon_counter(), unlabelled_nodes());
+    let unread = UNREAD.with(|u| std::mem::take(&mut *u.borrow_mut()));
+    let read = {
+        let _open = imports::following(path);
+        read_document(path, None)
+    };
+    UNREAD.with(|u| *u.borrow_mut() = unread);
+    set_anon_counter(resume);
+    set_unlabelled_nodes(unlabelled);
+    read.ok()
+}
+
 /// How many numbers reading the document at `path` from `first` takes, those
 /// of what it imports with its own, and how far the count moves at each import
 /// it names. The run's own count stays where it is. None for a document that

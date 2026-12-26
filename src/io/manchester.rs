@@ -21,6 +21,7 @@ use horned_owl::model::{
 use horned_owl::ontology::set::SetOntology;
 use horned_owl::visitor::mutable::{VisitMut, WalkMut};
 
+use crate::io::entities::Kind;
 use crate::io::natural_order::{iri_cmp, NaturalOrder};
 use crate::model::{Model, Onto};
 
@@ -34,7 +35,7 @@ use crate::model::{Model, Onto};
 pub fn load<R: BufRead>(mut reader: R, cfg: ParserConfiguration<RcStr>) -> Result<Model> {
     let mut text = String::new();
     reader.read_to_string(&mut text)?;
-    let (text, labels) = remint_node_ids(&with_every_prefix_first(&text));
+    let (text, labels) = remint_node_ids(&with_typed_facets(&with_every_prefix_first(&text)));
     let (ont, prefixes): (Onto, horned_owl::curie::PrefixMapping) =
         horned_owl::io::omn::read(text.as_bytes(), cfg)
             .map_err(|e| anyhow::anyhow!("Manchester syntax parse error: {e}"))?;
@@ -44,7 +45,105 @@ pub fn load<R: BufRead>(mut reader: R, cfg: ParserConfiguration<RcStr>) -> Resul
     // write in another format carries over.
     model.rdf_prefixes = declared;
     model.anon_doc_order = labels;
+    refuse_undeclared(&model, &text)?;
     Ok(model)
+}
+
+/// Refuse a document that uses a name nothing says is of the kind it is used as.
+/// Every class, property, individual and datatype has a frame of its kind, anywhere
+/// in the document, or is declared by an ontology the document imports: what a name
+/// stands for decides how an expression reads (`p some x` is over a class or over a
+/// datatype), and a name with no frame is a slip of the pen. The entities of the
+/// vocabularies the syntax is written in need none ([`needs_no_frame`]).
+///
+/// An import that no file here holds may declare anything, and then nothing is
+/// refused.
+fn refuse_undeclared(model: &Model, text: &str) -> Result<()> {
+    use crate::io::entities::{declared, signature};
+    let of_the_document = declared(model);
+    let mut undeclared: Vec<(Kind, String)> = signature(model)
+        .into_iter()
+        .filter(|entity| !of_the_document.contains(entity) && !needs_no_frame(entity.0, &entity.1))
+        .collect();
+    for ac in model.ont.iter() {
+        let Component::Import(import) = &ac.component else { continue };
+        if undeclared.is_empty() {
+            break;
+        }
+        let Some(imported) = crate::io::imports::declared_by(import.0.as_ref()) else { return Ok(()) };
+        undeclared.retain(|entity| !imported.contains(entity));
+    }
+    if undeclared.is_empty() {
+        return Ok(());
+    }
+    // Each where the document first names it, but for the frame it has as another
+    // kind.
+    const FRAMES: [&str; 6] = ["Class:", "ObjectProperty:", "DataProperty:", "Individual:", "AnnotationProperty:", "Datatype:"];
+    let mut first: std::collections::HashMap<String, (usize, &str)> = std::collections::HashMap::new();
+    let (mut line, mut counted) = (1usize, 0usize);
+    let mut before = "";
+    for (token, start, end) in tokens(text) {
+        let name = &text[start..end];
+        line += text[counted..start].matches('\n').count();
+        counted = start;
+        if matches!(token, Token::Word | Token::FullIri) && !FRAMES.iter().any(|frame| before.eq_ignore_ascii_case(frame)) {
+            first.entry(resolve(&model.prefixes, name)).or_insert((line, name));
+        }
+        before = name;
+    }
+    let mut named: Vec<(usize, String)> = undeclared
+        .iter()
+        .map(|(kind, iri)| {
+            let (line, name) = first.get(iri).copied().unwrap_or((0, iri));
+            let (kind, frame) = match kind {
+                Kind::Class => ("a class", "Class:"),
+                Kind::ObjectProperty => ("an object property", "ObjectProperty:"),
+                Kind::DataProperty => ("a data property", "DataProperty:"),
+                Kind::NamedIndividual => ("an individual", "Individual:"),
+                Kind::AnnotationProperty => ("an annotation property", "AnnotationProperty:"),
+                Kind::Datatype => ("a datatype", "Datatype:"),
+            };
+            (line, format!("line {line}: `{name}` is used as {kind}, and has no `{frame}` frame"))
+        })
+        .collect();
+    named.sort();
+    const SHOWN: usize = 10;
+    let more = named.len().saturating_sub(SHOWN);
+    let mut said: Vec<String> = named.into_iter().take(SHOWN).map(|(_, said)| said).collect();
+    if more > 0 {
+        said.push(format!("and {more} more"));
+    }
+    anyhow::bail!("Manchester syntax: a name is not declared\n  {}", said.join("\n  "))
+}
+
+/// Whether an entity is one of the vocabularies Manchester syntax is written in: a
+/// built-in class, property or datatype of OWL, an annotation property of OWL and
+/// RDFS, or a datatype of XML Schema.
+fn needs_no_frame(kind: Kind, iri: &str) -> bool {
+    let of = |ns: &str, names: &[&str]| iri.strip_prefix(ns).is_some_and(|name| names.contains(&name));
+    const OWL: &str = "http://www.w3.org/2002/07/owl#";
+    const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
+    match kind {
+        Kind::Class => of(OWL, &["Thing", "Nothing"]),
+        Kind::ObjectProperty => of(OWL, &["topObjectProperty", "bottomObjectProperty"]),
+        Kind::DataProperty => of(OWL, &["topDataProperty", "bottomDataProperty"]),
+        Kind::NamedIndividual => false,
+        Kind::AnnotationProperty => {
+            of(RDFS, &["label", "comment", "seeAlso", "isDefinedBy"])
+                || of(OWL, &["versionInfo", "backwardCompatibleWith", "priorVersion", "incompatibleWith", "deprecated"])
+        }
+        Kind::Datatype => {
+            crate::io::owlrdf::is_builtin_datatype(iri)
+                || iri == "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString"
+                || of(
+                    "http://www.w3.org/2001/XMLSchema#",
+                    &[
+                        "anyType", "anySimpleType", "QName", "NOTATION", "ID", "IDREF", "IDREFS", "ENTITY", "ENTITIES",
+                        "duration", "time", "date", "gYearMonth", "gYear", "gMonthDay", "gDay", "gMonth",
+                    ],
+                )
+        }
+    }
 }
 
 /// A piece of a Manchester document that is neither white space nor a comment.
@@ -144,6 +243,42 @@ fn with_every_prefix_first(text: &str) -> String {
         out.push_str(&format!("Prefix: {name} {iri} "));
     }
     out + &body
+}
+
+/// `text` with each literal that bounds a datatype without quotes written as one of
+/// that datatype: `xsd:long[>= 5, < 10]` as
+/// `xsd:long[>= "5"^^xsd:long, < "10"^^xsd:long]`. The datatype says what it is,
+/// and it may be any word (`xsd:date[>= 2000-01-01]`, `xsd:string[pattern abc]`).
+fn with_typed_facets(text: &str) -> String {
+    let tokens = tokens(text);
+    let is = |i: usize, mark: &str| tokens.get(i).is_some_and(|&(_, s, e)| &text[s..e] == mark);
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    let mut of: Option<&str> = None;
+    for (i, &(token, start, end)) in tokens.iter().enumerate() {
+        if is(i, "[") {
+            of = tokens[..i].last().filter(|(t, ..)| matches!(t, Token::Word | Token::FullIri)).map(|&(_, s, e)| &text[s..e]);
+        } else if is(i, "]") {
+            of = None;
+        }
+        // A literal ends its facet and comes after the name or the symbol of one.
+        let (Some(of), Token::Word) = (of, token) else { continue };
+        if i < 2 || is(i - 1, "[") || is(i - 1, ",") || is(i - 1, "^") || is(i - 1, "@") || !(is(i + 1, ",") || is(i + 1, "]")) {
+            continue;
+        }
+        out.push_str(&text[last..start]);
+        out.push('"');
+        // A backslash stands for the character after it.
+        let mut chars = text[start..end].chars();
+        while let Some(c) = chars.next() {
+            out.push(if c == '\\' { chars.next().unwrap_or(c) } else { c });
+        }
+        out.push_str("\"^^");
+        out.push_str(of);
+        last = end;
+    }
+    out.push_str(&text[last..]);
+    out
 }
 
 /// The line of the first `Datatype:` frame of each datatype `text` has one for,

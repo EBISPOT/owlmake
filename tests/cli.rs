@@ -4405,6 +4405,64 @@ fn rdfxml_is_written_with_the_prefixes_of_its_source() {
     assert!(differ.is_empty(), "written otherwise than ROBOT writes them: {differ:?}");
 }
 
+/// The text of the document `args` have the command write, run in `dir`.
+fn written_in(dir: &std::path::Path, args: &[&str], name: &str) -> Result<String, String> {
+    let out = tmp(name);
+    let run = bin().current_dir(dir).arg("__emulate-robot-version=1.9.10").args(args).arg("-o").arg(&out).output().unwrap();
+    let text = std::fs::read_to_string(&out).unwrap_or_default();
+    let _ = std::fs::remove_file(&out);
+    match run.status.success() {
+        true => Ok(text),
+        false => Err(String::from_utf8_lossy(&run.stderr).into_owned()),
+    }
+}
+
+/// A literal that bounds a datatype and is not in quotes is of that datatype, in a
+/// document of Manchester syntax and in a template's cell: `xsd:long[>= 5]` is
+/// `"5"^^xsd:long`. Elsewhere it is an integer, a float, a decimal or a boolean.
+/// The documents are ROBOT's.
+#[test]
+fn a_bare_literal_is_of_the_datatype_it_bounds() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manchester-read");
+    let expected = |name: &str| std::fs::read_to_string(fixture.join(name)).unwrap();
+    assert_eq!(written_in(&fixture, &["convert", "-i", "facets.omn"], "facets.ofn").unwrap(), expected("facets.out.ofn"));
+    let template = ["--prefix", "e: http://e.org/", "template", "-i", "properties.ofn", "-t", "cells.csv"];
+    assert_eq!(written_in(&fixture, &template, "cells.ofn").unwrap(), expected("cells.out.ofn"));
+}
+
+/// A document of Manchester syntax has a frame for every name it uses as a class, a
+/// property, an individual or a datatype, or imports an ontology that declares it,
+/// and is refused by the name that has none. `read.txt` says which ROBOT reads.
+#[test]
+fn a_manchester_document_declares_the_names_it_uses() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/manchester-read/names");
+    let says = [
+        ("annotation-property", "line 17: `skos:note` is used as an annotation property, and has no `AnnotationProperty:` frame"),
+        ("class", "line 17: `e:B` is used as a class, and has no `Class:` frame"),
+        ("data-property", "line 17: `e:r` is used as a data property, and has no `DataProperty:` frame"),
+        ("datatype", "line 17: `e:u` is used as a datatype, and has no `Datatype:` frame"),
+        ("import-without", "line 18: `e:C` is used as a class, and has no `Class:` frame"),
+        ("individual", "line 17: `e:j` is used as an individual, and has no `Individual:` frame"),
+        ("object-property", "line 17: `e:r` is used as an object property, and has no `ObjectProperty:` frame"),
+        ("other-kind", "line 17: `e:p` is used as a class, and has no `Class:` frame"),
+        ("rule", "line 17: `e:B` is used as a class, and has no `Class:` frame"),
+    ];
+    let read = std::fs::read_to_string(fixture.join("read.txt")).unwrap();
+    assert_eq!(read.lines().count(), says.len() + 3);
+    for line in read.lines() {
+        let (name, robot) = line.split_once(' ').unwrap();
+        let converted = written_in(&fixture, &["convert", "-i", &format!("{name}.omn")], &format!("names.{name}.ofn"));
+        match (robot, converted) {
+            ("read", Ok(document)) => assert!(document.contains("Ontology(<http://e.org/o>"), "{name}: {document}"),
+            ("refused", Err(said)) => {
+                let (_, why) = says.iter().find(|(document, _)| *document == name).unwrap();
+                assert!(said.contains(why), "{name}: {said}");
+            }
+            (_, converted) => panic!("{name}: ROBOT: {robot}, owlmake: {converted:?}"),
+        }
+    }
+}
+
 /// A quote in a label is escaped in YAML and in JSON, so that either reads back as
 /// the label.
 #[test]

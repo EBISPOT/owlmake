@@ -43,7 +43,7 @@
 //! none of the template's resolve it.
 
 use horned_owl::model::{
-    Build, ClassExpression as CE, DataProperty, DataRange, FacetRestriction, Individual, Literal,
+    Build, ClassExpression as CE, DataProperty, DataRange, Datatype, FacetRestriction, Individual, Literal,
     ObjectPropertyExpression as OPE, RcStr,
 };
 use horned_owl::vocab::Facet;
@@ -183,7 +183,7 @@ enum Kind {
     Quoted,
     /// A `<iri>`, brackets kept.
     Iri,
-    /// A number: an integer, a decimal, or a float with its `f` suffix taken off.
+    /// A number: an integer, a decimal, or a float with its `f` suffix.
     Number,
     /// A double-quoted string literal, optionally typed or language-tagged.
     Str,
@@ -195,13 +195,11 @@ enum Kind {
 struct Token {
     text: String,
     kind: Kind,
-    /// A number written with an `f` suffix.
-    float: bool,
 }
 
 impl Token {
     fn new(text: impl Into<String>, kind: Kind) -> Token {
-        Token { text: text.into(), kind, float: false }
+        Token { text: text.into(), kind }
     }
 }
 
@@ -396,7 +394,7 @@ impl Parser<'_> {
         Ok(match kw.as_str() {
             "some" => CE::DataSomeValuesFrom { dp, dr: self.parse_data_range()? },
             "only" => CE::DataAllValuesFrom { dp, dr: self.parse_data_range()? },
-            "value" => CE::DataHasValue { dp, l: self.parse_literal()? },
+            "value" => CE::DataHasValue { dp, l: self.parse_literal(None)? },
             "self" => return Err("'Self' needs an object property".to_string()),
             k @ ("min" | "max" | "exactly") => {
                 let n = self.cardinality(k)?;
@@ -478,7 +476,7 @@ impl Parser<'_> {
                 self.advance();
                 let mut literals = Vec::new();
                 loop {
-                    literals.push(self.parse_literal()?);
+                    literals.push(self.parse_literal(None)?);
                     match self.advance() {
                         Some(t) if t.kind == Kind::Comma => continue,
                         Some(t) if t.kind == Kind::BraceClose => break,
@@ -497,7 +495,7 @@ impl Parser<'_> {
                 let dt = self.b.datatype(iri);
                 if self.peek().map(|t| t.kind) == Some(Kind::BracketOpen) {
                     self.advance();
-                    let facets = self.parse_facets()?;
+                    let facets = self.parse_facets(&dt)?;
                     Ok(DataRange::DatatypeRestriction(dt, facets))
                 } else {
                     Ok(DataRange::Datatype(dt))
@@ -506,8 +504,9 @@ impl Parser<'_> {
         }
     }
 
-    /// The facet restrictions between `[` and `]`, each a facet and a literal.
-    fn parse_facets(&mut self) -> Result<Vec<FacetRestriction<RcStr>>, String> {
+    /// The facet restrictions of the datatype `of`, between `[` and `]`: each a facet
+    /// and a literal.
+    fn parse_facets(&mut self, of: &Datatype<RcStr>) -> Result<Vec<FacetRestriction<RcStr>>, String> {
         let mut out = Vec::new();
         loop {
             let tok = self.advance().ok_or_else(|| "expected a facet".to_string())?;
@@ -525,7 +524,7 @@ impl Parser<'_> {
                 (Kind::Word, "fractionDigits") => Facet::FractionDigits,
                 _ => return Err(format!("expected a facet, found '{}'", tok.text)),
             };
-            let l = self.parse_literal()?;
+            let l = self.parse_literal(Some(of))?;
             out.push(FacetRestriction { f, l });
             match self.advance() {
                 Some(t) if t.kind == Kind::Comma => continue,
@@ -544,8 +543,12 @@ impl Parser<'_> {
 
     /// A literal, made as a data factory makes one from its text. A string is
     /// typed by a `^` `^` and a datatype after it, or tagged by an `@lang` word.
-    fn parse_literal(&mut self) -> Result<Literal<RcStr>, String> {
+    /// What is not in quotes is of the datatype `of` where the literal bounds one,
+    /// whatever it is written as, and else is a number, `true` or `false`.
+    fn parse_literal(&mut self, of: Option<&Datatype<RcStr>>) -> Result<Literal<RcStr>, String> {
+        use crate::java_number as java;
         let tok = self.advance().ok_or_else(|| "expected a literal".to_string())?;
+        let typed = |literal: String, datatype: &str| Literal::Datatype { literal, datatype_iri: self.b.iri(format!("{XSD}{datatype}")) };
         let lit = match tok.kind {
             Kind::Str => {
                 if self.word_at(0) == Some("^") && self.word_at(1) == Some("^") {
@@ -564,24 +567,21 @@ impl Parser<'_> {
                     Literal::Simple { literal: tok.text }
                 }
             }
-            Kind::Number => {
-                let (literal, datatype) = if tok.float {
-                    (tok.text, "float")
-                } else if tok.text.contains('.') {
-                    (tok.text, "decimal")
-                } else {
-                    let n: i64 = tok
-                        .text
-                        .parse()
-                        .map_err(|_| format!("'{}' is not an integer", tok.text))?;
-                    (n.to_string(), "integer")
-                };
-                Literal::Datatype { literal, datatype_iri: self.b.iri(format!("{XSD}{datatype}")) }
+            Kind::Number | Kind::Word | Kind::Quoted | Kind::Iri if of.is_some() => {
+                Literal::Datatype { literal: tok.text, datatype_iri: of.unwrap().0.clone() }
             }
-            Kind::Word if tok.text.eq_ignore_ascii_case("true") || tok.text.eq_ignore_ascii_case("false") => {
-                Literal::Datatype {
-                    literal: tok.text.to_ascii_lowercase(),
-                    datatype_iri: self.b.iri(format!("{XSD}boolean")),
+            Kind::Number | Kind::Word => {
+                let float = tok.text.ends_with(['f', 'F']).then(|| tok.text.replace("INF", "Infinity").replace("inf", "Infinity"));
+                if let Some(n) = java::parse_int(&tok.text) {
+                    typed(n.to_string(), "integer")
+                } else if let Some(n) = float.and_then(|text| java::parse_float(&text)) {
+                    typed(java::float_to_string(n).replace("Infinity", "INF"), "float")
+                } else if java::is_double(&tok.text) {
+                    typed(tok.text, "decimal")
+                } else if tok.text.eq_ignore_ascii_case("true") || tok.text.eq_ignore_ascii_case("false") {
+                    typed(tok.text.to_ascii_lowercase(), "boolean")
+                } else {
+                    return Err(format!("expected a literal, found '{}'", tok.text));
                 }
             }
             _ => return Err(format!("expected a literal, found '{}'", tok.text)),
@@ -763,9 +763,7 @@ fn push_word(toks: &mut Vec<Token>, word: &mut String, quoted: &mut bool) {
     if std::mem::take(quoted) {
         toks.push(Token::new(text, Kind::Quoted));
     } else if is_number(&text) {
-        let float = text.ends_with(['f', 'F']);
-        let text = if float { text[..text.len() - 1].to_string() } else { text };
-        toks.push(Token { text, kind: Kind::Number, float });
+        toks.push(Token::new(text, Kind::Number));
     } else {
         toks.push(Token::new(text, Kind::Word));
     }
@@ -1124,6 +1122,9 @@ mod tests {
         assert_eq!(value("'dee' value -3"), typed("-3", "integer"));
         assert_eq!(value("'dee' value 5.5"), typed("5.5", "decimal"));
         assert_eq!(value("'dee' value 1.5f"), typed("1.5", "float"));
+        assert_eq!(value("'dee' value -INF"), typed("-INF", "float"));
+        assert_eq!(value("'dee' value 99999999999"), typed("99999999999", "decimal"));
+        assert_eq!(value("'dee' value 1e5"), typed("1e5", "decimal"));
         assert_eq!(value("'dee' value true"), typed("true", "boolean"));
         assert_eq!(value("'dee' value \"x\""), Literal::Simple { literal: "x".to_string() });
         assert_eq!(
@@ -1161,7 +1162,6 @@ mod tests {
             parse_kinds("'dee' some (xsd:string or xsd:integer)").unwrap(),
             CE::DataSomeValuesFrom { dr: DataRange::DataUnionOf(_), .. }
         ));
-        assert!(parse_kinds("'dee' some xsd:integer[length cell]").is_err());
     }
 
     #[test]

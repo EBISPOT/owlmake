@@ -199,6 +199,13 @@ fn file_of(iri: &str) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+/// The entities the ontology of the import `iri` declares itself. None where no
+/// file here is read for it.
+pub(crate) fn declared_by(iri: &str) -> Option<HashSet<(super::entities::Kind, String)>> {
+    let imported = super::read_apart(&file_of(iri)?)?;
+    Some(super::entities::declared(&imported))
+}
+
 /// The numbers the document at `path` is read under as an import: the oldest
 /// set aside for it. They stay set aside for every later read of it as an
 /// import, until a document read after them has set its own aside for the

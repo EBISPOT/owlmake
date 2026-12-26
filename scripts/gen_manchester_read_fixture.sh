@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Record what ROBOT reads in the Manchester syntax of tests/fixtures/manchester-read:
+#
+#   facets.out.ofn   facets.omn, whose classes each bound a datatype or list literals
+#   cells.out.ofn    the template cells.csv, whose cells do the same, over properties.ofn
+#   names/read.txt   for each names/NAME.omn, a document that uses a name, `NAME read`
+#                    or `NAME refused`. ROBOT tries every syntax it knows in turn, and
+#                    a document it refuses as Manchester syntax may still give it an
+#                    ontology of another, with annotations for the lines.
+#
+#   scripts/gen_manchester_read_fixture.sh
+#
+# Needs docker, for the ROBOT of the ODK image. tests/cli.rs holds owlmake to them.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")/.." && pwd)"
+image="${ODK_IMAGE:-obolibrary/odklite:v1.6.1}"
+
+docker run --rm -i -v "$here/tests/fixtures/manchester-read:/files" -w /files "$image" bash -s <<'IN_IMAGE'
+set -euo pipefail
+export ROBOT_JAVA_ARGS=-Xmx1G
+robot convert -i facets.omn -f ofn -o facets.out.ofn
+robot --prefix "e: http://e.org/" template -i properties.ofn -t cells.csv -o cells.out.ofn
+cd names
+for file in *.omn; do
+  name="${file%.omn}"
+  if robot convert -i "$file" -f ofn -o /tmp/read.ofn > /dev/null 2>&1 && grep -q "Ontology(<http://e.org/o>" /tmp/read.ofn; then
+    echo "$name read"
+  else
+    echo "$name refused"
+  fi
+done > read.txt
+IN_IMAGE
