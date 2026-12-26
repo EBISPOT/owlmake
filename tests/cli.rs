@@ -9912,8 +9912,6 @@ fn a_property_without_a_kind_has_that_of_its_range() {
         let made = std::fs::read_to_string(&output).unwrap();
         assert_eq!(made.matches("Declaration(DataProperty(").count(), kinds, "strict: {strict}");
     }
-    let _ = std::fs::remove_file(&input);
-    let _ = std::fs::remove_file(&output);
 }
 
 /// A blank node with an `owl:onProperty` is the restriction it describes, whether the
@@ -16351,7 +16349,6 @@ fn a_chain_gives_each_command_the_ontology_or_its_closure() {
 fn a_catalog_ahead_of_a_chain_is_every_commands() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/leading-catalog");
     let dir = tmp("leading-catalog");
-    let _ = std::fs::remove_dir_all(&dir);
     for (name, text) in tree(&fixtures) {
         std::fs::create_dir_all(dir.join(&name).parent().unwrap()).unwrap();
         std::fs::write(dir.join(&name), text).unwrap();
@@ -16364,7 +16361,6 @@ fn a_catalog_ahead_of_a_chain_is_every_commands() {
     for (name, want) in tree(&fixtures.join("robot")) {
         assert_eq!(std::fs::read_to_string(dir.join(&name)).unwrap(), want, "{name}");
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// An OBO document comments an entity that an ontology it imports labels, where
