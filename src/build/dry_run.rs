@@ -284,13 +284,27 @@ fn start_its_makes(repo: &Repo, step: &Step) -> Result<()> {
 /// leave it where they stage it or in its place, or by the download it is.
 pub(super) fn say_mirror(repo: &Repo, imp: &ImportPlan, dest: &Path) -> Result<()> {
     say_mirror_folder(repo, imp);
-    let mirror = mirror_file(repo, imp);
+    let mirror = mirror_file(repo.plan, imp);
     if imp.mirror_steps.is_empty() {
         say(&format!("curl {} -o {}", command::word(&imp.source), command::word(&mirror)));
         repo.pretend(&mirror, dest);
         return Ok(());
     }
-    refuse_steps_without_a_version(repo, &mirror, &imp.mirror_steps)?;
+    // Asked for `mirror-<id>` before, the run has said the steps.
+    let name = mirror_name(&imp.id);
+    let said = memo_has(repo, &name) && repo.target(&name).is_none();
+    if said || say_mirror_steps(repo, imp, dest)? {
+        let (from, to) = (command::word(&repo.named(&staged_mirror(repo, &imp.id))), command::word(&mirror));
+        say(&format!("if ! cmp -s {from} {to}; then cp {from} {to}; fi"));
+    }
+    repo.pretend(&mirror, dest);
+    Ok(())
+}
+
+/// Print the recorded steps of the mirror of `imp`, which is to be at `dest`, and say
+/// whether they leave it where they stage it, for the caller to put in place.
+pub(super) fn say_mirror_steps(repo: &Repo, imp: &ImportPlan, dest: &Path) -> Result<bool> {
+    refuse_steps_without_a_version(repo, &mirror_file(repo.plan, imp), &imp.mirror_steps)?;
     let bound = steps_with_files(repo, &imp.mirror_steps)?;
     let steps = bound.as_deref().unwrap_or(&imp.mirror_steps);
     let staged = staged_mirror(repo, &imp.id);
@@ -317,13 +331,11 @@ pub(super) fn say_mirror(repo: &Repo, imp: &ImportPlan, dest: &Path) -> Result<(
         printed_to: None,
         launcher: &repo.ontology_command(),
     });
-    if writes_at_the_end || (written(&staged) && !written(dest)) {
-        let (from, to) = (command::word(&stage), command::word(&mirror));
-        say(&format!("if ! cmp -s {from} {to}; then cp {from} {to}; fi"));
+    let stages = writes_at_the_end || (written(&staged) && !written(dest));
+    if stages {
         repo.pretend(&stage, &staged);
     }
-    repo.pretend(&mirror, dest);
-    Ok(())
+    Ok(stages)
 }
 
 /// Print that a build would make the folder of the mirrors before it makes the mirror

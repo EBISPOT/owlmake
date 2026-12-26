@@ -623,14 +623,26 @@ pub enum CaptureWord {
         /// the extension the pattern ends in.
         r#as: Vec<String>,
     },
+    /// Those of the files these words name that are newer than the target as its recipe
+    /// is about to run: every one where the target is not there or is made whatever its
+    /// age, and one that is phony or is not there either.
+    Newer { newer: Vec<CaptureWord> },
 }
 
-impl Capture {
-    /// What the capture gives where it states its words, read off `dir`.
-    pub fn listed(&self, dir: &std::path::Path) -> anyhow::Result<String> {
+impl CaptureWord {
+    /// The words `words` gives, read off `dir`, where `newer` says which files are newer
+    /// than the target.
+    fn listed(
+        words: &[CaptureWord],
+        dir: &std::path::Path,
+        newer: &dyn Fn(&str) -> bool,
+    ) -> anyhow::Result<Vec<String>> {
         let mut out: Vec<String> = Vec::new();
-        for word in &self.words {
+        for word in words {
             match word {
+                CaptureWord::Newer { newer: among } => {
+                    out.extend(CaptureWord::listed(among, dir, newer)?.into_iter().filter(|name| newer(name)));
+                }
                 CaptureWord::Plain(text) => out.push(text.clone()),
                 CaptureWord::Each { each, excluding, except, required, r#as } => {
                     let each = super::listing::Each {
@@ -645,7 +657,27 @@ impl Capture {
                 }
             }
         }
-        Ok(out.join(" "))
+        Ok(out)
+    }
+
+    /// The word as a message names it.
+    fn shown(&self) -> String {
+        match self {
+            CaptureWord::Plain(text) => text.clone(),
+            CaptureWord::Each { each, r#as, .. } => format!("<{} for each of {each}>", r#as.join(" ")),
+            CaptureWord::Newer { newer } => {
+                let among: Vec<String> = newer.iter().map(CaptureWord::shown).collect();
+                format!("<the newer of {}>", among.join(" "))
+            }
+        }
+    }
+}
+
+impl Capture {
+    /// What the capture gives where it states its words, read off `dir`: `newer` says of
+    /// a file whether it is newer than the target whose recipe is about to run.
+    pub fn listed(&self, dir: &std::path::Path, newer: &dyn Fn(&str) -> bool) -> anyhow::Result<String> {
+        Ok(CaptureWord::listed(&self.words, dir, newer)?.join(" "))
     }
 
     /// What a step is given of `printed`, the output of the command as the one
@@ -663,15 +695,7 @@ impl Capture {
         if self.words.is_empty() {
             return self.command.clone();
         }
-        let words: Vec<String> = self
-            .words
-            .iter()
-            .map(|word| match word {
-                CaptureWord::Plain(text) => text.clone(),
-                CaptureWord::Each { each, r#as, .. } => format!("<{} for each of {each}>", r#as.join(" ")),
-            })
-            .collect();
-        words.join(" ")
+        self.words.iter().map(CaptureWord::shown).collect::<Vec<_>>().join(" ")
     }
 }
 
