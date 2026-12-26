@@ -1958,12 +1958,22 @@ impl Plan {
         self.phony.iter().any(|p| p == target)
     }
 
+    /// What stands in the way of the module of `imp`: nothing, where this run has a rule
+    /// that makes its mirror, as one that turns on the switch that rule is under does.
+    fn gaps_of<'a>(&'a self, imp: &'a ImportPlan) -> &'a [String] {
+        let dir = plain_name(crate::spec::mirror_dir(&self.variables));
+        let mirror = format!("{dir}/{}.owl", imp.id);
+        let mut targets = self.artefacts.iter().chain(&self.prerequisites);
+        let made = targets.any(|a| !a.missing_rule && plain_name(&a.target) == mirror);
+        if made { &[] } else { &imp.gaps }
+    }
+
     /// All gaps that block the requested release: the imports', the components',
     /// and those of the release path.
     pub fn blocking_gaps(&self) -> Vec<String> {
         let mut g = Vec::new();
         for imp in &self.imports {
-            for gap in &imp.gaps {
+            for gap in self.gaps_of(imp) {
                 g.push(format!("import {}: {gap}", imp.id));
             }
         }
@@ -2294,7 +2304,7 @@ impl fmt::Display for Plan {
             if !extra.is_empty() {
                 writeln!(f, "║       steps: {}", extra.join(" → "))?;
             }
-            for g in &imp.gaps {
+            for g in self.gaps_of(imp) {
                 writeln!(f, "║       ⚠ {g}")?;
             }
         }

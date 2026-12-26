@@ -1,0 +1,8 @@
+exit 0
+make MIR=true x.owl
+cat upstream/a.ofn > mirror/a.owl
+echo made mirror/a.owl >> runs.txt
+cat mirror/a.owl > imports/a_import.owl
+echo made imports/a_import.owl >> runs.txt
+cat x-edit.ofn imports/a_import.owl > x.owl
+cat runs.txt x.owl > out.txt
