@@ -8196,6 +8196,7 @@ fn opens_an_ontology(op: &Op) -> bool {
     match op {
         Op::Template { merge, .. } => !merge,
         Op::Merge { inputs, inputs_matching, .. } => !inputs.is_empty() || !inputs_matching.is_empty(),
+        Op::Unmerge { matching, .. } => matching.is_some(),
         Op::Babelon { .. } => true,
         _ => false,
     }
@@ -8357,7 +8358,16 @@ fn run_op(
             merged.mark_root_changed();
             merged
         }
-        Op::Unmerge { second_input } => {
+        Op::Unmerge { matching: Some(pattern), .. } => {
+            // The files a pattern names are the ones there are now.
+            let mut files = crate::cmd::merge::expand_glob(pattern, &repo.dir)?.into_iter();
+            if model.unopened {
+                let Some(first) = files.next() else { bail!("MISSING INPUT ERROR at least one --input is required") };
+                model = crate::io::load(&first)?;
+            }
+            files.try_fold(model, |model, file| -> Result<_> { Ok(unmerge_model(model, crate::io::load(&file)?)) })?
+        }
+        Op::Unmerge { second_input, matching: None } => {
             match second_input.as_deref() {
                 None => model,
                 // `-I/--input-iri`: the ontology to subtract is fetched, not

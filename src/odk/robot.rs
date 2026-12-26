@@ -1520,20 +1520,27 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             }
         }
         // `unmerge` takes its inputs in this order: every `--input`, then every
-        // `--input-iri`. When it opens the chain, the first of them is the
-        // ontology the chain opens with, and every other one is subtracted from
-        // it. Later in the chain, every one is subtracted from the chain's
-        // ontology. Each subtraction is a step of its own.
+        // `--input-iri`, then the files the first `--inputs` pattern names. When it
+        // opens the chain, the first of them is the ontology the chain opens with,
+        // and every other one is subtracted from it. Later in the chain, every one
+        // is subtracted from the chain's ontology. Each subtraction is a step of its
+        // own, and that of a pattern's files one.
         let mut subtractions: Vec<Step> = Vec::new();
-        if let Step::Op(Op::Unmerge { second_input }) = &mut step {
+        if let Step::Op(Op::Unmerge { second_input, matching }) = &mut step {
             let named = |keys: &[&str]| -> Vec<String> {
                 opts.iter().filter(|(k, _)| keys.contains(&k.as_str())).filter_map(|(_, v)| v.first().cloned()).collect()
             };
             let mut inputs = named(&["--input", "-i"]);
             inputs.extend(named(&["--input-iri", "-I"]));
             let mut subtracted = inputs.into_iter().skip(usize::from(first_command));
+            let pattern = named(&["--inputs"]).into_iter().next();
             *second_input = subtracted.next();
-            subtractions.extend(subtracted.map(|input| Step::Op(Op::Unmerge { second_input: Some(input) })));
+            subtractions.extend(subtracted.map(|input| Step::Op(Op::Unmerge { second_input: Some(input), matching: None })));
+            match second_input {
+                None => *matching = pattern,
+                Some(_) => subtractions
+                    .extend(pattern.map(|pattern| Step::Op(Op::Unmerge { second_input: None, matching: Some(pattern) }))),
+            }
         }
         first_command = false;
         // A command reads its CURIEs with the chain's prefix options and its own,
@@ -1936,12 +1943,12 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             annotate_derived_from: switch("--annotate-derived-from", true, false) == Some(true),
             annotate_defined_by: switch("--annotate-defined-by", true, false) == Some(true),
         }),
-        // Every `--input` and `--input-iri` is read. Which of them are
-        // subtracted depends on where the command stands in its chain, so
+        // Every `--input` and `--input-iri` is read, and the first `--inputs`. Which of
+        // them are subtracted depends on where the command stands in its chain, so
         // `parse_robot_chain` names them on the step.
         "unmerge" => {
-            take(&["--input", "-i", "--input-iri", "-I"]);
-            Step::Op(Op::Unmerge { second_input: None })
+            take(&["--input", "-i", "--input-iri", "-I", "--inputs"]);
+            Step::Op(Op::Unmerge { second_input: None, matching: None })
         }
         "reason" => Step::Op(Op::Reason {
             reasoner: val2("--reasoner", "-r"),
@@ -4492,7 +4499,11 @@ mod tests {
     #[test]
     fn unmerge_subtracts_every_input_but_the_one_its_chain_opens_with() {
         for (line, subtracted) in [
-            ("robot unmerge -i a.owl -i b.owl -o out.owl", &[Some("b.owl")][..]),
+            ("robot unmerge -i a.owl --inputs 'b*.owl' -o out.owl", &[Some("matching b*.owl")][..]),
+            ("robot unmerge --inputs 'b*.owl' --inputs 'c*.owl' -i a.owl -i d.owl -o out.owl", &[Some("d.owl"), Some("matching b*.owl")]),
+            ("robot unmerge --inputs 'b*.owl' -o out.owl", &[Some("matching b*.owl")]),
+            ("robot merge -i a.owl unmerge --inputs 'b*.owl' -o out.owl", &[Some("matching b*.owl")]),
+            ("robot unmerge -i a.owl -i b.owl -o out.owl", &[Some("b.owl")]),
             ("robot unmerge -i a.owl -i b.owl -i c.owl -o out.owl", &[Some("b.owl"), Some("c.owl")]),
             ("robot unmerge -i a.owl -i a.owl -o out.owl", &[Some("a.owl")]),
             ("robot unmerge -i a.owl -o out.owl", &[None]),
@@ -4501,13 +4512,16 @@ mod tests {
             ("robot merge -i a.owl unmerge -I http://x.org/b.owl -i c.owl -o out.owl", &[Some("c.owl"), Some("http://x.org/b.owl")]),
         ] {
             let steps = parse_command(line, "robot");
-            let found: Vec<Option<&str>> = steps
+            let found: Vec<Option<String>> = steps
                 .iter()
                 .filter_map(|s| match s {
-                    Step::Op(Op::Unmerge { second_input }) => Some(second_input.as_deref()),
+                    Step::Op(Op::Unmerge { second_input, matching }) => {
+                        Some(second_input.clone().or_else(|| matching.as_ref().map(|pattern| format!("matching {pattern}"))))
+                    }
                     _ => None,
                 })
                 .collect();
+            let found: Vec<Option<&str>> = found.iter().map(Option::as_deref).collect();
             assert_eq!(found, subtracted, "`{line}`: the ontologies its unmerge steps subtract");
             assert!(steps.iter().all(|s| s.unrunnable_gaps().is_empty()), "`{line}`: {steps:?}");
         }

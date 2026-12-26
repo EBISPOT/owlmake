@@ -91,9 +91,15 @@ pub fn step(
     piped: Option<crate::model::Model>,
     args: &Args,
 ) -> anyhow::Result<Option<crate::model::Model>> {
-    // Every `--input` is read, then every `-I/--input-iri`. The first is the base
-    // and the rest are subtracted; if a model is piped in, that is the base and
-    // every one is subtracted.
+    // Every `--input` is read, then every `-I/--input-iri`, then the files `--inputs`
+    // names. The first is the base and the rest are subtracted; if a model is piped
+    // in, that is the base and every one is subtracted. With nothing to subtract the
+    // base is the result.
+    let named = match &args.inputs {
+        Some(pattern) => crate::cmd::merge::expand_glob(pattern, std::path::Path::new(""))?,
+        None => Vec::new(),
+    };
+    let mut named = named.into_iter();
     let mut files = args.input.iter();
     let mut iris = args.common.input_iri.iter();
     let mut base = match piped {
@@ -101,7 +107,9 @@ pub fn step(
         None => {
             let file = files.next();
             let input_iri = if file.is_none() { iris.next().cloned().into_iter().collect() } else { Vec::new() };
+            let of_the_pattern = if file.is_none() && input_iri.is_empty() { named.next() } else { None };
             let common = crate::cmd::CommonArgs { input_iri, ..args.common.clone() };
+            let file = file.or(of_the_pattern.as_ref());
             crate::cmd::take_or_load_no_imports(None, file.map(PathBuf::as_path), &common)?
         }
     };
@@ -112,12 +120,7 @@ pub fn step(
     if let Some(p) = &args.second_input {
         subtrahends.push(p.clone());
     }
-    if let Some(pattern) = &args.inputs {
-        subtrahends.extend(crate::cmd::merge::expand_glob(pattern, std::path::Path::new(""))?);
-    }
-    if subtrahends.is_empty() && iris.is_empty() {
-        anyhow::bail!("unmerge: no ontology to subtract (give a second -i, --second-input, or --inputs)");
-    }
+    subtrahends.extend(named);
 
     // Read as every input is, with its imports closure: an import that resolves
     // nowhere fails the load. Only the document's own axioms are subtracted.

@@ -359,7 +359,10 @@ impl<'a> Lines<'a, '_> {
                 o.on("--annotate-derived-from", *annotate_derived_from);
                 ("merge", inputs)
             }
-            Op::Unmerge { second_input } => ("unmerge", second_input.as_slice()),
+            Op::Unmerge { second_input, matching } => {
+                o.all("--inputs", matching.as_slice());
+                ("unmerge", second_input.as_slice())
+            }
             Op::Reason {
                 reasoner,
                 equivalent_classes_allowed,

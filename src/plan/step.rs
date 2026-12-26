@@ -39,6 +39,10 @@ pub enum Op {
     /// `unmerge` — remove a second ontology's axioms from the current one.
     Unmerge {
         second_input: Option<String>,
+        /// `--inputs PATTERN`: every file the pattern names when the step runs, each
+        /// removed in turn. Where there is no ontology to remove from, the first of
+        /// them is the one the others are removed from.
+        matching: Option<String>,
     },
     Reason {
         reasoner: Option<String>,

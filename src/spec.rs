@@ -1257,7 +1257,7 @@ impl SwitchVariablesSpec {
 /// One parameter's case, in what selects a branch. See [`crate::plan::Given`].
 pub type GivenSpec = crate::plan::Given;
 
-/// An input of a `merge`: a file or an IRI, or the files of a pattern.
+/// An input of a `merge` or an `unmerge`: a file or an IRI, or the files of a pattern.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum MergeInput {
@@ -1383,10 +1383,11 @@ pub enum StepSpec {
         #[serde(default, skip_serializing_if = "is_false")]
         annotate_derived_from: bool,
     },
-    /// Remove a second ontology's axioms from the current one.
+    /// Remove a second ontology's axioms from the current one, or those of each file
+    /// `matching` a pattern.
     Unmerge {
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        second_input: Option<String>,
+        second_input: Option<MergeInput>,
     },
     /// Classify and assert inferred subsumptions.
     Reason {
@@ -3629,7 +3630,10 @@ impl StepSpec {
                 annotate_defined_by: *annotate_defined_by,
                 annotate_derived_from: *annotate_derived_from,
             },
-            Op::Unmerge { second_input } => StepSpec::Unmerge { second_input: second_input.clone() },
+            Op::Unmerge { second_input, matching } => {
+                let matching = matching.clone().map(|matching| MergeInput::Matching { matching });
+                StepSpec::Unmerge { second_input: second_input.clone().map(MergeInput::Named).or(matching) }
+            }
             Op::Reason {
                 reasoner,
                 equivalent_classes_allowed,
@@ -3948,7 +3952,10 @@ impl StepSpec {
                 annotate_defined_by,
                 annotate_derived_from,
             }),
-            StepSpec::Unmerge { second_input } => Step::Op(Op::Unmerge { second_input }),
+            StepSpec::Unmerge { second_input } => Step::Op(Op::Unmerge {
+                second_input: second_input.as_ref().and_then(MergeInput::named),
+                matching: second_input.as_ref().and_then(MergeInput::pattern),
+            }),
             StepSpec::Reason {
                 reasoner,
                 equivalent_classes_allowed,
@@ -7251,7 +7258,10 @@ mod format_floor_tests {
         // all. An older build refuses a file that states the key, so the floor stays. It
         // reads one that does not as it did: a target it would try last is tried in its
         // place here, which tells only for a name two of them fit equally well.
-        const PLAN_SCHEMA_DIGEST: &str = "75d1efe94dddaafe";
+        //
+        // An `unmerge` may name the files a pattern does, as a `merge` does. An older build
+        // takes a text there and refuses the file, so the floor stays.
+        const PLAN_SCHEMA_DIGEST: &str = "42c669bd7aaef54b";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
@@ -7762,6 +7772,8 @@ mod round_trip_tests {
                 annotate_defined_by: true,
                 annotate_derived_from: true,
             }),
+            Step::Op(Op::Unmerge { second_input: Some("a.owl".into()), matching: None }),
+            Step::Op(Op::Unmerge { second_input: None, matching: Some("parts/*.owl".into()) }),
             Step::Op(Op::Template {
                 templates: vec!["t.tsv".into()],
                 merge: true,
