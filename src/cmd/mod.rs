@@ -861,8 +861,14 @@ pub(crate) fn lend_import(model: &mut Model, source: crate::model::ImportSource,
     // gates its ontology annotations), and this cannot fall out of step with
     // it. An axiom the root asserts itself is not borrowed and stays.
     use horned_owl::model::HigherKinded;
-    let (stated, borrowed): (Vec<_>, Vec<_>) =
-        imported.ont.iter().cloned().partition(|c| model.ont.i().contains(c));
+    let state = crate::strings::agree(model, imported);
+    let (mut stated, mut borrowed) = (Vec::new(), Vec::new());
+    for c in imported.ont.iter() {
+        match crate::strings::as_held(c, |c| model.ont.i().contains(c)) {
+            Some(held) => stated.push(held.into_owned()),
+            None => borrowed.push(state(c).into_owned()),
+        }
+    }
     model.also_imported.extend(stated.into_iter().filter(|c| !c.is_meta() && !model.imported_components.contains(c)));
     // The closure's entities decide what the root, written among its
     // imports, states of an entity it only names. The save drops the

@@ -135,6 +135,7 @@ pub mod semsql;
 pub mod sig;
 pub mod sssom;
 pub mod sparql;
+pub(crate) mod strings;
 // Dictionary recognition of ontology terms in free text (Aho-Corasick + flat DB).
 // Pure std + serde, so it builds for wasm too — the automaton, DB read/write, TSV
 // build, and tagging all run in the browser. (The `text-tagger` *command* that does

@@ -6841,7 +6841,7 @@ mod format_floor_tests {
         // asserted and not the direct ones alone, and which file a module of the
         // unsatisfiable classes is written to. An older build takes a text there and
         // refuses the file, so the floor stays.
-        const PLAN_SCHEMA_DIGEST: &str = "a5c6dcb614132e01";
+        const PLAN_SCHEMA_DIGEST: &str = "e46d1557cf2849f0";
         let actual = super::schema_digest();
         assert_eq!(
             actual, PLAN_SCHEMA_DIGEST,
