@@ -1,0 +1,4 @@
+exit 0
+if [ "fast" = fast ]; then cat fast.txt > out.txt; else echo slow > out.txt; fi
+if [ "fast" != 'fast' ]; then echo slow >> out.txt; fi
+if [ "fast way" = "fast way" ] && [ fast = "fast" ]; then echo way >> out.txt; fi

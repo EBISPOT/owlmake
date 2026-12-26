@@ -1,2 +1,1 @@
-MERGE=false :: exit 0 :: 
-MERGE=true :: exit 0 :: 
+MIR=false ; MERGE=true :: exit 2 :: make: *** No rule to make target 'merged.txt', needed by 'out.txt'.  Stop.

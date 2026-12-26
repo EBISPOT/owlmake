@@ -1,2 +1,1 @@
-MERGE=false :: MERGE
-MERGE=true :: MERGE
+MIR=false ; MERGE=true :: MERGE
