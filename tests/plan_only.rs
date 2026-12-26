@@ -7524,6 +7524,53 @@ fn a_module_without_a_rule_of_its_own_follows_its_mirror() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Under `MIR=false` nothing makes a mirror. A module that a pattern rule makes from one
+/// that is not there has no rule then, so the file on disk stands, and one that is not there
+/// cannot be made; a module whose own rule names the mirror fails for want of it. GNU Make
+/// 4.3 ends as each run here does.
+#[test]
+fn a_module_stands_where_the_run_leaves_its_mirror_without_a_rule() {
+    let root = scratch("module_pinned_without_a_mirror");
+    let ont = root.join("src/ontology");
+    for (mirrors, rule, there, args, builds) in [
+        ("true", "imports/%_import.owl: mirror/%.owl", true, &["thing.txt", "MIR=false"][..], true),
+        ("false", "imports/%_import.owl: mirror/%.owl", true, &["imports/a_import.owl"], true),
+        ("true", "imports/%_import.owl: mirror/%.owl", false, &["thing.txt", "MIR=false"], false),
+        ("true", "imports/a_import.owl: mirror/a.owl", true, &["thing.txt", "MIR=false"], false),
+    ] {
+        let _ = std::fs::remove_dir_all(&root);
+        write(
+            &ont.join("Makefile"),
+            &format!(
+                "ONT = x\nSRC = x-edit.owl\nMIRRORDIR = mirror\nMIR = {mirrors}\nIMP = true\n.PHONY: mirror-a all\n\
+                 all: imports/a_import.owl\n{rule}\n\tcp $< $@\nthing.txt: imports/a_import.owl\n\tcp $< $@\n\
+                 ifeq ($(MIR),true)\nmirror/%.owl: mirror-%\n\tcp tmp/mirror-$*.owl $@\n\
+                 mirror-a:\n\tmkdir -p tmp mirror\n\tcp x-edit.owl tmp/$@.owl\nendif\n"
+            ),
+        );
+        write(&ont.join("x-odk.yaml"), "id: x\nimport_group:\n  products:\n    - id: a\n      mirror_type: custom\n");
+        write(&ont.join("x-edit.owl"), "Ontology(<http://x.org/edit>)\n");
+        let module = "Ontology(<http://x.org/module>)\n";
+        if there {
+            write(&ont.join("imports/a_import.owl"), module);
+        }
+        let om = |args: &[&str]| bin().arg("make").args(args).arg("-C").arg(&ont).output().unwrap();
+        om(&["--regenerate", "--plan-only"]);
+        for how in ["with the build configuration", "from the plan alone"] {
+            let out = om(args);
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.success(), builds, "MIR = {mirrors}, `{rule}`, module there: {there}, {args:?} {how}:\n{said}");
+            let left = std::fs::read_to_string(ont.join("imports/a_import.owl")).ok();
+            assert_eq!(left.as_deref(), there.then_some(module), "MIR = {mirrors}, `{rule}`, {args:?} {how}:\n{said}");
+            assert!(!ont.join("mirror/a.owl").exists(), "a mirror was made under MIR=false {how}:\n{said}");
+            for file in ["Makefile", "x-odk.yaml", "thing.txt"] {
+                let _ = std::fs::remove_file(ont.join(file));
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// **The acceptance test applied to the switches an engine's recipes test.**
 ///
 /// A build whose mirror, module and pattern recipes test `MIR`, `IMP` and `PAT`

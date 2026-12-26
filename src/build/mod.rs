@@ -2499,10 +2499,12 @@ fn mirror_file(plan: &Plan, imp: &crate::plan::ImportPlan) -> String {
 }
 
 /// The mirror the module of `imp` is cut from, where it is not there and nothing
-/// in the build makes it ([`crate::plan::ImportPlan::has_no_mirror_rule`]).
+/// in this run makes it: no rule does ([`crate::plan::ImportPlan::has_no_mirror_rule`]),
+/// or the run has turned those rules off (`MIR=false`).
 fn mirror_not_there(repo: &Repo, imp: &crate::plan::ImportPlan) -> Option<String> {
     let mirror = mirror_file(repo.plan, imp);
-    (imp.has_no_mirror_rule() && !assumed_new(repo, &mirror) && !repo.there(&repo.dir.join(&mirror))).then_some(mirror)
+    let unmade = imp.has_no_mirror_rule() || repo.mirrors_pinned;
+    (unmade && !assumed_new(repo, &mirror) && !repo.there(&repo.dir.join(&mirror))).then_some(mirror)
 }
 
 /// Whether the import module `name` is made as any other target of the plan is,
