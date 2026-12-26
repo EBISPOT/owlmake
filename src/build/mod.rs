@@ -8279,7 +8279,7 @@ fn run_op(
                 // opened — CL removes the taxon disjointness axioms this way.
                 Some(si) if si.starts_with("http://") || si.starts_with("https://") => {
                     let other = crate::cmd::load_iri_via_catalog(si, None, catalog)?;
-                    unmerge_model(model, other)
+                    unmerge_model(repo, catalog, model, other)?
                 }
                 Some(si) => {
                     // An input that cannot be resolved is a HARD error, as for
@@ -8289,7 +8289,7 @@ fn run_op(
                         bail!("unmerge input `{si}` does not exist");
                     };
                     let other = crate::io::load(&p)?;
-                    unmerge_model(model, other)
+                    unmerge_model(repo, catalog, model, other)?
                 }
             }
         }
@@ -9150,14 +9150,20 @@ fn drop_imports(model: crate::model::Model) -> crate::model::Model {
     crate::cmd::select::retain(model, |c| !matches!(c, Component::Import(_)))
 }
 
-/// Remove every axiom present in `other` from `model` (`unmerge`).
+/// Remove from `model` every axiom of `other` and of what `other` imports (`unmerge`).
 ///
-/// Defers to [`crate::cmd::unmerge::subtract`] so a plan step and `om unmerge`
-/// cannot drift apart: this was a second implementation, and it both subtracted
-/// the base's own ontology identity and matched on the bare component.
-fn unmerge_model(model: crate::model::Model, mut other: crate::model::Model) -> crate::model::Model {
-    crate::strings::state(&mut other);
-    crate::cmd::unmerge::subtract(model, &other.ont.into_iter().collect()).0
+/// Defers to [`crate::cmd::unmerge::subtract`], so a plan step and `om unmerge` cannot
+/// drift apart.
+fn unmerge_model(
+    repo: &Repo,
+    catalog: &BTreeMap<String, PathBuf>,
+    model: crate::model::Model,
+    other: crate::model::Model,
+) -> Result<crate::model::Model> {
+    let closure = load_closure(repo, &other, catalog)?;
+    let mut to_remove = crate::cmd::unmerge::Subtrahends::default();
+    to_remove.add(other, closure);
+    Ok(crate::cmd::unmerge::subtract(model, &to_remove).0)
 }
 
 /// Merge an ontology the caller has loaded into `model`, as [`merge_model_into`] does,

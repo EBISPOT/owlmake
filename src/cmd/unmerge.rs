@@ -1,5 +1,5 @@
-//! `unmerge` — remove the axioms of a second ontology from the first, leaving
-//! only what the base ontology asserts on its own.
+//! `unmerge` — remove the axioms of a second ontology, and those of what it imports,
+//! from the first, leaving only what the base ontology asserts on its own.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -15,9 +15,9 @@ use crate::model::Model;
 #[derive(ClapArgs)]
 pub struct Args {
     /// Input ontology files (repeatable). The FIRST is the base; every
-    /// subsequent input has its axioms subtracted from it. When a model is
-    /// piped in, the piped model is the base and all `-i` inputs are
-    /// subtracted.
+    /// subsequent input has its axioms, and those of what it imports,
+    /// subtracted from it. When a model is piped in, the piped model is the
+    /// base and all `-i` inputs are subtracted.
     #[arg(short, long)]
     pub input: Vec<PathBuf>,
     /// The ontology whose axioms are subtracted from the input (owlmake alias;
@@ -41,6 +41,24 @@ pub fn run(args: Args) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// What is subtracted: all that the documents given say, their strings stating their
+/// datatype where it is `xsd:string` ([`crate::strings`]).
+#[derive(Default)]
+pub(crate) struct Subtrahends {
+    stated: HashSet<AnnotatedComponent<RcStr>>,
+}
+
+impl Subtrahends {
+    /// Add an ontology, and `closure`, what it imports at any depth: an ontology is
+    /// subtracted with all it imports.
+    pub(crate) fn add(&mut self, ontology: Model, closure: Option<Model>) {
+        for mut document in std::iter::once(ontology).chain(closure) {
+            crate::strings::state(&mut document);
+            self.stated.extend(document.ont);
+        }
+    }
+}
+
 /// Subtract `to_remove` from `base`, returning the result and how many axioms went.
 ///
 /// The ONE implementation of unmerge — `om unmerge` and a plan's unmerge step
@@ -55,15 +73,11 @@ pub fn run(args: Args) -> anyhow::Result<()> {
 /// Matching is on the WHOLE annotated component, not the bare component: in OWL
 /// an axiom and the same axiom carrying different annotations are different
 /// axioms, and only the one actually present in the subtrahend goes. When two are one
-/// is for [`crate::identity`] to say, so the strings of `to_remove` state their
-/// datatype where it is `xsd:string` ([`crate::strings`]).
-pub(crate) fn subtract(
-    mut base: Model,
-    to_remove: &HashSet<AnnotatedComponent<RcStr>>,
-) -> (Model, usize) {
+/// is for [`crate::identity`] to say.
+pub(crate) fn subtract(mut base: Model, to_remove: &Subtrahends) -> (Model, usize) {
     use horned_owl::model::Component;
     crate::strings::state(&mut base);
-    let to_remove: HashSet<_> = to_remove.iter().map(crate::identity::compared).collect();
+    let to_remove: HashSet<_> = to_remove.stated.iter().map(crate::identity::compared).collect();
     let mut ont = SetOntology::new();
     let mut removed = 0usize;
     for ac in base.ont.iter() {
@@ -120,12 +134,11 @@ pub fn step(
     }
 
     // Read as every input is, with its imports closure: an import that resolves
-    // nowhere fails the load. Only the document's own axioms are subtracted.
-    let mut to_remove: HashSet<AnnotatedComponent<RcStr>> = HashSet::new();
+    // nowhere fails the load.
+    let mut to_remove = Subtrahends::default();
     let mut subtrahend = |mut second: Model, path: Option<&Path>| -> anyhow::Result<()> {
-        crate::cmd::read_imports_closure(&mut second, path, &args.common)?;
-        crate::strings::state(&mut second);
-        to_remove.extend(second.ont);
+        let closure = crate::cmd::read_imports(&mut second, path, None, &args.common)?;
+        to_remove.add(second, closure);
         Ok(())
     };
     for path in &subtrahends {
@@ -178,11 +191,13 @@ mod tests {
         let base = Model::from_parts(base_ont, Default::default());
 
         // The subtrahend carries the SAME OntologyID, plus one shared axiom.
-        let mut to_remove: HashSet<AnnotatedComponent<RcStr>> = HashSet::new();
-        to_remove.insert(AnnotatedComponent::from(Component::OntologyID(id)));
-        to_remove.insert(AnnotatedComponent::from(Component::DeclareClass(
+        let mut shared = SetOntology::new();
+        shared.insert(AnnotatedComponent::from(Component::OntologyID(id)));
+        shared.insert(AnnotatedComponent::from(Component::DeclareClass(
             horned_owl::model::DeclareClass(b.class("http://example.org/Drop")),
         )));
+        let mut to_remove = Subtrahends::default();
+        to_remove.add(Model::from_parts(shared, Default::default()), None);
 
         let (out, removed) = subtract(base, &to_remove);
         assert_eq!(removed, 1, "only the shared axiom is subtracted");
@@ -220,7 +235,7 @@ mod tests {
             ("efo1".to_string(), "http://www.ebi.ac.uk/efo/#".to_string()),
         ];
 
-        let (out, _) = subtract(base, &HashSet::new());
+        let (out, _) = subtract(base, &Subtrahends::default());
         assert_eq!(
             out.rdf_prefixes,
             vec![
