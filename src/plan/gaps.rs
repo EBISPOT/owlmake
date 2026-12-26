@@ -400,6 +400,7 @@ mod tests {
             always: false,
             terminal: false,
             own_variables: Default::default(),
+            recipe_variables: Default::default(),
             by_pattern: None,
         };
         let targets = [target("components/a.owl", &["a.tsv", "edit.owl"], "make-a"), target("a.tsv", &[], "make-tsv")];

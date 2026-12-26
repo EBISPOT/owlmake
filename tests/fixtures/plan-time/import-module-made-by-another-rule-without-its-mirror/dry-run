@@ -1,0 +1,10 @@
+exit 0
+echo "query for bfo" > imports/bfo_query.txt
+cat edit.txt >> imports/bfo_query.txt
+cat imports/bfo_query.txt > imports/bfo_import.owl
+echo "answer" >> imports/bfo_import.owl
+cat edit.txt > seed.txt
+if [ false = true ]; then cat seed.txt imports/ro_terms.txt > imports/ro_combined.txt; fi
+if [ false = true ]; then cat mirror/ro.owl imports/ro_combined.txt > imports/ro_import.owl; fi
+cat imports/bfo_import.owl imports/ro_import.owl > out.txt
+rm imports/ro_combined.txt imports/bfo_query.txt

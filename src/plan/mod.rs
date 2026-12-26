@@ -121,11 +121,15 @@ pub struct ArtefactPlan {
     /// pattern target would have to make one of them for.
     pub terminal: bool,
     /// The variables the target's steps are written under a value of its own for,
-    /// which other targets do not have (`x: V = 1`), each with that value, or
+    /// which other targets do not have (`x: V = 1`, or an `$(eval V := 1)` of its recipe
+    /// where another recipe reads `V`), each with that value, or
     /// `None` for one no command line spells. A command line gives a variable one
     /// value for every target, so a run that gives one of these another is refused
     /// where the target would be made.
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    /// What the target's recipe gives to the recipes run after it, and takes from
+    /// those run before it.
+    pub recipe_variables: RecipeVariables,
     /// What this target is built by where a run does not take the recipe
     /// above: under the other value of a switch, under another case of a
     /// parameter a conditional tests, or under values a recipe of the build
@@ -145,6 +149,55 @@ pub struct ArtefactPlan {
     /// different recipe for others. For a parameter, or for values a recipe
     /// gives, it means the target is the same whatever the run gives.
     pub branches: Vec<Branch>,
+}
+
+/// The variables by which one recipe of a run has to do with another: those a recipe
+/// assigns (`$(eval NAME := …)`) and another reads. A value a recipe assigns stays for
+/// every recipe the run runs after it, whichever targets those are, so what a recipe
+/// reads is known only to the run. The plan says what each recipe gives and takes, and
+/// the run carries the values.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecipeVariables {
+    /// What the recipe leaves each variable as for the recipes run after it: a text
+    /// that may refer to what a step may, or `null` for one no plan can state. The
+    /// value is made when the recipe starts, before its first step.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub gives: std::collections::BTreeMap<String, Option<String>>,
+    /// Those of them the recipe gives in place of a command line's value, and of one a
+    /// recipe gives that does not (`$(eval override NAME := …)`). Any other stays what
+    /// the run's command line names it.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub overrides: std::collections::BTreeSet<String>,
+    /// The variables the steps, and what the recipe gives, refer to as
+    /// `{given:NAME}`: the value the last recipe of the run to give one left.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub takes: std::collections::BTreeMap<String, Taken>,
+    /// The variables whose value as no recipe has given one is part of the steps
+    /// themselves: a path one names, how its line is read. The target fails where a
+    /// recipe the run has run gives one of them.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub holds: std::collections::BTreeSet<String>,
+}
+
+impl RecipeVariables {
+    pub fn is_empty(&self) -> bool {
+        self.gives.is_empty() && self.takes.is_empty() && self.holds.is_empty()
+    }
+}
+
+/// A variable a recipe takes from the recipes run before it
+/// ([`RecipeVariables::takes`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Taken {
+    /// The value where no recipe of the run has given one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub default: String,
+    /// A step takes the value where a shell would read it inside one unquoted word,
+    /// as [`Parameter::word`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub word: bool,
 }
 
 /// The prerequisites a rule that has no recipe gives its target
@@ -191,6 +244,9 @@ pub enum Case {
     Is(String),
     /// The value is none of the texts the conditionals compare it with.
     Other,
+    /// The run names no value, and the configuration makes one
+    /// ([`Parameter::computed`]).
+    Unnamed,
 }
 
 impl Case {
@@ -391,18 +447,33 @@ impl Plan {
         self.export_as(selected);
     }
 
-    /// Leave out each value that only stands in the place of one the run's
-    /// environment has, where it has none (`has`): of what every target is given, and
-    /// of what one is given itself.
-    pub fn replace_only_what_the_environment_has(&mut self, has: &dyn Fn(&str) -> bool) {
-        let stands = |name: &String, exported: &mut Exported| !exported.replaces() || has(name);
-        self.exported.retain(stands);
+    /// Settle each value that only stands in the place of one the run's environment has:
+    /// of what every target is given, and of what one is given itself. Where the
+    /// environment `has` the variable, the value is exported as any other. Where it has
+    /// none, it is left out, unless the run's command line has `named` the variable. Then
+    /// no process has one that overrides that, and one that does not is kept as it is, for
+    /// a recipe may yet override it ([`RecipeVariables::overrides`]). One a line of its own
+    /// gives a target (`x: override V = own`) is left out all the same: the recipe reads
+    /// it, and its processes have what the command line says.
+    pub fn replace_only_what_the_environment_has(&mut self, has: &dyn Fn(&str) -> bool, named: &dyn Fn(&str) -> bool) {
+        let stands = |name: &String, exported: &mut Exported, of_its_own: bool| {
+            let Exported::Made { overrides, replaces: replaces @ true, .. } = exported else { return true };
+            match has(name) {
+                true => *replaces = false,
+                false if *overrides && of_its_own => return false,
+                false if *overrides && named(name) => *exported = Exported::Withheld(Withheld),
+                false => return named(name),
+            }
+            true
+        };
+        self.exported.retain(|name, exported| stands(name, exported, false));
         for a in self.artefacts.iter_mut().chain(&mut self.prerequisites).chain(&mut self.pattern_targets) {
             for step in &mut a.steps {
                 if let step::Step::Export { exported } = step {
-                    exported.retain(stands);
+                    exported.retain(|name, exported| stands(name, exported, true));
                 }
             }
+            a.steps.retain(|step| !matches!(step, step::Step::Export { exported } if exported.is_empty()));
         }
     }
 
@@ -411,6 +482,13 @@ impl Plan {
     pub fn take_variables(&mut self, on: &dyn Fn(&str) -> bool) {
         let cases = std::mem::take(&mut self.switch_variables);
         for case in answering(&cases, |case| &case.of, on) {
+            // A switch another one gives another value has that one here.
+            let values = case.fixed.iter().map(|(name, value)| (name, Some(value)));
+            for (name, value) in values.chain(case.assigned.iter().map(|(name, value)| (name, value.as_ref()))) {
+                if let (Some(written), Some(value)) = (self.gating_flags.get_mut(name), value) {
+                    written.clone_from(value);
+                }
+            }
             for (name, default) in &case.fixed {
                 self.assigned.remove(name);
                 let parameter = self.parameters.entry(name.clone()).or_default();
@@ -589,6 +667,8 @@ pub struct Branch {
     pub always: bool,
     pub terminal: bool,
     pub own_variables: std::collections::BTreeMap<String, Option<String>>,
+    /// As [`ArtefactPlan::recipe_variables`].
+    pub recipe_variables: RecipeVariables,
 }
 
 impl Branch {
@@ -609,6 +689,7 @@ impl Branch {
             always: plan.always,
             terminal: plan.terminal,
             own_variables: plan.own_variables.clone(),
+            recipe_variables: plan.recipe_variables.clone(),
         }
     }
 
@@ -643,6 +724,12 @@ impl OwnRule {
 }
 
 impl ArtefactPlan {
+    /// Whether the target has a recipe to run, one that only gives variables a value
+    /// among them.
+    pub fn has_a_recipe(&self) -> bool {
+        !self.steps.is_empty() || !self.recipe_variables.gives.is_empty()
+    }
+
     /// This target, as a pattern target makes it, with what `own`, the rule of
     /// its own, gives it to need after what it needs already. A name both give
     /// stands once, and is order-only only where each says so.
@@ -681,6 +768,7 @@ impl ArtefactPlan {
         self.always = branch.always;
         self.terminal = branch.terminal;
         self.own_variables = branch.own_variables;
+        self.recipe_variables = branch.recipe_variables;
         self.own_rule = branch.own_rule;
         self.by_pattern = branch.by_pattern;
     }
@@ -1013,9 +1101,12 @@ pub fn file_ref(path: &str) -> String {
 const FILE_REF_OPEN: &str = "{file:";
 
 /// Whether `text` refers to something only a run knows: its version, its day or its
-/// clock, the directory it is in, a parameter, or what a file holds.
+/// clock, the directory it is in, a parameter, what a recipe before it gives a
+/// variable, or what a file holds.
 pub fn holds_run_reference(text: &str) -> bool {
-    [VERSION_REF, VERSION_TODAY, VERSION_CLOCK, CLOCK_REF_OPEN, FILE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN]
+    let references =
+        [VERSION_REF, VERSION_TODAY, VERSION_CLOCK, CLOCK_REF_OPEN, FILE_REF_OPEN, BUILD_DIR_REF, PARAM_REF_OPEN, GIVEN_REF_OPEN];
+    references
         .iter()
         .any(|reference| text.contains(reference))
 }
@@ -1078,6 +1169,17 @@ pub struct Parameter {
     /// The value of a run that names none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub default: String,
+    /// The value of a run that names none is one the configuration makes: of another
+    /// variable, of what a command prints, of the files a pattern names or of the target
+    /// (`NAME ?= $(OTHER)`), or by the case of another parameter. The steps of such a run
+    /// hold what makes it where it is not the [`default`](Parameter::default), and each
+    /// target built from the parameter says how it is built in a run that names a value.
+    ///
+    /// Of a variable the configuration assigns below a line that reads it, which is among
+    /// [`Plan::assigned`] too, a run names a value on its command line alone: that is the
+    /// value in both places. What its environment holds is the value above the assignment.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub computed: bool,
     /// Part of the plan's shape was decided under the default: a target's
     /// name, a prerequisite, which rules exist, a path a step names. The plan
     /// then describes the build under that value, and under each a recipe of
@@ -1096,6 +1198,12 @@ pub struct Parameter {
     /// name is not read.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub command_line_only: bool,
+    /// The parameter is a switch: which half of the build a run makes is said by its
+    /// value, wherever the plan names the switch by its group. The configuration leaves
+    /// that value to whoever runs the build, so the environment of a run turns the
+    /// switch on or off as its command line does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub switch: bool,
     /// The texts the conditionals of the configuration compare the value
     /// with, where a target is built differently by the answer: `''` for a
     /// test of whether the parameter is set at all. A run's value is of the
@@ -1113,6 +1221,22 @@ pub struct Parameter {
     pub assigned_given: Vec<Vec<Given>>,
 }
 
+impl Parameter {
+    /// Whether the plan says how the build is made in a run that names a value, whatever
+    /// that is, beside how it is in one that names none.
+    pub fn is_told_by_name(&self) -> bool {
+        self.computed && !self.fixed
+    }
+
+    /// The case `value` is of, in a run that names it, or names none.
+    pub fn case(&self, value: &str, named: bool) -> Case {
+        match self.computed && !named {
+            true => Case::Unnamed,
+            false => Case::of(value, &self.cases),
+        }
+    }
+}
+
 /// One parameter's case, in what selects a branch of the plan.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -1122,6 +1246,10 @@ pub struct Given {
     /// any value that is none of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    /// The run names no value for the parameter, and the configuration makes one
+    /// ([`Parameter::computed`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unnamed: bool,
 }
 
 impl Given {
@@ -1132,14 +1260,20 @@ impl Given {
                 parameter: name.clone(),
                 value: match case {
                     Case::Is(text) => Some(text.clone()),
-                    Case::Other => None,
+                    Case::Other | Case::Unnamed => None,
                 },
+                unnamed: *case == Case::Unnamed,
             })
             .collect()
     }
 
     pub fn cases(given: Vec<Given>) -> Vec<(String, Case)> {
-        given.into_iter().map(|g| (g.parameter, g.value.map(Case::Is).unwrap_or(Case::Other))).collect()
+        let case = |value: Option<String>, unnamed: bool| match (unnamed, value) {
+            (true, _) => Case::Unnamed,
+            (false, Some(text)) => Case::Is(text),
+            (false, None) => Case::Other,
+        };
+        given.into_iter().map(|g| (g.parameter, case(g.value, g.unnamed))).collect()
     }
 }
 
@@ -1153,10 +1287,46 @@ pub const PARAM_REF_OPEN: &str = "{param:";
 
 /// The parameters `text` refers to, in the order it names them.
 pub fn param_refs(text: &str) -> Vec<&str> {
+    refs_opened_by(PARAM_REF_OPEN, text)
+}
+
+/// `text` with every reference to a parameter replaced by what `value` gives
+/// for its name.
+pub fn bind_params(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<String> {
+    bind_refs_opened_by(PARAM_REF_OPEN, text, value)
+}
+
+/// How a step refers to the value the recipes run before it have left the variable
+/// `name` ([`RecipeVariables::takes`]).
+///
+/// With `and_a_blank`, the value with a blank after it, or nothing where it is empty
+/// (`{given:NAME }`): what stands before the text a recipe adds to the variable
+/// (`$(eval NAME += one)`).
+pub fn given_ref(name: &str, and_a_blank: bool) -> String {
+    format!("{GIVEN_REF_OPEN}{name}{}}}", if and_a_blank { " " } else { "" })
+}
+
+/// How a `{given:NAME}` reference opens.
+pub const GIVEN_REF_OPEN: &str = "{given:";
+
+/// What the references to given variables of `text` hold, in the order they stand:
+/// each a name, with the blank it may say.
+pub fn given_refs(text: &str) -> Vec<&str> {
+    refs_opened_by(GIVEN_REF_OPEN, text)
+}
+
+/// `text` with every reference to a given variable replaced by what `value` gives for
+/// what it holds ([`given_refs`]).
+pub fn bind_given(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<String> {
+    bind_refs_opened_by(GIVEN_REF_OPEN, text, value)
+}
+
+/// What the references of `text` that `opens` opens hold.
+fn refs_opened_by<'t>(opens: &str, text: &'t str) -> Vec<&'t str> {
     let mut out = Vec::new();
     let mut rest = text;
-    while let Some(open) = rest.find(PARAM_REF_OPEN) {
-        let after = &rest[open + PARAM_REF_OPEN.len()..];
+    while let Some(open) = rest.find(opens) {
+        let after = &rest[open + opens.len()..];
         let Some((name, tail)) = after.split_once('}') else { break };
         out.push(name);
         rest = tail;
@@ -1164,13 +1334,17 @@ pub fn param_refs(text: &str) -> Vec<&str> {
     out
 }
 
-/// `text` with every reference to a parameter replaced by what `value` gives
-/// for its name.
-pub fn bind_params(text: &str, value: &dyn Fn(&str) -> anyhow::Result<String>) -> anyhow::Result<String> {
+/// `text` with every reference that `opens` opens replaced by what `value` gives for
+/// what it holds.
+fn bind_refs_opened_by(
+    opens: &str,
+    text: &str,
+    value: &dyn Fn(&str) -> anyhow::Result<String>,
+) -> anyhow::Result<String> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(open) = rest.find(PARAM_REF_OPEN) {
-        let after = &rest[open + PARAM_REF_OPEN.len()..];
+    while let Some(open) = rest.find(opens) {
+        let after = &rest[open + opens.len()..];
         let Some((name, tail)) = after.split_once('}') else { break };
         out.push_str(&rest[..open]);
         out.push_str(&value(name)?);
@@ -1597,6 +1771,31 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Whether a build of `goals` runs a recipe that gives a variable to those run after
+    /// it ([`RecipeVariables::gives`]). What such a build makes depends on the order its
+    /// recipes run in, so they run one at a time, each where the goals reach its target.
+    pub fn passes_variables(&self, goals: &[String]) -> bool {
+        let targets: std::collections::HashMap<&str, &ArtefactPlan> =
+            self.artefacts.iter().chain(&self.prerequisites).map(|a| (a.target.as_str(), a)).collect();
+        let made_by_a_pattern = |target: &str| -> Option<ArtefactPlan> {
+            let (by, stem) = stems::fits(&self.pattern_targets, target).into_iter().next()?;
+            stems::made_for(&self.pattern_targets[by], &stem).ok()
+        };
+        let one_gives = self
+            .artefacts
+            .iter()
+            .chain(&self.prerequisites)
+            .chain(&self.pattern_targets)
+            .any(|a| !a.recipe_variables.gives.is_empty());
+        let made = |target: &str| targets.get(target).map(|a| (*a).clone()).or_else(|| made_by_a_pattern(target));
+        one_gives
+            && reaches(
+                goals,
+                &|target| made(target).map(|a| a.needs).unwrap_or_default(),
+                &|target| made(target).is_some_and(|a| !a.recipe_variables.gives.is_empty()),
+            )
+    }
+
     /// The values of switches the plan states a case for: a branch of a target, of
     /// what a bare build makes, of what is exported, or of what the variables are.
     fn switch_cases(&self) -> impl Iterator<Item = (&String, &String)> {
@@ -1626,6 +1825,21 @@ impl Plan {
         self.gating_flags.get(flag).map(|value| self.turned_on(flag, value))
     }
 
+    /// Whether the switch `flag` is on in a run that says nothing of it: as the plan is
+    /// written, or, where the switches the run does say something of (`given`) give it
+    /// another value (`PAT = $(IMP)`), as that is ([`Plan::switch_variables`]).
+    pub fn on_by_default(&self, flag: &str, given: &dyn Fn(&str) -> Option<bool>) -> bool {
+        let said = |case: &&SwitchVariables| {
+            case.of.switches().is_some_and(|of| of.iter().all(|(flag, value)| given(flag) == Some(is_on(value))))
+        };
+        let values = self.switch_variables.iter().filter(said).filter_map(|case| {
+            let value = case.fixed.get(flag).or_else(|| case.assigned.get(flag)?.as_ref())?;
+            Some((case.of.switches().map_or(0, |of| of.len()), value))
+        });
+        let there = values.max_by_key(|(named, _)| *named).map(|(_, value)| self.turned_on(flag, value));
+        there.unwrap_or_else(|| self.written_on(flag) == Some(true))
+    }
+
     /// How the build tells the values of the switch `flag` apart.
     pub fn words_of(&self, flag: &str) -> std::borrow::Cow<'_, SwitchWords> {
         self.switch_words.get(flag).map_or_else(Default::default, std::borrow::Cow::Borrowed)
@@ -1635,7 +1849,9 @@ impl Plan {
     /// written with, and the one of its other half.
     pub fn stated_values(&self, flag: &str) -> Vec<String> {
         let written = self.gating_flags.get(flag).cloned().unwrap_or_default();
-        let mut stated: Vec<String> = self.switch_values(flag).into_iter().map(str::to_string).collect();
+        let on = self.turned_on(flag, &written);
+        let others = self.switch_values(flag).into_iter().filter(|value| self.turned_on(flag, value) != on);
+        let mut stated: Vec<String> = others.map(str::to_string).collect();
         if stated.is_empty() {
             stated.push(self.words_of(flag).other(&written));
         }
@@ -1827,6 +2043,22 @@ pub fn artefacts_as_made(
     unreached.sort_unstable();
     out.extend(unreached.into_iter().map(str::to_string));
     out
+}
+
+/// Whether a build of `goals` comes to a target `among` those asked of: a goal, or
+/// what one needs in turn (`needs_of`).
+pub fn reaches(goals: &[String], needs_of: &dyn Fn(&str) -> Vec<String>, among: &dyn Fn(&str) -> bool) -> bool {
+    let mut reached: std::collections::HashSet<String> = Default::default();
+    let mut todo: Vec<String> = goals.to_vec();
+    while let Some(target) = todo.pop() {
+        if among(&target) {
+            return true;
+        }
+        if reached.insert(target.clone()) {
+            todo.extend(needs_of(&target));
+        }
+    }
+    false
 }
 
 /// What is wrong with a target the build names and has no rule for, and where
