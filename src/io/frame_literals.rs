@@ -11,8 +11,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use horned_owl::model::{
-    AnnotatedComponent, Annotation, AnnotationSubject, AnnotationValue, ClassExpression as CE, Component, Literal,
-    MutableOntology, ObjectPropertyExpression as OPE, RcStr,
+    AnnotatedComponent, Annotation, AnnotationSubject, AnnotationValue, ClassExpression as CE, Component, Individual,
+    Literal, MutableOntology, ObjectPropertyExpression as OPE, RcStr,
 };
 
 use crate::model::Model;
@@ -52,10 +52,11 @@ fn values(ac: &Axiom) -> Vec<&AnnotationValue<RcStr>> {
 }
 
 /// The entities whose frames hold `c`, an axiom that is no annotation assertion.
-fn framed_by(c: &Component<RcStr>) -> Vec<String> {
+pub(crate) fn framed_by(c: &Component<RcStr>) -> Vec<String> {
     let property = |ope: &OPE<RcStr>| match ope {
         OPE::ObjectProperty(p) | OPE::InverseObjectProperty(p) => p.0.to_string(),
     };
+    let data = |ps: &[horned_owl::model::DataProperty<RcStr>]| ps.iter().map(|p| p.0.to_string()).collect();
     let classes = |ces: &[CE<RcStr>]| -> Vec<String> {
         ces.iter().filter_map(|ce| if let CE::Class(c) = ce { Some(c.0.to_string()) } else { None }).collect()
     };
@@ -77,6 +78,13 @@ fn framed_by(c: &Component<RcStr>) -> Vec<String> {
         Component::EquivalentObjectProperties(a) => a.0.iter().map(property).collect(),
         Component::DisjointObjectProperties(a) if a.0.len() < 3 => a.0.iter().map(property).collect(),
         Component::InverseObjectProperties(a) => vec![property(&a.0), property(&a.1)],
+        Component::EquivalentDataProperties(a) => data(&a.0),
+        Component::DisjointDataProperties(a) if a.0.len() < 3 => data(&a.0),
+        Component::SameIndividual(a) => a
+            .0
+            .iter()
+            .filter_map(|i| if let Individual::Named(i) = i { Some(i.0.to_string()) } else { None })
+            .collect(),
         Component::ObjectPropertyDomain(a) => vec![property(&a.ope)],
         Component::ObjectPropertyRange(a) => vec![property(&a.ope)],
         Component::FunctionalObjectProperty(a) => vec![property(&a.0)],

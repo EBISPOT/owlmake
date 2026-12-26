@@ -116,6 +116,7 @@ pub mod io;
 pub(crate) mod iri_syntax;
 pub mod java_number;
 pub(crate) mod locality;
+pub mod metrics;
 pub mod model;
 pub mod odk;
 // The ontology annotations an ontology holds of those it is given.
@@ -127,6 +128,9 @@ pub mod profile;
 pub mod progress;
 pub mod reason;
 pub mod report;
+#[cfg(test)]
+#[path = "../tests/scratch/mod.rs"]
+mod scratch;
 // The ontology SQL database (`semsql make`). Native-only: the database is
 // SQLite, whose C amalgamation is statically linked and has no wasm target.
 #[cfg(not(target_arch = "wasm32"))]
@@ -134,6 +138,7 @@ pub mod semsql;
 pub mod sig;
 pub mod sssom;
 pub mod sparql;
+pub(crate) mod strings;
 // Dictionary recognition of ontology terms in free text (Aho-Corasick + flat DB).
 // Pure std + serde, so it builds for wasm too — the automaton, DB read/write, TSV
 // build, and tagging all run in the browser. (The `text-tagger` *command* that does

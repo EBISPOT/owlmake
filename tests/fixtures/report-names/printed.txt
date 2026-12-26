@@ -1,0 +1,14 @@
+Violations: 38
+-----------------
+ERROR:      38
+WARN:       0
+INFO:       0
+
+First 7 violations:
+ERROR	file:statements	<a href="http://purl.obolibrary.org/obo/Q_0000002">obo:Q_0000002</a>	<a href="http://purl.obolibrary.org/obo/Q_1000002">obo:Q_1000002</a>	ex:foo
+ERROR	file:statements	<a href="http://purl.obolibrary.org/obo/Q_0000002">obo:Q_0000002</a>	<a href="http://purl.obolibrary.org/obo/Q_1000002">obo:Q_1000002</a>	<a href="http://other.org/x">http://other.org/x</a>
+ERROR	file:statements	<a href="http://purl.obolibrary.org/obo/Q_0000002">obo:Q_0000002</a>	<a href="http://purl.obolibrary.org/obo/Q_1000002">obo:Q_1000002</a>	<a href="http://purl.obolibrary.org/obo/IMP_1">obo:IMP_1</a>
+ERROR	file:statements	<a href="http://purl.obolibrary.org/obo/Q_0000002">obo:Q_0000002</a>	<a href="http://purl.obolibrary.org/obo/Q_1000002">obo:Q_1000002</a>	<a href="http://purl.obolibrary.org/obo/Q_0000003">obo:Q_0000003</a>
+ERROR	file:statements	<a href="http://purl.obolibrary.org/obo/Q_0000002">obo:Q_0000002</a>	<a href="http://purl.obolibrary.org/obo/Q_1000002">obo:Q_1000002</a>	<a href="http://a.org/tagged@en">http://a.org/tagged@en</a>
+ERROR	file:statements	<a href="http://purl.obolibrary.org/obo/Q_0000002">obo:Q_0000002</a>	<a href="http://purl.obolibrary.org/obo/Q_1000002">obo:Q_1000002</a>	<a href="http://a.org/typed^^http://www.w3.org/2001/XMLSchema#anyURI">http://a.org/typed^^http://www.w3.org/2001/XMLSchema#anyURI</a>
+ERROR	file:statements	<a href="http://purl.obolibrary.org/obo/Q_0000004">obo:Q_0000004</a>	<a href="http://purl.obolibrary.org/obo/Q_1000001">obo:Q_1000001</a>	 GO:0008150

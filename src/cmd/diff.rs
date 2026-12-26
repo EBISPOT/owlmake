@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use clap::Args as ClapArgs;
 use horned_owl::model::{AnnotatedComponent, Component, RcStr};
 
-use super::manchester_markdown::{Dialect, Renderer};
+use super::manchester_markdown::{Dialect, Entities, Renderer};
 use crate::diff;
 use crate::io;
 use crate::model::DocLabel;
@@ -41,8 +41,7 @@ pub struct Args {
     /// Output file for the diff report (defaults to stdout).
     #[arg(short, long)]
     pub output: Option<PathBuf>,
-    /// Diff output format: plain (default), pretty, or markdown. (html is
-    /// accepted but rendered as markdown.)
+    /// Diff output format: plain (default), pretty, markdown or html.
     #[arg(short = 'f', long = "format", default_value = "plain")]
     pub format: String,
     /// Comma-separated language tags, in priority order, for choosing the
@@ -454,7 +453,8 @@ pub fn step(
                     crate::io::owlfunc::render_component_named(ac, &names)
                 })
             }
-            "markdown" | "html" => render_markdown(args, &left, &right, &d)?,
+            "markdown" => render_markdown(args, &left, &right, &d)?,
+            "html" => render_html(args, &left, &right, &d)?,
             other => anyhow::bail!("Unknown diff format: {other}"),
         }
     };
@@ -521,7 +521,7 @@ fn render_basic(
 }
 
 // ---------------------------------------------------------------------------
-// markdown — one frame per axiom subject
+// markdown and html — one frame per axiom subject
 // ---------------------------------------------------------------------------
 
 /// The frame a change is listed under.
@@ -552,48 +552,30 @@ enum Subject {
     DataRange(horned_owl::model::DataRange<RcStr>),
 }
 
-/// Render the whole document: a header block for each side, then one frame per
-/// grouping.
-///
-/// The whitespace is load-bearing, because repos commit these reports and any
-/// drift rewrites the whole file: a trailing space follows every rendered object,
-/// every axiom bullet is followed by a blank line even when it carries no
-/// annotations, and two blank lines separate frames.
-fn render_markdown(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<String> {
-    // The markdown renderer ALWAYS resolves labels, over every ontology both
-    // sides read, independent of `--labels`.
-    let labels = label_map(left, right, crate::owlapi_hash::iri_short_form);
-    let order = crate::io::natural_order::NaturalOrder::default();
-    let links = Renderer { labels: &labels, order, dialect: Dialect::Diff, links: true };
-    let names = Renderer { labels: &labels, order, dialect: Dialect::Diff, links: false };
+/// A frame of a report: what the two sides say differently of one subject.
+struct Frame<'a> {
+    header: String,
+    /// The subject's IRI, when it is an entity or an IRI.
+    iri: Option<String>,
+    removed: Vec<&'a AnnotatedComponent<RcStr>>,
+    added: Vec<&'a AnnotatedComponent<RcStr>>,
+}
 
-    let (liri, lver) = diff::ontology_id(&left.model);
-    let (riri, rver) = diff::ontology_id(&right.model);
-    let mut out = String::new();
-    out.push_str("# Ontology comparison\n\n");
-    out.push_str("## Left\n");
-    out.push_str(&format!("- Ontology IRI: {}\n", optional_iri(liri.as_deref())));
-    out.push_str(&format!("- Version IRI: {}\n", optional_iri(lver.as_deref())));
-    out.push_str(&format!(
-        "- Loaded from: `{}`\n\n",
-        document_iri(args.left.as_deref(), args.left_iri.as_deref())
-    ));
-    out.push_str("## Right\n");
-    out.push_str(&format!("- Ontology IRI: {}\n", optional_iri(riri.as_deref())));
-    out.push_str(&format!("- Version IRI: {}\n", optional_iri(rver.as_deref())));
-    out.push_str(&format!(
-        "- Loaded from: `{}`\n",
-        document_iri(args.right.as_deref(), args.right_iri.as_deref())
-    ));
-
+/// The frames of a report, one per grouping, each headed as `names` names its
+/// subject and its changes in the order they are listed. Imports first, then
+/// ontology annotations, whether or not either changed, then every other frame
+/// sorted by its header; frames with the same header keep the order a hash map
+/// keyed by their groupings iterates ([`hash_map_order`]).
+fn frames<'a>(d: &'a diff::Diff, names: &Renderer) -> anyhow::Result<Vec<Frame<'a>>> {
     // A rule with an empty head has no subject, and so no frame to list it in.
     let headless = |ac: &&AnnotatedComponent<RcStr>| matches!(&ac.component, Component::Rule(r) if r.head.is_empty());
     if d.only_left.iter().chain(&d.only_right).any(|ac| headless(&ac)) {
-        anyhow::bail!("diff: a rule with an empty head has no subject to list it under in a markdown report");
+        anyhow::bail!("diff: a rule with an empty head has no subject to list it under in a markdown or html report");
     }
 
     // Bucket every change, keeping removed and added apart.
     type Changes<'a> = (Vec<&'a AnnotatedComponent<RcStr>>, Vec<&'a AnnotatedComponent<RcStr>>);
+    let order = names.order;
     let mut groups: BTreeMap<Grouping, Changes> = BTreeMap::new();
     for ac in &d.only_left {
         groups.entry(grouping(&ac.component, order)).or_default().0.push(ac);
@@ -601,8 +583,6 @@ fn render_markdown(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> an
     for ac in &d.only_right {
         groups.entry(grouping(&ac.component, order)).or_default().1.push(ac);
     }
-    // A report opens with an imports frame and an ontology annotations frame
-    // whether or not either changed.
     groups.entry(Grouping::Imports).or_default();
     groups.entry(Grouping::Annotations).or_default();
 
@@ -631,41 +611,166 @@ fn render_markdown(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> an
         }
     };
 
-    // Imports first, then ontology annotations, then every other frame sorted
-    // by its header; frames with the same header keep the order a hash map
-    // keyed by their groupings iterates ([`hash_map_order`]).
-    let rest: Vec<&Grouping> = groups
+    let rest: Vec<Grouping> = groups
         .keys()
         .filter(|g| !matches!(g, Grouping::Imports | Grouping::Annotations))
+        .cloned()
         .collect();
     let hashes: Vec<i32> = rest.iter().map(|g| grouping_hash(g, order)).collect();
     let mut rest: Vec<(&Grouping, Utf16Order)> = hash_map_order(&hashes)
         .into_iter()
-        .map(|i| (rest[i], Utf16Order(header(rest[i]))))
+        .map(|i| (&rest[i], Utf16Order(header(&rest[i]))))
         .collect();
     rest.sort_by(|a, b| a.1.cmp(&b.1));
     let ordered = [&Grouping::Imports, &Grouping::Annotations].into_iter().chain(rest.into_iter().map(|(g, _)| g));
-
-    for g in ordered {
-        let (removed, added) = &groups[g];
-        let list = |name: &str, items: &[&AnnotatedComponent<RcStr>]| -> String {
-            if items.is_empty() {
-                return String::new();
+    Ok(ordered
+        .map(|g| {
+            let (mut removed, mut added) = groups.remove(g).unwrap_or_default();
+            for items in [&mut removed, &mut added] {
+                items.sort_by_cached_key(|ac| Utf16Order(sort_key(ac)));
             }
-            let mut items = items.to_vec();
-            items.sort_by_cached_key(|ac| Utf16Order(sort_key(ac)));
-            let rendered: Vec<String> = items.iter().map(|ac| markdown_item(&links, ac)).collect();
-            format!("#### {name}\n{}", rendered.join("\n"))
-        };
-        let iri = match g {
-            Grouping::Iri(iri) => format!("`{iri}`"),
-            _ => String::new(),
-        };
+            let iri = match g {
+                Grouping::Iri(iri) => Some(iri.clone()),
+                _ => None,
+            };
+            Frame { header: header(g), iri, removed, added }
+        })
+        .collect())
+}
+
+/// Render the whole document: a header block for each side, then one frame per
+/// grouping.
+///
+/// The whitespace is load-bearing, because repos commit these reports and any
+/// drift rewrites the whole file: a trailing space follows every rendered object,
+/// every axiom bullet is followed by a blank line even when it carries no
+/// annotations, and two blank lines separate frames.
+fn render_markdown(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<String> {
+    // The markdown renderer ALWAYS resolves labels, over every ontology both
+    // sides read, independent of `--labels`.
+    let labels = label_map(left, right, crate::owlapi_hash::iri_short_form);
+    let order = crate::io::natural_order::NaturalOrder::default();
+    let links = Renderer { labels: &labels, order, dialect: Dialect::Diff, entities: Entities::MarkdownLinks };
+    let names = Renderer { labels: &labels, order, dialect: Dialect::Diff, entities: Entities::Named };
+
+    let (liri, lver) = diff::ontology_id(&left.model);
+    let (riri, rver) = diff::ontology_id(&right.model);
+    let mut out = String::new();
+    out.push_str("# Ontology comparison\n\n");
+    out.push_str("## Left\n");
+    out.push_str(&format!("- Ontology IRI: {}\n", optional_iri(liri.as_deref())));
+    out.push_str(&format!("- Version IRI: {}\n", optional_iri(lver.as_deref())));
+    out.push_str(&format!(
+        "- Loaded from: `{}`\n\n",
+        document_iri(args.left.as_deref(), args.left_iri.as_deref())
+    ));
+    out.push_str("## Right\n");
+    out.push_str(&format!("- Ontology IRI: {}\n", optional_iri(riri.as_deref())));
+    out.push_str(&format!("- Version IRI: {}\n", optional_iri(rver.as_deref())));
+    out.push_str(&format!(
+        "- Loaded from: `{}`\n",
+        document_iri(args.right.as_deref(), args.right_iri.as_deref())
+    ));
+
+    let list = |name: &str, items: &[&AnnotatedComponent<RcStr>]| -> String {
+        if items.is_empty() {
+            return String::new();
+        }
+        let rendered: Vec<String> = items.iter().map(|ac| markdown_item(&links, ac)).collect();
+        format!("#### {name}\n{}", rendered.join("\n"))
+    };
+    for frame in frames(d, &names)? {
+        let iri = frame.iri.map(|iri| format!("`{iri}`")).unwrap_or_default();
         // A blank line, then the frame itself: a `### <header> <iri>` line, the
         // removed list and the added list.
         out.push('\n');
-        out.push_str(&format!("### {} {iri}\n{}\n{}\n", header(g), list("Removed", removed), list("Added", added)));
+        out.push_str(&format!(
+            "### {} {iri}\n{}\n{}\n",
+            frame.header,
+            list("Removed", &frame.removed),
+            list("Added", &frame.added)
+        ));
     }
+    Ok(out)
+}
+
+/// The style of an HTML report.
+const HTML_STYLE: &str = "  div.frame {
+      margin-top: 2.5em;
+  }
+  .status-header {
+      font-style: italic;
+      margin-top: 0;
+      margin-bottom: 0;
+  }
+  .frame > ul {
+      margin-top: 0.3em;
+  }
+  h3 {
+      margin-bottom: 0.5em;
+  }
+  .frame-iri {
+      color: gray;
+      font-size: 80%;
+  }
+";
+
+/// The document [`render_markdown`] renders, as an HTML page: the same frames in
+/// the same order, each a `div` with a list of what was removed and one of what
+/// was added, and each entity a link to its IRI. The page closes its `body` and
+/// not its `html`.
+fn render_html(args: &Args, left: &Side, right: &Side, d: &diff::Diff) -> anyhow::Result<String> {
+    use crate::html_escape::escape_html4;
+    // An IRI that stands for a label is escaped as an IRI, and again as a label.
+    let labels = label_map(left, right, |iri| escape_html4(&crate::owlapi_hash::iri_short_form(iri)));
+    let order = crate::io::natural_order::NaturalOrder::default();
+    let links = Renderer { labels: &labels, order, dialect: Dialect::Diff, entities: Entities::HtmlLinks };
+    let names = Renderer { labels: &labels, order, dialect: Dialect::Diff, entities: Entities::HtmlNamed };
+
+    let mut out = format!(
+        "\n  <!DOCTYPE html>\n  <html>\n  <head>\n    <meta charset=\"utf-8\">\n    \
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n    \
+         <style>\n{HTML_STYLE}  </style>\n    <title>OWL diff</title>\n  </head>\n  <body>\n\n  \
+         <h2>Ontology comparison</h2>\n"
+    );
+    let quoted = |iri: Option<&str>| {
+        iri.map(|iri| escape_html4(&format!("<{iri}>"))).unwrap_or_else(|| "<i>None</i>".to_string())
+    };
+    for (name, side, path, iri) in
+        [("Left", left, &args.left, &args.left_iri), ("Right", right, &args.right, &args.right_iri)]
+    {
+        let (ontology, version) = diff::ontology_id(&side.model);
+        out.push_str(&format!(
+            "  <h3>{name}</h3>\n  <ul>\n  <li>Ontology IRI: {}</li>\n  <li>Version IRI: {}</li>\n  \
+             <li>Loaded from: {}</li>\n  </ul>\n",
+            quoted(ontology.as_deref()),
+            quoted(version.as_deref()),
+            quoted(Some(&document_iri(path.as_deref(), iri.as_deref()))),
+        ));
+    }
+    out.push_str("  \n");
+
+    let list = |name: &str, items: &[&AnnotatedComponent<RcStr>]| -> String {
+        if items.is_empty() {
+            return String::new();
+        }
+        let rendered: Vec<String> = items.iter().map(|ac| html_item(&links, ac)).collect();
+        format!(
+            "\n      <h4 class=\"status-header\">{name}</h4>\n        <ul>\n          {}\n        </ul>\n      ",
+            rendered.join("\n")
+        )
+    };
+    for frame in frames(d, &names)? {
+        let iri = frame.iri.map(|iri| format!("- {iri}")).unwrap_or_default();
+        out.push_str(&format!(
+            "\n<div class=\"frame\">\n        <h3>{}\n          <span class=\"frame-iri\">{iri}</span>\n        \
+             </h3>\n      {}\n      {}\n      </div>\n      \n",
+            frame.header,
+            list("Removed", &frame.removed),
+            list("Added", &frame.added)
+        ));
+    }
+    out.push_str("</body>\n");
     Ok(out)
 }
 
@@ -736,6 +841,30 @@ fn annotated_item(
     let nested: Vec<String> =
         r.order.sorted_annotations(anns).into_iter().map(|a| annotated_item(r, level + 1, &r.annotation(a), &a.ann)).collect();
     format!("{}- {body} \n{}", "  ".repeat(level), hash_set_order(nested).join("\n"))
+}
+
+/// One change as an item of an HTML list: what it states, and a list of its
+/// annotations, which an import has none of.
+fn html_item(r: &Renderer, ac: &AnnotatedComponent<RcStr>) -> String {
+    let body = r.axiom(&ac.component);
+    match &ac.component {
+        Component::Import(_) => format!("<li><span class=\"axiom\"> {body} </span></li>"),
+        // An ontology annotation's own annotations are on the annotation.
+        Component::OntologyAnnotation(oa) => annotated_html_item(r, &body, &oa.0.ann),
+        _ => annotated_html_item(r, &body, &ac.ann),
+    }
+}
+
+/// An item for `body` with the list of its annotations, each an item with the
+/// list of its own, in the order [`annotated_item`] puts them in.
+fn annotated_html_item(
+    r: &Renderer,
+    body: &str,
+    anns: &std::collections::BTreeSet<horned_owl::model::Annotation<RcStr>>,
+) -> String {
+    let nested: Vec<String> =
+        r.order.sorted_annotations(anns).into_iter().map(|a| annotated_html_item(r, &r.annotation(a), &a.ann)).collect();
+    format!("<li><span class=\"axiom\"> {body} </span><ul>{}</ul></li>", hash_set_order(nested).join("\n"))
 }
 
 /// The order a Scala mutable hash set filled with `items`, in turn, iterates

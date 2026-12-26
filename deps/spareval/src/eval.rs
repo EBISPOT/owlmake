@@ -2675,9 +2675,9 @@ fn slice_key<T: Eq>(slice: &[T], element: &T) -> Option<usize> {
 }
 
 /// A term being sorted: as it is written, and the value it is sorted by.
-struct SortedTerm {
-    term: Term,
-    value: ExpressionTerm,
+pub struct SortedTerm {
+    pub term: Term,
+    pub value: ExpressionTerm,
 }
 
 impl From<Term> for SortedTerm {
@@ -2701,7 +2701,7 @@ impl From<Term> for SortedTerm {
 /// This is not a total order: a number sorts among numbers by value and
 /// against a string by its digits, so `2 < 10`, `10 < "1x"` and `"1x" < 2` all
 /// hold. [`stable_sort_by`] is the sort that takes such a comparison.
-fn cmp_terms(a: Option<&SortedTerm>, b: Option<&SortedTerm>) -> Ordering {
+pub fn cmp_terms(a: Option<&SortedTerm>, b: Option<&SortedTerm>) -> Ordering {
     match (a, b) {
         (Some(a), Some(b)) => match &a.value {
             ExpressionTerm::BlankNode(a) => match &b.value {
@@ -2766,7 +2766,7 @@ fn cmp_literals(a: &SortedTerm, b: &SortedTerm) -> Ordering {
 /// Two literals compared as they are written: by lexical form, then a plain
 /// string before a language-tagged one before one of any other datatype; two
 /// tagged strings by tag, two typed literals by datatype IRI.
-fn cmp_as_written(a: &Literal, b: &Literal) -> Ordering {
+pub fn cmp_as_written(a: &Literal, b: &Literal) -> Ordering {
     fn kind(literal: &Literal) -> u8 {
         if literal.language().is_some() {
             1
@@ -2794,7 +2794,7 @@ fn cmp_tags(a: &str, b: &str) -> Ordering {
 /// Two strings by UTF-16 code unit. That is byte order except where a
 /// character past U+FFFF meets one from U+E000 to U+FFFF, which it then sorts
 /// before.
-fn cmp_text(a: &str, b: &str) -> Ordering {
+pub fn cmp_text(a: &str, b: &str) -> Ordering {
     let may_differ = |s: &str| s.bytes().any(|byte| byte >= 0xEE);
     if may_differ(a) && may_differ(b) {
         a.encode_utf16().cmp(b.encode_utf16())
@@ -2806,7 +2806,7 @@ fn cmp_text(a: &str, b: &str) -> Ordering {
 /// A stable merge sort for a comparison that need not be a total order, as
 /// [`cmp_terms`] is not. Where the comparison contradicts itself the result is
 /// still one fixed order for one input.
-fn stable_sort_by<T>(mut values: Vec<T>, cmp: &impl Fn(&T, &T) -> Ordering) -> Vec<T> {
+pub fn stable_sort_by<T>(mut values: Vec<T>, cmp: &impl Fn(&T, &T) -> Ordering) -> Vec<T> {
     if values.len() < 2 {
         return values;
     }

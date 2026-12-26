@@ -194,6 +194,6 @@ for name in "${names[@]}"; do
       printf '%s :: exit %s :: %s\n' "$given" "$status" "$(printf '%s' "$said" | tr '\n' ' ')" >> "$fixture/make-refused"
     done < "$fixture/refused-args"
   fi
-  make --version | head -1 > "$fixture/MAKE_VERSION"
+  make --version | sed -n 1p > "$fixture/MAKE_VERSION"
   echo "$name: recorded $(cd "$fixture/expect" && find . -type f | wc -l) file(s) from $(head -1 "$fixture/MAKE_VERSION")"
 done

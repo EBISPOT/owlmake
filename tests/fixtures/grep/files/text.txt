@@ -1,0 +1,36 @@
+Prefix(obda:=<http://x>)
+Prefix(dc:=<http://y>)
+ab
+abc
+abcabc
+a.c
+a+b
+a|b
+a{2}
+aa
+aaa
+foo bar foo
+foobar
+foo-bar_baz
+ leading
+trailing 
+	tab
+HP_0001 HP:0002
+^caret
+dollar$
+back\slash
+[brack]
+(paren)
+x*y
+*star
+{brace}
+é accent
+ÉCOLE école
+
+ends with a
+1234 56
+a/b/c
+"quoted" 'single'
+name: UBERON:1
+xref: X:1
+is_a: Y ! z

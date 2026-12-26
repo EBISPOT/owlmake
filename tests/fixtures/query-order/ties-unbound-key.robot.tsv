@@ -1,0 +1,10 @@
+?b	?a
+<http://ex.org/A>	"Z"
+<http://ex.org/C>	"a"
+<http://ex.org/A>	"a"@de
+<http://ex.org/A>	"a"@en
+<http://ex.org/A>	"b"
+<http://ex.org/B>	"b"
+<http://ex.org/C>	"b"
+<http://ex.org/B>	"c"@en
+<http://ex.org/A>	"é"

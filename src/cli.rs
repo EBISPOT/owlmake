@@ -404,6 +404,11 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
     match argv.first().map(String::as_str) {
         // `dicer-cli policy … <idranges.owl>` — the ID-policy check OBA and CL run.
         Some("dicer-cli") => return crate::cmd::validate_id_ranges::dicer_main(&argv[1..]),
+        // `amm ../scripts/validate_id_ranges.sc <idranges.owl>` — the same question,
+        // of repositories that ask it by a script.
+        Some(crate::cmd::validate_id_ranges::SCRIPT) => {
+            return crate::cmd::validate_id_ranges::script_main(&argv[1..])
+        }
         // `fastobo-validator <ont>.obo` — the OBO 1.4 syntax check in HPO's
         // `test` target.
         Some("fastobo-validator") => return crate::cmd::fastobo_validator::main(&argv[1..]),
@@ -491,6 +496,23 @@ pub fn run_argv(mut argv: Vec<String>) -> i32 {
             status
         }
     }
+}
+
+/// The commands a link to owlmake is called by: one named `robot` is the ontology
+/// command, and one named `owltools` is `owltools`.
+const LINK_NAMES: [&str; 2] = ["robot", "owltools"];
+
+/// The arguments to dispatch ([`run_argv_main`]) of a program started as `argv`,
+/// whose first member is the name it was called by. Through a link named for a
+/// command the program is that command, wherever the link stands. The name of the
+/// file itself says nothing, since that is what owlmake starts its own commands by.
+pub fn program_argv(argv: Vec<String>) -> Vec<String> {
+    let mut args = argv.into_iter();
+    let called = args.next().unwrap_or_default();
+    let stem = |path: &std::path::Path| path.file_stem().map(|name| name.to_string_lossy().into_owned());
+    let name = stem(std::path::Path::new(&called)).unwrap_or_default();
+    let link = LINK_NAMES.contains(&name.as_str()) && stem(&crate::build::recipe::owlmake_exe()) != Some(name.clone());
+    link.then_some(name).into_iter().chain(args).collect()
 }
 
 /// [`run_argv`] on a worker thread with a large stack.
@@ -871,12 +893,39 @@ fn run_clap_chain(
         // normal clap CLI would, instead of surfacing them as errors.
         let cli = match Cli::try_parse_from(std::iter::once("owlmake".to_string()).chain(seg)) {
             Ok(cli) => cli,
-            Err(e) => e.exit(),
+            Err(e) => answer_unparsed(&seg_name, e),
         };
         let builds = cli.command.builds_targets();
         state = dispatch(state, cli.command).map_err(|e| if builds { BuildFailed(e).into() } else { e })?;
     }
     Ok(state)
+}
+
+/// End the process with what clap has to say of the arguments of `command`: help
+/// and the version it was asked for, or an error. An ontology command that cannot
+/// read its arguments fails with 1, as it fails of anything else, and names an
+/// argument it does not know as `UNKNOWN ARG ERROR`. `make` fails with 2.
+fn answer_unparsed(command: &str, e: clap::Error) -> ! {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+    if command == "make" || !e.use_stderr() {
+        e.exit();
+    }
+    let unknown = match (e.kind(), e.get(ContextKind::InvalidArg)) {
+        (ErrorKind::UnknownArgument, Some(ContextValue::String(arg))) => Some(arg.clone()),
+        _ => None,
+    };
+    match unknown {
+        // What follows the first line is how the command is used.
+        Some(arg) => {
+            let text = e.render().to_string();
+            let usage = text.split_once('\n').map_or("", |(_, usage)| usage);
+            eprintln!("error: UNKNOWN ARG ERROR unknown command or option: {arg}\n{usage}");
+        }
+        None => {
+            let _ = e.print();
+        }
+    }
+    std::process::exit(1)
 }
 
 /// Emit the complete CLI surface (every subcommand and every flag, with arity,

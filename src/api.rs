@@ -371,27 +371,30 @@ pub fn diff(left: &Model, right: &Model) -> String {
     report
 }
 
-/// Ontology metrics (`om measure`, the `essential` set), as tab-separated
-/// `metric\tvalue` rows with a header line.
-pub fn measure(model: &Model) -> String {
-    let mut s = String::from("metric\tvalue\n");
-    for (k, v) in crate::cmd::measure::essential_metrics(model) {
-        s.push_str(&format!("{k}\t{v}\n"));
-    }
-    s
+/// Ontology metrics (`om measure`, the `essential` set), as the tab-separated
+/// table the command writes: a header line, and a row of `metric`,
+/// `metric_value` and `metric_type` for each. An ontology `model` imports is
+/// read again from where it was found.
+pub fn measure(model: &Model) -> Result<String> {
+    let (root, imports) = crate::cmd::closure_documents(model)?;
+    let found = crate::metrics::measure(&root, &imports, crate::metrics::Set::Essential);
+    Ok(crate::cmd::measure::Format::Tsv.write(&found))
 }
 
 /// Run a SPARQL SELECT/ASK query over the ontology (`om query`), returning
 /// the result table as TSV (tab-separated, with a header row).
 pub fn query(model: &Model, sparql: &str) -> Result<String> {
-    Ok(crate::sparql::Queryable::from_model(model)?.query_table(sparql)?.render(false))
+    Ok(query_table(model, sparql)?.render(false))
 }
 
 /// Run a SPARQL SELECT query, returning the structured [`QueryTable`]
 /// (`columns` + `rows`) — the form the bindings turn into records / DataFrames
 /// (pandas, polars). See [`query`] for the TSV rendering.
 pub fn query_table(model: &Model, sparql: &str) -> Result<QueryTable> {
-    Ok(crate::sparql::Queryable::from_model(model)?.query_table(sparql)?)
+    let q = crate::sparql::Queryable::from_model(model)?;
+    let mut table = crate::cmd::query::ordered_table(&q, sparql, None)?;
+    crate::cmd::query::renumber_blank_nodes(&mut table);
+    Ok(table)
 }
 
 /// Classify `model` with `reasoner`, then run a SPARQL SELECT over the entailed
@@ -555,8 +558,8 @@ pub fn dl_query(model: &Model, expression: &str, kind: &str, reasoner: &str) -> 
         let dl = crate::cmd::reason::ReasonerKind::parse(&lc).expect("hermit and jfact are reasoner names");
         // The ontology as the reasoner reads it, over which it answers instance
         // membership by full entailment.
-        let rules = dl.rules();
-        clone.ont = clone.ont.iter().filter(|ac| rules.reads(&ac.component)).cloned().collect();
+        let reading = dl.reading();
+        clone.ont = clone.ont.iter().filter(|ac| reading.reads(&ac.component)).cloned().collect();
         let r = dl.dl_reasoner(&clone);
         let instances = crate::reason::instances(&clone, DL_QUERY_IRI);
         return Ok(dl_select(&r.all_subsumptions(), &r.direct_subsumptions(), kind, &instances));

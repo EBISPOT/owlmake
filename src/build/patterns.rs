@@ -135,7 +135,7 @@ fn make_product(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
         // None of the rules exists: the file there is stands, and one that is absent
         // is an error, as for any target its switch keeps.
         let pin = Pin { flag: "PAT".into(), group: "patterns".into(), explicit: true };
-        if !repo.there(&repo.dir.join(target)) && !assumed_new(repo, target) {
+        if !repo.there(&repo.dir.join(target)) {
             return Err(pin.absent(target));
         }
         status!("make: `{target}` pinned ({pin})");
@@ -199,19 +199,12 @@ fn once(repo: &Repo, stage: &str, make: impl FnOnce() -> Result<bool>) -> Result
 }
 
 /// Whether the file at `path` is made again from `needs`, each a path of the plan:
-/// it is not there, one of them is newer than it or is taken to be new, or the run
-/// makes it again whatever its age ([`made_again_anyway`]). One that is itself taken to be new is made by `-B` alone, there or
-/// not: what it needs is made and the file is left.
+/// it is not there, one of them is newer than it, or the run makes it again whatever
+/// its age ([`made_again_anyway`]).
 fn out_of_date<'n>(repo: &Repo, path: &str, needs: impl IntoIterator<Item = &'n str>) -> bool {
-    if assumed_new(repo, path) && !repo.always_make {
-        return false;
-    }
-    let needs: Vec<&str> = needs.into_iter().collect();
     let files: Vec<PathBuf> =
-        needs.iter().map(|n| repo.target_file(n).unwrap_or_else(|| repo.dir.join(n))).collect();
-    made_again_anyway(repo, path)
-        || needs.iter().any(|need| assumed_new(repo, need))
-        || !is_newer_than_all(repo, &repo.dir.join(path), &files)
+        needs.into_iter().map(|n| repo.target_file(n).unwrap_or_else(|| repo.dir.join(n))).collect();
+    made_again_anyway(repo, path) || !is_newer_than_all(repo, &repo.dir.join(path), &files)
 }
 
 /// The patterns by the folder their tables are in, each folder one run of the
@@ -247,7 +240,7 @@ fn make_what_modules_need(repo: &Repo, batch: &[&DosdpPattern]) -> Result<()> {
         if repo.target(need).is_some() {
             run_target_recipe_inner(repo, need, &mut Default::default())
                 .with_context(|| format!("building `{need}`, which the pattern modules are made from"))?;
-        } else if !repo.there(&repo.dir.join(need)) && !assumed_new(repo, need) {
+        } else if !repo.there(&repo.dir.join(need)) {
             bail!("no rule to make target `{need}`, needed by the pattern modules");
         }
     }
@@ -272,7 +265,7 @@ fn make_modules(repo: &Repo, batch: &[&DosdpPattern], labels: &OnceCell<Labels>)
         // The generator opens the ontology, which a run may take to be new without its
         // being there.
         let mut needs = batch.iter().flat_map(|p| &p.needs);
-        if let Some(absent) = needs.find(|n| assumed_new(repo, n) && !repo.there(&repo.dir.join(n))) {
+        if let Some(absent) = needs.find(|n| assumed_new(repo, n) && !repo.dir.join(n).exists()) {
             bail!("`{absent}`, which the pattern modules are made from, is not there");
         }
         status!("make: generating {} pattern module(s) in {folder}", batch.len());
@@ -385,9 +378,7 @@ fn make_definitions(repo: &Repo, dosdp: &DosdpSpec) -> Result<bool> {
         let mut definitions = empty_model();
         for module in &modules {
             let read = crate::io::load(&repo.dir.join(module)).with_context(|| format!("reading {module}"))?;
-            // The prefixes of a module are its own: its `:` is the number the generator
-            // gave it, and that of the definitions is their IRI.
-            merge_model_into(&mut definitions, Model { prefixes: crate::model::default_prefixes(), ..read });
+            merge_model_into(&mut definitions, read);
         }
         // What the repository does with the merged modules (`dosdp.steps`): the two IRI
         // stamps, and any step it adds, such as OBA's `query --update`.
@@ -516,7 +507,7 @@ fn make_owl_seed(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
 fn make_all_terms(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> {
     once(repo, &format!("terms:{target}"), || {
         if let (false, Some(query)) = (repo.regenerate_patterns, &dosdp.cached_seed_query) {
-            if !repo.there(&repo.dir.join(&dosdp.output)) && !assumed_new(repo, &dosdp.output) {
+            if !repo.there(&repo.dir.join(&dosdp.output)) {
                 return Err(no_rule(&dosdp.output, target));
             }
             if !out_of_date(repo, target, [dosdp.output.as_str()]) {
@@ -543,7 +534,7 @@ fn make_all_terms(repo: &Repo, dosdp: &DosdpSpec, target: &str) -> Result<bool> 
         let mut text = String::new();
         for need in &needs {
             // One the run takes to be new without its being there adds nothing.
-            if assumed_new(repo, need) && !repo.there(&repo.dir.join(need)) {
+            if assumed_new(repo, need) && !repo.dir.join(need).exists() {
                 status!("make: `{need}` is not there, and `{target}` is made without it");
                 continue;
             }

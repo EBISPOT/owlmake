@@ -25,7 +25,7 @@ use horned_owl::model::{
     ObjectPropertyExpression as OPE, RcStr, SubObjectPropertyExpression as SOPE,
 };
 
-use super::manchester_markdown::{Dialect, Renderer};
+use super::manchester_markdown::{Dialect, Entities, Renderer};
 use crate::io::natural_order::{sorted_set, NaturalOrder};
 use crate::owlapi_hash::axiom_hash;
 use crate::sig::kind;
@@ -653,7 +653,7 @@ pub(crate) fn report(
     prov: &Provenance,
     order: NaturalOrder,
 ) -> String {
-    let r = Renderer { labels, order, dialect: Dialect::Explain, links: true };
+    let r = Renderer { labels, order, dialect: Dialect::Explain, entities: Entities::MarkdownLinks };
     if explained.is_empty() {
         return "No explanations found.".to_string();
     }

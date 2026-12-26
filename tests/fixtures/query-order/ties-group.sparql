@@ -1,0 +1,3 @@
+PREFIX : <http://ex.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?b ?w (COUNT(?v) AS ?n) (MIN(?v) AS ?m) WHERE { ?b :v ?v ; :w ?w } GROUP BY ?b ?w ORDER BY ?w

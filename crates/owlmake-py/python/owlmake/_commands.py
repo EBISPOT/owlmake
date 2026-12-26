@@ -1612,7 +1612,7 @@ def diff(*, left: Optional[StrOrPath] = None, right: Optional[StrOrPath] = None,
     left_catalog: (--left-catalog) Catalog for resolving the left ontology's imports
     right_catalog: (--right-catalog) Catalog for resolving the right ontology's imports
     output: (--output / -o) Output file for the diff report (defaults to stdout)
-    format: (--format / -f) Diff output format: plain (default), pretty, or markdown. (html is accepted but rendered as markdown.)
+    format: (--format / -f) Diff output format: plain (default), pretty, markdown or html
     label_langs_priority: (--label-langs-priority) Comma-separated language tags, in priority order, for choosing the label a `pretty` report names an entity by (e.g. `en-GB,en,none`); `none` stands for a label with no language tag and `*` for any
     input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — so the piped or `--input` ontology stands in for the left. Accepted and unused when `--left` is given, which is how a release diff invokes it
     labels: (--labels) Write the report in the `pretty` format, which names entities by their labels, where the `plain` format would be written (`true` or `yes` in any case)
@@ -1665,7 +1665,7 @@ def _chain_diff(self, *, left: Optional[StrOrPath] = None, right: Optional[StrOr
     left_catalog: (--left-catalog) Catalog for resolving the left ontology's imports
     right_catalog: (--right-catalog) Catalog for resolving the right ontology's imports
     output: (--output / -o) Output file for the diff report (defaults to stdout)
-    format: (--format / -f) Diff output format: plain (default), pretty, or markdown. (html is accepted but rendered as markdown.)
+    format: (--format / -f) Diff output format: plain (default), pretty, markdown or html
     label_langs_priority: (--label-langs-priority) Comma-separated language tags, in priority order, for choosing the label a `pretty` report names an entity by (e.g. `en-GB,en,none`); `none` stands for a label with no language tag and `*` for any
     input: (--input / -i) The ontology to diff as the LEFT side when `--left`/`--left-iri` is absent. `diff` is chainable — `om merge -i a.owl diff --right b.owl` compares the merged ontology against `b.owl` — so the piped or `--input` ontology stands in for the left. Accepted and unused when `--left` is given, which is how a release diff invokes it
     labels: (--labels) Write the report in the `pretty` format, which names entities by their labels, where the `plain` format would be written (`true` or `yes` in any case)
@@ -2735,9 +2735,9 @@ def measure(*, input: Optional[StrOrPath] = None, output: Optional[StrOrPath] = 
     Flags:
     input: (--input / -i)
     output: (--output / -o) Output file (defaults to stdout)
-    format: (--format / -f) Output format: tsv (default), csv, yaml, or json
-    metrics: (--metrics / -m) Which metric set to compute: `essential` (default, entity/axiom counts), `extended`, or `all` (also include the per-axiom-kind breakdown)
-    reasoner: (--reasoner / -r) Reasoner to use for reasoned metrics: `elk` (default), `structural`, `emr`, `owlmake`, `whelk`, `hermit`, `jfact`. Only the `extended`/`all` metric sets use the reasoner; they add an `inferred_subclass_axioms` count (the total number of inferred SubClassOf edges from classification)
+    format: (--format / -f) Output format: `tsv`, `csv`, `yaml`, `json` or `html`. By default the one the output file's extension names, and `tsv` where it names none
+    metrics: (--metrics / -m) What to measure: `essential` (entity and axiom counts, OWL 2 profiles), `extended` (also counts by kind, the expressivity, the namespaces used) or `all` (also the shape of the class hierarchy). Each with `-reasoner` behind it adds whether the ontology is consistent, and how many of its classes are unsatisfiable
+    reasoner: (--reasoner / -r) The reasoner a `-reasoner` set of metrics asks: `elk`, `structural`, `emr`, `owlmake`, `whelk`, `hermit` or `jfact`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -2776,9 +2776,9 @@ def _chain_measure(self, *, input: Optional[StrOrPath] = None, output: Optional[
     Flags:
     input: (--input / -i)
     output: (--output / -o) Output file (defaults to stdout)
-    format: (--format / -f) Output format: tsv (default), csv, yaml, or json
-    metrics: (--metrics / -m) Which metric set to compute: `essential` (default, entity/axiom counts), `extended`, or `all` (also include the per-axiom-kind breakdown)
-    reasoner: (--reasoner / -r) Reasoner to use for reasoned metrics: `elk` (default), `structural`, `emr`, `owlmake`, `whelk`, `hermit`, `jfact`. Only the `extended`/`all` metric sets use the reasoner; they add an `inferred_subclass_axioms` count (the total number of inferred SubClassOf edges from classification)
+    format: (--format / -f) Output format: `tsv`, `csv`, `yaml`, `json` or `html`. By default the one the output file's extension names, and `tsv` where it names none
+    metrics: (--metrics / -m) What to measure: `essential` (entity and axiom counts, OWL 2 profiles), `extended` (also counts by kind, the expressivity, the namespaces used) or `all` (also the shape of the class hierarchy). Each with `-reasoner` behind it adds whether the ontology is consistent, and how many of its classes are unsatisfiable
+    reasoner: (--reasoner / -r) The reasoner a `-reasoner` set of metrics asks: `elk`, `structural`, `emr`, `owlmake`, `whelk`, `hermit` or `jfact`
     input_iri: (--input-iri / -I) Load the input ontology from an IRI instead of a file. Repeatable: a command that reads one input reads the first, and `merge` reads every one, after its `--input` files
     input_format: (--input-format) Override the input parser format
     prefixes: (--prefixes / -P) Bind the prefixes of a JSON-LD context file for reading CURIEs
@@ -4119,7 +4119,7 @@ def make(*, targets: Optional[Sequence[StrOrPath]] = None, always_make: bool = F
     keep_going: (--keep-going / -k) `-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest
     dry_run: (--dry-run / --just-print / --recon / -n) `-n`/`--dry-run`: print the recipes this run would carry out, in the order it would, and carry out none. What a target is made from is looked at as a build looks at it, taking each target whose recipe is printed for made, and a make that a recipe starts prints its own. Nothing is written
     jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them
-    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; what it is made from is brought up to date, and the file itself is neither made nor touched. This is how `recreate-components` forces the component recipes over their stamps
+    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes, and what it is made from is brought up to date. Its own recipe runs only where no date says whether it should: under `-B`, and where it needs a phony target. This is how `recreate-components` forces the component recipes over their stamps
     directory: (--directory / --repo / -C) Directory of the ontology repo to build (its root, the `src/ontology` directory, or the `<id>-odk.yaml` file). Defaults to the current directory
     file: (--file / --makefile / -f) The build configuration to read, as `make` takes it. The one of the repository says nothing, since that is the build the plan states; any other file is a build of its own and is refused
     rebuild: (--rebuild) Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`: every target of the group that what the run builds needs is made again, and so is what is made from it
@@ -4188,7 +4188,7 @@ def _chain_make(self, *, targets: Optional[Sequence[StrOrPath]] = None, always_m
     keep_going: (--keep-going / -k) `-k`/`--keep-going`: when a target fails, carry on with the targets that do not depend on it, then exit non-zero. A release with one unbuildable artefact still produces the rest
     dry_run: (--dry-run / --just-print / --recon / -n) `-n`/`--dry-run`: print the recipes this run would carry out, in the order it would, and carry out none. What a target is made from is looked at as a build looks at it, taking each target whose recipe is printed for made, and a make that a recipe starts prints its own. Nothing is written
     jobs: (--jobs / -j) `-j`/`--jobs`: build up to this many targets at once. A target starts once everything it needs is built, and targets that need nothing of each other run side by side; with one job, targets are built one after another: the goals in the order given, each after what it needs, in the order it lists them
-    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes; what it is made from is brought up to date, and the file itself is neither made nor touched. This is how `recreate-components` forces the component recipes over their stamps
+    assume_new: (--assume-new / -W) `-W`/`--assume-new`: pretend the named file was just modified. Targets that depend on it run their recipes, and what it is made from is brought up to date. Its own recipe runs only where no date says whether it should: under `-B`, and where it needs a phony target. This is how `recreate-components` forces the component recipes over their stamps
     directory: (--directory / --repo / -C) Directory of the ontology repo to build (its root, the `src/ontology` directory, or the `<id>-odk.yaml` file). Defaults to the current directory
     file: (--file / --makefile / -f) The build configuration to read, as `make` takes it. The one of the repository says nothing, since that is the build the plan states; any other file is a build of its own and is refused
     rebuild: (--rebuild) Rebuild these target groups even where their outputs are present, e.g. `--rebuild imports --rebuild mirrors`: every target of the group that what the run builds needs is made again, and so is what is made from it

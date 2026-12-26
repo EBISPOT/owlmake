@@ -1,0 +1,74 @@
+Prefix(:=<http://example.org/forms#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/forms>
+
+Declaration(Class(:A))
+Declaration(Class(:AllThenSome))
+Declaration(Class(:AllThenSomeThenProperty))
+Declaration(Class(:B))
+Declaration(Class(:C))
+Declaration(Class(:OneOfThenComplement))
+Declaration(Class(:SomeAndIntersection))
+Declaration(Class(:TwoFillers))
+Declaration(Class(:TwoIntersections))
+Declaration(Class(:UnionThenIntersection))
+Declaration(Class(:ValueThenSome))
+Declaration(ObjectProperty(:p))
+Declaration(DataProperty(:d))
+Declaration(NamedIndividual(:i))
+
+############################
+#   Data Properties
+############################
+
+# Data Property: :d (:d)
+
+DataPropertyRange(:d DataUnionOf(xsd:integer xsd:string))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: :AllThenSome (:AllThenSome)
+
+SubClassOf(:AllThenSome ObjectAllValuesFrom(:p :B))
+
+# Class: :AllThenSomeThenProperty (:AllThenSomeThenProperty)
+
+SubClassOf(:AllThenSomeThenProperty ObjectSomeValuesFrom(:p :A))
+
+# Class: :OneOfThenComplement (:OneOfThenComplement)
+
+SubClassOf(:OneOfThenComplement ObjectComplementOf(:B))
+
+# Class: :SomeAndIntersection (:SomeAndIntersection)
+
+SubClassOf(:SomeAndIntersection ObjectIntersectionOf(:A :C))
+
+# Class: :TwoFillers (:TwoFillers)
+
+SubClassOf(:TwoFillers ObjectSomeValuesFrom(:p :B))
+
+# Class: :TwoIntersections (:TwoIntersections)
+
+SubClassOf(:TwoIntersections ObjectIntersectionOf(:B :C))
+
+# Class: :UnionThenIntersection (:UnionThenIntersection)
+
+SubClassOf(:UnionThenIntersection ObjectIntersectionOf(:A :B))
+
+# Class: :ValueThenSome (:ValueThenSome)
+
+SubClassOf(:ValueThenSome ObjectSomeValuesFrom(:p :A))
+
+
+
+)

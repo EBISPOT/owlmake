@@ -561,8 +561,7 @@ pub(crate) fn fits(patterns: &[ArtefactPlan], name: &str) -> Vec<(usize, Stem)> 
     let mut fits: Vec<(usize, Stem)> = patterns
         .iter()
         .enumerate()
-        // One with nothing to run builds nothing: no name is built from it.
-        .filter(|(_, p)| !p.steps.is_empty() && !p.missing_rule)
+        .filter(|(_, p)| !p.missing_rule)
         .filter_map(|(i, p)| Stem::of(&p.target, STEM, name).map(|stem| (i, stem)))
         .collect();
     // One for every name is left for the names nothing more particular fits.
@@ -1229,7 +1228,7 @@ mod tests {
     }
 
     fn empty_dir(test: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("owlmake_stems_{}_{test}", std::process::id()));
+        let dir = crate::scratch::dir().join(test);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

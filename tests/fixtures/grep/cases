@@ -1,0 +1,184 @@
+# What is read
+grep ab lines.txt
+printf 'x ab\nno\n' | grep ab
+printf 'x ab\nno\n' | grep ab -
+printf 'x ab\nno\n' | grep ab lines.txt -
+printf 'x ab\nno\n' | grep -H ab
+printf 'x ab\nno\n' | grep -c ab -
+printf 'x ab\nno\n' | grep -L ab -
+printf 'x ab\nno\n' | grep --label=in -c ab lines.txt -
+printf 'ab\n' | grep -f - lines.txt
+grep ab unended.txt
+grep ab empty.txt
+grep ab nofile
+grep -s ab nofile
+grep ab nofile lines.txt
+grep -s ab nofile lines.txt
+grep -q ab nofile lines.txt
+grep -q ab lines.txt nofile
+grep -sq ab nofile
+grep ab d
+grep -d skip ab d
+grep ab binary.dat
+grep -a -c ab binary.dat
+grep -c ab binary.dat
+grep -I ab binary.dat
+grep -r ab d | LC_ALL=C sort
+grep -rc ab d | LC_ALL=C sort
+grep -rc ab lines.txt
+grep -rc ab lines.txt unended.txt
+grep -rH ab lines.txt
+grep -rh ab d | LC_ALL=C sort
+grep -rl ab d | LC_ALL=C sort
+grep -rL x d | LC_ALL=C sort
+grep -rn ab d/ | LC_ALL=C sort
+grep -r --include=*.txt ab d | LC_ALL=C sort
+grep -r --exclude=*.txt ab d | LC_ALL=C sort
+grep -r --exclude-dir=sub ab d | LC_ALL=C sort
+grep --include=*.owl ab lines.txt
+grep --include=*.owl ab nofile
+# What is printed
+grep -c ab lines.txt
+grep -c zz lines.txt
+grep -c ab lines.txt empty.txt
+grep -l ab lines.txt empty.txt
+grep -l zz lines.txt
+grep -L ab lines.txt
+grep -L zz lines.txt
+grep -L ab lines.txt empty.txt
+grep -L -v ab empty.txt
+grep -lc ab lines.txt
+grep -q ab lines.txt
+grep -q zz lines.txt
+grep -n ab lines.txt
+grep -b ab lines.txt
+grep -nT ab lines.txt
+grep -Hn ab lines.txt
+grep -h ab lines.txt unended.txt
+grep -m1 ab lines.txt
+grep -m 2 ab lines.txt
+grep -m 2 -c ab lines.txt
+grep -m 1 ab lines.txt lines.txt
+grep -m 1 -A 2 ab lines.txt
+grep -m 1 -v ab lines.txt
+grep -m 0 ab lines.txt
+grep -m 0 -L ab lines.txt
+grep -m-1 ab lines.txt
+grep --max-count=1 ab lines.txt
+grep -m x ab lines.txt
+grep -A1 ab lines.txt
+grep -B1 ab lines.txt
+grep -C1 -n ab lines.txt
+grep -1 -n ab lines.txt
+grep -A0 ab lines.txt
+grep -A1 --group-separator=== ab lines.txt
+grep -A1 --no-group-separator ab lines.txt
+grep -A1 ab lines.txt unended.txt
+grep -v ab lines.txt
+grep -vc ab lines.txt
+grep -v '' lines.txt
+grep -vc '' lines.txt
+grep -x three lines.txt
+grep -x thre lines.txt
+grep -o 'ab.' lines.txt
+grep -on 'a*b*' text.txt
+grep -ob 'foo' text.txt
+grep -o -v ab lines.txt
+grep -o -v -n -B1 'b 2' lines.txt
+grep -Z -l ab lines.txt | tr '\0' '@'
+grep -z -c ab binary.dat
+grep --colour=never ab lines.txt
+grep --files-with ab lines.txt
+grep --no ab lines.txt
+grep -hH ab lines.txt
+# Several patterns
+grep -e ab -e three lines.txt
+grep -f patterns text.txt
+grep -vxf patterns text.txt
+grep -f none text.txt
+grep -vf none lines.txt
+grep -F -f patterns -c text.txt
+grep -e
+grep 'ab
+three' lines.txt
+grep -- -bar text.txt
+grep -e -bar text.txt
+grep -o -e foo -e foobar text.txt
+grep -EF 'a|b' text.txt
+# Basic expressions
+grep -n 'a+' text.txt
+grep -n 'a\+' text.txt
+grep -n 'a|b' text.txt
+grep -n 'foo\|x' text.txt
+grep -n '(paren)' text.txt
+grep -n '\(ab\)*c' text.txt
+grep -n 'a{2}' text.txt
+grep -n 'a\{2\}' text.txt
+grep -n '^Prefix(obda:=' text.txt
+grep -v '^Prefix[(]' text.txt
+grep -n '\(a\)\1' text.txt
+grep -n '*star' text.txt
+grep -n '^*star' text.txt
+grep -n 'a^b\|$a' text.txt
+grep -n 'dollar$' text.txt
+grep -n '^?' text.txt
+grep -n '\<foo\>' text.txt
+grep -n '\bfoo' text.txt
+grep -n '[[:digit:]]\{4\}' text.txt
+grep -n '[]x]' text.txt
+grep -n '[\]' text.txt
+grep -n 'HP[_:][0-9]*' text.txt
+grep -on '\w\w*' text.txt
+grep -n '\/' text.txt
+grep -n 'a\{2' text.txt
+grep -n '\(' text.txt
+grep -n '\)' text.txt
+grep -n '[' text.txt
+grep -n '[[:foo:]]' text.txt
+grep -n 'x\{40000\}' text.txt
+grep -n 'a\' text.txt
+# Extended expressions
+grep -En 'a+' text.txt
+grep -En 'a|b' text.txt
+grep -En '^(name|xref):' text.txt
+grep -vE '^(xref: X:1|is_a: )' text.txt
+grep -En 'a{2}' text.txt
+grep -En 'a{' text.txt
+grep -En 'a{x' text.txt
+grep -En 'a{2,1}' text.txt
+grep -En 'a{,2}b' text.txt
+grep -En '\(paren\)' text.txt
+grep -En '(paren' text.txt
+grep -En 'n)' text.txt
+grep -En '(a)\1' text.txt
+grep -En '*star' text.txt
+grep -Eo 'a|ab|abc' text.txt
+grep -Eo '(a|ab)(c|bcd)?' text.txt
+grep -Eo '[A-Z]+_[0-9]+' text.txt
+grep -Ew 'foo' text.txt
+grep -Eow 'foo|bar' text.txt
+# The text itself
+grep -F 'a.c' text.txt
+grep -F 'a|b' text.txt
+grep -Fx 'ab' text.txt
+grep -Fw 'foo' text.txt
+grep -F '' empty.txt
+# In either case, and in letters that are not ASCII
+grep -i 'NAME' text.txt
+grep -in 'É' text.txt
+grep -n '[[:upper:]]' text.txt
+grep -o 'cole' text.txt
+grep -on 'é.' text.txt
+# Within a line, however many of them a file holds
+grep -xn '[^a]*' text.txt
+grep -wn '[^o]*' text.txt
+grep -wE '[^a]+' text.txt
+grep -n 'b[^x]*$' text.txt
+grep -n 'a\W' lines.txt
+grep -n 'b[[:space:]]' lines.txt
+grep -nE '\s' lines.txt
+grep -n '^[^#]*seven' lines.txt
+# As Perl writes them
+grep -oP 'HP[_:]\K\d+' text.txt
+grep -oP '(?<=HP_)\d+' text.txt
+grep -nP '^\w+(?=:)' text.txt

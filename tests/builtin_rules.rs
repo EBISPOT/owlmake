@@ -27,6 +27,8 @@
 //! * real repositories, named in `OM_ORACLE_REPOS` (colon-separated roots, each
 //!   holding `src/ontology`), for the shapes only a working repository has.
 
+mod scratch;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -91,12 +93,7 @@ fn repository_for(fixture: &Path, test: &str) -> std::path::PathBuf {
     let config = std::fs::read_to_string(fixture.join("config.yaml")).expect("config.yaml");
     // Its own line, since a configuration may repeat a key, which a YAML reader refuses.
     let id = config.lines().find_map(|line| line.strip_prefix("id:")).expect("a configuration names its id").trim();
-    let mut root = std::env::temp_dir();
-    root.push(format!(
-        "owlmake_builtin_{}_{test}_{}",
-        std::process::id(),
-        fixture.file_name().unwrap().to_string_lossy()
-    ));
+    let root = scratch::dir().join(format!("{test}_{}", fixture.file_name().unwrap().to_string_lossy()));
     let _ = std::fs::remove_dir_all(&root);
     let ont = root.join("src/ontology");
     std::fs::create_dir_all(&ont).unwrap();
@@ -654,6 +651,51 @@ fn a_file_states_a_listing_added_to_a_standard_target_as_what_it_adds() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A repository read once gives one plan each time it is planned, over every fixture: what
+/// a switch, a parameter or a command of a recipe adds to the plan is there the first time,
+/// whichever part of the plan the recipe is read for.
+#[test]
+fn a_repository_planned_again_gives_the_plan_it_gave() {
+    let mut differing = Vec::new();
+    for release in ["odk-1.5.4", "odk-1.6", "odk-1.6.1"] {
+        for fixture in fixtures_of(release) {
+            let root = repository_for(&fixture, "again");
+            let repo = OdkRepo::load(&root).expect("loading");
+            let plan = || {
+                let spec = owlmake::spec::OwlmakeSpec::from_plan(&repo.plan(&[]).expect("planning"));
+                serde_json::to_value(spec).unwrap().as_object().unwrap().clone()
+            };
+            let (first, second) = (plan(), plan());
+            let keys: std::collections::BTreeSet<&String> = first.keys().chain(second.keys()).collect();
+            for key in keys.into_iter().filter(|key| first.get(*key) != second.get(*key)) {
+                differing.push(format!("{}: {key}", fixture.display()));
+            }
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+    assert!(differing.is_empty(), "{}", differing.join("\n"));
+}
+
+/// The pattern recipes of an ODK 1.5 repository test `PAT` themselves, and one starts a
+/// make that checks the tables a pattern names (`$(MAKE) validate-tsv TSV="$^"`). The plan
+/// says that `PAT` is tested there and what the recipe gives `TSV`, so the check runs from
+/// the plan alone.
+#[test]
+fn the_pattern_recipes_of_odk_1_5_may_give_the_tables_to_check() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.5.4/spelled");
+    let root = repository_for(&fixture, "tables-to-check");
+    let repo = OdkRepo::load(&root).expect("loading");
+    let file = repo.plan_file(&repo.plan(&[]).expect("planning")).expect("the file");
+    owlmake::spec::save(&file, &root.join("owlmake.yaml")).expect("writing the file");
+    remove_build_files(&root);
+    let given = |plan: &owlmake::plan::Plan| {
+        plan.recipe_assignments.iter().flat_map(|a| a.keys().cloned()).collect::<Vec<String>>()
+    };
+    let plan = OdkRepo::load(&root).expect("loading from the file alone").plan(&[]).expect("planning");
+    assert!(given(&plan).contains(&"TSV".to_string()), "{:?}", plan.recipe_assignments);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Whether a repository holds a pattern yet decides nothing its file states:
 /// the file written without the pattern folder is the file written with it,
 /// for a file that keeps the standard build and for one that states every
@@ -700,8 +742,7 @@ fn a_file_written_with_no_pattern_folder_takes_the_patterns_added_later() {
 /// the standard build, with `targets` as its own; `name` keeps each test's
 /// scratch tree apart.
 fn tiny_repo(name: &str, targets: &str) -> std::path::PathBuf {
-    let mut root = std::env::temp_dir();
-    root.push(format!("owlmake_builtin_{}_{name}", std::process::id()));
+    let root = scratch::dir().join(name);
     let _ = std::fs::remove_dir_all(&root);
     let ont = root.join("src/ontology");
     std::fs::create_dir_all(&ont).unwrap();
@@ -838,8 +879,7 @@ fn a_standard_file_builds_a_release() {
 #[test]
 fn a_standard_file_without_an_odk_release_writes_instance_frames() {
     let repo = |name: &str, version_line: &str| {
-        let mut root = std::env::temp_dir();
-        root.push(format!("owlmake_builtin_{}_{name}", std::process::id()));
+        let root = scratch::dir().join(name);
         let _ = std::fs::remove_dir_all(&root);
         let ont = root.join("src/ontology");
         std::fs::create_dir_all(&ont).unwrap();
@@ -896,8 +936,8 @@ fn a_standard_file_without_an_odk_release_writes_instance_frames() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A release that something it needs failed is built as far as it goes, and its
-/// own steps, which publish it, do not run: the run says so and fails.
+/// Under `-k` a release that something it needs failed is built as far as it goes, and
+/// its own steps, which publish it, do not run: the run says so and fails.
 #[test]
 fn a_release_that_fails_is_not_published() {
     let root = tiny_repo(
@@ -905,7 +945,7 @@ fn a_release_that_fails_is_not_published() {
         "- target: broken\n  steps:\n  - op: shell\n    command: exit 1\n\
          - target: prepare_release\n  extends: true\n  needs:\n  - broken\n",
     );
-    let (out, said) = om_in(&root, &["make", "prepare_release"]);
+    let (out, said) = om_in(&root, &["make", "-k", "prepare_release"]);
     assert!(!out.status.success(), "a release whose own addition failed succeeded:\n{said}");
     assert!(
         said.contains("[prepare_release] not remade because of errors: `broken` failed"),
@@ -974,12 +1014,7 @@ fn a_release_is_stamped_with_the_time_the_run_builds_at() {
 /// own rules and its configuration. Real repositories are too large to copy and
 /// must not be touched.
 fn without_build_files(root: &Path) -> std::path::PathBuf {
-    let mut scratch = std::env::temp_dir();
-    scratch.push(format!(
-        "owlmake_builtin_{}_real_{}",
-        std::process::id(),
-        root.file_name().unwrap().to_string_lossy()
-    ));
+    let scratch = scratch::dir().join(format!("real_{}", root.file_name().unwrap().to_string_lossy()));
     let _ = std::fs::remove_dir_all(&scratch);
     let link = |from: &Path, to: &Path| std::os::unix::fs::symlink(from, to).unwrap();
     let ont = scratch.join("src/ontology");
@@ -1277,7 +1312,7 @@ fn a_plan_has_the_targets_gnu_make_has() {
                         let root = repository_for(at, &format!("make-{}", named(at.parent().unwrap())));
                         (root.clone(), root.join("src/ontology"))
                     } else {
-                        let root = std::env::temp_dir().join(format!("owlmake_make_{}_{}", std::process::id(), named(at)));
+                        let root = scratch::dir().join(format!("make_{}", named(at)));
                         let (tree, dir) = match at.join("tree").is_dir() {
                             true => (at.join("tree"), root.clone()),
                             false => (at.clone(), root.join("src/ontology")),
@@ -1465,9 +1500,7 @@ fn tool_named_options_are_owlmakes_own_in_the_file() {
 /// relation.
 #[test]
 fn a_release_asserts_the_property_assertions_it_asks_for() {
-    let mut root = std::env::temp_dir();
-    root.push(format!("owlmake_builtin_{}_assertions", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = scratch::dir().join("assertions");
     let ont = root.join("src/ontology");
     std::fs::create_dir_all(&ont).unwrap();
     std::fs::write(
@@ -1553,9 +1586,7 @@ fn a_release_asserts_the_property_assertions_it_asks_for() {
 /// whether any module changed.
 #[test]
 fn a_kept_import_stage_says_whether_it_rebuilt_the_module() {
-    let mut root = std::env::temp_dir();
-    root.push(format!("owlmake_builtin_{}_kept_imports", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = scratch::dir().join("kept_imports");
     let ont = root.join("src/ontology");
     for dir in ["imports", "mirror"] {
         std::fs::create_dir_all(ont.join(dir)).unwrap();
@@ -1731,8 +1762,7 @@ fn a_configuration_without_dosdp_generates_no_patterns() {
 /// A two-class repository built from the `owlmake.yaml` given, in a scratch
 /// tree of its own; `name` keeps each test's tree apart.
 fn file_repo(name: &str, file: &str) -> std::path::PathBuf {
-    let mut root = std::env::temp_dir();
-    root.push(format!("owlmake_builtin_{}_{name}", std::process::id()));
+    let root = scratch::dir().join(name);
     let _ = std::fs::remove_dir_all(&root);
     let ont = root.join("src/ontology");
     std::fs::create_dir_all(&ont).unwrap();
@@ -2236,7 +2266,7 @@ fn a_build_with_no_src_variable_has_none_from_its_file() {
         ("tiny.owl: tiny-edit.ofn\n\trobot merge -i $< -o $@\n", None),
         ("SRC = tiny-edit.ofn\ntiny.owl: $(SRC)\n\trobot merge -i $< -o $@\n", Some("tiny-edit.ofn")),
     ] {
-        let root = std::env::temp_dir().join(format!("owlmake_builtin_{}_src_{}", std::process::id(), src.is_some()));
+        let root = scratch::dir().join(format!("src_{}", src.is_some()));
         let _ = std::fs::remove_dir_all(&root);
         let ont = root.join("src/ontology");
         std::fs::create_dir_all(&ont).unwrap();
@@ -2310,13 +2340,11 @@ fn differences_under(
     use owlmake::plan::{ArtefactPlan, Plan};
     let Some(repo_there) = repo.under(values) else { return Ok(Vec::new()) };
     let there = repo_there.plan(&[])?;
+    let said = |flag: &str| values.get(flag).map(|value| plan.turned_on(flag, value));
     let given: BTreeMap<String, bool> = plan
         .switches()
         .into_iter()
-        .map(|flag| {
-            let value = values.get(flag).or(plan.gating_flags.get(flag));
-            (flag.to_string(), value.is_some_and(|value| plan.turned_on(flag, value)))
-        })
+        .map(|flag| (flag.to_string(), said(flag).unwrap_or_else(|| plan.on_by_default(flag, &said))))
         .collect();
     let resolved: Vec<(String, bool)> = given.clone().into_iter().collect();
     // The targets a run of the switches makes, each with how, and what else the plan
@@ -2397,6 +2425,44 @@ fn differences_under(
     Ok(out)
 }
 
+/// A standard build whose switches have only a default (`IMP ?= true`) is the one
+/// that assigns them, and its plan says besides that the environment of a run gives
+/// each switch that decides something a value.
+#[test]
+fn a_switch_with_a_default_is_the_switch_the_standard_build_assigns() {
+    let odk = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/odk-1.6.1");
+    for name in ["minimal", "imports-kinds", "dosdp-default", "components-all"] {
+        let planned = |defaults: bool| {
+            let root = repository_for(&odk.join(name), if defaults { "switch_defaults" } else { "switches_assigned" });
+            let makefile = root.join("src/ontology/Makefile");
+            let mut text = std::fs::read_to_string(&makefile).unwrap();
+            for flag in ["MIR", "IMP", "PAT", "COMP", "IMP_LARGE"].iter().filter(|_| defaults) {
+                let assigned = format!("\n{flag} = true\n");
+                assert!(text.contains(&assigned), "{name}: {flag}");
+                text = text.replace(&assigned, &format!("\n{flag} ?= true\n"));
+            }
+            std::fs::write(&makefile, text).unwrap();
+            let plan = OdkRepo::load(&root).unwrap().plan(&[]).unwrap();
+            let _ = std::fs::remove_dir_all(&root);
+            plan
+        };
+        let assigned = planned(false);
+        let mut with_defaults = planned(true);
+        let of_the_run: Vec<String> =
+            with_defaults.parameters.iter().filter(|(_, p)| p.switch).map(|(flag, _)| flag.clone()).collect();
+        assert_eq!(of_the_run, assigned.switches().into_iter().map(str::to_string).collect::<Vec<_>>(), "{name}");
+        with_defaults.parameters.retain(|_, parameter| !parameter.switch);
+        let stated = |plan| serde_json::to_string_pretty(&owlmake::spec::OwlmakeSpec::from_plan(plan)).unwrap();
+        assert!(stated(&assigned) == stated(&with_defaults), "{name}: {}", first_difference(&stated(&assigned), &stated(&with_defaults)));
+    }
+}
+
+/// The first line two texts differ in, as each has it.
+fn first_difference(one: &str, other: &str) -> String {
+    let lines = one.lines().zip(other.lines()).find(|(a, b)| a != b);
+    lines.map_or("one ends before the other".to_string(), |(a, b)| format!("`{}` and `{}`", a.trim(), b.trim()))
+}
+
 /// A plan bound for a run that changes a switch, or two of them, builds each target
 /// as the configuration read under those values does. Over the fixtures, and with
 /// `OM_ORACLE_REPOS` over working repositories.
@@ -2411,8 +2477,15 @@ fn a_plan_builds_under_each_switch_what_the_configuration_does() {
             .into_iter()
             .filter_map(|flag| Some((flag.to_string(), plan.stated_values(flag).pop()?)))
             .collect();
+        // A switch that another turns the other way may be given what it is written under.
+        let turned_by = |one: &(String, String), flag: &str| {
+            let said = |given: &str| (given == one.0).then(|| plan.turned_on(given, &one.1));
+            flag != one.0 && plan.written_on(flag).is_some_and(|on| on != plan.on_by_default(flag, &said))
+        };
         for (at, one) in switches.iter().enumerate() {
-            for two in switches[at..].iter() {
+            let held = switches.iter().filter(|(flag, _)| turned_by(one, flag));
+            let held: Vec<(String, String)> = held.map(|(flag, _)| (flag.clone(), plan.gating_flags[flag].clone())).collect();
+            for two in switches[at..].iter().chain(&held) {
                 let values: BTreeMap<String, String> = [one.clone(), two.clone()].into();
                 let shown = values.iter().map(|(flag, value)| format!("{flag}={value}")).collect::<Vec<_>>().join(" ");
                 match differences_under(&repo, &plan, &values) {

@@ -130,49 +130,23 @@ pub fn diff(left: &Model, right: &Model) -> Diff {
     Diff { only_left: only(&l, &r), only_right: only(&r, &l) }
 }
 
-const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
-
 /// The comparable components of a model, each keyed by the form it compares
 /// in, every literal typed `xsd:string` untyped, to the form the model states
 /// it in, every untyped literal typed `xsd:string` where the model's untyped
 /// literals are ([`Model::plain_literals_typed`]). Both are in canonical form
 /// ([`canon_component`]).
 fn stated_components(model: &Model) -> BTreeMap<AnnotatedComponent<RcStr>, AnnotatedComponent<RcStr>> {
-    use horned_owl::model::{Build, Literal};
-    use horned_owl::visitor::mutable::{VisitMut, WalkMut};
-
-    struct Untype;
-    impl VisitMut<RcStr> for Untype {
-        fn visit_literal(&mut self, l: &mut Literal<RcStr>) {
-            if let Literal::Datatype { literal, datatype_iri } = l {
-                if datatype_iri.as_ref() as &str == XSD_STRING {
-                    *l = Literal::Simple { literal: std::mem::take(literal) };
-                }
-            }
-        }
-    }
-    struct Type(horned_owl::model::IRI<RcStr>);
-    impl VisitMut<RcStr> for Type {
-        fn visit_literal(&mut self, l: &mut Literal<RcStr>) {
-            if let Literal::Simple { literal } = l {
-                *l = Literal::Datatype { literal: std::mem::take(literal), datatype_iri: self.0.clone() };
-            }
-        }
-    }
-    let mut untype = WalkMut::new(Untype);
-    let mut typed = model.plain_literals_typed.then(|| WalkMut::new(Type(Build::new().iri(XSD_STRING))));
     model
         .ont
         .iter()
         .filter(|ac| !is_locational(&ac.component))
         .map(|ac| {
-            let mut key = ac.clone();
-            untype.annotated_component(&mut key);
+            let mut key = crate::strings::untyped(ac).into_owned();
             canon_component(&mut key.component);
-            let mut stated = ac.clone();
-            if let Some(typed) = typed.as_mut() {
-                typed.annotated_component(&mut stated);
-            }
+            let mut stated = match model.plain_literals_typed {
+                true => crate::strings::typed(ac).into_owned(),
+                false => ac.clone(),
+            };
             canon_component(&mut stated.component);
             (key, stated)
         })

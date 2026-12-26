@@ -1,0 +1,72 @@
+Level	Rule Name	Subject	Property	Value
+ERROR	file:any-subject	blank node	obo:Q_1000002	of an odd subject
+ERROR	file:any-subject	obo:Q_0000002	obo:Q_1000002	ex:foo
+ERROR	file:any-subject	obo:Q_0000002	obo:Q_1000002	http://other.org/x
+ERROR	file:any-subject	obo:Q_0000002	obo:Q_1000002	obo:IMP_1
+ERROR	file:any-subject	obo:Q_0000002	obo:Q_1000002	obo:Q_0000003
+ERROR	file:any-subject	obo:Q_0000002	obo:Q_1000002	http://a.org/tagged@en
+ERROR	file:any-subject	obo:Q_0000002	obo:Q_1000002	http://a.org/typed^^http://www.w3.org/2001/XMLSchema#anyURI
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	 GO:0008150
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	https://a.org/lead
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	GO:
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	GO:0008150
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	GO:0008150 
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	HTTP://UPPER.org/x
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	MF:
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	_:blank
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	a:b
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	dc:title
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	ex:foo
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	file:x
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	ftp://x.org/y
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	http:
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	obo:IMP_1
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	obo:Q_0000003
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	obo:Q_0000003 and more
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	http:x
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	https://a.org/newline
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	https://a.org/trail 
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	https://a.org/two spaces here
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	"it's <b> & = \""q\"""
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	jar:file:x!/y
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	mailto:a@b.c
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	GO:0008150
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	obo:Q_0000002
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	see http://a.org/x
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	url:http://a.org/x
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	urn:bad
+ERROR	file:any-subject	obo:Q_0000004	obo:Q_1000001	urn:isbn:0451450523
+ERROR	file:any-subject	http://purl.obolibrary.org/obo/q.owl	obo:Q_1000001	http://a.org/ont
+ERROR	file:any-subject	http://purl.obolibrary.org/obo/q.owl	obo:Q_1000001	of the ontology
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	http://a.org/ont	rdfs:label	
+INFO	file:texts-as-subjects	https://a.org/lead	rdfs:label	
+INFO	file:texts-as-subjects	GO:	rdfs:label	
+INFO	file:texts-as-subjects	GO:0008150	rdfs:label	
+INFO	file:texts-as-subjects	GO:0008150 	rdfs:label	
+INFO	file:texts-as-subjects	HTTP://UPPER.org/x	rdfs:label	
+INFO	file:texts-as-subjects	MF:	rdfs:label	
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	dc:title	rdfs:label	
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	file:x	rdfs:label	
+INFO	file:texts-as-subjects	ftp://x.org/y	rdfs:label	
+INFO	file:texts-as-subjects	http:	rdfs:label	
+INFO	file:texts-as-subjects	obo:IMP_1	rdfs:label	
+INFO	file:texts-as-subjects	obo:Q_0000003	rdfs:label	
+INFO	file:texts-as-subjects	obo:Q_0000003 and more	rdfs:label	
+INFO	file:texts-as-subjects	http:x	rdfs:label	
+INFO	file:texts-as-subjects	https://a.org/newline	rdfs:label	
+INFO	file:texts-as-subjects	https://a.org/trail 	rdfs:label	
+INFO	file:texts-as-subjects	https://a.org/two spaces here	rdfs:label	
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	jar:file:x!/y	rdfs:label	
+INFO	file:texts-as-subjects	mailto:a@b.c	rdfs:label	
+INFO	file:texts-as-subjects	GO:0008150	rdfs:label	
+INFO	file:texts-as-subjects	obo:Q_0000002	rdfs:label	
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	url:http://a.org/x	rdfs:label	
+INFO	file:texts-as-subjects	blank node	rdfs:label	
+INFO	file:texts-as-subjects	urn:isbn:0451450523	rdfs:label	

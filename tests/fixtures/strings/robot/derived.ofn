@@ -1,0 +1,75 @@
+Prefix(:=<http://example.org/a.owl#>)
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://example.org/a.owl>
+Annotation(ex:meta "of a")
+Annotation(rdfs:comment "said by both")
+
+Declaration(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) Class(ex:A))
+Declaration(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) Class(ex:A))
+Declaration(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) Class(ex:B))
+Declaration(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) Class(ex:B))
+Declaration(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) DataProperty(ex:d))
+Declaration(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) DataProperty(ex:d))
+Declaration(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) NamedIndividual(ex:i))
+Declaration(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) NamedIndividual(ex:i))
+Declaration(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) AnnotationProperty(ex:meta))
+Declaration(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) AnnotationProperty(ex:meta))
+Declaration(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) AnnotationProperty(ex:note))
+Declaration(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) AnnotationProperty(ex:note))
+Declaration(AnnotationProperty(<http://www.w3.org/ns/prov#wasDerivedFrom>))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:A (label)
+
+AnnotationAssertion(Annotation(ex:meta "why") Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) ex:note ex:A "annotated shared")
+AnnotationAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) ex:note ex:A "m of a")
+AnnotationAssertion(Annotation(Annotation(ex:meta "deep") ex:meta "nested") Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) ex:note ex:A "nested shared")
+AnnotationAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) ex:note ex:A "shared")
+AnnotationAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) ex:note ex:A "tag"@en)
+AnnotationAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) ex:note ex:A "tag"@en)
+AnnotationAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) ex:note ex:A "5"^^xsd:integer)
+AnnotationAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) ex:note ex:A "5"^^xsd:integer)
+AnnotationAssertion(Annotation(ex:meta "why") Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) ex:note ex:A "annotated shared")
+AnnotationAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) ex:note ex:A "b of c")
+AnnotationAssertion(Annotation(Annotation(ex:meta "deep") ex:meta "nested") Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) ex:note ex:A "nested shared")
+AnnotationAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) ex:note ex:A "shared")
+AnnotationAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) ex:note ex:A "z of c")
+AnnotationAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) rdfs:label ex:A "label")
+AnnotationAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) rdfs:label ex:A "a label too")
+SubClassOf(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) ex:A DataHasValue(ex:d "value shared"))
+SubClassOf(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) ex:A DataHasValue(ex:d "value shared"))
+
+# Class: ex:B (b label)
+
+AnnotationAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) rdfs:label ex:B "b label")
+SubClassOf(Annotation(ex:meta "5"^^xsd:integer) Annotation(ex:meta "b meta") Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) ex:B ex:A)
+SubClassOf(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) ex:B DataSomeValuesFrom(ex:d DataOneOf("one" "two")))
+SubClassOf(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) ex:B DataSomeValuesFrom(ex:d DataOneOf("one" "two")))
+SubClassOf(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) ex:B DataHasValue(ex:d "value of c"))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: ex:i (ex:i)
+
+DataPropertyAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) ex:d ex:i "data shared")
+DataPropertyAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:a.owl) ex:d ex:i "m data of a")
+DataPropertyAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) ex:d ex:i "b data of c")
+DataPropertyAssertion(Annotation(<http://www.w3.org/ns/prov#wasDerivedFrom> ex:c.owl) ex:d ex:i "data shared")
+
+
+)

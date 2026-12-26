@@ -1,0 +1,3 @@
+PREFIX : <http://ex.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?b ?a WHERE { ?b rdfs:label ?a }

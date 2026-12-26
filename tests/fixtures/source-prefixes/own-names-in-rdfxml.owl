@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<rdfns:RDF xmlns:rdfns="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:owlns="http://www.w3.org/2002/07/owl#" xmlns:rdfsns="http://www.w3.org/2000/01/rdf-schema#">
+<owlns:Ontology rdfns:about="http://example.org/own-names-in-rdfxml.owl"/>
+<owlns:Class rdfns:about="http://example.org/A"><rdfsns:label>a</rdfsns:label><rdfsns:subClassOf rdfns:resource="http://example.org/B"/></owlns:Class>
+</rdfns:RDF>

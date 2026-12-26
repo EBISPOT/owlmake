@@ -94,8 +94,9 @@ enum OwltoolsAct {
     RemoveAxiomAnnotations,
     MakeSubsetByProps(Vec<String>),
     OntologySubset { subset: String, fill_gaps: bool },
-    /// `--merge-support-ontologies`: fold every ontology after the first into it.
-    MergeSupport,
+    /// `--merge-support-ontologies [-l]`: fold every ontology after the first into
+    /// it; with `-l`, but for the labels of what the first labels itself.
+    MergeSupport { keep_labels: bool },
     /// `--merge-imports-closure`: the axioms of every ontology the source
     /// imports become the source's own.
     MergeImportsClosure,
@@ -104,8 +105,12 @@ enum OwltoolsAct {
     MergeAxiomAnnotations,
     /// `--run-reasoner [-r NAME] [-u] [-m FILE] [-x]`.
     RunReasoner { list_unsat: bool, remove_unsat: bool, module: Option<String> },
-    /// `--merge-equivalence-sets [-s PREFIX SCORE]… [-P PREFIX]…`.
-    MergeEquivalenceSets { scores: Vec<(String, f64)>, no_merge: Vec<String> },
+    /// `--merge-equivalence-sets [-s PREFIX SCORE]… [-l PREFIX SCORE]…
+    /// [-c PREFIX SCORE]… [-d PREFIX SCORE]… [-P PREFIX]… [-x]`: a set's leader,
+    /// and the member its labels, comments and definitions are kept of, by
+    /// prefix; the prefixes two classes of which are not merged; and whether the
+    /// cross-references between annotated classes go.
+    MergeEquivalenceSets(crate::cmd::merge_equivalent_sets::Merge),
     /// `--remove-dangling`.
     RemoveDangling,
     /// `--list-cycles [-f|--fail-on-cycle]`.
@@ -123,6 +128,11 @@ enum OwltoolsAct {
     /// `--export-parents [-p LIST] [-o FILE]`: a table of every class's direct
     /// inferred parents over each listed property.
     ExportParents { props: Vec<String>, output: Option<String> },
+    /// An ontology named after an operation: it joins the support ontologies there.
+    Support,
+    /// `-o|--output [-f FORMAT [--no-check]] FILE`: write the ontology as it stands
+    /// there. The operations after it go on from the same ontology.
+    Write { file: String, format: crate::io::Format, checked: bool },
 }
 
 fn owltools_run(args: &[String]) -> Result<i32> {
@@ -132,10 +142,8 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     // `--merge-support-ontologies` then folds in. MONDO's `debug.owl` passes
     // three (`mondo-edit.obo disjoint_sibs.owl imports/equivalencies.owl`).
     let mut inputs: Vec<String> = Vec::new();
-    let mut output: Option<String> = None;
-    let mut out_format: Option<String> = None;
     let mut acts: Vec<OwltoolsAct> = Vec::new();
-    let mut in_output = false;
+    // `--no-check` holds for every OBO file written after it.
     let mut checked = true;
     let mut i = 0;
     while i < args.len() {
@@ -149,12 +157,12 @@ fn owltools_run(args: &[String]) -> Result<i32> {
             | "--log-warning" | "--log-info" | "--log-debug" | "--no-debug"
             | "--monitor-memory" => {}
             "--merge-support-ontologies" => {
-                acts.push(OwltoolsAct::MergeSupport);
-                // `-l|--labels` selects the label policy; owlmake keeps every
-                // label either way, which is `ALLOW_DUPLICATES`, the default.
-                if args.get(i + 1).map(|a| a == "-l" || a == "--labels").unwrap_or(false) {
+                let mut keep_labels = false;
+                while args.get(i + 1).is_some_and(|a| a == "-l" || a == "--labels") {
+                    keep_labels = true;
                     i += 1;
                 }
+                acts.push(OwltoolsAct::MergeSupport { keep_labels });
             }
             "--merge-imports-closure" | "--merge-import-closure" => {
                 acts.push(OwltoolsAct::MergeImportsClosure);
@@ -242,37 +250,45 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 continue;
             }
             "--merge-equivalence-sets" => {
-                let mut scores: Vec<(String, f64)> = Vec::new();
-                let mut no_merge: Vec<String> = Vec::new();
+                let mut merge = crate::cmd::merge_equivalent_sets::Merge::default();
                 let mut j = i + 1;
                 while j < args.len() {
-                    match args[j].as_str() {
-                        // `-s PREFIX SCORE` picks the clique REPRESENTATIVE;
-                        // `-l`/`-c`/`-d` pick which label/comment/definition
-                        // survives, which owlmake does not need to model because
-                        // the representative keeps its own.
-                        "-s" | "-l" | "-c" | "-d" => {
-                            if args[j] == "-s" {
-                                if let (Some(p), Some(v)) = (args.get(j + 1), args.get(j + 2)) {
-                                    if let Ok(v) = v.parse::<f64>() {
-                                        scores.push((p.clone(), v));
-                                    }
-                                }
-                            }
-                            j += 2;
-                        }
+                    let property = match args[j].as_str() {
+                        "-s" => None,
+                        "-l" => Some("http://www.w3.org/2000/01/rdf-schema#label"),
+                        "-c" => Some("http://www.w3.org/2000/01/rdf-schema#comment"),
+                        "-d" => Some("http://purl.obolibrary.org/obo/IAO_0000115"),
                         "-P" | "--preserve" => {
-                            if let Some(p) = args.get(j + 1) {
-                                no_merge.push(p.clone());
-                            }
-                            j += 1;
+                            merge.apart.push(args.get(j + 1).context("owltools: -P names no prefix")?.clone());
+                            j += 2;
+                            continue;
                         }
-                        "-x" => {}
+                        "-x" => {
+                            merge.drop_xrefs = true;
+                            j += 1;
+                            continue;
+                        }
                         _ => break,
-                    }
-                    j += 1;
+                    };
+                    let (Some(prefix), Some(score)) = (args.get(j + 1), args.get(j + 2)) else {
+                        anyhow::bail!("owltools: {} takes a prefix and a score", args[j]);
+                    };
+                    let score: f64 =
+                        score.parse().with_context(|| format!("owltools: {score} is no score of {prefix}"))?;
+                    let priorities = match property {
+                        None => &mut merge.leaders,
+                        Some(property) => {
+                            let at = merge.sources.iter().position(|(p, _)| *p == property).unwrap_or_else(|| {
+                                merge.sources.push((property, Default::default()));
+                                merge.sources.len() - 1
+                            });
+                            &mut merge.sources[at].1
+                        }
+                    };
+                    priorities.insert(prefix.clone(), score);
+                    j += 3;
                 }
-                acts.push(OwltoolsAct::MergeEquivalenceSets { scores, no_merge });
+                acts.push(OwltoolsAct::MergeEquivalenceSets(merge));
                 i = j;
                 continue;
             }
@@ -305,7 +321,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                         j += 1;
                         continue;
                     }
-                    if t == "-o" || t == "--out" || t.starts_with("--") {
+                    if t == "-o" || t.starts_with("--") {
                         break;
                     }
                     props.push(t.clone());
@@ -409,14 +425,27 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                 i = j;
                 continue;
             }
-            "-o" | "--out" => in_output = true,
-            "-f" | "--format" if in_output => {
-                if i + 1 < args.len() {
-                    out_format = Some(args[i + 1].clone());
-                    i += 1;
+            "-o" | "--output" => {
+                // The format is `-f`, and RDF/XML when there is no `-f`. The file NAME
+                // does not decide it — MONDO's `test_nomerge` writes to a path with no
+                // extension at all, and reading the name would leave that check unable
+                // to run.
+                let mut format = crate::io::Format::RdfXml;
+                while args.get(i + 1).is_some_and(|a| a == "-f") {
+                    format = output_format(args.get(i + 2).with_context(|| format!("owltools: {a} -f names no format"))?)?;
+                    i += 2;
+                    if format == crate::io::Format::Obo
+                        && args.get(i + 1).is_some_and(|a| a == "-n" || a == "--no-check")
+                    {
+                        checked = false;
+                        i += 1;
+                    }
                 }
+                let file = args.get(i + 1).filter(|a| !a.starts_with('-'));
+                let file = file.with_context(|| format!("owltools: {a} names no file"))?.clone();
+                acts.push(OwltoolsAct::Write { file, format, checked });
+                i += 1;
             }
-            "-n" | "--no-check" if in_output => checked = false,
             // An operation owlmake does not implement must FAIL. Silently ignoring
             // it and exiting 0 turns "owlmake cannot do this" into "the check
             // passed": MONDO's test target reaches this parser for `debug.owl`,
@@ -427,18 +456,18 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                     "owltools operation `{s}` is not implemented by owlmake\n                     (owlmake reimplements the owltools operations ODK builds use;                      an unimplemented one must fail rather than silently do nothing)"
                 );
             }
-            s if s.starts_with('-') => {} // other single-dash options of this grammar
+            s if s.starts_with('-') => anyhow::bail!("owltools: `{s}` is no option of what stands before it"),
             s => {
-                if in_output {
-                    output = Some(s.to_string());
-                } else {
-                    inputs.push(s.to_string());
+                inputs.push(s.to_string());
+                if !acts.is_empty() {
+                    acts.push(OwltoolsAct::Support);
                 }
             }
         }
         i += 1;
     }
 
+    let _strings_apart = crate::io::turtle::tell_strings_apart();
     let (first, rest) = inputs.split_first().context("owltools: no input ontology given")?;
     let input = std::path::Path::new(first);
     let mut model = crate::cmd::load_before_imports(None, Some(input), || crate::io::load(input))
@@ -458,15 +487,53 @@ fn owltools_run(args: &[String]) -> Result<i32> {
     // ontology's own components.
     crate::cmd::resolve_imports_auto(&mut model, None, Some(input))
         .with_context(|| format!("owltools: resolving imports of {first}"))?;
-    let mut support: Vec<Model> = Vec::new();
+    let mut named: std::collections::VecDeque<Model> = Default::default();
     for p in rest {
-        support.push(
-            crate::io::load(std::path::Path::new(p))
-                .with_context(|| format!("owltools: loading {p}"))?,
-        );
+        let path = std::path::Path::new(p);
+        let mut read = crate::cmd::load_before_imports(None, Some(input), || crate::io::load(path))
+            .with_context(|| format!("owltools: loading {p}"))?;
+        // What it imports is found where the source ontology's imports are, is read
+        // with it, and is not part of it.
+        crate::cmd::resolve_imports_auto(&mut read, None, Some(input))
+            .with_context(|| format!("owltools: resolving imports of {p}"))?;
+        crate::cmd::set_imports_apart(&mut read);
+        named.push_back(read);
     }
-    for act in acts {
+    let names = if named.is_empty() { Vec::new() } else { ontology_names(std::iter::once(&model).chain(&named)) };
+    let mut names = names.into_iter().skip(1);
+    // The support ontologies, each by what it is called: those named before the first
+    // operation, and each of the others from where the line names it.
+    let mut support: Vec<(Model, String)> = Vec::new();
+    let mut join = |model: &mut Model, support: &mut Vec<(Model, String)>| {
+        let (Some(read), Some(name)) = (named.pop_front(), names.next()) else { return };
+        // A functional write names an entity by the labels of every document read.
+        if model.banner_docs.is_empty() {
+            model.banner_docs.push(crate::cmd::banner_doc_of(model, true));
+        }
+        add_documents(model, Vec::from([crate::cmd::banner_doc_of(&read, false)]));
+        add_documents(model, read.banner_docs.iter().filter(|doc| !doc.root).cloned().collect());
+        support.push((read, name));
+    };
+    let later = acts.iter().filter(|act| matches!(act, OwltoolsAct::Support)).count();
+    for _ in later..rest.len() {
+        join(&mut model, &mut support);
+    }
+    let mut acts = acts.into_iter().peekable();
+    while let Some(act) = acts.next() {
         model = match act {
+            OwltoolsAct::Support => {
+                join(&mut model, &mut support);
+                model
+            }
+            // What is written is a copy where the ontology is still wanted.
+            OwltoolsAct::Write { file, format, checked } if acts.peek().is_none() => {
+                write_ontology(model, &file, format, checked)?;
+                return Ok(0);
+            }
+            OwltoolsAct::Write { file, format, checked } => {
+                write_ontology(model.clone(), &file, format, checked)?;
+                model
+            }
             OwltoolsAct::ExportParents { props, output } => {
                 export_parents(&model, &source_classes, &props, output.as_deref())?;
                 model
@@ -488,13 +555,9 @@ fn owltools_run(args: &[String]) -> Result<i32> {
             OwltoolsAct::OntologySubset { subset, fill_gaps } => {
                 extract_ontology_subset(model, &subset, fill_gaps)
             }
-            OwltoolsAct::MergeSupport => {
-                let opts = crate::cmd::merge::MergeOptions::default();
-                for s in &support {
-                    crate::cmd::merge::merge_into(&mut model, s, &opts);
-                }
-                support.clear();
-                model
+            OwltoolsAct::MergeSupport { keep_labels } => {
+                let merged = merge_support_ontologies(model, std::mem::take(&mut support), keep_labels)?;
+                with_its_imports(merged, input).with_context(|| format!("owltools: resolving imports of {first}"))?
             }
             OwltoolsAct::MergeImportsClosure => merge_imports_closure(model)?,
             OwltoolsAct::MergeAxiomAnnotations => crate::cmd::repair::repair_with(
@@ -503,7 +566,7 @@ fn owltools_run(args: &[String]) -> Result<i32> {
             ),
             OwltoolsAct::RemoveDangling => remove_dangling(model),
             OwltoolsAct::ListCycles { fail } => {
-                let cycles = list_cycles(std::iter::once(&model).chain(support.iter()));
+                let cycles = list_cycles(std::iter::once(&model).chain(support.iter().map(|(read, _)| read)));
                 if cycles > 0 && fail {
                     return Ok(1);
                 }
@@ -515,46 +578,205 @@ fn owltools_run(args: &[String]) -> Result<i32> {
                     None => return Ok(1),
                 }
             }
-            OwltoolsAct::MergeEquivalenceSets { scores, no_merge } => {
-                match merge_equivalence_sets(model, &scores, &no_merge)? {
-                    Some(m) => m,
-                    None => return Ok(1),
-                }
+            OwltoolsAct::MergeEquivalenceSets(merge) => {
+                crate::cmd::merge_equivalent_sets::merge_equivalent_sets(model, &merge)?
             }
         };
     }
-    if let Some(out) = output {
-        // `-o [-f FORMAT] FILE`: the format is `-f`, and RDF/XML when there is no
-        // `-f`. The file NAME does not decide it — MONDO's `test_nomerge` writes
-        // to a path with no extension at all, and reading the name would leave
-        // that check unable to run.
-        let fmt = match out_format.as_deref() {
-            Some(f) => crate::io::Format::from_name(f)?,
-            None => crate::io::Format::RdfXml,
-        };
-        // This command saves under the inline-anonymous-node RDF/XML profile:
-        // every anonymous class expression is rendered in full at each reference
-        // and the document carries no `rdf:nodeID` — see `Model::owlapi_456`.
-        model.owlapi_456 = true;
-        // A document is written with a prefix map of its own and not the one of
-        // the file the ontology was read from, but for functional syntax, which
-        // has that file's, its default prefix included.
-        if fmt != crate::io::Format::Functional {
-            model.new_document_format();
-        }
-        // `--no-check` writes an OBO file from its own frames alone: they are not
-        // checked, and nothing but them names what a clause is about.
-        model.obo_structure_check = checked;
-        model.obo_axioms_labelled = checked;
-        if let Some(closure) = model.imports_closure.as_mut().filter(|_| !checked) {
-            closure.labels.clear();
-        }
-        // The save writes the ROOT ontology: inlined-closure axioms come back
-        // out and the `owl:imports` declarations go back in.
-        crate::cmd::set_imports_apart(&mut model);
-        crate::io::save_as(&mut model, std::path::Path::new(&out), fmt)?;
-    }
     Ok(0)
+}
+
+/// The format `-o -f NAME` names.
+fn output_format(name: &str) -> Result<crate::io::Format> {
+    match name {
+        "xml" => Ok(crate::io::Format::OwlXml),
+        name => crate::io::Format::from_name(name),
+    }
+}
+
+/// `owltools -o`: write `model` to `file`, a path or a `file://` IRI. With `checked`
+/// off, `--no-check`, an OBO file is written from its own frames alone: they are not
+/// checked, and nothing but them names what a clause is about.
+fn write_ontology(mut model: Model, file: &str, format: crate::io::Format, checked: bool) -> Result<()> {
+    take_profile(&mut model, format);
+    model.obo_structure_check = checked;
+    model.obo_axioms_labelled = checked;
+    if let Some(closure) = model.imports_closure.as_mut().filter(|_| !checked) {
+        closure.labels.clear();
+    }
+    // The save writes the ROOT ontology: inlined-closure axioms come back
+    // out and the `owl:imports` declarations go back in.
+    crate::cmd::set_imports_apart(&mut model);
+    let path = match crate::io::file_iri_path(file).filter(|_| file.starts_with("file://")) {
+        Some(path) => path,
+        None => PathBuf::from(file),
+    };
+    crate::io::save_as(&mut model, &path, format)
+}
+
+/// Make `model` ready to be written in `format` as this command writes: in the
+/// profile of [`Model::owlapi_456`], where every anonymous class expression is
+/// rendered in full at each reference and the document carries no `rdf:nodeID`.
+/// Functional syntax alone keeps the prefixes of the source. RDF/XML has one made of
+/// each namespace an element is named in, so a source's `oio:` is `oboInOwl:`.
+///
+/// A source in Manchester syntax has a prefix that no `Prefix:` of it states, `dc:`,
+/// and one that states it has its own.
+fn take_profile(model: &mut Model, format: crate::io::Format) {
+    use crate::io::Format;
+    model.owlapi_456 = true;
+    if format != Format::Functional {
+        model.new_document_format();
+    } else if model.syntax == Some(Format::Manchester) && !model.rdf_prefixes.iter().any(|(p, _)| p == "dc") {
+        model.rdf_prefixes.push(("dc".to_string(), "http://purl.org/dc/elements/1.1/".to_string()));
+    }
+}
+
+/// What the run calls each of the ontologies it was given, in the order they were
+/// read: by its IRI and its version IRI, and one with no IRI by a number,
+/// `Anonymous-4`.
+///
+/// Reading a document takes as many numbers as its syntax needs, and one more in
+/// functional or Manchester syntax where the ontology has no IRI; the documents it
+/// imports, those not read before, take theirs after it. An ontology is called by
+/// the first, second or third of its document's own. An OBO document always gives
+/// its ontology an IRI.
+fn ontology_names<'a>(inputs: impl Iterator<Item = &'a Model>) -> Vec<String> {
+    use crate::io::Format;
+    let mut taken = 0;
+    let mut read: Vec<crate::model::BannerDoc> = Vec::new();
+    let mut names = Vec::new();
+    for input in inputs {
+        let own = crate::cmd::banner_doc_of(input, true);
+        let imported = input.banner_docs.iter().filter(|doc| !doc.root).cloned();
+        let mut docs = Vec::from([own]);
+        docs.extend(imported.filter(|doc| !read.contains(doc)));
+        for (i, doc) in docs.iter().enumerate() {
+            let named = doc.iri.is_some();
+            let (own, takes) = match doc.syntax {
+                Some(Format::Functional) => (2, if named { 2 } else { 3 }),
+                Some(Format::Manchester) => (3, if named { 3 } else { 4 }),
+                Some(Format::Obo) => (1, 4),
+                _ => (1, 2),
+            };
+            if i == 0 {
+                names.push(match (&doc.iri, doc.syntax) {
+                    (Some(iri), _) => ontology_name(iri, doc.version.as_deref()),
+                    (None, Some(Format::Obo)) => ontology_name(OBO_WITH_NO_NAME, None),
+                    (None, _) => format!("Anonymous-{}", taken + own),
+                });
+            }
+            taken += takes;
+        }
+        read.append(&mut docs);
+    }
+    names
+}
+
+/// The IRI of an OBO document's ontology where its header has no `ontology:`.
+const OBO_WITH_NO_NAME: &str = "http://purl.obolibrary.org/obo/TEMP";
+
+/// What an ontology is called by its IRI and its version IRI.
+fn ontology_name(iri: &str, version: Option<&str>) -> String {
+    format!("OntologyIRI(<{iri}>) VersionIRI(<{}>)", version.unwrap_or("null"))
+}
+
+/// The comment that says an ontology holds `merged`, called `name`
+/// ([`ontology_names`]): how many axioms it has, and how many of those are
+/// logical. A plain string and the same one typed `xsd:string` make one axiom.
+fn includes(merged: &Model, name: &str) -> String {
+    let (mut axioms, mut logical) = (0, 0);
+    let mut typed: HashSet<AnnotatedComponent<Str>> = HashSet::new();
+    for ac in merged.ont.iter() {
+        if matches!(
+            ac.component,
+            Component::OntologyID(_) | Component::DocIRI(_) | Component::Import(_) | Component::OntologyAnnotation(_)
+        ) {
+            continue;
+        }
+        if let std::borrow::Cow::Owned(untyped) = crate::strings::untyped(ac) {
+            if merged.ont.i().contains(&untyped) || !typed.insert(untyped) {
+                continue;
+            }
+        }
+        axioms += 1;
+        logical += usize::from(crate::cmd::select::is_logical(&ac.component));
+    }
+    format!("Includes Ontology(OntologyID({name})) [Axioms: {axioms} Logical Axioms: {logical}]")
+}
+
+/// `owltools --merge-support-ontologies [-l]`: `model` with the axioms and the
+/// imports of each of `support`, and a comment that names it and counts its axioms.
+/// With `keep_labels`, an entity that has a label is given no other.
+///
+/// The ontology that is returned holds none of what its imports lent it: what it
+/// imports may have changed ([`with_its_imports`]).
+fn merge_support_ontologies(
+    mut model: Model,
+    support: Vec<(Model, String)>,
+    keep_labels: bool,
+) -> Result<Model> {
+    crate::cmd::set_imports_apart(&mut model);
+    let label_of = |ac: &AnnotatedComponent<Str>| match &ac.component {
+        Component::AnnotationAssertion(a) if &*a.ann.ap.0 == RDFS_LABEL => match (&a.subject, &a.ann.av) {
+            (AnnotationSubject::IRI(iri), AnnotationValue::Literal(_)) => Some(iri.to_string()),
+            _ => None,
+        },
+        _ => None,
+    };
+    let mut comments: Vec<String> = Vec::new();
+    for (mut merged, name) in support {
+        comments.push(RDFS_COMMENT.to_string());
+        comments.push(includes(&merged, &name));
+        if keep_labels {
+            let labelled: HashSet<String> = model.ont.iter().filter_map(label_of).collect();
+            let gone: Vec<_> = merged
+                .ont
+                .iter()
+                .filter(|ac| match &ac.component {
+                    Component::AnnotationAssertion(a) if &*a.ann.ap.0 == RDFS_LABEL => {
+                        matches!(&a.subject, AnnotationSubject::IRI(iri) if labelled.contains(&**iri))
+                    }
+                    _ => false,
+                })
+                .cloned()
+                .collect();
+            for ac in gone {
+                merged.ont.remove(&ac);
+            }
+        }
+        crate::cmd::merge::merge_into(&mut model, &merged, &Default::default());
+        for ac in merged.ont.iter().filter(|ac| matches!(ac.component, Component::Import(_))) {
+            model.ont.insert(ac.clone());
+        }
+    }
+    if comments.is_empty() {
+        return Ok(model);
+    }
+    crate::cmd::annotate::annotate(model, None, None, &comments, &[], false)
+}
+
+/// Add `read` to the documents that name what `model` holds, each once.
+fn add_documents(model: &mut Model, read: Vec<crate::model::BannerDoc>) {
+    for doc in read {
+        if !model.banner_docs.contains(&doc) {
+            model.banner_docs.push(doc);
+        }
+    }
+}
+
+/// `model` with what its imports lend it: the content held apart from it, or, where
+/// it has come to import something else, that of the closure read anew from where
+/// the ontology at `input` finds its imports.
+fn with_its_imports(mut model: Model, input: &std::path::Path) -> Result<Model> {
+    if !crate::cmd::take_imports_back(&mut model) {
+        model.imports_closure = None;
+        let (root, read) = std::mem::take(&mut model.banner_docs).into_iter().partition(|doc| doc.root);
+        model.banner_docs = root;
+        crate::cmd::resolve_imports_auto(&mut model, None, Some(input))?;
+        add_documents(&mut model, read);
+    }
+    Ok(model)
 }
 
 /// `owltools --merge-imports-closure`: what `model`'s imports lent it becomes
@@ -575,25 +797,8 @@ fn merge_imports_closure(mut model: Model) -> Result<Model> {
         let iri = iri.with_context(|| {
             format!("owltools --merge-imports-closure: the import <{}> is an ontology with no IRI", source.iri)
         })?;
-        let axioms = imported
-            .ont
-            .iter()
-            .filter(|ac| {
-                !matches!(
-                    ac.component,
-                    Component::OntologyID(_)
-                        | Component::DocIRI(_)
-                        | Component::Import(_)
-                        | Component::OntologyAnnotation(_)
-                )
-            })
-            .count();
-        let logical = imported.ont.iter().filter(|ac| crate::cmd::select::is_logical(&ac.component)).count();
         comments.push(RDFS_COMMENT.to_string());
-        comments.push(format!(
-            "Includes Ontology(OntologyID(OntologyIRI(<{iri}>) VersionIRI(<{}>))) [Axioms: {axioms} Logical Axioms: {logical}]",
-            version.as_deref().unwrap_or("null")
-        ));
+        comments.push(includes(&imported, &ontology_name(&iri, version.as_deref())));
     }
     model.detach_import_closure();
     crate::cmd::annotate::annotate(model, None, None, &comments, &[], false)
@@ -903,6 +1108,8 @@ pub fn step_subset(piped: Option<Model>, args: &SubsetArgs) -> Result<Option<Mod
 }
 
 const IN_SUBSET: &str = "http://www.geneontology.org/formats/oboInOwl#inSubset";
+/// The property an ontology states the OBO id of an entity with.
+const OBO_ID: &str = "http://www.geneontology.org/formats/oboInOwl#id";
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 const RDFS_COMMENT: &str = "http://www.w3.org/2000/01/rdf-schema#comment";
 
@@ -1654,7 +1861,8 @@ fn run_reasoner(
             let seeds: HashSet<String> = unsats.iter().cloned().collect();
             let mut m = crate::extract::extract(&model, &seeds, crate::extract::Method::Bot);
             // The module is a NEW, anonymous ontology — it does not inherit the
-            // input's ontology IRI.
+            // input's ontology IRI, and imports nothing.
+            m.detach_import_closure();
             let ids: Vec<AnnotatedComponent<Str>> = m
                 .ont
                 .iter()
@@ -1664,10 +1872,9 @@ fn run_reasoner(
             for ac in ids {
                 m.ont.remove(&ac);
             }
-            // Modules this command writes use the same inline-anonymous-node
-            // RDF/XML profile as its `-o` saves — see `Model::owlapi_456`.
-            m.owlapi_456 = true;
-            crate::io::save(&mut m, std::path::Path::new(path))?;
+            let path = std::path::Path::new(path);
+            take_profile(&mut m, crate::io::Format::from_path(path)?);
+            crate::io::save(&mut m, path)?;
         }
         if list_unsat && !unsats.is_empty() {
             if !remove_unsat {
@@ -1780,126 +1987,6 @@ fn seeds_contains(unsats: &[String], iri: &str) -> bool {
 /// `owl:Thing`/`owl:Nothing` — `OWLClass.isBuiltIn()`, which the `-u` loop skips.
 fn is_builtin_class(iri: &str) -> bool {
     iri == "http://www.w3.org/2002/07/owl#Thing" || iri == "http://www.w3.org/2002/07/owl#Nothing"
-}
-
-/// `owltools --merge-equivalence-sets [-s PREFIX SCORE]… [-P PREFIX]…`.
-///
-/// Each equivalence clique of more than one class gets a LEADER — the member with
-/// the highest prefix score — and every other member is rewritten to it. `-P
-/// PREFIX` forbids that: when a non-leader AND the leader both carry the
-/// preserved prefix, the class is bad, and any bad class fails the step as
-/// incoherent. An unsatisfiable class fails it before any of this.
-///
-/// That is the whole of MONDO's `test_nomerge`: `-P MONDO -s MONDO 100` asks
-/// whether inference ever makes two MONDO classes equivalent.
-fn merge_equivalence_sets(
-    mut model: Model,
-    scores: &[(String, f64)],
-    no_merge: &[String],
-) -> Result<Option<Model>> {
-    let classified = crate::reason::Reasoner::classify(&model);
-    let unsats = classified.unsatisfiable();
-    if !unsats.is_empty() {
-        eprintln!("Ontology is incoherent: {} unsatisfiable class(es)", unsats.len());
-        return Ok(None);
-    }
-    // Cliques, by union-find over the reasoner's equivalent-class pairs.
-    let mut parent: HashMap<String, String> = HashMap::new();
-    fn find(parent: &mut HashMap<String, String>, x: &str) -> String {
-        let p = parent.get(x).cloned().unwrap_or_else(|| x.to_string());
-        if p == x {
-            return p;
-        }
-        let r = find(parent, &p);
-        parent.insert(x.to_string(), r.clone());
-        r
-    }
-    for (a, b) in classified.equivalent_class_pairs() {
-        let (ra, rb) = (find(&mut parent, &a), find(&mut parent, &b));
-        if ra != rb {
-            parent.insert(ra, rb);
-        }
-    }
-    let members: Vec<String> = parent.keys().cloned().collect();
-    let mut cliques: HashMap<String, Vec<String>> = HashMap::new();
-    for m in members {
-        let r = find(&mut parent, &m);
-        cliques.entry(r).or_default().push(m);
-    }
-
-    let score = |iri: &str| -> Option<f64> {
-        scores
-            .iter()
-            .find(|(p, _)| has_obo_prefix(iri, p))
-            .map(|(_, s)| *s)
-    };
-    let mut bad: Vec<String> = Vec::new();
-    let mut rename: HashMap<String, String> = HashMap::new();
-    for (_, mut clique) in cliques {
-        if clique.len() < 2 {
-            continue;
-        }
-        clique.sort();
-        // `getScore` order: the first member seen wins ties, and a later member
-        // only displaces it with a STRICTLY higher score.
-        let mut leader = clique[0].clone();
-        let mut best = score(&leader);
-        for c in &clique[1..] {
-            let s = score(c);
-            if best.is_none() || s.map(|s| Some(s) > best).unwrap_or(false) {
-                leader = c.clone();
-                best = s;
-            }
-        }
-        for c in &clique {
-            if *c == leader {
-                continue;
-            }
-            rename.insert(c.clone(), leader.clone());
-            for p in no_merge {
-                if has_obo_prefix(c, p) && has_obo_prefix(&leader, p) {
-                    eprintln!("Illegal merge into {p} :: {c} --> {leader}");
-                    bad.push(c.clone());
-                }
-            }
-        }
-    }
-    if !bad.is_empty() {
-        eprintln!("The following classes would be merged: {bad:?}");
-        return Ok(None);
-    }
-    if !rename.is_empty() {
-        model = crate::cmd::rename::rename_model(model, &rename)?;
-    }
-    // The merge rebuilds every entity's OBO-model view, whose id is derived
-    // from the IRI — so no `oboInOwl:id` assertion survives it, merged or not.
-    const OBO_ID: &str = "http://www.geneontology.org/formats/oboInOwl#id";
-    let drop: Vec<AnnotatedComponent<Str>> = model
-        .ont
-        .iter()
-        .filter(|ac| {
-            matches!(&ac.component,
-                Component::AnnotationAssertion(aa) if aa.ann.ap.0.as_ref() == OBO_ID)
-        })
-        .cloned()
-        .collect();
-    for ac in drop {
-        model.ont.remove(&ac);
-    }
-    Ok(Some(model))
-}
-
-/// Does `iri` carry the OBO-style id prefix `prefix` (`…/obo/MONDO_…`, or a
-/// `PREFIX:` CURIE-shaped tail)? `OWLGraphWrapper.getIdentifier` renders an OBO
-/// IRI back to `PREFIX:LOCAL`, and `hasPrefix` tests that identifier.
-fn has_obo_prefix(iri: &str, prefix: &str) -> bool {
-    // `…/obo/MONDO_0000001` → `MONDO`; anything else keeps whatever precedes the
-    // last `:` or `#`, which is what a non-OBO id renders as.
-    let tail = iri.rsplit('/').next().unwrap_or(iri);
-    match tail.split_once('_') {
-        Some((p, _)) => p == prefix,
-        None => tail.split_once(':').map(|(p, _)| p == prefix).unwrap_or(false),
-    }
 }
 
 /// `owltools --remove-dangling`: drop every axiom whose logical signature

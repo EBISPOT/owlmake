@@ -239,10 +239,12 @@ impl<'a> Lines<'a, '_> {
                 self.chain = Some(Chain { opens: input.clone(), catalog: catalog.clone(), ..Chain::default() });
             }
             Step::Op(op) | Step::Partial { op, .. } => self.op(op, step),
-            Step::OwlmakeCli { name, args } if name == "make" => {
-                self.line(joined("make", args), step);
+            Step::OwlmakeCli { name, args, environment } if name == "make" => {
+                let given = environment.iter().filter_map(|given| given.split_once('='));
+                let given: String = given.map(|(name, value)| format!("{name}={} ", word(value))).collect();
+                self.line(given + &joined("make", args), step);
             }
-            Step::OwlmakeCli { name, args } => {
+            Step::OwlmakeCli { name, args, .. } => {
                 // One that names what it opens is a program of its own.
                 let opens = |a: &String| {
                     matches!(a.as_str(), "--input" | "-i" | "--input-iri" | "-I" | "--left" | "-l" | "--left-iri" | "-L")
@@ -370,6 +372,8 @@ impl<'a> Lines<'a, '_> {
                 create_new_ontology,
                 create_new_ontology_with_annotations,
                 exclude_duplicate_axioms,
+                include_indirect,
+                dump_unsatisfiable,
                 axiom_generators,
                 properties,
             } => {
@@ -384,6 +388,8 @@ impl<'a> Lines<'a, '_> {
                 o.switch("--create-new-ontology", *create_new_ontology);
                 o.switch("--create-new-ontology-with-annotations", *create_new_ontology_with_annotations);
                 o.switch("--exclude-duplicate-axioms", *exclude_duplicate_axioms);
+                o.switch("--include-indirect", *include_indirect);
+                o.one("--dump-unsatisfiable", dump_unsatisfiable);
                 o.all("--axiom-generators", axiom_generators);
                 o.all("--properties", properties);
                 ("reason", &[])

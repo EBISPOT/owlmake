@@ -1,0 +1,33 @@
+exit 0
+make x.owl
+mkdir -p tmp
+echo run for x.owl >> runs.txt
+robot merge -i x-edit.ofn \
+	annotate --ontology-iri http://e.org/x.owl -o x.owl \
+	convert -f ofn -o tmp/x.ofn
+ls tmp > out.txt
+echo "# the second file, and what is made of it" >> runs.txt
+make tmp/x.ofn copy.txt
+mkdir -p tmp
+echo run for tmp/x.ofn >> runs.txt
+robot merge -i x-edit.ofn \
+	annotate --ontology-iri http://e.org/x.owl -o tmp/x.ofn \
+	convert -f ofn -o tmp/x.ofn
+cat tmp/x.ofn > copy.txt
+echo made copy.txt >> runs.txt
+echo "# the source is newer" >> runs.txt
+touch -d '1 minute ago' x.owl tmp/x.ofn copy.txt
+make x.owl copy.txt
+mkdir -p tmp
+echo run for x.owl >> runs.txt
+robot merge -i x-edit.ofn \
+	annotate --ontology-iri http://e.org/x.owl -o x.owl \
+	convert -f ofn -o tmp/x.ofn
+mkdir -p tmp
+echo run for tmp/x.ofn >> runs.txt
+robot merge -i x-edit.ofn \
+	annotate --ontology-iri http://e.org/x.owl -o tmp/x.ofn \
+	convert -f ofn -o tmp/x.ofn
+cat tmp/x.ofn > copy.txt
+echo made copy.txt >> runs.txt
+cat runs.txt copy.txt >> out.txt

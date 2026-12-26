@@ -1,0 +1,211 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://purl.obolibrary.org/obo/literals.owl#"
+     xml:base="http://purl.obolibrary.org/obo/literals.owl"
+     xmlns:obo="http://purl.obolibrary.org/obo/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://purl.obolibrary.org/obo/literals.owl">
+        <obo:q rdf:datatype="http://www.w3.org/2001/XMLSchema#anyURI">a</obo:q>
+        <obo:q>b</obo:q>
+        <obo:q xml:lang="en">b</obo:q>
+        <obo:q rdf:datatype="http://www.w3.org/2001/XMLSchema#string">c</obo:q>
+    </owl:Ontology>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/q -->
+
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/q"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/p -->
+
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/p"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/d -->
+
+    <owl:DatatypeProperty rdf:about="http://purl.obolibrary.org/obo/d"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_1 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_1">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/d"/>
+                <owl:hasValue rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</owl:hasValue>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/d"/>
+                <owl:hasValue>u</owl:hasValue>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/d"/>
+                <owl:hasValue rdf:datatype="http://www.w3.org/2001/XMLSchema#string">v</owl:hasValue>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <obo:q rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">10</obo:q>
+        <obo:q rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">9</obo:q>
+        <obo:q>a</obo:q>
+        <obo:q rdf:datatype="http://www.w3.org/2001/XMLSchema#string">a b</obo:q>
+        <obo:q xml:lang="en">b</obo:q>
+        <obo:q rdf:datatype="http://www.w3.org/2001/XMLSchema#anyURI">b</obo:q>
+        <obo:q rdf:datatype="http://www.w3.org/2001/XMLSchema#string">say &quot;hi&quot; \ there</obo:q>
+        <rdfs:label>plain</rdfs:label>
+    </owl:Class>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/X_2 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/X_2">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/d"/>
+                <owl:someValuesFrom>
+                    <rdfs:Datatype>
+                        <owl:oneOf>
+                            <rdf:Description>
+                                <rdf:type rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#List"/>
+                                <rdf:first>a</rdf:first>
+                                <rdf:rest>
+                                    <rdf:Description>
+                                        <rdf:type rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#List"/>
+                                        <rdf:first rdf:datatype="http://www.w3.org/2001/XMLSchema#string">b</rdf:first>
+                                        <rdf:rest>
+                                            <rdf:Description>
+                                                <rdf:type rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#List"/>
+                                                <rdf:first xml:lang="en">c</rdf:first>
+                                                <rdf:rest rdf:resource="http://www.w3.org/1999/02/22-rdf-syntax-ns#nil"/>
+                                            </rdf:Description>
+                                        </rdf:rest>
+                                    </rdf:Description>
+                                </rdf:rest>
+                            </rdf:Description>
+                        </owl:oneOf>
+                    </rdfs:Datatype>
+                </owl:someValuesFrom>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <obo:q>both</obo:q>
+        <rdfs:label rdf:datatype="http://www.w3.org/2001/XMLSchema#string">typed</rdfs:label>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/X_2"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/q"/>
+        <owl:annotatedTarget>both</owl:annotatedTarget>
+        <obo:q>z</obo:q>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/X_2"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/q"/>
+        <owl:annotatedTarget>both</owl:annotatedTarget>
+        <obo:q rdf:datatype="http://www.w3.org/2001/XMLSchema#string">y</obo:q>
+        <obo:q>z</obo:q>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/i -->
+
+    <owl:NamedIndividual rdf:about="http://purl.obolibrary.org/obo/i">
+        <obo:d>fact</obo:d>
+        <obo:d rdf:datatype="http://www.w3.org/2001/XMLSchema#string">stated</obo:d>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // General axioms
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <owl:Axiom>
+        <owl:annotatedSource>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/X_1"/>
+                <rdfs:subClassOf rdf:resource="http://purl.obolibrary.org/obo/X_2"/>
+            </owl:Restriction>
+        </owl:annotatedSource>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/X_2"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#anyURI">a</rdfs:comment>
+        <rdfs:comment>plain</rdfs:comment>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#string">typed</rdfs:comment>
+    </owl:Axiom>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.6) https://github.com/owlcs/owlapi -->
+

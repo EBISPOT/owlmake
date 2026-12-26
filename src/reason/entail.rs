@@ -29,13 +29,8 @@ use horned_owl::model::{
 };
 use horned_owl::ontology::set::SetOntology;
 
-use crate::model::{clone_prefixes, Model};
-// The DL consistency check below uses hermit-rs, which is not compiled into the
-// wasm build; there it falls back to the built-in EL reasoner's consistency.
-#[cfg(not(target_arch = "wasm32"))]
+use crate::model::Model;
 use crate::reason::DlReasoner;
-#[cfg(target_arch = "wasm32")]
-use crate::reason::Reasoner as DlReasoner;
 
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 const RDFS_LITERAL: &str = "http://www.w3.org/2000/01/rdf-schema#Literal";
@@ -44,12 +39,18 @@ const RDFS_LITERAL: &str = "http://www.w3.org/2000/01/rdf-schema#Literal";
 /// `premise`. Sound and complete for the reasoner's SROIQ(D) fragment (see the
 /// module docs). An axiom the reduction cannot express conservatively counts as
 /// *not proven* (so a `false` here may be "unknown" only for out-of-fragment
-/// conclusion axioms such as keys or SWRL rules, which the OWL 2 entailment
+/// conclusion axioms such as datatype definitions or SWRL rules, which the OWL 2 entailment
 /// fragment does not use as conclusions).
 pub fn entails(premise: &Model, conclusion: &Model) -> bool {
     let build = Build::new_rc();
     let mut fresh = Fresh { build: &build, n: 0 };
+    // An anonymous individual is one there is, so two axioms about the same one
+    // say more together than either says alone, which this does not decide.
+    let mut anonymous = std::collections::HashSet::new();
     for ac in conclusion.ont.iter() {
+        if anonymous_individuals(&ac.component).into_iter().any(|i| !anonymous.insert(i)) {
+            return false;
+        }
         let owl = crate::reason::as_owl_axiom(&ac.component);
         let obls = match obligations(&build, &mut fresh, owl.as_ref().unwrap_or(&ac.component)) {
             Some(o) => o,
@@ -57,12 +58,29 @@ pub fn entails(premise: &Model, conclusion: &Model) -> bool {
         };
         // The axiom is entailed iff *every* witness ontology is inconsistent.
         for extra in &obls {
-            if consistent_after(premise, extra) {
+            if consistent_after(premise, extra) != Some(false) {
                 return false;
             }
         }
     }
     true
+}
+
+/// The anonymous individuals an assertion is about.
+fn anonymous_individuals(c: &Component<RcStr>) -> std::collections::BTreeSet<String> {
+    let about: Vec<&Individual<RcStr>> = match c {
+        Component::ClassAssertion(ax) => vec![&ax.i],
+        Component::ObjectPropertyAssertion(ax) => vec![&ax.from, &ax.to],
+        Component::DataPropertyAssertion(ax) => vec![&ax.from],
+        _ => Vec::new(),
+    };
+    about
+        .into_iter()
+        .filter_map(|i| match i {
+            Individual::Anonymous(a) => Some(a.0.to_string()),
+            Individual::Named(_) => None,
+        })
+        .collect()
 }
 
 /// Whether named individual `ind` is entailed to be an instance of named class
@@ -71,7 +89,7 @@ pub fn is_instance(premise: &Model, ind: &str, class: &str) -> bool {
     let build = Build::new_rc();
     let i = Individual::Named(build.named_individual(ind));
     let ce = CE::Class(build.class(class));
-    !consistent_after(premise, &[ca(complement(&ce), i)])
+    consistent_after(premise, &[ca(complement(&ce), i)]) == Some(false)
 }
 
 /// The named classes `premise` entails `ind` to be an instance of (realization
@@ -99,8 +117,9 @@ pub fn instances(premise: &Model, class: &str) -> Vec<String> {
     out
 }
 
-/// Run the reasoner on `premise` extended with `extra`, returning consistency.
-fn consistent_after(premise: &Model, extra: &[Component<RcStr>]) -> bool {
+/// Whether `premise` extended with `extra` is consistent; `None` when the
+/// reasoner refuses the two together, as it does a restriction OWL 2 DL breaks.
+fn consistent_after(premise: &Model, extra: &[Component<RcStr>]) -> Option<bool> {
     let mut ont = SetOntology::new();
     for ac in premise.ont.iter() {
         ont.insert(ac.clone());
@@ -108,8 +127,8 @@ fn consistent_after(premise: &Model, extra: &[Component<RcStr>]) -> bool {
     for c in extra {
         ont.insert(c.clone());
     }
-    let model = Model::from_parts(ont, clone_prefixes(&premise.prefixes));
-    DlReasoner::classify(&model).is_consistent()
+    let model = Model::of_axioms(ont, premise);
+    DlReasoner::classify(&model).try_consistent().ok()
 }
 
 /// Fresh-individual generator (`urn:owlmake:entail:iN`), used to build the
@@ -189,6 +208,13 @@ fn obligations(
         vec![opa(sub.clone(), a.clone(), b.clone()), nopa(sup.clone(), a, b)]
     };
     let lit = witness_lit(build);
+    // An assertion about an anonymous individual says that there is one: it is
+    // negated by everything being none.
+    let thing = || CE::Class(build.class("http://www.w3.org/2002/07/owl#Thing"));
+    let none_is = |ce: CE<RcStr>| {
+        vec![vec![Component::SubClassOf(m::SubClassOf { sub: thing(), sup: complement(&ce) })]]
+    };
+    let some = |ope: &OPE<RcStr>| CE::ObjectSomeValuesFrom { ope: ope.clone(), bce: Box::new(thing()) };
 
     Some(match comp {
         // Non-logical axioms: entailed by every ontology.
@@ -239,6 +265,50 @@ fn obligations(
             obls
         }
 
+        // Two individuals of the class that agree on the key and are not the same.
+        Component::HasKey(ax) => {
+            let (a, b) = (f.ind(), f.ind());
+            let mut comps = vec![
+                ca(ax.ce.clone(), a.clone()),
+                ca(ax.ce.clone(), b.clone()),
+                different(a.clone(), b.clone()),
+            ];
+            for p in &ax.vpe {
+                match p {
+                    m::PropertyExpression::ObjectPropertyExpression(ope) => {
+                        let value = f.ind();
+                        comps.push(opa(ope.clone(), a.clone(), value.clone()));
+                        comps.push(opa(ope.clone(), b.clone(), value));
+                    }
+                    m::PropertyExpression::DataProperty(dp) => {
+                        comps.push(dpa(dp.clone(), a.clone(), lit.clone()));
+                        comps.push(dpa(dp.clone(), b.clone(), lit.clone()));
+                    }
+                    m::PropertyExpression::AnnotationProperty(_) => return None,
+                }
+            }
+            vec![comps]
+        }
+        Component::ClassAssertion(ax) if matches!(ax.i, Individual::Anonymous(_)) => none_is(ax.ce.clone()),
+        Component::DataPropertyAssertion(ax) if matches!(ax.from, Individual::Anonymous(_)) => {
+            none_is(CE::DataHasValue { dp: ax.dp.clone(), l: ax.to.clone() })
+        }
+        Component::ObjectPropertyAssertion(ax) if !anonymous_individuals(comp).is_empty() => {
+            match (&ax.from, &ax.to) {
+                (Individual::Anonymous(from), Individual::Anonymous(to)) if from == to => {
+                    none_is(CE::ObjectHasSelf(ax.ope.clone()))
+                }
+                (Individual::Anonymous(_), Individual::Anonymous(_)) => none_is(some(&ax.ope)),
+                (named, Individual::Anonymous(_)) => vec![vec![ca(complement(&some(&ax.ope)), named.clone())]],
+                (_, named) => {
+                    let inverse = match &ax.ope {
+                        OPE::ObjectProperty(p) => OPE::InverseObjectProperty(p.clone()),
+                        OPE::InverseObjectProperty(p) => OPE::ObjectProperty(p.clone()),
+                    };
+                    vec![vec![ca(complement(&some(&inverse)), named.clone())]]
+                }
+            }
+        }
         Component::ClassAssertion(ax) => vec![vec![ca(complement(&ax.ce), ax.i.clone())]],
         Component::ObjectPropertyAssertion(ax) => {
             vec![vec![nopa(ax.ope.clone(), ax.from.clone(), ax.to.clone())]]

@@ -1,0 +1,130 @@
+- level: 'ERROR'
+  violations:
+  - file:statements:
+    - subject: "two's <label> & ="
+    - subject: "two's <label> & ="
+      property: "obo:Q_1000002"
+      values:
+        - "http://other.org/x"
+    - subject: "two's <label> & ="
+      property: "obo:Q_1000002"
+      values:
+        - "imported label"
+    - subject: "two's <label> & ="
+      property: "obo:Q_1000002"
+      values:
+        - "three spaced"
+    - subject: "two's <label> & ="
+      property: "obo:Q_1000002"
+      values:
+        - "http://a.org/tagged@en"
+    - subject: "two's <label> & ="
+      property: "obo:Q_1000002"
+      values:
+        - "http://a.org/typed^^http://www.w3.org/2001/XMLSchema#anyURI"
+    - subject: "four in the import"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "https://a.org/lead"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "GO:"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "biological_process"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "GO:0008150 "
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "HTTP://UPPER.org/x"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "MF:"
+    - subject: "four in the import"
+    - subject: "four in the import"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "dc:title"
+    - subject: "four in the import"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "file:x"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "ftp://x.org/y"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "http:"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "imported label"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "three spaced"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "obo:Q_0000003 and more"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "http:x"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "https://a.org/newline"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "https://a.org/trail "
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "https://a.org/two spaces here"
+    - subject: "four in the import"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "jar:file:x!/y"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "mailto:a@b.c"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "biological_process"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "two's <label> & ="
+    - subject: "four in the import"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "url:http://a.org/x"
+    - subject: "four in the import"
+    - subject: "four in the import"
+      property: "the property"
+      values:
+        - "urn:isbn:0451450523"
+    - subject: "obo:q.owl"
+      property: "the property"
+      values:
+        - "http://a.org/ont"
+    - subject: "obo:q.owl"
+- level: 'WARN'
+  violations:

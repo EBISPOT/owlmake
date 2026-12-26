@@ -1,0 +1,36 @@
+Prefix(:=<http://e.org/e.owl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://e.org/e.owl>
+<http://e.org/2>
+Import(<http://e.org/m.owl>)
+Import(<http://e.org/n.owl>)
+
+Declaration(Class(<http://e.org/A>))
+Declaration(Class(<http://e.org/B>))
+Declaration(Class(<http://e.org/C>))
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://e.org/A> (a)
+
+AnnotationAssertion(rdfs:label <http://e.org/A> "a")
+SubClassOf(<http://e.org/A> <http://e.org/C>)
+SubClassOf(<http://e.org/A> <http://e.org/N1>)
+
+# Class: <http://e.org/B> (b)
+
+AnnotationAssertion(rdfs:label <http://e.org/B> "b")
+SubClassOf(<http://e.org/B> <http://e.org/A>)
+SubClassOf(<http://e.org/B> <http://e.org/C>)
+
+
+)

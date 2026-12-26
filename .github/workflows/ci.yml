@@ -142,7 +142,8 @@ jobs:
           tsv = "#curie_map:\n#  X: http://ex/x/\n#  Y: http://ex/y/\n#mapping_set_id: http://ex/ms\nsubject_id\tpredicate_id\tobject_id\tmapping_justification\nX:1\tskos:exactMatch\tY:1\tsemapv:ManualMappingCuration\n"
           assert len(owlmake.sssom_convert(tsv, "ttl")) > 0
           # in-memory ontology command methods
-          assert "classes" in o.measure()
+          # A, B, C and the owl:Thing the reasoner put above C.
+          assert "class_count\t4\tsingle_value" in o.measure()
           # SPARQL TSV keeps a literal's full Turtle form ("8"^^<xsd:integer>).
           import re as _re
           _row = o.query("SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }").strip().split("\n")[-1]

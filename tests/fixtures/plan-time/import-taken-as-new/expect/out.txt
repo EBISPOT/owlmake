@@ -1,0 +1,70 @@
+fetched a
+made imports/a_terms.txt
+made imports/a_import.owl
+fetched b
+made imports/b_terms.txt
+made imports/b_import.owl
+Ontology(<http://e.org/a>)
+http://e.org/a/1
+http://e.org/a/1
+http://e.org/a/2
+Ontology(<http://e.org/a>)
+# another
+fetched a
+made imports/a_terms.txt
+made imports/a_import.owl
+fetched b
+made imports/b_terms.txt
+made imports/b_import.owl
+fetched a
+made imports/a_terms.txt
+Ontology(<http://e.org/b>)
+# another
+Ontology(<http://e.org/b>)
+# another
+fetched a
+made imports/a_terms.txt
+made imports/a_import.owl
+fetched b
+made imports/b_terms.txt
+made imports/b_import.owl
+fetched a
+made imports/a_terms.txt
+fetched b
+Ontology(<http://e.org/b>)
+# another
+http://e.org/b/1
+Ontology(<http://e.org/b>)
+# another
+fetched a
+made imports/a_terms.txt
+made imports/a_import.owl
+fetched b
+made imports/b_terms.txt
+made imports/b_import.owl
+fetched a
+made imports/a_terms.txt
+fetched b
+fetched b
+made imports/b_import.owl
+imports:
+a_terms.txt
+b_import.owl
+b_terms.txt
+
+mirror:
+README.md
+a.owl
+fetched a
+made imports/a_terms.txt
+made imports/a_import.owl
+fetched b
+made imports/b_terms.txt
+made imports/b_import.owl
+fetched a
+made imports/a_terms.txt
+fetched b
+fetched b
+made imports/b_import.owl
+fetched a
+made imports/a_terms.txt

@@ -1,5 +1,7 @@
 //! Round-trip tests for the OBO Graphs JSON, Manchester and Turtle bridges.
 
+mod scratch;
+
 use horned_owl::model::{
     AnnotationAssertion, AnnotationSubject, AnnotationValue, Build, ClassExpression as CE, Component,
     DeclareClass, Literal, MutableOntology, SubClassOf,
@@ -175,7 +177,7 @@ fn obograph_json_orders_literals_by_the_documents_own_untyped_datatype() {
     );
     assert_eq!(comments(&turtle), serde_json::json!(["z", "m"]));
     assert_eq!(comments(&functional), serde_json::json!(["m", "z"]));
-    let out = std::env::temp_dir().join(format!("owlmake_formats_{}_untyped.owl", std::process::id()));
+    let out = scratch::dir().join("formats_untyped.owl");
     io::save(&mut turtle, &out).unwrap();
     let _ = std::fs::remove_file(&out);
     assert_eq!(comments(&functional), serde_json::json!(["m", "z"]));
@@ -315,7 +317,7 @@ fn an_equivalence_between_two_inverses_survives_rdfxml() {
     ])));
     let mut model = Model::from_parts(ont, owlmake::model::default_prefixes());
 
-    let dir = std::env::temp_dir().join(format!("om-inveq-{}", std::process::id()));
+    let dir = scratch::dir().join("inveq");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("t.owl");
     io::save_as(&mut model, &path, Format::RdfXml).unwrap();
@@ -372,7 +374,7 @@ fn an_annotated_property_assertion_survives_rdfxml() {
     ont.insert(ac);
     let mut model = Model::from_parts(ont, owlmake::model::default_prefixes());
 
-    let dir = std::env::temp_dir().join(format!("om-annopa-{}", std::process::id()));
+    let dir = scratch::dir().join("annopa");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("t.owl");
     io::save_as(&mut model, &path, Format::RdfXml).unwrap();

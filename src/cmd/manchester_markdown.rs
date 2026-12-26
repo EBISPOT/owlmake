@@ -35,6 +35,19 @@ pub(crate) enum Dialect {
     Diff,
 }
 
+/// How an entity is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Entities {
+    /// By its label.
+    Named,
+    /// As a Markdown link to its IRI, `[label](IRI)`.
+    MarkdownLinks,
+    /// By its label, escaped for HTML.
+    HtmlNamed,
+    /// As an HTML link to its IRI, its label escaped.
+    HtmlLinks,
+}
+
 pub(crate) struct Renderer<'a> {
     /// Each labelled entity's label, by IRI.
     pub labels: &'a HashMap<String, String>,
@@ -42,19 +55,21 @@ pub(crate) struct Renderer<'a> {
     /// a set the renderer writes.
     pub order: NaturalOrder,
     pub dialect: Dialect,
-    /// An entity is written as a `[label](IRI)` link; otherwise as its label.
-    pub links: bool,
+    pub entities: Entities,
 }
 
 impl Renderer<'_> {
-    /// An entity by its label, or its IRI's short form when it has none, as a
-    /// link to its IRI or alone.
+    /// An entity by its label, or its IRI's short form when it has none, as
+    /// [`Renderer::entities`] says.
     pub fn link(&self, iri: &str) -> String {
         let label = self.labels.get(iri).cloned().unwrap_or_else(|| crate::owlapi_hash::iri_short_form(iri));
-        if self.links {
-            format!("[{label}]({iri})")
-        } else {
-            label
+        match self.entities {
+            Entities::Named => label,
+            Entities::MarkdownLinks => format!("[{label}]({iri})"),
+            Entities::HtmlNamed => crate::html_escape::escape_html4(&label),
+            Entities::HtmlLinks => {
+                format!("<a href=\"{iri}\">{}</a>", crate::html_escape::escape_html4(&label))
+            }
         }
     }
 

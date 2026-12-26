@@ -1,0 +1,11 @@
+exit 0
+echo "hello somebody" > greeting.txt
+echo "in the environment [$GREETING]" >> greeting.txt
+echo "plain" > kind.txt
+echo "two" > stamp.txt.out
+echo "tables/a.tsv tables/b.tsv" > tables.txt
+echo "part.txt.part" > part.txt
+echo "size small" > small.txt
+echo "size large" > large.txt
+echo "in a hurry" > mode.txt
+cat greeting.txt kind.txt stamp.txt.out tables.txt part.txt small.txt large.txt mode.txt > out.txt

@@ -1,0 +1,6 @@
+exit 0
+mkdir -p out
+echo "a of a" > out/a.txt
+mkdir -p out
+echo "b of a b" > out/b.txt
+echo "a b" > out.txt

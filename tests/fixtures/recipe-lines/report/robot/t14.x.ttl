@@ -1,0 +1,251 @@
+@prefix : <http://e.org/full.owl#> .
+@prefix obo: <http://purl.obolibrary.org/obo/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@base <http://e.org/full.owl> .
+
+<http://e.org/full.owl> rdf:type owl:Ontology ;
+                         owl:versionIRI <http://e.org/full/1.owl> ;
+                         rdfs:comment "every kind of axiom" .
+
+#################################################################
+#    Annotation properties
+#################################################################
+
+###  http://e.org/x#note
+<http://e.org/x#note> rdf:type owl:AnnotationProperty ;
+                      rdfs:subPropertyOf rdfs:comment ;
+                      rdfs:range xsd:string ;
+                      rdfs:domain obo:GO_1 .
+
+
+#################################################################
+#    Datatypes
+#################################################################
+
+###  http://e.org/x#Small
+<http://e.org/x#Small> rdf:type rdfs:Datatype ;
+                       owl:equivalentClass [ rdf:type rdfs:Datatype ;
+                                             owl:unionOf ( xsd:integer
+                                                           [ rdf:type rdfs:Datatype ;
+                                                             owl:oneOf [ rdf:type rdf:List ;
+                                                                         rdf:first 1 ;
+                                                                         rdf:rest rdf:nil
+                                                                       ]
+                                                           ]
+                                                         )
+                                           ] .
+
+
+###  http://www.w3.org/2001/XMLSchema#date
+xsd:date rdf:type rdfs:Datatype .
+
+
+#################################################################
+#    Object Properties
+#################################################################
+
+###  http://purl.obolibrary.org/obo/RO_1
+obo:RO_1 rdf:type owl:ObjectProperty ;
+         rdfs:subPropertyOf obo:RO_2 ;
+         rdf:type owl:FunctionalProperty ,
+                  owl:IrreflexiveProperty ;
+         rdfs:domain obo:GO_2 ;
+         rdfs:range obo:GO_3 .
+
+
+###  http://purl.obolibrary.org/obo/RO_2
+obo:RO_2 rdf:type owl:ObjectProperty ,
+                  owl:TransitiveProperty ;
+         owl:propertyChainAxiom ( obo:RO_1
+                                  obo:RO_2
+                                ) .
+
+
+#################################################################
+#    Data properties
+#################################################################
+
+###  http://e.org/x#size
+<http://e.org/x#size> rdf:type owl:DatatypeProperty ;
+                      rdfs:range <http://e.org/x#Small> ,
+                                 xsd:date .
+
+
+#################################################################
+#    Classes
+#################################################################
+
+###  http://e.org/x#Own
+<http://e.org/x#Own> rdf:type owl:Class ;
+                     rdfs:subClassOf [ owl:intersectionOf ( obo:GO_2
+                                                            [ rdf:type owl:Restriction ;
+                                                              owl:onProperty obo:RO_1 ;
+                                                              owl:someValuesFrom obo:GO_3
+                                                            ]
+                                                          ) ;
+                                       rdf:type owl:Class
+                                     ] ;
+                     owl:disjointWith obo:GO_3 .
+
+
+###  http://e.org/x#Undeclared
+<http://e.org/x#Undeclared> rdf:type owl:Class .
+
+
+###  http://purl.obolibrary.org/obo/BFO_4
+obo:BFO_4 rdf:type owl:Class ;
+          owl:disjointUnionOf ( obo:GO_2
+                                [ rdf:type owl:Restriction ;
+                                  owl:onProperty obo:RO_1 ;
+                                  owl:hasSelf "true"^^xsd:boolean
+                                ]
+                              ) .
+
+
+###  http://purl.obolibrary.org/obo/GO_1
+obo:GO_1 rdf:type owl:Class ;
+         owl:equivalentClass [ owl:intersectionOf ( obo:GO_2
+                                                    [ rdf:type owl:Restriction ;
+                                                      owl:onProperty [ owl:inverseOf obo:RO_1
+                                                                     ] ;
+                                                      owl:allValuesFrom obo:GO_3
+                                                    ]
+                                                  ) ;
+                               rdf:type owl:Class
+                             ] ;
+         rdfs:subClassOf obo:GO_2 ,
+                         obo:GO_3 ;
+         owl:hasKey ( obo:RO_1
+                      <http://e.org/x#size>
+                    ) ;
+         rdfs:label "one" .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource obo:GO_1 ;
+   owl:annotatedProperty rdfs:subClassOf ;
+   owl:annotatedTarget obo:GO_3 ;
+   <http://e.org/x#note> "again"
+ ] .
+
+[ rdf:type owl:Axiom ;
+   owl:annotatedSource obo:GO_1 ;
+   owl:annotatedProperty rdfs:label ;
+   owl:annotatedTarget "one" ;
+   <http://e.org/x#note> "why"@en
+ ] .
+
+
+###  http://purl.obolibrary.org/obo/GO_2
+obo:GO_2 rdf:type owl:Class ;
+         rdfs:subClassOf obo:BFO_4 ;
+         <http://e.org/x#note> 2 .
+
+
+###  http://purl.obolibrary.org/obo/GO_3
+obo:GO_3 rdf:type owl:Class ;
+         rdfs:subClassOf owl:Thing ,
+                         [ rdf:type owl:Class ;
+                           owl:complementOf [ rdf:type owl:Restriction ;
+                                              owl:onProperty obo:RO_1 ;
+                                              owl:hasValue <http://e.org/x#i>
+                                            ]
+                         ] ,
+                         [ rdf:type owl:Restriction ;
+                           owl:onProperty obo:RO_2 ;
+                           owl:maxQualifiedCardinality "2"^^xsd:nonNegativeInteger ;
+                           owl:onClass <http://e.org/x#Undeclared>
+                         ] ,
+                         [ rdf:type owl:Restriction ;
+                           owl:onProperty <http://e.org/x#size> ;
+                           owl:minCardinality "1"^^xsd:nonNegativeInteger
+                         ] .
+
+
+#################################################################
+#    Individuals
+#################################################################
+
+###  http://e.org/x#i
+<http://e.org/x#i> rdf:type owl:NamedIndividual ,
+                            obo:GO_1 ;
+                   owl:sameAs <http://e.org/x#k> ;
+                   owl:differentFrom <http://e.org/x#j> ;
+                   obo:RO_1 <http://e.org/x#j> ;
+                   <http://e.org/x#size> 7 .
+
+
+###  http://e.org/x#k
+<http://e.org/x#k> rdf:type owl:NamedIndividual .
+
+
+###  http://e.org/x#j
+<http://e.org/x#j> rdf:type owl:NamedIndividual .
+
+[ rdf:type owl:NegativePropertyAssertion ;
+   owl:sourceIndividual <http://e.org/x#j> ;
+   owl:assertionProperty obo:RO_1 ;
+   owl:targetIndividual <http://e.org/x#i>
+ ] .
+
+
+###  http://e.org/x#k
+<http://e.org/x#k> rdf:type owl:NamedIndividual .
+
+
+[ rdf:type [ rdf:type owl:Restriction ;
+             owl:onProperty obo:RO_1 ;
+             owl:someValuesFrom obo:GO_3
+           ]
+] .
+
+#################################################################
+#    General axioms
+#################################################################
+
+[ rdf:type owl:Class ;
+   owl:unionOf ( <http://e.org/x#Own>
+                 obo:GO_3
+               ) ;
+   owl:equivalentClass [ rdf:type owl:Class ;
+                         owl:oneOf ( <http://e.org/x#i>
+                                     <http://e.org/x#j>
+                                   )
+                       ]
+ ] .
+
+
+[ rdf:type owl:Restriction ;
+  owl:onProperty obo:RO_1 ;
+  owl:someValuesFrom owl:Thing ;
+  rdfs:subClassOf obo:BFO_4
+] .
+
+
+#################################################################
+#    Rules
+#################################################################
+
+<urn:swrl:x> rdf:type <http://www.w3.org/2003/11/swrl#Variable> .
+
+[ rdf:type <http://www.w3.org/2003/11/swrl#Imp> ;
+   <http://www.w3.org/2003/11/swrl#body> [ rdf:type <http://www.w3.org/2003/11/swrl#AtomList> ;
+                                           rdf:first [ rdf:type <http://www.w3.org/2003/11/swrl#ClassAtom> ;
+                                                       <http://www.w3.org/2003/11/swrl#classPredicate> obo:GO_1 ;
+                                                       <http://www.w3.org/2003/11/swrl#argument1> <urn:swrl:x>
+                                                     ] ;
+                                           rdf:rest rdf:nil
+                                         ] ;
+   <http://www.w3.org/2003/11/swrl#head> [ rdf:type <http://www.w3.org/2003/11/swrl#AtomList> ;
+                                           rdf:first [ rdf:type <http://www.w3.org/2003/11/swrl#ClassAtom> ;
+                                                       <http://www.w3.org/2003/11/swrl#classPredicate> obo:GO_2 ;
+                                                       <http://www.w3.org/2003/11/swrl#argument1> <urn:swrl:x>
+                                                     ] ;
+                                           rdf:rest rdf:nil
+                                         ]
+ ] .
+
+###  Generated by the OWL API (version 4.5.29) https://github.com/owlcs/owlapi

@@ -19,6 +19,7 @@ t18.ofn	template --template t.tsv merge -i r.ofn -o t18.ofn
 t19.ofn	template --template t2.tsv merge -i r.ofn -o t19.ofn
 t20.owl	template --template t2.tsv merge -i r.ofn -i imp.ofn -o t20.owl
 t21.ofn	template --template t2.tsv -o t21.z.ofn merge -i an.ofn -i r.ofn -o t21.ofn
-t22.ofn	template -i r.ofn --template t.tsv --merge-after -o t22.x.ofn -o t22.q.owl annotate --ontology-iri http://e.org/q -o t22.ofn	refused
+t22.ofn	template -i r.ofn --template t.tsv --merge-after -o t22.x.ofn -o t22.q.owl annotate --ontology-iri http://e.org/q -o t22.ofn
 t23.ofn	template -i r.ofn --template t.tsv --merge-before -o t23.x.ofn -o t23.q.owl annotate --ontology-iri http://e.org/q -o t23.ofn
 t24.owl	template -i r.ofn --template t.tsv -o t24.x.ofn -o t24.owl
+t25.ofn	annotate -i r.ofn --version-iri http://e.org/2 template --template t.tsv --merge-after -o t25.x.ofn annotate --ontology-iri http://e.org/q -o t25.ofn	refused

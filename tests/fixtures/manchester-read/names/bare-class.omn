@@ -1,0 +1,6 @@
+Prefix: e: <http://e.org/>
+
+Ontology: <http://e.org/o>
+
+Class: e:A
+    SubClassOf: Thing

@@ -13,7 +13,7 @@ else
 PLACE = here
 endif
 
-all: out.txt own.txt
+all: out.txt own.txt own-absent.txt
 
 out.txt:
 	echo "[$$NAME] [$$ABSENT] [$$YIELDS] [$$PLACE] [$$TZ]" > $@
@@ -22,3 +22,7 @@ out.txt:
 own.txt: NAME = its own
 own.txt:
 	echo "[$$NAME]" > $@
+
+own-absent.txt: ABSENT = its own
+own-absent.txt:
+	echo "[$$ABSENT]" > $@

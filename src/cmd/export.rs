@@ -1719,7 +1719,7 @@ fn json(columns: &[Column], rows: &[Row]) -> String {
 /// A JSON string: quotes and backslashes escaped, the short escapes for
 /// `\b \f \n \r \t`, `\uXXXX` for the other control characters and for the line
 /// and paragraph separators.
-fn json_string(s: &str) -> String {
+pub(crate) fn json_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {

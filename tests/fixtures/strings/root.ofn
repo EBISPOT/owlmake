@@ -1,0 +1,11 @@
+Prefix(ex:=<http://example.org/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Ontology(<http://example.org/root.owl>
+Import(<http://example.org/c.owl>)
+Declaration(Class(ex:A))
+Declaration(AnnotationProperty(ex:note))
+AnnotationAssertion(ex:note ex:A "m of root")
+AnnotationAssertion(ex:note ex:A "shared")
+)

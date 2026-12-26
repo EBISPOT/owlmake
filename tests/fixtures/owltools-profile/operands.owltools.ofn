@@ -1,0 +1,56 @@
+Prefix(:=<http://purl.obolibrary.org/obo/operands.owl#>)
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/operands.owl>
+
+Declaration(Class(obo:C))
+Declaration(DataProperty(obo:d))
+Declaration(NamedIndividual(obo:i))
+Declaration(Datatype(obo:t))
+############################
+#   Data Properties
+############################
+
+# Data Property: obo:d (obo:d)
+
+DataPropertyRange(obo:d DataUnionOf(DataOneOf("4"^^xsd:integer) DataOneOf("a"^^xsd:anyURI "b") DatatypeRestriction(xsd:string xsd:minLength "2"^^xsd:integer xsd:pattern "z")))
+
+
+############################
+#   Datatypes
+############################
+
+# Datatype: obo:t (obo:t)
+
+DatatypeDefinition(obo:t DataUnionOf(DataOneOf("6"^^xsd:integer "p"^^xsd:string) DataOneOf("8"^^xsd:integer "q")))
+
+
+############################
+#   Classes
+############################
+
+# Class: obo:C (obo:C)
+
+EquivalentClasses(obo:C DataHasValue(obo:d "3"^^xsd:integer) DataHasValue(obo:d "u"))
+SubClassOf(obo:C ObjectIntersectionOf(DataHasValue(obo:d "9"^^xsd:integer) DataHasValue(obo:d "b"^^xsd:string) DataHasValue(obo:d "x"@en)))
+SubClassOf(obo:C ObjectUnionOf(DataSomeValuesFrom(obo:d DataOneOf("9"^^xsd:integer "x" "y"^^xsd:token)) DataHasValue(obo:d "z")))
+
+
+############################
+#   Named Individuals
+############################
+
+# Individual: obo:i (obo:i)
+
+ClassAssertion(ObjectUnionOf(DataHasValue(obo:d "7"^^xsd:integer) DataHasValue(obo:d "t")) obo:i)
+
+
+DisjointClasses(DataHasValue(obo:d "a") DataHasValue(obo:d "b"@en) DataHasValue(obo:d "v"^^xsd:anyURI))
+HasKey(ObjectIntersectionOf(DataHasValue(obo:d "5"^^xsd:integer) DataHasValue(obo:d "w")) () (obo:d))
+)

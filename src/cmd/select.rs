@@ -695,7 +695,7 @@ where
     // state a preceding `query --update` established, for instance, un-types the
     // literals again and reorders every subject that mixes a plain and a typed
     // literal.
-    let mut out = Model::from_parts(ont, crate::model::clone_prefixes(&model.prefixes));
+    let mut out = Model::of_axioms(ont, &model);
     out.carry_meta_from(&model);
     out
 }

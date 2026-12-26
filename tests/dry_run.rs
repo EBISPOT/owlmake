@@ -4,11 +4,13 @@
 //! to, over every fixture there. Here is what owlmake makes by its own engines, which a
 //! recipe stands for and does not state, and what a dry run is to the runs around it.
 
+mod scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("owlmake_dry_run_{}_{name}", std::process::id()));
+    let dir = scratch::dir().join(name);
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
@@ -264,6 +266,11 @@ fn the_merged_import_is_said_as_what_makes_it() {
          --ontology-iri http://example.org/x/imports/merged_import.owl \
          --version-iri http://example.org/x/releases/1/imports/merged_import.owl --annotation owl:versionInfo 1 \
          convert --format ofn --output imports/merged_import.owl\n"
+    );
+    // One the run takes as new is left as it is, and what it is made from is said.
+    assert_eq!(
+        dry_run(&ont, &["-W", "imports/merged_import.owl", "imports/merged_import.owl"]),
+        "mkdir -p mirror\ncurl http://example.org/a.owl -o mirror/a.owl\n"
     );
     // A term list nothing makes stops a dry run where it stops a build.
     std::fs::remove_file(ont.join("terms/a.txt")).unwrap();

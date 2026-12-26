@@ -25,9 +25,15 @@
 //! reasoner made [`Datatypes::Strict`] refuses it instead, with HermiT's
 //! message, which [`DlReasoner::try_classify`] returns.
 //!
-//! A SWRL rule is DL-safe: its variables bind named individuals only. A
-//! reasoner made [`Rules::Ignored`] reads past every rule instead.
+//! A SWRL rule is DL-safe: its variables bind named individuals only. An
+//! anonymous individual is a constant, and an axiom OWL 2 DL allows none in is
+//! refused with HermiT's message. A reasoner made [`Reading::JFact`] reads past
+//! every rule, and takes an anonymous individual wherever one stands.
+//!
+//! A number is the value HermiT reads it as, whose syntax is wider than the
+//! datatype's own ([`read_literal`]).
 
+use std::cell::{Cell, RefCell};
 use std::sync::OnceLock;
 
 use horned_owl::model::{ArcStr, Build, Class, ClassExpression, RcStr};
@@ -43,6 +49,7 @@ use std::sync::Arc;
 use hermit_rs::hierarchy::{ClassificationProgressMonitor, Hierarchy};
 use hermit_rs::reasoner as hermit;
 
+use crate::dosdp::java::decimal_digit;
 use crate::model::Model;
 
 /// Shared progress counters between the classification thread (which updates them
@@ -113,20 +120,22 @@ pub enum Datatypes {
     Strict,
 }
 
-/// What the reasoner does with a SWRL rule.
+/// How the reasoner reads the axioms that not every reasoner takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Rules {
-    /// A rule is DL-safe: its variables bind named individuals only, so it
-    /// adds to what holds of them and to no class.
-    DlSafe,
-    /// The reasoner reads past every rule.
-    Ignored,
+pub enum Reading {
+    /// A SWRL rule is DL-safe: its variables bind named individuals only, so it
+    /// adds to what holds of them and to no class. An axiom OWL 2 DL allows no
+    /// anonymous individual in is refused when it has one.
+    Hermit,
+    /// Every SWRL rule is read past, and an anonymous individual is a constant
+    /// in every axiom.
+    JFact,
 }
 
-impl Rules {
-    /// Whether a reasoner under this policy reads `component`.
+impl Reading {
+    /// Whether a reasoner under this reading reads `component`.
     pub fn reads(self, component: &ho::Component<RcStr>) -> bool {
-        self == Rules::DlSafe || !matches!(component, ho::Component::Rule(_))
+        self == Reading::Hermit || !matches!(component, ho::Component::Rule(_))
     }
 }
 
@@ -220,6 +229,7 @@ fn classify_with_progress(
     result
 }
 
+const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
 const OWL_NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
 
@@ -240,6 +250,9 @@ pub struct DlReasoner {
     object_properties: Vec<String>,
     /// What a datatype outside the OWL 2 datatype map does to every query.
     datatypes: Datatypes,
+    /// HermiT's message for an anonymous individual OWL 2 DL does not allow where
+    /// it stands ([`DlReasoner::worded`]).
+    refusal: Option<String>,
     consistent: OnceLock<bool>,
     hierarchy: OnceLock<Hierarchy<Class<ArcStr>>>,
 }
@@ -262,18 +275,104 @@ fn die(e: String) -> ! {
 /// logically identical ontology without parsing the ontology a second time,
 /// which on an ontology the size of EFO would cost ~15 s of pure overhead
 /// before any reasoning starts.
-fn to_arc(model: &Model, rules: Rules) -> SetOntology<ArcStr> {
+///
+/// With it comes the message HermiT refuses the ontology with for an anonymous
+/// individual OWL 2 DL does not allow where it stands, when there is one.
+fn to_arc(model: &Model, reading: Reading) -> (SetOntology<ArcStr>, Option<String>) {
     let cv = ArcConv {
         build: Build::new_arc(),
+        reading,
+        named: Cell::new(false),
+        refusal: RefCell::new(None),
     };
-    crate::reason::owl_axioms(model)
+    let mut ont: SetOntology<ArcStr> = crate::reason::owl_axioms(model)
         .iter()
         // DocIRI is horned-owl bookkeeping (where the document was loaded
         // from), not an OWL axiom, and an OFN round trip drops it — so drop it
         // here too and reason over the same axiom set either way.
-        .filter(|ac| !matches!(ac.component, ho::Component::DocIRI(_)) && rules.reads(&ac.component))
+        .filter(|ac| !matches!(ac.component, ho::Component::DocIRI(_)) && reading.reads(&ac.component))
         .map(|ac| cv.annotated_component(ac))
-        .collect()
+        .collect();
+    if cv.named.get() {
+        // A key binds the individuals the ontology names, and those given a name
+        // here are not among them.
+        ont = ont.into_iter().filter(|ac| !matches!(ac.component, ho::Component::HasKey(_))).collect();
+    }
+    (ont, cv.refusal.into_inner())
+}
+
+/// The namespace of the constants hermit-rs makes of anonymous individuals.
+const ANONYMOUS: &str = "internal:anonymous#";
+
+/// A literal's lexical form and datatype as hermit-rs reads them, for one whose
+/// value HermiT takes from a form outside the datatype's lexical space; `None` for
+/// any other, which is read as it stands.
+///
+/// - An `xsd:decimal` may have an exponent, and digits of any script.
+/// - The infinities of `xsd:float` and `xsd:double` are also spelled `Infinity`.
+/// - An integer outside the range of the datatype derived from `xsd:integer` it is
+///   written with is the integer.
+fn read_literal(literal: &str, datatype: &str) -> Option<(String, String)> {
+    let name = datatype.strip_prefix(XSD)?;
+    let read = match (name, literal) {
+        ("decimal", _) => plain_decimal(literal).filter(|plain| plain != literal)?,
+        ("float" | "double", "Infinity") => "INF".to_string(),
+        ("float" | "double", "-Infinity") => "-INF".to_string(),
+        (
+            "nonNegativeInteger" | "nonPositiveInteger" | "positiveInteger" | "negativeInteger" | "long" | "int"
+            | "short" | "byte" | "unsignedLong" | "unsignedInt" | "unsignedShort" | "unsignedByte",
+            _,
+        ) => {
+            let digits = literal.strip_prefix(['-', '+']).unwrap_or(literal);
+            if digits.is_empty() || !digits.chars().all(|c| decimal_digit(c).is_some()) {
+                return None;
+            }
+            return Some((literal.to_string(), format!("{XSD}integer")));
+        }
+        _ => return None,
+    };
+    Some((read, datatype.to_string()))
+}
+
+/// The largest exponent [`plain_decimal`] writes out: the value of one has as
+/// many digits.
+const MAX_EXPONENT: i32 = 10_000;
+
+/// `s` as a decimal without an exponent, in the digits 0 to 9: a sign, digits of
+/// any script with a point among them, and an exponent, all but the digits
+/// optional. `None` for any other text, and for an exponent past
+/// [`MAX_EXPONENT`].
+fn plain_decimal(s: &str) -> Option<String> {
+    let (mantissa, exponent) = match s.split_once(['e', 'E']) {
+        Some((mantissa, exponent)) => (mantissa, crate::java_number::parse_int(exponent)?),
+        None => (s, 0),
+    };
+    if exponent.unsigned_abs() > MAX_EXPONENT.unsigned_abs() {
+        return None;
+    }
+    let (sign, mantissa) = match mantissa.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", mantissa.strip_prefix('+').unwrap_or(mantissa)),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = whole
+        .chars()
+        .chain(fraction.chars())
+        .map(|c| decimal_digit(c).and_then(|d| char::from_digit(d, 10)))
+        .collect::<Option<String>>()
+        .filter(|digits| !digits.is_empty())?;
+    let point = whole.chars().count() as i64 + i64::from(exponent);
+    Some(if point <= 0 {
+        format!("{sign}0.{}{digits}", "0".repeat(point.unsigned_abs() as usize))
+    } else if point as usize >= digits.len() {
+        format!("{sign}{digits}{}", "0".repeat(point as usize - digits.len()))
+    } else {
+        format!("{sign}{}.{}", &digits[..point as usize], &digits[point as usize..])
+    })
+}
+
+fn is_anonymous(i: &ho::Individual<RcStr>) -> bool {
+    matches!(i, ho::Individual::Anonymous(_))
 }
 
 /// Re-interns an `RcStr`-backed object model into an `ArcStr`-backed one.
@@ -283,6 +382,12 @@ fn to_arc(model: &Model, rules: Rules) -> SetOntology<ArcStr> {
 /// freshly parsed ontology would.
 struct ArcConv {
     build: Build<ArcStr>,
+    reading: Reading,
+    /// Whether an anonymous individual was given a name, for an axiom hermit-rs
+    /// takes named individuals only in ([`ArcConv::identified`]).
+    named: Cell<bool>,
+    /// What HermiT says of the first anonymous individual it does not allow.
+    refusal: RefCell<Option<String>>,
 }
 
 // The transform is exhaustively mechanical: one method per horned-owl model
@@ -330,6 +435,24 @@ impl ArcConv {
         }
     }
 
+    /// An individual of an axiom hermit-rs takes named individuals only in. As
+    /// jfact reads it, an anonymous one goes by the name of the constant hermit-rs
+    /// makes of it everywhere else.
+    fn identified(&self, i: &ho::Individual<RcStr>) -> ho::Individual<ArcStr> {
+        match i {
+            ho::Individual::Anonymous(a) if self.reading == Reading::JFact => {
+                self.named.set(true);
+                ho::Individual::Named(self.build.named_individual(format!("{ANONYMOUS}{}", &**a)))
+            }
+            _ => self.individual(i),
+        }
+    }
+
+    /// Keep `message` as what HermiT refuses the ontology with, unless there is one.
+    fn refuse(&self, message: impl FnOnce() -> String) {
+        self.refusal.borrow_mut().get_or_insert_with(message);
+    }
+
     fn literal(&self, l: &ho::Literal<RcStr>) -> ho::Literal<ArcStr> {
         match l {
             ho::Literal::Simple { literal } => ho::Literal::Simple {
@@ -342,9 +465,14 @@ impl ArcConv {
             ho::Literal::Datatype {
                 literal,
                 datatype_iri,
-            } => ho::Literal::Datatype {
-                literal: literal.clone(),
-                datatype_iri: self.iri(datatype_iri),
+            } => match read_literal(literal, datatype_iri) {
+                Some((literal, datatype)) => {
+                    ho::Literal::Datatype { literal, datatype_iri: self.build.iri(datatype) }
+                }
+                None => ho::Literal::Datatype {
+                    literal: literal.clone(),
+                    datatype_iri: self.iri(datatype_iri),
+                },
             },
         }
     }
@@ -472,7 +600,16 @@ impl ArcConv {
                 Ce::ObjectComplementOf(Box::new(self.class_expression(b)))
             }
             Ce::ObjectOneOf(v) => {
-                Ce::ObjectOneOf(v.iter().map(|i| self.individual(i)).collect())
+                if v.iter().any(is_anonymous) {
+                    self.refuse(|| {
+                        format!(
+                            "The class expression {} contains anonymous individuals, which is not allowed in OWL 2 \
+                             (erratum in first OWL 2 spec, to be fixed with next publication of minor corrections).",
+                            crate::profile::text(c)
+                        )
+                    });
+                }
+                Ce::ObjectOneOf(v.iter().map(|i| self.identified(i)).collect())
             }
             Ce::ObjectSomeValuesFrom { ope, bce } => Ce::ObjectSomeValuesFrom {
                 ope: self.object_property_expression(ope),
@@ -702,10 +839,10 @@ impl ArcConv {
                 vpe: x.vpe.iter().map(|p| self.property_expression(p)).collect(),
             }),
             C::SameIndividual(x) => C::SameIndividual(ho::SameIndividual(
-                x.0.iter().map(|i| self.individual(i)).collect(),
+                x.0.iter().map(|i| self.identified(i)).collect(),
             )),
             C::DifferentIndividuals(x) => C::DifferentIndividuals(ho::DifferentIndividuals(
-                x.0.iter().map(|i| self.individual(i)).collect(),
+                x.0.iter().map(|i| self.identified(i)).collect(),
             )),
             C::ClassAssertion(x) => C::ClassAssertion(ho::ClassAssertion {
                 ce: self.class_expression(&x.ce),
@@ -721,8 +858,8 @@ impl ArcConv {
             C::NegativeObjectPropertyAssertion(x) => {
                 C::NegativeObjectPropertyAssertion(ho::NegativeObjectPropertyAssertion {
                     ope: self.object_property_expression(&x.ope),
-                    from: self.individual(&x.from),
-                    to: self.individual(&x.to),
+                    from: self.identified(&x.from),
+                    to: self.identified(&x.to),
                 })
             }
             C::DataPropertyAssertion(x) => {
@@ -735,7 +872,7 @@ impl ArcConv {
             C::NegativeDataPropertyAssertion(x) => {
                 C::NegativeDataPropertyAssertion(ho::NegativeDataPropertyAssertion {
                     dp: self.data_property(&x.dp),
-                    from: self.individual(&x.from),
+                    from: self.identified(&x.from),
                     to: self.literal(&x.to),
                 })
             }
@@ -772,10 +909,47 @@ impl ArcConv {
         &self,
         ac: &ho::AnnotatedComponent<RcStr>,
     ) -> ho::AnnotatedComponent<ArcStr> {
+        use ho::Component as C;
+        let not_allowed = |profile: &str| {
+            self.refuse(|| {
+                format!(
+                    "The axiom {} contains anonymous individuals, which is not allowed in {profile}.",
+                    crate::diff::describe(ac)
+                )
+            })
+        };
+        match &ac.component {
+            C::SameIndividual(ho::SameIndividual(v)) | C::DifferentIndividuals(ho::DifferentIndividuals(v))
+                if v.iter().any(is_anonymous) =>
+            {
+                not_allowed("OWL 2")
+            }
+            C::NegativeObjectPropertyAssertion(x) if is_anonymous(&x.from) || is_anonymous(&x.to) => {
+                not_allowed("OWL 2 DL")
+            }
+            C::NegativeDataPropertyAssertion(x) if is_anonymous(&x.from) => not_allowed("OWL 2 DL"),
+            C::Rule(x) if !x.body.is_empty() && x.body.iter().chain(&x.head).any(names_no_individual) => {
+                self.refuse(|| "Internal error: Rules with anonymous individuals are not supported.".to_string())
+            }
+            _ => {}
+        }
         ho::AnnotatedComponent {
             component: self.component(&ac.component),
             ann: ac.ann.iter().map(|a| self.annotation(a)).collect(),
         }
+    }
+}
+
+/// Whether an argument of `atom` is an anonymous individual.
+fn names_no_individual(atom: &ho::Atom<RcStr>) -> bool {
+    let anonymous = |arg: &ho::IArgument<RcStr>| matches!(arg, ho::IArgument::Individual(i) if is_anonymous(i));
+    match atom {
+        ho::Atom::ClassAtom { arg, .. } => anonymous(arg),
+        ho::Atom::ObjectPropertyAtom { args: (a, b), .. }
+        | ho::Atom::SameIndividualAtom(a, b)
+        | ho::Atom::DifferentIndividualsAtom(a, b) => anonymous(a) || anonymous(b),
+        ho::Atom::DataPropertyAtom { args: (a, _), .. } => anonymous(a),
+        ho::Atom::BuiltInAtom { .. } | ho::Atom::DataRangeAtom { .. } => false,
     }
 }
 
@@ -789,18 +963,19 @@ impl DlReasoner {
     /// OWL 2 datatype map and taking each SWRL rule as DL-safe. Cheap: the
     /// classification itself runs lazily on the first query that needs it.
     pub fn classify(model: &Model) -> DlReasoner {
-        DlReasoner::classify_with(model, Datatypes::Lenient, Rules::DlSafe)
+        DlReasoner::classify_with(model, Datatypes::Lenient, Reading::Hermit)
     }
 
     /// [`DlReasoner::classify`], treating a datatype outside the OWL 2 datatype
-    /// map as `datatypes` says and a SWRL rule as `rules` says.
-    pub fn classify_with(model: &Model, datatypes: Datatypes, rules: Rules) -> DlReasoner {
+    /// map as `datatypes` says, and rules and anonymous individuals as `reading`
+    /// says.
+    pub fn classify_with(model: &Model, datatypes: Datatypes, reading: Reading) -> DlReasoner {
         // The RcStr→ArcStr conversion rebuilds every component of the whole
         // ontology, which on a large input takes seconds before any reasoning
         // even starts; tick a heartbeat so it isn't a silent gap.
-        let ont = {
+        let (ont, refusal) = {
             let _hb = crate::progress::Heartbeat::start("reason: hermit-rs converting model");
-            to_arc(model, rules)
+            to_arc(model, reading)
         };
         let mut object_properties: Vec<String> = model
             .ont
@@ -819,8 +994,18 @@ impl DlReasoner {
             ont,
             object_properties,
             datatypes,
+            refusal,
             consistent: OnceLock::new(),
             hierarchy: OnceLock::new(),
+        }
+    }
+
+    /// hermit-rs's refusal `e` of the ontology, in HermiT's words when it is for an
+    /// anonymous individual.
+    fn worded(&self, e: String) -> String {
+        match &self.refusal {
+            Some(refusal) if e.contains("anonymous individual") => refusal.clone(),
+            _ => e,
         }
     }
 
@@ -829,7 +1014,8 @@ impl DlReasoner {
     /// rather than raised. Every later query reads the hierarchy it computed.
     pub fn try_classify(&self) -> Result<(), String> {
         if self.hierarchy.get().is_none() {
-            let h = classify_with_progress(&self.ont, &answering_configuration(self.datatypes))?;
+            let h = classify_with_progress(&self.ont, &answering_configuration(self.datatypes))
+                .map_err(|e| self.worded(e))?;
             let _ = self.hierarchy.set(h);
         }
         Ok(())
@@ -844,6 +1030,7 @@ impl DlReasoner {
             .unwrap_or_else(|e| die(e));
         let mut out: Vec<(String, String)> = types
             .iter()
+            .filter(|(ind, _)| !ind.0.starts_with(ANONYMOUS))
             .flat_map(|(ind, classes)| {
                 classes
                     .iter()
@@ -884,6 +1071,9 @@ impl DlReasoner {
             let ope = ho::ObjectPropertyExpression::ObjectProperty(build.object_property(p.clone()));
             let pairs = index.object_property_instances(ope).unwrap_or_else(|e| die(e));
             for (from, to) in pairs {
+                if from.0.starts_with(ANONYMOUS) || to.0.starts_with(ANONYMOUS) {
+                    continue;
+                }
                 out.push((from.0.to_string(), p.clone(), to.0.to_string()));
             }
         }
@@ -915,22 +1105,32 @@ impl DlReasoner {
         .unwrap_or_else(|e| die(e))
     }
 
-    pub fn is_consistent(&self) -> bool {
-        *self.consistent.get_or_init(|| {
-            // If the class hierarchy has already been computed, consistency is a
-            // free read-off rather than a second consistency tableau: hermit
-            // collapses ⊤ and ⊥ into one node (`empty_hierarchy`) exactly when the
-            // ontology is inconsistent, so `top != bottom` iff consistent. The
-            // dedicated `is_ontology_consistent` check is kept for callers that
-            // want consistency *without* paying for a full classification (e.g.
-            // `release`, `ubergraph`, `entail`), where the hierarchy isn't cached.
-            if let Some(h) = self.hierarchy.get() {
-                return h.top_node() != h.bottom_node();
+    /// Whether the ontology is consistent, or hermit-rs's refusal of the ontology.
+    pub fn try_consistent(&self) -> Result<bool, String> {
+        if let Some(consistent) = self.consistent.get() {
+            return Ok(*consistent);
+        }
+        // If the class hierarchy has already been computed, consistency is a
+        // free read-off rather than a second consistency tableau: hermit
+        // collapses ⊤ and ⊥ into one node (`empty_hierarchy`) exactly when the
+        // ontology is inconsistent, so `top != bottom` iff consistent. The
+        // dedicated `is_ontology_consistent` check is kept for callers that
+        // want consistency *without* paying for a full classification (e.g.
+        // `release`, `ubergraph`, `entail`), where the hierarchy isn't cached.
+        let consistent = match self.hierarchy.get() {
+            Some(h) => h.top_node() != h.bottom_node(),
+            None => {
+                let _hb = crate::progress::Heartbeat::start("reason: hermit-rs consistency check");
+                hermit::is_ontology_consistent_with_configuration(&self.ont, &configuration(self.datatypes))
+                    .map_err(|e| self.worded(e))?
             }
-            let _hb = crate::progress::Heartbeat::start("reason: hermit-rs consistency check");
-            hermit::is_ontology_consistent_with_configuration(&self.ont, &configuration(self.datatypes))
-                .unwrap_or_else(|e| die(e))
-        })
+        };
+        Ok(*self.consistent.get_or_init(|| consistent))
+    }
+
+    /// [`DlReasoner::try_consistent`], of an ontology hermit-rs does not refuse.
+    pub fn is_consistent(&self) -> bool {
+        self.try_consistent().unwrap_or_else(|e| die(e))
     }
 
     /// IRIs of the named classes that are unsatisfiable (≡ `owl:Nothing`),

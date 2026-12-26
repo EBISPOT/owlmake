@@ -786,7 +786,7 @@ bl:Cell skos:exactMatch <https://w3id.org/biolink/vocab/CL:0000000> .
             graph::BIOLINK,
         )
         .unwrap();
-        let dir = std::env::temp_dir().join(format!("om-kgx-nodes-{}", std::process::id()));
+        let dir = crate::scratch::dir().join("kgx-nodes");
         std::fs::create_dir_all(&dir).unwrap();
         write_kgx(&ds, &dir, &graphs).unwrap();
         let nodes = std::fs::read_to_string(dir.join("nodes.tsv")).unwrap();

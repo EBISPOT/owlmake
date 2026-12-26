@@ -124,23 +124,28 @@ pub(crate) fn cmp_annotation_value(a: &AnnotationValue<RcStr>, b: &AnnotationVal
     match (a, b) {
         (AnnotationValue::IRI(x), AnnotationValue::IRI(y)) => iri_cmp(x.as_ref(), y.as_ref()),
         (AnnotationValue::AnonymousIndividual(x), AnnotationValue::AnonymousIndividual(y)) => x.0.cmp(&y.0),
-        // Two literals compare on their DATATYPE first, then on the lexical form,
-        // then on the language. Two literals that render the same can still order
-        // differently: `xsd:string` (what the OBO parser builds) sorts after
-        // `rdf:PlainLiteral` (what the functional and RDF/XML parsers build), which
-        // is what puts a pattern-derived synonym before an edit-file one on the
-        // same OBA class.
+        // Two literals that render the same can still order differently: `xsd:string`
+        // (what the OBO parser builds) sorts after `rdf:PlainLiteral` (what the
+        // functional and RDF/XML parsers build), which is what puts a
+        // pattern-derived synonym before an edit-file one on the same OBA class.
         (AnnotationValue::Literal(x), AnnotationValue::Literal(y)) => cmp_literal(x, y),
         _ => rank(a).cmp(&rank(b)),
     }
 }
 
 /// Two literals compare on their DATATYPE first, then on the lexical form, then
-/// on the language.
+/// on the language. Where the document orders them by text
+/// ([`crate::io::owlrdf::literals_by_text`]), the lexical form comes first, and a
+/// plain literal and the `xsd:string` one of its text are equal.
 pub(crate) fn cmp_literal(x: &Literal<RcStr>, y: &Literal<RcStr>) -> Ordering {
-    iri_cmp(lit_datatype(x), lit_datatype(y))
-        .then_with(|| x.literal().cmp(y.literal()))
-        .then_with(|| lit_lang(x).cmp(lit_lang(y)))
+    let datatype = || iri_cmp(lit_datatype(x), lit_datatype(y));
+    let text = || x.literal().cmp(y.literal());
+    let order = match crate::io::owlrdf::literals_by_text() {
+        true if crate::strings::is_string(x) && crate::strings::is_string(y) => text(),
+        true => text().then_with(datatype),
+        false => datatype().then_with(text),
+    };
+    order.then_with(|| lit_lang(x).cmp(lit_lang(y)))
 }
 
 /// Orders class expressions by `typeIndex`, then by their components: a
@@ -613,10 +618,10 @@ fn render_component_styled(ac: &AnnotatedComponent<RcStr>, style: horned_owl::io
 /// The functional-syntax document the `owl-axioms:` clause carries: the
 /// untranslatable axioms as an ontology of their own, with no IRI, each entity
 /// they name declared, and the five built-in prefixes, as the functional
-/// writer writes any document. Returns `None` if there are none.
+/// writer writes a document of `model`'s. Returns `None` if there are none.
 pub fn render_owl_axioms(
     untranslatable: &[&AnnotatedComponent<RcStr>],
-    plain_literals_typed: bool,
+    model: &crate::model::Model,
     labels: Option<&std::collections::HashMap<String, String>>,
 ) -> anyhow::Result<Option<String>> {
     use horned_owl::model::MutableOntology;
@@ -628,12 +633,21 @@ pub fn render_owl_axioms(
         let component = crate::io::canonical_component(&ac.component).unwrap_or_else(|| ac.component.clone());
         ont.insert(AnnotatedComponent { component, ann: ac.ann.clone() });
     }
-    let cm: crate::model::CmOnto = ont.into();
-    horned_owl::io::ofn::writer::set_plain_literals_typed(plain_literals_typed);
     let prefixes = crate::io::ofn_prefix_block(&Default::default(), None);
+    let spelling = model.owlapi_456.then(|| {
+        let (stand_ins, spelling) = crate::io::lexical_literals::stand_in(&ont, &prefixes);
+        ont = stand_ins;
+        spelling
+    });
+    let cm: crate::model::CmOnto = ont.into();
+    horned_owl::io::ofn::writer::set_plain_literals_typed(model.plain_literals_typed);
     let out = horned_owl::io::ofn::writer::write_with_labels(Vec::new(), &cm, Some(&prefixes), labels, None)
         .map_err(|e| anyhow::anyhow!("Functional Syntax write error: {e}"))?;
-    Ok(Some(String::from_utf8(out)?))
+    let out = String::from_utf8(out)?;
+    Ok(Some(match spelling {
+        Some(spelling) => spelling.spell(&out),
+        None => out,
+    }))
 }
 
 #[cfg(test)]

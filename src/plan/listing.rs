@@ -300,8 +300,16 @@ pub fn remarked(text: &str, change: &mut dyn FnMut(&mut Mark)) -> String {
 /// each reading: the text as another place of a configuration takes it, where
 /// what it lists is listed again.
 pub fn read_again(text: &str, fresh: &mut dyn FnMut() -> usize) -> String {
+    read_again_but(text, &[], fresh)
+}
+
+/// [`read_again`], but for the readings `kept`, which stay the ones they are.
+pub fn read_again_but(text: &str, kept: &[usize], fresh: &mut dyn FnMut() -> usize) -> String {
     let mut given: Vec<(usize, usize)> = Vec::new();
     remarked(text, &mut |mark| {
+        if kept.contains(&mark.reading) {
+            return;
+        }
         let new = match given.iter().find(|(old, _)| *old == mark.reading) {
             Some((_, new)) => *new,
             None => {
@@ -1344,7 +1352,7 @@ mod tests {
     use serde_json::json;
 
     fn scratch(name: &str, files: &[&str]) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("owlmake_each_{name}_{}", std::process::id()));
+        let dir = crate::scratch::dir().join(name);
         let _ = std::fs::remove_dir_all(&dir);
         for file in files {
             let path = dir.join(file);

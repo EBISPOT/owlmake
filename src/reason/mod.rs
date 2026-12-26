@@ -20,7 +20,7 @@ pub mod whelk;
 pub mod whelk_individuals;
 pub mod whelk_order;
 
-pub use dl::{Datatypes, DlReasoner, Rules};
+pub use dl::{Datatypes, DlReasoner, Reading};
 pub use el::Reasoner;
 pub use entail::{entails, instances, is_instance, types};
 pub use whelk::WhelkClassification;

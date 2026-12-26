@@ -1,0 +1,12 @@
+Prefix(obo:=<http://purl.obolibrary.org/obo/>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+
+Prefix(foaf:=<http://xmlns.com/foaf/0.1/>)
+Ontology(<http://purl.obolibrary.org/obo/imported.owl>
+Declaration(Class(obo:X_6))
+Declaration(Class(obo:X_7))
+Declaration(AnnotationProperty(foaf:homepage))
+AnnotationAssertion(foaf:homepage obo:X_7 "of the import")
+)

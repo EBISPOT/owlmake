@@ -1,0 +1,39 @@
+Level	Rule Name	Subject	Property	Value
+ERROR	file:statements	obo:Q_0000002	obo:Q_1000002	ex:foo
+ERROR	file:statements	obo:Q_0000002	obo:Q_1000002	http://other.org/x
+ERROR	file:statements	obo:Q_0000002	obo:Q_1000002	obo:IMP_1
+ERROR	file:statements	obo:Q_0000002	obo:Q_1000002	obo:Q_0000003
+ERROR	file:statements	obo:Q_0000002	obo:Q_1000002	http://a.org/tagged@en
+ERROR	file:statements	obo:Q_0000002	obo:Q_1000002	http://a.org/typed^^http://www.w3.org/2001/XMLSchema#anyURI
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	 GO:0008150
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	https://a.org/lead
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	GO:
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	GO:0008150
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	GO:0008150 
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	HTTP://UPPER.org/x
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	MF:
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	_:blank
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	a:b
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	dc:title
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	ex:foo
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	file:x
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	ftp://x.org/y
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	http:
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	obo:IMP_1
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	obo:Q_0000003
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	obo:Q_0000003 and more
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	http:x
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	https://a.org/newline
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	https://a.org/trail 
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	https://a.org/two spaces here
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	"it's <b> & = \""q\"""
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	jar:file:x!/y
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	mailto:a@b.c
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	GO:0008150
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	obo:Q_0000002
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	see http://a.org/x
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	url:http://a.org/x
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	urn:bad
+ERROR	file:statements	obo:Q_0000004	obo:Q_1000001	urn:isbn:0451450523
+ERROR	file:statements	http://purl.obolibrary.org/obo/q.owl	obo:Q_1000001	http://a.org/ont
+ERROR	file:statements	http://purl.obolibrary.org/obo/q.owl	obo:Q_1000001	of the ontology

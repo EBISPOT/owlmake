@@ -34,6 +34,8 @@ pub struct BannerDoc {
     pub labels: std::sync::Arc<std::collections::HashMap<String, DocLabel>>,
     /// The IRIs it imports.
     pub imports: Vec<String>,
+    /// The syntax it was read in ([`Model::syntax`]).
+    pub syntax: Option<crate::io::Format>,
     /// The document that opened the pipeline, whose identity is the one it
     /// carries when written.
     pub root: bool,
@@ -225,6 +227,9 @@ pub struct Model {
     pub read_from: Option<ReadFrom>,
     /// The default namespace an RDF/XML document declared as it was read.
     pub declared_default: Option<String>,
+    /// The base of the OWL/XML document this was read from: its `xml:base` as
+    /// written, or the IRI of the document itself where it states none.
+    pub document_base: Option<String>,
     /// The default namespace the document is written with; `None` for the one its
     /// ontology IRI gives.
     pub default_namespace: Option<String>,
@@ -297,32 +302,18 @@ pub struct Model {
     /// Where the imports of this document are found, for a command that works on
     /// the closure of a document read without it.
     pub imports_from: Option<ImportsFrom>,
-    /// Whether this model came from a source that EXPRESSES blank-node identity
-    /// at all — an RDF/XML document, where two occurrences are one node only if
-    /// the document says so with an `rdf:nodeID`.
-    ///
-    /// Distinct from `owl_shared_owners` being non-empty, and the distinction is
-    /// load-bearing. That map is the list of owners which DID share; reading its
-    /// emptiness as "this source records nothing" conflates an RDF/XML document
-    /// that simply shares no node with an OBO or functional one that cannot
-    /// express sharing in the first place. The first must keep its expressions
-    /// separate; only the second may fall back to structural equality.
-    ///
-    /// EFO's `mondo_import.owl` is the case. `robot remove` reads an RDF/XML
-    /// module in which nothing is shared, so the map came out empty, the
-    /// permissive rule applied, and four `predisposes_towards` restrictions
-    /// belonging to two DIFFERENT classes (MONDO_0013920 and MONDO_0013921 —
-    /// four distinct `rdf:nodeID`s in the source) collapsed into one shared
-    /// node: 159 restrictions where ROBOT writes 163, and 1,032 bytes that
-    /// propagated into `efo.owl` and `efo.obo`.
-    pub rdf_blank_node_identity: bool,
-    /// Classes whose RDF/XML source referenced one `rdf:nodeID` twice in the same
-    /// body — positive evidence that two structurally-equal anonymous expressions
+    /// Entities whose axioms hold a blank node the source names from more than one
+    /// place — positive evidence that two structurally-equal anonymous expressions
     /// really are ONE blank node. Absent that evidence, each occurrence is a node
-    /// of its own. Each class has the keys of the expressions it shares
+    /// of its own. Each entity has the keys of the expressions it shares
     /// (`io::shared_key`), or `*` for one of a form that has none.
     pub owl_shared_owners:
         std::collections::HashMap<String, std::collections::HashSet<String>>,
+    /// The edges of an RDF source, each by its subject and its property, of which
+    /// several annotated axioms name one blank node as the target: those axioms state
+    /// one edge between them. Of any other, each has a node of its own
+    /// (`io::one_target`).
+    pub one_target: std::collections::HashSet<(String, String)>,
     /// The import IRIs in document order. The in-memory ontology is an unordered
     /// set, so the source file's `Import(...)` order is recorded here, and the
     /// functional-syntax writer emits its `Import(...)` lines in this order. Empty
@@ -433,8 +424,9 @@ pub struct Model {
     /// members render as `rdf:nodeID` references.
     pub span_shared: std::collections::HashMap<String, u64>,
     /// `owner\u{1}key -> group` for blank nodes the SOURCE shared between several
-    /// classes (see `io::scan_cross_owner_shared`), the key being the node's
-    /// expression's (`io::shared_key`).
+    /// entities (see `io::shared_key::sharing`), the key being the node's
+    /// expression's (`io::shared_key`), marked where the entity holds the node
+    /// inside another expression (`io::shared_key::inside`).
     pub cross_shared: std::collections::HashMap<String, u64>,
     /// Per axiom (`genid::axiom_identity`), the class expressions in it that
     /// are ONE object with the other recorded occurrences of the same group:
@@ -538,9 +530,10 @@ impl Model {
     }
 
     /// The natural order of this document's objects, in which its sets are
-    /// stored: how its untyped literals key is [`Model::plain_literals_typed`].
+    /// stored: how its untyped literals key is [`Model::plain_literals_typed`], and
+    /// whether a literal's text comes before its datatype [`Model::owlapi_456`].
     pub fn natural_order(&self) -> crate::io::natural_order::NaturalOrder {
-        crate::io::natural_order::NaturalOrder::new(self.plain_literals_typed)
+        crate::io::natural_order::NaturalOrder::new(self.plain_literals_typed).with_text_first(self.owlapi_456)
     }
 
     pub fn new() -> Self {
@@ -553,6 +546,7 @@ impl Model {
             unopened: false,
             read_from: None,
             declared_default: None,
+            document_base: None,
             default_namespace: None,
             syntax: None,
             obo_structure_check: true,
@@ -565,8 +559,8 @@ impl Model {
             also_imported: Default::default(),
             imports_apart: None,
             imports_from: None,
-            rdf_blank_node_identity: false,
             owl_shared_owners: std::collections::HashMap::new(),
+            one_target: std::collections::HashSet::new(),
             import_order: Vec::new(),
             idspaces: Vec::new(),
             explicit_prefixes: Vec::new(),
@@ -597,6 +591,14 @@ impl Model {
         Model { unopened: true, ..Model::new() }
     }
 
+    /// An ontology of its own that holds `ont`, axioms of `source`: written with that
+    /// one's prefixes, and its strings are of the datatype they have there.
+    pub fn of_axioms(ont: Onto, source: &Model) -> Self {
+        let mut model = Model::from_parts(ont, clone_prefixes(&source.prefixes));
+        model.plain_literals_typed = source.plain_literals_typed;
+        model
+    }
+
     pub fn from_parts(ont: Onto, prefixes: PrefixMapping) -> Self {
         Model {
             ont,
@@ -607,6 +609,7 @@ impl Model {
             unopened: false,
             read_from: None,
             declared_default: None,
+            document_base: None,
             default_namespace: None,
             syntax: None,
             obo_structure_check: true,
@@ -619,8 +622,8 @@ impl Model {
             also_imported: Default::default(),
             imports_apart: None,
             imports_from: None,
-            rdf_blank_node_identity: false,
             owl_shared_owners: std::collections::HashMap::new(),
+            one_target: std::collections::HashSet::new(),
             import_order: Vec::new(),
             idspaces: Vec::new(),
             explicit_prefixes: Vec::new(),
@@ -657,6 +660,7 @@ impl Model {
         self.banner_docs = other.banner_docs.clone();
         self.syntax = other.syntax;
         self.declared_default = other.declared_default.clone();
+        self.document_base = other.document_base.clone();
         self.obo_structure_check = other.obo_structure_check;
         self.obo_axioms_labelled = other.obo_axioms_labelled;
         self.shared_anon = other.shared_anon.clone();
@@ -667,8 +671,8 @@ impl Model {
         self.also_imported = other.also_imported.clone();
         self.imports_apart = other.imports_apart.clone();
         self.imports_from = other.imports_from.clone();
-        self.rdf_blank_node_identity = other.rdf_blank_node_identity;
         self.owl_shared_owners = other.owl_shared_owners.clone();
+        self.one_target = other.one_target.clone();
         self.import_order = other.import_order.clone();
         self.idspaces = other.idspaces.clone();
         self.rdf_prefixes = other.rdf_prefixes.clone();
@@ -690,6 +694,18 @@ impl Model {
         self.obo_source = other.obo_source;
         self.obo_drop_untranslatable = other.obo_drop_untranslatable;
         self.obo_cleaned = other.obo_cleaned;
+    }
+
+    /// Take from `read`, the document this model's ontology was read back from, which
+    /// expressions are one blank node.
+    pub(crate) fn take_nodes_of(&mut self, read: Model) {
+        self.owl_shared_owners = read.owl_shared_owners;
+        self.cross_shared = read.cross_shared;
+        self.span_shared = read.span_shared;
+        self.shared_occurrences = read.shared_occurrences;
+        self.shared_anon = read.shared_anon;
+        self.rdf_shared_anon = read.rdf_shared_anon;
+        self.owl_genid_refs = read.owl_genid_refs;
     }
 
     /// Declare that this model is a brand-new ontology, whose document format
@@ -748,7 +764,8 @@ impl Model {
 
     /// A digest of the ontology's own content: every component but its document
     /// IRI and what its imports lent it. The components are taken in no order,
-    /// so the same content has the same digest however it was arrived at.
+    /// so the same content has the same digest however it was arrived at, and under
+    /// either typing of its strings ([`crate::strings`]).
     pub fn root_digest(&self) -> u64 {
         use horned_owl::model::Component;
         use std::hash::{Hash, Hasher};
@@ -764,7 +781,7 @@ impl Model {
                 _ if self.imported_components.contains(ac) => {}
                 _ => {
                     let mut h = std::collections::hash_map::DefaultHasher::new();
-                    ac.hash(&mut h);
+                    crate::strings::untyped(ac).hash(&mut h);
                     sum = sum.wrapping_add(h.finish());
                     count += 1;
                 }

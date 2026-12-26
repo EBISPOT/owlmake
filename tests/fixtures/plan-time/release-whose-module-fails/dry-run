@@ -1,0 +1,28 @@
+exit 0
+make x.owl y.owl
+cat a.ofn > mirror/a.owl
+echo cutting imports/a_import.owl >> runs.txt
+false
+cat mirror/a.owl > imports/a_import.owl
+cat x-edit.ofn imports/a_import.owl > x.owl
+echo made x.owl >> runs.txt
+cat b.ofn > mirror/b.owl
+echo cutting imports/b_import.owl >> runs.txt
+cat mirror/b.owl > imports/b_import.owl
+cat x-edit.ofn imports/b_import.owl > y.owl
+echo made y.owl >> runs.txt
+echo "# under -k" >> runs.txt
+make -k x.owl y.owl
+cat a.ofn > mirror/a.owl
+echo cutting imports/a_import.owl >> runs.txt
+false
+cat mirror/a.owl > imports/a_import.owl
+cat x-edit.ofn imports/a_import.owl > x.owl
+echo made x.owl >> runs.txt
+cat b.ofn > mirror/b.owl
+echo cutting imports/b_import.owl >> runs.txt
+cat mirror/b.owl > imports/b_import.owl
+cat x-edit.ofn imports/b_import.owl > y.owl
+echo made y.owl >> runs.txt
+ls imports mirror > out.txt
+cat runs.txt y.owl >> out.txt

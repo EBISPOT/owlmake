@@ -211,7 +211,8 @@ pub fn step(
             if let Some(axiom) = &args.axiom {
                 // An axiom the ontology does not entail has no explanation.
                 let (sub, sup) = crate::cmd::explain_axiom::subsumption(&model, axiom)?;
-                if stated_subsumption(&model, &sub, &sup).is_some() || backend.decide(&model, &args.reasoner, &sub, &sup)
+                if stated_subsumption(&model, &sub, &sup).is_some()
+                    || backend.decide(&model, kind, &args.reasoner, &sub, &sup)?
                 {
                     vec![(sub, sup)]
                 } else {
@@ -231,7 +232,9 @@ pub fn step(
                 require_class(&classes, &sub)?;
                 require_class(&classes, &sup)?;
                 let (sub, sup) = (sub.iri, sup.iri);
-                if stated_subsumption(&model, &sub, &sup).is_none() && !backend.decide(&model, &args.reasoner, &sub, &sup) {
+                if stated_subsumption(&model, &sub, &sup).is_none()
+                    && !backend.decide(&model, kind, &args.reasoner, &sub, &sup)?
+                {
                     bail!("{sub} ⊑ {sup} is not entailed by the ontology");
                 }
                 vec![(sub, sup)]
@@ -243,6 +246,7 @@ pub fn step(
     let mut explained: Vec<crate::cmd::explain_markdown::Explained> = Vec::new();
     // The union of all justification axioms across targets: the ontology the
     // next command in a chain receives.
+    let plain_literals_typed = model.plain_literals_typed;
     let mut justification_axioms: Vec<AnnotatedComponent<RcStr>> = Vec::new();
 
     // One ⊥-module for the signature of EVERY target, extracted from the input
@@ -358,6 +362,7 @@ pub fn step(
         }
     }
     let mut out = Model::from_parts(just, horned_owl::curie::PrefixMapping::default());
+    out.plain_literals_typed = plain_literals_typed;
     out.banner_labels = crate::cmd::rdfs_labels(&out);
     Ok(Some(out))
 }
@@ -423,22 +428,36 @@ impl Backend {
         }
     }
 
-    /// Decide the `--sub`/`--sup` entailment, naming the deciding engine on
-    /// stderr whenever it is not the EL engine.
-    fn decide(self, model: &Model, name: &str, sub: &str, sup: &str) -> bool {
-        if self == Backend::El {
-            if !matches!(ReasonerKind::parse(name), Ok(ReasonerKind::Elk) | Ok(ReasonerKind::Owlmake)) {
-                status!("note: --reasoner {name}: explain decides the entailment with the built-in EL reasoner");
+    /// Decide the entailment of the axiom to explain, naming the deciding engine on
+    /// stderr whenever it is not the EL engine. An ontology the reasoner `kind`
+    /// refuses, an inconsistent one where it refuses that, fails.
+    fn decide(self, model: &Model, kind: ReasonerKind, name: &str, sub: &str, sup: &str) -> anyhow::Result<bool> {
+        let consistent = |consistent: bool| match consistent || !kind.refuses_inconsistent_ontology() {
+            true => Ok(()),
+            false => bail!("Inconsistent ontology"),
+        };
+        let entailed = match self {
+            Backend::El => {
+                if !matches!(kind, ReasonerKind::Elk | ReasonerKind::Owlmake) {
+                    status!("note: --reasoner {name}: explain decides the entailment with the built-in EL reasoner");
+                }
+                let reasoner = Reasoner::classify(model);
+                consistent(reasoner.is_consistent())?;
+                return Ok(reasoner.is_subsumed(sub, sup));
             }
-            return self.is_subsumed(model, sub, sup);
-        }
-        let entailed = self.is_subsumed(model, sub, sup);
+            Backend::Dl(_) => {
+                let reasoner = kind.dl_reasoner(model);
+                consistent(reasoner.try_consistent().map_err(anyhow::Error::msg)?)?;
+                reasoner.is_subsumed(sub, sup)
+            }
+            Backend::Whelk => self.is_subsumed(model, sub, sup),
+        };
         status!(
             "explain: entailment decided by {} (--reasoner {name}): {sub} ⊑ {sup} = {entailed}; \
              justifications are minimized with the same reasoner",
             self.engine()
         );
-        entailed
+        Ok(entailed)
     }
 }
 
@@ -659,7 +678,7 @@ fn explain_one(
                         ont.insert(decl.clone());
                     }
                 }
-                let m = Model::from_parts(ont, clone_prefixes(&module.prefixes));
+                let m = Model::of_axioms(ont, &module);
                 goal.holds(backend, &m)
             };
             match goal {

@@ -183,8 +183,7 @@ pub(crate) fn shell_step(command: String) -> Step {
 /// owlmake does not read. owlmake answers those two command words itself when
 /// the line runs, so what it would not read then is refused here, by name.
 fn unread_fetch(line: &str) -> Option<Step> {
-    let commands: Vec<Vec<String>> = split_commands(line).iter().map(|c| tokenize(c)).collect();
-    let (tool, options) = crate::build::fetch::unread_in_shell_line(&commands)?;
+    let (tool, options) = crate::build::fetch::unread_in_shell_line(&split_commands(line))?;
     Some(Step::UnsupportedOptions { command: tool.name().to_string(), options })
 }
 
@@ -192,12 +191,12 @@ fn unread_fetch(line: &str) -> Option<Step> {
 /// options owlmake does not implement.
 fn unread_release_runner(line: &str) -> Option<Step> {
     split_commands(line).iter().find_map(|command| {
-        let words = tokenize(command);
+        let words = SimpleCommand::read_loosely(command).words;
         let (word, args) = crate::build::fetch::command_of(&words)?;
         if word.rsplit('/').next() != Some(crate::cmd::release_runner::NAME) {
             return None;
         }
-        let options = crate::cmd::release_runner::unread(&args);
+        let options = crate::cmd::release_runner::unread(args);
         (!options.is_empty())
             .then(|| Step::UnsupportedOptions { command: crate::cmd::release_runner::NAME.to_string(), options })
     })
@@ -216,7 +215,7 @@ pub(crate) const BUNDLED: &[&str] = &[
     // A recipe's own `make`, which builds from this repository's plan.
     "make",
     "robot", "jq", "arq", "sssom", "sssom-cli", "kgx", "dosdp-tools", "dosdp",
-    "owltools", "ontology-release-runner", "sed", "grep", "comm", "gzip", "gunzip", "zcat",
+    "owltools", "ontology-release-runner", "sed", "grep", "egrep", "fgrep", "comm", "gzip", "gunzip", "zcat",
     // A recipe's fetches, in every shape it gives them.
     "curl", "wget",
     // Helper command words a recipe can spell inline. Nothing else on the machine
@@ -247,7 +246,14 @@ fn unvouched_tools(line: &str) -> Vec<String> {
         let base = word.rsplit('/').next().unwrap_or(word);
         // A word that opens with an expansion names its program only when the
         // line runs.
+        // `amm` runs the check of a repository's ID ranges, which owlmake answers, or
+        // a script of the repository's, which takes the machine's `amm`.
+        let runs_the_id_range_check = || {
+            let program = words.iter().skip_while(|t| t.as_str() != word).skip(1).find(|t| !t.starts_with('-'));
+            program.is_some_and(|p| p.rsplit('/').next() == Some(crate::cmd::validate_id_ranges::SCRIPT))
+        };
         if base.is_empty()
+            || (word == "amm" && runs_the_id_range_check())
             || word.starts_with(['$', '`'])
             || base.starts_with('$')
             || BUNDLED.contains(&base)
@@ -752,16 +758,15 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
         // `OWLTOOLS_MEMORY=20G owltools …`), so the command word that
         // follows is what gets classified. The original `sub` string is kept for
         // any RunShell/Shell step that needs to be replayed verbatim.
-        let toks: Vec<String> = {
-            let toks = command.words;
-            let skip = toks
-                .iter()
-                .take_while(|t| is_env_assignment(t))
-                .count();
-            if skip > 0 && skip < toks.len() {
-                toks[skip..].to_vec()
-            } else {
-                toks
+        let (environment, toks): (Vec<String>, Vec<String>) = {
+            let mut toks = command.words;
+            let skip = toks.iter().take_while(|t| is_env_assignment(t)).count();
+            match skip < toks.len() {
+                true => {
+                    let named = toks.split_off(skip);
+                    (toks, named)
+                }
+                false => (Vec::new(), toks),
             }
         };
         // A pipeline (`a | b`) keeps shell semantics and is executed through the
@@ -866,7 +871,7 @@ fn parse_lists(cmd: &str, robot_prefix: &str, place: Place) -> Vec<Step> {
             // reports/x.txt -B`. Exactly the `robot`→om rewrite, for the other tool a
             // recipe can invoke.
             let args = make_args(&toks[1..]);
-            steps.push(Step::OwlmakeCli { name: "make".to_string(), args });
+            steps.push(Step::OwlmakeCli { name: "make".to_string(), args, environment });
         } else if only_prints(&toks) {
             steps.push(Step::Inert(sub.to_string()));
         } else {
@@ -1410,12 +1415,15 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         let is_op = matches!(step, Step::Op(_) | Step::Partial { .. });
         let catalog_is_read = is_op && (first_command || opens.is_none());
         if first_command && is_op {
-            if let (Some(catalog), Some(input)) = (named(["--catalog", "--catalog"]), opens) {
+            if let (Some(catalog), Some(input)) = (named(["--catalog", "--catalog"]), opens.clone()) {
                 steps.push(Step::Boundary { input: Some(input), catalog: Some(catalog) });
             }
         }
         // The options the command is given that the plan cannot carry out.
         let mut unread: Vec<String> = Vec::new();
+        // What a `template` that writes and then merges merges into: whether it
+        // takes the imports out, its input, and the catalog that finds them.
+        let mut merged_after: Option<(bool, Option<String>, Option<String>)> = None;
         if let Step::Op(Op::Template { merge, collapse_import_closure, .. }) = &mut step {
             let given = |key: &str| opts.iter().any(|(k, _)| k == key);
             // A merge goes into the chain's ontology, which the chain's first
@@ -1431,18 +1439,25 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
                 steps.push(Step::Boundary { input: None, catalog: None });
             }
             // `--merge-after` writes the generated axioms alone where `-o` says,
-            // and goes on with the merge. Ending the chain, what it writes is
-            // what the chain yields, and the merge goes nowhere. Part way
-            // through, it would write one ontology and go on with another, which
-            // no step does.
+            // and goes on with the merge. The command that opens the chain writes
+            // them first, and then opens its input again and merges, which fails
+            // where the input cannot be read. One that works on what a command
+            // before it left has nothing to open again: ending the chain, what it
+            // writes is what the chain yields and the merge goes nowhere, and part
+            // way through no step does both.
             if given("--merge-after") {
                 if let Some((_, out)) = opts.iter().find(|(k, _)| k == "--output") {
-                    if pending.is_some() || i < toks.len() {
-                        unread.push("--merge-after".to_string());
-                        unread.push(std::iter::once("--output".to_string()).chain(out.iter().cloned()).collect::<Vec<_>>().join(" "));
-                    } else {
+                    if first_command {
+                        let catalog = named(["--catalog", "--catalog"]).filter(|_| catalog_is_read);
+                        merged_after = Some((*collapse_import_closure, opens.clone(), catalog));
                         *merge = false;
                         *collapse_import_closure = false;
+                    } else if pending.is_none() && i >= toks.len() {
+                        *merge = false;
+                        *collapse_import_closure = false;
+                    } else {
+                        unread.push("--merge-after".to_string());
+                        unread.push(std::iter::once("--output".to_string()).chain(out.iter().cloned()).collect::<Vec<_>>().join(" "));
                     }
                 }
             }
@@ -1511,6 +1526,7 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
         if !unread.is_empty() {
             steps.push(Step::UnsupportedOptions { command: name.clone(), options: unread });
         }
+        let generated = merged_after.is_some().then(|| step.clone());
         steps.push(step);
         steps.extend(subtractions);
         let unread_value = |keys: &[&str]| -> Option<String> {
@@ -1523,7 +1539,8 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             unread_value(&["--output-iri", "-O"]).or_else(|| unread_value(&["--ontology-iri"])),
             unread_value(&["--version-iri", "-V"]),
         );
-        if ontology_iri.is_some() || version_iri.is_some() {
+        // Under a merge the generated axioms take no IRI.
+        if (ontology_iri.is_some() || version_iri.is_some()) && merged_after.is_none() {
             steps.push(Step::Op(Op::Annotate(AnnotateSpec { ontology_iri, version_iri, ..Default::default() })));
         }
         // Each `-o` writes a file where the command stands, and the chain goes on
@@ -1533,6 +1550,16 @@ fn parse_robot_chain(toks: &[String], robot_prefix: &str) -> Vec<Step> {
             for (_, values) in opts.iter().filter(|(option, _)| option == "--output" || option == "-o") {
                 steps.extend(values.first().map(|path| Step::Op(Op::Write { path: path.clone() })));
             }
+        }
+        if let (Some((collapses, input, catalog)), Some(mut merges)) = (merged_after, generated) {
+            if let Step::Op(Op::Template { merge, collapse_import_closure, .. }) = &mut merges {
+                (*merge, *collapse_import_closure) = (true, collapses);
+            }
+            steps.push(Step::Boundary { input, catalog });
+            if in_force != PrefixOptions::default() {
+                steps.push(in_force.step());
+            }
+            steps.push(merges);
         }
     }
     steps
@@ -1698,7 +1725,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
                 add_annotation_iri: all("--add-annotation-iri"),
             })),
             "create-species-subset" => {
-                Step::OwlmakeCli { name: name.to_string(), args: argv() }
+                Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() }
             }
             // `kgcl:mint` is a pipeline op rather than a CLI re-invocation: EFO's
             // `allocate-definitive-ids` chains it into `convert`, so it has to
@@ -1716,7 +1743,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             // its own output — a command that THREADS a model (`mint`) must be a
             // real op instead, or the chain it sits in loses the model.
             name if TERMINAL_COMMANDS.contains(&name) => {
-                Step::OwlmakeCli { name: name.to_string(), args: argv() }
+                Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() }
             }
             _ => Step::UnsupportedSubcommand(name.to_string()),
         };
@@ -1871,10 +1898,11 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
             create_new_ontology: lenient("--create-new-ontology", true, false),
             create_new_ontology_with_annotations: lenient("--create-new-ontology-with-annotations", true, false),
             exclude_duplicate_axioms: {
-                lenient("--include-indirect", false, false);
                 lenient("--preserve-annotated-axioms", false, false);
                 lenient("--exclude-duplicate-axioms", true, false)
             },
+            include_indirect: lenient("--include-indirect", true, false),
+            dump_unsatisfiable: val2("--dump-unsatisfiable", "-D"),
             // The generators are one value, a list, and the first one given is read.
             axiom_generators: val2("--axiom-generators", "-A").into_iter().collect(),
             properties: all("--properties"),
@@ -2047,7 +2075,7 @@ fn map_subcommand(name: &str, opts: &[(String, Vec<String>)]) -> (Step, Vec<bool
         // the ontology untouched — so dispatching a fresh `om` subcommand IS the
         // operation, and no model has to thread through.
         name if TERMINAL_COMMANDS.contains(&name) => {
-            Step::OwlmakeCli { name: name.to_string(), args: argv() }
+            Step::OwlmakeCli { name: name.to_string(), args: argv(), environment: Vec::new() }
         }
         other => Step::UnsupportedSubcommand(other.to_string()),
     };
@@ -3345,7 +3373,7 @@ mod tests {
     /// file of each form.
     #[test]
     fn a_query_is_planned_whatever_its_file_holds() {
-        let file = std::env::temp_dir().join(format!("owlmake_form_{}.sparql", std::process::id()));
+        let file = crate::scratch::dir().join("form.sparql");
         let stem = file.file_stem().unwrap().to_string_lossy().into_owned();
         for (format, written) in [
             (" -f ttl", vec![format!("tmp/{stem}.ttl")]),
@@ -3355,7 +3383,7 @@ mod tests {
             let _ = std::fs::remove_file(&file);
             let absent = parse_command(&line, "robot");
             let outputs: Vec<String> =
-                absent.iter().filter_map(|s| if let Step::Op(op) = s { Some(op.query_outputs()) } else { None }).flatten().collect();
+                absent.iter().filter_map(|s| if let Step::Op(op) = s { Some(op.side_outputs()) } else { None }).flatten().collect();
             assert_eq!(outputs, written, "`{line}`: {absent:?}");
             for holds in ["SELECT ?s WHERE { ?s ?p ?o }", "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }", "ASK { ?s ?p ?o }", ""] {
                 std::fs::write(&file, holds).unwrap();
@@ -3824,8 +3852,27 @@ mod tests {
             "UNKNOWN ARG ERROR unknown command or option: true"
         );
         assert_eq!(
-            refused("robot template -i i.owl -t t.tsv --merge-after -o mid.owl annotate --annotation rdfs:comment c -o x.owl"),
+            refused("robot merge -i i.owl template -t t.tsv --merge-after -o mid.owl relax -o x.owl"),
             "--merge-after, --output mid.owl"
+        );
+        // One that opens the line writes what it generates, and merges into its
+        // input opened again, under the line's prefixes.
+        let steps =
+            parse_command("robot --prefix 'e: http://e.org/' template -i i.owl -t t.tsv --merge-after -o mid.owl relax", "robot");
+        assert!(
+            matches!(
+                &steps[..],
+                [
+                    Step::Op(Op::Prefixes { .. }),
+                    Step::Op(Op::Template { merge: false, .. }),
+                    Step::Op(Op::Write { path }),
+                    Step::Boundary { input: Some(input), catalog: None },
+                    Step::Op(Op::Prefixes { .. }),
+                    Step::Op(Op::Template { merge: true, .. }),
+                    Step::Op(Op::Relax { .. }),
+                ] if path == "mid.owl" && input == "i.owl"
+            ),
+            "{steps:?}"
         );
     }
 
@@ -4058,14 +4105,11 @@ mod tests {
     /// message that says why.
     #[test]
     fn an_option_no_step_reads_is_named_and_an_unreadable_line_refused() {
-        let steps = parse_command("robot reason -i x.owl --include-indirect true -D unsat.txt -o y.owl", "robot");
+        let steps = parse_command("robot reason -i x.owl --preserve-annotated-axioms true -o y.owl", "robot");
         let gaps: Vec<String> = steps.iter().flat_map(Step::unrunnable_gaps).collect();
         assert_eq!(
             gaps,
-            [
-                "unsupported option `reason --include-indirect true`",
-                "unsupported option `reason --dump-unsatisfiable unsat.txt`"
-            ],
+            ["unsupported option `reason --preserve-annotated-axioms true`"],
             "{steps:?}"
         );
         for (line, message) in [
@@ -4617,6 +4661,17 @@ mod requires_tests {
         assert_eq!(requires("FOO=1 ./run.sh | sort"), vec!["./run.sh"]);
     }
 
+    /// The script that checks a repository's ID ranges is one owlmake answers, so a line
+    /// that hands it to `amm` asks the machine for nothing. Any other script takes the
+    /// machine's `amm`.
+    #[test]
+    fn the_id_range_script_asks_for_no_amm() {
+        assert!(requires("amm ../scripts/validate_id_ranges.sc x-idranges.owl").is_empty());
+        assert!(requires("amm --silent validate_id_ranges.sc x-idranges.owl && touch x").is_empty());
+        assert_eq!(requires("amm ../scripts/other.sc validate_id_ranges.sc"), vec!["amm"]);
+        assert_eq!(requires("cat amm; amm"), vec!["amm"]);
+    }
+
     /// A `curl` or `wget` in a command line is one owlmake answers, so the
     /// line asks the machine for neither — and where it has an option owlmake
     /// does not read, the line is refused by that option, wherever in the line
@@ -4821,7 +4876,7 @@ mod redirection_tests {
             assert!(matches!(&step, Step::Op(Op::Convert { .. })), "{line}: {step:?}");
             assert!(!keep_what_they_say(&[step], "robot"), "{line}");
         }
-        let steps = parse_command("robot reason -i a.owl --include-indirect true -o b.owl 2> err.log", "robot");
+        let steps = parse_command("robot reason -i a.owl --preserve-annotated-axioms true -o b.owl 2> err.log", "robot");
         assert!(steps.iter().any(|s| matches!(s, Step::UnsupportedOptions { .. })), "{steps:?}");
     }
 

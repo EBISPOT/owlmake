@@ -44,6 +44,11 @@ impl Pretended {
     }
 }
 
+/// The date of a file the run takes as new: later than that of any other.
+fn newest() -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(1 << 37)
+}
+
 /// `path` without the steps that lead nowhere: `src/ontology/../patterns/x` and
 /// `./x` are two ways to write a path.
 fn plain(path: &Path) -> PathBuf {
@@ -67,7 +72,16 @@ impl Repo<'_> {
     }
 
     fn pretended(&self, path: &Path) -> Option<SystemTime> {
-        self.dry_run.and_then(|run| run.made(path))
+        self.dry_run.and_then(|run| run.made(path)).or_else(|| self.is_assumed_new(path).then(newest))
+    }
+
+    /// Whether the run takes the file at `path` as new (`--assume-new`): it is then
+    /// there, whatever is on disk, and newer than any other.
+    fn is_assumed_new(&self, path: &Path) -> bool {
+        !self.assume_new.is_empty() && {
+            let path = plain(path);
+            self.assume_new.iter().any(|file| [&self.dir, &self.root].iter().any(|from| plain(&from.join(file)) == path))
+        }
     }
 
     /// Whether there is anything at `path`, as this run stands.
@@ -155,8 +169,10 @@ fn say_all(recipe: &Recipe) {
 /// Print the recipe of `a`, whose file goes to `out`, and take its target for made.
 pub(super) fn say_recipe(repo: &Repo, a: &ArtefactPlan, out: &Path) -> Result<()> {
     repo.own_variables_hold(a)?;
+    let given = repo.given_what_ran_before(a)?;
+    let a = given.as_ref().unwrap_or(a);
     refuse_steps_without_a_version(repo, &a.target, &a.steps)?;
-    let captured = steps_with_captures(repo, &a.target, &a.steps)?;
+    let captured = steps_as_it_starts(repo, a)?;
     let bound = steps_with_files(repo, captured.as_deref().unwrap_or(&a.steps))?.or(captured);
     let steps = bound.as_deref().unwrap_or(&a.steps);
     let lines = lines_of(repo, a, steps);
@@ -365,7 +381,7 @@ fn excluded(plan: &Plan) -> Option<Step> {
 
 /// Print how the module of `imp` is made from its mirror at `mirror`.
 pub(super) fn say_import_module(repo: &Repo, imp: &ImportPlan, mirror: &Path) -> Result<()> {
-    let captured = steps_with_captures(repo, &imp.output, &imp.steps)?;
+    let captured = steps_with_captures(repo, &imp.output, &imp.steps, &mut Default::default())?;
     let bound = steps_with_files(repo, captured.as_deref().unwrap_or(&imp.steps))?.or(captured);
     let steps: Vec<Step> =
         excluded(repo.plan).into_iter().chain(bound.unwrap_or_else(|| imp.steps.clone())).collect();
@@ -403,25 +419,11 @@ pub(super) fn say_merged_import(
     exclude_large: bool,
     refresh_mirrors: bool,
 ) -> Result<()> {
-    let import_dir = repo.dir.join("imports");
-    let mut inputs: Vec<String> = Vec::new();
-    for product in products.iter().filter(|p| !(exclude_large && p.is_large)) {
-        let custom = product.mirror_type.as_deref() == Some("custom");
-        if let Some(module) = custom.then(|| cached_module(&import_dir, &product.id)).flatten() {
-            inputs.push(repo.named(&module));
-        } else if let Some(imp) = plan.imports.iter().find(|i| i.id == product.id) {
-            inputs.push(repo.named(&ensure_mirror(repo, imp, refresh_mirrors)?));
-        }
-    }
-    let mut term_files: Vec<String> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for imp in &plan.imports {
-        for file in imp.seed_term_files() {
-            seed_list(repo, plan, imp, &file, &mut seen)?;
-            term_files.push(file);
-        }
-    }
-    let merged = plan.merged_import.as_deref().unwrap_or("imports/merged_import.owl");
+    let products: Vec<crate::odk::ImportProduct> =
+        products.iter().filter(|p| !(exclude_large && p.is_large)).cloned().collect();
+    let (inputs, term_files) = merged_import_inputs(repo, plan, &products, refresh_mirrors)?;
+    let inputs: Vec<String> = inputs.iter().map(|input| repo.named(input)).collect();
+    let merged = merged_import_of(plan);
     let dir_rel = repo.dir.strip_prefix(&repo.root).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
     let (iri, version_iri) =
         merged_import_iris(&plan.ontology_iri, &plan.version, plan.merged_import_iri.as_deref(), merged, &dir_rel);

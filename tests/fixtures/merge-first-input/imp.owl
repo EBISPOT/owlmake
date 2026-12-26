@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:owl="http://www.w3.org/2002/07/owl#" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:im="http://example.org/im#">
+<owl:Ontology rdf:about="http://example.org/imp.owl"/>
+<owl:Class rdf:about="http://example.org/I"><rdfs:label>i</rdfs:label></owl:Class>
+</rdf:RDF>

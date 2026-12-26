@@ -1,0 +1,14 @@
+annotation-property refused
+bare-class read
+bare-individual refused
+class refused
+data-property refused
+datatype refused
+declared-later read
+declared read
+import-without refused
+import read
+individual refused
+object-property refused
+other-kind refused
+rule refused
