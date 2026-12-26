@@ -1,5 +1,5 @@
 exit 0
-make -k new.txt touched.txt untouched.txt kept.txt beside.txt dir named precious/x.txt precious/own.txt a.g one.txt mid.txt
+make -k new.txt touched.txt untouched.txt kept.txt beside.txt dir named precious/x.txt precious/own.txt a.g one.txt mid.txt several.txt later.txt
 echo start > new.txt
 false
 echo more >> touched.txt
@@ -28,7 +28,11 @@ false
 echo start > first.txt && false
 cat first.txt > mid.txt
 false
-for f in new.txt touched.txt untouched.txt kept.txt beside.txt dir named precious/x.txt precious/own.txt a.g one.txt mid.txt said.txt a.h two.txt; do if [ -e $f ]; then echo "$f is there"; else echo "$f is not there"; fi; done > out.txt
+echo start > several.txt
+false
+false
+echo start > later.txt
+for f in new.txt touched.txt untouched.txt kept.txt beside.txt dir named precious/x.txt precious/own.txt a.g one.txt mid.txt several.txt later.txt said.txt a.h two.txt; do if [ -e $f ]; then echo "$f is there"; else echo "$f is not there"; fi; done > out.txt
 make new.txt && echo "made the second time" >> out.txt || echo "fails the second time" >> out.txt
 echo start > new.txt
 false

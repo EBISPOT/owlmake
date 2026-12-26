@@ -1,0 +1,4 @@
+[ab] added.txt added.txt ab.in
+[d] cd.in cd.in d.two
+[e] [e] e.in e.in
+[f] f.in f.in more.out

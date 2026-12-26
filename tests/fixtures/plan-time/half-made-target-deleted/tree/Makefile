@@ -2,7 +2,7 @@
 .PRECIOUS: kept.txt precious/%.txt
 .PHONY: named always
 
-HALF = new.txt touched.txt untouched.txt kept.txt beside.txt dir named precious/x.txt precious/own.txt a.g one.txt mid.txt
+HALF = new.txt touched.txt untouched.txt kept.txt beside.txt dir named precious/x.txt precious/own.txt a.g one.txt mid.txt several.txt later.txt
 
 out.txt: in.txt
 	-$(MAKE) -k $(HALF)
@@ -63,3 +63,15 @@ mid.txt: first.txt
 
 first.txt: in.txt
 	-echo start > $@ && false
+
+several.txt:: in.txt
+	echo start > $@
+
+several.txt:: in.txt
+	false
+
+later.txt:: in.txt
+	false
+
+later.txt:: in.txt
+	echo start > $@

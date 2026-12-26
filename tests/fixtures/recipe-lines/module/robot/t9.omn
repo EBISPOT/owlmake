@@ -1,0 +1,32 @@
+Prefix: owl: <http://www.w3.org/2002/07/owl#>
+Prefix: rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+Prefix: rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+Prefix: xml: <http://www.w3.org/XML/1998/namespace>
+Prefix: xsd: <http://www.w3.org/2001/XMLSchema#>
+Prefix: : <http://e.org/x.owl>
+
+
+
+Ontology: <http://e.org/x.owl>
+
+
+AnnotationProperty: <http://purl.obolibrary.org/obo/IAO_0000115>
+
+    
+AnnotationProperty: <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym>
+
+    
+AnnotationProperty: rdfs:label
+
+    
+Datatype: rdf:PlainLiteral
+
+    
+Class: <http://purl.obolibrary.org/obo/AA_3>
+
+    Annotations: 
+        <http://purl.obolibrary.org/obo/IAO_0000115> " lower",
+        <http://www.geneontology.org/formats/oboInOwl#hasExactSynonym> "syn",
+        rdfs:label "three"
+    
+    

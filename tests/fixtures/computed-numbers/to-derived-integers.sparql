@@ -1,0 +1,3 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX : <http://ex.org/>
+SELECT (xsd:int("5") AS ?x0) (xsd:int("05") AS ?x1) (xsd:int(3000000000) AS ?x2) (xsd:long(5) AS ?x3) (xsd:short(5.9) AS ?x4) (xsd:byte(200) AS ?x5) (xsd:nonNegativeInteger(-1) AS ?x6) (xsd:nonNegativeInteger(1) AS ?x7) (xsd:positiveInteger(0) AS ?x8) (xsd:unsignedInt(7) AS ?x9) (xsd:negativeInteger(-4) AS ?x10) (xsd:nonPositiveInteger(0) AS ?x11) (xsd:unsignedLong(18446744073709551615) AS ?x12) (xsd:unsignedShort(7) AS ?x13) (xsd:int("5")+1 AS ?x14) (xsd:int(5) AS ?x15) WHERE {}

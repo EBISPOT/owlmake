@@ -66,10 +66,19 @@ pub struct Running(u64);
 
 impl Running {
     /// The recipe that makes `files`, each with the name its target has, is about to
-    /// begin.
+    /// begin. A file that something running makes already is as it was when that began: of
+    /// a target's several rules, one that fails takes what those before it wrote.
     pub fn begin(files: impl IntoIterator<Item = (String, PathBuf)>) -> Running {
-        let made = files.into_iter().map(|(name, file)| Made { before: written_at(&file), name, file }).collect();
         let mut state = state();
+        let known = |file: &Path| {
+            let running = state.recipes.iter().flat_map(|(_, made)| made);
+            running.filter(|made| made.file == file).map(|made| made.before).next()
+        };
+        let made = files.into_iter().map(|(name, file)| {
+            let before = known(&file).unwrap_or_else(|| written_at(&file));
+            Made { before, name, file }
+        });
+        let made = made.collect();
         state.begun += 1;
         let id = state.begun;
         state.recipes.push((id, made));

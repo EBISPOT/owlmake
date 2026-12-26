@@ -10,6 +10,8 @@ precious/own.txt is not there
 a.g is not there
 one.txt is not there
 mid.txt is not there
+several.txt is not there
+later.txt is there
 said.txt is there
 a.h is not there
 two.txt is not there
