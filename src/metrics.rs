@@ -220,12 +220,11 @@ impl Held<'_> {
     }
 }
 
-/// `axioms` in the order a hash table copied from a set of them holds them: one
-/// that is made with room for one more.
+/// `axioms` in the order a hash table holds them.
 fn by_axiom_hash(axioms: Vec<Held>) -> Vec<Held> {
     let hashes: Vec<i32> =
         axioms.iter().map(|held| crate::owlapi_hash::any_axiom_hash(held.ax, held.model.natural_order())).collect();
-    crate::owlapi_hash::hashset_order_of(&hashes, axioms.len() + 1).into_iter().map(|i| axioms[i]).collect()
+    hashset_order(&hashes).into_iter().map(|i| axioms[i]).collect()
 }
 
 /// What a metric is of: the ontology itself, or it and its imports.
@@ -484,8 +483,8 @@ fn extended(root: &Model, docs: &[Doc], scopes: &[Scope], out: &mut Metrics) {
         out.value(scope.name("expressivity"), constructs.iter().map(|c| c.symbol()).collect::<String>());
         out.list(scope.name("constructs"), constructs.iter().map(|c| c.name().to_string()).collect());
 
-        let builtin = datatypes(&scope.signature, true);
-        let own = datatypes(&scope.signature, false);
+        let builtin = datatypes(scope, docs, true);
+        let own = datatypes(scope, docs, false);
         out.value(scope.name("dt_builtin_count"), builtin.len());
         out.value(scope.name("dt_notbuiltin_count"), own.len());
 
@@ -570,16 +569,17 @@ fn syntax_name(format: Option<crate::io::Format>) -> String {
     .to_string()
 }
 
-/// The datatypes of `signature` that OWL 2 defines, or those it does not, each
-/// by its name, in the order a hash table holds them.
-fn datatypes(signature: &Signature, builtin: bool) -> Vec<String> {
-    let iris: Vec<&str> = signature.iter().filter(|(k, _)| *k == Kind::Datatype).map(|(_, iri)| iri.as_str()).collect();
-    let hashes: Vec<i32> = iris.iter().map(|iri| Kind::Datatype.hash(iri)).collect();
-    hashset_order(&hashes)
-        .into_iter()
-        .map(|i| iris[i])
-        .filter(|iri| builtin_datatype(iri).is_some() == builtin)
-        .map(datatype_name)
+/// The names of the datatypes a scope names that OWL 2 defines, or of those it
+/// does not, each ontology's in their order.
+fn datatypes(scope: &Scope, docs: &[Doc], builtin: bool) -> Vec<String> {
+    let mut seen = HashSet::new();
+    scope
+        .docs
+        .iter()
+        .flat_map(|&place| sorted_signature(&docs[place]))
+        .filter(|(kind, iri)| *kind == Kind::Datatype && builtin_datatype(iri).is_some() == builtin)
+        .map(|(_, iri)| datatype_name(iri))
+        .filter(|name| seen.insert(name.clone()))
         .collect()
 }
 
@@ -1088,8 +1088,8 @@ fn all(docs: &[Doc], scopes: &[Scope], out: &mut Metrics) {
             }
         }
         out.map(scope.name("datatypes_axiom_count"), by_datatype.counts);
-        out.list(scope.name("datatypes_builtin"), datatypes(&scope.signature, true));
-        out.list(scope.name("datatypes_not_built_in"), datatypes(&scope.signature, false));
+        out.list(scope.name("datatypes_builtin"), datatypes(scope, docs, true));
+        out.list(scope.name("datatypes_not_built_in"), datatypes(scope, docs, false));
     }
 }
 
