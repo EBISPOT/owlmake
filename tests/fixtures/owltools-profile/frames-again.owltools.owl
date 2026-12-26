@@ -1,0 +1,402 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://purl.obolibrary.org/obo/frames.owl#"
+     xml:base="http://purl.obolibrary.org/obo/frames.owl"
+     xmlns:obo="http://purl.obolibrary.org/obo/"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://purl.obolibrary.org/obo/frames.owl"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Annotation properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/a -->
+
+    <owl:AnnotationProperty rdf:about="http://purl.obolibrary.org/obo/a"/>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/p -->
+
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/p">
+        <owl:equivalentProperty rdf:resource="http://purl.obolibrary.org/obo/q"/>
+        <owl:inverseOf rdf:resource="http://purl.obolibrary.org/obo/q"/>
+        <owl:propertyDisjointWith rdf:resource="http://purl.obolibrary.org/obo/q"/>
+        <owl:propertyChainAxiom rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/p"/>
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/q"/>
+        </owl:propertyChainAxiom>
+        <owl:propertyChainAxiom rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/p"/>
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/q"/>
+        </owl:propertyChainAxiom>
+    </owl:ObjectProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/p"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/q"/>
+        <obo:a>x</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/p"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#propertyDisjointWith"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/q"/>
+        <obo:a>x</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/p"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#propertyChainAxiom"/>
+        <owl:annotatedTarget rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/p"/>
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/q"/>
+        </owl:annotatedTarget>
+        <obo:a>c</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/p"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#propertyChainAxiom"/>
+        <owl:annotatedTarget rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/p"/>
+            <rdf:Description rdf:about="http://purl.obolibrary.org/obo/q"/>
+        </owl:annotatedTarget>
+        <rdfs:comment>b</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/q -->
+
+    <owl:ObjectProperty rdf:about="http://purl.obolibrary.org/obo/q"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/p"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#propertyDisjointWith"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/q"/>
+        <obo:a>x</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/p"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/q"/>
+        <obo:a>x</obo:a>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/d -->
+
+    <owl:DatatypeProperty rdf:about="http://purl.obolibrary.org/obo/d">
+        <owl:equivalentProperty rdf:resource="http://purl.obolibrary.org/obo/e"/>
+        <owl:propertyDisjointWith rdf:resource="http://purl.obolibrary.org/obo/e"/>
+    </owl:DatatypeProperty>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/e"/>
+        <obo:a>x</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#propertyDisjointWith"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/e"/>
+        <obo:a>x</obo:a>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/e -->
+
+    <owl:DatatypeProperty rdf:about="http://purl.obolibrary.org/obo/e"/>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentProperty"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/e"/>
+        <obo:a>x</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/d"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#propertyDisjointWith"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/e"/>
+        <obo:a>x</obo:a>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/C_1 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/C_1">
+        <owl:equivalentClass rdf:resource="http://purl.obolibrary.org/obo/C_2"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/q"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/C_3"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/q"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/C_3"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_1"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/C_2"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">10</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_1"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/C_2"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">9</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_1"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/q"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/C_3"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <obo:a>one</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_1"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/q"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/C_3"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <obo:a>two</obo:a>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/C_2 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/C_2">
+        <rdfs:subClassOf>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://purl.obolibrary.org/obo/C_1"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/C_3"/>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/d"/>
+                <owl:hasValue rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</owl:hasValue>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/d"/>
+                <owl:hasValue>u</owl:hasValue>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+        <owl:disjointWith rdf:resource="http://purl.obolibrary.org/obo/C_3"/>
+        <obo:a>both</obo:a>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_1"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/C_2"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">10</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_1"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/C_2"/>
+        <rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">9</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget>
+            <owl:Class>
+                <owl:intersectionOf rdf:parseType="Collection">
+                    <rdf:Description rdf:about="http://purl.obolibrary.org/obo/C_1"/>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                        <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/C_3"/>
+                    </owl:Restriction>
+                </owl:intersectionOf>
+            </owl:Class>
+        </owl:annotatedTarget>
+        <obo:a>x</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/d"/>
+                <owl:hasValue rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">1</owl:hasValue>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <obo:a>x</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2000/01/rdf-schema#subClassOf"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/d"/>
+                <owl:hasValue>u</owl:hasValue>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <obo:a>x</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#disjointWith"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/C_3"/>
+        <obo:a>a</obo:a>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#disjointWith"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/C_3"/>
+        <rdfs:comment>b</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_2"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/a"/>
+        <owl:annotatedTarget>both</owl:annotatedTarget>
+        <obo:a>w</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_2"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/a"/>
+        <owl:annotatedTarget>both</owl:annotatedTarget>
+        <obo:a rdf:datatype="http://www.w3.org/2001/XMLSchema#string">y</obo:a>
+        <obo:a>z</obo:a>
+    </owl:Axiom>
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/C_3 -->
+
+    <owl:Class rdf:about="http://purl.obolibrary.org/obo/C_3">
+        <owl:equivalentClass>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/C_1"/>
+            </owl:Restriction>
+        </owl:equivalentClass>
+    </owl:Class>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_3"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#equivalentClass"/>
+        <owl:annotatedTarget>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://purl.obolibrary.org/obo/p"/>
+                <owl:someValuesFrom rdf:resource="http://purl.obolibrary.org/obo/C_1"/>
+            </owl:Restriction>
+        </owl:annotatedTarget>
+        <obo:a>x</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#disjointWith"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/C_3"/>
+        <obo:a>a</obo:a>
+        <rdfs:comment>c</rdfs:comment>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/C_2"/>
+        <owl:annotatedProperty rdf:resource="http://www.w3.org/2002/07/owl#disjointWith"/>
+        <owl:annotatedTarget rdf:resource="http://purl.obolibrary.org/obo/C_3"/>
+        <rdfs:comment>b</rdfs:comment>
+    </owl:Axiom>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://purl.obolibrary.org/obo/i -->
+
+    <owl:NamedIndividual rdf:about="http://purl.obolibrary.org/obo/i">
+        <obo:d>b</obo:d>
+        <obo:d xml:lang="fr">b</obo:d>
+    </owl:NamedIndividual>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/i"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/d"/>
+        <owl:annotatedTarget>b</owl:annotatedTarget>
+        <obo:a>x</obo:a>
+    </owl:Axiom>
+    <owl:Axiom>
+        <owl:annotatedSource rdf:resource="http://purl.obolibrary.org/obo/i"/>
+        <owl:annotatedProperty rdf:resource="http://purl.obolibrary.org/obo/d"/>
+        <owl:annotatedTarget xml:lang="fr">b</owl:annotatedTarget>
+        <obo:a>x</obo:a>
+    </owl:Axiom>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.6) https://github.com/owlcs/owlapi -->
+

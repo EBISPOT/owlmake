@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<Ontology xmlns="http://www.w3.org/2002/07/owl#" xml:base="http://purl.obolibrary.org/obo/a.owl/x" ontologyIRI="http://purl.obolibrary.org/obo/a.owl">
+    <Prefix name="obo" IRI="http://purl.obolibrary.org/obo/"/>
+    <Declaration><Class IRI="http://purl.obolibrary.org/obo/X_1"/></Declaration>
+    <Declaration><Class IRI="http://purl.obolibrary.org/obo/a.owl#Y"/></Declaration>
+    <Declaration><Class IRI="http://other.org/ns#Z"/></Declaration>
+</Ontology>

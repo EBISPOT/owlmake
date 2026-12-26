@@ -16231,9 +16231,19 @@ fn owltools_reads_and_writes_in_its_own_profile() {
 
 /// The module `owltools --run-reasoner -u -m FILE` writes of an ontology's
 /// unsatisfiable classes has none of the ontology's prefixes either: its `oio:` is
-/// `oboInOwl:`. The file is the real `owltools`'s.
+/// `oboInOwl:`. It imports nothing, and declares no prefix for a property that only
+/// what the ontology imports has. The files are the real `owltools`'s.
 #[test]
 fn owltools_names_a_modules_elements_with_prefixes_of_its_own() {
+    let module = "unsatisfiable-with-import.module.owltools.owl";
+    let source = "unsatisfiable-with-import.ofn";
+    assert_eq!(
+        owltools_in(
+            "owltools-merge",
+            &["--use-catalog", source, "--run-reasoner", "-r", "elk", "-u", "-m", module]
+        ),
+        fixture_in("owltools-merge", module)
+    );
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
     let out = tmp("owltools-module.owl");
     let run = bin()
@@ -16249,14 +16259,22 @@ fn owltools_names_a_modules_elements_with_prefixes_of_its_own() {
 }
 
 /// `owltools` writes the datatype of a literal that states `xsd:string` and of none
-/// that states no datatype, a Turtle document's included, and functional syntax
-/// orders literals by their text before their datatype. The plain literal of a text
-/// and the `xsd:string` one sort alike. The files are the real `owltools`'s
-/// (`owltools FILE -o -f FORMAT OUT`).
+/// that states no datatype, a Turtle document's included, and every syntax orders
+/// literals by their text, then by their datatype, then by their language. The plain
+/// literal of a text and the `xsd:string` one sort alike. The files are the real
+/// `owltools`'s (`owltools FILE -o -f FORMAT OUT`).
 #[test]
 fn owltools_tells_a_plain_literal_from_a_string() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
-    for (source, format) in [("literals.ofn", "ofn"), ("turtle.ttl", "ofn"), ("turtle.ttl", "owl"), ("turtle.ttl", "obo")] {
+    for (source, format) in [
+        ("literals.ofn", "ofn"),
+        ("literals.ofn", "owl"),
+        ("literals.ofn", "owx"),
+        ("literals.ofn", "ttl"),
+        ("turtle.ttl", "ofn"),
+        ("turtle.ttl", "owl"),
+        ("turtle.ttl", "obo"),
+    ] {
         let out = tmp(&format!("owltools-literals-{source}.{format}"));
         let run =
             bin().arg("owltools").arg(fixtures.join(source)).args(["-o", "-f", format]).arg(&out).output().unwrap();
@@ -16268,6 +16286,104 @@ fn owltools_tells_a_plain_literal_from_a_string() {
             "{source} as {format}"
         );
         let _ = std::fs::remove_file(&out);
+    }
+}
+
+/// What `owltools` writes with `args`, run in `tests/fixtures/FOLDER`, the name of the
+/// file it writes being the last of them.
+fn owltools_in(folder: &str, args: &[&str]) -> String {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(folder);
+    let out = tmp(&format!("{folder}-{}", args.last().unwrap()));
+    let run = bin()
+        .current_dir(fixtures)
+        .arg("owltools")
+        .args(&args[..args.len() - 1])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let written = std::fs::read_to_string(&out);
+    let _ = std::fs::remove_file(&out);
+    written.unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&run.stderr)))
+}
+
+/// The text of the file `name` in `tests/fixtures/FOLDER`.
+fn fixture_in(folder: &str, name: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(folder).join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// `owltools` orders the `owl:Axiom` blocks of an entity's frame by the number of
+/// each one's node, as text: the block numbered 100 comes before the one numbered
+/// 99. Every anonymous expression counts, in each axiom and in each frame that
+/// states it, and an annotated axiom about two entities has a block in the frame of
+/// each. The files are the real `owltools`'s (`owltools FILE -o OUT`), the last of
+/// what it reads of the first it wrote.
+#[test]
+fn owltools_orders_the_blocks_of_a_frame_by_their_nodes() {
+    for (source, written) in [
+        ("frames.ofn", "frames.owltools.owl"),
+        ("pairs.ofn", "pairs.owltools.owl"),
+        ("frames.owltools.owl", "frames-again.owltools.owl"),
+    ] {
+        assert_eq!(
+            owltools_in("owltools-profile", &[source, "-o", written]),
+            fixture_in("owltools-profile", written),
+            "{source}"
+        );
+    }
+}
+
+/// The blocks of two axioms that differ only in their annotations are in the order of
+/// those annotations, whichever of them the source states first. The file is ROBOT's
+/// (`robot convert`).
+#[test]
+fn blocks_of_axioms_that_differ_in_their_annotations_are_in_the_order_of_those() {
+    let out = tmp("frames.robot.owl");
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/owltools-profile");
+    let run = bin().args(["convert", "-i"]).arg(fixtures.join("frames.ofn")).arg("-o").arg(&out).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), fixture_in("owltools-profile", "frames.robot.owl"));
+    let _ = std::fs::remove_file(&out);
+}
+
+/// In functional syntax `owltools` gives the default prefix the namespace the source
+/// states, as it states it: the `xmlns` of RDF/XML; the base of OWL/XML, with no `#`
+/// added to it, or the document's own IRI where it has no base. The files are the real
+/// `owltools`'s (`owltools FILE -o -f ofn OUT`), `DOCUMENT` in the last standing for
+/// that IRI.
+#[test]
+fn owltools_keeps_the_default_namespace_of_its_source() {
+    for source in ["default-prefix.owx", "default-prefix.owl", "no-base.owx"] {
+        let written = format!("{}.owltools.ofn", source.strip_suffix("base.owx").map_or(source, |_| "no-base"));
+        let document = format!("file:{}/tests/fixtures/owltools-profile/{source}", env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(
+            owltools_in("owltools-profile", &[source, "-o", "-f", "ofn", &written]),
+            fixture_in("owltools-profile", &written).replace("DOCUMENT", &document),
+            "{source}"
+        );
+    }
+}
+
+/// `owltools --merge-support-ontologies` adds the axioms and the imports of each
+/// support ontology, and a comment on the ontology that names each and counts its
+/// axioms: by its IRI and version IRI, or by a number where it has no IRI. An axiom
+/// both state stays as the source states it, a string of it plain or `xsd:string`.
+/// With `-l`, what the source labels has no other label. The files are the real
+/// `owltools`'s.
+#[test]
+fn owltools_names_each_support_ontology_it_merges() {
+    let all = ["--use-catalog", "main.ofn", "support.ofn", "anonymous.ofn", "anonymous.omn", "--merge-support-ontologies"];
+    let labels = ["--use-catalog", "main.ofn", "support.ofn", "--merge-support-ontologies", "-l"];
+    for (args, written) in [
+        ([&all[..], &["-o", "-f", "ofn"]].concat(), "merged.owltools.ofn"),
+        ([&all[..], &["-o"]].concat(), "merged.owltools.owl"),
+        ([&labels[..], &["-o", "-f", "ofn"]].concat(), "merged-labels.owltools.ofn"),
+    ] {
+        assert_eq!(
+            owltools_in("owltools-merge", &[&args[..], &[written]].concat()),
+            fixture_in("owltools-merge", written),
+            "{written}"
+        );
     }
 }
 

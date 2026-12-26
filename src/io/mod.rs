@@ -2202,7 +2202,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // `abbreviatedIRI` names its IRI by prefix.
             let mut text = String::new();
             reader.read_to_string(&mut text)?;
-            let owx::Normalised { text, prefixes: declared } = owx::normalise(&text)?;
+            let owx::Normalised { text, prefixes: declared, base } = owx::normalise(&text)?;
             let (ont, _): (Onto, PrefixMapping) =
                 horned_owl::io::owx::reader::read(&mut text.as_bytes(), cfg)
                     .map_err(|e| anyhow::anyhow!("OWL/XML parse error: {e}"))?;
@@ -2214,6 +2214,7 @@ fn load_from_raw<R: BufRead>(mut reader: R, fmt: Format) -> Result<Model> {
             // The document's `Prefix` elements are its format prefixes, which a
             // write in another format carries over.
             model.rdf_prefixes = declared;
+            model.document_base = base.or_else(document_iri);
             Ok(model)
         }
         Format::Functional => {
@@ -2817,6 +2818,7 @@ fn write_to_with<W: Write>(
     fmt: Format,
     rdfxml: RdfXmlWriter,
 ) -> Result<()> {
+    let _profile = owlrdf::in_the_profile_of(model);
     // An ontology that holds what its imports lent it is written with it, and
     // states none of the imports that content stands for.
     if std::mem::take(&mut model.closure_lent) {
@@ -3297,9 +3299,18 @@ pub(crate) fn comment_labels(model: &Model) -> std::collections::HashMap<String,
 
 /// The default (`:`) namespace a functional-syntax write binds: the ontology IRI
 /// plus `#`, unless the document already binds one or is written with another.
+///
+/// Under the OWL API 4.5.6 profile ([`Model::owlapi_456`]) an RDF/XML or OWL/XML
+/// source binds one, and it is written as the source states it: the `xmlns` of the
+/// first, the base of the second, whatever `Prefix` it has with no name.
 fn prefixes_default_ns(model: &Model, document: &PrefixMapping) -> Option<String> {
     if model.default_namespace.is_some() {
         return model.default_namespace.clone();
+    }
+    if model.owlapi_456 && !model.format_is_new {
+        if let Some(stated) = model.document_base.as_ref().or(model.declared_default.as_ref()) {
+            return Some(stated.clone());
+        }
     }
     if document.mappings().any(|(p, _)| p.is_empty()) {
         return None;
