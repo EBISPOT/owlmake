@@ -1,0 +1,43 @@
+Prefix(:=<http://purl.obolibrary.org/obo/>)
+Prefix(ex:=<http://example.org/>)
+Prefix(oio:=<http://www.geneontology.org/formats/oboInOwl#>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/m.owl>
+
+Declaration(Class(ex:foo))
+Declaration(Class(:T_1))
+Declaration(Class(:T_2))
+Declaration(ObjectProperty(:BFO_0000050))
+Declaration(NamedIndividual(:IND_0000001))
+Declaration(AnnotationProperty(ex:prop))
+Declaration(AnnotationProperty(oio:custom))
+
+
+
+############################
+#   Classes
+############################
+
+# Class: ex:foo (foo label)
+
+AnnotationAssertion(rdfs:label ex:foo "foo label")
+SubClassOf(ex:foo ObjectHasValue(:BFO_0000050 :IND_0000001))
+
+# Class: :T_1 (one)
+
+AnnotationAssertion(ex:prop :T_1 "v")
+AnnotationAssertion(oio:custom :T_1 "w")
+AnnotationAssertion(rdfs:label :T_1 "one")
+SubClassOf(:T_1 ex:foo)
+SubClassOf(:T_1 ObjectHasValue(:BFO_0000050 :IND_0000001))
+
+
+
+SubClassOf(ObjectSomeValuesFrom(:BFO_0000050 ex:foo) :T_1)
+)

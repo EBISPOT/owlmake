@@ -1,0 +1,21 @@
+format-version: 1.2
+ontology: a
+
+[Term]
+id: A:1
+name: one
+alt_id: A:2
+
+[Term]
+id: A:2
+alt_id: A:3
+
+[Term]
+id: A:4
+alt_id: A:5
+alt_id: A:6
+
+[Term]
+id: A:6
+alt_id: A:7
+alt_id: A:8

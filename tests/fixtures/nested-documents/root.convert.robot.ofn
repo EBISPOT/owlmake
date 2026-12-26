@@ -1,0 +1,81 @@
+Prefix(:=<http://purl.obolibrary.org/obo/nested.owl#>)
+Prefix(EX:=<http://example.org/root_>)
+Prefix(owl:=<http://www.w3.org/2002/07/owl#>)
+Prefix(rdf:=<http://www.w3.org/1999/02/22-rdf-syntax-ns#>)
+Prefix(xml:=<http://www.w3.org/XML/1998/namespace>)
+Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)
+Prefix(rdfs:=<http://www.w3.org/2000/01/rdf-schema#>)
+
+
+Ontology(<http://purl.obolibrary.org/obo/nested.owl>
+Import(<http://example.org/imported.obo>)
+Annotation(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "1.2")
+
+Declaration(Class(<http://example.org/root_1>))
+Declaration(Class(<http://example.org/root_2>))
+Declaration(ObjectProperty(EX:beside))
+Declaration(ObjectProperty(<http://purl.obolibrary.org/obo/nested#near>))
+Declaration(AnnotationProperty(<http://purl.obolibrary.org/obo/nested#note>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasDbXref>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#id>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#is_metadata_tag>))
+Declaration(AnnotationProperty(<http://www.geneontology.org/formats/oboInOwl#shorthand>))
+Declaration(AnnotationProperty(rdfs:label))
+Declaration(AnnotationProperty(rdfs:seeAlso))
+############################
+#   Annotation Properties
+############################
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasDbXref> (database_cross_reference)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasDbXref> "database_cross_reference")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> (has_obo_format_version)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#hasOBOFormatVersion> "has_obo_format_version")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#id> (id)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#id> "id")
+
+# Annotation Property: <http://www.geneontology.org/formats/oboInOwl#shorthand> (shorthand)
+
+AnnotationAssertion(rdfs:label <http://www.geneontology.org/formats/oboInOwl#shorthand> "shorthand")
+
+# Annotation Property: rdfs:seeAlso (rdfs:seeAlso)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#hasDbXref> rdfs:seeAlso "rdfs:seeAlso")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> rdfs:seeAlso "seeAlso")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#is_metadata_tag> rdfs:seeAlso "true"^^xsd:boolean)
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#shorthand> rdfs:seeAlso "seeAlso")
+
+
+############################
+#   Object Properties
+############################
+
+# Object Property: <http://purl.obolibrary.org/obo/nested#near> (<http://purl.obolibrary.org/obo/nested#near>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://purl.obolibrary.org/obo/nested#near> "near")
+
+
+
+############################
+#   Classes
+############################
+
+# Class: <http://example.org/root_1> (one)
+
+AnnotationAssertion(Annotation(rdfs:seeAlso "x") <http://purl.obolibrary.org/obo/nested#note> <http://example.org/root_1> "said here")
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://example.org/root_1> "EX:1")
+AnnotationAssertion(rdfs:label <http://example.org/root_1> "one")
+SubClassOf(<http://example.org/root_1> ObjectSomeValuesFrom(EX:beside <http://example.org/root_2>))
+SubClassOf(<http://example.org/root_1> ObjectSomeValuesFrom(<http://purl.obolibrary.org/obo/nested#near> <http://example.org/root_2>))
+
+# Class: <http://example.org/root_2> (<http://example.org/root_2>)
+
+AnnotationAssertion(<http://www.geneontology.org/formats/oboInOwl#id> <http://example.org/root_2> "EX:2")
+
+
+)

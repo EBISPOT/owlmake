@@ -4221,9 +4221,14 @@ fn build_one_import(
     if made_by_its_rule(repo, imp, &imp.output) {
         return run_target_recipe_inner(repo, &imp.output, &mut Default::default());
     }
-    crate::io::imports::through(catalog, || {
+    crate::io::imports::through(planned_places(catalog), || {
         as_the_recipe_of(None, || build_import_module_steps(repo, plan, imp, catalog, work))
     })
+}
+
+/// Where the documents a step reads find their imports: in the plan's catalog.
+fn planned_places(catalog: &BTreeMap<String, PathBuf>) -> crate::io::imports::Places {
+    crate::io::imports::Places { catalog: catalog.clone(), ..Default::default() }
 }
 
 fn build_import_module_steps(
@@ -6593,7 +6598,7 @@ fn run_artefact(
     }
     // The plan's catalog is where every document these steps read finds its
     // imports, when it names them as much as when they are read.
-    crate::io::imports::through(catalog, || {
+    crate::io::imports::through(planned_places(catalog), || {
         as_the_recipe_of(Some(a), || run_artefact_steps(repo, a, catalog, work, out_dir, out))
     })
 }
@@ -7228,7 +7233,7 @@ fn complete_document(
             *closure_loaded = true;
         }
         if let Some(cl) = &closure {
-            model.banner_labels = closure_labels(cl);
+            model.imports_closure = Some(crate::model::ImportsClosure::of(cl));
         }
     }
 
@@ -7916,6 +7921,7 @@ pub(crate) fn load_closure(
             path: Some(f),
             direct: false,
         });
+        closure.banner_docs.push(crate::cmd::banner_doc_of(&imported, false));
         merge_loaded_into_as(&mut closure, &imported, MergeRole::Input)?;
     }
     Ok(Some(closure))
@@ -8315,7 +8321,7 @@ fn write_part_way(
     if matches!(fmt, Some(crate::io::Format::Obo)) && model_has_imports(model) {
         let catalog = load_catalog_planned(repo);
         if let Some(cl) = load_closure(repo, model, &catalog)? {
-            model.banner_labels = closure_labels(&cl);
+            model.imports_closure = Some(crate::model::ImportsClosure::of(&cl));
         }
     }
     match fmt {

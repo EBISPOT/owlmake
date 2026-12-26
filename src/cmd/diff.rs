@@ -177,8 +177,8 @@ fn load_side(
     common: &crate::cmd::CommonArgs,
 ) -> anyhow::Result<Side> {
     let mut model = match (path, iri) {
-        (Some(p), None) => io::load(p)?,
-        (None, Some(i)) => io::load_iri(i, None)?,
+        (Some(p), None) => crate::cmd::load_before_imports(catalog, path, || io::load(p))?,
+        (None, Some(i)) => crate::cmd::load_before_imports(catalog, None, || io::load_iri(i, None))?,
         (Some(_), Some(_)) => {
             anyhow::bail!("diff: provide only one of --{which} or --{which}-iri")
         }

@@ -340,6 +340,19 @@ pub fn declaration(c: &Component<RcStr>) -> Option<(Kind, &str)> {
     }
 }
 
+/// The declaration of `iri` as a `kind`.
+pub(crate) fn declaration_of(b: &horned_owl::model::Build<RcStr>, kind: Kind, iri: &str) -> Component<RcStr> {
+    use horned_owl::model as m;
+    match kind {
+        Kind::Class => m::DeclareClass(b.class(iri)).into(),
+        Kind::ObjectProperty => m::DeclareObjectProperty(b.object_property(iri)).into(),
+        Kind::DataProperty => m::DeclareDataProperty(b.data_property(iri)).into(),
+        Kind::NamedIndividual => m::DeclareNamedIndividual(b.named_individual(iri)).into(),
+        Kind::AnnotationProperty => m::DeclareAnnotationProperty(b.annotation_property(iri)).into(),
+        Kind::Datatype => m::DeclareDatatype(b.datatype(iri)).into(),
+    }
+}
+
 /// The entities `model` declares itself.
 pub fn declared(model: &Model) -> HashSet<(Kind, String)> {
     model
