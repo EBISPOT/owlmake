@@ -1871,11 +1871,6 @@ pub(crate) fn model_from_statements(mut read: rdfxml::Read, syntax: &str, ordere
     set_anon_counter(read.next);
     version_iri_statement(&mut ont);
     let mut model = Model::from_parts(ont, crate::model::default_prefixes());
-    // An RDF document states blank-node identity, whether or not it happens to
-    // share any node. Recording the CAPABILITY separately from the observed
-    // sharing is what stops a module with no shared node being treated like an
-    // OBO source and falling back to structural equality.
-    model.rdf_blank_node_identity = true;
     Ok(model)
 }
 
